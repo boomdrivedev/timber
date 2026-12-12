@@ -1332,7 +1332,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // 5: a table under a made channel is a line under it, which never
     // changes how it moves and names no approvers, its installation's
     // words saying both, so it takes its installation's approvers; every
-    // other is the channel it says.
+    // other is the channel it says, naming approvers only where it is
+    // manual, since only a manual channel waits for an approval
+    // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     let mut resolved: BTreeMap<ChannelId, Resolved> = BTreeMap::new();
     let off: BTreeSet<ChannelId> = table.off.iter().map(|(id, ..)| id.clone()).collect();
     let mut lines: BTreeMap<ChannelId, (String, Vec<Entry>)> = BTreeMap::new();
@@ -1358,6 +1360,11 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             }
             lines.insert(id, (full, keys.require));
             continue;
+        }
+        if moves.policy == PromotionPolicy::Auto && keys.approvers.is_some() {
+            return Err(format!(
+                "{full} names approvers, and only a manual channel waits for an approval: no one approves a promotion of an auto channel, and any member that may claim a promotion signs a person's move of it (C.10)"
+            ));
         }
         let origin = if table.givens.contains(id.name.as_str()) {
             Origin::Given

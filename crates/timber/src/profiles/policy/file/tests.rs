@@ -388,7 +388,9 @@ fn generated_signers() -> impl Strategy<Value = Vec<GeneratedSigner>> {
 /// The channel a generated line is written under.
 #[derive(Clone, Copy, Debug)]
 enum Under {
-    /// A given channel, `beta` or `stable`.
+    /// A given channel, `beta` or `stable`; a line under `beta`, an auto
+    /// channel, names no approvers, since only a manual channel waits for
+    /// an approval.
     Given(&'static str),
     /// `prod`, the channel a manual installation makes, following
     /// `stable`; its approvers are written on the installation.
@@ -438,7 +440,8 @@ fn generated() -> impl Strategy<Value = Generated> {
         })
         .prop_map(
             |(signers, components, under, require, approvers)| Generated {
-                approvers: approvers.filter(|_| !matches!(under, Under::After)),
+                approvers: approvers
+                    .filter(|_| !matches!(under, Under::After | Under::Given("beta"))),
                 signers,
                 components,
                 under,
@@ -981,6 +984,70 @@ fn on_each_publish_is_unreadable_naming_policy() {
         );
         assert_eq!(policy, channels, "{line}");
     }
+}
+
+// Requirement: approvers under an auto channel is unreadable
+
+/// `[signers.ci]` a workflow that may claim a promotion, and `chuck` and
+/// `dana`, members under `acme` that may claim one.
+fn ci_chuck_and_dana() -> String {
+    format!(
+        "{}{}[signers.dana]\npasskey = \"mbr_9D1@acme\"\nkinds = [\"promotion\"]\n\n",
+        ci_table(),
+        chuck_under_acme()
+    )
+}
+
+/// `approvers` under `beta`, auto as given, and under `stable` made auto
+/// by its line, is unreadable naming the table and the key and saying
+/// that only a manual channel waits for an approval
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[test]
+fn approvers_under_an_auto_channel_are_unreadable() {
+    for (line, channel) in [
+        ("[channels.beta]\napprovers = [\"chuck\"]\n", "beta"),
+        (
+            "[channels.stable]\npolicy = \"auto\"\napprovers = [\"chuck\"]\n",
+            "stable",
+        ),
+    ] {
+        let (channels, policy) =
+            unreadable_with(&format!("{}{line}", ci_chuck_and_dana()), channel);
+        assert!(
+            channels.starts_with(&format!(
+                "[channels.{channel}] names approvers, and only a manual channel waits for an approval"
+            )),
+            "{line}: {channels}"
+        );
+        assert_eq!(policy, channels, "{line}");
+    }
+}
+
+// Requirement: approvers names who may ask
+
+/// The policy for `beta`, auto with no line, names no approvers, and
+/// `chuck` and `dana`, the members that may claim a promotion, as who may
+/// sign a person's move of it, the way a wrong move is undone (34); its
+/// promoters are `ci` alone
+/// (a-channel-move-is-signed-by-whoever-makes-it).
+#[test]
+fn an_auto_channels_person_move_is_signed_by_any_member() {
+    let repo = Repo::new();
+    let at = repo.at(&ci_chuck_and_dana());
+    let dana = NamedSigner {
+        id: SignerId::new("dana"),
+        verified_by: "mbr_9D1@acme".into(),
+        ..chuck(trusted_root())
+    };
+    assert_eq!(
+        channel_policy(&repo.policy(), &at, &id(None, "beta")),
+        Ok(Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![ci()],
+            approvers: Approvers::NoneNamed(vec![chuck(trusted_root()), dana]),
+        })
+    );
 }
 
 // Requirement: The given channels the fragment holds
