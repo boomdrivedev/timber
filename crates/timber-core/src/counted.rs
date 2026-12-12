@@ -1,0 +1,414 @@
+//! The counted policy of a channel: the policy whose approvers timber
+//! counts for a person's move of it. It starts at the repository's first
+//! policy, the oldest revision on the landed head's first-parent line that
+//! lets a member claim a promotion, which counts as it lands. A later
+//! policy counts for the channel as it lands where its approvers of the
+//! channel are the counted ones, and otherwise once the keeper holds a
+//! signed policy over it that a member among the counted approvers made;
+//! until then the change waits, and every check names it. Every other part
+//! of the policy counts as it lands
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it,
+//! a-channels-line-narrows-who-asks-and-never-widens-who-signs).
+//!
+//! It is worked out at each check from the repository, through the policy
+//! seam and the history, and from the signed policies the keeper holds, in
+//! the order recorded, each told through the signer seam: no service is
+//! called and nothing is cached.
+
+use std::collections::BTreeSet;
+
+use serde::Serialize;
+use timber_seams::{
+    Approvers, Asker, Audience, ChannelId, Claim, ClaimKind, Digest, Envelope, HeldSignedPolicies,
+    NamedSigner, PolicyChange, Read, Required, Revision, Seam, SeamError, SeamResult, Seams,
+    SignedOver, SignedPolicy, SignerId, Source, Why, IN_TOTO,
+};
+
+use crate::check;
+use crate::ledger::Statement;
+use crate::verify::tell_run;
+use crate::{History, Landed, BOUND};
+
+/// A channel's counted policy at the landed head: the revision it was read
+/// at, its approvers of the channel as read there, and the head's change of
+/// them where the head's differ, which waits for a signature.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Counted {
+    pub revision: Revision,
+    pub approvers: Approvers,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits: Option<Waits>,
+}
+
+/// A change of a channel's approvers that waits for a counted approver's
+/// signature: the head it is at, what a signature of the policy there is
+/// over, each approver it adds, removes or changes, being listed by
+/// another member or under another root file, the counted approvers who
+/// may sign it, and the statement they sign, the same for one head.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Waits {
+    pub revision: Revision,
+    pub over: SignedOver,
+    pub adds: Vec<SignerId>,
+    pub removes: Vec<SignerId>,
+    pub changes: Vec<SignerId>,
+    pub may_sign: Vec<SignerId>,
+    pub statement: Statement,
+}
+
+impl Counted {
+    /// The channel's policy at the head, `head`, with the counted
+    /// approvers in place of the head's: its claims, its binding and its
+    /// promoters stay the head's, since each part of the policy but a
+    /// channel's approvers counts as it lands.
+    pub fn required(&self, head: &Required) -> Required {
+        match head {
+            Required::Channel {
+                claims,
+                bound_to,
+                promoted_by,
+                ..
+            } => Required::Channel {
+                claims: claims.clone(),
+                bound_to: bound_to.clone(),
+                promoted_by: promoted_by.clone(),
+                approvers: self.approvers.clone(),
+            },
+            other => other.clone(),
+        }
+    }
+
+    /// The head's revision as the change that waits, where one waits and
+    /// `signer` is among the head's approvers of the channel but not among
+    /// the counted ones, `head`: the change a refusal of `signer`'s move
+    /// names.
+    pub fn waits_for(&self, signer: &SignerId, head: &Required) -> Option<Revision> {
+        let waits = self.waits.as_ref()?;
+        let at_head = head.approvers()?.signers().iter().any(|s| s.id == *signer);
+        let counted = self.approvers.signers().iter().any(|s| s.id == *signer);
+        (at_head && !counted).then(|| waits.revision.clone())
+    }
+}
+
+/// The signed policies the keeper holds, in the order recorded, and how
+/// they were read; none read from the source where it holds none.
+pub fn signed_policies(seams: &Seams) -> SeamResult<HeldSignedPolicies> {
+    match seams.ledger.signed_policies() {
+        Err(SeamError::Absent(_)) => Ok(HeldSignedPolicies {
+            signed: vec![],
+            read: Read::Source,
+        }),
+        answer => answer,
+    }
+}
+
+/// The signed policies an act that counts a person's move reads: those the
+/// keeper holds, unreadable naming them with the keeper's words where it
+/// answers them as last read, since a copy behind may lack one another host
+/// recorded (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+pub fn held(seams: &Seams) -> SeamResult<Vec<SignedPolicy>> {
+    let held = signed_policies(seams)?;
+    match held.read {
+        Read::Source => Ok(held.signed),
+        Read::Kept { said, .. } => Err(SeamError::unreadable(
+            &Source::new(Seam::Ledger, BOUND),
+            "the signed policies",
+            Some(said),
+        )),
+    }
+}
+
+/// `channel`'s counted policy at `at_head`, whose policy for the channel
+/// is `head`, read with the signed policies the keeper holds ([`held`]).
+pub fn counted(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    channel: &ChannelId,
+    head: &Required,
+) -> SeamResult<Counted> {
+    let signed = held(seams)?;
+    counted_with(seams, history, at_head, channel, head, &signed)
+}
+
+/// `channel`'s counted policy at `at_head`, whose policy for the channel
+/// is `head`, with `signed` the signed policies in the order recorded. The
+/// first policy is asked at the head and checked landed before anything is
+/// read at it; where there is none, the head's approvers count and nothing
+/// waits, since no person's move counts under them. Each signed policy then
+/// counts in turn where its revision comes after the counted one and the
+/// head reaches it, it is landed, its approvers of the channel differ from
+/// the counted ones, its claim is a `policy_change` naming the digests of
+/// the policy and its roots there, and the signer seam tells it as made by
+/// a member among the counted approvers; every other is passed over.
+pub fn counted_with(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    channel: &ChannelId,
+    head: &Required,
+    signed: &[SignedPolicy],
+) -> SeamResult<Counted> {
+    let head_approvers = head
+        .approvers()
+        .cloned()
+        .unwrap_or(Approvers::Named(vec![]));
+    let Some(first) = seams.policy.first_counted(at_head.revision())? else {
+        return Ok(Counted {
+            revision: at_head.revision().clone(),
+            approvers: head_approvers,
+            waits: None,
+        });
+    };
+    let first = Landed::check(seams.landing.as_ref(), at_head.branch(), &first)?;
+    let mut revision = first.revision().clone();
+    let mut approvers = approvers_at(seams, &revision, channel)?;
+    for policy in signed {
+        if let Some(moved) = counts(
+            seams, history, at_head, channel, &revision, &approvers, policy,
+        )? {
+            revision = policy.revision.clone();
+            approvers = moved;
+        }
+    }
+    if same(head_approvers.signers(), approvers.signers()) {
+        return Ok(Counted {
+            revision: at_head.revision().clone(),
+            approvers: head_approvers,
+            waits: None,
+        });
+    }
+    let waits = waits(seams, at_head.revision(), &approvers, &head_approvers)?;
+    Ok(Counted {
+        revision,
+        approvers,
+        waits: Some(waits),
+    })
+}
+
+/// The approvers of `channel` at `revision` where `policy`, a signed
+/// policy over a revision after `counted` that the head reaches, counts
+/// for the channel, its signer a member among `approvers`, the counted
+/// ones; none where it is passed over.
+fn counts(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    channel: &ChannelId,
+    counted: &Revision,
+    approvers: &Approvers,
+    policy: &SignedPolicy,
+) -> SeamResult<Option<Approvers>> {
+    let at = &policy.revision;
+    if at == counted
+        || !reaches(history, at, counted)?
+        || !reaches(history, at_head.revision(), at)?
+    {
+        return Ok(None);
+    }
+    match Landed::check(seams.landing.as_ref(), at_head.branch(), at) {
+        Ok(_) => {}
+        Err(SeamError::Refused(_)) => return Ok(None),
+        Err(not) => return Err(not),
+    }
+    let moved = approvers_at(seams, at, channel)?;
+    if same(moved.signers(), approvers.signers()) {
+        return Ok(None);
+    }
+    let over = seams.policy.signed_over(at)?;
+    if !is_over(&policy.envelope, at, &over) || policy.policy != over.policy {
+        return Ok(None);
+    }
+    Ok(signed_by(
+        seams,
+        channel,
+        approvers.signers(),
+        &policy.envelope,
+        &over.policy,
+    )?
+    .then_some(moved))
+}
+
+/// Whether `later` reaches `earlier`, a revision the history lacks
+/// reaching none and reached by none.
+fn reaches(history: &History, later: &Revision, earlier: &Revision) -> SeamResult<bool> {
+    match history.reaches(later, earlier) {
+        Err(SeamError::Absent(_)) => Ok(false),
+        answer => answer,
+    }
+}
+
+/// Whether `envelope` holds a claim of the kind `policy_change` about the
+/// policy's digest at `revision`, naming `revision` and each of its roots
+/// with its digest, as `over` answers them.
+pub fn is_over(envelope: &Envelope, revision: &Revision, over: &SignedOver) -> bool {
+    let Some(claim) = Claim::from_envelope(envelope) else {
+        return false;
+    };
+    claim.kind == ClaimKind::PolicyChange
+        && claim.subject == over.policy
+        && claim.revision == *revision
+        && PolicyChange::of(&claim).is_some_and(|change| change.roots == over.roots)
+}
+
+/// Whether the signer seam tells `envelope`, about `policy`, as made by a
+/// member among `approvers`, each listing let claim `policy_change` for
+/// this telling alone, as [`check::signed`] lets an approver claim a
+/// promotion (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+fn signed_by(
+    seams: &Seams,
+    channel: &ChannelId,
+    approvers: &[NamedSigner],
+    envelope: &Envelope,
+    policy: &Digest,
+) -> SeamResult<bool> {
+    let listings = with_policy_change(approvers);
+    let (told, made) = tell_run(
+        seams,
+        &listings,
+        policy,
+        envelope,
+        Some(ClaimKind::PolicyChange),
+        None,
+        None,
+    )?;
+    Ok(match made {
+        Some(made) if told.counts => check::member(channel, Asker::Person, &made).is_ok(),
+        _ => false,
+    })
+}
+
+/// `approvers`, each let claim `policy_change`.
+fn with_policy_change(approvers: &[NamedSigner]) -> Vec<NamedSigner> {
+    approvers
+        .iter()
+        .cloned()
+        .map(|mut signer| {
+            if !signer.kinds.contains(&ClaimKind::PolicyChange) {
+                signer.kinds.push(ClaimKind::PolicyChange);
+            }
+            signer
+        })
+        .collect()
+}
+
+/// The approvers of `channel` the policy at `revision` names, or where it
+/// does not declare the channel, each member it lets claim a promotion, as
+/// for a channel that names none.
+pub fn approvers_at(
+    seams: &Seams,
+    revision: &Revision,
+    channel: &ChannelId,
+) -> SeamResult<Approvers> {
+    match seams
+        .policy
+        .policy_for(revision, &Audience::Channel(channel.clone()))
+    {
+        Ok(required) => Ok(required
+            .approvers()
+            .cloned()
+            .unwrap_or(Approvers::Named(vec![]))),
+        Err(SeamError::Absent(_)) => Ok(Approvers::NoneNamed(
+            seams.policy.signed_over(revision)?.members,
+        )),
+        Err(not) => Err(not),
+    }
+}
+
+/// What two lists of approvers are compared by: each signer's id, its
+/// listing, and its root's name with the digest of the root's file.
+type Key = (SignerId, String, Option<(String, Digest)>);
+
+fn key(signer: &NamedSigner) -> Key {
+    (
+        signer.id.clone(),
+        signer.verified_by.clone(),
+        signer
+            .root
+            .as_ref()
+            .map(|root| (root.name.clone(), Digest::of(&root.bytes))),
+    )
+}
+
+/// Whether two lists of approvers hold the same signers, in any order,
+/// each with the same listing and the same root; the kinds and the checks
+/// each may claim are not compared, since every approver may claim a
+/// promotion of the channel.
+pub fn same(a: &[NamedSigner], b: &[NamedSigner]) -> bool {
+    a.iter().map(key).collect::<BTreeSet<_>>() == b.iter().map(key).collect::<BTreeSet<_>>()
+}
+
+/// The change at `head` of a channel whose counted approvers are
+/// `counted` and whose head's are `at_head`.
+fn waits(
+    seams: &Seams,
+    head: &Revision,
+    counted: &Approvers,
+    at_head: &Approvers,
+) -> SeamResult<Waits> {
+    let (counted, at_head) = (counted.signers(), at_head.signers());
+    let find = |list: &[NamedSigner], id: &SignerId| list.iter().find(|s| s.id == *id).map(key);
+    let adds = at_head
+        .iter()
+        .filter(|s| find(counted, &s.id).is_none())
+        .map(|s| s.id.clone())
+        .collect();
+    let removes = counted
+        .iter()
+        .filter(|s| find(at_head, &s.id).is_none())
+        .map(|s| s.id.clone())
+        .collect();
+    let changes = at_head
+        .iter()
+        .filter(|s| find(counted, &s.id).is_some_and(|k| k != key(s)))
+        .map(|s| s.id.clone())
+        .collect();
+    let over = seams.policy.signed_over(head)?;
+    Ok(Waits {
+        revision: head.clone(),
+        adds,
+        removes,
+        changes,
+        may_sign: counted.iter().map(|s| s.id.clone()).collect(),
+        statement: statement(head, &over),
+        over,
+    })
+}
+
+/// The statement a member signs to count the policy at `head`: the claim
+/// of the kind `policy_change` about the policy file's digest there,
+/// naming `head` and each root file, with no moment and no channel, so one
+/// head gives one statement.
+pub fn statement(head: &Revision, over: &SignedOver) -> Statement {
+    let payload = PolicyChange {
+        roots: over.roots.clone(),
+    }
+    .claim(over.policy.clone(), head.clone())
+    .payload();
+    Statement {
+        payload_type: IN_TOTO.into(),
+        payload: String::from_utf8(payload).expect("a statement is UTF-8 JSON"),
+    }
+}
+
+/// The refusal of a person's move that `signer` signed and the counted
+/// approvers of `channel` do not name, naming the change that waits where
+/// `signer` is an approver of the head's policy alone.
+pub fn not_approver(
+    channel: &ChannelId,
+    signer: &SignerId,
+    counted: &Counted,
+    head: &Required,
+) -> Why {
+    Why::NotApprover {
+        channel: channel.clone(),
+        asker: signer.clone(),
+        approvers: counted
+            .approvers
+            .signers()
+            .iter()
+            .map(|s| s.id.clone())
+            .collect(),
+        waits: counted.waits_for(signer, head),
+    }
+}
