@@ -132,7 +132,7 @@ commit, as `nix/check.sh` names sluice's.
 
 ## 5. The claim says what was built
 
-- [ ] 5.1 The claim
+- [x] 5.1 The claim
   `timber-names-no-version-in-its-tree-and-takes-no-release-commit`,
   which the propose stage proposed from design.md, says what the tasks
   built. Where a task departed from design.md, a new version of the
