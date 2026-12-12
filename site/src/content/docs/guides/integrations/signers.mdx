@@ -180,6 +180,57 @@ and the core checks it as every check does before it appends it as
 made. The passkey profile's sign answers that no identity is at hand
 for every identity: a member signs on their own device.
 
+#### Signing a change of the policy
+
+A commit that changes who signs a person's move of a channel, an
+approver added, removed or listed by another member id, or a root file
+replaced, counts only once a member among the channel's counted
+approvers signs it; every other part of the policy counts as it lands
+(see the self-hosting guide's policy sections). A member signs the
+change as they sign a move: the same passkey, the same short-lived key
+and the same bundle, over a statement of timber's own kind,
+`policy_change`, since the public catalogue holds none for a member's
+signature over a policy. Its subject is the digest of
+`.config/timber.toml` at the landed head, and its body names each root
+file of that policy by its name and path, with the file's digest:
+
+```json
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [{ "digest": { "sha256": "<the policy file's digest>" } }],
+  "predicateType": "https://agentplot.github.io/timber/claim/policy_change/v1",
+  "predicate": {
+    "revision": "<the landed head>",
+    "body": {
+      "roots": [
+        { "name": "acme", "path": ".config/timber/roots/acme.json", "digest": "sha256:<…>" }
+      ]
+    }
+  }
+}
+```
+
+It names no channel and no moment, so one head gives one statement,
+and one signature counts for each channel whose counted approvers
+include its member. `timber policy` shows each change that waits,
+beneath the channels: the head's revision, the policy's digest, what
+the change adds, removes or changes for each channel, and who may sign
+it; `timber policy --json` carries the statement to sign, its payload
+type and its payload. The passkey profile tells the signature as it
+tells a move's, under the root the counted policy names for the member.
+
+`timber policy --signed <bundle>` records it, read as `timber promote
+--signed` reads a move: the core checks that the statement is a
+`policy_change` over the digests of the policy and its roots at a
+landed revision, and holds it in timber's store for the drive only
+where it moves some channel's counted policy, printing the channels it
+counts for. A signed policy by a member who is no counted approver, one
+over other bytes, one where nothing waits, and a signed move given in
+its place are refused, each recorded as a refusal of the act `policy`.
+No kind under a signer's `kinds` and no `require` names
+`policy_change`: the policy file refuses either, since a member signs a
+change of the policy as an approver of the counted policy alone.
+
 ### A CI job's workflow identity
 
 In a GitHub Actions job, timber signs each claim and each move with the
