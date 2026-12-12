@@ -11,13 +11,15 @@ import { faults } from "./pages.mjs";
 
 const pricing = '<a href="https://app.timber.dev/pricing">Pricing</a>';
 const signUp = '<a href="https://app.timber.dev/auth/sign-in">Sign up</a>';
+const getStarted = '<a href="https://app.timber.dev/auth/sign-in">Get started</a>';
+const seePricing = '<a href="https://app.timber.dev/pricing">See pricing</a>';
 const github = '<a href="https://github.com/boomdrivedev/timber"><span>GitHub</span></a>';
 
 // A built page with no fault but what its parts put there.
 const page = ({
   canonical = "https://timber.dev/",
   header = `${pricing}${signUp}${github}`,
-  actions = `<a href="/how-it-works/">How it works</a>${pricing}${signUp}`,
+  actions = `${getStarted}${seePricing}`,
   body = "<p>Build once, sign everything.</p>",
 } = {}) =>
   `<!doctype html><html><head><link rel="canonical" href="${canonical}"/></head><body>` +
@@ -76,13 +78,19 @@ describe("faults", () => {
     expect(kinds(faults("design/index.html", html))).toEqual(["header"]);
   });
 
-  test("the start page's hero without Pricing or Sign up is a hero", () => {
+  test("the start page's hero without Get started or See pricing is a hero", () => {
     const actions = '<a href="/how-it-works/">How it works</a>';
     const found = faults("index.html", page({ actions }));
     expect(kinds(found)).toEqual(["hero"]);
     expect(found[0].message).toContain("index.html");
-    expect(kinds(faults("index.html", page({ actions: pricing })))).toEqual(["hero"]);
-    expect(kinds(faults("index.html", page({ actions: signUp })))).toEqual(["hero"]);
+    expect(kinds(faults("index.html", page({ actions: getStarted })))).toEqual(["hero"]);
+    expect(kinds(faults("index.html", page({ actions: seePricing })))).toEqual(["hero"]);
+  });
+
+  test("a hero with the header's words is a hero", () => {
+    const found = faults("index.html", page({ actions: `${pricing}${signUp}` }));
+    expect(kinds(found)).toEqual(["hero"]);
+    expect(found[0].message).toContain("index.html");
   });
 
   test("another page's actions are no hero", () => {

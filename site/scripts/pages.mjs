@@ -3,7 +3,8 @@
 // - address: a canonical link outside https://timber.dev/, an href or src
 //   under /timber/, or the site's old address;
 // - header: a header without Pricing, then Sign up, at the cloud's addresses;
-// - hero: the start page's hero without both of those among its actions;
+// - hero: the start page's hero without Get started to the cloud's sign-up
+//   and See pricing to its pricing among its actions;
 // - price: an amount of money in the page's words outside its code.
 //
 // The site holds no price, plan or limit; it leads a reader to what timber
@@ -29,6 +30,8 @@ const decode = (text) =>
 
 const isPricing = (l) => l.text === "Pricing" && l.href === pricing;
 const isSignUp = (l) => l.text === "Sign up" && l.href === signUp;
+const isGetStarted = (l) => l.text === "Get started" && l.href === signUp;
+const isSeePricing = (l) => l.text === "See pricing" && l.href === pricing;
 
 // Whether links, in their order, hold Pricing and then Sign up.
 const leads = (links) => {
@@ -107,8 +110,11 @@ export function faults(path, html) {
   else if (!leads(headers)) {
     fault("header", `a header without Pricing to ${pricing}, then Sign up to ${signUp}`);
   }
-  if (path === "index.html" && !(actions.some(isPricing) && actions.some(isSignUp))) {
-    fault("hero", `a hero whose actions lack Pricing to ${pricing} or Sign up to ${signUp}`);
+  if (path === "index.html" && !(actions.some(isGetStarted) && actions.some(isSeePricing))) {
+    fault(
+      "hero",
+      `a hero whose actions lack Get started to ${signUp} or See pricing to ${pricing}`,
+    );
   }
   for (const [amount] of decode(words).matchAll(money)) {
     fault("price", `an amount of money, ${amount}`);
