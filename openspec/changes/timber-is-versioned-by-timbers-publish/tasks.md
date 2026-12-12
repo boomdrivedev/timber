@@ -20,7 +20,7 @@ commit, as `nix/check.sh` names sluice's.
   citing `a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`
   and `no-file-of-a-tree-carries-a-version`. True when
   `devenv shell -- moon run nix:typecheck` passes.
-- [ ] 1.2 `nix/tests/version.nix` holds the case "The packages name no
+- [x] 1.2 `nix/tests/version.nix` holds the case "The packages name no
   version" as the spec `versioning` gives it: for each system the flake
   gives, `default`'s `name` is `timber`, it has no `version`, and its
   `env.TIMBER_REVISION` is the tested flake's `rev`, else `dirtyRev`,
