@@ -52,7 +52,7 @@ commit, as `nix/check.sh` names sluice's.
   `devenv shell -- moon run plugin-claude-code:validate` passes and
   `jq -e 'has("version") | not' plugins/claude-code/.claude-plugin/plugin.json`
   exits 0.
-- [ ] 2.3 `plugins/check-marketplace.sh` validates the marketplace
+- [x] 2.3 `plugins/check-marketplace.sh` validates the marketplace
   through `plugins/validate.sh`, and its comment says why.
   `root:marketplace` takes `/plugins/validate.sh` among its inputs. True
   when `devenv shell -- moon run root:marketplace` passes.

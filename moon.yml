@@ -173,12 +173,13 @@ tasks:
     command: 'sh check-hooks.sh'
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, cache: false}
-  # The Claude Code marketplace, which spans the plugins: it validates, and
-  # every plugin it lists has a manifest. Each plugin's own checks are its
-  # project's (plugins/*/moon.yml).
+  # The Claude Code marketplace, which spans the plugins: it validates, over
+  # a copy whose entries and manifests name a version since the tree's name
+  # none (plugins/validate.sh), and every plugin it lists has a manifest.
+  # Each plugin's own checks are its project's (plugins/*/moon.yml).
   marketplace:
     command: 'plugins/check-marketplace.sh'
-    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/**/*', '/plugins/check-marketplace.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/**/*', '/plugins/check-marketplace.sh', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Each task that builds a binary of the workspace builds it in a target
