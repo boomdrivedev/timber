@@ -690,6 +690,7 @@ fn a_signed_move_changed_after_signing_is_refused_through_the_approvers() {
             channel: stable(),
             asker: SignerId::new(world::CHUCK),
             approvers: vec![SignerId::new(world::CHUCK)],
+            waits: None,
         }
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
@@ -897,6 +898,7 @@ fn a_lines_promotion_signer_is_refused_and_nothing_is_appended() {
             channel: stable(),
             asker: SignerId::new("laptop"),
             approvers: vec![SignerId::new(world::CHUCK)],
+            waits: None,
         }
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
@@ -1739,6 +1741,7 @@ fn a_move_signed_with_a_key_the_members_listing_does_not_name_appends_nothing() 
             channel: stable(),
             asker: SignerId::new(world::CHUCK),
             approvers: vec![SignerId::new(world::CHUCK)],
+            waits: None,
         }
     );
     nothing_appended(&world, before, refusals);

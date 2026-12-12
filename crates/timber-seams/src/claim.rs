@@ -297,6 +297,31 @@ pub struct RootFile {
     pub digest: Digest,
 }
 
+/// The digests a signature over a policy is about: the policy file's,
+/// and each root file's with its name and path, in order by name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyDigests {
+    pub policy: Digest,
+    pub roots: Vec<RootFile>,
+}
+
+impl fmt::Display for PolicyDigests {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the policy {}", self.policy)?;
+        if self.roots.is_empty() {
+            return f.write_str(" and no root");
+        }
+        for root in &self.roots {
+            write!(
+                f,
+                ", the root {} at {} {}",
+                root.name, root.path, root.digest
+            )?;
+        }
+        Ok(())
+    }
+}
+
 /// The body of a member's signature over a policy: each root file the
 /// policy names, in order by name. Its claim is about the policy file's
 /// digest at a landed revision and names no moment and no channel, so one

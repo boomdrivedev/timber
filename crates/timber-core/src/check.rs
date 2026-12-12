@@ -290,6 +290,7 @@ pub fn not_on(
             channel: channel.channel.clone(),
             asker: signer.clone(),
             approvers: ids,
+            waits: None,
         },
         Asker::Ci => Why::NotPromoter {
             channel: channel.channel.clone(),

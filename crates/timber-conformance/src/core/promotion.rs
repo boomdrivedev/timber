@@ -635,6 +635,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
                 channel: stable(),
                 asker: SignerId::new(CHUCK),
                 approvers: vec![SignerId::new("approver")],
+                waits: None,
             },
         ),
     ];
@@ -919,6 +920,7 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
             channel: stable(),
             asker: SignerId::new("laptop"),
             approvers: vec![SignerId::new(CHUCK)],
+            waits: None,
         },
         "a signer the policy does not let claim a promotion moved stable"
     );
@@ -943,6 +945,7 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
                 channel: stable(),
                 asker: SignerId::new(signer),
                 approvers: vec![SignerId::new(CHUCK)],
+                waits: None,
             },
             "{signer} moved stable"
         );
@@ -1016,6 +1019,7 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
             channel: stable(),
             asker: SignerId::new(CHUCK),
             approvers: vec![SignerId::new("dana")],
+            waits: None,
         },
         "an asker the approvers do not name moved stable"
     );

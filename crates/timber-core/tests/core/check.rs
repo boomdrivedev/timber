@@ -794,6 +794,7 @@ proptest! {
                         channel: channel.channel.clone(),
                         asker: signer.clone(),
                         approvers,
+                        waits: None,
                     })
                 }
             }

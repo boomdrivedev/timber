@@ -1010,6 +1010,7 @@ fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
             channel: stable(),
             asker: SignerId::new(CHUCK),
             approvers: vec![SignerId::new(CHUCK)],
+            waits: None,
         }
     );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");

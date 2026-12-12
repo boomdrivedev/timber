@@ -385,13 +385,14 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         ),
         (channel(), of(moved())).prop_map(|(channel, at)| Why::ChannelAt { channel, at }),
         (channel(), channel()).prop_map(|(channel, bound_to)| Why::NeverHeld { channel, bound_to }),
-        (channel(), signer(), signers()).prop_map(|(channel, asker, approvers)| {
-            Why::NotApprover {
+        (channel(), signer(), signers(), of(revision())).prop_map(
+            |(channel, asker, approvers, waits)| Why::NotApprover {
                 channel,
                 asker,
                 approvers,
+                waits,
             }
-        }),
+        ),
         (channel(), signer(), signers()).prop_map(|(channel, signer, promoters)| {
             Why::NotPromoter {
                 channel,
@@ -456,9 +457,41 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         (of(cause()), of(signer()))
             .prop_map(|(cause, asked_by)| Why::PersonsMoveFilled { cause, asked_by }),
         channel().prop_map(|channel| Why::NoMember { channel }),
+        kind().prop_map(|kind| Why::NotAPolicyChange { kind }),
+        (revision(), policy_digests(), policy_digests()).prop_map(|(revision, names, is)| {
+            Why::SignedOther {
+                revision,
+                names,
+                is,
+            }
+        }),
+        (
+            signer(),
+            prop::collection::vec(
+                (channel(), signers())
+                    .prop_map(|(channel, may_sign)| Waiting { channel, may_sign }),
+                0..3
+            )
+        )
+            .prop_map(|(signer, waiting)| Why::CountsForNoChannel { signer, waiting }),
     ]
     .boxed();
     prop_oneof![10 => of_names, 10 => of_outputs, 10 => of_moves, 8 => of_signers]
+}
+
+/// A root file a policy names, by any name and path.
+pub(crate) fn root_file() -> impl Strategy<Value = RootFile> {
+    ("[a-z]{1,8}", "[a-z./]{1,24}", digest()).prop_map(|(name, path, digest)| RootFile {
+        name,
+        path,
+        digest,
+    })
+}
+
+/// The digests a signature over a policy is about.
+pub(crate) fn policy_digests() -> impl Strategy<Value = PolicyDigests> {
+    (digest(), prop::collection::vec(root_file(), 0..3))
+        .prop_map(|(policy, roots)| PolicyDigests { policy, roots })
 }
 
 /// Each of the three answers that are not one, from any source, with
