@@ -116,7 +116,7 @@ commit, as `nix/check.sh` names sluice's.
 
 ## 4. The pages name the rules that hold
 
-- [ ] 4.1 `README.md` loses the rows of `set-version.sh` and
+- [x] 4.1 `README.md` loses the rows of `set-version.sh` and
   `release-commit.sh`, and its paragraph on releases says that timber's
   publish names and tags each version from the Conventional Commits,
   that timber's tree names none, and that `release-preview` shows the
@@ -125,8 +125,10 @@ commit, as `nix/check.sh` names sluice's.
   `timbers-own-github-release-tags-a-release-commit` or
   `a-build-takes-its-version-from-its-tree` (design decision 8). True
   when
-  `git grep -n -e timbers-own-github-release-tags-a-release-commit -e a-build-takes-its-version-from-its-tree -e set-version -e release-commit -e 0.0.0 -- README.md nix/check.sh flake.nix nix/packages nix/tests moon.yml cliff.toml devenv.nix .github`
-  finds nothing.
+  `git grep -n -F -e timbers-own-github-release-tags-a-release-commit -e a-build-takes-its-version-from-its-tree -e set-version -e release-commit.sh -e 0.0.0 -- README.md nix/check.sh flake.nix nix/packages nix/tests moon.yml cliff.toml devenv.nix .github`
+  finds nothing: fixed strings, since as a pattern `0.0.0` matches
+  hashes and store paths, and `release-commit.sh`, since `cliff.toml`
+  cites `a-release-commit-is-an-option-that-writes-only-git-cliffs-outputs`.
 
 ## 5. The claim says what was built
 

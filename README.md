@@ -110,20 +110,17 @@ neither of them knows timber exists.
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |
 | `site/` | the site, Astro with Starlight (`site/README.md`) |
 | `devenv.nix` | the shell: moon through proto, bun, and Playwright with its Chromium |
-| `set-version.sh` | writes a release's version into every file that carries timber's |
-| `release-commit.sh` | makes a release's commit, one id wherever it runs |
 
 ```sh
 devenv shell -- moon run site:build   # the site, with every internal link checked
 devenv shell -- site-dev              # http://localhost:4321/
 ```
 
-CI releases each push to main that git-cliff finds a new version in.
-main's tree names `0.0.0`. A release's tag names a release commit, cut
-from the pushed commit, that writes the version into every file that
-carries timber's (`release-commit.sh`, `set-version.sh`), so a build of
-the tag says that version with nothing given (record 0031).
-`devenv shell -- release-preview` shows the next release.
+timber's publish names each version of timber from the Conventional
+Commits that main landed, under `cliff.toml`, and tags the commit main
+landed. timber's tree names no version, and its binary names the
+revision it was built from. `devenv shell -- release-preview` shows the
+notes since the newest tag.
 
 ## License
 
