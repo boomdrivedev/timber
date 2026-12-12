@@ -1687,7 +1687,10 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
     let edge = at("  edge ");
     assert!(lines[edge].contains("could not read"), "{printed}");
     assert_eq!(lines[edge + 1], "fatal: unable to access", "{printed}");
-    assert!(lines[at("  preview ")].ends_with("empty"), "{printed}");
+    assert!(
+        lines[at("  preview ")].ends_with("empty, manual"),
+        "{printed}"
+    );
     let stable = at("  stable ");
     assert!(
         lines[stable].contains(&format!(
@@ -2228,7 +2231,7 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
         .position(|l| l.starts_with("  preview "))
         .unwrap_or_else(|| panic!("no preview line: {printed}"));
     let (said, when) = lines[preview]
-        .split_once("empty, as last read ")
+        .split_once("empty, manual, as last read ")
         .unwrap_or_else(|| panic!("preview is not empty as last read: {printed}"));
     assert!(said.trim() == "preview", "{printed}");
     assert!(when.starts_with("20") && when.ends_with('Z'), "{printed}");

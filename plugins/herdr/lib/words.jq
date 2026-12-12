@@ -122,9 +122,11 @@ def landing_lines:
   else [] end;
 
 # How a channel moves, as the command line says it, from the channel's
-# `bound_to` and `prereleases`.
-def moves_words: if .bound_to != null then ", bound to \(.bound_to | clean)"
-  elif .prereleases == true then ", prereleases too" else "" end;
+# `policy`, `bound_to` and `prereleases`: its policy, then its binding,
+# then its prereleases.
+def moves_words: (if .policy != null then ", \(.policy | clean)" else "" end)
+  + (if .bound_to != null then ", bound to \(.bound_to | clean)" else "" end)
+  + (if .prereleases == true then ", prereleases too" else "" end);
 
 # A chain read as the host last read it says when, the source's words
 # beneath.
