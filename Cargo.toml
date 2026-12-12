@@ -15,7 +15,7 @@ members = [
 # that carries timber's (set-version.sh, release-commit.sh), so a build
 # takes its version from the tree alone and the binary says it
 # (timbers-own-github-release-tags-a-release-commit).
-version = "0.0.0"
+version = "0.16.1"
 edition = "2021"
 # Each user takes timber under one of the two licenses, LICENSE-MIT or
 # LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).
