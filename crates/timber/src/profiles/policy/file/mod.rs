@@ -998,21 +998,23 @@ fn scopes(components: &[ComponentName]) -> Vec<Option<ComponentName>> {
 }
 
 /// The fragment's table `given` laid beneath the table `written` the
-/// repository writes for the same channel and component: the fragment's
-/// keys where the repository writes none, `on_each_publish` and
-/// `bound_to` replaced together where it writes either, and with them the
-/// fragment's `prereleases` unless it writes its own
-/// (a-channel-is-its-component-and-its-name); the fragment's `held` mark
-/// never in force.
+/// repository writes for the same channel and component: each key the
+/// repository writes replacing the fragment's alone, and the fragment's
+/// key wherever it writes none; the fragment's `prereleases` left out
+/// where the repository's `policy` makes the channel manual or its
+/// `bound_to` binds it, unless it writes its own, since only an auto
+/// channel bound to none takes prereleases
+/// (a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
+/// the fragment's `held` mark never in force.
 fn laid(given: &toml::Table, written: Option<&toml::Table>) -> toml::Table {
     let mut table = given.clone();
     table.remove("held");
     let Some(written) = written else {
         return table;
     };
-    if written.contains_key("on_each_publish") || written.contains_key("bound_to") {
-        table.remove("on_each_publish");
-        table.remove("bound_to");
+    let manual = written.get("policy").and_then(toml::Value::as_str) == Some("manual");
+    if (manual || written.contains_key("bound_to")) && !written.contains_key("prereleases") {
         table.remove("prereleases");
     }
     table.extend(written.clone());

@@ -834,6 +834,68 @@ fn a_line_under_a_given_changes_how_it_moves() {
     }
 }
 
+// Requirement: A key the repository writes replaces the fragment's
+
+/// Each key the repository writes under a given replaces the fragment's
+/// alone: `stable` made auto stays bound to `beta`, so it moves at each
+/// `timber follow` that moves `beta`, and `beta` made manual is bound to
+/// no channel
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[test]
+fn a_key_the_repository_writes_replaces_the_fragments_alone() {
+    let repo = Repo::new();
+    for (line, moved) in [
+        (
+            "[channels.stable]\npolicy = \"auto\"\n",
+            vec![
+                auto(id(None, "beta")),
+                bound(auto(id(None, "stable")), "beta"),
+            ],
+        ),
+        (
+            "[channels.beta]\npolicy = \"manual\"\n",
+            vec![
+                manual(id(None, "beta")),
+                bound(manual(id(None, "stable")), "beta"),
+            ],
+        ),
+    ] {
+        let at = repo.at(line);
+        assert_eq!(repo.policy().listed(&at), Ok(moved), "{line}");
+    }
+}
+
+/// A held given, auto and taking prereleases, that the repository binds
+/// is read auto and bound with no prereleases, the fragment's left out;
+/// and where the repository writes its own `prereleases` beside
+/// `bound_to`, its table is unreadable naming the table and the key (37,
+/// C.10).
+#[test]
+fn a_given_the_repository_binds_takes_no_prereleases_of_the_fragments() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.canary]\nbound_to = \"beta\"\n");
+    let listed = repo.holding().listed(&at);
+    let mut in_force = givens(None);
+    in_force.push(bound(auto(id(None, "canary")), "beta"));
+    assert_eq!(listed, Ok(sorted(in_force)));
+
+    for line in [
+        "[channels.canary]\nbound_to = \"beta\"\nprereleases = true\n",
+        "[channels.next]\nbound_to = \"beta\"\nprereleases = true\n",
+    ] {
+        let at = repo.at(line);
+        let Err(SeamError::Unreadable(u)) = repo.holding().channels(&at) else {
+            panic!("{line} was read");
+        };
+        let said = u.said.unwrap_or_default();
+        let table = line.lines().next().unwrap();
+        assert!(
+            said.starts_with(&format!("{table} names prereleases,")),
+            "{line}: {said}"
+        );
+    }
+}
+
 // Requirement: The profile lists the channels the file declares
 
 /// Two components' channels, each with its component and its gate, by
