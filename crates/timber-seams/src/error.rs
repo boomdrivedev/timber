@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use crate::{
     ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
-    Digest, InstallationName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName,
-    RequiredClaim, Revision, SignerId,
+    Digest, InstallationName, Moved, Moves, Outcome, OutputName, PolicyDigests, Ran,
+    RepositoryName, RequiredClaim, Revision, SignerId,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -377,12 +377,19 @@ pub enum Why {
         channel: ChannelId,
         bound_to: ChannelId,
     },
-    /// `asker` asked for `channel` to move, and the channel's policy
-    /// lets only `approvers` ask (offering-is-never-trusting).
+    /// `asker` asked for `channel` to move, and the channel's counted
+    /// policy lets only `approvers` ask (offering-is-never-trusting);
+    /// where `asker` is an approver of the landed head's policy alone,
+    /// `waits` names the head, whose change of the approvers waits for
+    /// one of them to sign it. A refusal that names none writes none, so
+    /// one recorded before reads back as it was
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     NotApprover {
         channel: ChannelId,
         asker: SignerId,
         approvers: Vec<SignerId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waits: Option<Revision>,
     },
     /// `signer` signed the policy's move of `channel`, and the channel's
     /// policy names only `promoters` as the signers that may sign it
@@ -514,8 +521,39 @@ pub enum Why {
     /// no approver and lets no member claim a promotion
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
     NoMember { channel: ChannelId },
+    /// A signed policy given to be recorded holds a claim of `kind`, and a
+    /// signed policy is of the kind `policy_change`
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    NotAPolicyChange { kind: ClaimKind },
+    /// A signed policy names `names` at `revision`, and the policy and its
+    /// roots at that revision are `is`
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    SignedOther {
+        revision: Revision,
+        names: PolicyDigests,
+        is: PolicyDigests,
+    },
+    /// `signer`'s signed policy would move no channel's counted policy, or
+    /// is over a revision before one that counted as it landed for a
+    /// channel it would move: each channel in `waiting` waits on a change
+    /// that the counted
+    /// approvers it names may sign, and no change waits where it is empty
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    CountsForNoChannel {
+        signer: SignerId,
+        waiting: Vec<Waiting>,
+    },
     /// A refusal that names nothing beyond the source's own words.
     Said,
+}
+
+/// A channel whose change of approvers waits, and the counted approvers
+/// who may sign it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    pub channel: ChannelId,
+    pub may_sign: Vec<SignerId>,
 }
 
 /// Why an artifact's build record is wanting
@@ -726,11 +764,21 @@ impl fmt::Display for Why {
                 channel,
                 asker,
                 approvers,
-            } => write!(
-                f,
-                "{asker} may not ask for {channel}; ask one of {}: a person's move is signed by a member",
-                list(approvers)
-            ),
+                waits,
+            } => {
+                write!(
+                    f,
+                    "{asker} may not ask for {channel}; ask one of {}: a person's move is signed by a member",
+                    list(approvers)
+                )?;
+                match waits {
+                    Some(head) => write!(
+                        f,
+                        "; the change of its approvers at {head} waits for one of them to sign it"
+                    ),
+                    None => Ok(()),
+                }
+            }
             Why::NotPromoter {
                 channel,
                 signer,
@@ -897,6 +945,35 @@ impl fmt::Display for Why {
                 f,
                 "no member may sign a person's move of {channel}; its policy names no member as an approver or as a signer that may claim a promotion"
             ),
+            Why::NotAPolicyChange { kind } => write!(
+                f,
+                "the signed claim is of the kind {kind}; a signed policy is of the kind policy_change"
+            ),
+            Why::SignedOther {
+                revision,
+                names,
+                is,
+            } => write!(
+                f,
+                "the signed policy names {names} at {revision}, and at {revision} they are {is}"
+            ),
+            Why::CountsForNoChannel { signer, waiting } if waiting.is_empty() => write!(
+                f,
+                "{signer}'s signed policy counts for no channel: no change waits"
+            ),
+            Why::CountsForNoChannel { signer, waiting } => write!(
+                f,
+                "{signer}'s signed policy counts for no channel; {}",
+                waiting
+                    .iter()
+                    .map(|w| format!(
+                        "the change of {} waits for one of {} to sign it",
+                        w.channel,
+                        list(&w.may_sign)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1017,6 +1094,114 @@ mod tests {
                 prop_assert_eq!(utc(read), text);
             }
         }
+    }
+
+    fn stable() -> ChannelId {
+        ChannelId::new(None, crate::ChannelName::new("stable"))
+    }
+
+    fn acme(digest: &[u8]) -> PolicyDigests {
+        PolicyDigests {
+            policy: Digest::of(b"[signers.chuck]"),
+            roots: vec![crate::RootFile {
+                name: "acme".into(),
+                path: ".config/timber/roots/acme.json".into(),
+                digest: Digest::of(digest),
+            }],
+        }
+    }
+
+    /// Each refusal of a signed policy reads back from its JSON, naming
+    /// what it names, and says it in words
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn each_refusal_of_a_signed_policy_reads_back_naming_what_it_names() {
+        let kind = Why::NotAPolicyChange {
+            kind: ClaimKind::Promotion,
+        };
+        assert_eq!(
+            kind.to_string(),
+            "the signed claim is of the kind promotion; a signed policy is of the kind policy_change"
+        );
+
+        let other = Why::SignedOther {
+            revision: Revision::new("4f2a9c1"),
+            names: acme(b"another"),
+            is: acme(b"acme's root"),
+        };
+        let words = other.to_string();
+        assert!(words.contains("4f2a9c1"), "{words}");
+        assert!(
+            words.contains(&Digest::of(b"another").to_string()),
+            "{words}"
+        );
+        assert!(
+            words.contains(&Digest::of(b"acme's root").to_string()),
+            "{words}"
+        );
+        assert!(words.contains(".config/timber/roots/acme.json"), "{words}");
+
+        let waiting = Why::CountsForNoChannel {
+            signer: SignerId::new("alice"),
+            waiting: vec![Waiting {
+                channel: stable(),
+                may_sign: vec![SignerId::new("chuck")],
+            }],
+        };
+        assert_eq!(
+            waiting.to_string(),
+            "alice's signed policy counts for no channel; the change of stable waits for one of chuck to sign it"
+        );
+        let none = Why::CountsForNoChannel {
+            signer: SignerId::new("chuck"),
+            waiting: vec![],
+        };
+        assert_eq!(
+            none.to_string(),
+            "chuck's signed policy counts for no channel: no change waits"
+        );
+        for why in [kind, other, waiting, none] {
+            crate::round_trip(why);
+        }
+    }
+
+    /// A person's refusal names the change that waits where it is set,
+    /// and one recorded before, naming none, reads back and is written as
+    /// it was (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn a_persons_refusal_names_the_change_that_waits_and_one_from_before_reads_as_it_was() {
+        let waits = Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new("alice"),
+            approvers: vec![SignerId::new("chuck")],
+            waits: Some(Revision::new("4f2a9c1")),
+        };
+        assert_eq!(
+            waits.to_string(),
+            "alice may not ask for stable; ask one of chuck: a person's move is signed by a member; the change of its approvers at 4f2a9c1 waits for one of them to sign it"
+        );
+        crate::round_trip(waits);
+
+        let before = json!({"not_approver": {
+            "channel": {"component": null, "name": "stable"},
+            "asker": "alice",
+            "approvers": ["chuck"],
+        }});
+        let read: Why = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(
+            read,
+            Why::NotApprover {
+                channel: stable(),
+                asker: SignerId::new("alice"),
+                approvers: vec![SignerId::new("chuck")],
+                waits: None,
+            }
+        );
+        assert_eq!(serde_json::to_value(&read).unwrap(), before);
+        assert_eq!(
+            read.to_string(),
+            "alice may not ask for stable; ask one of chuck: a person's move is signed by a member"
+        );
     }
 
     #[test]

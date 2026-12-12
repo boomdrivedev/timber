@@ -108,6 +108,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[9, 32],
             run: a_keys_persons_move_at_an_apply,
         },
+        Scenario {
+            name: "a change that waits at an apply",
+            plays: None,
+            cites: &[9, 143],
+            run: a_change_that_waits_at_an_apply,
+        },
     ]
 }
 
@@ -293,6 +299,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(report),
+            waits: None,
         }),
         "the apply named another installation, channel, version or report"
     );
@@ -752,6 +759,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(report),
+            waits: None,
         }),
         "an installation applied by CI was applied otherwise than one naming nothing"
     );
@@ -787,6 +795,32 @@ fn a_keys_persons_move_at_an_apply(world: &FakeWorld) {
         Why::NotAMember {
             channel: channel(STABLE),
             signer: SignerId::new("desk"),
+        },
+    );
+}
+
+/// `stable`'s counted approver `chuck`, the head adding `alice` with no
+/// signed policy over it, and `stable`'s head a move `alice` signed: the
+/// apply is refused naming her, `chuck` and the head's revision, and the
+/// fake target is asked nothing
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn a_change_that_waits_at_an_apply(world: &FakeWorld) {
+    let (first, second) = applying(world);
+    world.approvers_change(STABLE);
+    head_moved(
+        world,
+        crate::world::ALICE,
+        (Some(Asker::Person), None),
+        Some(&second),
+        &first,
+    );
+    stopped(
+        world,
+        Why::NotApprover {
+            channel: channel(STABLE),
+            asker: SignerId::new(crate::world::ALICE),
+            approvers: vec![SignerId::new(CHUCK)],
+            waits: Some(world.head.clone()),
         },
     );
 }

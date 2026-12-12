@@ -169,6 +169,42 @@ pub fn chuck() -> NamedSigner {
     }
 }
 
+/// The person a change of the approvers adds: a member under `acme`,
+/// whom the fake signer tells as `mbr_alice` once a test makes her one.
+pub const ALICE: &str = "alice";
+
+/// `alice`, listed as `mbr_alice` under `acme`, who may claim a promotion.
+pub fn alice() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(ALICE),
+        verified_by: "mbr_alice@acme".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(acme()),
+    }
+}
+
+/// `required` with its approvers named as `approvers`.
+pub fn naming(
+    required: &timber_seams::Required,
+    approvers: Vec<NamedSigner>,
+) -> timber_seams::Required {
+    match required {
+        timber_seams::Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            ..
+        } => timber_seams::Required::Channel {
+            claims: claims.clone(),
+            bound_to: bound_to.clone(),
+            promoted_by: promoted_by.clone(),
+            approvers: timber_seams::Approvers::Named(approvers),
+        },
+        other => other.clone(),
+    }
+}
+
 /// The statement of the move `asked` answered, signed by `signer` as the
 /// fake signer signs on the member's own device; a panic where the ask
 /// answered no move.
@@ -226,6 +262,60 @@ pub fn person_moves(
 }
 
 impl World {
+    /// `channel`'s approvers changed by the head and no signature over it
+    /// held: the first policy at `start`, landed, whose policy for the
+    /// channel is the one every revision answers, and at the head
+    /// `required` naming `chuck` and `alice`, a member the fake signer
+    /// tells; a signature over the head is about its own digest and
+    /// `acme`'s file
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn approvers_change(
+        &self,
+        channel: &timber_seams::ChannelId,
+        required: &timber_seams::Required,
+    ) {
+        self.fakes.landing.land(&self.main, &self.start);
+        self.fakes
+            .signer
+            .member(&SignerId::new(ALICE), &MemberId::new("mbr_alice"), &acme());
+        self.fakes.policy.first_policy(&self.start);
+        self.fakes.policy.require_at(
+            &self.head,
+            timber_seams::Audience::Channel(channel.clone()),
+            naming(required, vec![chuck(), alice()]),
+        );
+        self.fakes.policy.signs_over(
+            &self.head,
+            timber_seams::SignedOver {
+                policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
+                roots: vec![timber_seams::RootFile {
+                    name: "acme".into(),
+                    path: ".config/timber/roots/acme.json".into(),
+                    digest: Digest::of(&acme().bytes),
+                }],
+                members: vec![chuck(), alice()],
+            },
+        );
+    }
+
+    /// `signer`'s signed policy over the policy at `at`, signed on a
+    /// device of their own.
+    pub fn policy_signed(&self, at: &Revision, signer: &str) -> timber_seams::SignedPolicy {
+        let over = timber_seams::Policy::signed_over(&self.fakes.policy, at).unwrap();
+        let claim = timber_seams::PolicyChange {
+            roots: over.roots.clone(),
+        }
+        .claim(over.policy.clone(), at.clone());
+        let device = FakeSigner::new();
+        device.hold(&SignerId::new(signer));
+        timber_seams::SignedPolicy {
+            branch: self.main.clone(),
+            revision: at.clone(),
+            policy: over.policy,
+            envelope: device.sign(&claim, &SignerId::new(signer)).unwrap(),
+        }
+    }
+
     /// A person's move `ask` asks over the world's fakes, signed by
     /// `chuck` and recorded ([`person_moves`]).
     pub fn chuck_moves(&self, ask: &PromoteAsk) -> SeamResult<Promoted> {
@@ -674,6 +764,9 @@ impl timber_seams::Ledger for NoNotes {
     }
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
         self.0.policies()
+    }
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.0.signed_policies()
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()

@@ -183,6 +183,9 @@ impl Ledger for DriveRig {
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.alone(|alone| alone.policies())
     }
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.alone(|alone| alone.signed_policies())
+    }
     fn sync(&self) -> SeamResult<StoreSync> {
         self.alone(|alone| alone.sync())
     }
@@ -284,6 +287,7 @@ fn the_keepers_group_over_timber_local() {
             "a keeper read from its source, then cut off",
             "a keeper never read from its source",
             "a policy recorded as last read",
+            "signed policies as last read",
         ],
         "{report:?}"
     );

@@ -727,6 +727,7 @@ fn each_kind_counted_through_its_own_list(world: &FakeWorld) {
             channel: beta.channel.clone(),
             asker: SignerId::new("ci"),
             approvers: vec![SignerId::new("desk")],
+            waits: None,
         }
     );
     assert_eq!(
@@ -1337,6 +1338,7 @@ fn a_persons_move_by_mains_ci_job(world: &FakeWorld) {
             channel: stable.clone(),
             asker: SignerId::new(CI),
             approvers: vec![SignerId::new(crate::world::CHUCK)],
+            waits: None,
         },
         "a person's move main's CI job signed was refused for another reason"
     );

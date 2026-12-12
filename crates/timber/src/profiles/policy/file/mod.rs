@@ -16,7 +16,12 @@
 //! `address`, the one https URL where it answers
 //! (an-installations-address-is-declared-in-its-policy). It leaves every
 //! other reader's keys alone. The file is read with git and parsed once at a revision, and
-//! that one parse serves every operation:
+//! that one parse serves every operation, what a member's signature over
+//! the policy is about among them: the SHA-256 of the file's bytes and of
+//! each root file's, with the members that may claim a promotion. The
+//! first policy is read along the revision's first-parent line, from the
+//! revisions git lists as changing the file
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it):
 //!
 //! ```toml
 //! [[component]]
@@ -263,10 +268,10 @@ use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
+    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
     InstallationAddress, InstallationName, Keeping, Moves, NamedSigner, OutputName, Policy,
-    PolicyChannels, Required, RequiredClaim, Revision, Root, Seam, SeamError, SeamResult, SignerId,
-    Source, TargetProfile, TargetTable,
+    PolicyChannels, Required, RequiredClaim, Revision, Root, RootFile, Seam, SeamError, SeamResult,
+    SignedOver, SignerId, Source, TargetProfile, TargetTable,
 };
 use timber_verify::trust::PASSKEY;
 use toml::Spanned;
@@ -427,11 +432,13 @@ struct InstallationTable {
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
-/// and as written in the file's order, each member with its root.
+/// and as written in the file's order, each member with its root, and
+/// each root file it names, by name, with its path and its digest.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
+    roots: Vec<RootFile>,
 }
 
 /// One claim an audience requires, its signers by their names in
@@ -601,6 +608,47 @@ impl PolicyFile {
             &|path| self.blob(&commit, path),
         )
     }
+
+    /// The first policy reached from `revision`: the revisions git lists
+    /// on its first-parent line that change the policy file, oldest first,
+    /// `revision` among them, each read in turn until one lets a member
+    /// claim a promotion ([`first_of`]); the fragment read first and the
+    /// revision resolved before anything is listed
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.givens()?;
+        let commit = self.commit(revision)?;
+        let listed = self.git(
+            &[
+                "rev-list",
+                "--first-parent",
+                "--reverse",
+                &commit,
+                "--",
+                POLICY_FILE,
+            ],
+            &[0],
+        )?;
+        let line = String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(Revision::new)
+            .collect::<Vec<_>>();
+        Ok(first_of(&line, &|at| self.at(at)))
+    }
+}
+
+/// The first of `line`, oldest first, whose policy lets a member claim a
+/// promotion, as `at` reads it; none where none does. A revision whose
+/// policy cannot be read lets none.
+fn first_of(
+    line: &[Revision],
+    at: &dyn Fn(&Revision) -> SeamResult<AtRevision>,
+) -> Option<Revision> {
+    line.iter()
+        .find(|revision| at(revision).is_ok_and(|read| !read.signed_over().members.is_empty()))
+        .cloned()
 }
 
 /// The policy file as one revision's tree holds it, parsed whole with its
@@ -610,6 +658,7 @@ struct AtRevision {
     source: Source,
     revision: Revision,
     givens: Givens,
+    policy: Digest,
     read: Option<Read>,
 }
 
@@ -630,6 +679,7 @@ impl AtRevision {
             source,
             revision,
             givens,
+            policy: Digest::of(text.as_deref().unwrap_or_default()),
             read: None,
         };
         let Some(bytes) = text else {
@@ -641,8 +691,14 @@ impl AtRevision {
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.before = top.remove(TABLE_OF_BEFORE);
         let mut roots = BTreeMap::new();
+        let mut files = Vec::new();
         for (name, table) in &file.roots {
-            let read = root(name, table, blob)?.map_err(unreadable)?;
+            let (read, path) = root(name, table, blob)?.map_err(unreadable)?;
+            files.push(RootFile {
+                name: name.clone(),
+                path,
+                digest: Digest::of(&read.bytes),
+            });
             roots.insert(name.clone(), read);
         }
         let mut written = Vec::new();
@@ -658,8 +714,32 @@ impl AtRevision {
             file,
             signers,
             written,
+            roots: files,
         });
         Ok(at)
+    }
+
+    /// What a member's signature over the policy at this revision is
+    /// about: the SHA-256 of the file's bytes, of no bytes where the tree
+    /// holds none; each root it names by name, with its path and the
+    /// SHA-256 of its file's bytes; and each member that may claim a
+    /// promotion, in the file's order
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn signed_over(&self) -> SignedOver {
+        match &self.read {
+            None => SignedOver {
+                policy: self.policy.clone(),
+                ..SignedOver::nothing()
+            },
+            Some(read) => SignedOver {
+                policy: self.policy.clone(),
+                roots: read.roots.clone(),
+                members: may_claim(
+                    read.written.iter().filter(|s| s.root.is_some()),
+                    ClaimKind::Promotion,
+                ),
+            },
+        }
     }
 
     /// Unreadable naming the file and the revision, with `said`.
@@ -1749,6 +1829,14 @@ fn claims_of(
                 "{table} requires an acceptance, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
             ));
         }
+        // No require names a change of the policy: a member signs one as
+        // an approver of the counted policy
+        // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+        if entry.kind == ClaimKind::PolicyChange {
+            return Err(format!(
+                "{table} requires a policy_change, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
+            ));
+        }
         if entry.kind == ClaimKind::Report {
             return Err(format!(
                 "{table} requires a report, and a report names its installation: it is required of the installations an after names, by the channel it makes (C.10)"
@@ -1788,7 +1876,8 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::Promotion
         | ClaimKind::LayoutPolicy
         | ClaimKind::Report
-        | ClaimKind::Link => AskedOf::Every,
+        | ClaimKind::Link
+        | ClaimKind::PolicyChange => AskedOf::Every,
         ClaimKind::Verdict
         | ClaimKind::Test
         | ClaimKind::Review
@@ -1909,8 +1998,8 @@ fn channel_policy(
 /// root naming a certificate authority and a log (143,
 /// another-systems-root-counts-only-where-the-policy-names-it); git's
 /// answer where it cannot read the tree, and the words why the table
-/// cannot be read otherwise.
-fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<Root, String>> {
+/// cannot be read otherwise. Beside the root, the path its file is read at.
+fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<(Root, String), String>> {
     let header = format!("[roots.{name}]");
     if let Some(key) = table.keys().find(|key| key.as_str() != TRUSTED_ROOT) {
         return Ok(Err(format!(
@@ -1938,9 +2027,14 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<Root, 
         )));
     };
     Ok(trusted(&bytes)
-        .map(|()| Root {
-            name: name.to_string(),
-            bytes,
+        .map(|()| {
+            (
+                Root {
+                    name: name.to_string(),
+                    bytes,
+                },
+                path.clone(),
+            )
         })
         .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
 }
@@ -2181,6 +2275,14 @@ impl Policy for PolicyFile {
 
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
         self.at(revision)?.declarations()
+    }
+
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
+        Ok(self.at(revision)?.signed_over())
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        PolicyFile::first_counted(self, revision)
     }
 }
 

@@ -275,21 +275,59 @@ pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("at"))
 });
 
+/// Each signed policy, by the sequence of its event, with the envelope as
+/// the event holds it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+pub static SIGNED_POLICIES: LazyLock<Table> = LazyLock::new(|| {
+    Table::new("signed_policies")
+        .column(Column::integer("seq").primary_key())
+        .column(Column::text("repository"))
+        .column(Column::text("branch"))
+        .column(Column::text("revision"))
+        .column(Column::text("policy"))
+        .column(Column::text("digest"))
+        .column(Column::text("envelope"))
+});
+
 /// The sequence of the event a materializer is given, its place in the
 /// store's log.
 fn seq(context: &MaterializeContext<'_>) -> Value {
     json!(context.event.seq_num.global)
 }
 
-/// The store's LiveStore schema: its five tables, and the materializer of
+/// The store's LiveStore schema: its six tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
 /// read again leaves one row, and every event is a row
 /// (timbers-records-are-events-of-its-store-for-each-drive). A store
 /// written under the first four takes the table `policies` at its next
-/// opening, and one written before `publishes` kept links takes its
+/// opening, one written before signed policies takes `signed_policies`,
+/// and one written before `publishes` kept links takes its
 /// columns `link_digest` and `link`, its rows written again from the
 /// events, each event before links with neither.
 pub fn schema() -> Arc<Schema> {
+    let signed = &*SIGNED_POLICIES;
+    five_tables()
+        .table(signed.clone())
+        .materialize::<v1::PolicySigned, _>(move |e, context| {
+            row(
+                signed,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("branch", json!(e.branch)),
+                    ("revision", json!(e.revision.0)),
+                    ("policy", json!(e.policy.0)),
+                    ("digest", json!(e.digest.0)),
+                    ("envelope", json!(e.envelope.0)),
+                ],
+            )
+        })
+        .build()
+}
+
+/// The schema's first five tables, the four and the policies, with their
+/// materializers, as the store was written before it kept signed policies.
+fn five_tables() -> SchemaBuilder {
     let policies = &*POLICIES;
     four_tables()
         .table(policies.clone())
@@ -307,7 +345,6 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )
         })
-        .build()
 }
 
 /// The schema's first four tables, of the publishes, the promotions, the
@@ -605,6 +642,8 @@ mod tests {
                 ("v1.Refused", example("Refused", 0)),
                 ("v1.Refused", example("Refused", 1)),
                 ("v1.Declared", example("Declared", 0)),
+                ("v1.PolicySigned", example("PolicySigned", 0)),
+                ("v1.PolicySigned", example("PolicySigned", 1)),
             ];
             let inputs = events
                 .iter()
@@ -617,8 +656,23 @@ mod tests {
                 ("reports", 1),
                 ("refusals", 2),
                 ("policies", 1),
+                ("signed_policies", 2),
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
+            }
+            let signed = rows(&store, "signed_policies");
+            let first = example("PolicySigned", 0);
+            assert_eq!(signed[0]["seq"], 8);
+            assert_eq!(signed[1]["seq"], 9);
+            for column in [
+                "repository",
+                "branch",
+                "revision",
+                "policy",
+                "digest",
+                "envelope",
+            ] {
+                assert_eq!(signed[0][column], first[column], "{column}");
             }
             let publishes = rows(&store, "publishes");
             let published = example("Published", 0);
@@ -680,6 +734,40 @@ mod tests {
             assert_eq!(policies.len(), 1, "{policies:?}");
             assert_eq!(policies[0]["seq"], 2);
             assert_eq!(rows(&again, "publishes").len(), 1);
+        });
+    }
+
+    /// A store written before signed policies opens with an empty
+    /// `signed_policies` table, its other events read as written, and a
+    /// signed policy recorded then is its table's row
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn a_store_written_before_the_signed_policies_table_opens_with_it() {
+        kit::run(Setup::default(), |kit| async move {
+            let opening = Opening::new(kit.state(), STORE, LOCAL, five_tables().build(), spoken());
+            let before = weir_resident::store::open(
+                opening,
+                kit.tasks().tracker(),
+                kit.tasks().token().child_token(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("the five-table store did not open: {error}"));
+            let input: EventInput = Event::Published(published()).input().unwrap();
+            before.commit(vec![input]).await.unwrap();
+            before.shut().await.unwrap();
+            drop(before);
+
+            let again = opened(&kit, &local(), None).await;
+            assert_eq!(rows(&again, "publishes").len(), 1);
+            assert_eq!(rows(&again, "signed_policies"), Vec::<Value>::new());
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../schema/v1/PolicySigned.schema.json");
+            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let signed = Event::read("v1.PolicySigned", file["examples"][0].clone()).unwrap();
+            again.commit(vec![signed.input().unwrap()]).await.unwrap();
+            let held = rows(&again, "signed_policies");
+            assert_eq!(held.len(), 1, "{held:?}");
+            assert_eq!(held[0]["seq"], 2);
         });
     }
 

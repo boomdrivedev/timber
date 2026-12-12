@@ -50,6 +50,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Subject};
+use crate::counted::{self, Waits};
 use crate::ledger::{held, listed, promotion_of};
 use crate::{
     acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
@@ -82,8 +83,10 @@ pub struct ApplyAsk {
 /// target was asked to apply it, which it is not where the installation
 /// ran it already; what `current` answered before, and what the target's
 /// report says it `running` after, each its digest or its own answer, an
-/// unread one with its reason; and the `report` claim's digest, or the
-/// answer given in its place.
+/// unread one with its reason; the `report` claim's digest, or the
+/// answer given in its place; and, for a person's move, the change of the
+/// channel's approvers that waits, where one does
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Applied {
     pub installation: InstallationName,
@@ -102,6 +105,8 @@ pub struct Applied {
     pub running: SeamResult<Running>,
     #[serde(serialize_with = "one_answer")]
     pub report: SeamResult<Digest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits: Option<Waits>,
 }
 
 /// The body of a report claim, what the host that ran an apply observed
@@ -321,7 +326,11 @@ fn applying(
 
     // 4: the head's move checked as every move is, before the target is
     // asked anything: its signer one the channel's policy at the landed
-    // head names for its kind of move, made in the run its kind asks, the
+    // head names for its kind of move, a person's through the channel's
+    // counted approvers, read from the policy seam and the keeper with no
+    // service
+    // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
+    // made in the run its kind asks, the
     // policy's in a run on the governed branch and a person's in none, the
     // move from where the claim before it moved the channel to, for a
     // bound channel the version one its bound channel's chain held, for
@@ -341,14 +350,29 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let (asker, made) = check::signed(
-        seams,
-        &listed,
-        &required,
-        &head_move.envelope,
-        &head_move.promotion,
-        None,
-    )?;
+    let (asker, made, waits) = if head_move.promotion.asker == Some(Asker::Person) {
+        let counted = counted::counted(seams, history, &at_head, &installation.channel, &required)?;
+        let (asker, made) = counted::signed(
+            seams,
+            &counted,
+            &listed,
+            &required,
+            &head_move.envelope,
+            &head_move.promotion,
+            None,
+        )?;
+        (asker, made, counted.waits)
+    } else {
+        let (asker, made) = check::signed(
+            seams,
+            &listed,
+            &required,
+            &head_move.envelope,
+            &head_move.promotion,
+            None,
+        )?;
+        (asker, made, None)
+    };
     check::ran(&ask.branch, asker, &made)?;
     check::moves_from(
         &installation.channel,
@@ -432,6 +456,7 @@ fn applying(
         current,
         running,
         report,
+        waits,
     })
 }
 

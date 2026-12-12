@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A signed policy",
+  "description": "A member signed the policy at a landed revision: the claim whole, as signed, about the policy file's digest, naming each root file with its digest. It counts for each channel whose counted approvers include its signer, once its policy changes who signs a person's move.",
+  "x-permission": "timber.promote",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repository", "branch", "revision", "policy", "digest", "envelope"],
+  "properties": {
+    "repository": { "$ref": "shared.schema.json#/$defs/repository" },
+    "branch": {
+      "description": "The branch whose landed revision the policy was read at.",
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "description": "The landed revision the signed policy is of.",
+      "$ref": "shared.schema.json#/$defs/revision"
+    },
+    "policy": {
+      "description": "The digest of the policy file at the revision, the claim's subject.",
+      "$ref": "shared.schema.json#/$defs/digest"
+    },
+    "digest": {
+      "description": "The digest of the signed policy's envelope.",
+      "$ref": "shared.schema.json#/$defs/digest"
+    },
+    "envelope": { "$ref": "shared.schema.json#/$defs/envelope" }
+  },
+  "examples": [
+    {
+      "repository": "acme/app",
+      "branch": "main",
+      "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+      "policy": "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+      "digest": "sha256:9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f",
+      "envelope": "eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0="
+    },
+    {
+      "repository": "acme/app",
+      "branch": "main",
+      "revision": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+      "policy": "sha256:fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+      "digest": "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "envelope": "eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0="
+    }
+  ]
+}
