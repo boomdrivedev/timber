@@ -201,9 +201,10 @@ and nothing SHALL be recorded.
 
 A signed policy given to be recorded SHALL count for no channel where a
 landed revision on the head's first-parent line after its revision, up to
-the head, names that channel's counted approvers. That revision counted
-for the channel as it landed, so the signed policy is over a revision
-before the counted one.
+the head, names the counted approvers of any channel it would move. That
+revision counted for the channel as it landed. The record SHALL refuse
+the signed policy whole, though it would move another channel too, since
+each check counts a held signed policy for every channel.
 
 #### Scenario: A signed policy over a revision before one that counted as it landed
 
@@ -214,6 +215,11 @@ before the counted one.
 
 - **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice` and `chuck` signs its statement, revision B removes `alice`, revision C adds `dana`, and `chuck`'s signed policy over A is recorded with C as the head
 - **THEN** it is refused, naming `stable` with `chuck` as who may sign, nothing is held, and `stable`'s counted approver stays `chuck`
+
+#### Scenario: A signed policy over a revision before one that counted as it landed for one channel of two
+
+- **WHEN** `stable`'s and `edge`'s first approver is `chuck`, revision A adds `alice` to `stable` and `dana` to `edge` and `chuck` signs its statement, revision B then lands removing `alice` from `stable` and keeping `dana` on `edge`, so B counts for `stable` as it lands, and `chuck`'s signed policy over A is recorded with B as the head
+- **THEN** it is refused, naming `edge` with `chuck` as who may sign, nothing is held, `stable`'s counted policy stays at B with `chuck` alone, and a move of `stable` that `alice` signs is refused; once `chuck`'s signed policy over B is recorded, it is held naming `edge` alone, and `stable`'s counted policy stays at B with `chuck` alone
 
 #### Scenario: A signed policy over a revision before another change
 

@@ -292,20 +292,31 @@ does these steps in order:
 3. It compares the claim with `signed_over(revision)` and refuses other
    digests (`Why::SignedOther { revision, names, is }`).
 4. It works out each channel in force at the head twice: with the signed
-   policies held, and with this one added after them. A channel's
-   counted revision does not move where a landed revision on the head's
-   first-parent line after the signed policy's revision, up to the head,
-   names the channel's counted approvers: that revision counted as it
-   landed, and the signed policy is over a revision before it. It
-   refuses the signed policy where no channel's counted revision moves
-   (`Why::CountsForNoChannel { signer, waiting }`, where `waiting` names
-   each channel whose change waits with who may sign it, and is empty
-   where none waits).
+   policies held, and with this one added after them. For each channel
+   whose counted revision moves, it walks the head's first-parent line
+   after the signed policy's revision, up to the head, for a landed
+   revision that names the channel's counted approvers: that revision
+   counted as it landed, and the signed policy is over a revision before
+   it. Where it finds one for any channel, the signed policy counts for
+   no channel, though it would move another, since each check counts a
+   held signed policy for every channel whose counted approvers include
+   its signer (Decisions 1 and 4). It refuses the signed policy where it
+   counts for no channel (`Why::CountsForNoChannel { signer, waiting }`,
+   where `waiting` names each channel whose change waits with who may
+   sign it, and is empty where none waits). A member then signs the
+   head's statement, which counts for each channel whose change waits.
 5. It records `Record::SignedPolicy` and answers the channels the signed
    policy counts for.
 
 Each refusal is recorded as the act `policy`, naming the branch and the
 revision where they were read.
+
+Alternative: hold, with each signed policy, the channels it counted for
+at its record, and count it at each check for those alone. The event and
+the table would then carry channels that no member signed, and the
+signed policy would count for a channel by a record the store holds
+rather than by the repository and the signature, which Decision 4 keeps
+over the whole policy.
 
 ### 8. `timber policy` names the counted approvers, and `--signed` records
 
@@ -370,11 +381,13 @@ The tasks propose these, with this change's design as their provenance:
   each signed policy's revision. → The walk stops at the first member.
   Signed policies are few. Every read is local git.
 - [A signature over an earlier revision] A member signs A's statement,
-  and B lands before it is recorded, naming the counted approvers again.
-  The record refuses the signature over A, since B counted as it landed,
-  and so `timber policy --signed` reads the policy at each landed
-  revision between A and the head. → A member signs the head's
-  statement, as `timber policy` shows it, and the record then reads none.
+  and B lands before it is recorded, naming the counted approvers of one
+  channel again. The record refuses the signature over A whole, since B
+  counted for that channel as it landed, though A's change of another
+  channel still waits, and so `timber policy --signed` reads the policy
+  at each landed revision between A and the head. → A member signs the
+  head's statement, as `timber policy` shows it, which counts for each
+  channel whose change waits, and the record then reads none.
 - [A host whose history lags] The record reads the head from the host's
   local history. A host whose copy of the branch lags the landed head may
   hold a signature over a revision before one that counted as it landed,
