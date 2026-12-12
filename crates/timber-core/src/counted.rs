@@ -157,7 +157,7 @@ pub fn counted_with(
 
 /// [`counted_with`], the signed policies asked of `signed` once the first
 /// policy is found.
-fn counted_from(
+pub fn counted_from(
     seams: &Seams,
     history: &History,
     at_head: &Landed,

@@ -263,6 +263,7 @@ mod tests {
                 in_force: vec![],
                 held: vec![],
             }),
+            signed_policies: Ok(timber_seams::Read::Source),
         };
         let mut out = Vec::new();
         text(&mut out, &in_force).unwrap();
