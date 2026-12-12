@@ -132,6 +132,20 @@ const builtFaults = (kind) =>
     .filter((f) => f.kind === kind)
     .map((f) => f.message);
 
+// The href of each link that `selector` matches in the built page at
+// `path`, relative to dist/, in the page's order.
+const hrefs = (path, selector) => {
+  const found = [];
+  new HTMLRewriter()
+    .on(selector, {
+      element(el) {
+        found.push(el.getAttribute("href"));
+      },
+    })
+    .transform(readFileSync(join(dist, path), "utf8"));
+  return found;
+};
+
 describe("the built site", () => {
   test("holds a start page and no CNAME", () => {
     expect(existsSync(join(dist, "index.html"))).toBe(true);
@@ -152,5 +166,10 @@ describe("the built site", () => {
 
   test("holds no amount of money", () => {
     expect(builtFaults("price")).toEqual([]);
+  });
+
+  test("starts the documentation at its overview", () => {
+    expect(existsSync(join(dist, "overview/index.html"))).toBe(true);
+    expect(hrefs("how-it-works/index.html", "nav.sidebar a[href]")[0]).toBe("/overview/");
   });
 });
