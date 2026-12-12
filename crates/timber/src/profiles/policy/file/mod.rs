@@ -68,14 +68,20 @@
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
 //! # A line under web's given stable: a rebuild after the claims each
-//! # version requires, stable still bound to beta, and only chuck may sign
-//! # a person's move of it.
+//! # version requires, stable still manual and bound to beta, and only
+//! # chuck may sign a person's move of it.
 //! [channels.web.stable]
 //! require = [{ kind = "rebuild", signers = ["box"] }]
 //! approvers = ["chuck"]
 //!
-//! # prod waits on a yes: its own channel, prod, bound to stable, which
-//! # only chuck may move by hand. Its target is named by its profile, the
+//! # A channel of cli's own, auto: the policy's move moves it to each
+//! # publish whose required checks pass, prereleases too.
+//! [channels.cli.edge]
+//! policy = "auto"
+//! prereleases = true
+//!
+//! # prod waits on a yes: its own channel, prod, manual and bound to
+//! # stable, which only chuck may move by hand. Its target is named by its profile, the
 //! # one key of its target table, whose table is the target's own.
 //! [installations.web.prod]
 //! channel = "stable"
@@ -85,8 +91,8 @@
 //! [installations.web.prod.target.pushed]
 //! at = "a place of the target's own"
 //!
-//! # eu comes after prod: its own channel, eu, bound to prod, moving only
-//! # to what prod last reported, a report deployer may make. The
+//! # eu comes after prod: its own channel, eu, auto and bound to prod,
+//! # moving only to what prod last reported, a report deployer may make. The
 //! # repository's CI runs its apply, and it answers at its address.
 //! [installations.web.eu]
 //! channel = "stable"
@@ -141,9 +147,12 @@
 //! beside this module, laid beneath the repository's file as one table in
 //! force: `[channels.<name>]` of the fragment lies beneath the repository's
 //! `[channels.<name>]`, or each component's
-//! `[channels.<component>.<name>]`, a key the repository writes replacing
-//! the fragment's, `on_each_publish` and `bound_to` together and with them
-//! the fragment's `prereleases` unless the repository writes its own. `held
+//! `[channels.<component>.<name>]`, each key the repository writes
+//! replacing the fragment's alone, the fragment's `prereleases` left out
+//! where the repository makes the channel manual or binds it and writes
+//! no `prereleases` of its own. The fragment gives every component `beta`,
+//! auto, and `stable`, manual and bound to `beta`
+//! (beta-takes-each-landing-and-stable-waits-where-others-take-it). `held
 //! = true` is the fragment's mark alone: a channel it marks is in force
 //! only where the repository writes its table, so an empty
 //! `[channels.<name>]` switches it on, and the same line rebinds a given or
@@ -156,15 +165,31 @@
 //!
 //! The channels are resolved from the table in force in one pass, shared by
 //! the channels listed and one channel's policy so the two never disagree
-//! (a-channel-is-its-component-and-its-name): each table moves on each
-//! accepted publish with `on_each_publish = true`, taking prereleases too
-//! where it names `prereleases = true`, bound with `bound_to`, and by a
-//! promotion alone otherwise; an installation whose `policy` is `manual`, or
-//! that names `after`, is given a channel named for it, bound to the
-//! channel it names or to the one the installations it comes after follow
-//! (an-environment-that-waits-converges-only-by-a-promotion), and a table
-//! under it is a line that adds claims and never changes how it moves;
-//! every binding is within its component and none is a cycle. Installations
+//! (a-channel-is-its-component-and-its-name). Each table spells its gate
+//! with `require`, `policy` and `approvers`, beside `bound_to` and
+//! `prereleases`
+//! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers):
+//! `policy` is `auto` or `manual`, and `auto` where the table in force
+//! writes none, as an installation's is, any other word unreadable naming
+//! the table and the word; a table is bound with `bound_to`; and
+//! `prereleases = true` takes prereleases too on an auto channel bound to
+//! none alone, `prereleases` on a manual channel or one bound to another
+//! being unreadable naming the table and the key, since it takes no
+//! version from a publish of its own choosing (37). `on_each_publish`,
+//! which `policy` takes the place of, is unreadable naming the table and
+//! saying so, as a key a person writes in the form of before is
+//! (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+//! An installation whose `policy` is `manual`, or that names `after`, is
+//! given a channel named for it, bound to the channel it names or to the
+//! one the installations it comes after follow, and taking its
+//! installation's policy: manual for a manual installation, and auto for
+//! one an `after` makes
+//! (an-environment-that-waits-converges-only-by-a-promotion). A table under
+//! it is a line that adds claims and may restate its policy and its
+//! binding; another policy, another binding or `prereleases` is
+//! unreadable naming the table, as a line never changes how a made
+//! channel moves. Every binding is within its component and none is a
+//! cycle. Installations
 //! are `[installations.<name>]` or `[installations.<component>.<name>]`
 //! alike, each holding the file's own words and no others: `channel`,
 //! `policy`, `after`, `target`, `runs`, `address`, and `approvers` where it
@@ -212,10 +237,15 @@
 //! declared by hand is promoted by the signers but members its `require`
 //! names that may claim a promotion. A member is never a promoter: a
 //! member signs a person's move alone (only-the-gate-accepts-or-promotes).
-//! A channel's table may name `approvers`, members `[signers]` lists by
-//! `passkey` that may claim a promotion, the only ones that may then sign
-//! a person's move of it; where none is named, every member `[signers]`
-//! lets claim a promotion may, answered as no approvers named. An approver
+//! A manual channel's table may name `approvers`, members `[signers]`
+//! lists by `passkey` that may claim a promotion, the only ones that may
+//! then sign a person's move of it; where none is named, every member
+//! `[signers]` lets claim a promotion may, answered as no approvers named.
+//! `approvers` in the table in force of an auto channel is unreadable
+//! naming the table and the key, since only a manual channel waits for an
+//! approval, as on an auto installation; the policy for an auto channel
+//! names no approvers, and every member that may claim a promotion may
+//! sign a person's move of it, the way a wrong move is undone (34). An approver
 //! that may not claim a promotion, or that is no member, is unreadable
 //! naming the table and the name, since a person's move counts only
 //! through a member's signature. A repository writes them on a manual
