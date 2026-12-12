@@ -24,8 +24,8 @@ use std::path::Path;
 use clap::Args;
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk};
 use timber_seams::{
-    Approvers, AskedOf, Branch, DeclaredChannel, HeldChannel, Keeping, NamedSigner,
-    PromotionPolicy, Required, RequiredClaim, SeamError, SeamResult,
+    Approvers, AskedOf, Branch, DeclaredChannel, HeldChannel, Keeping, NamedSigner, Required,
+    RequiredClaim, SeamError, SeamResult,
 };
 
 use crate::{render, Binding};
@@ -120,14 +120,19 @@ fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
 }
 
 /// How a channel moves, or would once switched on, in the words the
-/// channels are shown with.
+/// channels are shown with, the gate's: its policy, then `bound to
+/// <channel>` where it is bound, then `prereleases too` where it takes
+/// them, as `auto`, `manual, bound to beta` or `auto, prereleases too`
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
 fn moves(channel: &DeclaredChannel) -> String {
-    match (&channel.bound_to, channel.policy, channel.prereleases) {
-        (Some(to), ..) => format!("bound to {to}"),
-        (None, PromotionPolicy::Auto, false) => "each publish".to_string(),
-        (None, PromotionPolicy::Auto, true) => "each publish, prereleases too".to_string(),
-        (None, PromotionPolicy::Manual, _) => "promotion".to_string(),
+    let mut words = channel.policy.to_string();
+    if let Some(to) = &channel.bound_to {
+        words.push_str(&format!(", bound to {to}"));
     }
+    if channel.prereleases {
+        words.push_str(", prereleases too");
+    }
+    words
 }
 
 /// One given held off, spelled, how it would move, and the line that
@@ -158,7 +163,8 @@ fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()
     }
 }
 
-/// One channel, spelled, and how it moves; then the claims its policy
+/// One channel, spelled, and how it moves, its policy first; then the
+/// claims its policy
 /// requires, its promoters, who may sign the policy's move of it, and who
 /// may sign a person's move of it, each a member under its root, any
 /// member that may claim a promotion where it names no approvers

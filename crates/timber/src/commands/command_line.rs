@@ -2399,13 +2399,13 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             .unwrap_or_else(|| panic!("no line {line:?}: {printed}"))
     };
     let held = at("held off");
-    assert!(at("  beta, each publish") < held, "{printed}");
-    assert!(at("  stable, bound to beta") < held, "{printed}");
+    assert!(at("  beta, auto") < held, "{printed}");
+    assert!(at("  stable, manual, bound to beta") < held, "{printed}");
     assert_eq!(
         lines[held + 1..],
         [
-            "  canary, each publish, prereleases too, switch on with [channels.canary]",
-            "  extended, bound to stable, switch on with [channels.extended]",
+            "  canary, auto, prereleases too, switch on with [channels.canary]",
+            "  extended, manual, bound to stable, switch on with [channels.extended]",
         ],
         "{printed}"
     );
@@ -2447,13 +2447,13 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
             .position(|l| l == line)
             .unwrap_or_else(|| panic!("no line {line:?}: {printed}"))
     };
-    let alpha = at("  alpha, each publish, prereleases too");
+    let alpha = at("  alpha, auto, prereleases too");
     assert_eq!(
         lines[alpha + 3],
         "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
-    let stable = at("  stable, bound to beta");
+    let stable = at("  stable, manual, bound to beta");
     assert_eq!(lines[stable + 2], "    promoted by ci, main", "{printed}");
     assert_eq!(lines[alpha + 2], "    promoted by main, desk", "{printed}");
     assert!(
@@ -2824,8 +2824,12 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
         "{printed}"
     );
     let channels = at("channels");
-    assert_eq!(lines[channels + 1], "  beta, each publish", "{printed}");
-    assert_eq!(lines[channels + 5], "  stable, bound to beta", "{printed}");
+    assert_eq!(lines[channels + 1], "  beta, auto", "{printed}");
+    assert_eq!(
+        lines[channels + 5],
+        "  stable, manual, bound to beta",
+        "{printed}"
+    );
     assert_eq!(
         lines[channels + 7],
         "    promoted by no signer",

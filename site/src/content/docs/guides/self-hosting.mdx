@@ -782,8 +782,9 @@ channel, so the two never disagree (131).
 
 `timber policy` shows the one table in force at the branch's landed
 head, the givens beside your own lines: what acceptance and a layout
-require, then every channel in force, with how it moves, whether it
-takes prereleases, the claims its versions must carry, its promoters
+require, then every channel in force, with its policy, `auto` or
+`manual`, the channel it is bound to, whether it takes prereleases, the
+claims its versions must carry, its promoters
 and who may sign a person's move of it, each member with its member id
 and its root. Beneath them, under `held off`, it shows each
 given you have not switched on, with how it would move and the line that
@@ -805,11 +806,11 @@ layout
   the policy (policy file) holds no policy for layout in .config/timber.toml
 
 channels
-  beta, each publish
+  beta, auto
     requires no claim
     promoted by main
     signed for a person by any member that may claim a promotion
-  stable, bound to beta
+  stable, manual, bound to beta
     requires verdict of core:test by box, of built artifacts alone
     promoted by main
     signed for a person by chuck (member mbr_7Q2 under acme)
