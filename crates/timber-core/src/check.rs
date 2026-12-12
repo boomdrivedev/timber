@@ -164,9 +164,12 @@ pub fn channel_of(promotion: &Promotion) -> ChannelId {
 /// `asker`'s kind naming `cause`, once the kind fits the channel
 /// (a-channel-move-is-signed-by-whoever-makes-it): for the policy's move,
 /// `ci`, its promoters, where its cause fits how the channel moves, a
-/// publish an auto channel bound to none that comes after no
-/// installation and reports one an `after` makes, refused
-/// [`Why::CauseUnfit`] otherwise; for a person's move its
+/// publish an auto channel that comes after no installation, bound or
+/// not, and reports one an `after` makes, a manual channel fitting
+/// neither, since a person's move alone moves it, refused
+/// [`Why::CauseUnfit`] otherwise
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
+/// for a person's move its
 /// approvers, or where it names none each signer the policy lets claim a
 /// promotion, refused [`Why::MovesOnReports`] for a channel an `after`
 /// makes, naming `signer`, since the policy's move alone moves it
@@ -184,9 +187,7 @@ pub fn signers_for<'a>(
     match asker {
         Asker::Ci => {
             let fits = match cause {
-                Some(Cause::Publish { .. }) => {
-                    channel.moves_on_publish() && channel.bound_to.is_none()
-                }
+                Some(Cause::Publish { .. }) => channel.moves_on_publish(),
                 Some(Cause::Reports(_)) => channel.moves_on_reports(),
                 None => false,
             };

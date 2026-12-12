@@ -770,9 +770,7 @@ proptest! {
             Asker::Ci => {
                 let fits = match &cause {
                     Some(Cause::Publish { .. }) => {
-                        channel.policy == PromotionPolicy::Auto
-                            && after.is_empty()
-                            && channel.bound_to.is_none()
+                        channel.policy == PromotionPolicy::Auto && after.is_empty()
                     }
                     Some(Cause::Reports(_)) => !after.is_empty(),
                     None => false,
@@ -1006,6 +1004,93 @@ proptest! {
             expected
         );
     }
+}
+
+/// `stable` of `lib`, of `policy`, bound to `beta`, promoted by `ci`.
+fn stable_of(policy: PromotionPolicy) -> (DeclaredChannel, Required) {
+    (
+        declared("stable", policy, Some("beta")),
+        Required::Channel {
+            claims: vec![],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![named("ci", &[ClaimKind::Promotion], &[])],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    )
+}
+
+fn a_publish() -> Cause {
+    Cause::Publish {
+        revision: Revision::new("4f2a9c1"),
+        index: Digest::of(b"0.2.0's index"),
+    }
+}
+
+/// A `ci` head of `stable`, auto and bound to `beta`, naming a publish
+/// as its cause, is counted through `stable`'s promoters, and one signed
+/// by no promoter is refused naming them
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+/// a-channel-move-is-signed-by-whoever-makes-it).
+#[test]
+fn the_policys_move_of_an_auto_channel_bound_to_another_counts_through_its_promoters() {
+    let (stable, required) = stable_of(PromotionPolicy::Auto);
+    let publish = a_publish();
+    assert_eq!(
+        why(check::may_sign(
+            &stable,
+            &required,
+            &SignerId::new("ci"),
+            Asker::Ci,
+            Some(&publish)
+        )),
+        Ok(())
+    );
+    assert_eq!(
+        why(check::may_sign(
+            &stable,
+            &required,
+            &SignerId::new("box"),
+            Asker::Ci,
+            Some(&publish)
+        )),
+        Err(Why::NotPromoter {
+            channel: stable.channel.clone(),
+            signer: SignerId::new("box"),
+            promoters: vec![SignerId::new("ci")],
+        })
+    );
+}
+
+/// A `ci` head of a manual `stable` naming a publish as its cause is
+/// refused naming the cause and that `stable` is manual, though one of
+/// its promoters signed it: a person's move alone moves a manual channel
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[test]
+fn the_policys_move_of_a_manual_channel_is_refused_naming_its_cause() {
+    let (stable, required) = stable_of(PromotionPolicy::Manual);
+    let publish = a_publish();
+    let refused = why(check::may_sign(
+        &stable,
+        &required,
+        &SignerId::new("ci"),
+        Asker::Ci,
+        Some(&publish),
+    ))
+    .unwrap_err();
+    assert_eq!(
+        refused,
+        Why::CauseUnfit {
+            channel: stable.channel.clone(),
+            cause: Some(publish),
+            policy: PromotionPolicy::Manual,
+            after: vec![],
+        }
+    );
+    let words = refused.to_string();
+    assert!(
+        words.contains("the publish of") && words.contains("lib/stable is manual"),
+        "{words}"
+    );
 }
 
 // Requirement: A bound channel's move is to a version its bound channel
