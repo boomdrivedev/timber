@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-is-licensed",
+  "log": "sluice/log@1",
+  "base": "1204b0e64408d06b31339aa30cc07d28f04a2edd",
+  "verified": true,
+  "covered_by": {
+    "at": "1204b0e64408d06b31339aa30cc07d28f04a2edd",
+    "result": "passed",
+    "ran": 20,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "1204b0e64408d06b31339aa30cc07d28f04a2edd",
+  "kept": "2026-12-12T19:45:44Z"
+}
