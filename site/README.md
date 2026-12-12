@@ -16,11 +16,15 @@ devenv shell -- bash -c 'cd site && bun run shots <dir>'   # screenshots, after 
 ## Where the pages live
 
 `src/content/docs/`, one file per page, in the sidebar `astro.config.mjs`
-lists: the start page (`index.mdx`), how it works, how it fits, the
-guides (`guides/self-hosting.mdx`, and `guides/integrations/`, one page
-per kind of thing timber binds, listed in the sidebar by their `order`),
-the design and the roadmap. The theme's banner says timber is designed, not built,
-on every page, until its entry in the theme's family list says otherwise.
+lists: the overview (`overview.mdx`), the sidebar's first page, which
+holds what timber is and does, how it works, how it fits, the guides
+(`guides/self-hosting.mdx`, and `guides/integrations/`, one page per kind
+of thing timber binds, listed in the sidebar by their `order`), the
+design and the roadmap. The start page (`index.mdx`), which the
+header's mark leads to and no sidebar lists, speaks to a team's lead and
+says what timber solves for them. The theme's banner says timber is
+designed, not built, on every page, until its entry in the theme's family
+list says otherwise.
 
 ## Pricing and sign-up
 
@@ -41,7 +45,7 @@ taken from GitHub at the commit `package.json` names.
 |---|---|
 | `src/styles/diagrams.css` | the diagram's palette, the only colours it draws with: the family's tokens, timber's accent, `--ap-accent`, the theme's ok colour for a landing, and its warning colour for a version a policy refuses |
 | `src/diagrams/installations.ts` | how it works, still: a channel moves and the installations that follow it converge, one on its own, one waiting on an approver, one pulling, each reporting what it runs |
-| `src/diagrams/hero.ts` | the start page, still: the pipeline from the landing to the installations, the artifact with its referrers and the channels in a store the user owns |
+| `src/diagrams/pipeline.ts` | the overview, still: the pipeline from the landing to the installations, the artifact with its referrers and the channels in a store the user owns |
 | `src/components/Hero.astro` | the start page's hero: the name, the tagline, the actions, then Pricing and Sign up, and the diagram |
 | `src/components/Figure.astro` | a diagram drawn wide and tall, the tall one on a phone |
 | `src/components/SocialIcons.astro` | the header's Pricing and Sign up, then Starlight's GitHub icon, on every page |
