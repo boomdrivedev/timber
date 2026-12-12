@@ -121,9 +121,10 @@ def landing_lines:
     [{text: "landing: as last fetched \(.kept.at | utc)"}] + [.kept.said | strings | rtrimstr("\n") | split("\n") | .[] | {text: "  \(clean)"}]
   else [] end;
 
-# How a channel moves, as the command line says it.
-def moves_words: if .by == "bound" then ", bound to \(.to | clean)"
-  elif .by == "each_publish" and .prereleases == true then ", prereleases too" else "" end;
+# How a channel moves, as the command line says it, from the channel's
+# `bound_to` and `prereleases`.
+def moves_words: if .bound_to != null then ", bound to \(.bound_to | clean)"
+  elif .prereleases == true then ", prereleases too" else "" end;
 
 # A chain read as the host last read it says when, the source's words
 # beneath.
@@ -154,7 +155,7 @@ def logged_lines:
 # (a-versions-notes-are-rendered-by-the-version-rules-tool).
 def channel_lines:
   "\(.channel.name | clean)\(if .channel.component == null then "" else " (\(.channel.component | clean))" end)" as $name
-  | (.moves | moves_words) as $moves
+  | moves_words as $moves
   | (.notes | logged_lines) as $logged
   | (.at
   | if .answer != "ok" then not_lines("\($name) "; "")
