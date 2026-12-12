@@ -87,7 +87,7 @@ commit, as `nix/check.sh` names sluice's.
   says that timber's publish names versions from them (design decision
   5). True when `devenv shell -- release-preview` exits 0 and prints no
   version heading.
-- [ ] 3.3 `check-versions.sh [<root>]` is boomdrivedev/flume's at
+- [x] 3.3 `check-versions.sh [<root>]` is boomdrivedev/flume's at
   `af6fa276`, for timber's files, with the two checks of `ci.yml`'s
   `build` and `conventional` jobs that design decision 6 gives. It fails
   with one line for each finding, naming the file, and passes over the
