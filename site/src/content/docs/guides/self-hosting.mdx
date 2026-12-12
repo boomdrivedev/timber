@@ -831,6 +831,16 @@ job's workflow identity, which the channel's policy must name among its
 promoters (125, C.9, C.10). A publish moves no channel and tells
 nothing to move one.
 
+An auto channel bound to another moves in the same run, after the
+channel it is bound to, to the version where that channel's chain holds
+it, prerelease or not: an auto `stable` bound to `beta` moves to each
+version `beta` takes, once the claims `stable` requires are there.
+Where the bound channel's chain never held the version, as a manual
+`stable` no person has moved to it, the channel is left unanswered and
+nothing is recorded of it; a later `timber follow` of that version moves
+it once the bound channel holds it. A manual channel never moves at
+`timber follow`.
+
 The policy's move counts only where main's workflow made it and built
 the version. Its own signature must be made in a run on the governed
 branch, and each artifact of the version must carry a provenance of the
