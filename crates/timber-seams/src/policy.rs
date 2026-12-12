@@ -183,50 +183,72 @@ impl Required {
     }
 }
 
-/// How a channel moves: on each publish that carries the claims each
-/// version requires, by the policy's move
-/// (a-channel-move-is-signed-by-whoever-makes-it), taking the releases
-/// the version rule makes and prereleases too only where `prereleases`
-/// says so; by a promotion alone; or bound to a
-/// channel of its own component, taking only what that channel held
-/// (a-channel-is-its-component-and-its-name), and where an installation's
-/// `after` makes it, coming after the installations `after` names, each
-/// by its name within the channel's component, in `after`'s order
-/// (an-environment-that-waits-converges-only-by-a-promotion). One of the
-/// three, so no channel both follows each publish and is bound.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "by", rename_all = "snake_case")]
-pub enum Moves {
-    EachPublish {
-        prereleases: bool,
-    },
-    Promotion,
-    Bound {
-        to: ChannelName,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        after: Vec<InstallationName>,
-    },
+/// A gate's promotion policy
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers):
+/// `auto`, a channel that the policy's move moves once the claims it
+/// requires are there, signed by one of its promoters
+/// (a-channel-move-is-signed-by-whoever-makes-it); or `manual`, one that
+/// waits for a person's move, signed by one of its approvers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromotionPolicy {
+    Auto,
+    Manual,
 }
 
-/// A channel the policy lists, with its component, and how it moves
-/// (a-channel-is-its-component-and-its-name).
+impl std::fmt::Display for PromotionPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            PromotionPolicy::Auto => "auto",
+            PromotionPolicy::Manual => "manual",
+        })
+    }
+}
+
+/// A channel the policy lists, with its component, and how it moves in
+/// the gate's words (a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers):
+/// its promotion policy; the channel of its own component it is bound
+/// to, taking only what that channel held, where it is bound; the
+/// installations it comes after, each by its name within the channel's
+/// component in `after`'s order, where an installation's `after` makes
+/// it (an-environment-that-waits-converges-only-by-a-promotion); and,
+/// for an auto channel bound to no other, whether it takes the
+/// prereleases a publish names as well as the releases the version rule
+/// makes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredChannel {
     pub channel: ChannelId,
-    pub moves: Moves,
+    pub policy: PromotionPolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_to: Option<ChannelName>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<InstallationName>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prereleases: bool,
 }
 
 impl DeclaredChannel {
     /// The channel this one is bound to, of the same component; none
-    /// where it moves on each publish or by a promotion alone
+    /// where it is bound to none
     /// (a-channel-is-its-component-and-its-name).
-    pub fn bound_to(&self) -> Option<ChannelId> {
-        match &self.moves {
-            Moves::Bound { to, .. } => {
-                Some(ChannelId::new(self.channel.component.clone(), to.clone()))
-            }
-            Moves::EachPublish { .. } | Moves::Promotion => None,
-        }
+    pub fn bound_channel(&self) -> Option<ChannelId> {
+        self.bound_to
+            .as_ref()
+            .map(|to| ChannelId::new(self.channel.component.clone(), to.clone()))
+    }
+
+    /// Whether the policy's move moves this channel on a publish: an
+    /// auto channel that comes after no installation.
+    pub fn moves_on_publish(&self) -> bool {
+        self.policy == PromotionPolicy::Auto && self.after.is_empty()
+    }
+
+    /// Whether the policy's move moves this channel on the reports of
+    /// the installations it comes after: one an `after` makes
+    /// (an-after-channel-moves-only-to-what-every-environment-last-reported).
+    pub fn moves_on_reports(&self) -> bool {
+        !self.after.is_empty()
     }
 }
 
@@ -392,7 +414,7 @@ mod tests {
         /// channels in force and the givens held off with how each moves,
         /// how long cache entries are kept and what runs an apply, reads
         /// back from its JSON; and a channel is bound only to a channel of
-        /// its own component, and only where it moves bound
+        /// its own component, the one its `bound_to` names
         /// (a-channel-is-its-component-and-its-name,
         /// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
         #[test]
@@ -404,8 +426,8 @@ mod tests {
             applied_by in arbitrary::applied_by(),
         ) {
             for declared in channels.in_force.iter().chain(channels.held.iter().map(|h| &h.channel)) {
-                let bound = declared.bound_to();
-                prop_assert_eq!(bound.is_some(), matches!(declared.moves, Moves::Bound { .. }));
+                let bound = declared.bound_channel();
+                prop_assert_eq!(bound.as_ref().map(|to| &to.name), declared.bound_to.as_ref());
                 if let Some(to) = bound {
                     prop_assert_eq!(&to.component, &declared.channel.component);
                 }
@@ -415,6 +437,78 @@ mod tests {
             round_trip(channels);
             round_trip(keeping);
             round_trip(applied_by);
+        }
+    }
+
+    /// A gate's promotion policy is spelled `auto` or `manual`, and reads
+    /// back as the same policy
+    /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+    #[test]
+    fn a_promotion_policy_is_spelled_auto_or_manual() {
+        for (policy, word) in [
+            (PromotionPolicy::Auto, "auto"),
+            (PromotionPolicy::Manual, "manual"),
+        ] {
+            assert_eq!(serde_json::to_value(policy).unwrap(), json!(word));
+            assert_eq!(policy.to_string(), word);
+            round_trip(policy);
+        }
+    }
+
+    /// A declared channel names its policy, and its binding, the
+    /// installations it comes after and its prereleases only where it
+    /// has them, in the gate's words.
+    #[test]
+    fn a_declared_channel_is_written_in_the_gates_words() {
+        let lib =
+            |name: &str| ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name));
+        let beta = DeclaredChannel {
+            channel: lib("beta"),
+            policy: PromotionPolicy::Auto,
+            bound_to: None,
+            after: vec![],
+            prereleases: false,
+        };
+        assert_eq!(
+            serde_json::to_value(&beta).unwrap(),
+            json!({ "channel": { "component": "lib", "name": "beta" }, "policy": "auto" })
+        );
+        let stable = DeclaredChannel {
+            channel: lib("stable"),
+            policy: PromotionPolicy::Manual,
+            bound_to: Some(ChannelName::new("beta")),
+            ..beta.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&stable).unwrap(),
+            json!({
+                "channel": { "component": "lib", "name": "stable" },
+                "policy": "manual",
+                "bound_to": "beta",
+            })
+        );
+        assert_eq!(stable.bound_channel(), Some(lib("beta")));
+        assert!(beta.moves_on_publish() && !beta.moves_on_reports());
+        assert!(!stable.moves_on_publish() && !stable.moves_on_reports());
+        let eu = DeclaredChannel {
+            channel: lib("eu"),
+            policy: PromotionPolicy::Auto,
+            bound_to: Some(ChannelName::new("us")),
+            after: vec![InstallationName::new("us")],
+            prereleases: false,
+        };
+        assert!(!eu.moves_on_publish() && eu.moves_on_reports());
+        let canary = DeclaredChannel {
+            channel: lib("canary"),
+            prereleases: true,
+            ..beta.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&canary).unwrap()["prereleases"],
+            json!(true)
+        );
+        for declared in [beta, stable, eu, canary] {
+            round_trip(declared);
         }
     }
 

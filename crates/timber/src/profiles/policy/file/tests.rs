@@ -217,14 +217,39 @@ fn id(component: Option<&str>, name: &str) -> ChannelId {
     ChannelId::new(component.map(ComponentName::new), ChannelName::new(name))
 }
 
-fn declared(channel: ChannelId, moves: Moves) -> DeclaredChannel {
-    DeclaredChannel { channel, moves }
+/// `channel` of `policy`, bound to no channel, coming after no
+/// installation and taking no prerelease.
+fn declared(channel: ChannelId, policy: PromotionPolicy) -> DeclaredChannel {
+    DeclaredChannel {
+        channel,
+        policy,
+        bound_to: None,
+        after: vec![],
+        prereleases: false,
+    }
 }
 
-fn bound(to: &str) -> Moves {
-    Moves::Bound {
-        to: ChannelName::new(to),
-        after: vec![],
+fn auto(channel: ChannelId) -> DeclaredChannel {
+    declared(channel, PromotionPolicy::Auto)
+}
+
+fn manual(channel: ChannelId) -> DeclaredChannel {
+    declared(channel, PromotionPolicy::Manual)
+}
+
+/// `declared`, bound to `to` of its own component.
+fn bound(declared: DeclaredChannel, to: &str) -> DeclaredChannel {
+    DeclaredChannel {
+        bound_to: Some(ChannelName::new(to)),
+        ..declared
+    }
+}
+
+/// `declared`, taking prereleases.
+fn with_prereleases(declared: DeclaredChannel) -> DeclaredChannel {
+    DeclaredChannel {
+        prereleases: true,
+        ..declared
     }
 }
 
@@ -232,11 +257,8 @@ fn bound(to: &str) -> Moves {
 /// every component them.
 fn givens(component: Option<&str>) -> Vec<DeclaredChannel> {
     vec![
-        declared(
-            id(component, "beta"),
-            Moves::EachPublish { prereleases: false },
-        ),
-        declared(id(component, "stable"), bound("beta")),
+        auto(id(component, "beta")),
+        bound(manual(id(component, "stable")), "beta"),
     ]
 }
 
@@ -642,7 +664,7 @@ proptest! {
         let listed = policy.listed(&with).unwrap();
         let mut before = policy.listed(&without).unwrap();
         if let Under::Declared = file.under {
-            before = sorted([before, vec![declared(channel.clone(), Moves::Promotion)]].concat());
+            before = sorted([before, vec![manual(channel.clone())]].concat());
         }
         prop_assert_eq!(&listed, &before);
         for other in listed.iter().filter(|c| c.channel != channel) {
@@ -786,23 +808,23 @@ fn a_line_under_a_given_changes_how_it_moves() {
         (
             "[channels.beta]\non_each_publish = false\n",
             vec![
-                declared(id(None, "beta"), Moves::Promotion),
-                declared(id(None, "stable"), bound("beta")),
+                manual(id(None, "beta")),
+                bound(manual(id(None, "stable")), "beta"),
             ],
         ),
         (
             "[channels.beta]\nprereleases = true\n",
             vec![
-                declared(id(None, "beta"), Moves::EachPublish { prereleases: true }),
-                declared(id(None, "stable"), bound("beta")),
+                with_prereleases(auto(id(None, "beta"))),
+                bound(manual(id(None, "stable")), "beta"),
             ],
         ),
         (
             "[channels.edge]\nrequire = []\n\n[channels.stable]\nbound_to = \"edge\"\n",
             vec![
-                declared(id(None, "beta"), Moves::EachPublish { prereleases: false }),
-                declared(id(None, "edge"), Moves::Promotion),
-                declared(id(None, "stable"), bound("edge")),
+                auto(id(None, "beta")),
+                manual(id(None, "edge")),
+                bound(manual(id(None, "stable")), "edge"),
             ],
         ),
     ] {
@@ -826,27 +848,25 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
         component("web"),
         ci_table()
     ));
-    let held = |channel: ChannelId, moves: Moves, switch: &str| HeldChannel {
-        channel: declared(channel, moves),
+    let held = |channel: DeclaredChannel, switch: &str| HeldChannel {
+        channel,
         switch: switch.into(),
     };
-    let canary = Moves::EachPublish { prereleases: true };
+    let canary = |component: &str| with_prereleases(auto(id(Some(component), "canary")));
     let mut in_force = [givens(Some("lib")), givens(Some("web"))].concat();
-    in_force.push(declared(id(Some("lib"), "canary"), canary.clone()));
+    in_force.push(canary("lib"));
     assert_eq!(
         policy.channels(&at),
         Ok(PolicyChannels {
             in_force: sorted(in_force),
             held: vec![
-                held(id(Some("web"), "canary"), canary, "[channels.web.canary]"),
+                held(canary("web"), "[channels.web.canary]"),
                 held(
-                    id(Some("lib"), "extended"),
-                    bound("stable"),
+                    bound(manual(id(Some("lib"), "extended")), "stable"),
                     "[channels.lib.extended]"
                 ),
                 held(
-                    id(Some("web"), "extended"),
-                    bound("stable"),
+                    bound(manual(id(Some("web"), "extended")), "stable"),
                     "[channels.web.extended]"
                 ),
             ],
@@ -919,7 +939,7 @@ fn installations_of_components_are_answered_by_component_then_name() {
         ])
     );
     let mut in_force = [givens(Some("lib")), givens(Some("web"))].concat();
-    in_force.push(declared(id(Some("web"), "prod"), bound("stable")));
+    in_force.push(bound(manual(id(Some("web"), "prod")), "stable"));
     assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
 }
 
@@ -936,15 +956,11 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
          [installations.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
         ci_table()
     ));
-    let after = |installations: &[&str]| Moves::Bound {
-        to: ChannelName::new("stable"),
-        after: installations
-            .iter()
-            .map(|e| InstallationName::new(*e))
-            .collect(),
-    };
     let mut in_force = givens(None);
-    in_force.push(declared(id(None, "eu"), after(&["us", "ca"])));
+    in_force.push(DeclaredChannel {
+        after: vec![InstallationName::new("us"), InstallationName::new("ca")],
+        ..bound(auto(id(None, "eu")), "stable")
+    });
     assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
     assert_eq!(
         repo.policy().installations(&at).map(|e| e

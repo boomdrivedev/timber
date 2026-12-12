@@ -110,6 +110,13 @@ file allows: `prereleases` on an auto channel bound to none, and
 channel moves and the policy for a channel says what it requires and
 who signs, as today, so the two answers never hold one fact twice.
 
+The core's `ChannelInForce`, which `timber policy` prints, flattens the
+declared channel beside the policy for that channel. Its field for the
+policy for the channel is `required`, named for the seam's `Required`,
+so `policy` in its JSON is the gate's word alone and no key is written
+twice. `ChannelStatus` and `HeldChannel` flatten the declared channel
+beside no `policy` and keep their keys.
+
 `Why::CauseUnfit` carries `policy` and `after` in place of `moves`. Its
 words name a manual channel as one that moves only by a person's move,
 an auto channel that comes after no installation as one that moves on a
@@ -125,6 +132,10 @@ Not taken:
   `a-stores-gate-records-use-the-gates-words`).
 - `policy` on `Required::Channel` too. The core would read one fact from
   two answers, and a fake could make them disagree.
+- The declared channel nested under a key of its own in
+  `ChannelInForce`. A channel in force would then read apart from the
+  same channel in `timber status` and from a held given, which flatten
+  it.
 
 ### 2. `policy` is `auto` where the table in force writes none
 

@@ -56,8 +56,8 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
     AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, InstallationName, Ledger, Moves, NamedSigner, Publish, Read,
-    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
+    DeclaredInstallation, Digest, InstallationName, Ledger, NamedSigner, Publish, Read, Revision,
+    Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
 };
 
 use crate::{
@@ -1015,11 +1015,12 @@ fn moves_on(
     declared: &DeclaredInstallation,
     listed: Option<&DeclaredChannel>,
 ) -> Option<MovesOn> {
-    match listed.map(|d| &d.moves) {
-        Some(Moves::Bound { after, .. }) if !after.is_empty() => Some(MovesOn::Reports {
-            after: after.clone(),
+    let listed = listed?;
+    match &listed.bound_to {
+        Some(_) if listed.moves_on_reports() => Some(MovesOn::Reports {
+            after: listed.after.clone(),
         }),
-        Some(Moves::Bound { to, .. }) if declared.waits => {
+        Some(to) if declared.waits => {
             let bound = ChannelId::new(declared.channel.component.clone(), to.clone());
             let at = match heads.of(&bound) {
                 None => Err(unlisted(heads, &bound)),

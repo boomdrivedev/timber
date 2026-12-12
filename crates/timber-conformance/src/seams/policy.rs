@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind,
     Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
-    HeldChannel, InstallationAddress, InstallationName, MemberId, Moves, NamedSigner, OutputName,
-    Policy, Required, RequiredClaim, Revision, Root, Seam, SignerId, TargetProfile, TargetTable,
+    HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
+    PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId, TargetProfile,
+    TargetTable,
 };
 
 use crate::seams::{absent, unreadable};
@@ -353,18 +354,31 @@ fn a_policy_that_cannot_be_reached(rig: &dyn PolicyRig) {
     );
 }
 
-/// `name` of `component`, or of none, moving as `moves` says.
-fn declared(name: &str, component: Option<&str>, moves: Moves) -> DeclaredChannel {
+/// `name` of `component`, or of none, of `policy`, bound to no channel,
+/// coming after no installation and taking no prerelease.
+fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> DeclaredChannel {
     DeclaredChannel {
         channel: ChannelId::new(component.map(ComponentName::new), ChannelName::new(name)),
-        moves,
+        policy,
+        bound_to: None,
+        after: vec![],
+        prereleases: false,
     }
 }
 
-fn bound(to: &str) -> Moves {
-    Moves::Bound {
-        to: ChannelName::new(to),
-        after: vec![],
+/// `declared`, bound to `to` of its own component.
+fn bound(declared: DeclaredChannel, to: &str) -> DeclaredChannel {
+    DeclaredChannel {
+        bound_to: Some(ChannelName::new(to)),
+        ..declared
+    }
+}
+
+/// `declared`, taking prereleases.
+fn with_prereleases(declared: DeclaredChannel) -> DeclaredChannel {
+    DeclaredChannel {
+        prereleases: true,
+        ..declared
     }
 }
 
@@ -385,13 +399,12 @@ fn with_given(
 fn the_channels_a_policy_declares(rig: &dyn PolicyRig) {
     let components = [ComponentName::new("lib"), ComponentName::new("web")];
     let channels = [
-        declared("edge", Some("lib"), Moves::Promotion),
-        declared(
-            "nightly",
-            Some("web"),
-            Moves::EachPublish { prereleases: false },
+        declared("edge", Some("lib"), PromotionPolicy::Manual),
+        declared("nightly", Some("web"), PromotionPolicy::Auto),
+        bound(
+            declared("next", Some("lib"), PromotionPolicy::Manual),
+            "edge",
         ),
-        declared("next", Some("lib"), bound("edge")),
     ];
     // Declared in another order than the answer's, which is by name.
     let at = rig.declaring(
@@ -422,10 +435,10 @@ fn the_channels_a_policy_declares(rig: &dyn PolicyRig) {
 
 fn each_way_a_channel_moves(rig: &dyn PolicyRig) {
     let channels = [
-        declared("edge", None, Moves::EachPublish { prereleases: false }),
-        declared("nightly", None, Moves::EachPublish { prereleases: true }),
-        declared("rc", None, Moves::Promotion),
-        declared("next", None, bound("edge")),
+        declared("edge", None, PromotionPolicy::Auto),
+        with_prereleases(declared("nightly", None, PromotionPolicy::Auto)),
+        declared("rc", None, PromotionPolicy::Manual),
+        bound(declared("next", None, PromotionPolicy::Manual), "edge"),
     ];
     let at = rig.declaring(&[], &channels);
     let listed = ok(rig.policy().channels(&at), "channels").in_force;
@@ -434,19 +447,19 @@ fn each_way_a_channel_moves(rig: &dyn PolicyRig) {
         with_given(rig, &[], &channels),
         "the policy answered other ways a channel moves than it declares"
     );
-    let moves = |name: &str| {
+    let prereleases = |name: &str| {
         listed
             .iter()
             .find(|c| c.channel.name.as_str() == name)
-            .map(|c| c.moves.clone())
+            .map(|c| (c.policy, c.prereleases))
     };
     assert_eq!(
-        (moves("nightly"), moves("edge")),
+        (prereleases("nightly"), prereleases("edge")),
         (
-            Some(Moves::EachPublish { prereleases: true }),
-            Some(Moves::EachPublish { prereleases: false })
+            Some((PromotionPolicy::Auto, true)),
+            Some((PromotionPolicy::Auto, false))
         ),
-        "a following channel's prereleases are not answered as declared"
+        "an auto channel's prereleases are not answered as declared"
     );
     for channel in &channels {
         let policy = ok(
@@ -456,7 +469,7 @@ fn each_way_a_channel_moves(rig: &dyn PolicyRig) {
         );
         assert_eq!(
             policy.bound_to().cloned(),
-            channel.bound_to().map(|c| c.name),
+            channel.bound_to.clone(),
             "policy-for and channels disagree on what {} is bound to",
             channel.channel
         );
@@ -467,8 +480,8 @@ fn one_component_has_every_channel(rig: &dyn PolicyRig) {
     for components in [vec![], vec![ComponentName::new("lib")]] {
         let component = components.first().map(ComponentName::as_str);
         let channels = [
-            declared("edge", component, Moves::Promotion),
-            declared("next", component, bound("edge")),
+            declared("edge", component, PromotionPolicy::Manual),
+            bound(declared("next", component, PromotionPolicy::Manual), "edge"),
         ];
         let at = rig.declaring(&components, &channels);
         let listed = ok(rig.policy().channels(&at), "channels").in_force;
@@ -515,7 +528,7 @@ fn the_givens_held_off(rig: &dyn PolicyRig) {
     let components = [ComponentName::new("lib"), ComponentName::new("web")];
     let at = rig.declaring(
         &components,
-        &[declared("edge", Some("lib"), Moves::Promotion)],
+        &[declared("edge", Some("lib"), PromotionPolicy::Manual)],
     );
     let answer = ok(rig.policy().channels(&at), "channels");
     assert_eq!(

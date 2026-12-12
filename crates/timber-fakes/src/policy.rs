@@ -21,8 +21,9 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use timber_seams::{
     AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
-    DeclaredInstallation, HeldChannel, InstallationName, Keeping, Moves, NamedSigner, Policy,
-    PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
+    DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner, Policy,
+    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -57,7 +58,7 @@ pub struct PolicyState {
     follows_at: BTreeMap<(Revision, ChannelId), bool>,
     after: BTreeMap<ChannelId, Vec<InstallationName>>,
     reporters: Vec<NamedSigner>,
-    holds: BTreeMap<ChannelId, (Moves, String)>,
+    holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
     installations: BTreeMap<Revision, Declared>,
     keeps: Option<u32>,
     keeps_at: BTreeMap<Revision, u32>,
@@ -163,13 +164,13 @@ impl FakePolicy {
             .insert(Audience::Channel(channel.clone()), required);
     }
 
-    /// `channel` held off at every revision, moving as `moves` once
+    /// `held` held off at every revision, moving as it says once
     /// `switch`, the line that switches it on, is written; carried in the
     /// channels answer apart from the channels in force.
-    pub fn holds(&self, channel: &ChannelId, moves: Moves, switch: impl Into<String>) {
+    pub fn holds(&self, held: DeclaredChannel, switch: impl Into<String>) {
         self.state()
             .holds
-            .insert(channel.clone(), (moves, switch.into()));
+            .insert(held.channel.clone(), (held, switch.into()));
     }
 
     /// The policy at `revision` declares `installation`, in the
@@ -283,30 +284,31 @@ impl Policy for FakePolicy {
                         .follows_at
                         .get(&(revision.clone(), channel.clone()))
                         .or_else(|| s.follows.get(channel));
-                    let moves = match (required.bound_to(), follows) {
-                        (Some(to), _) => Moves::Bound {
-                            to: to.clone(),
-                            after: s.after.get(channel).cloned().unwrap_or_default(),
-                        },
-                        (None, Some(prereleases)) => Moves::EachPublish {
-                            prereleases: *prereleases,
-                        },
-                        (None, None) => Moves::Promotion,
+                    let after = s.after.get(channel).cloned().unwrap_or_default();
+                    let (policy, prereleases) = match (required.bound_to(), follows) {
+                        (Some(_), _) if !after.is_empty() => (PromotionPolicy::Auto, false),
+                        (Some(_), _) => (PromotionPolicy::Manual, false),
+                        (None, Some(prereleases)) => (PromotionPolicy::Auto, *prereleases),
+                        (None, None) => (PromotionPolicy::Manual, false),
                     };
                     DeclaredChannel {
                         channel: channel.clone(),
-                        moves,
+                        policy,
+                        bound_to: required.bound_to().cloned(),
+                        after: if required.bound_to().is_some() {
+                            after
+                        } else {
+                            vec![]
+                        },
+                        prereleases,
                     }
                 })
                 .collect();
             let held = s
                 .holds
                 .iter()
-                .map(|(channel, (moves, switch))| HeldChannel {
-                    channel: DeclaredChannel {
-                        channel: channel.clone(),
-                        moves: moves.clone(),
-                    },
+                .map(|(_, (held, switch))| HeldChannel {
+                    channel: held.clone(),
                     switch: switch.clone(),
                 })
                 .collect();

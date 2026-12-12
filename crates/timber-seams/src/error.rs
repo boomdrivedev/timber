@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::{
     ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
-    Digest, InstallationName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName,
+    Digest, InstallationName, Moved, Outcome, OutputName, PromotionPolicy, Ran, RepositoryName,
     RequiredClaim, Revision, SignerId,
 };
 
@@ -411,14 +411,18 @@ pub enum Why {
         names: Option<Digest>,
     },
     /// The policy's move of `channel` names `cause`, none where it names
-    /// none, which does not fit how the channel moves, `moves`: a publish
-    /// fits a channel that follows each publish, and reports one an
-    /// `after` makes
-    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    /// none, which does not fit how the channel moves, its promotion
+    /// `policy` and the installations it comes `after`: a publish fits
+    /// an auto channel, and reports one an `after` makes; a manual
+    /// channel moves only by a person's move
+    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause,
+    /// every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     CauseUnfit {
         channel: ChannelId,
         cause: Option<Cause>,
-        moves: Moves,
+        policy: PromotionPolicy,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        after: Vec<InstallationName>,
     },
     /// `version`, whose index is `index`, lacks `wanting`, the first
     /// claim in the policy's order that no claim attached to the index
@@ -765,15 +769,15 @@ impl fmt::Display for Why {
             Why::CauseUnfit {
                 channel,
                 cause,
-                moves,
+                policy,
+                after,
             } => {
-                let how = match moves {
-                    Moves::EachPublish { .. } => "follows each publish".to_string(),
-                    Moves::Promotion => "follows no publish and moves by a promotion alone".into(),
-                    Moves::Bound { to, after } if after.is_empty() => {
-                        format!("follows no publish and is bound to {to}")
+                let how = match policy {
+                    _ if !after.is_empty() => format!("comes after {}", list(after)),
+                    PromotionPolicy::Auto => "is auto and moves on a publish".to_string(),
+                    PromotionPolicy::Manual => {
+                        "is manual and moves only by a person's move".to_string()
                     }
-                    Moves::Bound { after, .. } => format!("comes after {}", list(after)),
                 };
                 let cause = match cause {
                     Some(Cause::Publish { revision, index }) => {

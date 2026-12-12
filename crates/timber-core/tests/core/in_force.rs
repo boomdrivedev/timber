@@ -8,8 +8,9 @@ use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForc
 use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
     Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, DeclaredInstallation, HeldChannel, Keeping, Moves, Policy, PolicyChannels,
-    Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source, Why,
+    DeclaredChannel, DeclaredInstallation, HeldChannel, Keeping, Policy, PolicyChannels,
+    PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source,
+    Why,
 };
 
 /// The channel `name` of `component`, as the world declares components
@@ -40,8 +41,8 @@ fn channel_policy(bound_to: Option<&str>) -> Required {
 }
 
 /// The fake policy requiring an acceptance, holding `beta` of `lib`
-/// moving on each publish, `edge` of `lib` by a promotion alone and
-/// `stable` of `lib` bound to `beta`, and no layout.
+/// auto, `edge` of `lib` manual and `stable` of `lib` manual and bound to
+/// `beta`, and no layout.
 fn declare(policy: &FakePolicy) {
     policy.require(Audience::Acceptance, acceptance());
     policy.require(Audience::Channel(of("lib", "beta")), channel_policy(None));
@@ -63,11 +64,25 @@ fn asked(world: &World, seams: &Seams) -> SeamResult<InForce> {
     in_force(seams, &world.history(), &ask(world))
 }
 
-fn listed(channel: ChannelId, moves: Moves, policy: SeamResult<Required>) -> ChannelInForce {
-    ChannelInForce {
-        channel: DeclaredChannel { channel, moves },
+/// `channel` of `policy`, bound to `bound_to` where it names one, coming
+/// after no installation, taking prereleases where `prereleases`.
+fn gate(
+    channel: ChannelId,
+    policy: PromotionPolicy,
+    bound_to: Option<&str>,
+    prereleases: bool,
+) -> DeclaredChannel {
+    DeclaredChannel {
+        channel,
         policy,
+        bound_to: bound_to.map(ChannelName::new),
+        after: vec![],
+        prereleases,
     }
+}
+
+fn listed(channel: DeclaredChannel, required: SeamResult<Required>) -> ChannelInForce {
+    ChannelInForce { channel, required }
 }
 
 // Requirement: Policy shows the policy in force
@@ -105,8 +120,7 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     world.fakes.policy.keeps_at(&world.head, 7);
     let canary = of("lib", "canary");
     world.fakes.policy.holds(
-        &canary,
-        Moves::EachPublish { prereleases: true },
+        gate(canary.clone(), PromotionPolicy::Auto, None, true),
         "[channels.lib.canary]",
     );
     let answer = asked(&world, &world.fakes.seams()).unwrap();
@@ -132,29 +146,25 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
         Ok(ChannelsInForce {
             in_force: vec![
                 listed(
-                    of("lib", "beta"),
-                    Moves::EachPublish { prereleases: false },
+                    gate(of("lib", "beta"), PromotionPolicy::Auto, None, false),
                     Ok(channel_policy(None))
                 ),
                 listed(
-                    of("lib", "edge"),
-                    Moves::Promotion,
+                    gate(of("lib", "edge"), PromotionPolicy::Manual, None, false),
                     Ok(channel_policy(None))
                 ),
                 listed(
-                    of("lib", "stable"),
-                    Moves::Bound {
-                        to: ChannelName::new("beta"),
-                        after: vec![],
-                    },
+                    gate(
+                        of("lib", "stable"),
+                        PromotionPolicy::Manual,
+                        Some("beta"),
+                        false
+                    ),
                     Ok(channel_policy(Some("beta")))
                 ),
             ],
             held: vec![HeldChannel {
-                channel: DeclaredChannel {
-                    channel: canary,
-                    moves: Moves::EachPublish { prereleases: true },
-                },
+                channel: gate(canary, PromotionPolicy::Auto, None, true),
                 switch: "[channels.lib.canary]".into(),
             }],
         })
@@ -173,8 +183,12 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     let first = &channels["in_force"][0];
     assert_eq!(first["channel"]["name"], "beta", "{json}");
     assert_eq!(first["channel"]["component"], "lib", "{json}");
-    assert_eq!(first["moves"]["by"], "each_publish", "{json}");
-    assert_eq!(first["policy"]["answer"], "ok", "{json}");
+    assert_eq!(first["policy"], "auto", "{json}");
+    assert!(first.get("bound_to").is_none(), "{json}");
+    assert_eq!(first["required"]["answer"], "ok", "{json}");
+    let stable = &channels["in_force"][2];
+    assert_eq!(stable["policy"], "manual", "{json}");
+    assert_eq!(stable["bound_to"], "beta", "{json}");
     let held = &channels["held"][0];
     assert_eq!(held["channel"]["name"], "canary", "{json}");
     assert_eq!(held["switch"], "[channels.lib.canary]", "{json}");
@@ -245,7 +259,7 @@ fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
     let channels = answer.channels.expect("the channels answered").in_force;
     let policies: Vec<(String, bool)> = channels
         .iter()
-        .map(|c| (c.channel.channel.spelled(), c.policy.is_ok()))
+        .map(|c| (c.channel.channel.spelled(), c.required.is_ok()))
         .collect();
     assert_eq!(
         policies,
@@ -255,8 +269,8 @@ fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
             ("lib/stable".to_string(), true),
         ]
     );
-    let Err(SeamError::Unreadable(u)) = &channels[1].policy else {
-        panic!("edge answered {:?}", channels[1].policy)
+    let Err(SeamError::Unreadable(u)) = &channels[1].required else {
+        panic!("edge answered {:?}", channels[1].required)
     };
     assert_eq!(u.said.as_deref(), Some("edge's table cannot be read"));
 

@@ -13,7 +13,8 @@ use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
     AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel,
-    HeldChannel, Moves, NamedSigner, Policy, Required, Revision, Root, Seam, SeamError, Source,
+    HeldChannel, NamedSigner, Policy, PromotionPolicy, Required, Revision, Root, Seam, SeamError,
+    Source,
 };
 
 /// The root an installation's approvers are listed under, as the rig
@@ -196,17 +197,17 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
             None => channel.channel.name.to_string(),
         };
         text.push_str(&format!("[channels.{table}]\nrequire = []\n"));
-        match &channel.moves {
-            Moves::EachPublish { prereleases } => {
+        match (&channel.bound_to, channel.policy) {
+            (Some(to), _) => {
+                text.push_str(&format!("bound_to = {}\n", quoted(to.as_str())));
+            }
+            (None, PromotionPolicy::Auto) => {
                 text.push_str("on_each_publish = true\n");
-                if *prereleases {
+                if channel.prereleases {
                     text.push_str("prereleases = true\n");
                 }
             }
-            Moves::Bound { to, .. } => {
-                text.push_str(&format!("bound_to = {}\n", quoted(to.as_str())));
-            }
-            Moves::Promotion => {}
+            (None, PromotionPolicy::Manual) => {}
         }
         text.push('\n');
     }
@@ -306,19 +307,18 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
     for (name, table) in tables {
         let key = |key: &str| table.get(key);
         let held = key("held").and_then(toml::Value::as_bool) == Some(true);
-        let moves = match (
+        let bound_to = key("bound_to")
+            .and_then(toml::Value::as_str)
+            .map(ChannelName::new);
+        let policy = match (
             key("on_each_publish").and_then(toml::Value::as_bool),
-            key("bound_to").and_then(toml::Value::as_str),
+            &bound_to,
         ) {
-            (_, Some(to)) => Moves::Bound {
-                to: ChannelName::new(to),
-                after: vec![],
-            },
-            (Some(true), None) => Moves::EachPublish {
-                prereleases: key("prereleases").and_then(toml::Value::as_bool) == Some(true),
-            },
-            _ => Moves::Promotion,
+            (Some(true), None) => PromotionPolicy::Auto,
+            _ => PromotionPolicy::Manual,
         };
+        let prereleases = policy == PromotionPolicy::Auto
+            && key("prereleases").and_then(toml::Value::as_bool) == Some(true);
         for component in &scopes {
             let header = match component {
                 Some(component) => format!("[channels.{component}.{name}]"),
@@ -327,7 +327,10 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
             channels.push((
                 DeclaredChannel {
                     channel: ChannelId::new(component.clone(), ChannelName::new(name)),
-                    moves: moves.clone(),
+                    policy,
+                    bound_to: bound_to.clone(),
+                    after: vec![],
+                    prereleases,
                 },
                 held,
                 header,

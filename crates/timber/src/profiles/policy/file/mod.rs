@@ -264,9 +264,9 @@ use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, Moves, NamedSigner, OutputName, Policy,
-    PolicyChannels, Required, RequiredClaim, Revision, Root, Seam, SeamError, SeamResult, SignerId,
-    Source, TargetProfile, TargetTable,
+    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
+    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SeamError,
+    SeamResult, SignerId, Source, TargetProfile, TargetTable,
 };
 use timber_verify::trust::PASSKEY;
 use toml::Spanned;
@@ -467,12 +467,38 @@ enum Origin {
     Declared,
 }
 
+/// How a channel moves, in the gate's words: its promotion policy, the
+/// channel of its component it is bound to, the installations it comes
+/// after, and whether it takes prereleases
+/// (a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[derive(Clone)]
+struct Movement {
+    policy: PromotionPolicy,
+    bound_to: Option<ChannelName>,
+    after: Vec<InstallationName>,
+    prereleases: bool,
+}
+
+impl Movement {
+    /// `channel`, moving as this says.
+    fn of(self, channel: ChannelId) -> DeclaredChannel {
+        DeclaredChannel {
+            channel,
+            policy: self.policy,
+            bound_to: self.bound_to,
+            after: self.after,
+            prereleases: self.prereleases,
+        }
+    }
+}
+
 /// A channel as the table in force resolves it: how it moves, where it
 /// comes from, the table that says so, the claims written for it, by its
 /// own table or a line under it, and who may ask for it, none where any
 /// asker may.
 struct Resolved {
-    moves: Moves,
+    moves: Movement,
     origin: Origin,
     table: String,
     require: Vec<Entry>,
@@ -1046,20 +1072,27 @@ fn in_force<'a>(file: &'a File, givens: &Givens) -> InForce<'a> {
 /// (a-channel-is-its-component-and-its-name). Both, or `prereleases` on a
 /// channel that does not move on each publish, are the words that make
 /// the file unreadable.
-fn moves_of(full: &str, keys: &ChannelTable) -> Result<Moves, String> {
+fn moves_of(full: &str, keys: &ChannelTable) -> Result<Movement, String> {
     let moves = match (keys.on_each_publish, &keys.bound_to) {
         (Some(true), Some(bound)) => {
             return Err(format!(
                 "{full} follows each publish and is bound to {bound}, and a bound channel takes no version from a publish (37)"
             ))
         }
-        (Some(true), None) => Moves::EachPublish {
+        (Some(true), None) => Movement {
+            policy: PromotionPolicy::Auto,
+            bound_to: None,
+            after: vec![],
             prereleases: keys.prereleases == Some(true),
         },
-        (_, Some(bound)) => Moves::Bound { to: bound.clone(), after: vec![] },
-        (_, None) => Moves::Promotion,
+        (_, bound) => Movement {
+            policy: PromotionPolicy::Manual,
+            bound_to: bound.clone(),
+            after: vec![],
+            prereleases: false,
+        },
     };
-    if keys.prereleases.is_some() && !matches!(moves, Moves::EachPublish { .. }) {
+    if keys.prereleases.is_some() && moves.policy != PromotionPolicy::Auto {
         return Err(format!(
             "{full} names prereleases, and only a channel that moves on each publish takes prereleases: this one takes no version from a publish (37, C.10)"
         ));
@@ -1151,7 +1184,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         .filter(|n| !table.held.contains(*n))
         .map(String::as_str)
         .collect();
-    let mut tables_of: Vec<(ChannelId, String, ChannelTable, Moves)> = Vec::new();
+    let mut tables_of: Vec<(ChannelId, String, ChannelTable, Movement)> = Vec::new();
     for (component, name, full, keys) in written {
         let key = match (keys.held, keys.on) {
             (Some(_), _) => Some("held"),
@@ -1334,7 +1367,16 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         resolved.insert(
             id,
             Resolved {
-                moves: Moves::Bound { to, after },
+                moves: Movement {
+                    policy: if after.is_empty() {
+                        PromotionPolicy::Manual
+                    } else {
+                        PromotionPolicy::Auto
+                    },
+                    bound_to: Some(to),
+                    after,
+                    prereleases: false,
+                },
                 origin: Origin::Made,
                 table,
                 require,
@@ -1361,7 +1403,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         }
     }
     for (id, entry) in &resolved {
-        let Moves::Bound { to, .. } = &entry.moves else {
+        let Some(to) = &entry.moves.bound_to else {
             continue;
         };
         let target = ChannelId::new(id.component.clone(), to.clone());
@@ -1378,11 +1420,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     for (id, entry) in &resolved {
         let mut path = vec![id.name.to_string()];
         let mut at = id.clone();
-        while let Some(Resolved {
-            moves: Moves::Bound { to, .. },
-            ..
-        }) = resolved.get(&at)
-        {
+        while let Some(to) = resolved.get(&at).and_then(|r| r.moves.bound_to.as_ref()) {
             path.push(to.to_string());
             at = ChannelId::new(id.component.clone(), to.clone());
             if at == *id {
@@ -1855,15 +1893,21 @@ fn channel_policy(
         Origin::Given | Origin::Made => {
             let promoters = may_claim(no_members(signers.values()), ClaimKind::Promotion);
             let mut all = claims;
-            if let Moves::Bound { after, .. } = &resolved.moves {
+            if !resolved.moves.after.is_empty() {
                 let reporters = may_claim(signers.values(), ClaimKind::Report);
-                all.extend(after.iter().map(|installation| RequiredClaim {
-                    kind: ClaimKind::Report,
-                    check: None,
-                    installation: Some(installation.clone()),
-                    signers: reporters.clone(),
-                    asked_of: asked_of(ClaimKind::Report),
-                }));
+                all.extend(
+                    resolved
+                        .moves
+                        .after
+                        .iter()
+                        .map(|installation| RequiredClaim {
+                            kind: ClaimKind::Report,
+                            check: None,
+                            installation: Some(installation.clone()),
+                            signers: reporters.clone(),
+                            asked_of: asked_of(ClaimKind::Report),
+                        }),
+                );
             }
             (all, promoters)
         }
@@ -1887,10 +1931,7 @@ fn channel_policy(
     }
     Ok(Required::Channel {
         claims,
-        bound_to: match &resolved.moves {
-            Moves::Bound { to, .. } => Some(to.clone()),
-            Moves::EachPublish { .. } | Moves::Promotion => None,
-        },
+        bound_to: resolved.moves.bound_to.clone(),
         promoted_by,
         approvers: if approvers.is_empty() {
             Approvers::NoneNamed(may_claim(
@@ -2102,7 +2143,7 @@ impl AtRevision {
                 .map_err(|e: toml::de::Error| unreadable(format!("{switch}: {}", e.message())))?;
             let moves = moves_of(&switch, &keys).map_err(unreadable)?;
             held.push(HeldChannel {
-                channel: DeclaredChannel { channel, moves },
+                channel: moves.of(channel),
                 switch,
             });
         }
@@ -2111,10 +2152,7 @@ impl AtRevision {
             in_force: resolved
                 .channels
                 .into_iter()
-                .map(|(channel, entry)| DeclaredChannel {
-                    channel,
-                    moves: entry.moves,
-                })
+                .map(|(channel, entry)| entry.moves.of(channel))
                 .collect(),
             held,
         })

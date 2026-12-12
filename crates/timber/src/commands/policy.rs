@@ -24,8 +24,8 @@ use std::path::Path;
 use clap::Args;
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk};
 use timber_seams::{
-    Approvers, AskedOf, Branch, HeldChannel, Keeping, Moves, NamedSigner, Required, RequiredClaim,
-    SeamError, SeamResult,
+    Approvers, AskedOf, Branch, DeclaredChannel, HeldChannel, Keeping, NamedSigner,
+    PromotionPolicy, Required, RequiredClaim, SeamError, SeamResult,
 };
 
 use crate::{render, Binding};
@@ -121,12 +121,12 @@ fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
 
 /// How a channel moves, or would once switched on, in the words the
 /// channels are shown with.
-fn moves(moves: &Moves) -> String {
-    match moves {
-        Moves::EachPublish { prereleases: false } => "each publish".to_string(),
-        Moves::EachPublish { prereleases: true } => "each publish, prereleases too".to_string(),
-        Moves::Promotion => "promotion".to_string(),
-        Moves::Bound { to, .. } => format!("bound to {to}"),
+fn moves(channel: &DeclaredChannel) -> String {
+    match (&channel.bound_to, channel.policy, channel.prereleases) {
+        (Some(to), ..) => format!("bound to {to}"),
+        (None, PromotionPolicy::Auto, false) => "each publish".to_string(),
+        (None, PromotionPolicy::Auto, true) => "each publish, prereleases too".to_string(),
+        (None, PromotionPolicy::Manual, _) => "promotion".to_string(),
     }
 }
 
@@ -137,7 +137,7 @@ fn held(out: &mut dyn Write, held: &HeldChannel) -> io::Result<()> {
         out,
         "  {}, {}, switch on with {}",
         held.channel.channel,
-        moves(&held.channel.moves),
+        moves(&held.channel),
         held.switch
     )
 }
@@ -170,9 +170,9 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
         out,
         "  {}, {}",
         channel.channel.channel,
-        moves(&channel.channel.moves)
+        moves(&channel.channel)
     )?;
-    match &channel.policy {
+    match &channel.required {
         Ok(policy) => {
             let claims: Vec<String> = policy.claims().iter().map(claim).collect();
             if claims.is_empty() {

@@ -18,9 +18,9 @@ use timber_core::{Landed, Published};
 use timber_fakes::{FakeLanding, FakeSigner, FakeStore, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, Claim, ClaimKind,
-    DeclaredChannel, Digest, Envelope, Held, InstallationName, Manifest, Moved, Moves, Name,
-    NamedSigner, Outcome, Promotion, Put, Required, RequiredClaim, Revision, Satisfied, SeamError,
-    SeamResult, Seams, Signer, SignerId, Store, Version, Why,
+    DeclaredChannel, Digest, Envelope, Held, InstallationName, Manifest, Moved, Name, NamedSigner,
+    Outcome, Promotion, PromotionPolicy, Put, Required, RequiredClaim, Revision, Satisfied,
+    SeamError, SeamResult, Seams, Signer, SignerId, Store, Version, Why,
 };
 
 use crate::core::publish::{one, version_of, VERSION};
@@ -668,13 +668,15 @@ fn an_independent_rebuild(world: &FakeWorld) {
     assert_eq!(world.signs(), signed, "a check made a claim");
 }
 
-/// `beta`, following each publish, its promoter `ci` and its one
-/// approver `desk`.
+/// `beta`, auto, its promoter `ci` and its one approver `desk`.
 fn beta_of_ci_and_desk() -> (DeclaredChannel, Required) {
     (
         DeclaredChannel {
             channel: beta(),
-            moves: Moves::EachPublish { prereleases: false },
+            policy: PromotionPolicy::Auto,
+            bound_to: None,
+            after: vec![],
+            prereleases: false,
         },
         Required::Channel {
             claims: vec![],
@@ -753,16 +755,17 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
         Why::CauseUnfit {
             channel: beta.channel.clone(),
             cause: Some(reports),
-            moves: beta.moves.clone(),
+            policy: beta.policy,
+            after: vec![],
         }
     );
 
     let second = DeclaredChannel {
         channel: ChannelId::new(None, ChannelName::new("second")),
-        moves: Moves::Bound {
-            to: ChannelName::new("first"),
-            after: vec![InstallationName::new("first")],
-        },
+        policy: PromotionPolicy::Auto,
+        bound_to: Some(ChannelName::new("first")),
+        after: vec![InstallationName::new("first")],
+        prereleases: false,
     };
     let Err(SeamError::Refused(r)) =
         check::may_sign(&second, &policy, &SignerId::new("ci"), Asker::Person, None)

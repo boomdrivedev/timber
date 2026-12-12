@@ -20,8 +20,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Act, Audience, Branch, Cause, ChannelId, ComponentName, Digest, Moved, Moves, Revision,
-    SeamError, SeamResult, Seams, SignerId, Version,
+    Act, Audience, Branch, Cause, ChannelId, ComponentName, Digest, Moved, Revision, SeamError,
+    SeamResult, Seams, SignerId, Version,
 };
 
 use crate::check::{self, Judging, Subject};
@@ -95,11 +95,11 @@ pub fn following(
     let prerelease = is_prerelease(version);
     Ok(channels_at(seams.policy.as_ref(), landed)?
         .into_iter()
-        .filter(|c| match c.moves {
-            Moves::EachPublish { prereleases } => {
-                c.channel.component_name() == *component && (prereleases || !prerelease)
-            }
-            Moves::Promotion | Moves::Bound { .. } => false,
+        .filter(|c| {
+            c.moves_on_publish()
+                && c.bound_to.is_none()
+                && c.channel.component_name() == *component
+                && (c.prereleases || !prerelease)
         })
         .collect())
 }

@@ -21,11 +21,11 @@ use timber_core::{
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
     AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem,
-    EcosystemName, Held, IndexMeta, InstallationName, Ledger, Left, Manifest, Moves, NamedSigner,
-    Outcome, Output, OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim,
-    Revision, Seam, SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable,
-    Verdict, Version,
+    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel, DeclaredInstallation,
+    Digest, Ecosystem, EcosystemName, Held, IndexMeta, InstallationName, Ledger, Left, Manifest,
+    NamedSigner, Outcome, Output, OutputName, Pinned, Promotion, PromotionPolicy, PushedRef,
+    Report, Required, RequiredClaim, Revision, Seam, SharedHistory, Signer, SignerId, Source,
+    Store, TargetProfile, TargetTable, Verdict, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
@@ -2370,15 +2370,22 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
     host.fakes.policy.follows(&beta, false);
     channel_policy(&host, "stable", Some("beta"), &["main"], &[]);
     host.fakes.policy.holds(
-        &ChannelId::new(None, ChannelName::new("canary")),
-        Moves::EachPublish { prereleases: true },
+        DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("canary")),
+            policy: PromotionPolicy::Auto,
+            bound_to: None,
+            after: vec![],
+            prereleases: true,
+        },
         "[channels.canary]",
     );
     host.fakes.policy.holds(
-        &ChannelId::new(None, ChannelName::new("extended")),
-        Moves::Bound {
-            to: ChannelName::new("stable"),
+        DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("extended")),
+            policy: PromotionPolicy::Manual,
+            bound_to: Some(ChannelName::new("stable")),
             after: vec![],
+            prereleases: false,
         },
         "[channels.extended]",
     );
@@ -2409,12 +2416,14 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
         serde_json::json!([
             {
                 "channel": { "component": null, "name": "canary" },
-                "moves": { "by": "each_publish", "prereleases": true },
+                "policy": "auto",
+                "prereleases": true,
                 "switch": "[channels.canary]",
             },
             {
                 "channel": { "component": null, "name": "extended" },
-                "moves": { "by": "bound", "to": "stable" },
+                "policy": "manual",
+                "bound_to": "stable",
                 "switch": "[channels.extended]",
             },
         ])
@@ -2461,14 +2470,14 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .as_array()
         .expect("the channels");
     assert_eq!(
-        channels[0]["moves"],
-        serde_json::json!({ "by": "each_publish", "prereleases": true })
+        (&channels[0]["policy"], &channels[0]["prereleases"]),
+        (&serde_json::json!("auto"), &serde_json::json!(true))
     );
     let stable = channels
         .iter()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
-    let chuck = &stable["policy"]["value"]["channel"]["approvers"]["named"][0];
+    let chuck = &stable["required"]["value"]["channel"]["approvers"]["named"][0];
     assert_eq!(
         (&chuck["id"], &chuck["root"]["name"]),
         (&"chuck".into(), &"acme".into())
@@ -2837,8 +2846,13 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
 fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_held_part() {
     let host = Host::new();
     host.fakes.policy.holds(
-        &ChannelId::new(None, ChannelName::new("canary")),
-        timber_seams::Moves::Promotion,
+        DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("canary")),
+            policy: PromotionPolicy::Manual,
+            bound_to: None,
+            after: vec![],
+            prereleases: false,
+        },
         "[channels.canary]",
     );
     host.fakes.policy.fault(

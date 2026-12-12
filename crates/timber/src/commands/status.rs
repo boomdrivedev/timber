@@ -37,7 +37,7 @@ use timber_core::{
     MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, Moves, Promotion, Read, Seam,
+    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, Promotion, Read, Seam,
     SeamError, SeamResult, Source, StoreSync,
 };
 
@@ -381,10 +381,11 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Result<()> {
     write!(out, "  {:<width$}  ", channel.name().as_str())?;
-    let bound = match &channel.declared.moves {
-        Moves::Bound { to, .. } => format!(", bound to {to}"),
-        Moves::EachPublish { prereleases: true } => ", prereleases too".to_string(),
-        Moves::EachPublish { prereleases: false } | Moves::Promotion => String::new(),
+    let declared = &channel.declared;
+    let bound = match (&declared.bound_to, declared.prereleases) {
+        (Some(to), _) => format!(", bound to {to}"),
+        (None, true) => ", prereleases too".to_string(),
+        (None, false) => String::new(),
     };
     match &channel.at {
         Ok(Channel::Empty { read }) => {
