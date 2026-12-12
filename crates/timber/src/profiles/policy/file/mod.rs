@@ -524,6 +524,21 @@ struct Made {
     after: Vec<InstallationName>,
 }
 
+impl Made {
+    /// The channel's promotion policy, its installation's: manual for a
+    /// manual installation's, moved by a person's move alone, and auto
+    /// for one an `after` makes, moved by the policy's move on its
+    /// installations' reports alone
+    /// (an-after-channel-moves-only-to-what-every-environment-last-reported).
+    fn policy(&self) -> PromotionPolicy {
+        if self.after.is_empty() {
+            PromotionPolicy::Manual
+        } else {
+            PromotionPolicy::Auto
+        }
+    }
+}
+
 /// The table in force resolved in one pass: every channel by its
 /// identity, and every installation as the policy answers it, by
 /// component and then name.
@@ -1331,9 +1346,10 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         }
     }
 
-    // 5: a table under a made channel is a line under it, which never
-    // changes how it moves and names no approvers, its installation's
-    // words saying both, so it takes its installation's approvers; every
+    // 5: a table under a made channel is a line under it, which may
+    // restate its policy and its binding and never changes how it moves,
+    // and names no approvers, its installation's words saying both, so it
+    // takes its installation's policy and approvers; every
     // other is the channel it says, naming approvers only where it is
     // manual, since only a manual channel waits for an approval
     // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
@@ -1341,17 +1357,34 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     let off: BTreeSet<ChannelId> = table.off.iter().map(|(id, ..)| id.clone()).collect();
     let mut lines: BTreeMap<ChannelId, (String, Vec<Entry>)> = BTreeMap::new();
     for (id, full, keys, moves) in tables_of {
-        if let Some(Made {
-            table: inst_table,
-            to,
-            ..
-        }) = made.get(&id)
+        if let Some(
+            made @ Made {
+                table: inst_table,
+                to,
+                ..
+            },
+        ) = made.get(&id)
         {
             let restates = keys.bound_to.as_ref().is_none_or(|b| b == to);
             if !restates {
                 return Err(format!(
                     "{full} would change how {} moves, and {} is bound to {to} by its installation's words: a line under a channel an installation makes never changes how it moves (C.10)",
                     id.name, id.name
+                ));
+            }
+            if let Some(written) = keys.policy.as_deref() {
+                if written != made.policy().to_string() {
+                    return Err(format!(
+                        "{full} names the policy {written}, and {} is {} by {inst_table}'s words: a line under a channel an installation makes never changes how it moves (C.10)",
+                        id.name,
+                        made.policy()
+                    ));
+                }
+            }
+            if keys.prereleases.is_some() {
+                return Err(format!(
+                    "{full} names prereleases, and {}, a channel {inst_table} makes, takes only what {to} held: a line under a channel an installation makes never changes how it moves (37, C.10)",
+                    id.name
                 ));
             }
             if keys.approvers.is_some() {
@@ -1384,26 +1417,20 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             },
         );
     }
-    for (
-        id,
-        Made {
+    for (id, made) in made {
+        let policy = made.policy();
+        let Made {
             table: inst_table,
             to,
             approvers,
             after,
-        },
-    ) in made
-    {
+        } = made;
         let (table, require) = lines.remove(&id).unwrap_or((inst_table, Vec::new()));
         resolved.insert(
             id,
             Resolved {
                 moves: Movement {
-                    policy: if after.is_empty() {
-                        PromotionPolicy::Manual
-                    } else {
-                        PromotionPolicy::Auto
-                    },
+                    policy,
                     bound_to: Some(to),
                     after,
                     prereleases: false,

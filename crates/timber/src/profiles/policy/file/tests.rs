@@ -1247,6 +1247,68 @@ fn installations_of_components_are_answered_by_component_then_name() {
     assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
 }
 
+// Requirement: A made channel takes its installation's policy
+
+/// A manual installation's channel is manual and bound to the channel it
+/// names, and an `after`'s channel is auto, bound to the installation's
+/// channel and coming after it (an-environment-that-waits-converges-only-by-a-promotion,
+/// an-after-channel-moves-only-to-what-every-environment-last-reported).
+#[test]
+fn a_made_channel_takes_its_installations_policy() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+         [installations.us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n",
+    );
+    let mut in_force = givens(None);
+    in_force.push(bound(manual(id(None, "prod")), "stable"));
+    in_force.push(bound(manual(id(None, "us")), "stable"));
+    in_force.push(DeclaredChannel {
+        after: vec![InstallationName::new("us")],
+        ..bound(auto(id(None, "eu")), "us")
+    });
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+/// A line under `prod`, a manual installation's channel, may restate its
+/// policy and its binding and adds its claims; one naming another policy
+/// is unreadable naming the table and `policy`, since a line under a
+/// channel an installation makes never changes how it moves (C.10).
+#[test]
+fn a_line_under_a_made_channel_restates_its_policy_and_never_changes_it() {
+    let repo = Repo::new();
+    let prod = "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n";
+    let at = repo.at(&format!(
+        "{}{prod}[channels.prod]\nbound_to = \"stable\"\npolicy = \"manual\"\n\
+         require = [{{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }}]\n",
+        signers()
+    ));
+    let mut in_force = givens(None);
+    in_force.push(bound(manual(id(None, "prod")), "stable"));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+    assert_eq!(
+        channel_policy(&repo.policy(), &at, &id(None, "prod")).map(|r| r.claims().to_vec()),
+        Ok(vec![RequiredClaim {
+            kind: ClaimKind::Verdict,
+            check: Some(Check::new("cli:test")),
+            installation: None,
+            signers: vec![the_box()],
+            asked_of: AskedOf::Built,
+        }])
+    );
+
+    let (channels, policy) = unreadable_with(
+        &format!("{prod}[channels.prod]\npolicy = \"auto\"\n"),
+        "prod",
+    );
+    assert!(
+        channels.starts_with("[channels.prod] names the policy auto, and prod is manual"),
+        "{channels}"
+    );
+    assert_eq!(policy, channels);
+}
+
 /// An installation after others follows a channel made for it, bound to
 /// the one they follow and coming after them in `after`'s order, which
 /// requires a report of each, in that order
