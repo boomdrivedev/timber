@@ -433,10 +433,17 @@ fn the_channels_a_policy_declares(rig: &dyn PolicyRig) {
     );
 }
 
+/// An auto channel and a manual one bound to no other, a manual and an
+/// auto one bound to another, and a second auto channel bound to none
+/// taking prereleases, each answered as declared, its policy and its
+/// binding, and policy-for of each agreeing on its binding
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+/// a-channel-is-its-component-and-its-name).
 fn each_way_a_channel_moves(rig: &dyn PolicyRig) {
     let channels = [
         declared("edge", None, PromotionPolicy::Auto),
         with_prereleases(declared("nightly", None, PromotionPolicy::Auto)),
+        bound(declared("preview", None, PromotionPolicy::Auto), "edge"),
         declared("rc", None, PromotionPolicy::Manual),
         bound(declared("next", None, PromotionPolicy::Manual), "edge"),
     ];
@@ -454,9 +461,14 @@ fn each_way_a_channel_moves(rig: &dyn PolicyRig) {
             .map(|c| (c.policy, c.prereleases))
     };
     assert_eq!(
-        (prereleases("nightly"), prereleases("edge")),
+        (
+            prereleases("nightly"),
+            prereleases("edge"),
+            prereleases("preview")
+        ),
         (
             Some((PromotionPolicy::Auto, true)),
+            Some((PromotionPolicy::Auto, false)),
             Some((PromotionPolicy::Auto, false))
         ),
         "an auto channel's prereleases are not answered as declared"

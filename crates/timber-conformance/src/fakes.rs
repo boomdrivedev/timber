@@ -561,7 +561,7 @@ impl PolicyRig for FakePolicyRig {
                     approvers: Approvers::NoneNamed(vec![]),
                 },
             );
-            if channel.policy == PromotionPolicy::Auto && channel.bound_to.is_none() {
+            if channel.policy == PromotionPolicy::Auto {
                 self.policy
                     .auto_at(&at, &channel.channel, channel.prereleases);
             }
