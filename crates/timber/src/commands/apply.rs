@@ -599,6 +599,7 @@ mod tests {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(s.reports_on(&s.second)[0].clone()),
+            waits: None,
         });
         assert_eq!(printed, answer_json(&core));
     }

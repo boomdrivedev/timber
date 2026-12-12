@@ -412,8 +412,8 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         at: AT,
                     },
                 ),
-                Ok(Asked::There { channel, component, at, store }) => {
-                    Ok(Promoted::There { channel, component, at, store })
+                Ok(Asked::There { channel, component, at, store, waits }) => {
+                    Ok(Promoted::There { channel, component, at, store, waits })
                 }
                 Err(not) => Err(not),
             };
@@ -1767,4 +1767,119 @@ fn a_persons_move_signed_in_a_ci_jobs_run_appends_nothing() {
         (SignerId::new(world::CHUCK), Some(dev))
     );
     nothing_appended(&world, before, refusals);
+}
+
+// Requirement: A person's move is asked and recorded through the counted
+// approvers
+
+/// `stable`'s counted approver `chuck`, and the head adding `alice` with
+/// no signed policy over it.
+fn alice_waits(world: &World) {
+    world.approvers_change(&stable(), &stable_policy(None));
+}
+
+/// That `answer` refused `alice`'s move naming `chuck` as who may sign and
+/// the head's revision as the change that waits.
+fn refused_waiting(world: &World, answer: SeamResult<impl std::fmt::Debug>) {
+    assert_eq!(
+        refused(answer),
+        Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new(world::ALICE),
+            approvers: vec![SignerId::new(world::CHUCK)],
+            waits: Some(world.head.clone()),
+        }
+    );
+}
+
+/// The ask of a move of `stable` while the change waits answers the move
+/// for a member to sign, naming the change: the head, `alice` added and
+/// `chuck` as who may sign it.
+#[test]
+fn a_persons_move_asked_while_a_change_waits_names_it() {
+    let Two { world, .. } = two();
+    alice_waits(&world);
+    let Ok(Asked::Move {
+        waits: Some(waits), ..
+    }) = asked(&world, &ask(to("0.2.0")))
+    else {
+        panic!("the ask named no change that waits")
+    };
+    assert_eq!(waits.revision, world.head);
+    assert_eq!(waits.adds, [SignerId::new(world::ALICE)]);
+    assert_eq!(waits.may_sign, [SignerId::new(world::CHUCK)]);
+    let json = serde_json::to_value(asked(&world, &ask(to("0.2.0"))).unwrap()).unwrap();
+    assert_eq!(json["waits"]["revision"], world.head.as_str(), "{json}");
+}
+
+/// The move `alice`, an approver at the head alone, signed is refused at
+/// its record naming her, `chuck` and the change that waits, and nothing
+/// is appended; once the keeper holds `chuck`'s signed policy over the
+/// head, the same move is recorded and names no change that waits.
+#[test]
+fn a_persons_move_by_an_approver_of_the_head_alone_counts_once_the_change_is_signed() {
+    let Two { world, .. } = two();
+    alice_waits(&world);
+    let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::ALICE);
+    let (before, refusals) = (counts(&world), world.fakes.ledger.refusals_recorded().len());
+    refused_waiting(&world, record(&world, &signed));
+    nothing_appended(&world, before, refusals);
+
+    world
+        .fakes
+        .ledger
+        .record(&timber_seams::Record::SignedPolicy(
+            world.policy_signed(&world.head, world::CHUCK),
+        ))
+        .unwrap();
+    match record(&world, &signed) {
+        Ok(Promoted::Moved { waits, to, .. }) => {
+            assert_eq!(waits, None, "a change still waits");
+            assert_eq!(to.version, Version::new("0.2.0"));
+        }
+        other => panic!("alice's move answered {other:?}"),
+    }
+    assert_eq!(
+        world.fakes.ledger.chain(&stable()).unwrap().claims,
+        [signed],
+        "stable's head is not the move alice signed"
+    );
+}
+
+/// The keeper lacks `stable`'s chain, and the claim attached to the index
+/// its name names is a person's move `alice` signed: the walk counts it
+/// for nothing, naming her and the change that waits, and nothing is
+/// appended.
+#[test]
+fn an_attached_move_by_an_approver_of_the_head_alone_counts_for_nothing() {
+    let Two { world, first, .. } = two();
+    alice_waits(&world);
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(world::ALICE));
+    let attached = attached_promotion(
+        &world,
+        &device,
+        (world::ALICE, Some(Asker::Person)),
+        ("0.1.0", &first),
+        None,
+        None,
+    );
+    world.fakes.store.attach(&first, &attached).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), &first, None)
+        .unwrap();
+    let answer = asked(&world, &ask(to("0.2.0")));
+    if let Err(SeamError::Refused(r)) = &answer {
+        assert!(
+            r.said
+                .as_deref()
+                .is_some_and(|s| s.contains(attached.digest().as_str())),
+            "{:?}",
+            r.said
+        );
+    }
+    refused_waiting(&world, answer);
+    assert_eq!(appended(&world), 0, "the keeper was appended to");
 }

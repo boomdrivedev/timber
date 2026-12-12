@@ -19,9 +19,9 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 use timber_seams::{
-    Approvers, Asker, Audience, ChannelId, Claim, ClaimKind, Digest, Envelope, HeldSignedPolicies,
-    NamedSigner, PolicyChange, Read, Required, Revision, Seam, SeamError, SeamResult, Seams,
-    SignedOver, SignedPolicy, SignerId, Source, Why, IN_TOTO,
+    Approvers, Asker, Audience, ChannelId, Claim, ClaimKind, DeclaredChannel, Digest, Envelope,
+    HeldSignedPolicies, Made, NamedSigner, PolicyChange, Promotion, Read, Required, Revision, Seam,
+    SeamError, SeamResult, Seams, SignedOver, SignedPolicy, SignerId, Source, Why, IN_TOTO,
 };
 
 use crate::check;
@@ -119,7 +119,8 @@ pub fn held(seams: &Seams) -> SeamResult<Vec<SignedPolicy>> {
 }
 
 /// `channel`'s counted policy at `at_head`, whose policy for the channel
-/// is `head`, read with the signed policies the keeper holds ([`held`]).
+/// is `head`, read with the signed policies the keeper holds ([`held`]),
+/// which are read only once there is a first policy for them to move on.
 pub fn counted(
     seams: &Seams,
     history: &History,
@@ -127,8 +128,7 @@ pub fn counted(
     channel: &ChannelId,
     head: &Required,
 ) -> SeamResult<Counted> {
-    let signed = held(seams)?;
-    counted_with(seams, history, at_head, channel, head, &signed)
+    counted_from(seams, history, at_head, channel, head, &|| held(seams))
 }
 
 /// `channel`'s counted policy at `at_head`, whose policy for the channel
@@ -149,6 +149,21 @@ pub fn counted_with(
     head: &Required,
     signed: &[SignedPolicy],
 ) -> SeamResult<Counted> {
+    counted_from(seams, history, at_head, channel, head, &|| {
+        Ok(signed.to_vec())
+    })
+}
+
+/// [`counted_with`], the signed policies asked of `signed` once the first
+/// policy is found.
+fn counted_from(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    channel: &ChannelId,
+    head: &Required,
+    signed: &dyn Fn() -> SeamResult<Vec<SignedPolicy>>,
+) -> SeamResult<Counted> {
     let head_approvers = head
         .approvers()
         .cloned()
@@ -163,7 +178,7 @@ pub fn counted_with(
     let first = Landed::check(seams.landing.as_ref(), at_head.branch(), &first)?;
     let mut revision = first.revision().clone();
     let mut approvers = approvers_at(seams, &revision, channel)?;
-    for policy in signed {
+    for policy in &signed()? {
         if let Some(moved) = counts(
             seams, history, at_head, channel, &revision, &approvers, policy,
         )? {
@@ -391,24 +406,34 @@ pub fn statement(head: &Revision, over: &SignedOver) -> Statement {
     }
 }
 
-/// The refusal of a person's move that `signer` signed and the counted
-/// approvers of `channel` do not name, naming the change that waits where
-/// `signer` is an approver of the head's policy alone.
-pub fn not_approver(
-    channel: &ChannelId,
-    signer: &SignerId,
+/// A person's move told as every check tells it ([`check::signed`]),
+/// through `counted`'s approvers in place of the head's, `head` the
+/// channel's policy at the landed head; a refusal of a signer who is an
+/// approver of the head alone names the change that waits.
+pub fn signed(
+    seams: &Seams,
     counted: &Counted,
+    listed: &DeclaredChannel,
     head: &Required,
-) -> Why {
-    Why::NotApprover {
-        channel: channel.clone(),
-        asker: signer.clone(),
-        approvers: counted
-            .approvers
-            .signers()
-            .iter()
-            .map(|s| s.id.clone())
-            .collect(),
-        waits: counted.waits_for(signer, head),
-    }
+    envelope: &Envelope,
+    promotion: &Promotion,
+    said: Option<String>,
+) -> SeamResult<(Asker, Made)> {
+    check::signed(
+        seams,
+        listed,
+        &counted.required(head),
+        envelope,
+        promotion,
+        said,
+    )
+    .map_err(|not| match not {
+        SeamError::Refused(mut refused) => {
+            if let Why::NotApprover { asker, waits, .. } = &mut refused.why {
+                *waits = counted.waits_for(asker, head);
+            }
+            SeamError::Refused(refused)
+        }
+        other => other,
+    })
 }
