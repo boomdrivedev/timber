@@ -1,0 +1,3 @@
+# A channel's policy that is neither auto nor manual.
+[channels.edge]
+policy = "sometimes"

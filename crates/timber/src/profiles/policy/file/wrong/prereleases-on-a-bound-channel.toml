@@ -1,0 +1,4 @@
+# Prereleases on stable, a manual channel bound to beta, which takes only
+# what beta held.
+[channels.stable]
+prereleases = true
