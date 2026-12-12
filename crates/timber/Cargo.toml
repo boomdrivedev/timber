@@ -1,6 +1,5 @@
 [package]
 name = "timber"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Build once, sign everything, promote with proof, in your own account."

@@ -33,7 +33,7 @@ commit, as `nix/check.sh` names sluice's.
 
 ## 2. The tree carries no version
 
-- [ ] 2.1 `Cargo.toml`'s `[workspace.package]` holds `edition` and
+- [x] 2.1 `Cargo.toml`'s `[workspace.package]` holds `edition` and
   `license` and no `version`, and no crate under `crates/` holds
   `version.workspace = true`. Its comment says that no file of the tree
   carries timber's version and that timber's publish names it, citing
