@@ -1354,7 +1354,7 @@ fn following(host: &Host, channel: &str, promoters: Vec<NamedSigner>) {
             promoted_by: promoters,
         },
     );
-    host.fakes.policy.follows(&id, false);
+    host.fakes.policy.auto(&id, false);
 }
 
 /// The host's head published as 0.1.0; its index.
@@ -2367,7 +2367,7 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
 fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
     let host = Host::new();
     let beta = channel_policy(&host, "beta", None, &["main"], &[]);
-    host.fakes.policy.follows(&beta, false);
+    host.fakes.policy.auto(&beta, false);
     channel_policy(&host, "stable", Some("beta"), &["main"], &[]);
     host.fakes.policy.holds(
         DeclaredChannel {
@@ -2434,9 +2434,9 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
 fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value() {
     let host = Host::new();
     let alpha = channel_policy(&host, "alpha", None, &["main", "desk"], &[]);
-    host.fakes.policy.follows(&alpha, true);
+    host.fakes.policy.auto(&alpha, true);
     let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
-    host.fakes.policy.follows(&beta, false);
+    host.fakes.policy.auto(&beta, false);
     channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["chuck"]);
 
     let (lines, json) = policy_lines(&host);
@@ -2793,7 +2793,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     declared(&host.fakes, "beta");
     host.fakes
         .policy
-        .follows(&ChannelId::new(None, ChannelName::new("beta")), false);
+        .auto(&ChannelId::new(None, ChannelName::new("beta")), false);
     host.fakes.policy.require(
         Audience::Channel(stable()),
         Required::Channel {

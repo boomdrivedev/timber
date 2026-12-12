@@ -1051,7 +1051,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
             approvers: Approvers::NoneNamed(vec![host]),
         },
     );
-    policy.follows(&beta, false);
+    policy.auto(&beta, false);
     let published = ok(one(world.publish(&world.ask(&world.head))), "the publish");
     let (version, index) = version_of(&published);
     let followed = world.follow(&world.follow_ask(version.as_str(), None));

@@ -136,7 +136,7 @@ pub(crate) fn follows(
             approvers: Approvers::NoneNamed(vec![host()]),
         },
     );
-    world.fakes.policy.follows(channel, prereleases);
+    world.fakes.policy.auto(channel, prereleases);
 }
 
 /// The claims each version requires: the host's provenance of every
@@ -305,7 +305,7 @@ fn beta_promoted_by_ci(world: &FakeWorld) {
             approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
     );
-    world.fakes.policy.follows(&beta(), false);
+    world.fakes.policy.auto(&beta(), false);
 }
 
 /// The policy's move on `published`'s version, signed as `id`.

@@ -3,9 +3,10 @@
 //! channel's own claims, its promoters and who may sign a person's move
 //! of it, the approvers it names or, none named, the signers a test lets
 //! claim a promotion (a-channel-move-is-signed-by-whoever-makes-it);
-//! which channels move on each publish, which come after
+//! which channels are auto and which manual, which come after
 //! installations, the givens it holds off, and the installations each
-//! revision declares, as a test scripts it. A channel carries its
+//! revision declares, as a test scripts it
+//! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers). A channel carries its
 //! component (a-channel-is-its-component-and-its-name), and the fake
 //! gives and holds off no channel a test did not script: the channels a
 //! profile gives with nothing declared are that profile's. The keeping
@@ -44,7 +45,8 @@ pub enum PolicyOp {
 }
 
 /// What each audience requires, at every revision and at one, the
-/// channels that move on each publish, at every revision and at one, the
+/// channels marked auto, each with its prereleases, at every revision and
+/// at one, the
 /// installations each bound channel comes after and the signers that may
 /// report them, the givens held off, each with how it would move and its
 /// line, the installations each revision declares, by component and
@@ -54,8 +56,8 @@ pub enum PolicyOp {
 pub struct PolicyState {
     every: BTreeMap<Audience, Required>,
     at: BTreeMap<(Revision, Audience), Required>,
-    follows: BTreeMap<ChannelId, bool>,
-    follows_at: BTreeMap<(Revision, ChannelId), bool>,
+    auto: BTreeMap<ChannelId, bool>,
+    auto_at: BTreeMap<(Revision, ChannelId), bool>,
     after: BTreeMap<ChannelId, Vec<InstallationName>>,
     reporters: Vec<NamedSigner>,
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
@@ -107,24 +109,25 @@ impl FakePolicy {
             .insert((revision.clone(), audience), required);
     }
 
-    /// `channel`, where a policy is held for it, moves on each publish by
-    /// the policy's move at every revision, taking prereleases too where
-    /// `prereleases`.
-    pub fn follows(&self, channel: &ChannelId, prereleases: bool) {
-        self.state().follows.insert(channel.clone(), prereleases);
+    /// `channel`, where a policy is held for it, is auto at every
+    /// revision, moved by the policy's move, taking prereleases too where
+    /// `prereleases`; bound where its policy names a binding.
+    pub fn auto(&self, channel: &ChannelId, prereleases: bool) {
+        self.state().auto.insert(channel.clone(), prereleases);
     }
 
-    /// `channel` moves on each publish by the policy's move at `revision`, taking
+    /// `channel` is auto at `revision`, moved by the policy's move, taking
     /// prereleases too where `prereleases`.
-    pub fn follows_at(&self, revision: &Revision, channel: &ChannelId, prereleases: bool) {
+    pub fn auto_at(&self, revision: &Revision, channel: &ChannelId, prereleases: bool) {
         self.state()
-            .follows_at
+            .auto_at
             .insert((revision.clone(), channel.clone()), prereleases);
     }
 
     /// `channel` comes after `installations` at every revision, in the
-    /// order named, as an installation's `after` makes it: listed bound to
-    /// the channel `required` binds it to and coming after them, and its
+    /// order named, as an installation's `after` makes it: listed auto,
+    /// bound to the channel `required` binds it to and coming after them,
+    /// and its
     /// policy `required` with, after its own claims, a report of each
     /// installation by `reporters`, in the order named
     /// (an-environment-that-waits-converges-only-by-a-promotion). A
@@ -257,10 +260,10 @@ impl Policy for FakePolicy {
     /// revision, the revision's policy over every revision's, by name and
     /// then component, each in the component its identity carries
     /// (a-channel-is-its-component-and-its-name): bound where its policy
-    /// names a binding, coming after the installations the test scripted it
-    /// after, moving on each publish where the test scripted it so, and by
-    /// a promotion alone otherwise, taking prereleases as scripted. A
-    /// binding is answered as scripted, never checked. Apart from them,
+    /// names a binding, and then coming after the installations the test
+    /// scripted it after; auto where the test marked it so or scripted its
+    /// `after`, and manual otherwise; taking prereleases as marked. Its
+    /// shape is answered as scripted, never checked. Apart from them,
     /// each given scripted held off, by name and then component, with how
     /// it would move and its line; an empty list where none is.
     fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
@@ -280,27 +283,25 @@ impl Policy for FakePolicy {
             let in_force = scripted
                 .into_iter()
                 .map(|(channel, required)| {
-                    let follows = s
-                        .follows_at
+                    let auto = s
+                        .auto_at
                         .get(&(revision.clone(), channel.clone()))
-                        .or_else(|| s.follows.get(channel));
-                    let after = s.after.get(channel).cloned().unwrap_or_default();
-                    let (policy, prereleases) = match (required.bound_to(), follows) {
-                        (Some(_), _) if !after.is_empty() => (PromotionPolicy::Auto, false),
-                        (Some(_), _) => (PromotionPolicy::Manual, false),
-                        (None, Some(prereleases)) => (PromotionPolicy::Auto, *prereleases),
-                        (None, None) => (PromotionPolicy::Manual, false),
+                        .or_else(|| s.auto.get(channel));
+                    let after = match required.bound_to() {
+                        Some(_) => s.after.get(channel).cloned().unwrap_or_default(),
+                        None => vec![],
+                    };
+                    let policy = if auto.is_some() || !after.is_empty() {
+                        PromotionPolicy::Auto
+                    } else {
+                        PromotionPolicy::Manual
                     };
                     DeclaredChannel {
                         channel: channel.clone(),
                         policy,
                         bound_to: required.bound_to().cloned(),
-                        after: if required.bound_to().is_some() {
-                            after
-                        } else {
-                            vec![]
-                        },
-                        prereleases,
+                        after,
+                        prereleases: auto.copied().unwrap_or(false),
                     }
                 })
                 .collect();

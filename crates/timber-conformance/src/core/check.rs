@@ -244,7 +244,7 @@ pub(crate) fn offered_by(
         },
     );
     policy.require(Audience::Channel(beta()), beta_requiring(vec![]));
-    policy.follows(&beta(), false);
+    policy.auto(&beta(), false);
     world.in_run(by);
     world.fakes.signer.hold(&SignerId::new(by));
     let ask = timber_core::Ask {
@@ -1056,7 +1056,7 @@ fn offered_for_ci_under(
         },
     );
     if follows {
-        world.fakes.policy.follows(channel, false);
+        world.fakes.policy.auto(channel, false);
     }
     published
 }

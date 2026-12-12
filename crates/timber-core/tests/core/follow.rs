@@ -788,7 +788,7 @@ mod on_publish {
                 promoted_by: promoters,
             },
         );
-        world.fakes.policy.follows(channel, prereleases);
+        world.fakes.policy.auto(channel, prereleases);
     }
 
     /// `world`'s `lib` published at its head, each output's build
@@ -1154,7 +1154,7 @@ mod on_publish {
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
         );
-        fakes.policy.follows(&edge, false);
+        fakes.policy.auto(&edge, false);
 
         let answer = follow_publish(
             &fakes.seams(),
@@ -1369,7 +1369,7 @@ mod ledger_first {
                 approvers: Approvers::NoneNamed(vec![gate()]),
             },
         );
-        two.world.fakes.policy.follows(&beta(), false);
+        two.world.fakes.policy.auto(&beta(), false);
         two
     }
 

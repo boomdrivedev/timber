@@ -46,7 +46,7 @@ fn channel_policy(bound_to: Option<&str>) -> Required {
 fn declare(policy: &FakePolicy) {
     policy.require(Audience::Acceptance, acceptance());
     policy.require(Audience::Channel(of("lib", "beta")), channel_policy(None));
-    policy.follows(&of("lib", "beta"), false);
+    policy.auto(&of("lib", "beta"), false);
     policy.require(Audience::Channel(of("lib", "edge")), channel_policy(None));
     policy.require(
         Audience::Channel(of("lib", "stable")),

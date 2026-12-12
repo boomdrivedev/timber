@@ -563,7 +563,7 @@ impl PolicyRig for FakePolicyRig {
             );
             if channel.policy == PromotionPolicy::Auto && channel.bound_to.is_none() {
                 self.policy
-                    .follows_at(&at, &channel.channel, channel.prereleases);
+                    .auto_at(&at, &channel.channel, channel.prereleases);
             }
         }
         at
