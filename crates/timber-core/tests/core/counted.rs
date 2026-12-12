@@ -7,14 +7,14 @@
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use crate::world::{self, World, CHUCK, MEMBER};
-use timber_core::counted::{self, Counted};
+use timber_core::counted::{self, Counted, PolicyHeld, SignedPolicyAsk};
 use timber_core::{Landed, Promotion};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredChannel, Digest, Envelope, MemberId, Moved, Moves, NamedSigner, PolicyChange, Record,
     Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult, Seams,
-    SignedOver, SignedPolicy, Signer, SignerId, Version, Why,
+    SignedOver, SignedPolicy, Signer, SignerId, Version, Waiting, Why,
 };
 
 const ALICE: &str = "alice";
@@ -605,4 +605,182 @@ fn a_change_that_waits_is_answered_with_one_statement_to_sign() {
     );
     assert_eq!(statement["predicate"]["body"]["roots"][0]["name"], "acme");
     assert_eq!(once.payload.as_bytes(), line.signed(&head, CHUCK).payload);
+}
+
+// Requirement: A signed policy is recorded only where it would count
+
+impl Line {
+    /// `envelope` given to be recorded as a signed policy on `main`.
+    fn record(&self, envelope: Envelope) -> SeamResult<PolicyHeld> {
+        counted::record(
+            &self.seams,
+            &self.world.history(),
+            &SignedPolicyAsk {
+                branch: self.world.main.clone(),
+                envelope,
+                at: 1_793_000_000,
+            },
+        )
+    }
+
+    /// The signed policies the keeper holds.
+    fn held(&self) -> Vec<SignedPolicy> {
+        self.world.fakes.ledger.signed_recorded()
+    }
+}
+
+/// `stable`'s change adding `alice` waits, and `chuck`, its counted
+/// approver, signs the statement: the keeper holds it as made, and the
+/// answer names `stable`.
+#[test]
+fn a_counted_approvers_signed_policy_is_recorded_naming_the_channels_it_counts_for() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let envelope = line.signed(&head, CHUCK);
+    let held = line.record(envelope.clone()).unwrap();
+    assert_eq!(held.revision, head);
+    assert_eq!(held.signer, SignerId::new(CHUCK));
+    assert_eq!(held.channels, [stable()]);
+    let kept = line.held();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].envelope, envelope);
+    assert_eq!(kept[0].revision, head);
+    assert_eq!(line.counted(&head).waits, None);
+}
+
+/// `alice` signs the statement of her own addition: refused naming her
+/// and, for `stable`, `chuck` as who may sign; nothing held, and a refusal
+/// of the act `policy` recorded naming the branch and the revision.
+#[test]
+fn a_signed_policy_by_a_signer_who_is_no_counted_approver_is_refused_and_recorded() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    match line.record(line.signed(&head, ALICE)) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(ALICE),
+                waiting: vec![Waiting {
+                    channel: stable(),
+                    may_sign: vec![SignerId::new(CHUCK)],
+                }],
+            }
+        ),
+        other => panic!("alice's signed policy answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+    let refusals = line.world.fakes.ledger.refusals_recorded();
+    let [refusal] = refusals.as_slice() else {
+        panic!("{refusals:?}")
+    };
+    assert_eq!(refusal.act, Act::Policy);
+    assert_eq!(refusal.branch, Some(line.world.main.clone()));
+    assert_eq!(refusal.revision, Some(head));
+    assert!(refusal.words.contains(ALICE), "{}", refusal.words);
+}
+
+/// A signed policy naming the head and a digest that is not its policy
+/// file's: refused naming the revision, the digest it names and the
+/// file's; nothing held.
+#[test]
+fn a_signed_policy_over_other_bytes_is_refused_naming_each_digest() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let over = line.seams.policy.signed_over(&head).unwrap();
+    let other = Digest::of(b"another policy file");
+    let claim = PolicyChange {
+        roots: over.roots.clone(),
+    }
+    .claim(other.clone(), head.clone());
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(CHUCK));
+    let envelope = device.sign(&claim, &SignerId::new(CHUCK)).unwrap();
+    match line.record(envelope) {
+        Err(SeamError::Refused(r)) => match r.why {
+            Why::SignedOther {
+                revision,
+                names,
+                is,
+            } => {
+                assert_eq!(revision, head);
+                assert_eq!(names.policy, other);
+                assert_eq!(is.policy, over.policy);
+            }
+            why => panic!("refused for {why:?}"),
+        },
+        other => panic!("a signed policy over other bytes answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+}
+
+/// No channel's change waits at the head, and `chuck` signs a statement
+/// over it: refused, saying no change waits; nothing held.
+#[test]
+fn a_signed_policy_where_nothing_waits_is_refused() {
+    let line = Line::new();
+    let first = line.first(&[chuck()]);
+    let words = match line.record(line.signed(&first, CHUCK)) {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(
+                r.why,
+                Why::CountsForNoChannel {
+                    signer: SignerId::new(CHUCK),
+                    waiting: vec![],
+                }
+            );
+            r.why.to_string()
+        }
+        other => panic!("a signed policy with nothing waiting answered {other:?}"),
+    };
+    assert!(words.contains("no change waits"), "{words}");
+    assert_eq!(line.held(), vec![]);
+}
+
+/// A signed move of `stable` given as a signed policy: refused naming the
+/// kind `promotion`; nothing held.
+#[test]
+fn a_signed_move_given_as_a_signed_policy_is_refused_naming_its_kind() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let promotion = Promotion {
+        channel: stable().name,
+        component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+        to: Moved {
+            version: Version::new("0.2.0"),
+            index: Digest::of(b"0.2.0's index"),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: None,
+        asker: Some(Asker::Person),
+        cause: None,
+        policy: Satisfied {
+            revision: head.clone(),
+            claims: vec![],
+        },
+        at: 1_793_000_000,
+    };
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(CHUCK));
+    let envelope = device
+        .sign(&promotion.claim(head.clone()), &SignerId::new(CHUCK))
+        .unwrap();
+    match line.record(envelope) {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(
+                r.why,
+                Why::NotAPolicyChange {
+                    kind: ClaimKind::Promotion
+                }
+            );
+            let words = r.why.to_string();
+            assert!(words.contains("of the kind policy_change"), "{words}");
+        }
+        other => panic!("a signed move answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
 }

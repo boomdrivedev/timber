@@ -19,15 +19,16 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 use timber_seams::{
-    Approvers, Asker, Audience, ChannelId, Claim, ClaimKind, DeclaredChannel, Digest, Envelope,
-    HeldSignedPolicies, Made, NamedSigner, PolicyChange, Promotion, Read, Required, Revision, Seam,
-    SeamError, SeamResult, Seams, SignedOver, SignedPolicy, SignerId, Source, Why, IN_TOTO,
+    Act, Approvers, Asker, Audience, Branch, ChannelId, Claim, ClaimKind, DeclaredChannel, Digest,
+    Envelope, HeldSignedPolicies, Made, NamedSigner, PolicyChange, PolicyDigests, Promotion, Read,
+    Record, Required, Revision, Seam, SeamError, SeamResult, Seams, SignedOver, SignedPolicy,
+    SignerId, Source, Waiting, Why, IN_TOTO,
 };
 
 use crate::check;
 use crate::ledger::Statement;
 use crate::verify::tell_run;
-use crate::{History, Landed, BOUND};
+use crate::{channels_at, policy_at, recorded, History, Landed, Refusing, BOUND};
 
 /// A channel's counted policy at the landed head: the revision it was read
 /// at, its approvers of the channel as read there, and the head's change of
@@ -435,5 +436,157 @@ pub fn signed(
             SeamError::Refused(refused)
         }
         other => other,
+    })
+}
+
+/// What the record of a signed policy is given: the branch whose landed
+/// head holds the policy, the envelope a member signed, as made, and the
+/// moment of the act, in seconds since the Unix epoch, so the core reads
+/// no clock.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SignedPolicyAsk {
+    pub branch: Branch,
+    pub envelope: Envelope,
+    pub at: u64,
+}
+
+/// A signed policy held: the revision it is over, the policy file's
+/// digest there, the signer its envelope names, and each channel in force
+/// at the head whose counted policy it moves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PolicyHeld {
+    pub revision: Revision,
+    pub policy: Digest,
+    pub signer: SignerId,
+    pub channels: Vec<ChannelId>,
+}
+
+/// A member's signed policy recorded, in this order: its claim read, an
+/// envelope holding none of timber's form unreadable naming its digest,
+/// and a claim of another kind refused [`Why::NotAPolicyChange`]; the
+/// branch's head and the claim's revision checked landed; the claim's
+/// digests compared with the policy's and its roots' at that revision,
+/// refused [`Why::SignedOther`] naming each where they differ; each
+/// channel in force at the head worked out with the signed policies the
+/// keeper holds, and with this one after them, refused
+/// [`Why::CountsForNoChannel`] where no channel's counted policy moves,
+/// naming its signer and each channel whose change waits with who may sign
+/// it; and then held through the keeper as made, answering the channels it
+/// counts for. A refusal at any step is the answer, nothing after it is
+/// done, and it is recorded through the keeper as a refusal of the act
+/// `policy`, naming the branch and the revision the claim names where it
+/// was read
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+pub fn record(seams: &Seams, history: &History, ask: &SignedPolicyAsk) -> SeamResult<PolicyHeld> {
+    let claim = Claim::from_envelope(&ask.envelope);
+    let refusing = Refusing {
+        branch: Some(ask.branch.clone()),
+        revision: claim.as_ref().map(|c| c.revision.clone()),
+        ..Refusing::of(Act::Policy, ask.at)
+    };
+    let answer = recording(seams, history, ask, claim);
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The signed policy `ask` gives, holding `claim`, recorded and
+/// unrecorded as a refusal.
+fn recording(
+    seams: &Seams,
+    history: &History,
+    ask: &SignedPolicyAsk,
+    claim: Option<Claim>,
+) -> SeamResult<PolicyHeld> {
+    let policy_source = Source::new(Seam::Policy, BOUND);
+    let Some(claim) = claim else {
+        let digest = ask.envelope.digest();
+        return Err(SeamError::unreadable(
+            &Source::new(Seam::Ledger, BOUND),
+            format!("the signed policy {digest}"),
+            Some(format!("{digest} holds no claim of timber's form")),
+        ));
+    };
+    if claim.kind != ClaimKind::PolicyChange {
+        return Err(SeamError::refused(
+            &policy_source,
+            Why::NotAPolicyChange { kind: claim.kind },
+            None,
+        ));
+    }
+
+    // The head and the revision the claim names, each landed
+    // (the-policy-is-read-from-a-landed-revision).
+    let head = history.head(&ask.branch)?;
+    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    let revision = Landed::check(seams.landing.as_ref(), &ask.branch, &claim.revision)?
+        .revision()
+        .clone();
+
+    // The digests the claim names, the policy's and its roots', as the
+    // policy answers them at that revision.
+    let over = seams.policy.signed_over(&revision)?;
+    let names = PolicyDigests {
+        policy: claim.subject.clone(),
+        roots: PolicyChange::of(&claim).map_or_else(Vec::new, |change| change.roots),
+    };
+    if names != over.digests() || !is_over(&ask.envelope, &revision, &over) {
+        return Err(SeamError::refused(
+            &policy_source,
+            Why::SignedOther {
+                revision,
+                names,
+                is: over.digests(),
+            },
+            None,
+        ));
+    }
+
+    // Each channel in force at the head, with the signed policies held and
+    // with this one after them: held only where some channel's counted
+    // policy moves.
+    let signed = SignedPolicy {
+        branch: ask.branch.clone(),
+        revision: revision.clone(),
+        policy: over.policy.clone(),
+        envelope: ask.envelope.clone(),
+    };
+    let held = held(seams)?;
+    let with: Vec<SignedPolicy> = held.iter().cloned().chain([signed.clone()]).collect();
+    let (mut channels, mut waiting) = (Vec::new(), Vec::new());
+    for listed in channels_at(seams.policy.as_ref(), &at_head)? {
+        let channel = listed.channel;
+        let head_required = policy_at(
+            seams.policy.as_ref(),
+            &at_head,
+            &Audience::Channel(channel.clone()),
+        )?;
+        let before = counted_with(seams, history, &at_head, &channel, &head_required, &held)?;
+        let after = counted_with(seams, history, &at_head, &channel, &head_required, &with)?;
+        if after.revision != before.revision {
+            channels.push(channel.clone());
+        }
+        if let Some(waits) = before.waits {
+            waiting.push(Waiting {
+                channel,
+                may_sign: waits.may_sign,
+            });
+        }
+    }
+    let signer = ask
+        .envelope
+        .sole()
+        .map_or_else(|| SignerId::new(""), |s| s.signer.clone());
+    if channels.is_empty() {
+        return Err(SeamError::refused(
+            &policy_source,
+            Why::CountsForNoChannel { signer, waiting },
+            None,
+        ));
+    }
+    seams.ledger.record(&Record::SignedPolicy(signed))?;
+    Ok(PolicyHeld {
+        revision,
+        policy: over.policy,
+        signer,
+        channels,
     })
 }
