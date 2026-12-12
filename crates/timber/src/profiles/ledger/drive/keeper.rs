@@ -574,6 +574,7 @@ impl<'a> Keeper<'a> {
             Event::Declared(_) => "the record of a policy",
             Event::Promoted(_) => "the record of a promotion",
             Event::Refused(_) => "the record of a refusal",
+            Event::PolicySigned(_) => "the record of a signed policy",
         };
         self.commit(vec![event], what).await
     }
