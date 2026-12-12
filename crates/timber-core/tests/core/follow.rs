@@ -1344,6 +1344,9 @@ mod ledger_first {
         fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
             self.inner.policies()
         }
+        fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+            self.inner.signed_policies()
+        }
         fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
             self.inner.sync()
         }

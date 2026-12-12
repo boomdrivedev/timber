@@ -183,6 +183,9 @@ impl Ledger for DriveRig {
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.alone(|alone| alone.policies())
     }
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.alone(|alone| alone.signed_policies())
+    }
     fn sync(&self) -> SeamResult<StoreSync> {
         self.alone(|alone| alone.sync())
     }

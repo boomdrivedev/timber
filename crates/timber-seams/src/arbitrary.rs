@@ -595,7 +595,13 @@ fn publish() -> impl Strategy<Value = Publish> {
 
 fn refusal() -> impl Strategy<Value = ActRefused> {
     use proptest::option::of;
-    let act = prop::sample::select(vec![Act::Publish, Act::Accept, Act::Promote, Act::Apply]);
+    let act = prop::sample::select(vec![
+        Act::Publish,
+        Act::Accept,
+        Act::Promote,
+        Act::Apply,
+        Act::Policy,
+    ]);
     (
         act,
         of(branch()),
@@ -686,8 +692,26 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         )
 }
 
-/// Each record the keeper is handed: a publish, a report, a refusal or a
-/// policy.
+/// A member's signed policy as the keeper holds it.
+pub(crate) fn signed_policy() -> impl Strategy<Value = SignedPolicy> {
+    (branch(), revision(), digest(), envelope()).prop_map(|(branch, revision, policy, envelope)| {
+        SignedPolicy {
+            branch,
+            revision,
+            policy,
+            envelope,
+        }
+    })
+}
+
+/// The signed policies the keeper answers, and how they were read.
+pub(crate) fn held_signed_policies() -> impl Strategy<Value = HeldSignedPolicies> {
+    (prop::collection::vec(signed_policy(), 0..3), read())
+        .prop_map(|(signed, read)| HeldSignedPolicies { signed, read })
+}
+
+/// Each record the keeper is handed: a publish, a report, a refusal, a
+/// policy or a signed policy.
 pub(crate) fn record() -> impl Strategy<Value = Record> {
     let report = (
         installation(),
@@ -710,6 +734,7 @@ pub(crate) fn record() -> impl Strategy<Value = Record> {
         report.prop_map(Record::Report),
         refusal().prop_map(Record::Refusal),
         declared_policy().prop_map(Record::Policy),
+        signed_policy().prop_map(Record::SignedPolicy),
     ]
 }
 

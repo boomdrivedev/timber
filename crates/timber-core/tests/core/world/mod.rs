@@ -675,6 +675,9 @@ impl timber_seams::Ledger for NoNotes {
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
         self.0.policies()
     }
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.0.signed_policies()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()
     }
