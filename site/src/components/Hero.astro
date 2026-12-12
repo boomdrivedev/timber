@@ -6,7 +6,7 @@
 import Default from '@astrojs/starlight/components/Hero.astro';
 import { LinkButton } from '@astrojs/starlight/components';
 import Figure from './Figure.astro';
-import { heroSvg } from '../diagrams/hero';
+import { pipelineSvg } from '../diagrams/pipeline';
 import { pricing, signUp } from '../app';
 
 const route = Astro.locals.starlightRoute;
@@ -31,7 +31,7 @@ const { title = data.title, tagline, actions = [] } = data.hero || {};
           <LinkButton href={signUp} variant="minimal" icon="external">Sign up</LinkButton>
         </div>
       </div>
-      <Figure wide={heroSvg('wide')} tall={heroSvg('tall')} />
+      <Figure wide={pipelineSvg('wide')} tall={pipelineSvg('tall')} />
     </div>
   ) : (
     <Default />
