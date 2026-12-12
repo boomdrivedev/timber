@@ -47,7 +47,7 @@ tests included, so each task's commit builds.
 
 ## 6. verify of an export
 
-- [ ] 6.1 Read `v1.PolicySigned` among the steps of timber's store in `timber-verify/src/export.rs`. Its digest must be its envelope's, its claim timber's form of the kind `policy_change`, and the claim's subject the event's `policy`, each failure naming its event. Its signature is told as each step's is. Add unit tests for each scenario of the export-verification delta (export-verification delta; design 9). Check: `devenv shell -- cargo test -p timber-verify`.
+- [x] 6.1 Read `v1.PolicySigned` among the steps of timber's store in `timber-verify/src/export.rs`. Its digest must be its envelope's, its claim timber's form of the kind `policy_change`, and the claim's subject the event's `policy`, each failure naming its event. Its signature is told as each step's is. Add unit tests for each scenario of the export-verification delta (export-verification delta; design 9). Check: `devenv shell -- cargo test -p timber-verify`.
 
 ## 7. Rules proposed to Boom
 
