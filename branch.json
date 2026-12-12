@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-gates-a-channel-by-require-policy-and-approvers",
+  "log": "sluice/log@1",
+  "base": "a5c9e0e7372442a489892bb95a3f5597dcff0a8b",
+  "verified": true,
+  "covered_by": {
+    "at": "a5c9e0e7372442a489892bb95a3f5597dcff0a8b",
+    "result": "passed",
+    "ran": 17,
+    "replayed": 2
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "a5c9e0e7372442a489892bb95a3f5597dcff0a8b",
+  "kept": "2026-12-12T21:40:49Z"
+}
