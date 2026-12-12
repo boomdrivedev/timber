@@ -533,8 +533,10 @@ pub enum Why {
         names: PolicyDigests,
         is: PolicyDigests,
     },
-    /// `signer`'s signed policy would move no channel's counted policy:
-    /// each channel in `waiting` waits on a change that the counted
+    /// `signer`'s signed policy would move no channel's counted policy, or
+    /// is over a revision before one that counted as it landed for a
+    /// channel it would move: each channel in `waiting` waits on a change
+    /// that the counted
     /// approvers it names may sign, and no change waits where it is empty
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     CountsForNoChannel {

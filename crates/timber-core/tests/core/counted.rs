@@ -811,6 +811,76 @@ fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_is_refus
     not_approver(line.moves(&stable(), &counted, &c, ALICE), ALICE, &[CHUCK]);
 }
 
+/// `stable` and `edge` each start at `chuck`; A adds `alice` to `stable`
+/// and `dana` to `edge`, and `chuck` signs it; B then removes `alice` from
+/// `stable`, so B counts for `stable` as it lands, and keeps `dana` on
+/// `edge`. `chuck`'s signed policy over A, recorded after B, would move
+/// `edge` but would bring `alice` back on `stable`: refused whole, naming
+/// `edge` with `chuck` as who may sign; nothing held, `stable` stays at B
+/// and `alice`'s move of it is refused. `chuck`'s signed policy over B is
+/// then held naming `edge` alone, and `stable` still stays at B.
+#[test]
+fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_for_one_channel_of_two_is_refused(
+) {
+    let both = |s: &[NamedSigner], e: &[NamedSigner]| {
+        vec![(stable(), naming(s, vec![])), (edge(), naming(e, vec![]))]
+    };
+    let line = Line::new();
+    let first = line.landing(&both(&[chuck()], &[chuck()]), &[chuck()]);
+    line.world.fakes.policy.first_policy(&first);
+    let a = line.landing(
+        &both(&[chuck(), alice()], &[chuck(), dana()]),
+        &[chuck(), alice(), dana()],
+    );
+    let signed_at_a = line.signed(&a, CHUCK);
+    let b = line.landing(&both(&[chuck()], &[chuck(), dana()]), &[chuck(), dana()]);
+    let before = line.counted_of(&b, &stable()).unwrap();
+    assert_eq!((before.revision, before.waits), (b.clone(), None));
+
+    match line.record(signed_at_a) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(CHUCK),
+                waiting: vec![Waiting {
+                    channel: edge(),
+                    may_sign: vec![SignerId::new(CHUCK)],
+                }],
+            }
+        ),
+        other => panic!("a signed policy over a revision before B answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+    let stable_after = line.counted_of(&b, &stable()).unwrap();
+    assert_eq!(
+        stable_after.revision, b,
+        "stable's counted policy moved off B"
+    );
+    assert_eq!(ids(stable_after.approvers.signers()), [CHUCK]);
+    assert_eq!(stable_after.waits, None);
+    not_approver(
+        line.moves(&stable(), &stable_after, &b, ALICE),
+        ALICE,
+        &[CHUCK],
+    );
+    let edge_after = line.counted_of(&b, &edge()).unwrap();
+    assert_eq!(ids(edge_after.approvers.signers()), [CHUCK]);
+    assert_eq!(
+        names(&edge_after.waits.expect("edge's change waits").adds),
+        [DANA]
+    );
+
+    let held = line.record(line.signed(&b, CHUCK)).unwrap();
+    assert_eq!((held.revision, held.channels), (b.clone(), vec![edge()]));
+    let stable_held = line.counted_of(&b, &stable()).unwrap();
+    assert_eq!(stable_held.revision, b);
+    assert_eq!(ids(stable_held.approvers.signers()), [CHUCK]);
+    assert_eq!(stable_held.waits, None);
+    let edge_held = line.counted_of(&b, &edge()).unwrap();
+    assert_eq!(ids(edge_held.approvers.signers()), [CHUCK, DANA]);
+    assert_eq!(edge_held.waits, None);
+}
+
 /// Revision A adds `alice` and B adds `dana` after it, and `chuck` signs A
 /// once B is the head: no revision after A names `chuck` alone again, so
 /// the signed policy over A is held, and B's change waits for `alice` or

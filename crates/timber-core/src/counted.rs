@@ -238,7 +238,7 @@ fn counts(
 /// up to the head, names `approvers`, the counted ones, as its approvers
 /// of `channel`. That revision counted for the channel as it landed, so a
 /// signed policy over `at` is over a revision before the counted one and
-/// counts for nothing. Only the record asks it, since only the record
+/// counts for no channel, this one or another. Only the record asks it, since only the record
 /// knows that every revision up to the head landed before the signed
 /// policy was held: a check cannot tell a signed policy recorded while
 /// `at` was the head, which a later revision naming `approvers` again
@@ -549,12 +549,12 @@ pub struct PolicyHeld {
 /// channel in force at the head worked out with the signed policies the
 /// keeper holds, and with this one after them, refused
 /// [`Why::CountsForNoChannel`] where no channel's counted policy moves, or
-/// where it moves only for channels whose counted approvers a landed
-/// revision after the claim's, up to the head, names again, since that
-/// revision counted as it landed ([`landed_as_counted`]), naming its signer
-/// and each channel whose change waits with who may sign it; and then held
-/// through the keeper as made, answering the channels it
-/// counts for. A refusal at any step is the answer, nothing after it is
+/// where a landed revision after the claim's, up to the head, names again
+/// the counted approvers of any channel it moves, since that revision
+/// counted as it landed ([`landed_as_counted`]) and each check counts a
+/// held signed policy for every channel, naming its signer and each
+/// channel whose change waits with who may sign it; and then held through
+/// the keeper as made, answering the channels it counts for. A refusal at any step is the answer, nothing after it is
 /// done, and it is recorded through the keeper as a refusal of the act
 /// `policy`, naming the branch and the revision the claim names where it
 /// was read
@@ -624,8 +624,10 @@ fn recording(
 
     // Each channel in force at the head, with the signed policies held and
     // with this one after them: held only where some channel's counted
-    // policy moves, and no revision landed after this one's names that
-    // channel's counted approvers again.
+    // policy moves, and no revision landed after this one's names the
+    // counted approvers of any channel it moves again. Such a revision
+    // makes it count for no channel, since each check counts a held signed
+    // policy for every channel.
     let signed = SignedPolicy {
         branch: ask.branch.clone(),
         revision: revision.clone(),
@@ -634,7 +636,7 @@ fn recording(
     };
     let held = held(seams)?;
     let with: Vec<SignedPolicy> = held.iter().cloned().chain([signed.clone()]).collect();
-    let (mut channels, mut waiting) = (Vec::new(), Vec::new());
+    let (mut channels, mut waiting, mut stale) = (Vec::new(), Vec::new(), false);
     for listed in channels_at(seams.policy.as_ref(), &at_head)? {
         let channel = listed.channel;
         let head_required = policy_at(
@@ -644,16 +646,16 @@ fn recording(
         )?;
         let before = counted_with(seams, history, &at_head, &channel, &head_required, &held)?;
         let after = counted_with(seams, history, &at_head, &channel, &head_required, &with)?;
-        if after.revision != before.revision
-            && !landed_as_counted(
-                seams,
-                history,
-                &at_head,
-                &channel,
-                &revision,
-                &before.approvers,
-            )?
-        {
+        if after.revision != before.revision {
+            stale = stale
+                || landed_as_counted(
+                    seams,
+                    history,
+                    &at_head,
+                    &channel,
+                    &revision,
+                    &before.approvers,
+                )?;
             channels.push(channel.clone());
         }
         if let Some(waits) = before.waits {
@@ -667,7 +669,7 @@ fn recording(
         .envelope
         .sole()
         .map_or_else(|| SignerId::new(""), |s| s.signer.clone());
-    if channels.is_empty() {
+    if stale || channels.is_empty() {
         return Err(SeamError::refused(
             &policy_source,
             Why::CountsForNoChannel { signer, waiting },
