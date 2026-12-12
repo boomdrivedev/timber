@@ -516,3 +516,40 @@ fn a_revision_reaches_itself_and_each_it_descends_from() {
         }
     }
 }
+
+/// The line after a revision is each revision on the later one's
+/// first-parent line that reaches it, from the later one back: a merge
+/// that brings in a side branch's revision is on it, and the revisions
+/// before that merge are not; a revision reaches nothing after itself; a
+/// revision the history lacks is absent, naming it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[test]
+fn the_line_after_a_revision_is_the_first_parent_line_that_reaches_it() {
+    let fixture = Fixture::new();
+    let repo = fixture.repo("repo");
+    let a = repo.commit("chore: a", &[("a.txt", "a")]);
+    repo.branch("side", Some(&a));
+    let side = repo.commit("chore: side", &[("side.txt", "side")]);
+    repo.checkout("main");
+    let b = repo.commit("chore: b", &[("b.txt", "b")]);
+    let merged = repo.merge("chore: merge side", &side);
+    let c = repo.commit("chore: c", &[("c.txt", "c")]);
+    let history = repo.history();
+    assert_eq!(
+        history.line_after(&c, &a),
+        Ok(vec![c.clone(), merged.clone(), b])
+    );
+    assert_eq!(history.line_after(&c, &side), Ok(vec![c.clone(), merged]));
+    assert_eq!(history.line_after(&c, &c), Ok(vec![]));
+    assert_eq!(history.line_after(&a, &c), Ok(vec![]));
+    let missing = Revision::new("0000000000000000000000000000000000000001");
+    for answer in [
+        history.line_after(&missing, &a),
+        history.line_after(&c, &missing),
+    ] {
+        match answer {
+            Err(SeamError::Absent(a)) => assert!(a.what.contains(missing.as_str()), "{}", a.what),
+            other => panic!("a revision the history lacks answered {other:?}"),
+        }
+    }
+}

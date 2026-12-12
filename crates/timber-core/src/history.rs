@@ -305,6 +305,33 @@ impl History {
         })
     }
 
+    /// The revisions on `later`'s first-parent line that reach `earlier`
+    /// and are not it, from `later` back, read from the local history
+    /// alone: none where `later` does not reach `earlier`, and a revision
+    /// of a branch merged into the line is not on it; absent naming a
+    /// revision the history lacks
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn line_after(&self, later: &Revision, earlier: &Revision) -> SeamResult<Vec<Revision>> {
+        let unreadable = |e: git2::Error| {
+            SeamError::unreadable(
+                &local(),
+                format!("the first-parent line from {later} to {earlier}"),
+                words(&e),
+            )
+        };
+        let to = self.held(earlier)?.id();
+        let mut at = Some(self.held(later)?);
+        let mut line = Vec::new();
+        while let Some(commit) = at {
+            if commit.id() == to || !self.descends(commit.id(), to).map_err(unreadable)? {
+                break;
+            }
+            line.push(Revision::new(commit.id().to_string()));
+            at = commit.parents().next();
+        }
+        Ok(line)
+    }
+
     /// Whether `from` is `to` or a descendant of it; a commit this
     /// repository does not hold is one no revision it holds reaches.
     fn descends(&self, from: Oid, to: Oid) -> Result<bool, git2::Error> {

@@ -114,6 +114,20 @@ approvers. A refusal recorded before this change reads back as it was.
 History gains `reaches(later, earlier) -> SeamResult<bool>`, which uses
 `git2`'s `graph_descendant_of` or equality.
 
+A later revision whose approvers are the counted ones counts as it lands,
+but the check compares the counted approvers with the head's alone. It
+cannot tell a signed policy recorded while its revision was the head,
+which a later revision naming the first approvers again leaves counted,
+from one recorded after that revision landed, which is over a revision
+before the counted one. Passing the second over at the check would pass
+the first over too, and a commit that names the first policy's approvers
+again would undo a change that a counted approver signed. So each check
+takes each held signed policy as of its record, and the record refuses a
+signed policy over a revision before one that counted as it landed
+(Decision 7). History gains `line_after(later, earlier)` for that
+record: the revisions on `later`'s first-parent line that reach
+`earlier` and are not it, from `later` back.
+
 Alternatives:
 
 - Walk each landed revision that changes the policy, from the first policy
@@ -278,8 +292,12 @@ does these steps in order:
 3. It compares the claim with `signed_over(revision)` and refuses other
    digests (`Why::SignedOther { revision, names, is }`).
 4. It works out each channel in force at the head twice: with the signed
-   policies held, and with this one added after them. It refuses the
-   signed policy where no channel's counted revision moves
+   policies held, and with this one added after them. A channel's
+   counted revision does not move where a landed revision on the head's
+   first-parent line after the signed policy's revision, up to the head,
+   names the channel's counted approvers: that revision counted as it
+   landed, and the signed policy is over a revision before it. It
+   refuses the signed policy where no channel's counted revision moves
    (`Why::CountsForNoChannel { signer, waiting }`, where `waiting` names
    each channel whose change waits with who may sign it, and is empty
    where none waits).
@@ -351,6 +369,17 @@ The tasks propose these, with this change's design as their provenance:
   change the policy file until the first member, then reads the policy at
   each signed policy's revision. → The walk stops at the first member.
   Signed policies are few. Every read is local git.
+- [A signature over an earlier revision] A member signs A's statement,
+  and B lands before it is recorded, naming the counted approvers again.
+  The record refuses the signature over A, since B counted as it landed,
+  and so `timber policy --signed` reads the policy at each landed
+  revision between A and the head. → A member signs the head's
+  statement, as `timber policy` shows it, and the record then reads none.
+- [A host whose history lags] The record reads the head from the host's
+  local history. A host whose copy of the branch lags the landed head may
+  hold a signature over a revision before one that counted as it landed,
+  and each check then counts it. → A counted approver of that time still
+  made it. Fetching the branch before `timber policy --signed` avoids it.
 - [Signed out of order] Two changes land in a row, A and then B. A
   signature over B by an approver whom only A adds is refused at its
   record while A waits, since it would count for nothing yet. → Once A is

@@ -747,6 +747,106 @@ fn a_signed_policy_where_nothing_waits_is_refused() {
     assert_eq!(line.held(), vec![]);
 }
 
+/// Revision A adds `alice` and `chuck` signs it, and B then lands removing
+/// `alice`, so B counts as it lands; `chuck`'s signed policy over A,
+/// recorded after B, would bring `alice` back: refused, saying no change
+/// waits; nothing held, the counted policy stays at B, and `alice`'s move
+/// is refused.
+#[test]
+fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_is_refused() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    let signed_at_a = line.signed(&a, CHUCK);
+    let b = line.at(&[chuck()]);
+    let before = line.counted(&b);
+    assert_eq!((before.revision, before.waits), (b.clone(), None));
+    match line.record(signed_at_a) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(CHUCK),
+                waiting: vec![],
+            }
+        ),
+        other => panic!("a signed policy over a revision before B answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+    let after = line.counted(&b);
+    assert_eq!(after.revision, b, "the counted policy moved off B");
+    assert_eq!(ids(after.approvers.signers()), [CHUCK]);
+    assert_eq!(after.waits, None);
+    not_approver(line.moves(&stable(), &after, &b, ALICE), ALICE, &[CHUCK]);
+}
+
+/// As above, with C after B adding `dana`, so a change waits at the head:
+/// the signed policy over A is refused, naming `stable` with `chuck` as
+/// who may sign, and the counted approver stays `chuck`.
+#[test]
+fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_is_refused_while_a_later_change_waits(
+) {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    line.at(&[chuck()]);
+    let c = line.at(&[chuck(), dana()]);
+    match line.record(line.signed(&a, CHUCK)) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(CHUCK),
+                waiting: vec![Waiting {
+                    channel: stable(),
+                    may_sign: vec![SignerId::new(CHUCK)],
+                }],
+            }
+        ),
+        other => panic!("a signed policy over a revision before B answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+    let counted = line.counted(&c);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    let waits = counted.waits.clone().expect("C's change waits");
+    assert_eq!(names(&waits.adds), [DANA]);
+    not_approver(line.moves(&stable(), &counted, &c, ALICE), ALICE, &[CHUCK]);
+}
+
+/// Revision A adds `alice` and B adds `dana` after it, and `chuck` signs A
+/// once B is the head: no revision after A names `chuck` alone again, so
+/// the signed policy over A is held, and B's change waits for `alice` or
+/// `chuck`.
+#[test]
+fn a_signed_policy_over_a_revision_before_another_change_is_held() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    let b = line.at(&[chuck(), alice(), dana()]);
+    let held = line.record(line.signed(&a, CHUCK)).unwrap();
+    assert_eq!((held.revision, held.channels), (a.clone(), vec![stable()]));
+    let counted = line.counted(&b);
+    assert_eq!(counted.revision, a);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
+    let waits = counted.waits.expect("B's change waits");
+    assert_eq!(names(&waits.adds), [DANA]);
+}
+
+/// `chuck`'s signed policy over A is held while A is the head, and B then
+/// lands naming `chuck` alone again: A still counts, since its signed
+/// policy was held before B landed, and B's removal of `alice` waits.
+#[test]
+fn a_signed_policy_held_before_a_later_revision_names_the_first_approvers_again_still_counts() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    line.record(line.signed(&a, CHUCK)).unwrap();
+    let b = line.at(&[chuck()]);
+    let counted = line.counted(&b);
+    assert_eq!(counted.revision, a);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
+    let waits = counted.waits.expect("B's change waits");
+    assert_eq!(names(&waits.removes), [ALICE]);
+}
+
 /// A signed move of `stable` given as a signed policy: refused naming the
 /// kind `promotion`; nothing held.
 #[test]

@@ -103,11 +103,12 @@ later with approvers of its own is a change of them.
 ### Requirement: Signed policies count in the order the keeper holds them
 
 Each check SHALL take the signed policies in the order the keeper recorded
-them. A signed policy SHALL count for a channel only where its revision is
-landed, comes after the counted policy's revision on the head's line, and
-is reached from the head. Its claim must name the digests of the policy
-and of its roots at that revision. A signed policy that does not count
-SHALL be passed over.
+them, each as of its record. A signed policy SHALL count for a channel
+only where its revision is landed, comes after the revision that the first
+policy and the signed policies before it leave counted on the head's line,
+and is reached from the head. Its claim must name the digests of the
+policy and of its roots at that revision. A signed policy that does not
+count SHALL be passed over.
 
 #### Scenario: Two changes, each signed in turn
 
@@ -116,8 +117,19 @@ SHALL be passed over.
 
 #### Scenario: A signed policy over a revision before the counted one
 
-- **WHEN** `stable`'s counted policy is at revision B, and the keeper then holds a signed policy over revision A, which B reaches
+- **WHEN** `stable`'s counted policy is at revision B through `chuck`'s signed policy over B, and the keeper then holds `chuck`'s signed policy over revision A, which B reaches
 - **THEN** the signed policy over A is passed over, and `stable`'s counted policy stays at B
+
+### Requirement: A held signed policy counts as of its record
+
+A signed policy that counted as the keeper held it SHALL count still where
+a revision that lands after it names again the approvers it replaced. That
+revision is a change of the counted approvers, which waits.
+
+#### Scenario: A signed policy held before a later revision names the first approvers again
+
+- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice`, `chuck`'s signed policy over A is held while A is the head, and revision B then lands naming `chuck` alone
+- **THEN** `stable`'s counted policy stays at A with `alice` and `chuck`, and B's removal of `alice` waits
 
 ### Requirement: Each check names the change that waits
 
@@ -184,6 +196,29 @@ and nothing SHALL be recorded.
 
 - **WHEN** a signed move of `stable` is given to be recorded as a signed policy
 - **THEN** it is refused, naming the kind `promotion` and saying a signed policy is of the kind `policy_change`, and nothing is held
+
+### Requirement: A record counts a revision that counted as it landed
+
+A signed policy given to be recorded SHALL count for no channel where a
+landed revision on the head's first-parent line after its revision, up to
+the head, names that channel's counted approvers. That revision counted
+for the channel as it landed, so the signed policy is over a revision
+before the counted one.
+
+#### Scenario: A signed policy over a revision before one that counted as it landed
+
+- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice` and `chuck` signs its statement, revision B then lands removing `alice`, so B counts as it lands, and `chuck`'s signed policy over A is recorded
+- **THEN** it is refused, saying no change waits, nothing is held, `stable`'s counted policy stays at B, and a move of `stable` that `alice` signs is refused
+
+#### Scenario: A signed policy over a revision before one that counted as it landed, while a later change waits
+
+- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice` and `chuck` signs its statement, revision B removes `alice`, revision C adds `dana`, and `chuck`'s signed policy over A is recorded with C as the head
+- **THEN** it is refused, naming `stable` with `chuck` as who may sign, nothing is held, and `stable`'s counted approver stays `chuck`
+
+#### Scenario: A signed policy over a revision before another change
+
+- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice`, revision B adds `dana`, and `chuck`'s signed policy over A is recorded with B as the head
+- **THEN** it is held, naming `stable`, the counted policy of `stable` is at A with `alice` and `chuck`, and B's change waits
 
 ### Requirement: A check reads the signed policies from the keeper's source
 

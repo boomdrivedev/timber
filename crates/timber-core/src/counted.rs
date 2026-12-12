@@ -234,6 +234,45 @@ fn counts(
     .then_some(moved))
 }
 
+/// Whether a landed revision on the head's first-parent line after `at`,
+/// up to the head, names `approvers`, the counted ones, as its approvers
+/// of `channel`. That revision counted for the channel as it landed, so a
+/// signed policy over `at` is over a revision before the counted one and
+/// counts for nothing. Only the record asks it, since only the record
+/// knows that every revision up to the head landed before the signed
+/// policy was held: a check cannot tell a signed policy recorded while
+/// `at` was the head, which a later revision naming `approvers` again
+/// leaves counted, from one recorded after that revision, so it takes
+/// each held as recorded where it counted. A revision the history lacks
+/// is on no line.
+fn landed_as_counted(
+    seams: &Seams,
+    history: &History,
+    at_head: &Landed,
+    channel: &ChannelId,
+    at: &Revision,
+    approvers: &Approvers,
+) -> SeamResult<bool> {
+    let line = match history.line_after(at_head.revision(), at) {
+        Err(SeamError::Absent(_)) => vec![],
+        answer => answer?,
+    };
+    for later in &line {
+        match Landed::check(seams.landing.as_ref(), at_head.branch(), later) {
+            Ok(_) => {}
+            Err(SeamError::Refused(_)) => continue,
+            Err(not) => return Err(not),
+        }
+        if same(
+            approvers_at(seams, later, channel)?.signers(),
+            approvers.signers(),
+        ) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether `later` reaches `earlier`, a revision the history lacks
 /// reaching none and reached by none.
 fn reaches(history: &History, later: &Revision, earlier: &Revision) -> SeamResult<bool> {
@@ -509,9 +548,12 @@ pub struct PolicyHeld {
 /// refused [`Why::SignedOther`] naming each where they differ; each
 /// channel in force at the head worked out with the signed policies the
 /// keeper holds, and with this one after them, refused
-/// [`Why::CountsForNoChannel`] where no channel's counted policy moves,
-/// naming its signer and each channel whose change waits with who may sign
-/// it; and then held through the keeper as made, answering the channels it
+/// [`Why::CountsForNoChannel`] where no channel's counted policy moves, or
+/// where it moves only for channels whose counted approvers a landed
+/// revision after the claim's, up to the head, names again, since that
+/// revision counted as it landed ([`landed_as_counted`]), naming its signer
+/// and each channel whose change waits with who may sign it; and then held
+/// through the keeper as made, answering the channels it
 /// counts for. A refusal at any step is the answer, nothing after it is
 /// done, and it is recorded through the keeper as a refusal of the act
 /// `policy`, naming the branch and the revision the claim names where it
@@ -582,7 +624,8 @@ fn recording(
 
     // Each channel in force at the head, with the signed policies held and
     // with this one after them: held only where some channel's counted
-    // policy moves.
+    // policy moves, and no revision landed after this one's names that
+    // channel's counted approvers again.
     let signed = SignedPolicy {
         branch: ask.branch.clone(),
         revision: revision.clone(),
@@ -601,7 +644,16 @@ fn recording(
         )?;
         let before = counted_with(seams, history, &at_head, &channel, &head_required, &held)?;
         let after = counted_with(seams, history, &at_head, &channel, &head_required, &with)?;
-        if after.revision != before.revision {
+        if after.revision != before.revision
+            && !landed_as_counted(
+                seams,
+                history,
+                &at_head,
+                &channel,
+                &revision,
+                &before.approvers,
+            )?
+        {
             channels.push(channel.clone());
         }
         if let Some(waits) = before.waits {
