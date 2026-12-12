@@ -81,6 +81,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_move_that_does_not_fit_how_the_channel_moves,
         },
         Scenario {
+            name: "the policy's move of a manual channel",
+            plays: None,
+            cites: &[9, 32],
+            run: the_policys_move_of_a_manual_channel,
+        },
+        Scenario {
             name: "where a move moves from",
             plays: None,
             cites: &[35, 105],
@@ -668,7 +674,10 @@ fn an_independent_rebuild(world: &FakeWorld) {
     assert_eq!(world.signs(), signed, "a check made a claim");
 }
 
-/// `beta`, auto, its promoter `ci` and its one approver `desk`.
+/// `beta`, auto, its promoter `ci`, naming no approvers, since only a
+/// manual channel waits for an approval, and `desk` the one member that
+/// may sign a person's move of it
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
 fn beta_of_ci_and_desk() -> (DeclaredChannel, Required) {
     (
         DeclaredChannel {
@@ -682,7 +691,7 @@ fn beta_of_ci_and_desk() -> (DeclaredChannel, Required) {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![named("ci", &[ClaimKind::Promotion], &[])],
-            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+            approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
     )
 }
@@ -738,6 +747,58 @@ fn each_kind_counted_through_its_own_list(world: &FakeWorld) {
             signer: SignerId::new("desk"),
             promoters: vec![SignerId::new("ci")],
         }
+    );
+}
+
+/// A head of `stable`, manual and bound to `beta`, signed by one of its
+/// promoters asking `ci` for a publish, is refused naming its cause and
+/// that `stable` is manual: a person's move alone moves a manual channel
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+fn the_policys_move_of_a_manual_channel(_: &FakeWorld) {
+    let (beta, policy) = beta_of_ci_and_desk();
+    let stable = DeclaredChannel {
+        channel: ChannelId::new(None, ChannelName::new("stable")),
+        policy: PromotionPolicy::Manual,
+        bound_to: Some(ChannelName::new(BETA)),
+        ..beta
+    };
+    let policy = match policy {
+        Required::Channel {
+            claims,
+            promoted_by,
+            approvers,
+            ..
+        } => Required::Channel {
+            claims,
+            bound_to: Some(ChannelName::new(BETA)),
+            promoted_by,
+            approvers,
+        },
+        other => other,
+    };
+    let publish = a_publish();
+    let Err(SeamError::Refused(r)) = check::may_sign(
+        &stable,
+        &policy,
+        &SignerId::new("ci"),
+        Asker::Ci,
+        Some(&publish),
+    ) else {
+        panic!("the policy's move of a manual channel counted")
+    };
+    assert_eq!(
+        r.why,
+        Why::CauseUnfit {
+            channel: stable.channel.clone(),
+            cause: Some(publish),
+            policy: PromotionPolicy::Manual,
+            after: vec![],
+        }
+    );
+    let words = r.why.to_string();
+    assert!(
+        words.contains("the publish of") && words.contains("stable is manual"),
+        "the refusal names neither the cause nor that stable is manual: {words}"
     );
 }
 
