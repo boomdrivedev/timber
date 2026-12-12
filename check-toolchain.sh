@@ -6,7 +6,8 @@
 # that Cargo.lock locks for the crate, and wasm-opt the binaryen release
 # that devenv.nix takes from the flake and asserts. OpenSpec is the
 # release devenv.nix pins
-# (timbers-shell-declares-and-approves-its-mcp-servers). It reads no
+# (timbers-shell-declares-and-approves-its-mcp-servers), and cargo-deny
+# the release root:lint-cargo-deny runs. It reads no
 # Markdown file, OpenSpec's Claude Code skills among them, whose release
 # is their writers' to keep (timbers-writers-keep-what-a-page-says). A
 # tool found in another toolchain, a runner's rustup default say, fails
@@ -83,3 +84,10 @@ openspec=$(sed -n 's/^ *openspecVersion *= *"\(.*\)";$/\1/p' devenv.nix)
 [ "$(openspec --version)" = "$openspec" ] ||
   fail "openspec is not $openspec: $(openspec --version)"
 echo "openspec is $openspec"
+
+# cargo-deny is the release devenv.nix pins. cargo finds a subcommand in
+# CARGO_HOME's bin before PATH, so a host's own cargo-deny there would
+# stand in for the shell's.
+deny=$(sed -n 's/^ *cargoDenyVersion *= *"\(.*\)";$/\1/p' devenv.nix)
+[ -n "$deny" ] || fail "devenv.nix pins no cargo-deny"
+release cargo-deny "$deny" cargo deny --version

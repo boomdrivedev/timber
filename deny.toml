@@ -1,0 +1,90 @@
+# cargo-deny's settings for the licence of each crate that timber's build
+# resolves, which root:lint-cargo-deny checks with `cargo deny check
+# licenses` over the workspace (a-tools-dependencies-leave-its-license-free;
+# the-gates-use-cargo-deny-ast-grep-and-gitleaks). A crate passes when its
+# licence, or one side of an OR in it, is on the list below, or an
+# exception below names the crate and its licence; a crate with no
+# licence, or with only a licence that is not on the list, such as
+# GPL-3.0 or LGPL-2.1, fails the lint. Each licence on the list leaves
+# timber free to be MIT OR Apache-2.0 (each-tool-is-licensed-mit-or-apache-2-0).
+# The list is boom's and flume's: boom's, with BSL-1.0, which timber's
+# graph holds as flume's does.
+
+# Every target and every feature, so a crate that only one platform, a
+# feature, a test or the WebAssembly module takes is read too.
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+allow = [
+  "Apache-2.0",
+  "BSD-3-Clause",
+  # xxhash-rust, which git-cliff-core takes through cacache: the Boost
+  # licence, permissive, its notice asked of a copy of the source and
+  # never of a binary.
+  "BSL-1.0",
+  # Mozilla's root certificates, data that webpki-roots holds.
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "Unicode-3.0",
+  "Zlib",
+]
+# A licence read from a file, where a crate names none, counts only when
+# the reader is sure of it.
+confidence-threshold = 0.93
+
+# option-ext, which sigstore-trust-root takes through directories and
+# dirs-sys, in the binary and in timber-verify's WebAssembly module. MPL-2.0
+# is copyleft for the files of that crate alone, and never binds the
+# licence of a binary that links it
+# (a-tools-dependencies-leave-its-license-free@ae171ea337fc). It is
+# allowed for this crate alone, so a change that takes another crate
+# under MPL-2.0 names it here.
+[[licenses.exceptions]]
+crate = "option-ext"
+allow = ["MPL-2.0"]
+
+# LiveStore's crates, from afterthought/livestore-contrib at the revision
+# that Cargo.lock names, name no licence in their manifests. The
+# repository's LICENSE, three folders above each crate, is Apache-2.0, so
+# each is clarified to Apache-2.0 by that file, with its xxHash32, as
+# boom's and flume's deny.toml clarify them. A clarification holds while
+# the file is there: cargo-deny 0.20.2 compares no hash.
+
+[[licenses.clarify]]
+crate = "livestore"
+expression = "Apache-2.0"
+license-files = [{ path = "../../../LICENSE", hash = 0x9a38e0b0 }]
+
+[[licenses.clarify]]
+crate = "livestore-core"
+expression = "Apache-2.0"
+license-files = [{ path = "../../../LICENSE", hash = 0x9a38e0b0 }]
+
+[[licenses.clarify]]
+crate = "livestore-macros"
+expression = "Apache-2.0"
+license-files = [{ path = "../../../LICENSE", hash = 0x9a38e0b0 }]
+
+[[licenses.clarify]]
+crate = "livestore-schema"
+expression = "Apache-2.0"
+license-files = [{ path = "../../../LICENSE", hash = 0x9a38e0b0 }]
+
+[[licenses.clarify]]
+crate = "livestore-sqlite"
+expression = "Apache-2.0"
+license-files = [{ path = "../../../LICENSE", hash = 0x9a38e0b0 }]
+
+[[licenses.clarify]]
+crate = "livestore-sync"
+expression = "Apache-2.0"
+license-files = [{ path = "../../../LICENSE", hash = 0x9a38e0b0 }]
+
+[[licenses.clarify]]
+crate = "livestore-sync-cf"
+expression = "Apache-2.0"
+license-files = [{ path = "../../../LICENSE", hash = 0x9a38e0b0 }]

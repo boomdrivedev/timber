@@ -67,7 +67,7 @@ by hand.
 
 | layer | what | about |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck, the flake's evaluation against no store among them: `moon run ':#check-static'` | the gate |
+| `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny and the flake's evaluation against no store among them: `moon run ':#check-static'` | the gate |
 | `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | under a minute |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | by hand |
 
@@ -90,6 +90,20 @@ into those files. OpenSpec's skills and
 commands under `.claude/` are tracked as the pinned OpenSpec writes them
 (`openspec init --tools claude --profile custom`), and written again
 when its pin moves.
+
+## License
+
+**License.** timber is licensed MIT OR Apache-2.0, of which each user
+takes one, `LICENSE-MIT` and `LICENSE-APACHE`, and its copyright line
+names MadSwan LLC; a contribution comes in under the same licenses with
+a Developer Certificate of Origin sign-off on each commit, as
+`CONTRIBUTING.md` says (`each-tool-is-licensed-mit-or-apache-2-0`,
+`each-tools-copyright-line-names-madswan-llc`,
+`a-contribution-comes-in-with-a-dco-sign-off`). `root:lint-cargo-deny`
+reads the license of each crate of the workspace's build with cargo-deny
+against `deny.toml`, and fails a crate with none or with one that
+`deny.toml` does not allow
+(`a-tools-dependencies-leave-its-license-free`).
 
 ## Commits
 

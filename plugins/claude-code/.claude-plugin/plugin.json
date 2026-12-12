@@ -5,5 +5,5 @@
   "author": { "name": "agentplot" },
   "homepage": "https://timber.dev/guides/claude-code/",
   "repository": "https://github.com/boomdrivedev/timber",
-  "license": "MIT"
+  "license": "MIT OR Apache-2.0"
 }
