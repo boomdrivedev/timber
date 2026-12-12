@@ -216,9 +216,16 @@ impl Line {
             channel: channel.clone(),
             moves: Moves::Promotion,
         };
-        let required = counted.required(&self.required(head, channel));
-        timber_core::check::signed(&self.seams, &listed, &required, &envelope, &promotion, None)
-            .map(drop)
+        counted::signed(
+            &self.seams,
+            counted,
+            &listed,
+            &self.required(head, channel),
+            &envelope,
+            &promotion,
+            None,
+        )
+        .map(drop)
     }
 }
 
@@ -379,17 +386,18 @@ fn an_approver_added_unsigned_waits() {
         line.seams.policy.signed_over(&head).unwrap(),
         "the change names another policy's digests"
     );
-    let at_head = line.required(&head, &stable());
-    assert_eq!(
-        counted.waits_for(&SignerId::new(ALICE), &at_head),
-        Some(head.clone())
-    );
-    assert_eq!(counted.waits_for(&SignerId::new(CHUCK), &at_head), None);
-    not_approver(
-        line.moves(&stable(), &counted, &head, ALICE),
-        ALICE,
-        &[CHUCK],
-    );
+    match line.moves(&stable(), &counted, &head, ALICE) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::NotApprover {
+                channel: stable(),
+                asker: SignerId::new(ALICE),
+                approvers: vec![SignerId::new(CHUCK)],
+                waits: Some(head.clone()),
+            }
+        ),
+        other => panic!("alice's move answered {other:?}"),
+    }
     line.moves(&stable(), &counted, &head, CHUCK).unwrap();
 }
 

@@ -78,17 +78,6 @@ impl Counted {
             other => other.clone(),
         }
     }
-
-    /// The head's revision as the change that waits, where one waits and
-    /// `signer` is among the head's approvers of the channel but not among
-    /// the counted ones, `head`: the change a refusal of `signer`'s move
-    /// names.
-    pub fn waits_for(&self, signer: &SignerId, head: &Required) -> Option<Revision> {
-        let waits = self.waits.as_ref()?;
-        let at_head = head.approvers()?.signers().iter().any(|s| s.id == *signer);
-        let counted = self.approvers.signers().iter().any(|s| s.id == *signer);
-        (at_head && !counted).then(|| waits.revision.clone())
-    }
 }
 
 /// The signed policies the keeper holds, in the order recorded, and how
@@ -409,8 +398,10 @@ pub fn statement(head: &Revision, over: &SignedOver) -> Statement {
 
 /// A person's move told as every check tells it ([`check::signed`]),
 /// through `counted`'s approvers in place of the head's, `head` the
-/// channel's policy at the landed head; a refusal of a signer who is an
-/// approver of the head alone names the change that waits.
+/// channel's policy at the landed head. Where it is refused as signed by
+/// no counted approver while a change waits, and the signer seam tells it
+/// as made by an approver of the head alone ([`head_alone`]), the refusal
+/// names that approver and the change that waits.
 pub fn signed(
     seams: &Seams,
     counted: &Counted,
@@ -431,12 +422,61 @@ pub fn signed(
     .map_err(|not| match not {
         SeamError::Refused(mut refused) => {
             if let Why::NotApprover { asker, waits, .. } = &mut refused.why {
-                *waits = counted.waits_for(asker, head);
+                if let Some(made_by) =
+                    head_alone(seams, counted, head, envelope, &promotion.to.index)
+                {
+                    *asker = made_by;
+                    *waits = counted.waits.as_ref().map(|w| w.revision.clone());
+                }
             }
             SeamError::Refused(refused)
         }
         other => other,
     })
+}
+
+/// The approver of the head's policy alone, `head`, that the signer seam
+/// tells `envelope`, about `on`, as made by, where a change waits: one of
+/// the head's approvers listed otherwise than every counted one, each let
+/// claim a promotion for this telling alone, a member's signature; none
+/// where no such approver made it, or the seam cannot tell it.
+fn head_alone(
+    seams: &Seams,
+    counted: &Counted,
+    head: &Required,
+    envelope: &Envelope,
+    on: &Digest,
+) -> Option<SignerId> {
+    counted.waits.as_ref()?;
+    let kept: BTreeSet<Key> = counted.approvers.signers().iter().map(key).collect();
+    let listings: Vec<NamedSigner> = head
+        .approvers()?
+        .signers()
+        .iter()
+        .filter(|s| !kept.contains(&key(s)))
+        .cloned()
+        .map(|mut signer| {
+            if !signer.kinds.contains(&ClaimKind::Promotion) {
+                signer.kinds.push(ClaimKind::Promotion);
+            }
+            signer
+        })
+        .collect();
+    if listings.is_empty() {
+        return None;
+    }
+    let (told, made) = tell_run(
+        seams,
+        &listings,
+        on,
+        envelope,
+        Some(ClaimKind::Promotion),
+        None,
+        None,
+    )
+    .ok()?;
+    made.filter(|m| told.counts && m.member.is_some())
+        .map(|m| m.signer)
 }
 
 /// What the record of a signed policy is given: the branch whose landed
