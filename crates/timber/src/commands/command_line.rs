@@ -2672,7 +2672,7 @@ fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
     .unwrap();
     let signed = signed_move(&asked, CHUCK);
     let path = bundled(&host, &signed, "yes.sigstore.json");
-    let read = crate::commands::promote::read_bundle(&path).unwrap();
+    let read = crate::commands::bundle::read_bundle(&path).unwrap();
     assert_eq!(
         (&read.payload, read.sole().map(|s| (&s.signer, &s.sig))),
         (&signed.payload, signed.sole().map(|s| (&s.signer, &s.sig))),
@@ -2726,7 +2726,7 @@ fn promote_signed_prints_the_move_its_member_and_the_stores_answer_where_it_did_
     .unwrap();
     let signed = signed_move(&asked, CHUCK);
     let path = bundled(&host, &signed, "yes.sigstore.json");
-    let read = crate::commands::promote::read_bundle(&path).unwrap();
+    let read = crate::commands::bundle::read_bundle(&path).unwrap();
     host.fakes.store.fault(
         StoreOp::Attach,
         Fault::Unreadable("503 Service Unavailable".into()),
@@ -3590,4 +3590,99 @@ fn policy_shows_no_change_where_nothing_waits() {
     );
     let stable = json["value"]["channels"]["value"]["in_force"][0].clone();
     assert!(stable["counted"]["value"].get("waits").is_none(), "{json}");
+}
+
+// Requirement: Policy records a signed policy given as a Sigstore bundle
+
+/// The policy at `head`, whose signature is about `over`, signed by
+/// `signer` on a device of their own and written as a Sigstore bundle;
+/// its path.
+fn signed_policy(
+    host: &Host,
+    head: &Revision,
+    over: &timber_seams::SignedOver,
+    signer: &str,
+) -> PathBuf {
+    let claim = timber_seams::PolicyChange {
+        roots: over.roots.clone(),
+    }
+    .claim(over.policy.clone(), head.clone());
+    let device = timber_fakes::FakeSigner::new();
+    device.hold(&SignerId::new(signer));
+    let envelope = device.sign(&claim, &SignerId::new(signer)).unwrap();
+    bundled(host, &envelope, "yes.sigstore.json")
+}
+
+/// `chuck`, `stable`'s counted approver, signed the policy at the head
+/// adding `alice`: `timber policy --signed` prints the head's revision,
+/// the policy's digest, `chuck` and `stable`, the keeper holds it, and
+/// the exit is 0.
+#[test]
+fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
+    let host = Host::new();
+    let (head, over) = alice_waits(&host);
+    let path = signed_policy(&host, &head, &over, CHUCK);
+    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{printed}");
+    for named in [
+        head.as_str(),
+        over.policy.as_str(),
+        "signed by chuck",
+        "it counts for stable",
+    ] {
+        assert!(printed.contains(named), "{named} is not in {printed}");
+    }
+    assert_eq!(host.fakes.ledger.signed_recorded().len(), 1);
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        !printed.contains("changes that wait"),
+        "a change still waits: {printed}"
+    );
+}
+
+/// `alice`, who is no counted approver, signed it: refused, exit 1,
+/// naming her and, for `stable`, `chuck` as who may sign; nothing held.
+#[test]
+fn policy_signed_by_a_signer_who_is_no_counted_approver_exits_1_naming_who_may_sign() {
+    let host = Host::new();
+    let (head, over) = alice_waits(&host);
+    let path = signed_policy(&host, &head, &over, "alice");
+    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("alice's signed policy counts for no channel"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("the change of stable waits for one of chuck to sign it"),
+        "{printed}"
+    );
+    assert_eq!(host.fakes.ledger.signed_recorded(), vec![]);
+}
+
+/// A file that is no Sigstore bundle: exit 3 naming it with the parser's
+/// words, and the core is not asked.
+#[test]
+fn policy_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
+    let host = Host::new();
+    let path = host.root().join("notes.txt");
+    fs::write(&path, "a release's notes, and no bundle").unwrap();
+    let (ledger, policy) = (
+        host.fakes.ledger.calls().len(),
+        host.fakes.policy.calls().len(),
+    );
+    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 3, "{printed}");
+    assert!(printed.contains("notes.txt"), "{printed}");
+    assert_eq!(
+        host.fakes.ledger.calls().len(),
+        ledger,
+        "the keeper was asked"
+    );
+    assert_eq!(
+        host.fakes.policy.calls().len(),
+        policy,
+        "the core was asked"
+    );
 }

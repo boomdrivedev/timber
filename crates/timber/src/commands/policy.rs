@@ -23,17 +23,28 @@
 //! every signer profile verify-only to tell them; it binds no store, signs
 //! nothing and writes nothing
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+//!
+//! `timber policy --signed <path>` records a member's signed policy: the
+//! file a Sigstore bundle holding it as a DSSE envelope, read as `timber
+//! promote --signed` reads a signed move, and handed to the core, which
+//! holds it through the keeper only where it would count; a file that is
+//! no such bundle is unreadable naming it, and the core is not asked
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! It reads the asker's time from the clock and hands it to the core.
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
+use timber_core::counted::{self, PolicyHeld, SignedPolicyAsk};
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
     AskedOf, Branch, ChannelId, HeldChannel, Keeping, Moves, NamedSigner, Read, Required,
     RequiredClaim, SeamError, SeamResult, SignerId,
 };
 
+use crate::commands::bundle::read_bundle;
+use crate::commands::now;
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -41,6 +52,14 @@ pub struct PolicyArgs {
     /// The branch whose landed head holds the policy.
     #[arg(long, default_value = "main")]
     pub branch: String,
+    /// Record the policy a member signed: a Sigstore bundle holding the
+    /// signed policy `timber policy --json` answered as a DSSE envelope.
+    #[arg(long)]
+    pub signed: Option<PathBuf>,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -49,13 +68,24 @@ pub struct PolicyArgs {
 /// The policy in force asked over `binding` in the repository at `at`:
 /// exit 0 whenever an answer is made, each part carrying its own, and the
 /// answer's own code where the branch's head cannot be read or has not
-/// landed.
+/// landed. With `--signed`, the signed policy recorded: exit 0 where it is
+/// held, 1 where it is refused and 3 where it cannot be read.
 pub fn run(
     args: &PolicyArgs,
     binding: &SeamResult<Binding>,
     at: &Path,
     out: &mut dyn Write,
 ) -> i32 {
+    if let Some(path) = &args.signed {
+        let drive = binding.as_ref().ok().map(|b| &b.drive);
+        let answer = read_bundle(path).and_then(|envelope| record(args, binding, at, envelope));
+        let _ = if args.json {
+            render::json_in(out, &answer, drive)
+        } else {
+            held_text(out, &answer).and_then(|()| render::drive_line(out, drive))
+        };
+        return render::exit(&answer);
+    }
     let answer = ask(args, binding, at);
     let _ = match (&answer, args.json) {
         (_, true) => render::json(out, &answer),
@@ -75,6 +105,49 @@ fn ask(args: &PolicyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResul
             branch: Branch::new(&args.branch),
         },
     )
+}
+
+/// The signed policy a member signed, `envelope`, recorded on the branch
+/// `args` names.
+fn record(
+    args: &PolicyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    envelope: timber_seams::Envelope,
+) -> SeamResult<PolicyHeld> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
+    let history = binding.history(at)?;
+    counted::record(
+        &binding.seams,
+        &history,
+        &SignedPolicyAsk {
+            branch: Branch::new(&args.branch),
+            envelope,
+            at: now(),
+        },
+    )
+}
+
+/// A signed policy recorded, as a person reads it: the revision and the
+/// policy's digest it is over, the member who signed it and each channel
+/// it counts for; or its refusal, naming who may sign each change that
+/// waits.
+fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result<()> {
+    match answer {
+        Ok(held) => writeln!(
+            out,
+            "the policy at {}, {}, signed by {}, held: it counts for {}",
+            held.revision,
+            held.policy,
+            held.signer,
+            held.channels
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Err(not) => render::not(out, "", not),
+    }
 }
 
 fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
