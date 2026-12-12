@@ -63,7 +63,7 @@ commit, as `nix/check.sh` names sluice's.
 
 ## 3. timber makes no version, tag or release
 
-- [ ] 3.1 `.github/workflows/ci.yml` holds the jobs `build`, `fast` and
+- [x] 3.1 `.github/workflows/ci.yml` holds the jobs `build`, `fast` and
   `conventional`, and no `version`, `binaries` or `release` job and no
   workflow-wide `concurrency` (design decision 4). The `build` job runs
   `nix build .#default` and its check that `timber --version` begins
