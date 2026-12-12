@@ -327,6 +327,16 @@ let
   biome =
     assert pkgs.biome.version == "2.5.13";
     pkgs.biome;
+  # cargo-deny, which root:lint-cargo-deny runs over the licence of each
+  # crate that the workspace's build resolves, by deny.toml
+  # (a-tools-dependencies-leave-its-license-free;
+  # the-gates-use-cargo-deny-ast-grep-and-gitleaks). cargo finds a
+  # subcommand in CARGO_HOME's bin before PATH, so root:toolchain reads
+  # this pin and holds `cargo deny` to it too.
+  cargoDenyVersion = "0.20.2";
+  cargoDeny =
+    assert pkgs.cargo-deny.version == cargoDenyVersion;
+    pkgs.cargo-deny;
 
   # wasm-opt, which builds timber-verify as a WebAssembly module for size
   # (crates/timber-verify/build-wasm.sh; booms-webassembly-judge-is-built-for-size):
@@ -491,6 +501,7 @@ in
     shellcheck
     actionlint
     biome
+    cargoDeny
     # The bindings of timber-verify as a WebAssembly module
     # (crates/timber-verify/test-wasm.sh): the release of the crate
     # wasm-bindgen that crates/timber-verify/Cargo.toml pins with
