@@ -73,7 +73,7 @@ commit, as `nix/check.sh` names sluice's.
   that timber's CI makes none, and that a tag of timber's publish names
   a commit of `main`. True when
   `devenv shell -- moon run root:lint-actionlint` passes.
-- [ ] 3.2 `cliff.toml` keeps `[changelog]`, with no `output`, and `[git]`
+- [x] 3.2 `cliff.toml` keeps `[changelog]`, with no `output`, and `[git]`
   with its `tag_pattern`, and holds no `[bump]`. Its opening comment says
   that timber's publish renders timber's notes under it, that it names
   no output so timber takes no release commit, and that timber's version
