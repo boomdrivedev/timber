@@ -105,7 +105,7 @@ commit, as `nix/check.sh` names sluice's.
   passed or whose words do not name the file. `root:versions-cases`
   runs it, tagged `check-fast`, with its inputs and the script. True
   when `devenv shell -- moon run root:versions-cases` passes.
-- [ ] 3.5 `set-version.sh`, `release-commit.sh`, `next-version.sh`,
+- [x] 3.5 `set-version.sh`, `release-commit.sh`, `next-version.sh`,
   `check-next-version.sh` and `check-release.sh` are gone, with the
   tasks `root:release` and `root:next-version` and their comments in
   `moon.yml` (design decision 6). True when
