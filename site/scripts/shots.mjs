@@ -15,6 +15,7 @@ const dist = resolve(here, "../dist");
 const [out = resolve(here, "../shots"), ...only] = process.argv.slice(2);
 const pages = {
   start: "/",
+  overview: "/overview/",
   "how-it-works": "/how-it-works/",
   "how-it-fits": "/how-it-fits/",
   design: "/design/",
