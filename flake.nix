@@ -114,7 +114,10 @@
             meta = {
               description = "Build once, sign everything, promote with proof, in your own account";
               homepage = "https://github.com/boomdrivedev/timber";
-              license = pkgs.lib.licenses.mit;
+              license = [
+                pkgs.lib.licenses.mit
+                pkgs.lib.licenses.asl20
+              ];
               mainProgram = "timber";
             };
           };

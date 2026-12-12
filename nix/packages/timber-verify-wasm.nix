@@ -67,6 +67,9 @@ stdenv.mkDerivation {
   meta = {
     description = "timber's check of a drive's export as a WebAssembly module, with its bindings for a JavaScript host";
     homepage = "https://github.com/boomdrivedev/timber";
-    license = lib.licenses.mit;
+    license = [
+      lib.licenses.mit
+      lib.licenses.asl20
+    ];
   };
 }
