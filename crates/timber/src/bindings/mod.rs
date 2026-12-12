@@ -170,9 +170,11 @@
 //! published has no given layout, is bound as one whose every operation
 //! answers with the opening's words, unreadable; so status on a host with
 //! nothing written reads the given landing and the drive's store and
-//! makes nothing. The policy command is bound with no store whether
-//! or not the file names one, every operation of it absent naming the
-//! binding. Apply binds the host's signer to sign its report, every other
+//! makes nothing. The policy command is bound as status is but with no
+//! store whether or not the file names one, every operation of it absent
+//! naming the binding, the keeper of the drive's store for its signed
+//! policies, and every signer profile verify-only, reaching no service
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it). Apply binds the host's signer to sign its report, every other
 //! profile verify-only, with the store opened and never made, since it
 //! checks the move at the channel's head and the claims attached to its
 //! index, and the targets beside
@@ -1133,7 +1135,7 @@ pub fn bind_in(
             policy: profiles::policy::bind(repository),
             ledger,
             signers: match command {
-                For::Status | For::Prune => profiles::signer::unreaching(&instance),
+                For::Status | For::Policy | For::Prune => profiles::signer::unreaching(&instance),
                 _ => profiles::signer::bind(signing, &instance),
             },
             projections,

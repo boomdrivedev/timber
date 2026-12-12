@@ -3407,3 +3407,187 @@ fn verify_export_that_holds_exits_0_and_prints_its_json() {
     assert_eq!(stores[1]["value"]["heads"][1]["size"], 4, "{json}");
     assert_eq!(stores[1]["value"]["heads"][1]["answer"], "holds", "{json}");
 }
+
+// Requirement: Policy shows the counted approvers and each change that
+// waits
+
+/// `alice`, listed as `mbr_alice` under `acme`, who may claim a promotion.
+fn alice() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("alice"),
+        verified_by: "mbr_alice@acme".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(acme()),
+    }
+}
+
+/// `stable`, promoted by `main` and signed for a person by `chuck` at the
+/// host's head, the repository's first policy; then a commit, landed,
+/// adding `alice` to its approvers with no signed policy over it. The new
+/// head, and what a signature over it is about.
+fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
+    let stable = channel_policy(host, "stable", None, &["main"], &["chuck"]);
+    let Required::Channel {
+        claims,
+        bound_to,
+        promoted_by,
+        approvers,
+    } = timber_seams::Policy::policy_for(
+        &host.fakes.policy,
+        &host.head,
+        &Audience::Channel(stable.clone()),
+    )
+    .unwrap()
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    let mut named = approvers.signers().to_vec();
+    named.push(alice());
+    fs::write(host.repo.join("site/index.html"), "<p>alice too</p>").unwrap();
+    let head = host.commit_all("chore: alice approves stable");
+    host.fakes.landing.land(&Branch::new("main"), &head);
+    host.fakes.policy.first_policy(&host.head);
+    host.fakes.policy.require_at(
+        &head,
+        Audience::Channel(stable),
+        Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers: Approvers::Named(named.clone()),
+        },
+    );
+    let over = timber_seams::SignedOver {
+        policy: Digest::of(b"the policy file with alice"),
+        roots: vec![timber_seams::RootFile {
+            name: "acme".into(),
+            path: ".config/timber/roots/acme.json".into(),
+            digest: Digest::of(&acme().bytes),
+        }],
+        members: named,
+    };
+    host.fakes.policy.signs_over(&head, over.clone());
+    (head, over)
+}
+
+/// `timber policy` on a host whose binding names a store and a signer
+/// asks the store nothing, signs nothing, writes nothing to the keeper,
+/// and exits 0.
+#[test]
+fn policy_asks_the_store_nothing_signs_nothing_and_writes_nothing() {
+    let host = Host::new();
+    alice_waits(&host);
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(host.fakes.store.calls().len(), 0, "the store was asked");
+    assert!(
+        host.fakes
+            .signer
+            .calls()
+            .iter()
+            .all(|c| c.op != timber_fakes::SignerOp::Sign),
+        "the signer signed"
+    );
+    assert!(
+        host.fakes.ledger.calls().iter().all(|c| !matches!(
+            c.op,
+            timber_fakes::LedgerOp::Record | timber_fakes::LedgerOp::Append
+        )),
+        "the keeper was written"
+    );
+}
+
+/// The change adding `alice` waits: `stable` is signed for a person by
+/// `chuck`, its counted approver, and beneath the channels the change is
+/// shown at the head with the policy's digest, `alice` added and `chuck`
+/// as who may sign it; its JSON is the core's answer, the statement to
+/// sign among it.
+#[test]
+fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
+    let host = Host::new();
+    let (head, over) = alice_waits(&host);
+    let (lines, json) = policy_lines(&host);
+    let printed = lines.join("\n");
+    let stable = lines
+        .iter()
+        .position(|l| l == "  stable, promotion")
+        .unwrap_or_else(|| panic!("no stable: {printed}"));
+    assert_eq!(
+        lines[stable + 3],
+        "    signed for a person by chuck (member mbr_chuck under acme)",
+        "{printed}"
+    );
+    let waits = lines
+        .iter()
+        .position(|l| *l == format!("changes that wait at {head}, the policy {}", over.policy))
+        .unwrap_or_else(|| panic!("no change that waits: {printed}"));
+    assert_eq!(
+        lines[waits + 1],
+        "  stable adds alice; signed by one of chuck",
+        "{printed}"
+    );
+
+    let stable = json["value"]["channels"]["value"]["in_force"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["channel"]["name"] == "stable")
+        .unwrap()
+        .clone();
+    let statement = &stable["counted"]["value"]["waits"]["statement"];
+    assert_eq!(statement["payload_type"], timber_seams::IN_TOTO, "{json}");
+    let payload: Value = serde_json::from_str(statement["payload"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        payload["predicateType"],
+        ClaimKind::PolicyChange.predicate_type(),
+        "{json}"
+    );
+    assert_eq!(payload["predicate"]["revision"], head.as_str(), "{json}");
+}
+
+/// The keeper answers the signed policies as last read: `timber policy`
+/// shows each channel's counted approvers as read, says when they were
+/// last read with the keeper's words, and exits 0.
+#[test]
+fn policy_shows_the_signed_policies_as_last_read_and_exits_0() {
+    let host = Host::new();
+    alice_waits(&host);
+    host.fakes.ledger.read().unwrap();
+    host.fakes
+        .ledger
+        .unreachable("the drive's sync is not connected");
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let read = lines
+        .iter()
+        .position(|l| {
+            *l == format!(
+                "signed policies as last read {}",
+                crate::render::utc(timber_fakes::NOW)
+            )
+        })
+        .unwrap_or_else(|| panic!("the signed policies are not shown as last read: {printed}"));
+    assert_eq!(lines[read + 1], "  the drive's sync is not connected");
+    assert!(
+        lines.contains(&"    signed for a person by chuck (member mbr_chuck under acme)"),
+        "{printed}"
+    );
+}
+
+/// Where the head's approvers of each channel are its counted ones, no
+/// change that waits is shown.
+#[test]
+fn policy_shows_no_change_where_nothing_waits() {
+    let host = Host::new();
+    channel_policy(&host, "stable", None, &["main"], &["chuck"]);
+    host.fakes.policy.first_policy(&host.head);
+    let (lines, json) = policy_lines(&host);
+    assert!(
+        lines.iter().all(|l| !l.starts_with("changes that wait")),
+        "{lines:?}"
+    );
+    let stable = json["value"]["channels"]["value"]["in_force"][0].clone();
+    assert!(stable["counted"]["value"].get("waits").is_none(), "{json}");
+}

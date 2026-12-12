@@ -13,19 +13,25 @@
 //! was not one
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
 //! claim asked of built artifacts alone is shown so
-//! (a-versions-notes-are-rendered-by-the-version-rules-tool). It is
-//! bound as status is, to the landing and the policy, binds no store and
-//! no signer, and writes nothing
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool). Who signs
+//! a person's move of each channel is its counted approvers, and beneath
+//! the channels each change of them that waits is shown with who may sign
+//! it, the statement to sign in its JSON
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! It is bound as status is, to the landing, the policy and the keeper's
+//! signed policies, shown as last read where the keeper answers them so,
+//! every signer profile verify-only to tell them; it binds no store, signs
+//! nothing and writes nothing
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
-use timber_core::{in_force, ChannelInForce, InForce, InForceAsk};
+use timber_core::{in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
-    Approvers, AskedOf, Branch, HeldChannel, Keeping, Moves, NamedSigner, Required, RequiredClaim,
-    SeamError, SeamResult,
+    AskedOf, Branch, ChannelId, HeldChannel, Keeping, Moves, NamedSigner, Read, Required,
+    RequiredClaim, SeamError, SeamResult, SignerId,
 };
 
 use crate::{render, Binding};
@@ -81,23 +87,101 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     cache(out, &in_force.cache)?;
     writeln!(out)?;
     writeln!(out, "channels")?;
-    match &in_force.channels {
-        Ok(channels) => {
-            for channel in &channels.in_force {
-                self::channel(out, channel)?;
-            }
-            if channels.held.is_empty() {
-                return Ok(());
-            }
-            writeln!(out)?;
-            writeln!(out, "held off")?;
-            for held in &channels.held {
-                self::held(out, held)?;
-            }
-            Ok(())
-        }
-        Err(not) => render::not(out, "  ", not),
+    let channels = match &in_force.channels {
+        Ok(channels) => channels,
+        Err(not) => return render::not(out, "  ", not),
+    };
+    for channel in &channels.in_force {
+        self::channel(out, channel)?;
     }
+    if !channels.held.is_empty() {
+        writeln!(out)?;
+        writeln!(out, "held off")?;
+        for held in &channels.held {
+            self::held(out, held)?;
+        }
+    }
+    signed_policies(out, &in_force.signed_policies)?;
+    waiting(out, &channels.in_force)
+}
+
+/// How the keeper's signed policies were read, where it is not from the
+/// source: as last read, saying when, with the keeper's words, or the
+/// answer that was not one
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+fn signed_policies(out: &mut dyn Write, read: &SeamResult<Read>) -> io::Result<()> {
+    match read {
+        Ok(Read::Source) => Ok(()),
+        Ok(Read::Kept { at, said }) => {
+            writeln!(out)?;
+            writeln!(out, "signed policies as last read {}", render::utc(*at))?;
+            writeln!(out, "  {said}")
+        }
+        Err(not) => {
+            writeln!(out)?;
+            writeln!(out, "signed policies")?;
+            render::not(out, "  ", not)
+        }
+    }
+}
+
+/// Each change of a channel's approvers that waits, by the head's
+/// revision and the policy's digest there, and for each channel what it
+/// adds, removes or changes and who may sign it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn waiting(out: &mut dyn Write, channels: &[ChannelInForce]) -> io::Result<()> {
+    let mut heads: Vec<(&Waits, Vec<(&ChannelId, &Waits)>)> = Vec::new();
+    for channel in channels {
+        let Some(waits) = channel.counted.as_ref().ok().and_then(|c| c.waits.as_ref()) else {
+            continue;
+        };
+        let at = (&waits.revision, &waits.over.policy);
+        match heads
+            .iter_mut()
+            .find(|(head, _)| (&head.revision, &head.over.policy) == at)
+        {
+            Some((_, each)) => each.push((&channel.channel.channel, waits)),
+            None => heads.push((waits, vec![(&channel.channel.channel, waits)])),
+        }
+    }
+    for (head, each) in heads {
+        writeln!(out)?;
+        writeln!(
+            out,
+            "changes that wait at {}, the policy {}",
+            head.revision, head.over.policy
+        )?;
+        for (channel, waits) in each {
+            let mut parts = Vec::new();
+            for (verb, ids) in [
+                ("adds", &waits.adds),
+                ("removes", &waits.removes),
+                ("changes", &waits.changes),
+            ] {
+                if !ids.is_empty() {
+                    parts.push(format!("{verb} {}", ids_of(ids)));
+                }
+            }
+            writeln!(
+                out,
+                "  {channel} {}; signed by one of {}",
+                parts.join(", "),
+                ids_of(&waits.may_sign)
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Signers by their ids, or no one.
+fn ids_of(ids: &[SignerId]) -> String {
+    if ids.is_empty() {
+        return "no one".into();
+    }
+    ids.iter()
+        .map(SignerId::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// How long cache entries are kept from their push, and whether the
@@ -160,10 +244,12 @@ fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()
 
 /// One channel, spelled, and how it moves; then the claims its policy
 /// requires, its promoters, who may sign the policy's move of it, and who
-/// may sign a person's move of it, each a member under its root, any
-/// member that may claim a promotion where it names no approvers
-/// (a-channel-move-is-signed-by-whoever-makes-it,
-/// only-the-gate-accepts-or-promotes), or its policy's own answer
+/// may sign a person's move of it, its counted approvers, each a member
+/// under its root, any member that may claim a promotion where they name
+/// none (a-channel-move-is-signed-by-whoever-makes-it,
+/// only-the-gate-accepts-or-promotes,
+/// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
+/// or its policy's or its counted policy's own answer
 /// (absent-refused-and-unreadable-are-three-answers).
 fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
     writeln!(
@@ -181,7 +267,14 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
                 writeln!(out, "    requires {}", claims.join(", then "))?;
             }
             writeln!(out, "    promoted by {}", signers(policy.promoted_by()))?;
-            let approvers = match policy.approvers().and_then(Approvers::named) {
+            let counted = match &channel.counted {
+                Ok(counted) => counted,
+                Err(not) => {
+                    writeln!(out, "    signed for a person by")?;
+                    return render::not(out, "      ", not);
+                }
+            };
+            let approvers = match counted.approvers.named() {
                 None | Some([]) => "any member that may claim a promotion".to_string(),
                 Some(approvers) => members(approvers),
             };
