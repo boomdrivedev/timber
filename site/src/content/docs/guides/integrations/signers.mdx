@@ -74,9 +74,12 @@ which main's CI job runs after its publish: for a given channel, or one
 an installation's words make, every signer `[signers]` lets claim a
 `promotion`; for a channel declared by hand, the signers its `require`
 names that may claim one; a member is never a promoter. A channel's
-**approvers** sign a person's move of it, which `timber promote` asks:
-the members its `approvers` names, each one that may claim a
-`promotion`, or, where it names none, every member that may claim one.
+**approvers** are a manual channel's, and sign a person's move of it,
+which `timber promote` asks: the members its `approvers` names, each one
+that may claim a `promotion`, or, where it names none, every member that
+may claim one. An auto channel names no approvers, since only a manual
+channel waits for an approval: a person's move of it, the way a wrong
+move is undone, is signed by any member that may claim a `promotion`.
 A line under a channel narrows who signs a move of it and never widens
 it. A move's claim names its kind, `ci` or `person`, and every apply
 checks its signer against the list that kind names:

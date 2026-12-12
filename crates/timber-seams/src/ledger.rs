@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppliedBy, Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName, Moves, Name,
+    DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName, Name,
     PolicyChannels, Read, RepositoryName, Revision, SeamResult, SignerId, Source, Version,
 };
 
@@ -360,11 +360,8 @@ impl DeclaredPolicy {
                 .map(|declared| PolicyChannel {
                     component: declared.channel.component_name(),
                     channel: declared.channel.name.clone(),
-                    bound_to: declared.bound_to().map(|to| to.name),
-                    after: match &declared.moves {
-                        Moves::Bound { after, .. } => after.clone(),
-                        Moves::EachPublish { .. } | Moves::Promotion => vec![],
-                    },
+                    bound_to: declared.bound_to.clone(),
+                    after: declared.after.clone(),
                 })
                 .collect(),
         }
@@ -562,7 +559,9 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{arbitrary, round_trip, DeclaredChannel, HeldChannel, Signature, IN_TOTO};
+    use crate::{
+        arbitrary, round_trip, DeclaredChannel, HeldChannel, PromotionPolicy, Signature, IN_TOTO,
+    };
 
     fn promotion() -> Promotion {
         Promotion {
@@ -725,27 +724,33 @@ mod tests {
             in_force: vec![
                 DeclaredChannel {
                     channel: lib("beta"),
-                    moves: Moves::EachPublish { prereleases: false },
+                    policy: PromotionPolicy::Auto,
+                    bound_to: None,
+                    after: vec![],
+                    prereleases: false,
                 },
                 DeclaredChannel {
                     channel: lib("eu"),
-                    moves: Moves::Bound {
-                        to: ChannelName::new("us"),
-                        after: vec![InstallationName::new("us")],
-                    },
+                    policy: PromotionPolicy::Auto,
+                    bound_to: Some(ChannelName::new("us")),
+                    after: vec![InstallationName::new("us")],
+                    prereleases: false,
                 },
                 DeclaredChannel {
                     channel: lib("prod"),
-                    moves: Moves::Promotion,
+                    policy: PromotionPolicy::Manual,
+                    bound_to: None,
+                    after: vec![],
+                    prereleases: false,
                 },
             ],
             held: vec![HeldChannel {
                 channel: DeclaredChannel {
                     channel: lib("stable"),
-                    moves: Moves::Bound {
-                        to: ChannelName::new("beta"),
-                        after: vec![],
-                    },
+                    policy: PromotionPolicy::Manual,
+                    bound_to: Some(ChannelName::new("beta")),
+                    after: vec![],
+                    prereleases: false,
                 },
                 switch: "stable = {}".into(),
             }],

@@ -59,17 +59,19 @@ pub struct ChannelsInForce {
 }
 
 /// One channel as the channels answer lists it, with its component and
-/// how it moves, and its policy, its own answer
-/// (absent-refused-and-unreadable-are-three-answers): the claims it
-/// requires, the channel it is bound to and its promoters
-/// (offering-is-never-trusting,
-/// a-channel-is-its-component-and-its-name).
+/// how it moves in the gate's words, its promotion policy under
+/// `policy`, and what the policy for it requires, under `required`, its
+/// own answer (absent-refused-and-unreadable-are-three-answers): the
+/// claims it requires, the channel it is bound to, its promoters and who
+/// may sign a person's move of it (offering-is-never-trusting,
+/// a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ChannelInForce {
     #[serde(flatten)]
     pub channel: DeclaredChannel,
     #[serde(serialize_with = "one_answer")]
-    pub policy: SeamResult<Required>,
+    pub required: SeamResult<Required>,
 }
 
 /// An inner answer in the one form every surface renders.
@@ -99,7 +101,7 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
             .in_force
             .into_iter()
             .map(|channel| ChannelInForce {
-                policy: policy_at(policy, &landed, &Audience::Channel(channel.channel.clone())),
+                required: policy_at(policy, &landed, &Audience::Channel(channel.channel.clone())),
                 channel,
             })
             .collect(),

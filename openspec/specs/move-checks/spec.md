@@ -281,13 +281,13 @@ for no claim and no check.
 ### Requirement: A move's signer is one the channel's policy names for its kind
 
 Each check SHALL count a move only where its signer is on the list the
-channel's policy names for the move's kind, and otherwise SHALL refuse
-it naming the signer and that list (9,
-`a-channel-move-is-signed-by-whoever-makes-it`): for `ci`, the
-promoters, with a cause that fits how the channel moves; for `person`,
-the approvers, or each member the policy lets claim a promotion where it
-names none, never of a channel an `after` makes. A move that names no
-asker's kind SHALL count through no list.
+channel's policy names for its kind, else refuse it naming the signer
+and the list (9, `a-channel-move-is-signed-by-whoever-makes-it`): for
+`ci`, an auto channel's promoters, its cause a publish, or reports where
+an `after` makes the channel; for `person`, the approvers, or each
+member that may claim a promotion where none is named, never of a
+channel an `after` makes. A move naming no asker's kind counts through
+none.
 
 #### Scenario: The policy's move by a signer that is no promoter
 
@@ -296,8 +296,13 @@ asker's kind SHALL count through no list.
 
 #### Scenario: A cause that does not fit how the channel moves
 
-- **WHEN** `stable` moves by a promotion alone, and the head of its chain is a move naming `ci` with a publish as its cause, signed by one of `stable`'s promoters
-- **THEN** an apply of an installation on `stable` is refused naming the cause and that `stable` follows no publish, and the target is asked to apply nothing
+- **WHEN** `stable` is manual, and the head of its chain is a move naming `ci` with a publish as its cause, signed by one of `stable`'s promoters
+- **THEN** an apply of an installation on `stable` is refused naming the cause and that `stable` is manual, and the target is asked to apply nothing
+
+#### Scenario: The policy's move of an auto channel bound to another
+
+- **WHEN** `stable` is auto and bound to `beta`, and the head of its chain is a move naming `ci` with a publish as its cause, signed by one of `stable`'s promoters
+- **THEN** the check of the move's signer counts it, and the check goes on to where it moves from
 
 #### Scenario: A person's move by an approver
 

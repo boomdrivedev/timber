@@ -225,13 +225,18 @@ fn move_to(world: &World, to: To, at: u64) {
 }
 
 /// `stable` moved to `version` at `index` at `at` by a person's move
-/// `chuck` signed, appended at the head of its chain as a host holding the
+/// `chuck` signed, appended at the head of its chain, the first move of
+/// one it holds none of, as a host holding the
 /// keeper's credential appends it, with no check: a person's move of a
 /// channel bound to no other counts at no check where the version was
 /// built away from main's runs, and a channel bound to `stable` reads its
 /// chain for the versions it held.
 fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64) {
-    let chain = world.fakes.ledger.chain(&of("stable")).unwrap().claims;
+    let chain = match world.fakes.ledger.chain(&of("stable")) {
+        Ok(chain) => chain.claims,
+        Err(SeamError::Absent(_)) => vec![],
+        Err(not) => panic!("stable's chain answered {not:?}"),
+    };
     let last = chain.last();
     let before = last.map(|e| Promotion::of(&Claim::from_envelope(e).unwrap()).unwrap());
     let promotion = Promotion {
@@ -788,7 +793,7 @@ mod on_publish {
                 promoted_by: promoters,
             },
         );
-        world.fakes.policy.follows(channel, prereleases);
+        world.fakes.policy.auto(channel, prereleases);
     }
 
     /// `world`'s `lib` published at its head, each output's build
@@ -1154,7 +1159,7 @@ mod on_publish {
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
         );
-        fakes.policy.follows(&edge, false);
+        fakes.policy.auto(&edge, false);
 
         let answer = follow_publish(
             &fakes.seams(),
@@ -1187,6 +1192,205 @@ mod on_publish {
                 .all(|c| c.given["revision"] == head.as_str()),
             "the policy was read at another revision than the landed head"
         );
+    }
+
+    // Requirement: The policy's move on a publish moves each auto channel
+    // bound to another along what it held
+
+    /// `channel` bound to `to` of `lib`, auto where `auto`, manual
+    /// otherwise, requiring `claims` and promoted by the host.
+    fn bound_to(
+        world: &World,
+        channel: &ChannelId,
+        to: &str,
+        auto: bool,
+        claims: Vec<RequiredClaim>,
+    ) {
+        world.fakes.policy.require(
+            Audience::Channel(channel.clone()),
+            Required::Channel {
+                claims,
+                bound_to: Some(ChannelName::new(to)),
+                approvers: Approvers::NoneNamed(vec![host()]),
+                promoted_by: vec![host()],
+            },
+        );
+        if auto {
+            world.fakes.policy.auto(channel, false);
+        }
+    }
+
+    /// The one promotion of `channel`'s chain.
+    fn the_one_move(world: &World, channel: &ChannelId) -> Promotion {
+        let chain = chain_of(world, channel);
+        let [made] = <[_; 1]>::try_from(chain)
+            .unwrap_or_else(|all| panic!("{channel}'s chain holds other than one move: {all:?}"));
+        made
+    }
+
+    /// An auto `stable` bound to `beta` moves in the same run as `beta`,
+    /// after it, to the same index, each promotion naming `ci` and the
+    /// publish as its cause
+    /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+    /// a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    #[test]
+    fn an_auto_stable_bound_to_beta_moves_after_beta_in_one_run() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        let stable = of("lib", "stable");
+        bound_to(&world, &stable, "beta", true, vec![]);
+        let answer = channels(followed(&world, "0.2.0"));
+        let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
+        assert_eq!(order, [&beta(), &stable]);
+        assert!(answer.iter().all(|(_, a)| moved(a)), "{answer:?}");
+        for channel in [beta(), stable] {
+            let made = the_one_move(&world, &channel);
+            assert_eq!(&made.to.index, index, "{channel}");
+            assert_eq!(made.asker, Some(Asker::Ci), "{channel}");
+            assert!(
+                matches!(&made.cause, Some(Cause::Publish { index: i, .. }) if i == index),
+                "{channel}: {made:?}"
+            );
+            assert_eq!(
+                named_at(&world, &channel).as_ref(),
+                Some(index),
+                "{channel}"
+            );
+        }
+    }
+
+    /// An auto channel bound to another moves after it whatever the
+    /// channels answer's order: `apex`, listed before `beta`, moves after
+    /// it.
+    #[test]
+    fn an_auto_channel_moves_after_the_channel_it_is_bound_to_whatever_the_answers_order() {
+        let (world, _) = beta_world();
+        let apex = of("lib", "apex");
+        bound_to(&world, &apex, "beta", true, vec![]);
+        let answer = channels(followed(&world, "0.2.0"));
+        let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
+        assert_eq!(order, [&beta(), &apex]);
+        assert!(answer.iter().all(|(_, a)| moved(a)), "{answer:?}");
+    }
+
+    /// An auto `stable` that requires a review the version lacks is
+    /// refused naming it, while `beta` moves.
+    #[test]
+    fn an_auto_stable_wanting_a_claim_is_refused_naming_it_while_beta_moves() {
+        let (world, _) = beta_world();
+        let stable = of("lib", "stable");
+        bound_to(&world, &stable, "beta", true, vec![reviewed()]);
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(answer[0].0, beta());
+        assert!(moved(&answer[0].1), "{answer:?}");
+        assert_eq!(answer[1].0, stable);
+        let r = refusal(&answer[1].1);
+        assert!(
+            matches!(
+                &r.why,
+                Why::Wanting {
+                    kind: ClaimKind::Review,
+                    ..
+                }
+            ),
+            "{r:?}"
+        );
+        assert!(chain_of(&world, &stable).is_empty());
+    }
+
+    /// A version `beta` is refused leaves an auto `stable` bound to it
+    /// unanswered, with no promotion and no refusal recorded of it, as a
+    /// channel that takes no prerelease is left out of a prerelease's
+    /// answer.
+    #[test]
+    fn a_version_beta_refuses_leaves_an_auto_stable_unanswered() {
+        let (world, _) = beta_world();
+        world.fakes.policy.require(
+            Audience::Channel(beta()),
+            Required::Channel {
+                claims: vec![reviewed()],
+                bound_to: None,
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        let stable = of("lib", "stable");
+        bound_to(&world, &stable, "beta", true, vec![]);
+        let refusals = world.fakes.ledger.refusals_recorded().len();
+        let answer = channels(followed(&world, "0.2.0"));
+        let [(channel, beta_answer)] = <[_; 1]>::try_from(answer).unwrap();
+        assert_eq!(channel, beta());
+        refusal(&beta_answer);
+        assert!(chain_of(&world, &stable).is_empty());
+        let recorded = world.fakes.ledger.refusals_recorded()[refusals..].to_vec();
+        assert!(
+            recorded
+                .iter()
+                .all(|r| r.channel != Some(ChannelName::new("stable"))),
+            "{recorded:?}"
+        );
+    }
+
+    /// An auto `lts` bound to a manual `stable` that never held the
+    /// version is unanswered; once a person moved `stable` to it, the next
+    /// policy's move moves `lts` to it.
+    #[test]
+    fn an_auto_lts_bound_to_a_manual_stable_moves_once_stable_held_the_version() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        let (stable, lts) = (of("lib", "stable"), of("lib", "lts"));
+        bound_to(&world, &stable, "beta", false, vec![]);
+        bound_to(&world, &lts, "stable", true, vec![]);
+
+        let answer = channels(followed(&world, "0.2.0"));
+        let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
+        assert_eq!(order, [&beta()], "{answer:?}");
+        assert!(chain_of(&world, &lts).is_empty());
+
+        super::appended_unchecked(&world, ("0.2.0", index), AT + 60);
+        let answer = channels(followed(&world, "0.2.0"));
+        let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
+        assert_eq!(order, [&beta(), &lts], "{answer:?}");
+        assert!(moved(&answer[1].1), "{answer:?}");
+        assert_eq!(&the_one_move(&world, &lts).to.index, index);
+    }
+
+    /// A manual `lts` bound to `stable` is unanswered by the policy's
+    /// move, though `stable` held the version.
+    #[test]
+    fn a_manual_lts_bound_to_stable_is_unanswered() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        let (stable, lts) = (of("lib", "stable"), of("lib", "lts"));
+        bound_to(&world, &stable, "beta", false, vec![]);
+        bound_to(&world, &lts, "stable", false, vec![]);
+        super::appended_unchecked(&world, ("0.2.0", index), AT - 60);
+
+        let answer = channels(followed(&world, "0.2.0"));
+        let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
+        assert_eq!(order, [&beta()], "{answer:?}");
+        assert!(chain_of(&world, &lts).is_empty());
+    }
+
+    /// An auto `rc` bound to `alpha`, which takes prereleases, follows
+    /// `alpha` to a prerelease, which `beta`, taking releases alone, does
+    /// not take (the-version-is-derived-from-history-after-the-landing).
+    #[test]
+    fn an_auto_rc_bound_to_alpha_follows_it_to_a_prerelease() {
+        let (world, published) =
+            published_in(World::with_head(crate::world::POLICY, "chore: lib tidied"));
+        let (version, index) = version_of(&published);
+        let (alpha, rc) = (of("lib", "alpha"), of("lib", "rc"));
+        follows(&world, &alpha, true, vec![], vec![host()]);
+        follows(&world, &beta(), false, vec![], vec![host()]);
+        bound_to(&world, &rc, "alpha", true, vec![]);
+
+        let answer = channels(followed(&world, version.as_str()));
+        let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
+        assert_eq!(order, [&alpha, &rc], "{answer:?}");
+        assert!(answer.iter().all(|(_, a)| moved(a)), "{answer:?}");
+        assert_eq!(&the_one_move(&world, &rc).to.index, index);
+        assert!(chain_of(&world, &beta()).is_empty());
     }
 
     /// `beta`'s name in the store at a version before, whose attached
@@ -1369,7 +1573,7 @@ mod ledger_first {
                 approvers: Approvers::NoneNamed(vec![gate()]),
             },
         );
-        two.world.fakes.policy.follows(&beta(), false);
+        two.world.fakes.policy.auto(&beta(), false);
         two
     }
 

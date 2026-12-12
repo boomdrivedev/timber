@@ -585,11 +585,12 @@ The given channels are a policy fragment shipped with timber, written
 in the policy file's own form and laid beneath your file (C.10):
 
 ```toml
-[channels.beta]             # moves on each release, at timber follow
-on_each_publish = true
+[channels.beta]             # auto: moves on each release, at timber follow
+policy = "auto"
 
-[channels.stable]           # takes only a version beta has held
-bound_to = "beta"
+[channels.stable]           # manual: a person's move,
+policy = "manual"
+bound_to = "beta"           # to a version beta has held
 ```
 
 So every component has `beta` and `stable` with no line written,
@@ -616,7 +617,7 @@ require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 
 ```toml
 [channels.edge]             # a channel of your own, below
-on_each_publish = true
+policy = "auto"
 
 [channels.stable]           # the same line rebinds stable to edge
 bound_to = "edge"
@@ -625,20 +626,43 @@ bound_to = "edge"
 prereleases = true
 ```
 
-`on_each_publish` and `bound_to` say together how a channel moves, so
-writing either replaces both, and the fragment's `prereleases` with them
-unless you write your own (37). A channel that follows each publish
-takes the releases the version rule makes, and prereleases too only
-where its line says `prereleases = true`; `prereleases` under a channel
-that does not follow each publish is unreadable naming it. A line never
+```toml
+[channels.stable]           # stable follows beta on its own
+policy = "auto"
+```
+
+A channel's table spells its gate with `require`, `policy` and
+`approvers`, beside `bound_to` and `prereleases`, the words every tool
+of the family spells a gate with. `policy` is `auto` or `manual`, and
+`auto` where the table in force writes none, as an installation's is:
+an auto channel moves at `timber follow` once the claims it requires
+are there, and a manual one waits for a person's move. Any other word
+is unreadable naming the table and the word. Each key you write
+replaces the fragment's alone, so `policy = "auto"` under `stable` keeps
+it bound to `beta`, and it moves at each `timber follow` that moves
+`beta`; the fragment's `prereleases` is left out where your line makes
+the channel manual or binds it and writes no `prereleases` of its own.
+An auto channel bound to no other takes the releases the version rule
+makes, and prereleases too only where its line says
+`prereleases = true`; `prereleases` under a manual channel, or under one
+bound to another, is unreadable naming the table and the key, since
+such a channel takes no version from a publish of its own choosing (37).
+`on_each_publish`, the key of before, is unreadable naming the table and
+saying that `policy` takes its place: write `policy = "auto"` for a
+channel that took each publish, and `policy = "manual"` for one that
+waited for a person. A line never
 widens who signs a given channel's move: a signer it names for a
 promotion is a claim the version must carry, and the promoters stay the
 signers but members `[signers]` lets claim one. Bindings that come round to where they began are unreadable
 naming a table, since no version could reach the channel.
 
-`approvers` under a channel names who may sign a person's move of it,
-members `[signers]` lists by `passkey` that may claim a `promotion`;
-with none named, any member that may claim one may (129). An approver
+`approvers` under a manual channel names who may sign a person's move
+of it, members `[signers]` lists by `passkey` that may claim a
+`promotion`; with none named, any member that may claim one may (129).
+`approvers` under an auto channel is unreadable naming the table and
+the key, since only a manual channel waits for an approval: any member
+that may claim a promotion signs a person's move of an auto channel,
+the way a wrong move is undone (34). An approver
 that may not claim a promotion is unreadable naming the table and the
 name, and so is one that is no member, a host key's or a key service's,
 since a person's move counts only through a member's signature. You
@@ -661,28 +685,31 @@ approvers = ["chuck"]
 ```
 
 A channel of your own is a table under a name the fragment does not
-hold, and moves as it says:
+hold, naming its `policy`, and moves as it says:
 
 ```toml
 [channels.edge]
-on_each_publish = true      # moves on each release, at timber follow
+policy = "auto"             # moves on each release, at timber follow
 
 [channels.next]
-bound_to = "beta"           # takes only what beta has held
+policy = "manual"           # a person's move,
+bound_to = "beta"           # to a version beta has held
 
-[channels.rc]               # moves by a person's move alone
+[channels.rc]               # a person's move, to any version
+policy = "manual"
 require = [{ kind = "promotion", signers = ["main"] }]
 
 [channels.nightly]
-on_each_publish = true      # moves on each version,
+policy = "auto"             # moves on each version,
 prereleases = true          # prereleases too
 ```
 
 A channel declared by hand is promoted by the signers but members its
-`require` names that may claim `promotion`, as `main` may above. A
-table naming
-both `on_each_publish` and `bound_to` is unreadable, since a bound
-channel takes no version from a publish (37).
+`require` names that may claim `promotion`, as `main` may above. A table
+that names no `policy` is auto, so a channel that waits for a person
+names `policy = "manual"`. A table naming both `bound_to` and
+`prereleases` is unreadable, since a bound channel takes no version
+from a publish of its own choosing (37).
 
 Each channel belongs to one component and names only its versions
 (125). Where the repository declares no component, a channel is
@@ -696,7 +723,7 @@ has its own `beta` and `stable`, and a channel is
 require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 
 [channels.web.nightly]
-on_each_publish = true
+policy = "auto"
 ```
 
 A channel is bound only to another of its own component in force (37).
@@ -704,29 +731,32 @@ A table of the other form, one under a component the file does not
 declare, or one naming a component with `component = "<name>"`, is
 unreadable naming the table and the form to use.
 
-An installation's words make channels too. `policy = "manual"` gives the
-installation a channel of its own, named for it and bound to the channel
-it names, so it waits on a promotion (41, 97); `after` gives it one bound
-to the channel the installations it names follow:
+An installation's words make channels too, each taking its
+installation's policy. `policy = "manual"` gives the installation a
+channel of its own, named for it, manual and bound to the channel it
+names, so it waits on a promotion (41, 97); `after` gives it one, auto
+and bound to the channel the installations it names follow:
 
 ```toml
 [installations.us]
 channel = "stable"
-policy = "manual"           # makes us, bound to stable
+policy = "manual"           # makes us, manual and bound to stable
 approvers = ["chuck"]       # only chuck may say yes to us
 
 [installations.eu]
 channel = "stable"
-after = ["us"]              # makes eu, bound to us
+after = ["us"]              # makes eu, auto and bound to us
 ```
 
 These are listed like a channel of your own and are promoted by the
 signers but members `[signers]` lets claim a promotion, as a given
 channel is. Who
 may say yes to a manual installation is its own `approvers`, which the
-channel it makes takes as who may sign a person's move of it. A line under a made channel adds claims; one that
-changes how it moves, or names `approvers`, is unreadable naming its
-table, since the installation's words say both.
+channel it makes takes as who may sign a person's move of it. A line
+under a made channel adds claims and may restate its `policy` and its
+`bound_to`; one that names another policy or binding, `prereleases`, or
+`approvers` is unreadable naming its table, since the installation's
+words say how it moves and who may say yes.
 
 An installation's table holds `channel`, `policy`, `after`, `target`,
 and `approvers` where the installation is manual, and no other key: a
@@ -744,16 +774,17 @@ to the version the installations it names last reported they run, never
 at an apply, as [the targets page](/guides/integrations/targets/#an-installation-after-another)
 says.
 
-The policy lists a repository's channels, each with its component and
-how it moves, read the same way as the policy for one channel, so the
-two never disagree (131).
+The policy lists a repository's channels, each with its component, its
+policy and its binding, read the same way as the policy for one
+channel, so the two never disagree (131).
 
 ### What is in force
 
 `timber policy` shows the one table in force at the branch's landed
 head, the givens beside your own lines: what acceptance and a layout
-require, then every channel in force, with how it moves, whether it
-takes prereleases, the claims its versions must carry, its promoters
+require, then every channel in force, with its policy, `auto` or
+`manual`, the channel it is bound to, whether it takes prereleases, the
+claims its versions must carry, its promoters
 and who may sign a person's move of it, each member with its member id
 and its root. Beneath them, under `held off`, it shows each
 given you have not switched on, with how it would move and the line that
@@ -775,11 +806,11 @@ layout
   the policy (policy file) holds no policy for layout in .config/timber.toml
 
 channels
-  beta, each publish
+  beta, auto
     requires no claim
     promoted by main
     signed for a person by any member that may claim a promotion
-  stable, bound to beta
+  stable, manual, bound to beta
     requires verdict of core:test by box, of built artifacts alone
     promoted by main
     signed for a person by chuck (member mbr_7Q2 under acme)
@@ -794,12 +825,22 @@ both, before the policy is read.
 
 There is no gate. Main's CI job runs `timber follow <version>` as a step
 of its own after `timber publish`, and that is the policy's move: it
-moves `beta`, and every channel of yours with `on_each_publish = true`,
-of the version's component and of no other, a prerelease only those
+moves `beta`, and every auto channel of yours, of the version's
+component and of no other, a prerelease only those
 that take prereleases, each signed by the host's signer, main's CI
 job's workflow identity, which the channel's policy must name among its
 promoters (125, C.9, C.10). A publish moves no channel and tells
 nothing to move one.
+
+An auto channel bound to another moves in the same run, after the
+channel it is bound to, to the version where that channel's chain holds
+it, prerelease or not: an auto `stable` bound to `beta` moves to each
+version `beta` takes, once the claims `stable` requires are there.
+Where the bound channel's chain never held the version, as a manual
+`stable` no person has moved to it, the channel is left unanswered and
+nothing is recorded of it; a later `timber follow` of that version moves
+it once the bound channel holds it. A manual channel never moves at
+`timber follow`.
 
 The policy's move counts only where main's workflow made it and built
 the version. Its own signature must be made in a run on the governed
@@ -1114,7 +1155,7 @@ jobs:
           EOF
           "$RUNNER_TEMP/timber" publish "$GITHUB_SHA" --json | tee "$RUNNER_TEMP/publish.json"
       # The policy's move, a step of its own: each version the publish
-      # offered moves the channels that follow each publish.
+      # offered moves the auto channels.
       - name: Follow the publish
         run: |
           jq -r '.value.components[]

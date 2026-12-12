@@ -502,7 +502,7 @@ fn stopped(world: &FakeWorld, why: Why) {
 
 fn a_stolen_build_keys_move_stops_the_apply(world: &FakeWorld) {
     let (first, second) = applying(world);
-    world.fakes.policy.follows(&channel(STABLE), false);
+    world.fakes.policy.auto(&channel(STABLE), false);
     let cause = timber_seams::Cause::Publish {
         revision: world.start.clone(),
         index: first.clone(),
