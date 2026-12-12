@@ -119,6 +119,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[35, 105],
             run: a_signed_move_recorded_after_another_move,
         },
+        Scenario {
+            name: "a counted approver's move while a change waits",
+            plays: None,
+            cites: &[9, 143],
+            run: a_counted_approvers_move_while_a_change_waits,
+        },
+        Scenario {
+            name: "the change signed, then the move recorded",
+            plays: None,
+            cites: &[9, 143],
+            run: the_change_signed_then_the_move_recorded,
+        },
+        Scenario {
+            name: "a signed policy by an approver of the head alone",
+            plays: None,
+            cites: &[9, 143],
+            run: a_signed_policy_by_an_approver_of_the_head_alone,
+        },
     ]
 }
 
@@ -1262,5 +1280,109 @@ fn a_signed_move_recorded_after_another_move(world: &FakeWorld) {
         written(world),
         before,
         "the move recorded second wrote or appended"
+    );
+}
+
+/// The change of `stable`'s approvers that waits, adding `alice` at the
+/// head, and the move to 0.2.0 asked under it; the ask's answer and the
+/// change it names.
+fn asked_while_alice_waits(world: &FakeWorld) -> (timber_core::Asked, timber_core::Waits) {
+    two_versions(world);
+    world.approvers_change(STABLE);
+    let asked = ok(
+        world.ask_move(&world.promote_ask(STABLE, to("0.2.0"))),
+        "the ask of stable to 0.2.0",
+    );
+    let timber_core::Asked::Move {
+        waits: Some(waits), ..
+    } = &asked
+    else {
+        panic!("the ask named no change that waits: {asked:?}")
+    };
+    let waits = waits.clone();
+    (asked, waits)
+}
+
+/// `chuck`, `stable`'s counted approver, moves it while `alice`'s addition
+/// waits: the move is recorded, and both the ask's answer and the
+/// record's name the change, `chuck` as who may sign it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn a_counted_approvers_move_while_a_change_waits(world: &FakeWorld) {
+    let (asked, waits) = asked_while_alice_waits(world);
+    assert_eq!(waits.revision, world.head, "the change is not the head's");
+    assert_eq!(
+        waits.may_sign,
+        [SignerId::new(CHUCK)],
+        "another than chuck may sign the change"
+    );
+    match world.record_move(&world.signed_as(&asked, CHUCK)) {
+        Ok(Promoted::Moved {
+            waits: Some(named), ..
+        }) => assert_eq!(
+            named.revision, world.head,
+            "the record named another change"
+        ),
+        other => panic!("chuck's move answered {other:?}"),
+    }
+}
+
+/// `chuck` signs the statement of the change that waits and it is
+/// recorded: the keeper holds it, and the move `alice` signed then moves
+/// `stable`, naming no change that waits
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn the_change_signed_then_the_move_recorded(world: &FakeWorld) {
+    let (_, waits) = asked_while_alice_waits(world);
+    let held = ok(
+        world.record_signed_policy(&world.sign_statement(&waits.statement, CHUCK)),
+        "chuck's signed policy",
+    );
+    assert_eq!(
+        held.channels,
+        [stable()],
+        "the signed policy counts for another channel"
+    );
+    assert_eq!(
+        world.fakes.ledger.signed_recorded().len(),
+        1,
+        "the keeper does not hold the signed policy"
+    );
+    match world.moved_by(&world.promote_ask(STABLE, to("0.2.0")), crate::world::ALICE) {
+        Ok(Promoted::Moved { waits: None, .. }) => {}
+        other => panic!("alice's move answered {other:?}"),
+    }
+    assert_eq!(
+        chain_of(world, &stable()).len(),
+        1,
+        "stable's chain holds other than alice's move"
+    );
+}
+
+/// `alice`, an approver of the head alone, signs the statement and it is
+/// recorded: refused naming her and `chuck`, the fake keeper holds no
+/// signed policy, and it holds a refusal of the act `policy`
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn a_signed_policy_by_an_approver_of_the_head_alone(world: &FakeWorld) {
+    let (_, waits) = asked_while_alice_waits(world);
+    let signed = world.sign_statement(&waits.statement, crate::world::ALICE);
+    assert_eq!(
+        refused(world.record_signed_policy(&signed), "alice's signed policy"),
+        Why::CountsForNoChannel {
+            signer: SignerId::new(crate::world::ALICE),
+            waiting: vec![timber_seams::Waiting {
+                channel: stable(),
+                may_sign: vec![SignerId::new(CHUCK)],
+            }],
+        },
+        "alice's signed policy was refused for another reason"
+    );
+    assert_eq!(
+        world.fakes.ledger.signed_recorded(),
+        vec![],
+        "the keeper holds alice's signed policy"
+    );
+    assert_eq!(
+        world.fakes.ledger.refusals_recorded().last().map(|r| r.act),
+        Some(timber_seams::Act::Policy),
+        "no refusal of the act policy was recorded"
     );
 }
