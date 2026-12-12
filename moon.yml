@@ -214,6 +214,15 @@ tasks:
     inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # check-versions.sh's cases, each a scratch copy of the files
+  # root:versions reads with one break of the spec versioning's cases
+  # planted, check its exit and its words, which name the file
+  # (no-file-of-a-tree-carries-a-version; check-versions-cases.sh).
+  versions-cases:
+    command: 'sh check-versions-cases.sh'
+    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/check-versions-cases.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # A release's tag names the release commit release-commit.sh makes, one
   # id wherever it runs, proved in scratch repositories; and a build takes
   # timber's version from its tree alone (check-release.sh;

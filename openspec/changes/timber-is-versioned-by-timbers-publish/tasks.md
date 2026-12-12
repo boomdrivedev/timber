@@ -98,7 +98,7 @@ commit, as `nix/check.sh` names sluice's.
   Its comment in `moon.yml` names `no-file-of-a-tree-carries-a-version`
   and `a-versions-tag-names-the-commit-that-main-landed`. True when
   `devenv shell -- moon run root:versions` passes.
-- [ ] 3.4 `check-versions-cases.sh` is flume's at `65ea091a`, for
+- [x] 3.4 `check-versions-cases.sh` is flume's at `65ea091a`, for
   timber's files: it plants each break of the spec `versioning`'s
   scenarios in a scratch copy of the files `root:versions` reads, runs
   `check-versions.sh` over the copy, and fails naming each case that
