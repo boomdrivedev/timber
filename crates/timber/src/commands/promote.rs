@@ -147,6 +147,7 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
             from,
             predecessor,
             policy,
+            waits,
             ..
         }) => {
             match (from, predecessor) {
@@ -164,6 +165,9 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
                     policy.revision
                 )?,
             }
+            if let Some(waits) = waits {
+                render::waits(out, "  ", channel, waits)?;
+            }
             writeln!(
                 out,
                 "a member signs the move with their passkey, and timber promote --signed records it"
@@ -173,10 +177,15 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
             channel,
             at,
             store: mirrored,
+            waits,
             ..
         }) => {
             write!(out, "{channel} is at {} already; ", self::moved(at))?;
-            store(out, mirrored)
+            store(out, mirrored)?;
+            match waits {
+                Some(waits) => render::waits(out, "  ", channel, waits),
+                None => Ok(()),
+            }
         }
     }
 }
@@ -237,6 +246,7 @@ fn text_signed(
             claim,
             predecessor,
             store: mirrored,
+            waits,
             ..
         }) => {
             match (from, predecessor) {
@@ -252,16 +262,25 @@ fn text_signed(
                     self::moved(to)
                 )?,
             }
-            store(out, mirrored)
+            store(out, mirrored)?;
+            match waits {
+                Some(waits) => render::waits(out, "  ", channel, waits),
+                None => Ok(()),
+            }
         }
         Ok(Promoted::There {
             channel,
             at,
             store: mirrored,
+            waits,
             ..
         }) => {
             write!(out, "{channel} is at {} already; ", self::moved(at))?;
-            store(out, mirrored)
+            store(out, mirrored)?;
+            match waits {
+                Some(waits) => render::waits(out, "  ", channel, waits),
+                None => Ok(()),
+            }
         }
     }
 }

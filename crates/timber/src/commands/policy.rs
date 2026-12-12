@@ -40,7 +40,7 @@ use timber_core::counted::{self, PolicyHeld, SignedPolicyAsk};
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
     AskedOf, Branch, ChannelId, HeldChannel, Keeping, Moves, NamedSigner, Read, Required,
-    RequiredClaim, SeamError, SeamResult, SignerId,
+    RequiredClaim, SeamError, SeamResult,
 };
 
 use crate::commands::bundle::read_bundle;
@@ -225,36 +225,10 @@ fn waiting(out: &mut dyn Write, channels: &[ChannelInForce]) -> io::Result<()> {
             head.revision, head.over.policy
         )?;
         for (channel, waits) in each {
-            let mut parts = Vec::new();
-            for (verb, ids) in [
-                ("adds", &waits.adds),
-                ("removes", &waits.removes),
-                ("changes", &waits.changes),
-            ] {
-                if !ids.is_empty() {
-                    parts.push(format!("{verb} {}", ids_of(ids)));
-                }
-            }
-            writeln!(
-                out,
-                "  {channel} {}; signed by one of {}",
-                parts.join(", "),
-                ids_of(&waits.may_sign)
-            )?;
+            writeln!(out, "  {channel} {}", render::changed(waits))?;
         }
     }
     Ok(())
-}
-
-/// Signers by their ids, or no one.
-fn ids_of(ids: &[SignerId]) -> String {
-    if ids.is_empty() {
-        return "no one".into();
-    }
-    ids.iter()
-        .map(SignerId::as_str)
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// How long cache entries are kept from their push, and whether the

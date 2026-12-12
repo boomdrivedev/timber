@@ -3686,3 +3686,89 @@ fn policy_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
         "the core was asked"
     );
 }
+
+// Requirement: A person's move is asked and recorded through the counted
+// approvers
+
+/// The host's head published as 0.1.0 and a second revision as 0.2.0, as
+/// [`promotable`] makes them; the host's head the first policy, `stable`
+/// signed for a person by `chuck`, and the second adding `alice` with no
+/// signed policy over it. The second revision.
+fn promotable_while_alice_waits(host: &Host) -> Revision {
+    let second = grown(host);
+    promotable(host, &host.fakes, &second);
+    let Required::Channel {
+        claims,
+        bound_to,
+        promoted_by,
+        ..
+    } = timber_seams::Policy::policy_for(&host.fakes.policy, &second, &Audience::Channel(stable()))
+        .unwrap()
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    host.fakes.policy.first_policy(&host.head);
+    host.fakes.policy.require_at(
+        &second,
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers: Approvers::Named(vec![chuck(), alice()]),
+        },
+    );
+    second
+}
+
+/// The ask of `stable` while `alice`'s addition waits prints the change
+/// beneath its first line, and its JSON carries it.
+#[test]
+fn promote_asks_naming_the_change_that_waits_beneath_its_first_line() {
+    let host = Host::new();
+    let second = promotable_while_alice_waits(&host);
+    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines[1],
+        format!(
+            "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
+            timber_seams::SignedOver::nothing().policy
+        ),
+        "{printed}"
+    );
+    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        printed["value"]["waits"]["revision"],
+        second.as_str(),
+        "{printed}"
+    );
+}
+
+/// `chuck`'s move recorded while `alice`'s addition waits prints the
+/// change beneath the move, and its JSON carries it.
+#[test]
+fn promote_signed_names_the_change_that_waits_beneath_the_move() {
+    let host = Host::new();
+    let second = promotable_while_alice_waits(&host);
+    let asked = promote(
+        &host.fakes.seams(),
+        &host.history(),
+        &stable_to("0.2.0", 1_793_000_000),
+    )
+    .unwrap();
+    let path = bundled(&host, &signed_move(&asked, CHUCK), "yes.sigstore.json");
+    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        printed.lines().any(|l| l
+            == format!(
+                "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
+                timber_seams::SignedOver::nothing().policy
+            )),
+        "{printed}"
+    );
+}
