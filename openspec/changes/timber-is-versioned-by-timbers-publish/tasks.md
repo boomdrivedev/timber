@@ -56,7 +56,7 @@ commit, as `nix/check.sh` names sluice's.
   through `plugins/validate.sh`, and its comment says why.
   `root:marketplace` takes `/plugins/validate.sh` among its inputs. True
   when `devenv shell -- moon run root:marketplace` passes.
-- [ ] 2.4 `plugins/herdr/herdr-plugin.toml` gives `version =
+- [x] 2.4 `plugins/herdr/herdr-plugin.toml` gives `version =
   "unversioned"` (design decision 2). `plugins/herdr/tests/manifest.sh`
   keeps `version` among the keys herdr requires. True when
   `devenv shell -- moon run plugin-herdr:manifest` passes.
