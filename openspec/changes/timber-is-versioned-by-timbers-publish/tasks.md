@@ -10,7 +10,7 @@ commit, as `nix/check.sh` names sluice's.
 
 ## 1. The flake's packages name no version
 
-- [ ] 1.1 `flake.nix`'s `default` takes `name = "timber"` in place of
+- [x] 1.1 `flake.nix`'s `default` takes `name = "timber"` in place of
   `pname` and `version`, keeps `env.TIMBER_REVISION`, and the flake no
   longer reads `Cargo.toml`'s `[workspace.package]`.
   `nix/packages/timber-verify-wasm.nix` takes `name =
