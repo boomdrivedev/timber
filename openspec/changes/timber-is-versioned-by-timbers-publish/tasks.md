@@ -41,7 +41,7 @@ commit, as `nix/check.sh` names sluice's.
   `0.0.0` for each crate (design decision 1). True when
   `devenv shell -- cargo metadata --locked --format-version 1 --no-deps`
   exits 0 and `git diff --exit-code Cargo.lock` shows no change.
-- [ ] 2.2 `plugins/validate.sh <folder>` is boomdrivedev/flume's at
+- [x] 2.2 `plugins/validate.sh <folder>` is boomdrivedev/flume's at
   `450ee442`, for timber's plugins (design decision 7): it validates a
   scratch copy of the plugin, or of the marketplace with each plugin
   folder it lists, whose manifests and entries that name no version

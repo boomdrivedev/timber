@@ -10,8 +10,11 @@ tasks:
     command: 'bash tests/hooks.sh'
     inputs: ['scripts/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
-  # The manifest and its hooks, by the pinned Claude Code.
+  # The manifest and its hooks, by the pinned Claude Code's strict
+  # validation, which fails a warning as an error, over a copy whose
+  # manifest names the version a package writes, since the tree's names
+  # none (../validate.sh; no-file-of-a-tree-carries-a-version).
   validate:
-    command: '../claude.sh plugin validate --strict .'
-    inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'scripts/**/*', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    command: '../validate.sh .'
+    inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'scripts/**/*', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
