@@ -12,8 +12,9 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel,
-    HeldChannel, Moves, NamedSigner, Policy, Required, Revision, Root, Seam, SeamError, Source,
+    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel, Digest,
+    HeldChannel, Moves, NamedSigner, Policy, PolicyDigests, Required, Revision, Root, RootFile,
+    Seam, SeamError, Source,
 };
 
 /// The root an installation's approvers are listed under, as the rig
@@ -418,6 +419,51 @@ impl PolicyRig for PolicyFileRig {
     /// file reads as a root naming an authority and a log.
     fn root(&self, name: &str) -> Root {
         trusted_root(name)
+    }
+
+    /// The policy file naming `member`'s root and listing `member` under
+    /// it, who may claim a promotion, committed with the root's file;
+    /// beside it, the digests of the bytes written.
+    fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests) {
+        let root = member
+            .root
+            .as_ref()
+            .expect("a member is listed under a root");
+        let text = format!(
+            "{}[signers.{}]\npasskey = {}\nkinds = [\"promotion\"]\n",
+            root_table(&root.name),
+            member.id,
+            quoted(&member.verified_by),
+        );
+        let repo = &self.scratch.repo;
+        repo.write(POLICY_FILE, &text);
+        repo.write(
+            &root_path(&root.name),
+            std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
+        );
+        let at = Revision::new(repo.commit("chore: a member"));
+        let written = PolicyDigests {
+            policy: Digest::of(text.as_bytes()),
+            roots: vec![RootFile {
+                name: root.name.clone(),
+                path: root_path(&root.name),
+                digest: Digest::of(&root.bytes),
+            }],
+        };
+        (at, written)
+    }
+
+    /// A policy file listing `main`, a workflow's key, alone, committed,
+    /// then one listing `member` under its root beside it.
+    fn line(&self, member: &NamedSigner) -> (Revision, Revision) {
+        let repo = &self.scratch.repo;
+        repo.write(
+            POLICY_FILE,
+            "[signers.main]\nssh = \"ssh-ed25519 MMMM\"\nkinds = [\"promotion\"]\n",
+        );
+        let first = Revision::new(repo.commit("chore: the policy"));
+        let (second, _) = self.signed_at(member);
+        (first, second)
     }
 
     /// The repository removed, and git's words for reading it.
