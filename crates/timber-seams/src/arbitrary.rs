@@ -494,6 +494,19 @@ pub(crate) fn policy_digests() -> impl Strategy<Value = PolicyDigests> {
         .prop_map(|(policy, roots)| PolicyDigests { policy, roots })
 }
 
+/// What a signature over a policy is about, with any members.
+pub(crate) fn signed_over() -> impl Strategy<Value = SignedOver> {
+    (
+        policy_digests(),
+        prop::collection::vec(named_signer(), 0..3),
+    )
+        .prop_map(|(digests, members)| SignedOver {
+            policy: digests.policy,
+            roots: digests.roots,
+            members,
+        })
+}
+
 /// Each of the three answers that are not one, from any source, with
 /// the source's words or none.
 pub(crate) fn not() -> impl Strategy<Value = SeamError> {

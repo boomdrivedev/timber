@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, Check, ClaimKind, Declarations, InstallationName, NamedSigner,
-    Revision, SeamResult, SignerId,
+    ChannelId, ChannelName, Check, ClaimKind, Declarations, Digest, InstallationName, NamedSigner,
+    PolicyDigests, Revision, RootFile, SeamResult, SignerId,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -333,6 +333,40 @@ pub struct Keeping {
     pub given: bool,
 }
 
+/// What a member's signature over the policy at a landed revision is
+/// about: the digest of the policy file's bytes, of no bytes where the
+/// revision holds none; each root the policy names, by its name and path,
+/// with the digest of its file's bytes, in order by name; and beside them
+/// each member the policy lets claim a promotion, who are the approvers of
+/// a channel that names none
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedOver {
+    pub policy: Digest,
+    pub roots: Vec<RootFile>,
+    pub members: Vec<NamedSigner>,
+}
+
+impl SignedOver {
+    /// What a signature over a revision that holds no policy file is
+    /// about: the digest of no bytes, no root and no member.
+    pub fn nothing() -> SignedOver {
+        SignedOver {
+            policy: Digest::of(b""),
+            roots: vec![],
+            members: vec![],
+        }
+    }
+
+    /// The digests a signature is about: the policy's and its roots'.
+    pub fn digests(&self) -> PolicyDigests {
+        PolicyDigests {
+            policy: self.policy.clone(),
+            roots: self.roots.clone(),
+        }
+    }
+}
+
 pub trait Policy {
     /// The claims `audience` requires, read from the repository at
     /// `revision`, a landed revision of the branch the policy governs
@@ -376,6 +410,22 @@ pub trait Policy {
     /// reads them
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations>;
+
+    /// What a member's signature over the policy at `revision`, a landed
+    /// revision, is about: the policy file's digest, each root it names
+    /// with its path and its file's digest, and each member it lets claim
+    /// a promotion, read from the revision's tree and never from a
+    /// checkout; unreadable where the policy is
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver>;
+
+    /// The repository's first policy reached from `revision`, a landed
+    /// revision: the oldest revision on its first-parent line, `revision`
+    /// among them, whose policy lets a member claim a promotion; none,
+    /// never absent, where no revision on the line does. A revision whose
+    /// policy cannot be read lets no member claim one
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>>;
 }
 
 #[cfg(test)]
@@ -402,6 +452,7 @@ mod tests {
             channels in arbitrary::policy_channels(),
             keeping in arbitrary::keeping(),
             applied_by in arbitrary::applied_by(),
+            over in arbitrary::signed_over(),
         ) {
             for declared in channels.in_force.iter().chain(channels.held.iter().map(|h| &h.channel)) {
                 let bound = declared.bound_to();
@@ -415,6 +466,8 @@ mod tests {
             round_trip(channels);
             round_trip(keeping);
             round_trip(applied_by);
+            prop_assert_eq!(over.digests().policy, over.policy.clone());
+            round_trip(over);
         }
     }
 

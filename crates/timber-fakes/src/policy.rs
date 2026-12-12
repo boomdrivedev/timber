@@ -14,7 +14,12 @@
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). The
 //! declarations are what a test sets, for every revision or for one, and
 //! otherwise the one component `repository` under the given rule
-//! (`the-policy-seam-answers-the-repositorys-declarations`).
+//! (`the-policy-seam-answers-the-repositorys-declarations`). What a
+//! signature over the policy at a revision is about, its digests and its
+//! members, and the first policy reached from a revision, are what a test
+//! sets: the digest of no bytes, no root, no member and no first policy
+//! where it sets none
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use std::collections::BTreeMap;
 
@@ -22,7 +27,7 @@ use serde_json::json;
 use timber_seams::{
     AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
     DeclaredInstallation, HeldChannel, InstallationName, Keeping, Moves, NamedSigner, Policy,
-    PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
+    PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -40,6 +45,8 @@ pub enum PolicyOp {
     Installations,
     CacheKept,
     Declarations,
+    SignedOver,
+    FirstCounted,
 }
 
 /// What each audience requires, at every revision and at one, the
@@ -48,7 +55,9 @@ pub enum PolicyOp {
 /// report them, the givens held off, each with how it would move and its
 /// line, the installations each revision declares, by component and
 /// then name, the days cache entries are kept, at every revision and at
-/// one, and the declarations, at every revision and at one.
+/// one, the declarations, at every revision and at one, what a signature
+/// at each revision is about, and the first policy, from every revision
+/// and from one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
     every: BTreeMap<Audience, Required>,
@@ -63,6 +72,9 @@ pub struct PolicyState {
     keeps_at: BTreeMap<Revision, u32>,
     declares: Option<Declarations>,
     declares_at_revision: BTreeMap<Revision, Declarations>,
+    over: BTreeMap<Revision, SignedOver>,
+    first: Option<Revision>,
+    first_from: BTreeMap<Revision, Option<Revision>>,
 }
 
 /// The installations one revision declares, by component and then name.
@@ -215,6 +227,25 @@ impl FakePolicy {
             .declares_at_revision
             .insert(revision.clone(), declarations);
     }
+
+    /// A signature over the policy at `revision` is about `over`: its
+    /// digests and the members it lets claim a promotion
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn signs_over(&self, revision: &Revision, over: SignedOver) {
+        self.state().over.insert(revision.clone(), over);
+    }
+
+    /// `first` is the first policy reached from every revision
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn first_policy(&self, first: &Revision) {
+        self.state().first = Some(first.clone());
+    }
+
+    /// `first` is the first policy reached from `from`, none where it is
+    /// none, over the first policy reached from every revision.
+    pub fn first_policy_from(&self, from: &Revision, first: Option<Revision>) {
+        self.state().first_from.insert(from.clone(), first);
+    }
 }
 
 /// The policy for a layout `scripted`, or one requiring nothing where
@@ -361,5 +392,107 @@ impl Policy for FakePolicy {
                     .unwrap_or_else(Declarations::one_component))
             },
         )
+    }
+
+    /// What the test set at `revision`; the digest of no bytes, no root
+    /// and no member where it set none.
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
+        let given = json!({ "revision": revision });
+        self.ask(
+            PolicyOp::SignedOver,
+            given,
+            format!("what a signature at {revision} is over"),
+            |s, _| {
+                Ok(s.over
+                    .get(revision)
+                    .cloned()
+                    .unwrap_or_else(SignedOver::nothing))
+            },
+        )
+    }
+
+    /// The first policy the test set from `revision`, or from every
+    /// revision; none where it set none.
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        let given = json!({ "revision": revision });
+        self.ask(
+            PolicyOp::FirstCounted,
+            given,
+            format!("the first policy reached from {revision}"),
+            |s, _| {
+                Ok(match s.first_from.get(revision) {
+                    Some(first) => first.clone(),
+                    None => s.first.clone(),
+                })
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Fault, Times};
+    use timber_seams::{Digest, RootFile, SignerId};
+
+    fn chuck() -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new("chuck"),
+            verified_by: "mbr_7Q2@acme".into(),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root: None,
+        }
+    }
+
+    /// What a test sets for a revision is answered as set, the calls
+    /// naming the revision; another revision is answered the digest of
+    /// no bytes, no root and no member.
+    #[test]
+    fn the_digests_set_for_a_revision_are_answered_as_set() {
+        let policy = FakePolicy::new();
+        let b = Revision::new("b");
+        let over = SignedOver {
+            policy: Digest::of(b"policy"),
+            roots: vec![RootFile {
+                name: "acme".into(),
+                path: ".config/timber/roots/acme.json".into(),
+                digest: Digest::of(b"acme"),
+            }],
+            members: vec![chuck()],
+        };
+        policy.signs_over(&b, over.clone());
+        assert_eq!(policy.signed_over(&b).unwrap(), over);
+        assert_eq!(
+            policy.signed_over(&Revision::new("a")).unwrap(),
+            SignedOver::nothing()
+        );
+        let calls = policy.calls();
+        assert_eq!(calls[0].op, PolicyOp::SignedOver);
+        assert_eq!(calls[0].given, json!({ "revision": "b" }));
+    }
+
+    /// The first policy a test sets is answered, from one revision over
+    /// every revision, none where none is set; and a test scripts it
+    /// unreadable.
+    #[test]
+    fn the_first_policy_set_is_answered() {
+        let policy = FakePolicy::new();
+        let (a, b, c) = (Revision::new("a"), Revision::new("b"), Revision::new("c"));
+        assert_eq!(policy.first_counted(&c).unwrap(), None);
+        policy.first_policy(&b);
+        policy.first_policy_from(&a, None);
+        assert_eq!(policy.first_counted(&c).unwrap(), Some(b));
+        assert_eq!(policy.first_counted(&a).unwrap(), None);
+        policy.fault(
+            PolicyOp::FirstCounted,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(
+            policy.first_counted(&c),
+            Err(SeamError::Unreadable(_))
+        ));
+        assert_eq!(policy.calls()[1].op, PolicyOp::FirstCounted);
     }
 }
