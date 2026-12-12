@@ -1,0 +1,19 @@
+# A policy_change required by each audience's require, which no signer
+# claims: a member signs a change of the policy as an approver of the
+# counted policy. The revision holds policy-change-required.json beside
+# this case as acme's root.
+[roots.acme]
+trusted_root = ".config/timber/roots/acme.json"
+
+[signers.chuck]
+passkey = "mbr_7Q2@acme"
+kinds = ["promotion"]
+
+[acceptance]
+require = [{ kind = "policy_change", signers = ["chuck"] }]
+
+[layout]
+require = [{ kind = "policy_change", signers = ["chuck"] }]
+
+[channels.stable]
+require = [{ kind = "policy_change", signers = ["chuck"] }]

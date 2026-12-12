@@ -1829,6 +1829,14 @@ fn claims_of(
                 "{table} requires an acceptance, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
             ));
         }
+        // No require names a change of the policy: a member signs one as
+        // an approver of the counted policy
+        // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+        if entry.kind == ClaimKind::PolicyChange {
+            return Err(format!(
+                "{table} requires a policy_change, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
+            ));
+        }
         if entry.kind == ClaimKind::Report {
             return Err(format!(
                 "{table} requires a report, and a report names its installation: it is required of the installations an after names, by the channel it makes (C.10)"
