@@ -140,6 +140,9 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
             text.push_str(&format!("bound_to = {}\n", quoted(bound_to.as_str())));
         }
         if let Some(approvers) = required.approvers().and_then(Approvers::named) {
+            // Only a manual channel waits for an approval, so a channel
+            // naming its approvers is manual.
+            text.push_str("policy = \"manual\"\n");
             text.push_str(&format!(
                 "approvers = {}\n",
                 list(approvers.iter().map(|s| s.id.as_str()))
@@ -173,14 +176,17 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
     bound.sort_unstable();
     bound.dedup();
     for channel in bound {
-        text.push_str(&format!("[channels.{channel}]\nrequire = []\n\n"));
+        text.push_str(&format!(
+            "[channels.{channel}]\nrequire = []\npolicy = \"manual\"\n\n"
+        ));
     }
     (text, roots)
 }
 
 /// The policy file declaring `components`, each with every key the core
-/// requires, and each of `channels` requiring nothing, moving as it says,
-/// in the per-component form where components are declared.
+/// requires, and each of `channels` requiring nothing, naming its
+/// `policy`, its `bound_to` where it is bound and `prereleases` where it
+/// takes them, in the per-component form where components are declared.
 fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) -> String {
     let mut text = String::new();
     for name in components {
@@ -197,17 +203,15 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
             None => channel.channel.name.to_string(),
         };
         text.push_str(&format!("[channels.{table}]\nrequire = []\n"));
-        match (&channel.bound_to, channel.policy) {
-            (Some(to), _) => {
-                text.push_str(&format!("bound_to = {}\n", quoted(to.as_str())));
-            }
-            (None, PromotionPolicy::Auto) => {
-                text.push_str("on_each_publish = true\n");
-                if channel.prereleases {
-                    text.push_str("prereleases = true\n");
-                }
-            }
-            (None, PromotionPolicy::Manual) => {}
+        text.push_str(&format!(
+            "policy = {}\n",
+            quoted(&channel.policy.to_string())
+        ));
+        if let Some(to) = &channel.bound_to {
+            text.push_str(&format!("bound_to = {}\n", quoted(to.as_str())));
+        }
+        if channel.prereleases {
+            text.push_str("prereleases = true\n");
         }
         text.push('\n');
     }
@@ -222,8 +226,7 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
 /// settings as an inline table; what runs its apply as `runs`, one key
 /// naming it, and no `runs` where it names none; its address as
 /// `address`, and no `address` where it names none; and each channel one of
-/// them names that is not among `given`, declared moving by a promotion
-/// alone.
+/// them names that is not among `given`, declared manual.
 fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> String {
     let mut text = String::new();
     let mut approvers: Vec<&str> = installations
@@ -250,7 +253,9 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
     named.sort_unstable();
     named.dedup();
     for channel in named {
-        text.push_str(&format!("[channels.{channel}]\nrequire = []\n\n"));
+        text.push_str(&format!(
+            "[channels.{channel}]\nrequire = []\npolicy = \"manual\"\n\n"
+        ));
     }
     for installation in installations {
         text.push_str(&format!(
@@ -289,10 +294,10 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
 }
 
 /// Each channel the shipped fragment declares, of every component of
-/// `components`, or of the one where none is declared, moving as its
-/// table says, prereleases among it, with whether the fragment marks it
-/// held and its table's header in the file's form, in the order the
-/// channels answer them.
+/// `components`, or of the one where none is declared, with the gate its
+/// table writes, `policy` auto where it writes none, its binding and its
+/// prereleases, with whether the fragment marks it held and its table's
+/// header in the file's form, in the order the channels answer them.
 fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)> {
     let fragment: toml::Table = toml::from_str(GIVENS).expect("the shipped fragment parses");
     let tables = fragment["channels"]
@@ -310,15 +315,11 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
         let bound_to = key("bound_to")
             .and_then(toml::Value::as_str)
             .map(ChannelName::new);
-        let policy = match (
-            key("on_each_publish").and_then(toml::Value::as_bool),
-            &bound_to,
-        ) {
-            (Some(true), None) => PromotionPolicy::Auto,
-            _ => PromotionPolicy::Manual,
+        let policy = match key("policy").and_then(toml::Value::as_str) {
+            Some("manual") => PromotionPolicy::Manual,
+            _ => PromotionPolicy::Auto,
         };
-        let prereleases = policy == PromotionPolicy::Auto
-            && key("prereleases").and_then(toml::Value::as_bool) == Some(true);
+        let prereleases = key("prereleases").and_then(toml::Value::as_bool) == Some(true);
         for component in &scopes {
             let header = match component {
                 Some(component) => format!("[channels.{component}.{name}]"),
