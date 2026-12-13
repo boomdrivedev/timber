@@ -10,7 +10,7 @@ use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowe
 use timber_fakes::LedgerOp;
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, Digest, Envelope, Ledger, NamedSigner, Outcome, Promotion, Required,
+    ClaimKind, ComponentName, Digest, Envelope, Keeper, NamedSigner, Outcome, Promotion, Required,
     RequiredClaim, Revision, SeamError, SeamResult, SignerId, Store, Why,
 };
 

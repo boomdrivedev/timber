@@ -1832,7 +1832,7 @@ fn a_policy_the_keeper_cannot_hold(world: &FakeWorld) {
     policy_unreadable(
         &publish,
         "disk full",
-        Seam::Ledger,
+        Seam::Keeper,
         "a policy the keeper cannot hold",
     );
     let published = world.fakes.ledger.publishes_recorded();
@@ -1933,7 +1933,7 @@ fn a_versions_link(world: &FakeWorld) {
 
     // Recorded whole with the publish, and answered.
     let held = ok(
-        timber_seams::Ledger::published(&world.fakes.ledger, None),
+        timber_seams::Keeper::published(&world.fakes.ledger, None),
         "the keeper's publishes",
     );
     assert_eq!(held.len(), 1, "the keeper holds {held:?}");

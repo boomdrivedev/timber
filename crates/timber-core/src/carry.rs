@@ -15,7 +15,7 @@
 use serde::Serialize;
 use timber_seams::{
     channel_name, moved_name, version_name, ChannelId, Declarations, Digest, Envelope, Held,
-    Ledger, MovedTo, Name, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
+    Keeper, MovedTo, Name, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
 };
 
 use crate::repair::{from_source, head_of};
@@ -64,11 +64,11 @@ pub fn root(
     let recorded = history.roots(landed)?;
     let Some(last) = recorded.last().map(RepositoryName::lowercased) else {
         history.record_root(landed, &bound)?;
-        seams.ledger.across(std::slice::from_ref(&bound));
+        seams.keeper.across(std::slice::from_ref(&bound));
         return Ok(Some(Rooted::Recorded { root: bound }));
     };
     if last == bound {
-        seams.ledger.across(&recorded);
+        seams.keeper.across(&recorded);
         return Ok(None);
     }
 
@@ -82,13 +82,13 @@ pub fn root(
             repository: &last,
             store: left.store.as_ref(),
             source: &left.source,
-            ledger: left.ledger.as_ref(),
+            ledger: left.keeper.as_ref(),
         },
         Root {
             repository: &bound,
             store: seams.store.as_ref(),
             source: &source,
-            ledger: seams.ledger.as_ref(),
+            ledger: seams.keeper.as_ref(),
         },
         &roots,
         &versions,
@@ -107,7 +107,7 @@ pub fn root(
 pub fn hand_roots(seams: &Seams, history: &History, landed: &Landed) -> SeamResult<()> {
     let roots = history.roots(landed)?;
     if !roots.is_empty() {
-        seams.ledger.across(&roots);
+        seams.keeper.across(&roots);
     }
     Ok(())
 }
@@ -192,7 +192,7 @@ pub struct Root<'a> {
     pub repository: &'a RepositoryName,
     pub store: &'a dyn Store,
     pub source: &'a Source,
-    pub ledger: &'a dyn Ledger,
+    pub ledger: &'a dyn Keeper,
 }
 
 impl<'a> Root<'a> {

@@ -17,7 +17,7 @@ use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, Envelope,
-    HeldReports, InstallationName, Ledger, Moved, Promotion, Publish, Read, Record, RepositoryName,
+    HeldReports, InstallationName, Keeper, Moved, Promotion, Publish, Read, Record, RepositoryName,
     Revision, Satisfied, SeamError, SeamResult, Signer, SignerId, StoreSync, Version, Why,
 };
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
@@ -161,7 +161,7 @@ impl Rig for DriveRig {
     }
 }
 
-impl Ledger for DriveRig {
+impl Keeper for DriveRig {
     fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         self.alone(|alone| alone.append(c, p, d))
     }
@@ -192,7 +192,7 @@ impl Ledger for DriveRig {
 }
 
 impl LedgerRig for DriveRig {
-    fn ledger(&self) -> &dyn Ledger {
+    fn ledger(&self) -> &dyn Keeper {
         self
     }
 

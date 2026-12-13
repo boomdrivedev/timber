@@ -15,8 +15,8 @@ use timber_fakes::{
 use timber_seams::{
     Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
     ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest,
-    Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName, Landing,
-    Ledger, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection,
+    Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName, Keeper,
+    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection,
     PromotionPolicy, Ran, Range, Report, Required, Requirement, Revision, Root, Seams, Signature,
     Signer, SignerId, Store, Target, TargetProfile, Verdict, Verified, Version, IN_TOTO,
 };
@@ -904,7 +904,7 @@ impl Rig for FakeLedgerRig {
 }
 
 impl LedgerRig for FakeLedgerRig {
-    fn ledger(&self) -> &dyn Ledger {
+    fn ledger(&self) -> &dyn Keeper {
         &self.ledger
     }
 

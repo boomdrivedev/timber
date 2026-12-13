@@ -23,7 +23,7 @@ use timber_core::{
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
-    ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, Held, InstallationName, Ledger,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, Held, InstallationName, Keeper,
     MemberId, Moved, NamedSigner, Outcome, OutputName, Promotion, Read, Report, Required,
     RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
     Store, Version, Why,
@@ -370,7 +370,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
         signer.member(&SignerId::new(world::CHUCK), &MemberId::new(world::MEMBER), &world::acme());
         let mut seams = world.fakes.seams();
         seams.store = Box::new(store.clone());
-        seams.ledger = Box::new(ledger.clone());
+        seams.keeper = Box::new(ledger.clone());
         seams.signers = vec![Box::new(signer.clone())];
         let mut moves: Vec<(Digest, Moved)> = Vec::new();
         for (aim, expecting) in steps {
@@ -965,7 +965,7 @@ struct Raced {
     appends: Rc<Cell<usize>>,
 }
 
-impl Ledger for Raced {
+impl Keeper for Raced {
     fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         self.appends.set(self.appends.get() + 1);
         self.inner.append(c, p, d)
@@ -1032,7 +1032,7 @@ fn another_promotion_got_there_first_and_the_ledgers_refusal_is_the_answer() {
     let rival = sealed(b"a second gate's promotion");
     let appends = Rc::new(Cell::new(0));
     let mut seams = world.fakes.seams();
-    seams.ledger = Box::new(Raced {
+    seams.keeper = Box::new(Raced {
         inner: world.fakes.ledger.clone(),
         rival: rival.clone(),
         read: Cell::new(false),
@@ -1064,7 +1064,7 @@ fn another_promotion_got_there_first_and_the_ledgers_refusal_is_the_answer() {
     let recorded = world.fakes.ledger.refusals_recorded();
     assert_eq!(recorded.len(), 1, "{recorded:?}");
     assert_eq!(recorded[0].act, Act::Promote);
-    assert_eq!(recorded[0].source.seam, Seam::Ledger);
+    assert_eq!(recorded[0].source.seam, Seam::Keeper);
     assert!(
         recorded[0].words.contains(&rival.digest().to_string()),
         "{:?}",

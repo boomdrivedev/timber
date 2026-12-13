@@ -19,7 +19,7 @@ use serde::Serialize;
 use serde_json::Value;
 use timber_seams::{
     version_name, Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind,
-    Component, ComponentName, DeclaredChannel, Digest, Envelope, Held, Ledger, Manifest, Moved,
+    Component, ComponentName, DeclaredChannel, Digest, Envelope, Held, Keeper, Manifest, Moved,
     NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, Seams, SignerId, Source, Unbuilt, Version, Why, REPOSITORY_COMPONENT,
 };
@@ -442,7 +442,7 @@ pub fn moves_from(
         return Ok(());
     }
     Err(SeamError::refused(
-        &Source::new(Seam::Ledger, BOUND),
+        &Source::new(Seam::Keeper, BOUND),
         Why::MovesFrom {
             channel: channel.clone(),
             should,
@@ -461,7 +461,7 @@ pub fn moves_from(
 /// (a-channel-is-its-component-and-its-name). A chain the ledger answers
 /// as last read serves, since a chain only grows, and one it holds none
 /// of holds nothing.
-pub fn held_by(ledger: &dyn Ledger, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
+pub fn held_by(ledger: &dyn Keeper, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
     let Some(bound_to) = listed.bound_channel() else {
         return Ok(());
     };
@@ -479,7 +479,7 @@ pub fn held_by(ledger: &dyn Ledger, listed: &DeclaredChannel, index: &Digest) ->
         return Ok(());
     }
     Err(SeamError::refused(
-        &Source::new(Seam::Ledger, BOUND),
+        &Source::new(Seam::Keeper, BOUND),
         Why::NeverHeld {
             channel: listed.channel.clone(),
             bound_to,

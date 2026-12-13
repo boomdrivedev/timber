@@ -17,7 +17,7 @@ use timber_conformance::seams::{
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
-use timber_seams::{ChannelId, Digest, Envelope, Ledger, SeamError};
+use timber_seams::{ChannelId, Digest, Envelope, Keeper, SeamError};
 
 #[test]
 fn the_fake_shared_history_answers_as_the_git_command() {
@@ -269,7 +269,7 @@ impl Rig for KeptLedgerRig {
 }
 
 impl LedgerRig for KeptLedgerRig {
-    fn ledger(&self) -> &dyn Ledger {
+    fn ledger(&self) -> &dyn Keeper {
         self.0.ledger()
     }
 

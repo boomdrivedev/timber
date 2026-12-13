@@ -13,7 +13,7 @@ use crate::world;
 use crate::world::{eco, output, published_before_notes, version_of, World, HOST};
 use timber_core::{answer_json, publish, Ask, Attached, Published, BOUND, NOTES};
 use timber_fakes::{BuildOp, FakeProjection, Fault, SignerOp, StoreOp, Times, NOW};
-use timber_seams::Ledger as _;
+use timber_seams::Keeper as _;
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
     Contents, Digest, Envelope, Held, IndexMeta, Layout, Link, Manifest, Miss, Name, NamedSigner,

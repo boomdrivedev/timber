@@ -15,7 +15,7 @@ use timber_fakes::{FakeLedger, FakeStore, LedgerOp, RootsOp, StoreOp};
 use timber_seams::{
     channel_name, moved_name, Approvers, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
     Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, IndexMeta, InstallationName, Ledger, Manifest, Moved, MovedTo, Name, Promotion,
+    Envelope, Held, IndexMeta, InstallationName, Keeper, Manifest, Moved, MovedTo, Name, Promotion,
     RepositoryName, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
     SignerId, Source, Store, Version, Why, IN_TOTO,
 };
@@ -199,7 +199,7 @@ impl Moving {
 
     fn carry_with(
         &self,
-        bound_ledger: &dyn Ledger,
+        bound_ledger: &dyn Keeper,
         versions: &[&str],
     ) -> SeamResult<carry::Carried> {
         let (app, site) = (app(), site());
@@ -411,7 +411,7 @@ fn a_carry_of_a_chain_as_last_read_is_unreadable() {
     moving.ledger.unreachable("ref unreadable");
     match moving.carry() {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger);
+            assert_eq!(u.source.seam, Seam::Keeper);
             assert_eq!(u.what, "the chain of beta");
             assert_eq!(u.said.as_deref(), Some("ref unreadable"));
         }

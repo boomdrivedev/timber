@@ -162,7 +162,7 @@ pub fn follow_publish(
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = publish_followed(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.keeper.as_ref(), answer, refusing)
 }
 
 /// The policy's move `ask` names, its refusals of the whole act
@@ -215,7 +215,7 @@ fn publish_followed(
     let channels = following(seams, &at_head, &component.name, &ask.version)?
         .into_iter()
         .filter_map(|listed| {
-            let held = check::held_by(seams.ledger.as_ref(), &listed, &judging.index);
+            let held = check::held_by(seams.keeper.as_ref(), &listed, &judging.index);
             if let Err(SeamError::Refused(r)) = &held {
                 if matches!(r.why, Why::NeverHeld { .. }) {
                     return None;
@@ -265,7 +265,7 @@ fn publish_followed(
                     )
                 })
                 .map(After::Promoted);
-            let answer = recorded(seams.ledger.as_ref(), answer, refusing);
+            let answer = recorded(seams.keeper.as_ref(), answer, refusing);
             Some((listed.channel, answer))
         })
         .collect();

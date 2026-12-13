@@ -93,7 +93,7 @@ impl Keeping {
         match repository {
             Ok(repository) => Ok(Keeping::new(repository, roots)),
             Err(not) => Err(SeamError::unreadable(
-                &Source::new(Seam::Ledger, "drive"),
+                &Source::new(Seam::Keeper, "drive"),
                 "the repository whose records the keeper keeps, by its landing's remote",
                 Some(said_of(not)),
             )),
@@ -242,17 +242,21 @@ fn literal(text: &str) -> String {
 }
 
 /// The keeper over one open store, for one repository.
-pub struct Keeper<'a> {
+pub struct StoreKeeper<'a> {
     store: &'a OpenStore,
     keeping: &'a Keeping,
     reading: &'a Reading,
 }
 
-impl<'a> Keeper<'a> {
+impl<'a> StoreKeeper<'a> {
     /// The keeper of `keeping`'s records in `store`, read as `reading`
     /// says.
-    pub fn new(store: &'a OpenStore, keeping: &'a Keeping, reading: &'a Reading) -> Keeper<'a> {
-        Keeper {
+    pub fn new(
+        store: &'a OpenStore,
+        keeping: &'a Keeping,
+        reading: &'a Reading,
+    ) -> StoreKeeper<'a> {
+        StoreKeeper {
             store,
             keeping,
             reading,
@@ -261,7 +265,7 @@ impl<'a> Keeper<'a> {
 
     /// The keeper's source: the ledger seam, timber's store for the drive.
     pub fn source(&self) -> Source {
-        Source::new(Seam::Ledger, format!("drive, {}", self.store.id()))
+        Source::new(Seam::Keeper, format!("drive, {}", self.store.id()))
     }
 
     fn unreadable(&self, what: impl Into<String>, said: impl Into<String>) -> SeamError {
@@ -558,10 +562,7 @@ impl<'a> Keeper<'a> {
                 installation: refused.installation.as_ref().map(ToString::to_string),
                 index: refused.index.as_ref().map(ToString::to_string),
                 source: v1::Source {
-                    seam: serde_json::from_value(
-                        serde_json::to_value(refused.source.seam).expect("a seam is plain data"),
-                    )
-                    .expect("each seam is one of the schema's"),
+                    seam: source_seam(refused.source.seam),
                     profile: refused.source.profile.clone(),
                 },
                 words: refused.words.clone(),
@@ -931,6 +932,43 @@ fn named_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<Option<&'r 
     }
 }
 
+/// The store's word for a refusal's seam. Version 1 of the store's schema
+/// names the keeper's seam `ledger`, so the keeper's refusals are written
+/// with that word, as the store's events already hold it and the cloud
+/// checks each event against version 1; each other seam is written as
+/// its own.
+fn source_seam(seam: Seam) -> v1::SourceSeam {
+    match seam {
+        Seam::Store => v1::SourceSeam::Store,
+        Seam::Build => v1::SourceSeam::Build,
+        Seam::Landing => v1::SourceSeam::Landing,
+        Seam::Signer => v1::SourceSeam::Signer,
+        Seam::Policy => v1::SourceSeam::Policy,
+        Seam::Projection => v1::SourceSeam::Projection,
+        Seam::Target => v1::SourceSeam::Target,
+        Seam::Keeper => v1::SourceSeam::Ledger,
+        Seam::History => v1::SourceSeam::History,
+        Seam::Host => v1::SourceSeam::Host,
+    }
+}
+
+/// The seam a refusal's source names in the store's words, read back as
+/// [`source_seam`] writes it: the schema's `ledger` is the keeper.
+fn seam_of(seam: &v1::SourceSeam) -> Seam {
+    match seam {
+        v1::SourceSeam::Store => Seam::Store,
+        v1::SourceSeam::Build => Seam::Build,
+        v1::SourceSeam::Landing => Seam::Landing,
+        v1::SourceSeam::Signer => Seam::Signer,
+        v1::SourceSeam::Policy => Seam::Policy,
+        v1::SourceSeam::Projection => Seam::Projection,
+        v1::SourceSeam::Target => Seam::Target,
+        v1::SourceSeam::Ledger => Seam::Keeper,
+        v1::SourceSeam::History => Seam::History,
+        v1::SourceSeam::Host => Seam::Host,
+    }
+}
+
 /// The refusal a row of `refusals` holds.
 fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
     let act = match text_of(row, "act")? {
@@ -946,9 +984,7 @@ fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
         None => return Err("a row holds no source".into()),
     }
     .map_err(|e| format!("a refusal's source does not read: {e}"))?;
-    let seam: Seam =
-        serde_json::from_value(serde_json::to_value(&source.seam).expect("a seam is plain data"))
-            .map_err(|e| format!("a refusal's seam does not read: {e}"))?;
+    let seam = seam_of(&source.seam);
     let at = text_of(row, "at")?;
     Ok(ActRefused {
         act,
@@ -1054,8 +1090,8 @@ mod tests {
                 Keeping::new(&repository("Site"), &[]),
             );
             let (app, site) = (
-                Keeper::new(&store, &app, &reading),
-                Keeper::new(&store, &site, &reading),
+                StoreKeeper::new(&store, &app, &reading),
+                StoreKeeper::new(&store, &site, &reading),
             );
             app.record(&Record::Policy(policy("4f2a9c1", "srv", None)))
                 .await
@@ -1088,7 +1124,7 @@ mod tests {
                 .unwrap();
             let keeping = Keeping::new(&repository("App"), &[]);
             let reading = Reading::new(kit.state(), &local(), false);
-            let keeper = Keeper::new(&store, &keeping, &reading);
+            let keeper = StoreKeeper::new(&store, &keeping, &reading);
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&link.envelope.0)
                 .unwrap();
@@ -1105,12 +1141,54 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_whose_source_is_the_keeper_is_written_as_the_ledger_and_reads_back_as_the_keeper()
+    {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = StoreKeeper::new(&store, &keeping, &reading);
+            let refused = ActRefused {
+                act: Act::Promote,
+                branch: None,
+                revision: None,
+                component: Some(ComponentName::new("lib")),
+                version: Some(Version::new("0.2.0")),
+                channel: Some(ChannelName::new("stable")),
+                installation: None,
+                index: None,
+                source: Source::new(Seam::Keeper, "drive, timber_local"),
+                words: "the promotion is not after the head".into(),
+                at: 1_700_000_000,
+            };
+            keeper
+                .record(&Record::Refusal(refused.clone()))
+                .await
+                .unwrap();
+            let written = store
+                .leader()
+                .expect("the store is open")
+                .query("select * from refusals order by seq")
+                .unwrap();
+            assert_eq!(written.len(), 1, "{written:?}");
+            let source: Value = match &written[0]["source"] {
+                Value::String(json) => serde_json::from_str(json).unwrap(),
+                other => other.clone(),
+            };
+            assert_eq!(source["seam"], "ledger", "{source}");
+            let held = keeper.refusals().unwrap();
+            assert_eq!(held, vec![refused]);
+            assert_eq!(held[0].source.seam, Seam::Keeper);
+        });
+    }
+
+    #[test]
     fn applied_by_is_written_as_by_and_name_and_read_back() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let keeping = Keeping::new(&repository("App"), &[]);
             let reading = Reading::new(kit.state(), &local(), false);
-            let keeper = Keeper::new(&store, &keeping, &reading);
+            let keeper = StoreKeeper::new(&store, &keeping, &reading);
             let made = [
                 (
                     policy("a1", "srv", Some(AppliedBy::Ci("github-actions".into()))),
@@ -1155,7 +1233,7 @@ mod tests {
     async fn recorded(kit: &Kit, store: &OpenStore, made: &[DeclaredPolicy]) {
         let keeping = Keeping::new(&repository("App"), &[]);
         let reading = Reading::new(kit.state(), &local(), false);
-        let keeper = Keeper::new(store, &keeping, &reading);
+        let keeper = StoreKeeper::new(store, &keeping, &reading);
         for policy in made {
             keeper
                 .record(&Record::Policy(policy.clone()))
@@ -1168,7 +1246,7 @@ mod tests {
     fn held(kit: &Kit, store: &OpenStore) -> SeamResult<Vec<DeclaredPolicy>> {
         let keeping = Keeping::new(&repository("App"), &[]);
         let reading = Reading::new(kit.state(), &local(), false);
-        Keeper::new(store, &keeping, &reading).policies()
+        StoreKeeper::new(store, &keeping, &reading).policies()
     }
 
     #[test]

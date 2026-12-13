@@ -274,7 +274,7 @@ impl Host {
     /// Whether `beta`'s chain holds no promotion.
     fn beta_unmoved(&self) -> bool {
         matches!(
-            self.binding().seams.ledger.chain(&beta()),
+            self.binding().seams.keeper.chain(&beta()),
             Err(SeamError::Absent(_))
         )
     }
@@ -343,7 +343,7 @@ fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
     // beta's chain holds the one move, by main's workflow identity: its
     // promotion carries a certificate for the job's identity.
     let binding = host.binding();
-    let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.ledger.as_ref(), &beta())
+    let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.keeper.as_ref(), &beta())
     else {
         panic!("beta's chain does not read")
     };
@@ -351,7 +351,7 @@ fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
     assert_eq!(head.to.index, index);
     assert_eq!(head.asked_by, Some(SignerId::new(MAIN)));
     assert_eq!(head.asker, Some(Asker::Ci));
-    let envelope = binding.seams.ledger.chain(&beta()).unwrap().claims[0].clone();
+    let envelope = binding.seams.keeper.chain(&beta()).unwrap().claims[0].clone();
     let identity = certified(&envelope);
     assert!(
         identity.contains(&StandIn::identity_on("refs/heads/main")),

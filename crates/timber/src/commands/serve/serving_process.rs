@@ -20,7 +20,7 @@ use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, Fa
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName,
     ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName, IndexMeta,
-    InstallationName, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request,
+    InstallationName, Keeper as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request,
     Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId, Source,
     Store as _, Version,
 };
@@ -818,7 +818,7 @@ fn srv_behind(world: &World) -> Revision {
     let envelope = signer
         .sign(&report.claim(world.head.clone()), &deployer)
         .unwrap();
-    timber_seams::Ledger::record(
+    timber_seams::Keeper::record(
         &world.fakes.ledger,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),

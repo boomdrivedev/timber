@@ -237,7 +237,7 @@ pub enum Seam {
     Policy,
     Projection,
     Target,
-    Ledger,
+    Keeper,
     /// No seam: the repository's history, local or shared, whose files,
     /// commits and tags the core reads at a landed revision and where it
     /// claims a version's name
@@ -565,7 +565,7 @@ impl fmt::Display for Seam {
             Seam::Policy => "policy",
             Seam::Projection => "projection",
             Seam::Target => "target",
-            Seam::Ledger => "ledger",
+            Seam::Keeper => "keeper",
             Seam::History => "history",
             Seam::Host => "host",
         })

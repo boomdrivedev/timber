@@ -12,7 +12,7 @@ use timber_core::{newest, Newest, Reported};
 use timber_fakes::{FakeSigner, Fakes};
 use timber_seams::{
     ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, InstallationName,
-    InstallationReport, Ledger, Made, NamedSigner, Record, Revision, Seam, SeamError, SeamResult,
+    InstallationReport, Keeper, Made, NamedSigner, Record, Revision, Seam, SeamError, SeamResult,
     Signer, SignerId, Source, Version, Why,
 };
 
@@ -308,7 +308,7 @@ fn reports_the_keeper_answers_as_last_read_are_unreadable_naming_the_store_in_it
     fakes.ledger.unreachable(WORDS);
     match newest(&fakes.seams(), &srv(), &lib(), &reporters) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger);
+            assert_eq!(u.source.seam, Seam::Keeper);
             assert!(u.what.contains("as last read"), "{}", u.what);
             assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
         }

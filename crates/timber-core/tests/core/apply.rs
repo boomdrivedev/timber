@@ -11,7 +11,7 @@ use timber_fakes::{FakeTarget, Fault, LedgerOp, SignerOp, StoreOp, TargetOp, Tim
 use timber_seams::{
     channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Envelope, Head, Installation, InstallationName,
-    Ledger, MemberId, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim, Root,
+    Keeper, MemberId, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim, Root,
     Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile,
     TargetTable, Verified, Version, Why,
 };
@@ -469,7 +469,7 @@ fn a_chain_the_ledger_answers_as_last_read_is_unreadable_and_the_target_is_asked
     let Err(SeamError::Unreadable(u)) = answer else {
         panic!("answered {answer:?}, not unreadable")
     };
-    assert_eq!(u.source.seam, Seam::Ledger);
+    assert_eq!(u.source.seam, Seam::Keeper);
     assert!(u.what.contains("lib/stable"), "{}", u.what);
     assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
     assert!(target.calls().is_empty(), "the target was asked");
@@ -827,7 +827,7 @@ fn a_keeper_that_cannot_record_the_report_leaves_it_unattached_with_its_words() 
     let Err(SeamError::Unreadable(u)) = &answer.report else {
         panic!("the report answered {:?}, not unreadable", answer.report)
     };
-    assert_eq!(u.source.seam, Seam::Ledger);
+    assert_eq!(u.source.seam, Seam::Keeper);
     assert_eq!(u.said.as_deref(), Some("disk full"));
     assert!(
         reports_on(&world, &second).is_empty(),
@@ -915,7 +915,7 @@ fn head_moved_in(
     let envelope = theirs
         .sign(&promotion.claim(revision), &SignerId::new(signer))
         .unwrap();
-    timber_seams::Ledger::append(
+    timber_seams::Keeper::append(
         &world.fakes.ledger,
         &stable(),
         &envelope,
@@ -1013,7 +1013,7 @@ fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
         }
     );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
-    let refusals = timber_seams::Ledger::refusals(&world.fakes.ledger).unwrap();
+    let refusals = timber_seams::Keeper::refusals(&world.fakes.ledger).unwrap();
     assert_eq!(
         refusals.last().map(|r| r.act),
         Some(timber_seams::Act::Apply),

@@ -30,7 +30,7 @@ use scratch::{git_command, moon_workspace, policy_file, ssh_keygen, Repo, Scratc
 use serde_json::{json, Value};
 use timber::profiles::store::layout::Layout;
 use timber_core::Provenance;
-use timber_seams::{Claim, Digest, Ledger, Store};
+use timber_seams::{Claim, Digest, Keeper, Store};
 
 /// The identity the laptop signs as.
 const LAPTOP: &str = "laptop";

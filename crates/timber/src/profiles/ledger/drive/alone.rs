@@ -11,7 +11,7 @@ use std::path::Path;
 
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReports,
-    InstallationName, Ledger, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
+    InstallationName, Keeper, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
 };
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -20,7 +20,7 @@ use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 use weir_resident::sync::Attached;
 
-use super::keeper::{Keeper, Keeping, Reading};
+use super::keeper::{Keeping, Reading, StoreKeeper};
 use super::open;
 
 /// A drive's store this process leads, with the records it keeps for one
@@ -79,7 +79,7 @@ impl Alone {
     }
 
     /// `act` run with the keeper over the store.
-    pub fn with_keeper<T>(&self, act: impl FnOnce(&Keeper<'_>) -> T) -> T {
+    pub fn with_keeper<T>(&self, act: impl FnOnce(&StoreKeeper<'_>) -> T) -> T {
         let keeping = self.keeping.borrow().clone();
         self.with_keeping(&keeping, act)
     }
@@ -87,8 +87,8 @@ impl Alone {
     /// `act` run with the keeper of `keeping`'s records over the store,
     /// whatever records the store was opened keeping: one command's
     /// keepers of a bound root and a root left share the one store.
-    pub fn with_keeping<T>(&self, keeping: &Keeping, act: impl FnOnce(&Keeper<'_>) -> T) -> T {
-        act(&Keeper::new(self.store(), keeping, &self.reading))
+    pub fn with_keeping<T>(&self, keeping: &Keeping, act: impl FnOnce(&StoreKeeper<'_>) -> T) -> T {
+        act(&StoreKeeper::new(self.store(), keeping, &self.reading))
     }
 
     /// The store's sync's health now.
@@ -103,7 +103,7 @@ impl Alone {
     }
 }
 
-impl Ledger for Alone {
+impl Keeper for Alone {
     fn append(
         &self,
         channel: &ChannelId,

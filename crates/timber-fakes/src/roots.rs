@@ -85,7 +85,7 @@ impl Roots for FakeRoots {
         let (store, ledger) = found.expect("a root left answered is one bound");
         Ok(RootLeft {
             store: Box::new(store),
-            ledger: Box::new(ledger),
+            keeper: Box::new(ledger),
             source: FakeRoots::source_of(from),
         })
     }

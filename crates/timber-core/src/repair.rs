@@ -10,7 +10,7 @@
 
 use serde::Serialize;
 use timber_seams::{
-    ChannelId, Claim, ClaimKind, Digest, Envelope, Ledger, Name, Read, Seam, SeamError, SeamResult,
+    ChannelId, Claim, ClaimKind, Digest, Envelope, Keeper, Name, Read, Seam, SeamError, SeamResult,
     Source, Store, Why,
 };
 
@@ -41,7 +41,7 @@ pub enum Followed {
 /// timber's form, and unreadable naming the chain, with the ledger's
 /// words, when the ledger answered it as last read, whose head may be
 /// behind the one held.
-fn head(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Digest> {
+fn head(ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<Digest> {
     Ok(head_of(channel, &from_source(ledger, channel)?)?.1)
 }
 
@@ -49,11 +49,11 @@ fn head(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Digest> {
 /// unreadable naming the chain, with the ledger's words, where the ledger
 /// answered it as last read, whose head may be behind the one held; any
 /// other answer as the ledger gives it.
-pub(crate) fn from_source(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
+pub(crate) fn from_source(ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
     let chain = ledger.chain(channel)?;
     if let Read::Kept { said, .. } = chain.read {
         return Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::Keeper, BOUND),
             format!("the chain of {channel}"),
             Some(said),
         ));
@@ -67,14 +67,14 @@ pub(crate) fn from_source(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResul
 pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<(Envelope, Digest)> {
     let Some(head) = claims.last() else {
         return Err(SeamError::absent(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::Keeper, BOUND),
             format!("chain of {channel}"),
         ));
     };
     match Claim::from_envelope(head) {
         Some(claim) if claim.kind == ClaimKind::Promotion => Ok((head.clone(), claim.subject)),
         _ => Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::Keeper, BOUND),
             format!("the head of the chain of {channel}, {}", head.digest()),
             Some(format!(
                 "{} holds no promotion claim of timber's form",
@@ -94,7 +94,7 @@ pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<(E
 /// the ledger.
 pub fn follow(
     store: &dyn Store,
-    ledger: &dyn Ledger,
+    ledger: &dyn Keeper,
     channel: &ChannelId,
     name: &Name,
     expected: Option<&Digest>,
@@ -208,7 +208,7 @@ mod tests {
         ledger.unreachable("ref unreadable");
         match follow(&store, &ledger, &stable(), &channel_name(), Some(&before)) {
             Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source.seam, Seam::Ledger);
+                assert_eq!(u.source.seam, Seam::Keeper);
                 assert_eq!(u.what, "the chain of stable");
                 assert_eq!(u.said.as_deref(), Some("ref unreadable"));
             }

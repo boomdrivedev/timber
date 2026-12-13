@@ -358,9 +358,9 @@ fn a_file_naming_no_ledger_binds_the_keeper_to_the_drives_store() {
         !host.state().join("stores").exists(),
         "binding the keeper opened its store"
     );
-    match binding.seams.ledger.chain(&stable()) {
+    match binding.seams.keeper.chain(&stable()) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source.seam, Seam::Ledger);
+            assert_eq!(a.source.seam, Seam::Keeper);
             assert!(a.what.contains("stable"), "{a:?}");
         }
         other => panic!("the keeper answered {other:?}"),
@@ -1128,9 +1128,9 @@ fn refs(repo: &Path) -> Vec<String> {
 /// a chain.
 fn reads_the_drives_store(host: &Host, repo: &Path, binding: &Binding) {
     let before = refs(repo);
-    match binding.seams.ledger.chain(&stable()) {
+    match binding.seams.keeper.chain(&stable()) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source, Source::new(Seam::Ledger, "drive, timber_local"));
+            assert_eq!(a.source, Source::new(Seam::Keeper, "drive, timber_local"));
         }
         other => panic!("the keeper answered {other:?}"),
     }
@@ -1194,9 +1194,9 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
 /// repository, answers unreadable naming the landing's remote, its store
 /// unopened.
 fn unnamed_keeper(binding: &Binding) {
-    match binding.seams.ledger.chain(&stable()) {
+    match binding.seams.keeper.chain(&stable()) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger);
+            assert_eq!(u.source.seam, Seam::Keeper);
             assert!(u.what.contains("landing's remote"), "{u:?}");
         }
         other => panic!("the keeper of no named repository answered {other:?}"),
@@ -1531,9 +1531,9 @@ fn prune_binds_no_ledger_and_reaches_no_signer() {
         }
     }
     let stable = ChannelId::new(None, ChannelName::new("stable"));
-    match binding.seams.ledger.chain(&stable) {
+    match binding.seams.keeper.chain(&stable) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source.seam, Seam::Ledger);
+            assert_eq!(a.source.seam, Seam::Keeper);
             assert!(a.what.contains("binding of the keeper"), "{a:?}");
         }
         other => panic!("prune's ledger answered {other:?}"),

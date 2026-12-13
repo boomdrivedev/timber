@@ -189,7 +189,7 @@ use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    IsLanded, Landing, Ledger, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots,
+    IsLanded, Keeper, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots,
     Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target, TargetProfile, Verdicts,
     Version,
 };
@@ -809,13 +809,13 @@ struct NoLedger;
 impl NoLedger {
     fn absent() -> SeamError {
         SeamError::absent(
-            &Source::new(Seam::Ledger, "unbound"),
+            &Source::new(Seam::Keeper, "unbound"),
             "binding of the keeper, which timber prune binds none",
         )
     }
 }
 
-impl Ledger for NoLedger {
+impl Keeper for NoLedger {
     fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
         Err(NoLedger::absent())
     }
@@ -941,7 +941,7 @@ impl KeeperPlace {
         )
         .ok_or_else(|| {
             SeamError::absent(
-                &Source::new(Seam::Ledger, "drive"),
+                &Source::new(Seam::Keeper, "drive"),
                 "binding of the keeper: neither XDG_STATE_HOME nor HOME is set to place \
                  timber's state folder",
             )
@@ -1052,7 +1052,7 @@ pub fn bind_in(
         place.accounts.as_deref(),
         place.start.clone(),
     );
-    let ledger = || -> SeamResult<Box<dyn Ledger>> { Ok(Box::new(keeper.clone())) };
+    let ledger = || -> SeamResult<Box<dyn Keeper>> { Ok(Box::new(keeper.clone())) };
     let (bound, ledger, projections, targets) = if command == For::Status {
         // Status asks the keeper for the chains, the record and the
         // installations' reports; a store that cannot be opened answers why
@@ -1070,7 +1070,7 @@ pub fn bind_in(
         let build = Some(profiles::build::name());
         let bound = profiles::store::bind_for(store, false, build, true, named_repository.clone())
             .unwrap_or_else(Unopened::answering);
-        let ledger: Box<dyn Ledger> = Box::new(NoLedger);
+        let ledger: Box<dyn Keeper> = Box::new(NoLedger);
         (bound, ledger, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Policy {
         let bound = Unopened::absent("binding of the store, which timber policy binds none".into());
@@ -1128,7 +1128,7 @@ pub fn bind_in(
             build: profiles::build::bind(repository),
             landing,
             policy: profiles::policy::bind(repository),
-            ledger,
+            keeper: ledger,
             signers: match command {
                 For::Status | For::Prune => profiles::signer::unreaching(&instance),
                 _ => profiles::signer::bind(signing, &instance),
@@ -1178,7 +1178,7 @@ impl Roots for HostRoots {
         let store = profiles::store::left(&self.store, from, &to)?;
         Ok(RootLeft {
             store,
-            ledger: Box::new(self.keeper.for_root(from)),
+            keeper: Box::new(self.keeper.for_root(from)),
             source: self.named.clone(),
         })
     }

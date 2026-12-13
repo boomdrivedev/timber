@@ -15,7 +15,7 @@ use timber_core::{
 use timber_fakes::{FakeLedger, FakeStore, Fault, LedgerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, IndexMeta, Ledger, Manifest, Moved, Name, Promotion, Read, SeamError,
+    Digest, Envelope, IndexMeta, Keeper, Manifest, Moved, Name, Promotion, Read, SeamError,
     SeamResult, Signature, Signer, SignerId, Store, Version, Why, IN_TOTO,
 };
 
@@ -298,7 +298,7 @@ struct Watching {
     at: Rc<Cell<Option<usize>>>,
 }
 
-impl Ledger for Watching {
+impl Keeper for Watching {
     fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         let writes = self
             .store
@@ -384,7 +384,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
     let signs = world.signs();
     let at = Rc::new(Cell::new(None));
     let mut seams = world.seams();
-    seams.ledger = Box::new(Watching {
+    seams.keeper = Box::new(Watching {
         inner: world.fakes.ledger.clone(),
         store: world.fakes.store.clone(),
         at: at.clone(),

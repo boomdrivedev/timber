@@ -987,7 +987,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         "the head's sign",
     );
     ok(
-        timber_seams::Ledger::append(&world.fakes.ledger, &beta(), &envelope, None),
+        timber_seams::Keeper::append(&world.fakes.ledger, &beta(), &envelope, None),
         "the head's append",
     );
     let head = ok(world.history().head(&world.main), "main's head");
@@ -1179,7 +1179,7 @@ fn head_signed_as(
     );
     world.fakes.signer.hold(&world.host);
     ok(
-        timber_seams::Ledger::append(
+        timber_seams::Keeper::append(
             &world.fakes.ledger,
             channel,
             &envelope,
@@ -1478,7 +1478,7 @@ fn told_before_it_is_appended(world: &FakeWorld) {
         "the store's name beta moved"
     );
     let refusals = ok(
-        timber_seams::Ledger::refusals(&world.fakes.ledger),
+        timber_seams::Keeper::refusals(&world.fakes.ledger),
         "the refusals",
     );
     assert!(
@@ -1570,7 +1570,7 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     };
     let (head, _) = kindless(&stable, CI, to, &revision_of(&published));
     ok(
-        timber_seams::Ledger::append(&world.fakes.ledger, &stable, &head, None),
+        timber_seams::Keeper::append(&world.fakes.ledger, &stable, &head, None),
         "the head's append",
     );
     let signs = world.signs();

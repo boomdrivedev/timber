@@ -30,7 +30,7 @@
 use timber_seams::{
     canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
     DeclaredPolicy, Digest, Envelope, HeldReport, InstallationAddress, InstallationName,
-    InstallationReport, Ledger, Link, NotesFrom, PolicyChannel, PolicyInstallation, Publish, Read,
+    InstallationReport, Keeper, Link, NotesFrom, PolicyChannel, PolicyInstallation, Publish, Read,
     Record, Revision, Seam, SeamError, Signature, SignerId, Source, Version, Why, IN_TOTO,
 };
 
@@ -41,7 +41,7 @@ pub const GROUP: &str = "ledger";
 
 /// A ledger, made new for each scenario.
 pub trait LedgerRig: Rig {
-    fn ledger(&self) -> &dyn Ledger;
+    fn ledger(&self) -> &dyn Keeper;
 
     /// The `n`th promotion claim of `channel`, signed, each `n` another
     /// claim.
@@ -302,7 +302,7 @@ fn a_channel_with_no_promotion(rig: &dyn LedgerRig) {
     absent(
         rig.ledger()
             .chain(&ChannelId::new(None, ChannelName::new("never-promoted"))),
-        Seam::Ledger,
+        Seam::Keeper,
         "never-promoted",
         "the chain of a channel never appended to",
     );
@@ -313,10 +313,10 @@ fn a_ledger_that_cannot_be_reached(rig: &dyn LedgerRig) {
     let promotion = rig.promotion(&channel, 1);
     let words = rig.unreachable();
     let ledger = rig.ledger();
-    unreadable(ledger.chain(&channel), Seam::Ledger, &words, "chain");
+    unreadable(ledger.chain(&channel), Seam::Keeper, &words, "chain");
     unreadable(
         ledger.append(&channel, &promotion, None),
-        Seam::Ledger,
+        Seam::Keeper,
         &words,
         "append",
     );
@@ -354,7 +354,7 @@ fn a_chain_read_as_last_read(rig: &dyn LedgerRig) {
     unreadable(
         rig.ledger()
             .append(&channel, &third, Some(&appended[1].digest())),
-        Seam::Ledger,
+        Seam::Keeper,
         &words,
         "an append to a chain read as last read",
     );
@@ -370,7 +370,7 @@ fn an_empty_chain_read_as_last_read(rig: &dyn LedgerRig) {
     let first_read = rig.now();
     absent(
         rig.ledger().chain(&channel),
-        Seam::Ledger,
+        Seam::Keeper,
         "stable",
         "the chain of a channel with no promotion",
     );
@@ -394,7 +394,7 @@ fn an_empty_chain_read_as_last_read(rig: &dyn LedgerRig) {
     }
     unreadable(
         rig.ledger().append(&channel, &first, None),
-        Seam::Ledger,
+        Seam::Keeper,
         &words,
         "an append to an empty chain read as last read",
     );
@@ -584,7 +584,7 @@ fn publishes_of_two_components_apart(rig: &dyn LedgerRig) {
     );
     absent(
         ledger.published(Some(&ComponentName::new("docs"))),
-        Seam::Ledger,
+        Seam::Keeper,
         "docs",
         "the publishes of a component never published",
     );
@@ -595,7 +595,7 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
     let (installation, component) = srv();
     absent(
         ledger.reports(&installation, &component),
-        Seam::Ledger,
+        Seam::Keeper,
         "srv",
         "the reports of an installation never reported",
     );
@@ -678,25 +678,25 @@ fn a_keeper_never_read_from_its_source(rig: &dyn LedgerRig) {
     let ledger = rig.ledger();
     unreadable(
         ledger.read(),
-        Seam::Ledger,
+        Seam::Keeper,
         &words,
         "the read of a keeper never read from its source",
     );
     unreadable(
         ledger.published(None),
-        Seam::Ledger,
+        Seam::Keeper,
         &words,
         "every publish of a keeper never read from its source",
     );
     unreadable(
         ledger.published(Some(&ComponentName::new("lib"))),
-        Seam::Ledger,
+        Seam::Keeper,
         &words,
         "lib's publishes of a keeper never read from its source",
     );
     unreadable(
         ledger.refusals(),
-        Seam::Ledger,
+        Seam::Keeper,
         &words,
         "the refusals of a keeper never read from its source",
     );
@@ -815,7 +815,7 @@ fn a_first_policy_that_declares_nothing(rig: &dyn LedgerRig) {
     );
     absent(
         ledger.policies(),
-        Seam::Ledger,
+        Seam::Keeper,
         "policies",
         "the policies of a keeper given only a policy that declares nothing",
     );

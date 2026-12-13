@@ -684,7 +684,7 @@ fn an_archive_not_on_the_pushing_host(world: &FakeWorld) {
 fn a_push_offers_and_keeps_nothing(world: &FakeWorld) {
     landed(world, &world.start);
     ok(
-        timber_seams::Ledger::record(
+        timber_seams::Keeper::record(
             &world.fakes.ledger,
             &timber_seams::Record::Publish(timber_seams::Publish {
                 component: ComponentName::new("repository"),
@@ -1086,7 +1086,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         })
         .collect();
     let chain = ok(
-        timber_seams::Ledger::chain(&world.fakes.ledger, &beta),
+        timber_seams::Keeper::chain(&world.fakes.ledger, &beta),
         "beta's chain",
     )
     .claims;
@@ -1146,7 +1146,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     }
     assert_eq!(
         ok(
-            timber_seams::Ledger::chain(&world.fakes.ledger, &beta),
+            timber_seams::Keeper::chain(&world.fakes.ledger, &beta),
             "beta's chain"
         )
         .claims,

@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use serde::de::DeserializeOwned;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReports,
-    InstallationName, Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
+    InstallationName, Keeper, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
     Source, StoreSync,
 };
 use weir_resident::store::{DriveId, OpenError};
@@ -181,7 +181,7 @@ impl Client {
 
     fn source(&self) -> Source {
         Source::new(
-            Seam::Ledger,
+            Seam::Keeper,
             format!("drive, {}", open::store_id(&self.drive)),
         )
     }
@@ -352,7 +352,7 @@ impl Client {
     }
 }
 
-impl Ledger for Client {
+impl Keeper for Client {
     fn append(
         &self,
         channel: &ChannelId,

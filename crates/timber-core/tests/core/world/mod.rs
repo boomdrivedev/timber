@@ -623,7 +623,7 @@ pub fn published_before_notes(world: &World) -> Published {
     let history = world.history();
     let mut seams = world.fakes.seams();
     seams.store = Box::new(BeforeNotes(world.fakes.store.clone()));
-    seams.ledger = Box::new(NoNotes(world.fakes.ledger.clone()));
+    seams.keeper = Box::new(NoNotes(world.fakes.ledger.clone()));
     let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
@@ -632,7 +632,7 @@ pub fn published_before_notes(world: &World) -> Published {
 /// no notes' commits.
 struct NoNotes(timber_fakes::FakeLedger);
 
-impl timber_seams::Ledger for NoNotes {
+impl timber_seams::Keeper for NoNotes {
     fn append(
         &self,
         c: &timber_seams::ChannelId,

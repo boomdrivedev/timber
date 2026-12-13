@@ -22,7 +22,7 @@ use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreO
 use timber_seams::{
     AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId,
     ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel, DeclaredInstallation,
-    Digest, Ecosystem, EcosystemName, Held, IndexMeta, InstallationName, Ledger, Left, Manifest,
+    Digest, Ecosystem, EcosystemName, Held, IndexMeta, InstallationName, Keeper, Left, Manifest,
     NamedSigner, Outcome, Output, OutputName, Pinned, Promotion, PromotionPolicy, PushedRef,
     Report, Required, RequiredClaim, Revision, Seam, SharedHistory, Signer, SignerId, Source,
     Store, TargetProfile, TargetTable, Verdict, Version,
@@ -1600,7 +1600,7 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             .signer
             .sign(&promotion.claim(host.head.clone()), &SignerId::new("host"))
             .unwrap();
-        let digest = timber_seams::Ledger::append(
+        let digest = timber_seams::Keeper::append(
             &host.fakes.ledger,
             &channel,
             &envelope,
@@ -1786,7 +1786,7 @@ fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
         .signer
         .sign(&report.claim(host.head.clone()), &SignerId::new("host"))
         .unwrap();
-    timber_seams::Ledger::record(
+    timber_seams::Keeper::record(
         &host.fakes.ledger,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
@@ -2618,7 +2618,7 @@ fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
     let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
         panic!("stable to 0.1.0 answered {first:?}")
     };
-    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
+    let chain = timber_seams::Keeper::chain(&host.fakes.ledger, &stable()).unwrap();
     let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
     assert_eq!(code, 0, "{printed}");
     for named in [
@@ -2631,7 +2631,7 @@ fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
         assert!(printed.contains(named), "{named} is not in {printed}");
     }
     assert_eq!(
-        timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap(),
+        timber_seams::Keeper::chain(&host.fakes.ledger, &stable()).unwrap(),
         chain,
         "the ask appended to stable's chain"
     );
@@ -2653,7 +2653,7 @@ fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
     );
     assert!(
         matches!(
-            timber_seams::Ledger::chain(&host.fakes.ledger, &stable()),
+            timber_seams::Keeper::chain(&host.fakes.ledger, &stable()),
             Err(timber_seams::SeamError::Absent(_))
         ),
         "the ask appended to stable's chain"
@@ -2697,7 +2697,7 @@ fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
     assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
     assert_eq!(printed["value"]["promoted"], "moved", "{printed}");
     assert_eq!(printed["value"]["claim"], read.digest().as_str());
-    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
+    let chain = timber_seams::Keeper::chain(&host.fakes.ledger, &stable()).unwrap();
     assert_eq!(
         chain.claims.last(),
         Some(&read),

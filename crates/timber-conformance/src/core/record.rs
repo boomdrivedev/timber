@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use timber_core::{rebuild, status, RebuildAsk, Rebuilt, Status, StatusAsk};
 use timber_fakes::{Fault, PolicyOp, StoreOp, Times};
-use timber_seams::{Ledger, Name, Outcome, Publish, Record, Revision, SeamError, SeamResult};
+use timber_seams::{Keeper, Name, Outcome, Publish, Record, Revision, SeamError, SeamResult};
 
 use crate::world::FakeWorld;
 use crate::{ok, Scenario};

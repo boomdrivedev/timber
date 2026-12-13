@@ -213,7 +213,7 @@ fn ask(
         args.revision.as_deref(),
         alone
             .as_ref()
-            .map(|keeper| keeper as &dyn timber_seams::Ledger),
+            .map(|keeper| keeper as &dyn timber_seams::Keeper),
     );
     (answer, drive)
 }
@@ -231,7 +231,7 @@ pub(crate) fn overview_in(
     branch: &str,
     component: Option<&str>,
     revision: Option<&str>,
-    alone: Option<&dyn timber_seams::Ledger>,
+    alone: Option<&dyn timber_seams::Keeper>,
 ) -> SeamResult<Overview> {
     let history = crate::history_of(binding, at)?;
     let ask = OverviewAsk {

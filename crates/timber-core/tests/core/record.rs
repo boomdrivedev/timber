@@ -16,7 +16,7 @@ use timber_core::{publish, rebuild, Ask, Published, RebuildAsk, RecordedAs, Repo
 use timber_fakes::{FakeSigner, LedgerOp};
 use timber_seams::{
     Branch, ChannelId, ChannelName, ComponentName, DeclaredInstallation, Digest, Envelope,
-    InstallationName, InstallationReport, Ledger, Name, Outcome, Publish, Record, Report, Revision,
+    InstallationName, InstallationReport, Keeper, Name, Outcome, Publish, Record, Report, Revision,
     SeamError, Signer, SignerId, Store, Version, Why,
 };
 

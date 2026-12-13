@@ -566,7 +566,7 @@ impl FakeWorld {
         let mut seams = self.fakes.seams();
         if let Some((store, ledger)) = &*self.moved.borrow() {
             seams.store = Box::new(store.clone());
-            seams.ledger = Box::new(ledger.clone());
+            seams.keeper = Box::new(ledger.clone());
         }
         for (ecosystem, projection) in &self.fakes.projections {
             seams.projections.insert(
@@ -1443,7 +1443,7 @@ impl FakeWorld {
         let envelope = theirs
             .sign(&promotion.claim(self.head.clone()), &SignerId::new(signer))
             .expect("their signer holds their identity");
-        timber_seams::Ledger::append(
+        timber_seams::Keeper::append(
             &self.fakes.ledger,
             &channel,
             &envelope,

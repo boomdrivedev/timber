@@ -105,7 +105,7 @@ pub(crate) fn source() -> impl Strategy<Value = Source> {
         Seam::Policy,
         Seam::Projection,
         Seam::Target,
-        Seam::Ledger,
+        Seam::Keeper,
         Seam::History,
         Seam::Host,
     ]);

@@ -29,7 +29,7 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
-    Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved, Read, Required,
+    Component, ComponentName, DeclaredChannel, Digest, Envelope, Keeper, Moved, Read, Required,
     Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
     IN_TOTO,
 };
@@ -190,7 +190,7 @@ fn one_answer<S: Serializer>(
 }
 
 fn ledger_source() -> Source {
-    Source::new(Seam::Ledger, BOUND)
+    Source::new(Seam::Keeper, BOUND)
 }
 
 /// The channel named `name` of `component` as the policy lists it at
@@ -221,7 +221,7 @@ pub(crate) fn listed(
 /// ledger answered it as last read, whose head may be behind the one
 /// held (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-name-moves-only-from-the-digest-it-is-expected-at).
-pub(crate) fn held(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
+pub(crate) fn held(ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
     match ledger.chain(channel) {
         Ok(Chain {
             read: Read::Kept { said, .. },
@@ -283,7 +283,7 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = asking(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.keeper.as_ref(), answer, refusing)
 }
 
 /// The move `ask` names, unrecorded, `refusing` naming the component it
@@ -329,12 +329,12 @@ fn asking(
         // the ledger, as a move to where its channel is brings them.
         Ready::There { kept, at } => {
             let channel = &m.listed.channel;
-            kept.bring(seams.ledger.as_ref(), channel)?;
+            kept.bring(seams.keeper.as_ref(), channel)?;
             return Ok(Asked::There {
                 channel: channel.name.clone(),
                 component: m.component.name.clone(),
                 at,
-                store: mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel),
+                store: mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel),
             });
         }
         Ready::Judged(prepared) => prepared,
@@ -414,7 +414,7 @@ pub fn record_signed(seams: &Seams, history: &History, ask: &RecordAsk) -> SeamR
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = recording(seams, history, ask, promotion);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.keeper.as_ref(), answer, refusing)
 }
 
 /// The signed move `ask` gives, holding `promotion`, recorded and
@@ -505,7 +505,7 @@ fn recording(
     // The version: for a bound channel one its bound channel held, for one
     // bound to no other its build record, and the index the move names
     // judged at the landed head, no name resolved.
-    check::held_by(seams.ledger.as_ref(), &found.listed, &promotion.to.index)?;
+    check::held_by(seams.keeper.as_ref(), &found.listed, &promotion.to.index)?;
     let judging = Judging::read(
         seams,
         history,
@@ -528,11 +528,11 @@ fn recording(
 
     // Held by the ledger as made, before the store is written, after the
     // chain the store's claims project where the keeper held none of it.
-    kept.bring(seams.ledger.as_ref(), channel)?;
+    kept.bring(seams.keeper.as_ref(), channel)?;
     let claim = seams
-        .ledger
+        .keeper
         .append(channel, envelope, promotion.predecessor.as_ref())?;
-    let store = mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel);
+    let store = mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel);
     Ok(Promoted::Moved {
         channel: promotion.channel,
         component: promotion.component,
@@ -745,7 +745,7 @@ fn prepare(
     // A bound channel takes only what its bound channel, of its own
     // component, held, as every check of a move tells it
     // ([`check::held_by`]; a-channel-is-its-component-and-its-name).
-    check::held_by(seams.ledger.as_ref(), m.listed, &to.index)?;
+    check::held_by(seams.keeper.as_ref(), m.listed, &to.index)?;
 
     // For the policy's move, and a person's of a channel bound to no
     // other, the version's build record: each artifact built by one of the
@@ -821,12 +821,12 @@ pub(crate) fn moved(
         // The channel there already: nothing appended but the chain the
         // store's claims project, the store brought to the ledger.
         Ready::There { kept, at } => {
-            kept.bring(seams.ledger.as_ref(), channel)?;
+            kept.bring(seams.keeper.as_ref(), channel)?;
             return Ok(Promoted::There {
                 channel: channel.name.clone(),
                 component: component.name.clone(),
                 at,
-                store: mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel),
+                store: mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel),
             });
         }
         Ready::Judged(prepared) => prepared,
@@ -874,14 +874,14 @@ pub(crate) fn moved(
     // a-name-moves-only-from-the-digest-it-is-expected-at,
     // a-promotion-is-appended-only-after-its-predecessor-is-the-head,
     // timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
-    prepared.kept.bring(seams.ledger.as_ref(), channel)?;
+    prepared.kept.bring(seams.keeper.as_ref(), channel)?;
     let claim = seams
-        .ledger
+        .keeper
         .append(channel, &envelope, promotion.predecessor.as_ref())?;
 
     // The store brought to the ledger, its answer beside
     // (a-store-profile-declares-whether-its-names-take-a-condition).
-    let store = mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel);
+    let store = mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel);
     Ok(Promoted::Moved {
         channel: promotion.channel,
         component: promotion.component,
@@ -910,7 +910,7 @@ impl Kept {
     /// keeper held the chain already. A move calls it only once its
     /// promotion is to be appended, or the channel is at its index already,
     /// so a promotion refused or answered absent appends nothing.
-    pub(crate) fn bring(&self, ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<()> {
+    pub(crate) fn bring(&self, ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<()> {
         for link in &self.attached {
             ledger.append(channel, &link.envelope, link.promotion.predecessor.as_ref())?;
         }
@@ -940,7 +940,7 @@ pub(crate) fn kept(
     required: &Required,
 ) -> SeamResult<Kept> {
     let channel = &listed.channel;
-    let chain = held(seams.ledger.as_ref(), channel)?;
+    let chain = held(seams.keeper.as_ref(), channel)?;
     if !chain.is_empty() {
         return Ok(Kept {
             chain,
@@ -983,7 +983,7 @@ pub(crate) fn kept(
 /// ledger is written nothing, and a chain it answers as last read
 /// writes nothing to the store
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-pub fn mirror(store: &dyn Store, ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Mirrored> {
+pub fn mirror(store: &dyn Store, ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<Mirrored> {
     let mut attached = Vec::new();
     let mut head = None;
     for envelope in held(ledger, channel)? {
@@ -1018,7 +1018,7 @@ pub fn mirror(store: &dyn Store, ledger: &dyn Ledger, channel: &ChannelId) -> Se
 /// asked by the signer its one signature names, the member its
 /// certificate named when its bundle was read, and no signer is reached
 /// to tell it (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
-pub fn channel(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Channel> {
+pub fn channel(ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<Channel> {
     let chain = match ledger.chain(channel) {
         Ok(chain) => chain,
         Err(SeamError::Absent(_)) => return Ok(Channel::Empty { read: Read::Source }),

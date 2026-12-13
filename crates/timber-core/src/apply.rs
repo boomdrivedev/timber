@@ -163,7 +163,7 @@ fn policy() -> Source {
 }
 
 fn ledger() -> Source {
-    Source::new(Seam::Ledger, BOUND)
+    Source::new(Seam::Keeper, BOUND)
 }
 
 /// The head of `channel`'s chain as the ledger holds it now: its
@@ -174,7 +174,7 @@ fn ledger() -> Source {
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
 fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
-    let chain = held(seams.ledger.as_ref(), channel_id)?;
+    let chain = held(seams.keeper.as_ref(), channel_id)?;
     let Some((envelope, before)) = chain.split_last() else {
         return Err(SeamError::absent(
             &ledger(),
@@ -239,7 +239,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
         ..Refusing::of(Act::Apply, ask.at)
     };
     let answer = applying(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.keeper.as_ref(), answer, refusing)
 }
 
 /// The apply `ask` names, unrecorded, `refusing` naming what it learned.
@@ -355,7 +355,7 @@ fn applying(
         head_move.before.as_ref(),
         &head_move.promotion,
     )?;
-    check::held_by(seams.ledger.as_ref(), &listed, &index)?;
+    check::held_by(seams.keeper.as_ref(), &listed, &index)?;
     let moved = Moved {
         version: version.clone(),
         index: index.clone(),
@@ -487,7 +487,7 @@ fn reported(
     // none is made twice (timber-records-a-report-before-it-attaches-it).
     if c.already {
         let reporters = reporters(seams, c.at_head)?;
-        let reports = acted_reports(seams.ledger.as_ref(), installation, &c.component.name)?;
+        let reports = acted_reports(seams.keeper.as_ref(), installation, &c.component.name)?;
         match newest_of(seams, &reporters, &reports) {
             Ok(counted) if counted.newest.report.index == *c.index => {
                 let kept = reports
@@ -543,7 +543,7 @@ fn reported(
     // Recorded before it is attached: a keeper that cannot record it
     // leaves it unattached, its words the report's answer
     // (timber-records-a-report-before-it-attaches-it).
-    seams.ledger.record(&Record::Report(InstallationReport {
+    seams.keeper.record(&Record::Report(InstallationReport {
         installation: installation.clone(),
         component: c.component.name.clone(),
         channel: c.installation.channel.name.clone(),

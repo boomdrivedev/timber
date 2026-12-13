@@ -43,7 +43,7 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     utc, Act, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, Envelope, HeldReport, HeldReports, InstallationName, Ledger,
+    DeclaredInstallation, Digest, Envelope, HeldReport, HeldReports, InstallationName, Keeper,
     Moved, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
@@ -231,7 +231,7 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
 /// whose envelope holds no report of that installation and component is
 /// passed over.
 pub fn kept_reports(
-    ledger: &dyn Ledger,
+    ledger: &dyn Keeper,
     installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<(Reports, Read)> {
@@ -273,14 +273,14 @@ pub fn kept_reports(
 /// answers them as last read
 /// (nothing-acts-on-a-chain-read-as-last-read).
 pub fn acted_reports(
-    ledger: &dyn Ledger,
+    ledger: &dyn Keeper,
     installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<Reports> {
     match kept_reports(ledger, installation, component)? {
         (reports, Read::Source) => Ok(reports),
         (_, Read::Kept { at, said }) => Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::Keeper, BOUND),
             format!(
                 "the reports of installation {installation} of {component}, which the keeper \
                  answers as last read at {}",
@@ -302,7 +302,7 @@ pub fn newest(
     component: &ComponentName,
     reporters: &[NamedSigner],
 ) -> SeamResult<Counted> {
-    let reports = acted_reports(seams.ledger.as_ref(), installation, component)?;
+    let reports = acted_reports(seams.keeper.as_ref(), installation, component)?;
     newest_of(seams, reporters, &reports)
 }
 
@@ -414,7 +414,7 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = reports_followed(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.keeper.as_ref(), answer, refusing)
 }
 
 /// The move on reports `ask` names, its refusals of the whole act
@@ -488,7 +488,7 @@ fn reports_followed(
                 after,
                 &mut refusing,
             );
-            let moved = recorded(seams.ledger.as_ref(), moved, refusing);
+            let moved = recorded(seams.keeper.as_ref(), moved, refusing);
             (listed.channel.clone(), moved)
         })
         .collect();

@@ -10,7 +10,7 @@ use timber_core::{Landed, Published};
 use timber_fakes::{FakeSigner, Fakes, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, InstallationName, Ledger,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, InstallationName, Keeper,
     MemberId, Moved, NamedSigner, Outcome, Promotion, PromotionPolicy, Ran, Required,
     RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Unbuilt,
     Version, Why,

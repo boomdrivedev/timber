@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
     AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, InstallationName, Ledger, NamedSigner, Publish, Read, Revision,
+    DeclaredInstallation, Digest, InstallationName, Keeper, NamedSigner, Publish, Read, Revision,
     Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
 };
 
@@ -119,7 +119,7 @@ impl Serialize for Shown {
 /// a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// timbers-records-are-events-of-its-store-for-each-drive). One version's
 /// notes that cannot be read leave every version answered.
-pub fn status(ledger: &dyn Ledger, history: &History, ask: &StatusAsk) -> SeamResult<Status> {
+pub fn status(ledger: &dyn Keeper, history: &History, ask: &StatusAsk) -> SeamResult<Status> {
     let mut entries: Vec<Publish> = ledger
         .published(ask.component.as_ref())?
         .into_iter()
@@ -133,7 +133,7 @@ pub fn status(ledger: &dyn Ledger, history: &History, ask: &StatusAsk) -> SeamRe
         if let Some(revision) = &ask.revision {
             what.push_str(&format!(" at {revision}"));
         }
-        return Err(SeamError::absent(&Source::new(Seam::Ledger, BOUND), what));
+        return Err(SeamError::absent(&Source::new(Seam::Keeper, BOUND), what));
     }
     entries.sort_by(|a, b| {
         a.component
@@ -329,7 +329,7 @@ fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Head
                 .is_none_or(|named| c.channel.component_name() == *named)
         })
         .map(|declared| {
-            let at = channel(seams.ledger.as_ref(), &declared.channel);
+            let at = channel(seams.keeper.as_ref(), &declared.channel);
             (declared, at)
         })
         .collect();
@@ -563,9 +563,9 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels,
-        sync: seams.ledger.sync(),
+        sync: seams.keeper.sync(),
         installations,
-        published: status(seams.ledger.as_ref(), history, &record_ask(ask)),
+        published: status(seams.keeper.as_ref(), history, &record_ask(ask)),
     }
 }
 
@@ -577,7 +577,7 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
 /// (every-record-is-readable-with-no-timber-process-running).
 pub fn overview_kept(
     not: SeamError,
-    ledger: &dyn Ledger,
+    ledger: &dyn Keeper,
     history: &History,
     ask: &OverviewAsk,
 ) -> Overview {
@@ -988,7 +988,7 @@ fn runs(
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
     let (reports, read) = kept_reports(
-        seams.ledger.as_ref(),
+        seams.keeper.as_ref(),
         &declared.name,
         &declared.channel.component_name(),
     )?;

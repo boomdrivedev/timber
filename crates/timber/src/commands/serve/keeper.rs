@@ -23,7 +23,7 @@ use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
-use crate::profiles::ledger::drive::keeper::{Keeper, Keeping, Reading};
+use crate::profiles::ledger::drive::keeper::{Keeping, Reading, StoreKeeper};
 use crate::profiles::ledger::drive::open::{self, Accounts};
 use crate::profiles::ledger::drive::protocol::{answer, Answer, Asked, Hello};
 
@@ -50,7 +50,7 @@ pub struct Leading {
 }
 
 fn source() -> Source {
-    Source::new(Seam::Ledger, "serve")
+    Source::new(Seam::Keeper, "serve")
 }
 
 impl Leading {
@@ -118,7 +118,7 @@ impl Leading {
         let store = led.lock().unwrap_or_else(PoisonError::into_inner);
         let keeping = Keeping::new(&asked.repository, &asked.roots);
         let reading = Reading::new(&self.state, &drive, false);
-        let keeper = Keeper::new(&store, &keeping, &reading);
+        let keeper = StoreKeeper::new(&store, &keeping, &reading);
         self.runtime.block_on(answer(&keeper, asked.ask))
     }
 

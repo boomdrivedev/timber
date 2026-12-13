@@ -127,7 +127,7 @@ impl Fakes {
             build: Box::new(self.build.clone()),
             landing: Box::new(self.landing.clone()),
             policy: Box::new(self.policy.clone()),
-            ledger: Box::new(self.ledger.clone()),
+            keeper: Box::new(self.ledger.clone()),
             signers: vec![Box::new(self.signer.clone())],
             projections: self
                 .projections

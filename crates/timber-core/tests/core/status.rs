@@ -15,7 +15,7 @@ use timber_core::{
 use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times, NOW};
 use timber_seams::{
     AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
-    Envelope, Held, Ledger, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
+    Envelope, Held, Keeper, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
     Required, Revision, Satisfied, Seam, SeamError, Signer, SignerId, Source, Store, TargetProfile,
     Version, Why,
 };
@@ -377,7 +377,7 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
     let Err(SeamError::Absent(a)) = &answer.published else {
         panic!("the record answered {:?}", answer.published)
     };
-    assert_eq!(a.source.seam, Seam::Ledger);
+    assert_eq!(a.source.seam, Seam::Keeper);
 
     // Each inner answer is in the one form every surface renders.
     let json = serde_json::to_value(&answer).unwrap();

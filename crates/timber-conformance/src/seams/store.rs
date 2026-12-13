@@ -14,7 +14,7 @@ use timber_core::{follow, Followed};
 use timber_fakes::FakeLedger;
 use timber_seams::{
     cache_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, Ledger, Manifest, Name, Pushed, Revision, Seam, SeamError,
+    EcosystemName, Envelope, Held, Keeper, Manifest, Name, Pushed, Revision, Seam, SeamError,
     SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 

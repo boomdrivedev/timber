@@ -114,7 +114,7 @@ fn promote(host: &Host, at: &Path, policy: &Revision, channel: &str, versions: &
 fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &[Moved]) {
     let channel = ChannelId::new(None, ChannelName::new(channel));
     let binding = host.bind(at).expect("the host binds");
-    let ledger = &binding.seams.ledger;
+    let ledger = &binding.seams.keeper;
     let ci = FakeSigner::new();
     ci.hold(&SignerId::new("ci"));
     let mut head = timber_core::channel(ledger.as_ref(), &channel).unwrap();
@@ -461,7 +461,7 @@ fn reported(
     let binding = host.bind(at).expect("the host binds");
     binding
         .seams
-        .ledger
+        .keeper
         .record(&timber_seams::Record::Report(
             timber_seams::InstallationReport {
                 installation: report.installation.clone(),

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport,
-    HeldReports, InstallationName, InstallationReport, Ledger, Publish, Read, Record,
+    HeldReports, InstallationName, InstallationReport, Keeper, Publish, Read, Record,
     RepositoryName, Seam, SeamError, SeamResult, StoreSync, Why,
 };
 
@@ -148,7 +148,7 @@ fn fork(chain: &[Link]) -> Option<Why> {
 
 impl FakeLedger {
     pub fn new() -> Self {
-        Fake::with(Seam::Ledger, LedgerState::default())
+        Fake::with(Seam::Keeper, LedgerState::default())
     }
 
     /// `a` and `b` both held in `channel`'s chain naming its head as
@@ -172,7 +172,7 @@ impl FakeLedger {
     pub fn chains_copied(&self) -> FakeLedger {
         let chains = self.state().chains.clone();
         Fake::with(
-            Seam::Ledger,
+            Seam::Keeper,
             LedgerState {
                 chains,
                 ..LedgerState::default()
@@ -243,7 +243,7 @@ impl FakeLedger {
     }
 }
 
-impl Ledger for FakeLedger {
+impl Keeper for FakeLedger {
     fn append(
         &self,
         channel: &ChannelId,

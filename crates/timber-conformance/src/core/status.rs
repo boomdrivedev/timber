@@ -270,7 +270,7 @@ fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
         unreachable!()
     };
     let held = ok(
-        timber_seams::Ledger::published(&world.fakes.ledger, None),
+        timber_seams::Keeper::published(&world.fakes.ledger, None),
         "the keeper's publishes",
     );
     // The entry keeps no envelope but its link, byte for byte the one
@@ -326,7 +326,7 @@ fn nothing_kept_and_an_entry_that_cannot_be_read(world: &FakeWorld) {
     match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
         Err(SeamError::Absent(a)) => assert_eq!(
             a.source.seam,
-            Seam::Ledger,
+            Seam::Keeper,
             "the absence names another source than the keeper"
         ),
         other => panic!("status of a keeper holding nothing answered {other:?}"),
@@ -338,7 +338,7 @@ fn nothing_kept_and_an_entry_that_cannot_be_read(world: &FakeWorld) {
     );
     match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
+            assert_eq!(u.source.seam, Seam::Keeper, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),
                 Some("database disk image is malformed"),
@@ -627,7 +627,7 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
     let channels = channels_of(&answer);
     match &channels[0].at {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
+            assert_eq!(u.source.seam, Seam::Keeper, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),
                 Some("connection reset"),
@@ -1354,7 +1354,7 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
     assert_eq!(installations_of(&answer).counts, counts(0, 0, 0, 1));
     // Kept by the keeper, and never counted
     // (a-claim-counts-only-through-a-signer-the-policy-names).
-    let kept: Vec<Digest> = timber_seams::Ledger::reports(
+    let kept: Vec<Digest> = timber_seams::Keeper::reports(
         &world.fakes.ledger,
         &installation(SRV),
         &timber_seams::ComponentName::new(timber_seams::REPOSITORY_COMPONENT),

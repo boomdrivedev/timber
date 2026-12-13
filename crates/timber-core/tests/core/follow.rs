@@ -11,7 +11,7 @@ use timber_core::{Newest, PromoteAsk, Promoted, Published, Reported, To};
 use timber_fakes::{FakeSigner, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     Act, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredInstallation, Digest, InstallationName, Ledger, NamedSigner, Promotion,
+    ComponentName, DeclaredInstallation, Digest, InstallationName, Keeper, NamedSigner, Promotion,
     Required, RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
@@ -265,7 +265,7 @@ fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64)
             &SignerId::new(world::CHUCK),
         )
         .unwrap();
-    Ledger::append(
+    Keeper::append(
         &world.fakes.ledger,
         &of("stable"),
         &envelope,
@@ -308,7 +308,7 @@ fn report(
         world.head.clone()
     };
     let envelope = theirs.sign(&report.claim(revision), &id).unwrap();
-    timber_seams::Ledger::record(
+    timber_seams::Keeper::record(
         &world.fakes.ledger,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
@@ -545,7 +545,7 @@ fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_th
     assert_eq!(reports[0].0, inst("srv"));
     match &reports[0].1 {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, timber_seams::Seam::Ledger, "{u:?}");
+            assert_eq!(u.source.seam, timber_seams::Seam::Keeper, "{u:?}");
             assert_eq!(u.said.as_deref(), Some("not connected"));
             assert!(u.what.contains("as last read"), "{}", u.what);
         }
@@ -725,7 +725,7 @@ mod on_publish {
     use timber_fakes::{Fault, LedgerOp, PolicyOp, Recording, SignerOp, StoreOp, Times};
     use timber_seams::{
         channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId,
-        ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Ledger, NamedSigner, Outcome,
+        ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Keeper, NamedSigner, Outcome,
         Promotion, Required, RequiredClaim, SeamError, SeamResult, SignerId, Store, Version, Why,
     };
 
@@ -1497,7 +1497,7 @@ mod ledger_first {
     use timber_fakes::{FakeLedger, FakeSigner, FakeStore, StoreOp};
     use timber_seams::{
         channel_name, Act, Approvers, Asker, Audience, Branch, Chain, ChannelId, ChannelName,
-        Claim, ClaimKind, ComponentName, Digest, Envelope, Ledger, Moved, Promotion, Required,
+        Claim, ClaimKind, ComponentName, Digest, Envelope, Keeper, Moved, Promotion, Required,
         Satisfied, SeamError, SeamResult, Seams, Signer, SignerId, Store, Version, Why,
     };
 
@@ -1512,7 +1512,7 @@ mod ledger_first {
         appends: Rc<RefCell<Vec<usize>>>,
     }
 
-    impl Ledger for Watched {
+    impl Keeper for Watched {
         fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
             self.appends.borrow_mut().push(self.store.calls().len());
             self.inner.append(c, p, d)
@@ -1582,7 +1582,7 @@ mod ledger_first {
     fn watched(world: &World, rival: Option<Envelope>) -> (Seams, Rc<RefCell<Vec<usize>>>) {
         let appends = Rc::new(RefCell::new(Vec::new()));
         let mut seams = world.fakes.seams();
-        seams.ledger = Box::new(Watched {
+        seams.keeper = Box::new(Watched {
             inner: world.fakes.ledger.clone(),
             store: world.fakes.store.clone(),
             rival,
