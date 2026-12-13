@@ -1,2 +1,2 @@
 [channels.beta
-on_each_publish = true
+policy = "auto"

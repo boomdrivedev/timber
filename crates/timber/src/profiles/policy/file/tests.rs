@@ -19,12 +19,11 @@ use timber_seams::{Approvers, BuildTask, Component, Ecosystem, VersionRule};
 const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
 
 /// Two givens held off, laid after the shipped fragment for the tests of
-/// a held given: `canary`, following every accepted version, prereleases
-/// too, and `extended`, bound to stable. The shipped fragment holds none
-/// off (a-channel-is-its-component-and-its-name).
-const HELD: &str =
-    "\n[channels.canary]\nheld = true\non_each_publish = true\nprereleases = true\n\n\
-                    [channels.extended]\nheld = true\nbound_to = \"stable\"\n";
+/// a held given: `canary`, auto, prereleases too, and `extended`, manual
+/// and bound to stable. The shipped fragment holds none off
+/// (a-channel-is-its-component-and-its-name).
+const HELD: &str = "\n[channels.canary]\nheld = true\npolicy = \"auto\"\nprereleases = true\n\n\
+                    [channels.extended]\nheld = true\npolicy = \"manual\"\nbound_to = \"stable\"\n";
 
 /// The policy file's text at each revision made, as git answers it, and
 /// the text written and not yet committed; and every other file of each
@@ -217,14 +216,39 @@ fn id(component: Option<&str>, name: &str) -> ChannelId {
     ChannelId::new(component.map(ComponentName::new), ChannelName::new(name))
 }
 
-fn declared(channel: ChannelId, moves: Moves) -> DeclaredChannel {
-    DeclaredChannel { channel, moves }
+/// `channel` of `policy`, bound to no channel, coming after no
+/// installation and taking no prerelease.
+fn declared(channel: ChannelId, policy: PromotionPolicy) -> DeclaredChannel {
+    DeclaredChannel {
+        channel,
+        policy,
+        bound_to: None,
+        after: vec![],
+        prereleases: false,
+    }
 }
 
-fn bound(to: &str) -> Moves {
-    Moves::Bound {
-        to: ChannelName::new(to),
-        after: vec![],
+fn auto(channel: ChannelId) -> DeclaredChannel {
+    declared(channel, PromotionPolicy::Auto)
+}
+
+fn manual(channel: ChannelId) -> DeclaredChannel {
+    declared(channel, PromotionPolicy::Manual)
+}
+
+/// `declared`, bound to `to` of its own component.
+fn bound(declared: DeclaredChannel, to: &str) -> DeclaredChannel {
+    DeclaredChannel {
+        bound_to: Some(ChannelName::new(to)),
+        ..declared
+    }
+}
+
+/// `declared`, taking prereleases.
+fn with_prereleases(declared: DeclaredChannel) -> DeclaredChannel {
+    DeclaredChannel {
+        prereleases: true,
+        ..declared
     }
 }
 
@@ -232,11 +256,8 @@ fn bound(to: &str) -> Moves {
 /// every component them.
 fn givens(component: Option<&str>) -> Vec<DeclaredChannel> {
     vec![
-        declared(
-            id(component, "beta"),
-            Moves::EachPublish { prereleases: false },
-        ),
-        declared(id(component, "stable"), bound("beta")),
+        auto(id(component, "beta")),
+        bound(manual(id(component, "stable")), "beta"),
     ]
 }
 
@@ -367,7 +388,9 @@ fn generated_signers() -> impl Strategy<Value = Vec<GeneratedSigner>> {
 /// The channel a generated line is written under.
 #[derive(Clone, Copy, Debug)]
 enum Under {
-    /// A given channel, `beta` or `stable`.
+    /// A given channel, `beta` or `stable`; a line under `beta`, an auto
+    /// channel, names no approvers, since only a manual channel waits for
+    /// an approval.
     Given(&'static str),
     /// `prod`, the channel a manual installation makes, following
     /// `stable`; its approvers are written on the installation.
@@ -417,7 +440,8 @@ fn generated() -> impl Strategy<Value = Generated> {
         })
         .prop_map(
             |(signers, components, under, require, approvers)| Generated {
-                approvers: approvers.filter(|_| !matches!(under, Under::After)),
+                approvers: approvers
+                    .filter(|_| !matches!(under, Under::After | Under::Given("beta"))),
                 signers,
                 components,
                 under,
@@ -541,8 +565,14 @@ impl Generated {
                 Under::Manual => "",
                 _ => &approvers,
             };
+            // A channel declared by hand is manual, so its approvers
+            // mean something.
+            let policy = match self.under {
+                Under::Declared => "policy = \"manual\"\n",
+                _ => "",
+            };
             text.push_str(&format!(
-                "[channels.{scope}{}]\nrequire = [{}]\n{approvers}\n",
+                "[channels.{scope}{}]\nrequire = [{}]\n{policy}{approvers}\n",
                 self.channel().name,
                 entries.join(", ")
             ));
@@ -642,7 +672,7 @@ proptest! {
         let listed = policy.listed(&with).unwrap();
         let mut before = policy.listed(&without).unwrap();
         if let Under::Declared = file.under {
-            before = sorted([before, vec![declared(channel.clone(), Moves::Promotion)]].concat());
+            before = sorted([before, vec![manual(channel.clone())]].concat());
         }
         prop_assert_eq!(&listed, &before);
         for other in listed.iter().filter(|c| c.channel != channel) {
@@ -692,9 +722,9 @@ proptest! {
 // What a revision answers
 
 /// A revision with no policy file is absent for acceptance and for a
-/// layout, and answers the shipped fragment for the rest: `beta`
-/// following each publish of a release and `stable` bound to it, none
-/// held off, moved by no signer; no installation; thirty days' keeping,
+/// layout, and answers the shipped fragment for the rest: `beta` auto,
+/// taking releases alone, and `stable` manual and bound to it, none held
+/// off, moved by no signer; no installation; thirty days' keeping,
 /// given; and the one component under the given rule.
 #[test]
 fn a_revision_with_no_file_answers_the_givens_alone() {
@@ -774,40 +804,336 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
     );
 }
 
-/// A line under a given that writes how it moves replaces the fragment's
-/// `on_each_publish` and `bound_to` together, keeping the fragment's
-/// other keys: `beta` made a promotion alone, `beta` taking prereleases,
-/// and `stable` rebound to a channel declared by hand
+/// A line under a given that writes how it moves replaces the
+/// fragment's key, keeping its other keys: `beta` taking prereleases, and
+/// `stable` rebound to a channel declared by hand, which is auto where its
+/// table writes no `policy`
 /// (a-channel-is-its-component-and-its-name).
 #[test]
 fn a_line_under_a_given_changes_how_it_moves() {
     let repo = Repo::new();
     for (line, moved) in [
         (
-            "[channels.beta]\non_each_publish = false\n",
-            vec![
-                declared(id(None, "beta"), Moves::Promotion),
-                declared(id(None, "stable"), bound("beta")),
-            ],
-        ),
-        (
             "[channels.beta]\nprereleases = true\n",
             vec![
-                declared(id(None, "beta"), Moves::EachPublish { prereleases: true }),
-                declared(id(None, "stable"), bound("beta")),
+                with_prereleases(auto(id(None, "beta"))),
+                bound(manual(id(None, "stable")), "beta"),
             ],
         ),
         (
             "[channels.edge]\nrequire = []\n\n[channels.stable]\nbound_to = \"edge\"\n",
             vec![
-                declared(id(None, "beta"), Moves::EachPublish { prereleases: false }),
-                declared(id(None, "edge"), Moves::Promotion),
-                declared(id(None, "stable"), bound("edge")),
+                auto(id(None, "beta")),
+                auto(id(None, "edge")),
+                bound(manual(id(None, "stable")), "edge"),
             ],
         ),
     ] {
         let at = repo.at(line);
         assert_eq!(repo.policy().listed(&at), Ok(moved), "{line}");
+    }
+}
+
+// Requirement: A key the repository writes replaces the fragment's
+
+/// Each key the repository writes under a given replaces the fragment's
+/// alone: `stable` made auto stays bound to `beta`, so it moves at each
+/// `timber follow` that moves `beta`, and `beta` made manual is bound to
+/// no channel
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[test]
+fn a_key_the_repository_writes_replaces_the_fragments_alone() {
+    let repo = Repo::new();
+    for (line, moved) in [
+        (
+            "[channels.stable]\npolicy = \"auto\"\n",
+            vec![
+                auto(id(None, "beta")),
+                bound(auto(id(None, "stable")), "beta"),
+            ],
+        ),
+        (
+            "[channels.beta]\npolicy = \"manual\"\n",
+            vec![
+                manual(id(None, "beta")),
+                bound(manual(id(None, "stable")), "beta"),
+            ],
+        ),
+    ] {
+        let at = repo.at(line);
+        assert_eq!(repo.policy().listed(&at), Ok(moved), "{line}");
+    }
+}
+
+/// A held given, auto and taking prereleases, that the repository binds
+/// is read auto and bound with no prereleases, the fragment's left out;
+/// and where the repository writes its own `prereleases` beside
+/// `bound_to`, its table is unreadable naming the table and the key (37,
+/// C.10).
+#[test]
+fn a_given_the_repository_binds_takes_no_prereleases_of_the_fragments() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.canary]\nbound_to = \"beta\"\n");
+    let listed = repo.holding().listed(&at);
+    let mut in_force = givens(None);
+    in_force.push(bound(auto(id(None, "canary")), "beta"));
+    assert_eq!(listed, Ok(sorted(in_force)));
+
+    for line in [
+        "[channels.canary]\nbound_to = \"beta\"\nprereleases = true\n",
+        "[channels.next]\nbound_to = \"beta\"\nprereleases = true\n",
+    ] {
+        let at = repo.at(line);
+        let Err(SeamError::Unreadable(u)) = repo.holding().channels(&at) else {
+            panic!("{line} was read");
+        };
+        let said = u.said.unwrap_or_default();
+        let table = line.lines().next().unwrap();
+        assert!(
+            said.starts_with(&format!("{table} names prereleases,")),
+            "{line}: {said}"
+        );
+    }
+}
+
+// Requirement: The profile lists the channels the file declares
+
+/// Two components' channels, each with its component and its gate, by
+/// name and then component: each component's givens, `edge` of `web`
+/// auto and `next` of `lib` manual and bound to `beta`
+/// (a-channel-is-its-component-and-its-name).
+#[test]
+fn two_components_channels_are_listed_by_name_then_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[channels.lib.next]\nbound_to = \"beta\"\npolicy = \"manual\"\n\n\
+         [channels.web.edge]\npolicy = \"auto\"\n",
+        component("lib"),
+        component("web"),
+    ));
+    let mut in_force = [givens(Some("lib")), givens(Some("web"))].concat();
+    in_force.push(auto(id(Some("web"), "edge")));
+    in_force.push(bound(manual(id(Some("lib"), "next")), "beta"));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+// Requirement: How a declared channel moves is read from its table
+
+/// A hand-declared channel's table is read in the gate's words: its
+/// `policy`, `auto` where it writes none, its binding where it names
+/// `bound_to`, and its prereleases where it is auto and bound to none
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+/// a-channel-is-its-component-and-its-name).
+#[test]
+fn a_hand_declared_channel_is_read_in_the_gates_words() {
+    let repo = Repo::new();
+    for (line, channel) in [
+        (
+            "[channels.edge]\npolicy = \"auto\"\n",
+            auto(id(None, "edge")),
+        ),
+        ("[channels.edge]\nrequire = []\n", auto(id(None, "edge"))),
+        (
+            "[channels.edge]\npolicy = \"manual\"\n",
+            manual(id(None, "edge")),
+        ),
+        (
+            "[channels.next]\npolicy = \"manual\"\nbound_to = \"beta\"\n",
+            bound(manual(id(None, "next")), "beta"),
+        ),
+        (
+            "[channels.next]\nbound_to = \"beta\"\n",
+            bound(auto(id(None, "next")), "beta"),
+        ),
+        (
+            "[channels.edge]\npolicy = \"auto\"\nprereleases = true\n",
+            with_prereleases(auto(id(None, "edge"))),
+        ),
+    ] {
+        let at = repo.at(line);
+        let mut in_force = givens(None);
+        in_force.push(channel);
+        assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)), "{line}");
+    }
+}
+
+/// The words the channels at the file `line` are unreadable with, and
+/// those of the policy for `channel` there.
+fn unreadable_with(line: &str, channel: &str) -> (String, String) {
+    let repo = Repo::new();
+    let at = repo.at(line);
+    let said = |answer: SeamError| match answer {
+        SeamError::Unreadable(u) => u.said.unwrap_or_default(),
+        other => panic!("{line} was answered {other:?}, not unreadable"),
+    };
+    (
+        said(repo.policy().channels(&at).map(drop).unwrap_err()),
+        said(
+            channel_policy(&repo.policy(), &at, &id(None, channel))
+                .map(drop)
+                .unwrap_err(),
+        ),
+    )
+}
+
+/// A policy word other than `auto` or `manual` is unreadable naming the
+/// table and the word (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[test]
+fn a_policy_word_there_is_not_is_unreadable() {
+    let (channels, policy) = unreadable_with("[channels.edge]\npolicy = \"sometimes\"\n", "edge");
+    assert!(
+        channels.starts_with("[channels.edge] names the policy sometimes,"),
+        "{channels}"
+    );
+    assert_eq!(policy, channels);
+}
+
+// Requirement: A following channel's prereleases are read from its table
+
+/// `prereleases` is read on an auto channel bound to none alone: on a
+/// bound given, on a manual channel bound to none and on an auto channel
+/// bound to another it is unreadable naming the table and the key (37,
+/// C.10).
+#[test]
+fn prereleases_on_a_channel_that_takes_no_publish_of_its_own_is_unreadable() {
+    for (line, table) in [
+        (
+            "[channels.stable]\nprereleases = true\n",
+            "[channels.stable]",
+        ),
+        (
+            "[channels.edge]\npolicy = \"manual\"\nprereleases = true\n",
+            "[channels.edge]",
+        ),
+        (
+            "[channels.next]\nbound_to = \"beta\"\npolicy = \"auto\"\nprereleases = true\n",
+            "[channels.next]",
+        ),
+    ] {
+        let (channels, _) = unreadable_with(line, "beta");
+        assert!(
+            channels.starts_with(&format!("{table} names prereleases,")),
+            "{line}: {channels}"
+        );
+    }
+}
+
+// Requirement: on_each_publish is unreadable, naming policy
+
+/// `on_each_publish`, written as `true` or as `false`, is unreadable
+/// naming the table and the key and saying that `policy` takes its
+/// place, `auto` or `manual`; and so is the policy for its channel
+/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+#[test]
+fn on_each_publish_is_unreadable_naming_policy() {
+    for (line, channel) in [
+        ("[channels.beta]\non_each_publish = true\n", "beta"),
+        (
+            "[channels.edge]\non_each_publish = false\nrequire = []\n",
+            "edge",
+        ),
+    ] {
+        let (channels, policy) = unreadable_with(line, channel);
+        assert!(
+            channels.starts_with(&format!(
+                "[channels.{channel}] names on_each_publish, and policy takes its place:"
+            )),
+            "{line}: {channels}"
+        );
+        assert!(
+            channels.contains("policy = \"auto\"") && channels.contains("policy = \"manual\""),
+            "{line}: {channels}"
+        );
+        assert_eq!(policy, channels, "{line}");
+    }
+}
+
+// Requirement: approvers under an auto channel is unreadable
+
+/// `[signers.ci]` a workflow that may claim a promotion, and `chuck` and
+/// `dana`, members under `acme` that may claim one.
+fn ci_chuck_and_dana() -> String {
+    format!(
+        "{}{}[signers.dana]\npasskey = \"mbr_9D1@acme\"\nkinds = [\"promotion\"]\n\n",
+        ci_table(),
+        chuck_under_acme()
+    )
+}
+
+/// `approvers` under `beta`, auto as given, and under `stable` made auto
+/// by its line, is unreadable naming the table and the key and saying
+/// that only a manual channel waits for an approval
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[test]
+fn approvers_under_an_auto_channel_are_unreadable() {
+    for (line, channel) in [
+        ("[channels.beta]\napprovers = [\"chuck\"]\n", "beta"),
+        (
+            "[channels.stable]\npolicy = \"auto\"\napprovers = [\"chuck\"]\n",
+            "stable",
+        ),
+    ] {
+        let (channels, policy) =
+            unreadable_with(&format!("{}{line}", ci_chuck_and_dana()), channel);
+        assert!(
+            channels.starts_with(&format!(
+                "[channels.{channel}] names approvers, and only a manual channel waits for an approval"
+            )),
+            "{line}: {channels}"
+        );
+        assert_eq!(policy, channels, "{line}");
+    }
+}
+
+// Requirement: approvers names who may ask
+
+/// The policy for `beta`, auto with no line, names no approvers, and
+/// `chuck` and `dana`, the members that may claim a promotion, as who may
+/// sign a person's move of it, the way a wrong move is undone (34); its
+/// promoters are `ci` alone
+/// (a-channel-move-is-signed-by-whoever-makes-it).
+#[test]
+fn an_auto_channels_person_move_is_signed_by_any_member() {
+    let repo = Repo::new();
+    let at = repo.at(&ci_chuck_and_dana());
+    let dana = NamedSigner {
+        id: SignerId::new("dana"),
+        verified_by: "mbr_9D1@acme".into(),
+        ..chuck(trusted_root())
+    };
+    assert_eq!(
+        channel_policy(&repo.policy(), &at, &id(None, "beta")),
+        Ok(Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![ci()],
+            approvers: Approvers::NoneNamed(vec![chuck(trusted_root()), dana]),
+        })
+    );
+}
+
+// Requirement: The given channels the fragment holds
+
+/// The shipped fragment parses, declares `beta` auto with releases alone
+/// and `stable` manual and bound to `beta`, gives thirty days' keeping,
+/// and holds no channel off
+/// (beta-takes-each-landing-and-stable-waits-where-others-take-it).
+#[test]
+fn the_shipped_fragment_gives_beta_auto_and_stable_manual() {
+    let shipped = Givens::read(GIVENS).unwrap();
+    assert_eq!(shipped.keep_days, Some(30));
+    assert!(shipped.channels.keys().all(|name| !shipped.holds_off(name)));
+    let repo = Repo::new();
+    let none = repo.commit();
+    let at = repo.at("[acceptance]\nrequire = []\n");
+    for revision in [none, at] {
+        assert_eq!(
+            repo.policy().channels(&revision),
+            Ok(PolicyChannels {
+                in_force: givens(None),
+                held: vec![],
+            })
+        );
     }
 }
 
@@ -826,27 +1152,25 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
         component("web"),
         ci_table()
     ));
-    let held = |channel: ChannelId, moves: Moves, switch: &str| HeldChannel {
-        channel: declared(channel, moves),
+    let held = |channel: DeclaredChannel, switch: &str| HeldChannel {
+        channel,
         switch: switch.into(),
     };
-    let canary = Moves::EachPublish { prereleases: true };
+    let canary = |component: &str| with_prereleases(auto(id(Some(component), "canary")));
     let mut in_force = [givens(Some("lib")), givens(Some("web"))].concat();
-    in_force.push(declared(id(Some("lib"), "canary"), canary.clone()));
+    in_force.push(canary("lib"));
     assert_eq!(
         policy.channels(&at),
         Ok(PolicyChannels {
             in_force: sorted(in_force),
             held: vec![
-                held(id(Some("web"), "canary"), canary, "[channels.web.canary]"),
+                held(canary("web"), "[channels.web.canary]"),
                 held(
-                    id(Some("lib"), "extended"),
-                    bound("stable"),
+                    bound(manual(id(Some("lib"), "extended")), "stable"),
                     "[channels.lib.extended]"
                 ),
                 held(
-                    id(Some("web"), "extended"),
-                    bound("stable"),
+                    bound(manual(id(Some("web"), "extended")), "stable"),
                     "[channels.web.extended]"
                 ),
             ],
@@ -919,8 +1243,70 @@ fn installations_of_components_are_answered_by_component_then_name() {
         ])
     );
     let mut in_force = [givens(Some("lib")), givens(Some("web"))].concat();
-    in_force.push(declared(id(Some("web"), "prod"), bound("stable")));
+    in_force.push(bound(manual(id(Some("web"), "prod")), "stable"));
     assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+// Requirement: A made channel takes its installation's policy
+
+/// A manual installation's channel is manual and bound to the channel it
+/// names, and an `after`'s channel is auto, bound to the installation's
+/// channel and coming after it (an-environment-that-waits-converges-only-by-a-promotion,
+/// an-after-channel-moves-only-to-what-every-environment-last-reported).
+#[test]
+fn a_made_channel_takes_its_installations_policy() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+         [installations.us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n",
+    );
+    let mut in_force = givens(None);
+    in_force.push(bound(manual(id(None, "prod")), "stable"));
+    in_force.push(bound(manual(id(None, "us")), "stable"));
+    in_force.push(DeclaredChannel {
+        after: vec![InstallationName::new("us")],
+        ..bound(auto(id(None, "eu")), "us")
+    });
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+/// A line under `prod`, a manual installation's channel, may restate its
+/// policy and its binding and adds its claims; one naming another policy
+/// is unreadable naming the table and `policy`, since a line under a
+/// channel an installation makes never changes how it moves (C.10).
+#[test]
+fn a_line_under_a_made_channel_restates_its_policy_and_never_changes_it() {
+    let repo = Repo::new();
+    let prod = "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n";
+    let at = repo.at(&format!(
+        "{}{prod}[channels.prod]\nbound_to = \"stable\"\npolicy = \"manual\"\n\
+         require = [{{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }}]\n",
+        signers()
+    ));
+    let mut in_force = givens(None);
+    in_force.push(bound(manual(id(None, "prod")), "stable"));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+    assert_eq!(
+        channel_policy(&repo.policy(), &at, &id(None, "prod")).map(|r| r.claims().to_vec()),
+        Ok(vec![RequiredClaim {
+            kind: ClaimKind::Verdict,
+            check: Some(Check::new("cli:test")),
+            installation: None,
+            signers: vec![the_box()],
+            asked_of: AskedOf::Built,
+        }])
+    );
+
+    let (channels, policy) = unreadable_with(
+        &format!("{prod}[channels.prod]\npolicy = \"auto\"\n"),
+        "prod",
+    );
+    assert!(
+        channels.starts_with("[channels.prod] names the policy auto, and prod is manual"),
+        "{channels}"
+    );
+    assert_eq!(policy, channels);
 }
 
 /// An installation after others follows a channel made for it, bound to
@@ -936,15 +1322,11 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
          [installations.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
         ci_table()
     ));
-    let after = |installations: &[&str]| Moves::Bound {
-        to: ChannelName::new("stable"),
-        after: installations
-            .iter()
-            .map(|e| InstallationName::new(*e))
-            .collect(),
-    };
     let mut in_force = givens(None);
-    in_force.push(declared(id(None, "eu"), after(&["us", "ca"])));
+    in_force.push(DeclaredChannel {
+        after: vec![InstallationName::new("us"), InstallationName::new("ca")],
+        ..bound(auto(id(None, "eu")), "stable")
+    });
     assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
     assert_eq!(
         repo.policy().installations(&at).map(|e| e

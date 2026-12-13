@@ -110,7 +110,7 @@ pub fn channels_at(policy: &dyn Policy, landed: &Landed) -> SeamResult<Vec<Decla
 #[cfg(test)]
 mod tests {
     use timber_fakes::{FakeLanding, FakePolicy};
-    use timber_seams::{ChannelId, ChannelName, Moves};
+    use timber_seams::{ChannelId, ChannelName, DeclaredChannel, PromotionPolicy};
 
     use super::*;
 
@@ -120,7 +120,16 @@ mod tests {
         let (main, rev) = (Branch::new("main"), Revision::new("4f2a9c1"));
         landing.land(&main, &rev);
         let canary = ChannelId::new(None, ChannelName::new("canary"));
-        policy.holds(&canary, Moves::Promotion, "[channels.canary]");
+        policy.holds(
+            DeclaredChannel {
+                channel: canary.clone(),
+                policy: PromotionPolicy::Manual,
+                bound_to: None,
+                after: vec![],
+                prereleases: false,
+            },
+            "[channels.canary]",
+        );
 
         let landed = Landed::check(&landing, &main, &rev).unwrap();
         let whole = policy_channels_at(&policy, &landed).unwrap();

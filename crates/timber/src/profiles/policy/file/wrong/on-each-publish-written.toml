@@ -1,0 +1,3 @@
+# beta's line of before: on_each_publish, which policy takes the place of.
+[channels.beta]
+on_each_publish = true
