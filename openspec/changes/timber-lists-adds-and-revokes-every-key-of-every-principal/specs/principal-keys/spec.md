@@ -3,9 +3,10 @@
 ## Purpose
 
 `timber keys`: the list of every key of every principal in the local
-trust domain's ledger, and the adds and revokes of a person's security
-keys and a machine's SSH and cloud keys, under the rules of who may
-change a key, each change an entry signed in `timber-key`.
+trust domain's ledger, the check of each key event's proof, and the
+adds and revokes of a person's security keys and a machine's SSH and
+cloud keys, under the rules of who may change a key, each change an
+entry signed in `timber-key`.
 
 ## ADDED Requirements
 
@@ -22,7 +23,7 @@ that revoked it
 #### Scenario: The owner and two machines
 
 - **WHEN** the ledger holds the owner's two security keys, the machine `deneb`'s `ssh-ed25519` key and the machine `deploy`'s KMS key, and `timber keys` runs
-- **THEN** it names the domain's digest, then the owner's id with both keys, then `deneb` with its key, then `deploy` with its key and its key ARN, each key with its type, its fingerprint and its entry's number, and exits 0
+- **THEN** it names the domain's digest that `timber init` answered, then the owner's id with both keys, then `deneb` with its key, then `deploy` with its key and its key ARN, each key with its type, its fingerprint and its entry's number, and exits 0
 
 #### Scenario: A revoked key
 
@@ -51,6 +52,53 @@ domain and naming `timber init`, where the ledger holds no entry.
 
 - **WHEN** `timber keys` runs on a host whose ledger holds no entry
 - **THEN** it exits 4 naming `timber init`
+
+### Requirement: A principal's id is its first key event's leaf
+
+A principal's id SHALL be `sha256:` and the lowercase hex of the leaf of
+its first key event, the owner's being the domain's first entry, and
+SHALL never change while its later keys are registered and revoked
+(`principal`).
+
+#### Scenario: The owner's id
+
+- **WHEN** `timber keys --json` runs over a domain that `timber init` made
+- **THEN** the owner's id is the domain's digest
+
+#### Scenario: A machine's id across its keys
+
+- **WHEN** a machine's first key is registered, a later key of it is registered and its first key is revoked
+- **THEN** `timber keys --json` names the machine by the leaf of its first key event throughout
+
+### Requirement: Each key event names its principal's previous key event
+
+Each key event but a principal's first SHALL name the leaf of its
+principal's last key event before it, and a key event that names
+another SHALL count for nothing
+(`each-principals-key-events-form-their-own-chain`).
+
+#### Scenario: An entry signed against an older key event
+
+- **WHEN** an entry of the owner's key names a key event of the owner that a later one of the owner's follows
+- **THEN** timber refuses it naming the owner's last key event, and the ledger holds what it held
+
+### Requirement: A key event counts only with the domain's proof
+
+timber SHALL check each entry of the ledger, in order from the first,
+against the keys that stand at its place: the signatures its rule asks,
+each an `sshsig` in `timber-key` over its message. An entry that fails
+SHALL count for nothing and change no key's standing
+(`a-key-event-counts-only-with-its-domains-proof`).
+
+#### Scenario: An entry written with no owner's signature
+
+- **WHEN** the ledger's store holds an entry that registers a machine's key, signed by a key that is not the owner's
+- **THEN** `timber keys` answers that entry as counting for nothing, naming why, and lists no key of it
+
+#### Scenario: An entry whose signature is not over its fields
+
+- **WHEN** the ledger's store holds an entry whose signature verifies over a message of other fields
+- **THEN** `timber keys` answers that entry as counting for nothing, naming the signature, and the domain's keys stand as before it
 
 ### Requirement: timber keys warns while fewer than two keys sign as an owner
 
@@ -242,3 +290,27 @@ user-presence flag (`a-person-signs-each-act-with-the-key-itself`).
 
 - **WHEN** a security key's signature over an entry's message carries no user-presence flag
 - **THEN** timber refuses the entry saying that the person was not present
+
+### Requirement: A key change is appended only after the head its signer read
+
+`timber keys add` and `timber keys revoke` SHALL append their entry only
+where the ledger's head is the one read before its key signed, and
+SHALL be refused otherwise, naming the head, so that no change is
+signed over a ledger that moved.
+
+#### Scenario: The ledger moved while a key signed
+
+- **WHEN** `timber keys add` reads head 3, and another entry is appended as 4 before its key signs
+- **THEN** it exits 1 naming head 4, and the ledger holds 4 entries
+
+### Requirement: A key change writes no secret
+
+`timber keys add` and `timber keys revoke` SHALL write public keys,
+signatures, names and digests alone into the ledger, and no private
+key, key handle or token
+(`every-member-sees-every-public-key-and-each-change`).
+
+#### Scenario: After a security key and a machine's key
+
+- **WHEN** `timber keys add` runs with a security key and with a machine's SSH key
+- **THEN** no event of the ledger holds the bytes of any key file that the commands were given, but its public key
