@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 38,
+  "branch": "bolt/timber-is-built-in-sluices-shape",
+  "head": "a4a48f27d11e16796f8e2a9c4dc9b141fb1289cd",
+  "from": {
+    "agent": "change/timbers-code-takes-sluices-shape",
+    "worktree": "change/timbers-code-takes-sluices-shape",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-code-takes-sluices-shape",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-12T23:58:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "38a6e539976102d6c922e0919cb9afdc2b84e586",
+    "on": "8fd95c4b4e9f4cfd7ee2fab6412ec53b79a503c9",
+    "submissions": [
+      38
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6a814372ba07b238272f3b11e03811dce51d39e3",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 122000,
+  "span": "00-bf230b3d3ed1b0ee70e171a243288ce3-fbf9279a3524e4ca-01"
+}

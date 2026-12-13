@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-is-built-in-sluices-shape",
+  "log": "sluice/log@1",
+  "base": "6a814372ba07b238272f3b11e03811dce51d39e3",
+  "verified": true,
+  "covered_by": {
+    "at": "6a814372ba07b238272f3b11e03811dce51d39e3",
+    "result": "passed",
+    "ran": 2,
+    "replayed": 17
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "6a814372ba07b238272f3b11e03811dce51d39e3",
+  "kept": "2026-12-13T00:00:38Z"
+}
