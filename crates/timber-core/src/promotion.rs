@@ -39,6 +39,7 @@ pub use timber_seams::Promotion;
 use crate::attached;
 use crate::carry;
 use crate::check::{self, Judging, Subject};
+use crate::counted::{self, Counted, Waits};
 use crate::{
     answer_json, channels_at, chosen, declared, follow, policy_at, recorded, Followed, History,
     Landed, Refusing, BOUND,
@@ -73,7 +74,9 @@ pub struct PromoteAsk {
 
 /// What a person's move asked answers
 /// (a-yes-that-moves-a-channel-is-the-members-signed-ask): the move for a
-/// member to sign, or the channel at the version asked already.
+/// member to sign, or the channel at the version asked already; each
+/// naming the change of the channel's approvers that waits, where one does
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "asked", rename_all = "snake_case")]
 pub enum Asked {
@@ -90,6 +93,8 @@ pub enum Asked {
         policy: Satisfied,
         promotion: Promotion,
         statement: Statement,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        waits: Option<Waits>,
     },
     /// The channel's head is at `at` already, and there is nothing to
     /// sign: the chain the store's claims project brought, and the store
@@ -100,6 +105,8 @@ pub enum Asked {
         at: Moved,
         #[serde(serialize_with = "one_answer")]
         store: SeamResult<Mirrored>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        waits: Option<Waits>,
     },
 }
 
@@ -125,7 +132,10 @@ pub struct RecordAsk {
 /// What a promotion answers, with how the store was brought to the
 /// promotion chain beside it, which a store write that failed after the keeper
 /// held the promotion does not undo
-/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved); a
+/// person's move recorded names the change of the channel's approvers
+/// that waits, where one does
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "promoted", rename_all = "snake_case")]
 pub enum Promoted {
@@ -142,6 +152,8 @@ pub enum Promoted {
         policy: Satisfied,
         #[serde(serialize_with = "one_answer")]
         store: SeamResult<Mirrored>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        waits: Option<Waits>,
     },
     /// The channel's head is at `at` already, and nothing was appended.
     There {
@@ -150,6 +162,8 @@ pub enum Promoted {
         at: Moved,
         #[serde(serialize_with = "one_answer")]
         store: SeamResult<Mirrored>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        waits: Option<Waits>,
     },
 }
 
@@ -315,13 +329,21 @@ fn asking(
         at: ask.at,
     };
 
-    // No member may sign a person's move of a channel whose policy names
-    // no approver and lets no member claim a promotion, so the move is
-    // refused before anything of the version is read; and a channel an
-    // `after` makes moves by the policy's move alone
+    // No member may sign a person's move of a channel whose counted
+    // policy names no approver and lets no member claim a promotion, so the
+    // move is refused before anything of the version is read; and a channel
+    // an `after` makes moves by the policy's move alone
     // (a-yes-that-moves-a-channel-is-the-members-signed-ask,
+    // a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it,
     // an-after-channel-moves-only-to-what-every-environment-last-reported).
-    check::members_for(m.listed, m.required)?;
+    let counted = counted::counted(
+        seams,
+        history,
+        &found.at_head,
+        &found.listed.channel,
+        &found.required,
+    )?;
+    check::members_for(m.listed, &counted.required(m.required))?;
 
     let prepared = match prepare(seams, history, &m, refusing)? {
         // The channel there already: nothing to sign, and nothing appended
@@ -335,6 +357,7 @@ fn asking(
                 component: m.component.name.clone(),
                 at,
                 store: mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel),
+                waits: counted.waits,
             });
         }
         Ready::Judged(prepared) => prepared,
@@ -372,6 +395,7 @@ fn asking(
             payload: String::from_utf8(payload).expect("a statement is UTF-8 JSON"),
         },
         promotion,
+        waits: counted.waits,
     })
 }
 
@@ -470,16 +494,26 @@ fn recording(
         &promotion.channel,
     )?;
     let channel = &found.listed.channel;
+    let counted = counted::counted(seams, history, &found.at_head, channel, &found.required)?;
     carry::hand_roots(seams, history, &found.at_head)?;
-    let kept = kept(seams, &ask.branch, &found.listed, &found.required)?;
+    let kept = kept(
+        seams,
+        history,
+        &found.at_head,
+        &found.listed,
+        &found.required,
+        Some(&counted),
+    )?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
     };
 
-    // The signature, a member's through the approvers, made in no run.
-    let (asker, made) = check::signed(
+    // The signature, a member's through the counted approvers, made in no
+    // run (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    let (asker, made) = counted::signed(
         seams,
+        &counted,
         &found.listed,
         &found.required,
         envelope,
@@ -549,6 +583,7 @@ fn recording(
         predecessor: promotion.predecessor,
         policy: promotion.policy,
         store,
+        waits: counted.waits,
     })
 }
 
@@ -677,7 +712,7 @@ fn prepare(
     // brought into the keeper with the move
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     carry::hand_roots(seams, history, m.at_head)?;
-    let kept = kept(seams, m.branch, m.listed, m.required)?;
+    let kept = kept(seams, history, m.at_head, m.listed, m.required, None)?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
@@ -838,6 +873,7 @@ pub(crate) fn moved(
                 component: component.name.clone(),
                 at,
                 store: mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel),
+                waits: None,
             });
         }
         Ready::Judged(prepared) => prepared,
@@ -902,6 +938,7 @@ pub(crate) fn moved(
         predecessor: promotion.predecessor,
         policy: promotion.policy,
         store,
+        waits: None,
     })
 }
 
@@ -940,8 +977,10 @@ impl Kept {
 /// names an index, the chain the claims attached there project, walked
 /// back ([`attached::walk`]) and each claim counted through the signers
 /// the channel's policy, `required`, names for the kind of move it names
-/// ([`check::signed`]), made in the run its kind asks on `branch`
-/// ([`check::ran`]): a claim that names no asker's kind or does not count
+/// ([`check::signed`]), a person's through the channel's counted
+/// approvers, `counted` where given and worked out where not
+/// ([`counted::signed`]), made in the run its kind asks on the branch of
+/// `at_head` ([`check::ran`]): a claim that names no asker's kind or does not count
 /// refuses the move naming it and its signer, and a fork among them naming
 /// both; nothing is appended either way, and the walk is appended only
 /// with the move's own promotion ([`Kept::bring`])
@@ -951,10 +990,13 @@ impl Kept {
 /// offering-is-never-trusting).
 pub(crate) fn kept(
     seams: &Seams,
-    branch: &Branch,
+    history: &History,
+    at_head: &Landed,
     listed: &DeclaredChannel,
     required: &Required,
+    counted: Option<&Counted>,
 ) -> SeamResult<Kept> {
+    let branch = at_head.branch();
     let channel = &listed.channel;
     let chain = held(seams.keeper.as_ref(), channel)?;
     if !chain.is_empty() {
@@ -969,19 +1011,44 @@ pub(crate) fn kept(
             attached: Vec::new(),
         });
     };
+    let mut worked: Option<Counted> = None;
     for link in &attached {
-        let (asker, made) = check::signed(
-            seams,
-            listed,
-            required,
-            &link.envelope,
-            &link.promotion,
-            Some(format!(
-                "the promotion {} attached to {} does not count",
-                link.envelope.digest(),
-                link.promotion.to.index
-            )),
-        )?;
+        let said = Some(format!(
+            "the promotion {} attached to {} does not count",
+            link.envelope.digest(),
+            link.promotion.to.index
+        ));
+        let (asker, made) = if link.promotion.asker == Some(Asker::Person) {
+            let counted = match (counted, &mut worked) {
+                (Some(counted), _) => counted,
+                (None, Some(worked)) => worked,
+                (None, worked) => worked.insert(counted::counted(
+                    seams,
+                    history,
+                    at_head,
+                    &listed.channel,
+                    required,
+                )?),
+            };
+            counted::signed(
+                seams,
+                counted,
+                listed,
+                required,
+                &link.envelope,
+                &link.promotion,
+                said,
+            )?
+        } else {
+            check::signed(
+                seams,
+                listed,
+                required,
+                &link.envelope,
+                &link.promotion,
+                said,
+            )?
+        };
         check::ran(branch, asker, &made)?;
     }
     Ok(Kept {

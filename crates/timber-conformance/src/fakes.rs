@@ -16,9 +16,10 @@ use timber_seams::{
     Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
     ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest,
     Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName, Keeper,
-    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection,
-    PromotionPolicy, Ran, Range, Report, Required, Requirement, Revision, Root, Seams, Signature,
-    Signer, SignerId, Store, Target, TargetProfile, Verdict, Verified, Version, IN_TOTO,
+    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
+    PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required, Requirement,
+    Revision, Root, RootFile, Seams, Signature, SignedOver, Signer, SignerId, Store, Target,
+    TargetProfile, Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -605,8 +606,49 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::Installations,
                 PolicyOp::CacheKept,
                 PolicyOp::Declarations,
+                PolicyOp::SignedOver,
+                PolicyOp::FirstCounted,
             ],
         )
+    }
+
+    /// The fake set to answer, at a new revision, what a policy file
+    /// naming `member`'s root and listing it would: a digest of the
+    /// rig's own, the root with a path and its bytes' digest, and the
+    /// member.
+    fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests) {
+        let at = revision(&self.revisions);
+        let root = member
+            .root
+            .as_ref()
+            .expect("a member is listed under a root");
+        let written = PolicyDigests {
+            policy: Digest::of(format!("the policy at {at}").as_bytes()),
+            roots: vec![RootFile {
+                name: root.name.clone(),
+                path: format!(".config/timber/roots/{}.json", root.name),
+                digest: Digest::of(&root.bytes),
+            }],
+        };
+        self.policy.signs_over(
+            &at,
+            SignedOver {
+                policy: written.policy.clone(),
+                roots: written.roots.clone(),
+                members: vec![member.clone()],
+            },
+        );
+        (at, written)
+    }
+
+    /// Two new revisions, the second set as the first policy reached
+    /// from it, and none set from the first.
+    fn line(&self, member: &NamedSigner) -> (Revision, Revision) {
+        let first = revision(&self.revisions);
+        let (second, _) = self.signed_at(member);
+        self.policy.first_policy_from(&first, None);
+        self.policy.first_policy_from(&second, Some(second.clone()));
+        (first, second)
     }
 }
 

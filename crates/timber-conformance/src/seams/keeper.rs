@@ -25,17 +25,20 @@
 //! recorded with none answered with none; and a publish recorded again
 //! with another link, held once with the first
 //! (timbers-records-are-events-of-its-store-for-each-drive,
-//! every-publish-signs-a-link-to-its-landing); and each channel's gate: a
+//! every-publish-signs-a-link-to-its-landing); each channel's gate: a
 //! policy's gates recorded and read back, and a gate changed by a later
 //! landing, written as a policy of its own
-//! (a-stores-gate-records-use-the-gates-words).
+//! (a-stores-gate-records-use-the-gates-words); and each member's signed
+//! policy: one recorded twice held once, two answered in the order
+//! recorded, and both as last read once the source is cut off
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use timber_seams::{
     canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport, InstallationAddress,
     InstallationName, InstallationReport, Keeper, Link, MemberId, NotesFrom, PolicyChannel,
     PolicyClaim, PolicyInstallation, PromotionPolicy, Publish, Read, Record, Revision, Seam,
-    SeamError, Signature, SignerId, Source, Version, Why, IN_TOTO,
+    SeamError, Signature, SignedPolicy, SignerId, Source, Version, Why, IN_TOTO,
 };
 
 use crate::seams::{absent, unreadable};
@@ -217,6 +220,24 @@ pub fn scenarios() -> Vec<Scenario<dyn KeeperRig>> {
             plays: None,
             cites: &[61, 63],
             run: a_gate_changed_by_a_later_landing,
+        },
+        Scenario {
+            name: "a signed policy recorded twice",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_signed_policy_recorded_twice,
+        },
+        Scenario {
+            name: "two signed policies in order",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: two_signed_policies_in_order,
+        },
+        Scenario {
+            name: "signed policies as last read",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: signed_policies_as_last_read,
         },
     ]
 }
@@ -1092,5 +1113,107 @@ fn a_publish_recorded_again_with_another_link(rig: &dyn KeeperRig) {
         ok(keeper.published(None), "every publish"),
         [first],
         "a publish recorded again with another link is not held once with the first"
+    );
+}
+
+/// A member's signed policy over `revision` on `main`: the digest of the
+/// policy file there and an envelope as signed, the rig's `n`th.
+fn signed_policy(rig: &dyn KeeperRig, revision: &str, n: u32) -> SignedPolicy {
+    SignedPolicy {
+        branch: Branch::new("main"),
+        revision: Revision::new(revision),
+        policy: Digest::of(format!("the policy at {revision}").as_bytes()),
+        envelope: rig.promotion(&stable(), n),
+    }
+}
+
+/// A signed policy recorded, then recorded again: held once, answered
+/// with its revision, its policy's digest and its envelope byte for byte,
+/// read from the source (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn a_signed_policy_recorded_twice(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
+    absent(
+        keeper.signed_policies(),
+        Seam::Keeper,
+        "signed policies",
+        "the signed policies of a keeper holding none",
+    );
+    let made = signed_policy(rig, "4f2a9c1", 1);
+    for _ in 0..2 {
+        ok(
+            keeper.record(&Record::SignedPolicy(made.clone())),
+            "the record of a signed policy",
+        );
+    }
+    let held = ok(keeper.signed_policies(), "the signed policies");
+    assert_eq!(
+        held.read,
+        Read::Source,
+        "signed policies read from the source say otherwise"
+    );
+    assert_eq!(
+        held.signed,
+        std::slice::from_ref(&made),
+        "a signed policy recorded twice is not held once as made"
+    );
+    assert_eq!(
+        canonical(&held.signed[0].envelope),
+        canonical(&made.envelope),
+        "the signed policy's envelope is not held byte for byte"
+    );
+}
+
+/// Signed policies over revisions A and B recorded in that order are
+/// answered A, then B.
+fn two_signed_policies_in_order(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
+    let (a, b) = (signed_policy(rig, "a", 1), signed_policy(rig, "b", 2));
+    for made in [&a, &b] {
+        ok(
+            keeper.record(&Record::SignedPolicy(made.clone())),
+            "the record of a signed policy",
+        );
+    }
+    assert_eq!(
+        ok(keeper.signed_policies(), "the signed policies").signed,
+        [a, b],
+        "the signed policies are not answered in the order recorded"
+    );
+}
+
+/// A signed policy recorded and read back, then the source cut off: the
+/// signed policies answer it as last read, at or after the moment read,
+/// with the source's words
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+fn signed_policies_as_last_read(rig: &dyn KeeperRig) {
+    let made = signed_policy(rig, "4f2a9c1", 1);
+    ok(
+        rig.keeper().record(&Record::SignedPolicy(made.clone())),
+        "the record of a signed policy",
+    );
+    let first_read = rig.now();
+    ok(rig.keeper().signed_policies(), "the signed policies");
+    let words = rig.unreachable();
+    let held = ok(
+        rig.keeper().signed_policies(),
+        "the signed policies of a keeper cut off",
+    );
+    match held.read {
+        Read::Kept { at, said } => {
+            assert!(
+                at >= first_read,
+                "the signed policies were last read at {at}, before they were read at {first_read}"
+            );
+            assert_eq!(
+                said, words,
+                "the signed policies as last read carry other words"
+            );
+        }
+        Read::Source => panic!("the signed policies of a keeper cut off are read from the source"),
+    }
+    assert_eq!(
+        held.signed,
+        [made],
+        "the signed policies as last read lack the one held"
     );
 }

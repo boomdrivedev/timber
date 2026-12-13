@@ -141,6 +141,10 @@ impl Keeper for Alone {
         self.with_keeper(|keeper| keeper.policies())
     }
 
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.with_keeper(|keeper| keeper.signed_policies())
+    }
+
     fn sync(&self) -> SeamResult<StoreSync> {
         self.with_keeper(|keeper| keeper.sync())
     }

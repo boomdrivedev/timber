@@ -4,7 +4,10 @@
 //! roots, each publish, with its link whole, report and refusal recorded
 //! and answered back,
 //! each policy a landing declares recorded once where the repository's
-//! newest declares other installations or channels and answered back, and
+//! newest declares other installations or channels and answered back,
+//! each signed policy recorded once by its envelope's digest and answered
+//! back as a chain is read
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it), and
 //! the store's sync (timbers-records-are-events-of-its-store-for-each-drive,
 //! the-ledger-is-a-signed-chain-held-behind-a-seam,
 //! timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader).
@@ -39,10 +42,10 @@ use serde_json::{Map, Value};
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
     Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope,
-    HeldReport, HeldReports, InstallationAddress, InstallationName, MemberId, NotesFrom,
-    PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
-    PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignerId,
-    Source, StoreSync, SyncFailure, Version, Why,
+    HeldReport, HeldReports, HeldSignedPolicies, InstallationAddress, InstallationName, MemberId,
+    NotesFrom, PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
+    PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
+    SignerId, Source, StoreSync, SyncFailure, Version, Why,
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -457,7 +460,8 @@ impl<'a> StoreKeeper<'a> {
     }
 
     /// `record` held, whatever the read: a publish once by its component
-    /// and version, a report once by its envelope's digest, each refusal
+    /// and version, a report and a signed policy once by its envelope's
+    /// digest, each refusal
     /// as it comes, and a policy written only where the repository's
     /// newest, read from the source, declares other installations or
     /// channels, none counting as a policy that declares neither; where
@@ -528,6 +532,29 @@ impl<'a> StoreKeeper<'a> {
                     envelope: v1::Envelope(encoded(&report.envelope)),
                 })
             }
+            Record::SignedPolicy(signed) => {
+                let digest = signed.envelope.digest();
+                let what = format!("the signed policy {digest}");
+                let held = self.rows(
+                    &format!(
+                        "select seq from signed_policies where repository = {} and digest = {}",
+                        literal(self.keeping.bound()),
+                        literal(digest.as_str())
+                    ),
+                    &what,
+                )?;
+                if !held.is_empty() {
+                    return Ok(());
+                }
+                Event::PolicySigned(v1::PolicySigned {
+                    repository: bound,
+                    branch: signed.branch.to_string(),
+                    revision: v1::Revision(signed.revision.to_string()),
+                    policy: v1::Digest(signed.policy.to_string()),
+                    digest: v1::Digest(digest.to_string()),
+                    envelope: v1::Envelope(encoded(&signed.envelope)),
+                })
+            }
             Record::Policy(policy) => {
                 let what = format!("the policy of {}", policy.revision);
                 if self.read() == Ok(Read::Source) {
@@ -557,6 +584,7 @@ impl<'a> StoreKeeper<'a> {
                     Act::Accept => v1::RefusedAct::Accept,
                     Act::Promote => v1::RefusedAct::Promote,
                     Act::Apply => v1::RefusedAct::Apply,
+                    Act::Policy => v1::RefusedAct::Policy,
                 },
                 branch: refused.branch.as_ref().map(ToString::to_string),
                 revision: refused.revision.as_ref().map(ToString::to_string),
@@ -579,6 +607,7 @@ impl<'a> StoreKeeper<'a> {
             Event::Declared(_) => "the record of a policy",
             Event::Promoted(_) => "the record of a promotion",
             Event::Refused(_) => "the record of a refusal",
+            Event::PolicySigned(_) => "the record of a signed policy",
         };
         self.commit(vec![event], what).await
     }
@@ -695,6 +724,33 @@ impl<'a> StoreKeeper<'a> {
             return Err(SeamError::absent(&self.source(), "policies"));
         }
         Ok(held)
+    }
+
+    /// Every signed policy held of the bound root, in the order recorded,
+    /// each once by its envelope's digest, its envelope read back byte for
+    /// byte, read as a chain is: absent where the store, read from its
+    /// source, holds none
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn signed_policies(&self) -> SeamResult<HeldSignedPolicies> {
+        let what = "the signed policies";
+        let read = self.read().map_err(|said| self.unreadable(what, said))?;
+        let mut signed: Vec<SignedPolicy> = Vec::new();
+        for row in self.rows(
+            &format!(
+                "select * from signed_policies where repository = {} order by seq",
+                literal(self.keeping.bound())
+            ),
+            what,
+        )? {
+            let held = signed_policy_of(&row).map_err(|said| self.unreadable(what, said))?;
+            if !signed.iter().any(|s| s.envelope == held.envelope) {
+                signed.push(held);
+            }
+        }
+        if signed.is_empty() && read == Read::Source {
+            return Err(SeamError::absent(&self.source(), "signed policies"));
+        }
+        Ok(HeldSignedPolicies { signed, read })
     }
 
     /// The store's sync, read with no call to a remote.
@@ -845,6 +901,7 @@ fn claim_written(claim: &PolicyClaim) -> v1::DeclaredChannelsItemRequireItem {
         ClaimKind::LayoutPolicy => Kind::LayoutPolicy,
         ClaimKind::Report => Kind::Report,
         ClaimKind::Link => Kind::Link,
+        ClaimKind::PolicyChange => Kind::PolicyChange,
     };
     v1::DeclaredChannelsItemRequireItem {
         kind,
@@ -872,6 +929,7 @@ fn claim_read(written: &v1::DeclaredChannelsItemRequireItem) -> PolicyClaim {
         Kind::LayoutPolicy => ClaimKind::LayoutPolicy,
         Kind::Report => ClaimKind::Report,
         Kind::Link => ClaimKind::Link,
+        Kind::PolicyChange => ClaimKind::PolicyChange,
     };
     PolicyClaim {
         kind,
@@ -1058,6 +1116,17 @@ fn seam_of(seam: &v1::SourceSeam) -> Seam {
     }
 }
 
+/// The signed policy a row of `signed_policies` holds, its envelope held
+/// to the row's digest.
+fn signed_policy_of(row: &Map<String, Value>) -> Result<SignedPolicy, String> {
+    Ok(SignedPolicy {
+        branch: Branch::new(text_of(row, "branch")?),
+        revision: Revision::new(text_of(row, "revision")?),
+        policy: digest_of(row, "policy")?,
+        envelope: envelope_of(row, "the signed policy")?,
+    })
+}
+
 /// The refusal a row of `refusals` holds.
 fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
     let act = match text_of(row, "act")? {
@@ -1065,6 +1134,7 @@ fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
         "accept" => Act::Accept,
         "promote" => Act::Promote,
         "apply" => Act::Apply,
+        "policy" => Act::Policy,
         other => return Err(format!("a refusal's act {other} is none of timber's")),
     };
     let source: v1::Source = match row.get("source") {
@@ -1170,6 +1240,95 @@ mod tests {
             .expect("the store is open")
             .query("select * from policies order by seq")
             .unwrap()
+    }
+
+    /// `chuck`'s signed policy over `revision`, its envelope as made.
+    fn signed(revision: &str) -> SignedPolicy {
+        SignedPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new(revision),
+            policy: Digest::of(b"the policy file"),
+            envelope: Envelope::signed(
+                timber_seams::IN_TOTO,
+                format!("the policy at {revision}").into_bytes(),
+                timber_seams::Signature {
+                    signer: timber_seams::SignerId::new("chuck"),
+                    keyid: String::new(),
+                    sig: vec![7, 7],
+                    material: Some(serde_json::json!({ "bundle": "chuck's" })),
+                },
+            ),
+        }
+    }
+
+    /// A signed policy recorded twice is held once, by its envelope's
+    /// digest, and answered back in the order recorded, its envelope byte
+    /// for byte; another repository's are its own
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn a_signed_policy_recorded_twice_is_held_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let (app, site) = (
+                Keeping::new(&repository("App"), &[]),
+                Keeping::new(&repository("Site"), &[]),
+            );
+            let (app, site) = (
+                StoreKeeper::new(&store, &app, &reading),
+                StoreKeeper::new(&store, &site, &reading),
+            );
+            assert!(matches!(app.signed_policies(), Err(SeamError::Absent(_))));
+            for made in [signed("a"), signed("a"), signed("b")] {
+                app.record(&Record::SignedPolicy(made)).await.unwrap();
+            }
+            let held = app.signed_policies().unwrap();
+            assert_eq!(held.signed, vec![signed("a"), signed("b")]);
+            assert_eq!(held.read, Read::Source);
+            assert!(matches!(site.signed_policies(), Err(SeamError::Absent(_))));
+            let written = store
+                .leader()
+                .expect("the store is open")
+                .query("select * from signed_policies order by seq")
+                .unwrap();
+            assert_eq!(written.len(), 2, "{written:?}");
+            assert_eq!(written[0]["repository"], "acme/app");
+            assert_eq!(written[0]["revision"], "a");
+            assert_eq!(
+                written[0]["digest"],
+                serde_json::json!(signed("a").envelope.digest())
+            );
+        });
+    }
+
+    /// A refusal of the act `policy` is written as the event's act and
+    /// read back as it was recorded.
+    #[test]
+    fn a_refusal_of_the_act_policy_reads_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let keeper = StoreKeeper::new(&store, &keeping, &reading);
+            let refused = ActRefused {
+                act: Act::Policy,
+                branch: Some(Branch::new("main")),
+                revision: Some(Revision::new("4f2a9c1")),
+                component: None,
+                version: None,
+                channel: None,
+                installation: None,
+                index: None,
+                source: Source::new(Seam::Policy, "bound"),
+                words: "alice's signed policy counts for no channel".into(),
+                at: 1_793_000_000,
+            };
+            keeper
+                .record(&Record::Refusal(refused.clone()))
+                .await
+                .unwrap();
+            assert_eq!(keeper.refusals(), Ok(vec![refused]));
+        });
     }
 
     #[test]

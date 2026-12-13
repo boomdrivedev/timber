@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A refusal",
-  "description": "An act was refused: a publish, the gate's judgment of a version, a promotion or an apply, with the refusing source's words verbatim.",
+  "description": "An act was refused: a publish, the gate's judgment of a version, a promotion, an apply or the record of a signed policy, with the refusing source's words verbatim.",
   "x-permission": "timber.refuse",
   "type": "object",
   "additionalProperties": false,
@@ -22,9 +22,9 @@
   "properties": {
     "repository": { "$ref": "shared.schema.json#/$defs/repository" },
     "act": {
-      "description": "The act refused: a publish, the gate's judgment of a version, a promotion or an apply.",
+      "description": "The act refused: a publish, the gate's judgment of a version, a promotion, an apply or the record of a signed policy.",
       "type": "string",
-      "enum": ["publish", "accept", "promote", "apply"]
+      "enum": ["publish", "accept", "promote", "apply", "policy"]
     },
     "branch": {
       "description": "The branch the act was asked of, or null where it names none.",

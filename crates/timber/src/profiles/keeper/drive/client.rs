@@ -418,6 +418,10 @@ impl Keeper for Client {
         self.ask(false, Ask::Policies)
     }
 
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.ask(false, Ask::SignedPolicies)
+    }
+
     fn sync(&self) -> SeamResult<StoreSync> {
         self.ask(false, Ask::Sync)
     }
@@ -498,6 +502,25 @@ mod tests {
     }
 
     /// A publish of `version` of `lib` with its link, signed by `main`.
+    /// `chuck`'s signed policy over `4f2a9c1`, as made.
+    fn signed() -> timber_seams::SignedPolicy {
+        timber_seams::SignedPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
+            policy: Digest::of(b"the policy file"),
+            envelope: Envelope::signed(
+                timber_seams::IN_TOTO,
+                b"the policy at 4f2a9c1".to_vec(),
+                timber_seams::Signature {
+                    signer: timber_seams::SignerId::new("chuck"),
+                    keyid: String::new(),
+                    sig: vec![7],
+                    material: None,
+                },
+            ),
+        }
+    }
+
     fn linked(version: &str) -> Publish {
         let claim = timber_seams::Link {
             index: Digest::of(version.as_bytes()),
@@ -619,6 +642,14 @@ mod tests {
         };
         client.record(&Record::Refusal(refused.clone())).unwrap();
         assert_eq!(client.refusals().unwrap(), [refused]);
+        assert!(matches!(
+            client.signed_policies(),
+            Err(SeamError::Absent(_))
+        ));
+        client.record(&Record::SignedPolicy(signed())).unwrap();
+        let held = client.signed_policies().unwrap();
+        assert_eq!(held.signed, [signed()]);
+        assert_eq!(held.read, timber_seams::Read::Source);
         assert!(!client.holds_alone(), "the command opened the store");
         assert_eq!(leading.drives(), ["local"]);
         assert_eq!(starts.load(Ordering::SeqCst), 0);
@@ -664,6 +695,7 @@ mod tests {
         let client = Client::new(state.path(), &local(), &app(), &[], None, start);
         client.record(&Record::Publish(linked("0.2.0"))).unwrap();
         client.record(&Record::Policy(policy())).unwrap();
+        client.record(&Record::SignedPolicy(signed())).unwrap();
         assert!(client.holds_alone());
         assert_eq!(starts.load(Ordering::SeqCst), 0);
         drop(client);
@@ -671,6 +703,7 @@ mod tests {
         let again = Client::new(state.path(), &local(), &app(), &[], None, start);
         assert_eq!(again.published(None).unwrap(), [linked("0.2.0")]);
         assert_eq!(again.policies().unwrap(), [policy()]);
+        assert_eq!(again.signed_policies().unwrap().signed, [signed()]);
         assert!(matches!(again.chain(&beta()), Err(SeamError::Absent(_))));
     }
 

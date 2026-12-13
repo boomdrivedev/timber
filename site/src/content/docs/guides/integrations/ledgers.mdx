@@ -152,8 +152,9 @@ both, and never chooses between them.
 | `Published` | one publish: the component, version, tag, revision, branch and index, the store it went to, the commits its notes were rendered from, and the publish's signed link to its landing whole, its envelope as signed with its digest; an event written before links holds none and reads as written |
 | `Promoted` | one promotion claim of a channel, as its signer signed it, and the predecessor it names |
 | `Reported` | one apply's report of an installation, as its host signed it, with the index it is about |
-| `Refused` | one refusal of a publish, a move, the policy's or a person's, or an apply, with the refusing source and its words; a refusal the gate recorded before stays readable as it was |
+| `Refused` | one refusal of a publish, a move, the policy's or a person's, an apply, or the record of a signed policy, with the refusing source and its words; a refusal the gate recorded before stays readable as it was |
 | `Declared` | the policy a landing declares: each installation with its component, the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with the channel it is bound to, the installations it comes after and its gate: its `policy`, `auto` or `manual`, its `require`, each claim a move into it requires, the claims each version requires first, by kind, check or installation and the names of its signers, and its `approvers`, by member id; the publish records it, held once where the repository's newest declares the same |
+| `PolicySigned` | one member's signed policy: the branch, the landed revision and the digest of the policy file there, and the claim of the kind `policy_change` whole, its envelope as the member signed it, with its digest; held once by that digest |
 
 The cloud reads a repository's installations, the channel each follows,
 what runs its apply and its address, from the repository's newest
@@ -173,6 +174,18 @@ An installation's row names no gate: the channel it follows carries it.
 An apply still reads the policy from the landed revision, and a move
 still reads its gate there, so a `Declared` event moves nothing.
 
+A `PolicySigned` event takes the permission `timber.promote`, the
+permission of a `Promoted` event: both record what a member signed
+about who moves a channel, so a host that may record a person's move
+may record the signed policy that decides who signs one. Its table is
+`signed_policies`, a row for each event by its sequence, naming the
+repository, the branch, the revision, the policy's digest, the
+envelope's digest and the envelope. A store written before signed
+policies opens with an empty `signed_policies` table, and its other
+events read as written. Each check of a person's move reads the signed
+policies from this table, and calls no service, to work out the
+channel's counted approvers.
+
 Version 1 names what follows a channel an installation. Only beta
 releases carry it, so it changed in place: a store's `Declared`,
 `Reported` and `Refused` events written before it did no longer check
@@ -191,9 +204,11 @@ root alone; a carry appends nothing.
 ## The keeper
 
 The core reaches the store through one seam, the keeper: it appends and
-reads chains, records a publish, a report, a refusal or a policy, and
-answers the publishes, the reports, the refusals, the policies and the
-sync (120, 121). It answers each publish with its link byte for byte,
+reads chains, records a publish, a report, a refusal, a policy or a
+signed policy, and answers the publishes, the reports, the refusals, the
+policies, the signed policies and the sync (120, 121). It answers the
+signed policies in the order recorded and as a chain is read: as last
+read, saying when, where the store is not read from its source. It answers each publish with its link byte for byte,
 held to its digest, or with none where it was recorded with none, and
 holds a publish once by its component and version whatever link a later
 record of it carries. It writes a policy only where the repository's newest

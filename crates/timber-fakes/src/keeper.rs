@@ -2,18 +2,19 @@
 //! (a-channel-is-its-component-and-its-name), a chain of promotion
 //! claims, each held with the predecessor it named, and the chain as it
 //! last answered it, which it answers as last read once made
-//! unreachable; and beside the chains, each publish, report, refusal and
-//! policy it is given, in memory, and the sync a test sets, no backend
-//! where it sets none
-//! (timbers-records-are-events-of-its-store-for-each-drive).
+//! unreachable; and beside the chains, each publish, report, refusal,
+//! policy and signed policy it is given, in memory, and the sync a test
+//! sets, no backend where it sets none
+//! (timbers-records-are-events-of-its-store-for-each-drive,
+//! a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport,
-    HeldReports, InstallationName, InstallationReport, Keeper, Publish, Read, Record,
-    RepositoryName, Seam, SeamError, SeamResult, StoreSync, Why,
+    HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, Keeper, Publish, Read,
+    Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy, StoreSync, Why,
 };
 
 use crate::{Fake, Fault, Times, NOW};
@@ -28,19 +29,21 @@ pub enum KeeperOp {
     Reports,
     Refusals,
     Policies,
+    SignedPolicies,
     Sync,
     Read,
     Across,
 }
 
 /// The act of a record, which a test faults apart from the others: a
-/// publish, a report, a refusal or a policy.
+/// publish, a report, a refusal, a policy or a signed policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recording {
     Publish,
     Report,
     Refusal,
     Policy,
+    SignedPolicy,
 }
 
 impl Recording {
@@ -50,6 +53,7 @@ impl Recording {
             Record::Report(_) => Recording::Report,
             Record::Refusal(_) => Recording::Refusal,
             Record::Policy(_) => Recording::Policy,
+            Record::SignedPolicy(_) => Recording::SignedPolicy,
         }
     }
 }
@@ -74,10 +78,11 @@ struct Interposed {
 /// Each channel's chain, in the order held; the claims other hosts append
 /// between the fake's own appends; per channel, the claims it
 /// last answered and when, by the fakes' clock, [`NOW`]; each publish,
-/// report, refusal and policy recorded, in order; per installation and component,
-/// the reports it last answered and when; when its own read last answered
-/// from the source; the sync it answers; and the words it answers with
-/// once unreachable.
+/// report, refusal, policy and signed policy recorded, in order; per
+/// installation and component, the reports it last answered and when;
+/// when it last answered the signed policies from the source; when its own
+/// read last answered from the source; the sync it answers; and the words
+/// it answers with once unreachable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeeperState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
@@ -87,7 +92,9 @@ pub struct KeeperState {
     reports: Vec<InstallationReport>,
     refusals: Vec<ActRefused>,
     policies: Vec<DeclaredPolicy>,
+    signed: Vec<SignedPolicy>,
     reported: BTreeMap<(InstallationName, ComponentName), (Vec<HeldReport>, u64)>,
+    signed_answered: Option<u64>,
     read: Option<u64>,
     sync: StoreSync,
     unreachable: Option<String>,
@@ -96,12 +103,13 @@ pub struct KeeperState {
 
 impl KeeperState {
     /// The latest moment the keeper answered from the source: its read,
-    /// a chain or reports.
+    /// a chain, reports or the signed policies.
     fn last_read(&self) -> Option<u64> {
         self.read
             .into_iter()
             .chain(self.answered.values().map(|(_, at)| *at))
             .chain(self.reported.values().map(|(_, at)| *at))
+            .chain(self.signed_answered)
             .max()
     }
 
@@ -125,7 +133,9 @@ impl Default for KeeperState {
             reports: Vec::new(),
             refusals: Vec::new(),
             policies: Vec::new(),
+            signed: Vec::new(),
             reported: BTreeMap::new(),
+            signed_answered: None,
             read: None,
             sync: StoreSync::NoBackend,
             unreachable: None,
@@ -272,6 +282,11 @@ impl FakeKeeper {
     pub fn policies_recorded(&self) -> Vec<DeclaredPolicy> {
         self.state().policies.clone()
     }
+
+    /// Every signed policy held, in the order recorded, read with no call.
+    pub fn signed_recorded(&self) -> Vec<SignedPolicy> {
+        self.state().signed.clone()
+    }
 }
 
 impl Keeper for FakeKeeper {
@@ -375,8 +390,14 @@ impl Keeper for FakeKeeper {
         )
     }
 
+    /// A signed policy's call names its envelope's digest beside it.
     fn record(&self, record: &Record) -> SeamResult<()> {
-        let given = json!({ "record": record });
+        let given = match record {
+            Record::SignedPolicy(signed) => {
+                json!({ "record": record, "digest": signed.envelope.digest() })
+            }
+            _ => json!({ "record": record }),
+        };
         self.ask(KeeperOp::Record, given, "the record", |s, source| {
             let act = Recording::of(record);
             if let Some(i) = s.recording.iter().position(|(a, _, _)| *a == act) {
@@ -408,6 +429,12 @@ impl Keeper for FakeKeeper {
                     }
                 }
                 Record::Refusal(refused) => s.refusals.push(refused.clone()),
+                Record::SignedPolicy(signed) => {
+                    let digest = signed.envelope.digest();
+                    if !s.signed.iter().any(|h| h.envelope.digest() == digest) {
+                        s.signed.push(signed.clone());
+                    }
+                }
                 Record::Policy(policy) => {
                     // Only while reachable does the keeper read its newest
                     // policy from the source; once not, it keeps the policy
@@ -529,6 +556,44 @@ impl Keeper for FakeKeeper {
                     return Err(SeamError::absent(source, "policies"));
                 }
                 Ok(s.policies.clone())
+            },
+        )
+    }
+
+    /// From the source where reachable, the moment kept, absent where it
+    /// holds none; once unreachable, every signed policy held as last read
+    /// at the latest moment it answered from the source, and unreadable
+    /// with the words where it answered none.
+    fn signed_policies(&self) -> SeamResult<HeldSignedPolicies> {
+        self.ask(
+            KeeperOp::SignedPolicies,
+            json!({}),
+            "the signed policies",
+            |s, source| {
+                if let Some(words) = &s.unreachable {
+                    return match s.last_read() {
+                        Some(at) => Ok(HeldSignedPolicies {
+                            signed: s.signed.clone(),
+                            read: Read::Kept {
+                                at,
+                                said: words.clone(),
+                            },
+                        }),
+                        None => Err(SeamError::unreadable(
+                            source,
+                            "the signed policies",
+                            Some(words.clone()),
+                        )),
+                    };
+                }
+                s.signed_answered = Some(NOW);
+                if s.signed.is_empty() {
+                    return Err(SeamError::absent(source, "signed policies"));
+                }
+                Ok(HeldSignedPolicies {
+                    signed: s.signed.clone(),
+                    read: Read::Source,
+                })
             },
         )
     }
@@ -738,5 +803,83 @@ mod tests {
             other => panic!("a keeper never read answered its policies {other:?}"),
         }
         assert_eq!(never.policies_recorded(), [policy("4f2a9c1")]);
+    }
+
+    fn signed(revision: &str) -> SignedPolicy {
+        SignedPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new(revision),
+            policy: Digest::of(b"the policy"),
+            envelope: Envelope::signed("t", revision.as_bytes().to_vec(), {
+                timber_seams::Signature {
+                    signer: timber_seams::SignerId::new("chuck"),
+                    keyid: String::new(),
+                    sig: vec![1],
+                    material: None,
+                }
+            }),
+        }
+    }
+
+    /// A signed policy recorded is named in the calls with its revision
+    /// and its envelope's digest, and answered back; recorded twice, it
+    /// is held once (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn a_signed_policy_is_kept_once_by_its_envelopes_digest() {
+        let keeper = FakeKeeper::new();
+        assert!(matches!(
+            keeper.signed_policies(),
+            Err(SeamError::Absent(_))
+        ));
+        let made = signed("4f2a9c1");
+        keeper.record(&Record::SignedPolicy(made.clone())).unwrap();
+        keeper.record(&Record::SignedPolicy(made.clone())).unwrap();
+        let call = keeper
+            .calls()
+            .into_iter()
+            .find(|c| c.op == KeeperOp::Record)
+            .unwrap();
+        assert_eq!(call.given["record"]["revision"], "4f2a9c1");
+        assert_eq!(call.given["digest"], json!(made.envelope.digest()));
+        assert_eq!(
+            keeper.signed_policies().unwrap(),
+            HeldSignedPolicies {
+                signed: vec![made],
+                read: Read::Source,
+            }
+        );
+    }
+
+    /// Once unreachable, the signed policies held are answered as last
+    /// read, at the moment last read and with the words set; and a record
+    /// of one scripted refused holds none.
+    #[test]
+    fn signed_policies_are_answered_as_last_read_and_a_record_scripted_refused_holds_none() {
+        let keeper = FakeKeeper::new();
+        keeper.record(&Record::SignedPolicy(signed("a"))).unwrap();
+        keeper.signed_policies().unwrap();
+        keeper.unreachable("connection refused");
+        assert_eq!(
+            keeper.signed_policies().unwrap(),
+            HeldSignedPolicies {
+                signed: vec![signed("a")],
+                read: Read::Kept {
+                    at: NOW,
+                    said: "connection refused".into(),
+                },
+            }
+        );
+        let refused = FakeKeeper::new();
+        refused.fault_recording(
+            Recording::SignedPolicy,
+            Fault::Refused("no".into()),
+            Times::Once,
+        );
+        assert!(matches!(
+            refused.record(&Record::SignedPolicy(signed("a"))),
+            Err(SeamError::Refused(_))
+        ));
+        assert_eq!(refused.signed_recorded(), vec![]);
+        refused.record(&Record::Refusal(refusal())).unwrap();
     }
 }

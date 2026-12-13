@@ -23,19 +23,15 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
 use clap::{ArgGroup, Args};
 use timber_core::{
     promote, record_signed, Asked, Followed, Mirrored, PromoteAsk, Promoted, RecordAsk, To,
 };
 use timber_seams::{
-    Branch, ChannelName, ComponentName, Envelope, Moved, Seam, SeamError, SeamResult, Signature,
-    SignerId, Source, Version,
+    Branch, ChannelName, ComponentName, Envelope, Moved, SeamError, SeamResult, SignerId, Version,
 };
 
-use crate::profiles::signer::passkey;
-
+use crate::commands::bundle::{member_of, read_bundle};
 use crate::commands::now;
 use crate::{render, Binding};
 
@@ -123,75 +119,6 @@ fn record(
     )
 }
 
-/// The signer the one signature of `envelope` names.
-fn member_of(envelope: &Envelope) -> SignerId {
-    envelope
-        .sole()
-        .map_or_else(|| SignerId::new(""), |s| s.signer.clone())
-}
-
-/// The file at `path` read as a Sigstore bundle holding a DSSE envelope
-/// with one signature, into timber's envelope: its payload type and
-/// payload, and one signature carrying the bundle's verification material,
-/// its key id as written, named for the member its certificate's passkey
-/// extension names, or the public key's hint where the bundle names a key
-/// and no certificate. Nothing is verified: the name decides nothing at
-/// any check (core.7). Unreadable naming the path, with the reader's or
-/// the parser's words, where the file cannot be read or holds no such
-/// bundle.
-pub fn read_bundle(path: &Path) -> SeamResult<Envelope> {
-    let source = Source::new(Seam::Signer, "bundle");
-    let unreadable =
-        |words: String| SeamError::unreadable(&source, path.display().to_string(), Some(words));
-    let text = std::fs::read_to_string(path).map_err(|e| unreadable(e.to_string()))?;
-    let bundle = sigstore_types::Bundle::from_json(&text).map_err(|e| unreadable(e.to_string()))?;
-    let json: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
-    let dsse = &json["dsseEnvelope"];
-    if !dsse.is_object() {
-        return Err(unreadable(
-            "the bundle holds no DSSE envelope, and a signed move is one".into(),
-        ));
-    }
-    let field = |value: &serde_json::Value, what: &str| -> SeamResult<String> {
-        value
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| unreadable(format!("the bundle's DSSE envelope names no {what}")))
-    };
-    let decoded = |value: &serde_json::Value, what: &str| -> SeamResult<Vec<u8>> {
-        STANDARD
-            .decode(field(value, what)?)
-            .map_err(|e| unreadable(format!("the bundle's DSSE {what} is no base64: {e}")))
-    };
-    let signatures = dsse["signatures"].as_array().map_or(&[][..], Vec::as_slice);
-    let [held] = signatures else {
-        return Err(unreadable(format!(
-            "the bundle's DSSE envelope holds {} signatures, and a signed move holds one",
-            signatures.len()
-        )));
-    };
-    let signer = passkey::named_member(&bundle)
-        .map(|member| SignerId::new(member.as_str()))
-        .or_else(|| {
-            json["verificationMaterial"]["publicKey"]["hint"]
-                .as_str()
-                .filter(|hint| !hint.is_empty())
-                .map(SignerId::new)
-        })
-        .unwrap_or_else(|| SignerId::new(""));
-    Ok(Envelope::signed(
-        &field(&dsse["payloadType"], "payload type")?,
-        decoded(&dsse["payload"], "payload")?,
-        Signature {
-            signer,
-            keyid: held["keyid"].as_str().unwrap_or_default().to_string(),
-            sig: decoded(&held["sig"], "signature")?,
-            material: Some(json["verificationMaterial"].clone()),
-        },
-    ))
-}
-
 fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Asked> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
@@ -220,6 +147,7 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
             from,
             predecessor,
             policy,
+            waits,
             ..
         }) => {
             match (from, predecessor) {
@@ -237,6 +165,9 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
                     policy.revision
                 )?,
             }
+            if let Some(waits) = waits {
+                render::waits(out, "  ", channel, waits)?;
+            }
             writeln!(
                 out,
                 "a member signs the move with their passkey, and timber promote --signed records it"
@@ -246,10 +177,15 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
             channel,
             at,
             store: mirrored,
+            waits,
             ..
         }) => {
             write!(out, "{channel} is at {} already; ", self::moved(at))?;
-            store(out, mirrored)
+            store(out, mirrored)?;
+            match waits {
+                Some(waits) => render::waits(out, "  ", channel, waits),
+                None => Ok(()),
+            }
         }
     }
 }
@@ -311,6 +247,7 @@ fn text_signed(
             claim,
             predecessor,
             store: mirrored,
+            waits,
             ..
         }) => {
             match (from, predecessor) {
@@ -326,16 +263,25 @@ fn text_signed(
                     self::moved(to)
                 )?,
             }
-            store(out, mirrored)
+            store(out, mirrored)?;
+            match waits {
+                Some(waits) => render::waits(out, "  ", channel, waits),
+                None => Ok(()),
+            }
         }
         Ok(Promoted::There {
             channel,
             at,
             store: mirrored,
+            waits,
             ..
         }) => {
             write!(out, "{channel} is at {} already; ", self::moved(at))?;
-            store(out, mirrored)
+            store(out, mirrored)?;
+            match waits {
+                Some(waits) => render::waits(out, "  ", channel, waits),
+                None => Ok(()),
+            }
         }
     }
 }

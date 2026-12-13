@@ -46,6 +46,7 @@ mod nix_cache;
 mod npm_projection;
 mod npm_served;
 mod policy_file;
+mod policy_signed;
 mod pool_run_publish;
 mod promote;
 mod prune;

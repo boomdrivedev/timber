@@ -142,6 +142,7 @@ impl Command {
             Command::Apply(args) => args.drive.as_deref(),
             Command::Rebuild(args) => args.drive.as_deref(),
             Command::Status(args) => args.drive.as_deref(),
+            Command::Policy(args) => args.drive.as_deref(),
             _ => None,
         }
     }
