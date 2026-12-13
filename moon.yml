@@ -173,12 +173,13 @@ tasks:
     command: 'sh check-hooks.sh'
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, cache: false}
-  # The Claude Code marketplace, which spans the plugins: it validates, and
-  # every plugin it lists has a manifest. Each plugin's own checks are its
-  # project's (plugins/*/moon.yml).
+  # The Claude Code marketplace, which spans the plugins: it validates, over
+  # a copy whose entries and manifests name a version since the tree's name
+  # none (plugins/validate.sh), and every plugin it lists has a manifest.
+  # Each plugin's own checks are its project's (plugins/*/moon.yml).
   marketplace:
     command: 'plugins/check-marketplace.sh'
-    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/**/*', '/plugins/check-marketplace.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/**/*', '/plugins/check-marketplace.sh', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Each task that builds a binary of the workspace builds it in a target
@@ -199,34 +200,26 @@ tasks:
     inputs: ['/check-targets.sh', '/check-targets-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # Every file that carries timber's version gives the workspace's, 0.0.0
-  # on main, and the writer a release's commit runs, set-version.sh, run on
-  # a scratch copy, writes a release's version into each and changes
-  # nothing else (check-versions.sh;
-  # timbers-own-github-release-tags-a-release-commit). jq is devenv's.
+  # No file of the tree carries timber's version, and nothing of it makes a
+  # version, a tag or a release, which timber's publish names and tags
+  # (no-file-of-a-tree-carries-a-version,
+  # a-versions-tag-names-the-commit-that-main-landed; check-versions.sh): no
+  # Cargo manifest, Claude Code manifest or marketplace entry gives a
+  # version, the herdr manifest gives `unversioned`, cliff.toml names no
+  # bump and no output, no workflow line tags or releases, CI's build job
+  # holds the binary to the commit it built, and its conventional job starts
+  # at the newest tag by version. jq is devenv's.
   versions:
     command: 'sh check-versions.sh'
-    inputs: ['/Cargo.toml', '/Cargo.lock', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/set-version.sh', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # A release's tag names the release commit release-commit.sh makes, one
-  # id wherever it runs, proved in scratch repositories; and a build takes
-  # timber's version from its tree alone (check-release.sh;
-  # timbers-own-github-release-tags-a-release-commit). git and jq are
-  # devenv's, and it needs no credential.
-  release:
-    command: 'sh check-release.sh'
-    inputs: ['/set-version.sh', '/release-commit.sh', '/check-release.sh', '/Cargo.toml', '/Cargo.lock', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/.github/workflows/ci.yml', '/flake.nix', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
-  # The next version, reckoned by next-version.sh on scratch repositories
-  # laid out as the releases lay out timber's: a second push reckoned once
-  # the first's tag is pushed is the next version, and a run whose commit
-  # a later release already holds releases nothing (check-next-version.sh).
-  # git-cliff is devenv's (tools-at-their-pinned-versions), and it needs no
-  # credential (no-gate-check-needs-a-persons-sign-in).
-  next-version:
-    command: 'sh check-next-version.sh'
-    inputs: ['/next-version.sh', '/check-next-version.sh', '/cliff.toml', '/devenv.nix', '/devenv.lock']
+  # check-versions.sh's cases, each a scratch copy of the files
+  # root:versions reads with one break of the spec versioning's cases
+  # planted, check its exit and its words, which name the file
+  # (no-file-of-a-tree-carries-a-version; check-versions-cases.sh).
+  versions-cases:
+    command: 'sh check-versions-cases.sh'
+    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/check-versions.sh', '/check-versions-cases.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

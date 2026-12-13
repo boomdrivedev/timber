@@ -1,15 +1,13 @@
 # nix:test: each system's timber-verify-wasm, timber's check of a drive's
-# export as a WebAssembly module, at the tree's version, built by the script
-# that verify:module builds it with, with the wasm-bindgen CLI at the
-# version Cargo.lock locks
-# (booms-flake-gives-booms-webassembly-judge-as-a-package) and the wasm-opt
+# export as a WebAssembly module, built by the script that verify:module
+# builds it with, with the wasm-bindgen CLI at the version Cargo.lock
+# locks (booms-flake-gives-booms-webassembly-judge-as-a-package) and the wasm-opt
 # of the binaryen release devenv.nix asserts
 # (booms-webassembly-judge-is-built-for-size). Boom's nix/tests/packages.nix
 # for its judge, for timber-verify.
 t:
 let
   inherit (t) lib outputs systems;
-  workspace = (builtins.fromTOML (builtins.readFile ../../Cargo.toml)).workspace.package;
   # The version Cargo.lock locks for the crate wasm-bindgen.
   wasmBindgen =
     (lib.findFirst (locked: locked.name == "wasm-bindgen") {
@@ -32,16 +30,6 @@ let
   module = system: outputs.packages.${system}.timber-verify-wasm or { };
 in
 {
-  "The WebAssembly module is at the tree's version" = lib.concatMap (
-    system:
-    let
-      version = (module system).version or "none";
-    in
-    t.expect (
-      version == workspace.version
-    ) "packages.${system}.timber-verify-wasm names ${version}, not the tree's ${workspace.version}"
-  ) given;
-
   "The WebAssembly module is built by the crate's script" = lib.concatMap (
     system:
     let

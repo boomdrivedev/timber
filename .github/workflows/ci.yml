@@ -1,38 +1,21 @@
-# timber on GitHub: the flake builds on macOS and Linux, the fast layer
-# runs in the devenv shell a session uses, and each push to main that
-# git-cliff finds a new version in is released (cliff.toml). timber's own
-# gate is sluice (.config/sluice.toml); this is the public build.
-#
-# The version lives in the tree. main's names 0.0.0, and a release's tag
-# names a release commit, cut from the pushed commit, that writes the
-# release's version into every file that carries timber's
-# (release-commit.sh, set-version.sh). The version, binaries and release
-# jobs each make that commit, one id wherever it is made, and the
-# binaries are built from it with nothing given, so a build of the tag,
-# here or anywhere, says the release's version
-# (timbers-own-github-release-tags-a-release-commit). The binaries are
-# cargo's, built as sluice's binaries job builds sluice's, on runners
-# with no Nix: Linux's static against musl, so each release's Linux
-# binary runs on a GitHub-hosted runner with no Nix
-# (a-timber-release-runs-on-a-runner-with-no-nix). The flake's package
-# still builds timber for Nix hosts.
+# timber on GitHub: the flake builds on macOS and Linux, and the fast
+# layer runs in the devenv shell a session uses. timber's own gate is
+# sluice (.config/sluice.toml); this is the public build. It makes no
+# version, tag or release: timber's publish names each version of a
+# landing on main from its Conventional Commits under cliff.toml and tags
+# the commit main landed, so a tag of timber's publish names a commit of
+# main's history (no-file-of-a-tree-carries-a-version,
+# a-versions-tag-names-the-commit-that-main-landed,
+# a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it).
+# The tree names no version, and the binary names the revision it was
+# built from and its build, never a version
+# (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
-
-# The runs of pushes to main go one at a time, in the order they were
-# pushed, each waiting for the one before it to end: so a run's version
-# job reckons from the tags the release before it pushed, and two pushes
-# never reckon one tag. GitHub keeps one run waiting: a push that comes
-# while one waits takes its place, and the run it replaces is cancelled,
-# its commits released by the later run, whose range runs from the newest
-# tag. A pull request's run waits for no other.
-concurrency:
-  group: ${{ github.event_name == 'push' && 'release' || format('pull-request-{0}', github.run_id) }}
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -47,14 +30,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: cachix/install-nix-action@v31
-      # main's tree names 0.0.0, the version no release has: the package
-      # says it, and the binary names the commit built and no version.
+      # The package names no version, and its binary names the commit
+      # built and no version (timbers-binary-names-its-revision-and-its-build).
       - run: |
-          version="$(nix eval --raw .#default.version)"
-          [ "$version" = 0.0.0 ] || {
-            echo "the package's version is $version, and main's tree names 0.0.0" >&2
-            exit 1
-          }
           nix build .#default --print-build-logs
           said="$(./result/bin/timber --version)"
           case "$said" in
@@ -95,10 +73,12 @@ jobs:
       - run: devenv shell -- moon run ':#check-fast'
 
   # The commits since the last release are conventional (.versionrc): a
-  # session can skip the commit-msg hook, and git-cliff releases from them.
-  # Merge commits are not checked. The last release is the newest v* tag
-  # by version, which names a release commit off main's history whose
-  # parent is the commit it released, so the range is what main took since.
+  # session can skip the commit-msg hook, and timber's publish names each
+  # version from them under cliff.toml; timber's CI makes none. Merge
+  # commits are not checked. The last release is the newest v* tag by
+  # version. A tag of timber's publish names a commit of main's history,
+  # and the tags up to v0.16.0 name release commits off main whose parent
+  # is a commit of main, so the range is what main took since.
   conventional:
     runs-on: ubuntu-latest
     steps:
@@ -109,149 +89,3 @@ jobs:
       - run: |
           last="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
           nix shell --inputs-from . nixpkgs#convco -c convco check ${last:+"$last..HEAD"}
-
-  # The next version from the commits since the newest v* tag, the tags
-  # the run holds as it starts, whose range `--unreleased` starts at that
-  # tag, off main's history; empty when it is already tagged
-  # (next-version.sh). Where it is new, the release commit of it, whose id
-  # the binaries and release jobs make again and hold theirs to. This job
-  # has Nix and the binaries job none, so it holds the flake's package to
-  # the release's version on the release commit.
-  version:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.next.outputs.tag }}
-      commit: ${{ steps.next.outputs.commit }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: cachix/install-nix-action@v31
-      - id: next
-        run: |
-          tag="$(nix shell --inputs-from . nixpkgs#git-cliff -c sh next-version.sh)"
-          if [ -n "$tag" ]; then
-            sh release-commit.sh "${tag#v}"
-            version="$(nix eval --raw .#default.version)"
-            [ "$version" = "${tag#v}" ] || {
-              echo "the package's version on the release commit is $version, and the release's ${tag#v}" >&2
-              exit 1
-            }
-            echo "tag=$tag" >> "$GITHUB_OUTPUT"
-            echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          fi
-
-  # The binary for each platform, built from the tree the release commit
-  # holds, the pushed commit with the release's version written, so it
-  # names the commit the tag names. This is sluice's binaries job, the
-  # family's one form of it: cargo builds by rust-toolchain.toml's Rust on
-  # a runner with no Nix, Linux's binaries static against musl and macOS's
-  # linked only to the system's libraries. The job installs no Nix, so its
-  # run of each binary is where no Nix is, and a Linux binary that asks
-  # for a program interpreter fails it: such a binary loads a library,
-  # which a runner may lack
-  # (a-timber-release-runs-on-a-runner-with-no-nix).
-  binaries:
-    if: needs.version.outputs.tag != ''
-    needs: [version, build, fast, conventional]
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-            system: x86_64-linux
-            target: x86_64-unknown-linux-musl
-          - os: ubuntu-24.04-arm
-            system: aarch64-linux
-            target: aarch64-unknown-linux-musl
-          - os: macos-latest
-            system: aarch64-darwin
-            target: aarch64-apple-darwin
-    runs-on: ${{ matrix.os }}
-    env:
-      TARGET: ${{ matrix.target }}
-      TAG: ${{ needs.version.outputs.tag }}
-      COMMIT: ${{ needs.version.outputs.commit }}
-    steps:
-      - uses: actions/checkout@v5
-      # The release commit, made again on the pushed commit: the version
-      # job's or nothing. Its tree gives the release's version, and git's
-      # HEAD the revision the binary names.
-      - run: |
-          sh release-commit.sh "${TAG#v}"
-          made="$(git rev-parse HEAD)"
-          [ "$made" = "$COMMIT" ] || {
-            echo "the release commit made here is $made, and the version job's $COMMIT" >&2
-            exit 1
-          }
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: |
-          if ! command -v rustup >/dev/null; then
-            curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          rustup toolchain install
-          rustup target add "$TARGET"
-      # Built from the release commit's tree with nothing given.
-      - run: cargo build --release --locked -p timber --target "$TARGET"
-      - run: |
-          said="$("target/$TARGET/release/timber" --version)"
-          case "$said" in
-          "timber revision $COMMIT, built by "*) echo "$said" ;;
-          *)
-            echo "timber --version says '$said', not revision $COMMIT and no version" >&2
-            exit 1
-            ;;
-          esac
-      # The program headers go to a file first, so a readelf that fails
-      # fails the step and is not read as a binary with no interpreter.
-      - if: runner.os == 'Linux'
-        run: |
-          readelf -lW "target/$TARGET/release/timber" > headers
-          if grep -F 'program interpreter' headers; then
-            echo "timber for $TARGET asks for a program interpreter, so it loads a library a runner may lack" >&2
-            exit 1
-          fi
-      - run: tar -czf "timber-${{ matrix.system }}.tar.gz" -C "target/$TARGET/release" timber
-      - uses: actions/upload-artifact@v4
-        with:
-          name: timber-${{ matrix.system }}
-          path: timber-${{ matrix.system }}.tar.gz
-
-  # git-cliff's notes for the range, main's, taken before the release
-  # commit; then the release commit, made again and held to the version
-  # job's, which the tag names. It pushes the tag alone and publishes the
-  # binaries under it. Nothing is committed to main, which only sluice
-  # lands, no branch is pushed and no tag is moved.
-  release:
-    needs: [version, binaries]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: cachix/install-nix-action@v31
-      - uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-      - run: |
-          nix shell --inputs-from . nixpkgs#git-cliff -c \
-            git-cliff --unreleased --tag "$TAG" --strip all > notes.md
-          sh release-commit.sh "${TAG#v}"
-          made="$(git rev-parse HEAD)"
-          [ "$made" = "$COMMIT" ] || {
-            echo "the release commit made here is $made, and the version job's $COMMIT" >&2
-            exit 1
-          }
-          git tag "$TAG"
-          git push origin "refs/tags/$TAG"
-          gh release create "$TAG" --verify-tag --title "$TAG" \
-            --notes-file notes.md timber-*.tar.gz
-        env:
-          TAG: ${{ needs.version.outputs.tag }}
-          COMMIT: ${{ needs.version.outputs.commit }}
-          GH_TOKEN: ${{ github.token }}
