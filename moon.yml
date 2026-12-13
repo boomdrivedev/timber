@@ -19,6 +19,7 @@ tasks:
     inputs:
       - '/**/*'
       - '!/target/**'
+      - '!/crates/timber/dist/**'
       - '!/**/.devenv/**'
       - '!/**/.devenv.flake.nix'
       - '!/**/devenv.local.nix'

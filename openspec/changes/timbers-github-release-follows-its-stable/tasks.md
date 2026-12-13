@@ -43,7 +43,7 @@ trial does (design.md, Migration Plan).
   on deneb naming `x86_64-linux` and `aarch64-darwin`, with no
   `crates/timber/dist/` made, and
   `devenv shell -- moon run root:lint-shellcheck` passes.
-- [ ] 1.4 `crates/timber/moon.yml` holds `dist-x86_64-linux` and
+- [x] 1.4 `crates/timber/moon.yml` holds `dist-x86_64-linux` and
   `dist-aarch64-linux`, each `sh crates/timber/dist.sh <system>` from the
   workspace root, with `CARGO_TARGET_DIR` set to
   `$workspaceRoot/target/dist-<system>`, the output
