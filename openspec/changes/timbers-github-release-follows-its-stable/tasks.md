@@ -29,7 +29,7 @@ trial does (design.md, Migration Plan).
   archive's static binary with it, and that nothing of it is on macOS.
   `bindgenHook` stays (design decision 4). True when
   `devenv shell -- moon run root:format` passes.
-- [ ] 1.3 `crates/timber/dist.sh <system>` is sluice's
+- [x] 1.3 `crates/timber/dist.sh <system>` is sluice's
   `crates/sluice/dist.sh` at `024439c75`, for timber: the systems
   `x86_64-linux` and `aarch64-linux` alone, `cargo build --release
   --locked -p timber --target <musl target>` in `$CARGO_TARGET_DIR`, a
