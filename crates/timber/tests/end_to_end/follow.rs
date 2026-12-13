@@ -204,7 +204,7 @@ impl Host {
             None,
             &self.repo().path,
             For::Verify,
-            &timber::profiles::ledger::drive::open::local(),
+            &timber::profiles::keeper::drive::open::local(),
             &bindings::KeeperPlace {
                 state: self.state.join("timber"),
                 accounts: None,
@@ -228,7 +228,7 @@ impl Host {
             None,
             &self.repo().path,
             For::Apply,
-            &timber::profiles::ledger::drive::open::local(),
+            &timber::profiles::keeper::drive::open::local(),
             &bindings::KeeperPlace {
                 state: self.state.join("timber"),
                 accounts: None,

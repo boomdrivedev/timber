@@ -101,7 +101,7 @@ impl Host {
 
     fn binding(&self) -> Binding {
         Binding {
-            drive: crate::profiles::ledger::drive::open::local(),
+            drive: crate::profiles::keeper::drive::open::local(),
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
@@ -1568,7 +1568,7 @@ fn declared(fakes: &Fakes, channel: &str) {
     );
 }
 
-/// `channel` promoted over `fakes`' ledger to each version in turn, each
+/// `channel` promoted over `fakes`' keeper to each version in turn, each
 /// from the one before, signed by the host as the fake signer signs,
 /// each satisfied by its version's acceptance; every claim's digest.
 fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
@@ -2978,7 +2978,7 @@ fn a_drive_of_no_drives_form_is_refused_naming_it_before_anything_is_read() {
 fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
     let host = Host::new();
     let mut d1 = host.binding();
-    d1.drive = crate::profiles::ledger::drive::open::drive(Some("d1"), None).unwrap();
+    d1.drive = crate::profiles::keeper::drive::open::drive(Some("d1"), None).unwrap();
     let (code, json) = run_over(&host, d1, &["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();

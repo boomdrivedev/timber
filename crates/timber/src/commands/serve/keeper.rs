@@ -23,9 +23,9 @@ use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
-use crate::profiles::ledger::drive::keeper::{Keeping, Reading, StoreKeeper};
-use crate::profiles::ledger::drive::open::{self, Accounts};
-use crate::profiles::ledger::drive::protocol::{answer, Answer, Asked, Hello};
+use crate::profiles::keeper::drive::keeper::{Keeping, Reading, StoreKeeper};
+use crate::profiles::keeper::drive::open::{self, Accounts};
+use crate::profiles::keeper::drive::protocol::{answer, Answer, Asked, Hello};
 
 /// How long the serving process waits for a store a command holds alone
 /// before it answers that store unreadable.
@@ -199,9 +199,9 @@ mod tests {
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
 
     use super::*;
-    use crate::profiles::ledger::drive::alone::Alone;
-    use crate::profiles::ledger::drive::open::{local, HOST_TOML};
-    use crate::profiles::ledger::drive::protocol::Ask;
+    use crate::profiles::keeper::drive::alone::Alone;
+    use crate::profiles::keeper::drive::open::{local, HOST_TOML};
+    use crate::profiles::keeper::drive::protocol::Ask;
 
     fn app() -> RepositoryName {
         RepositoryName {
@@ -329,8 +329,8 @@ mod tests {
             state.path(),
             &local(),
             None,
-            crate::profiles::ledger::drive::keeper::Keeping::new(&app(), &[]),
-            crate::profiles::ledger::drive::keeper::Reading::new(state.path(), &local(), false),
+            crate::profiles::keeper::drive::keeper::Keeping::new(&app(), &[]),
+            crate::profiles::keeper::drive::keeper::Reading::new(state.path(), &local(), false),
         );
         assert!(
             matches!(alone, Err(OpenError::Held(_))),

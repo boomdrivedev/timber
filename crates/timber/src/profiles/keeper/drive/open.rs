@@ -440,8 +440,8 @@ mod tests {
     use weir_resident::sync::Backend;
 
     use super::*;
-    use crate::profiles::ledger::drive::events::Event;
-    use crate::profiles::ledger::drive::keeper::{Keeping, Reading, StoreKeeper};
+    use crate::profiles::keeper::drive::events::Event;
+    use crate::profiles::keeper::drive::keeper::{Keeping, Reading, StoreKeeper};
     use timber_seams::{
         Branch, ComponentName, Digest, Envelope, Link, Publish, Record, RepositoryName, Revision,
         Signature, SignerId, Version, IN_TOTO,

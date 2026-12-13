@@ -13,9 +13,9 @@ fn crate_dir() -> PathBuf {
 }
 
 /// The folder weir writes timber's events into:
-/// `src/profiles/ledger/drive/events/`.
+/// `src/profiles/keeper/drive/events/`.
 pub fn generated() -> PathBuf {
-    crate_dir().join("src/profiles/ledger/drive/events")
+    crate_dir().join("src/profiles/keeper/drive/events")
 }
 
 /// The store's schema, `schema/` at the repository's root.

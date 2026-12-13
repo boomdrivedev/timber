@@ -445,7 +445,7 @@ mod tests {
 
     use super::*;
     use crate::commands::serve::keeper::Leading;
-    use crate::profiles::ledger::drive::open::{local, HOST_TOML};
+    use crate::profiles::keeper::drive::open::{local, HOST_TOML};
 
     fn app() -> RepositoryName {
         RepositoryName {

@@ -48,7 +48,7 @@ use timber_seams::{Branch, Ecosystem, SeamError, SeamResult, Source};
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host, host::Serving};
 use crate::commands::status::detached;
-use crate::profiles::ledger::drive::open;
+use crate::profiles::keeper::drive::open;
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]

@@ -4,7 +4,7 @@
 //! each-stores-events-have-one-schema-and-one-generator).
 
 // The Rust that `weir schema gen schema --rust
-// crates/timber/src/profiles/ledger/drive/events` writes. cli:schema-generated
+// crates/timber/src/profiles/keeper/drive/events` writes. cli:schema-generated
 // checks it byte for byte, so neither rustfmt nor a person edits it.
 #[rustfmt::skip]
 pub mod events;

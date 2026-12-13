@@ -114,10 +114,10 @@ fn promote(host: &Host, at: &Path, policy: &Revision, channel: &str, versions: &
 fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &[Moved]) {
     let channel = ChannelId::new(None, ChannelName::new(channel));
     let binding = host.bind(at).expect("the host binds");
-    let ledger = &binding.seams.keeper;
+    let keeper = &binding.seams.keeper;
     let ci = FakeSigner::new();
     ci.hold(&SignerId::new("ci"));
-    let mut head = timber_core::channel(ledger.as_ref(), &channel).unwrap();
+    let mut head = timber_core::channel(keeper.as_ref(), &channel).unwrap();
     for (n, to) in moves.iter().enumerate() {
         let (from, predecessor) = match &head {
             timber_core::Channel::At { head, chain, .. } => {
@@ -145,10 +145,10 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
         let envelope = ci
             .sign(&promotion.claim(policy.clone()), &SignerId::new("ci"))
             .unwrap();
-        ledger
+        keeper
             .append(&channel, &envelope, predecessor.as_ref())
             .unwrap();
-        head = timber_core::channel(ledger.as_ref(), &channel).unwrap();
+        head = timber_core::channel(keeper.as_ref(), &channel).unwrap();
     }
 }
 
@@ -340,14 +340,14 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
         &host,
         &widget(),
         &at,
-        &timber::profiles::ledger::drive::open::local(),
+        &timber::profiles::keeper::drive::open::local(),
     )
     .unwrap();
     name(
         &host,
         &gadget(),
         &second.repo.path,
-        &timber::profiles::ledger::drive::open::local(),
+        &timber::profiles::keeper::drive::open::local(),
     )
     .unwrap();
     promote(&host, &at, &policy, "beta", &["0.1.0", "0.2.0"]);
@@ -521,7 +521,7 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
         &host,
         &gizmo(),
         &at,
-        &timber::profiles::ledger::drive::open::local(),
+        &timber::profiles::keeper::drive::open::local(),
     )
     .unwrap();
 

@@ -75,8 +75,8 @@ impl Host {
     /// The keeper of the records of the repository at `repo` in the drive
     /// `local`'s store of the host's state directory, as the binary's
     /// binding keeps them; it holds the store until it is dropped.
-    fn keeper(&self, repo: &Path) -> timber::profiles::ledger::drive::client::Client {
-        use timber::profiles::ledger::drive::{client::Client, open};
+    fn keeper(&self, repo: &Path) -> timber::profiles::keeper::drive::client::Client {
+        use timber::profiles::keeper::drive::{client::Client, open};
         Client::of(
             &self.state.join("timber"),
             &open::local(),

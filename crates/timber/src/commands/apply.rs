@@ -482,7 +482,7 @@ mod tests {
 
         fn binding(&self) -> Binding {
             Binding {
-                drive: crate::profiles::ledger::drive::open::local(),
+                drive: crate::profiles::keeper::drive::open::local(),
                 seams: self.fakes.seams(),
                 store: Source::new(Seam::Store, "layout /srv/timber/layout"),
                 signer: Some(SignerId::new(HOST)),

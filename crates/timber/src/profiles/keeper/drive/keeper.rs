@@ -263,7 +263,7 @@ impl<'a> StoreKeeper<'a> {
         }
     }
 
-    /// The keeper's source: the ledger seam, timber's store for the drive.
+    /// The keeper's source: the keeper's seam, timber's store for the drive.
     pub fn source(&self) -> Source {
         Source::new(Seam::Keeper, format!("drive, {}", self.store.id()))
     }
@@ -1141,8 +1141,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_whose_source_is_the_keeper_is_written_as_the_ledger_and_reads_back_as_the_keeper()
-    {
+    fn the_keepers_seam_is_written_in_the_schemas_word_and_read_back_as_the_keeper() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let keeping = Keeping::new(&repository("App"), &[]);

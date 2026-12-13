@@ -29,7 +29,7 @@ use weir_resident::store::DriveId;
 
 use super::Bind;
 use crate::bindings::{self, For};
-use crate::profiles::ledger::drive::open::local;
+use crate::profiles::keeper::drive::open::local;
 use crate::Binding;
 
 /// The file of the repositories a checkout named, in the state directory.
@@ -124,7 +124,7 @@ impl Host {
             &bindings::KeeperPlace {
                 state: self.state.clone(),
                 accounts: self.accounts(),
-                start: crate::profiles::ledger::drive::client::detached(self.state.clone()),
+                start: crate::profiles::keeper::drive::client::detached(self.state.clone()),
             },
         )
     }

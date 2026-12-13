@@ -57,7 +57,8 @@ pub const ORIGIN: &str = "origin";
 /// (the-policy-is-read-from-a-landed-revision); the plain branch
 /// otherwise, a `HEAD` naming no commit yet among them; either over
 /// [`given_remote`]'s remote, which it answers beside the landing, so the
-/// given ledger is kept where the landing reads. Unreadable with git's
+/// keeper keeps the records of the repository the landing reads.
+/// Unreadable with git's
 /// words where git cannot open the repository
 /// (absent-refused-and-unreadable-are-three-answers), and as
 /// [`given_remote`] answers.

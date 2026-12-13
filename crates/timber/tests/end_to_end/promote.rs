@@ -116,7 +116,7 @@ impl Machine {
             None,
             &self.repo.path,
             command,
-            &timber::profiles::ledger::drive::open::local(),
+            &timber::profiles::keeper::drive::open::local(),
             &bindings::KeeperPlace {
                 state: self.state.join("timber"),
                 accounts: None,
@@ -368,7 +368,7 @@ fn a_promotion_in_one_checkout_is_read_in_another_from_the_drives_store_alone() 
     assert_eq!(
         b.repo.git(&["for-each-ref", "refs/timber/ledger"]),
         "",
-        "a ledger ref was written"
+        "a ref under refs/timber/ledger/ was written"
     );
     assert_eq!(
         files(&b.layout()),

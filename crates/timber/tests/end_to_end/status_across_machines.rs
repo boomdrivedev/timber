@@ -283,7 +283,7 @@ impl Two {
             None,
             &self.a.path,
             command,
-            &timber::profiles::ledger::drive::open::local(),
+            &timber::profiles::keeper::drive::open::local(),
             &self.place(),
         )
     }
@@ -298,7 +298,7 @@ impl Two {
             None,
             &self.b.path,
             For::Status,
-            &timber::profiles::ledger::drive::open::local(),
+            &timber::profiles::keeper::drive::open::local(),
             &self.place(),
         )
     }
@@ -356,7 +356,7 @@ fn serve_b(two: &Two) -> SocketAddr {
         &host,
         &repository,
         &two.b.path,
-        &timber::profiles::ledger::drive::open::local(),
+        &timber::profiles::keeper::drive::open::local(),
     )
     .unwrap();
     let address = free();
