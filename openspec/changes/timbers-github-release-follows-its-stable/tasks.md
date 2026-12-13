@@ -134,7 +134,7 @@ trial does (design.md, Migration Plan).
 
 ## 5. The pages
 
-- [ ] 5.1 `README.md`'s paragraph on releases says that main's gate
+- [x] 5.1 `README.md`'s paragraph on releases says that main's gate
   builds the two Linux archives on timber's pool, that CI's `publish`
   job publishes and follows each landing of `main`, and that timber's
   GitHub release follows `stable`. `CLAUDE.md`'s sentence on the gate

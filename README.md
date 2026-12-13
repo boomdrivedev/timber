@@ -122,8 +122,13 @@ devenv shell -- site-dev              # http://localhost:4321/
 timber's publish names each version of timber from the Conventional
 Commits that main landed, under `cliff.toml`, and tags the commit main
 landed. timber's tree names no version, and its binary names the
-revision it was built from. `devenv shell -- release-preview` shows the
-notes since the newest tag.
+revision it was built from. Main's gate builds the two Linux archives,
+`timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`, each on
+its own system on timber's pool of GitHub runners. CI's `publish` job
+publishes each landing of `main` from those builds and follows the
+version, which moves `beta`. timber's GitHub release follows `stable`,
+with the two archives as its assets (`.config/timber.toml`).
+`devenv shell -- release-preview` shows the notes since the newest tag.
 
 ## License
 
