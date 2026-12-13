@@ -114,7 +114,7 @@ trial does (design.md, Migration Plan).
 
 ## 4. root:release holds the wiring
 
-- [ ] 4.1 `check-release.sh [<root>]` is sluice's at `1c30b4b7f`, for
+- [x] 4.1 `check-release.sh [<root>]` is sluice's at `1c30b4b7f`, for
   timber's files, with the checks that design decision 9 adds. It fails
   one line `release: <what>` per finding, and passes over the tree.
   `root:release` runs it, tagged `check-fast`, with its inputs:
