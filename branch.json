@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-counts-a-signed-approver-change",
+  "log": "sluice/log@1",
+  "base": "7d2bea156fadcae395a10bda855edbbfe5436d2e",
+  "verified": true,
+  "covered_by": {
+    "at": "7d2bea156fadcae395a10bda855edbbfe5436d2e",
+    "result": "passed",
+    "ran": 16,
+    "replayed": 4
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "7d2bea156fadcae395a10bda855edbbfe5436d2e",
+  "kept": "2026-12-13T19:48:09Z"
+}
