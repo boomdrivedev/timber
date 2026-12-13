@@ -2,7 +2,8 @@
 
 The verify stage of `timbers-promotion-chain-holds-each-signed-promotion`,
 on `change/timbers-promotion-chain-holds-each-signed-promotion` at
-`2512aaa7`, cut from `bolt/timber-gates-and-chains-every-promotion`.
+`478492a`, cut from `bolt/timber-gates-and-chains-every-promotion`, which
+is at `1f22c59`, the branch's merge base.
 
 The work holds: the checks pass, every task is done, the change is
 valid, and each requirement and scenario of its specs is met.
@@ -10,31 +11,40 @@ valid, and each requirement and scenario of its specs is met.
 ## The checks
 
 `sluice exec bolt/timber-gates-and-chains-every-promotion` ran the checks
-that the branch's own changes affect since `e932f66` on the bolt, which
-is now at `1f22c59`. It passed 17 tasks and failed none, and recorded
-their results under their keys for `2512aaa`:
+that the branch's own changes affect since `1f22c59` on the bolt. It
+passed 17 tasks, one of them replayed, and failed none, and recorded 16
+results under their keys for `478492a`:
 
 `cli:lint`, `cli:schema-generated`, `cli:typecheck`, `conformance:lint`,
 `conformance:typecheck`, `core:lint`, `core:typecheck`, `fakes:lint`,
 `fakes:typecheck`, `nix:typecheck`, `root:format`, `root:lint-biome`,
-`root:lint-shellcheck`, `seams:lint`, `seams:typecheck`, `verify:lint`,
-`verify:typecheck`.
+`root:lint-shellcheck` (replayed), `seams:lint`, `seams:typecheck`,
+`verify:lint`, `verify:typecheck`.
 
-It said that the branch would conflict with the bolt as the bolt now
-stands, in `crates/timber-conformance/src/seams/keeper.rs`,
-`crates/timber-core/src/publish.rs` and
-`crates/timber-core/tests/core/publish.rs`. That conflict is the
-landing's, settled when the unit is brought to the bolt; it fails no
-check of this branch.
+It named no conflict with the bolt: the bolt's head is the branch's
+merge base.
 
 ## OpenSpec
 
 - `openspec instructions apply --change timbers-promotion-chain-holds-each-signed-promotion --json`:
-  state `all_done`, 12 of 12 tasks complete.
+  state `all_done`, 13 of 13 tasks complete.
 - `openspec validate timbers-promotion-chain-holds-each-signed-promotion --strict`:
   `Change 'timbers-promotion-chain-holds-each-signed-promotion' is valid`.
 
 ## The specs against the work
+
+**The base's gate.** `openspec/specs/` holds what the bolt holds at
+`1f22c59`, with no difference. What the bolt's
+`every-promotion-passes-one-gate` added to `conformance-suite`,
+`publishing` and `seam-contracts` is requirements of its own, already in
+the keeper's words, and no delta of this change modifies or renames
+them. The code the branch changed since its last verify, at `2512aaa`,
+is the bolt's own change at `1f22c59`, file for file and line for line,
+under the keeper's paths. Task 1.9 holds: the core's publish records the
+policy through `seams.keeper`; the keeper group's scenarios "a policy's
+gates recorded and read back" and "a gate changed by a later landing"
+take a `KeeperRig`; and the core's and the conformance's publish tests
+read `fakes.keeper` and `KeeperOp::Record`.
 
 **promotion.** *A move's appends stop at the first the keeper refuses*
 is met by `Kept::bring` and `moved` in `crates/timber-core/src/promotion.rs`,
@@ -88,8 +98,10 @@ names that hold `ledger` are the same three before and after:
 `a-ledger-table`,
 `a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved` and
 `the-ledger-is-a-signed-chain-held-behind-a-seam`. Where the site and
-the README still say "ledger", they mean the trust domain's ledger,
-which design 3 keeps.
+the README still say "ledger", they mean the trust domain's ledger, or
+name `[ledger]` and `refs/timber/ledger/`, which design 3 keeps; the
+bolt's words on a channel's gate in `guides/integrations/ledgers.mdx`
+add none.
 
 **Boom.** `timbers-store-names-the-keepers-seam-ledger-in-version-1@380e8d8d747f`
 is proposed, as task 3.1 asks.
