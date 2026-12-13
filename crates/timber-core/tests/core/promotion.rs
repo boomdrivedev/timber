@@ -1764,3 +1764,193 @@ fn a_persons_move_signed_in_a_ci_jobs_run_appends_nothing() {
     );
     nothing_appended(&world, before, refusals);
 }
+
+// Requirement: A move's appends stop at the first the keeper refuses;
+// An append the keeper refuses is the answer, never retried
+
+/// `lib` published once more, a feature after the head, as 0.3.0 by the
+/// host's identity, its index carrying the gate's acceptance and the
+/// second signer's rebuild as the other two do, and the gate's identity
+/// held again: its index.
+fn third(world: &World) -> Digest {
+    let later = world.next("feat: lib grows again");
+    world.fakes.signer.hold(&SignerId::new(world::HOST));
+    let third = index_of(
+        &world
+            .publish_one(&timber_core::Ask {
+                revision: later,
+                ..world.ask_for("lib")
+            })
+            .unwrap(),
+        "0.3.0",
+    );
+    attach(world, &third, GATE, ClaimKind::Acceptance, json!({}));
+    attach(
+        world,
+        &third,
+        REBUILD,
+        ClaimKind::Rebuild,
+        json!({ "matched": true }),
+    );
+    world.fakes.signer.hold(&SignerId::new(GATE));
+    third
+}
+
+/// Every envelope the fake keeper was given to append, in order.
+fn appends_given(world: &World) -> Vec<Envelope> {
+    world
+        .fakes
+        .keeper
+        .calls()
+        .iter()
+        .filter(|c| c.op == KeeperOp::Append)
+        .map(|c| serde_json::from_value(c.given["promotion"].clone()).unwrap())
+        .collect()
+}
+
+/// Whether the store was asked to attach a claim or move a name since
+/// `before` calls.
+fn store_written(world: &World, before: usize) -> bool {
+    world.fakes.store.calls()[before..]
+        .iter()
+        .any(|c| matches!(c.op, StoreOp::Attach | StoreOp::Name))
+}
+
+#[test]
+fn a_walk_refused_part_way_answers_the_refusal_naming_the_walked_claim_and_the_head() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two();
+    let third = third(&world);
+    let to_first = attached_promotion(
+        &world,
+        &chucks_device(),
+        (world::CHUCK, Some(Asker::Person)),
+        ("0.1.0", &first),
+        None,
+        None,
+    );
+    world.fakes.store.attach(&first, &to_first).unwrap();
+    let to_second = attached_promotion(
+        &world,
+        &chucks_device(),
+        (world::CHUCK, Some(Asker::Person)),
+        ("0.2.0", &second),
+        Some(("0.1.0", &first)),
+        Some(to_first.digest()),
+    );
+    world.fakes.store.attach(&second, &to_second).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), &second, None)
+        .unwrap();
+    assert!(matches!(
+        world.fakes.keeper.chain(&stable()),
+        Err(SeamError::Absent(_))
+    ));
+
+    let signed = world::signed_move(&asked(&world, &ask(to("0.3.0"))).unwrap(), world::CHUCK);
+    let theirs = sealed(b"another host's promotion of stable");
+    world.fakes.keeper.interpose(&stable(), &theirs, 2);
+    let before = world.fakes.store.calls().len();
+    assert_eq!(
+        refused(record(&world, &signed)),
+        Why::NotHead {
+            head: Some(theirs.digest()),
+            promotion: to_second.digest(),
+        }
+    );
+    assert_eq!(
+        world.fakes.keeper.chain(&stable()).unwrap().claims,
+        [to_first.clone(), theirs],
+        "stable's chain does not hold the claim to 0.1.0 and the other host's after it"
+    );
+    assert_eq!(
+        appends_given(&world),
+        [to_first, to_second],
+        "the move appended other than its walk up to the refused claim"
+    );
+    assert!(!store_written(&world, before), "the store was written");
+    assert_eq!(
+        Claim::from_envelope(&signed)
+            .and_then(|c| Promotion::of(&c))
+            .map(|p| p.to.index),
+        Some(third)
+    );
+}
+
+#[test]
+fn a_moves_own_append_refused_after_its_walk_answers_naming_it_and_the_walk_stands() {
+    let Two { world, first, .. } = two();
+    let to_first = attached_at_first(&world, &first);
+    let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    let theirs = sealed(b"another host's promotion of stable");
+    world.fakes.keeper.interpose(&stable(), &theirs, 2);
+    let before = world.fakes.store.calls().len();
+    assert_eq!(
+        refused(record(&world, &signed)),
+        Why::NotHead {
+            head: Some(theirs.digest()),
+            promotion: signed.digest(),
+        }
+    );
+    assert_eq!(
+        world.fakes.keeper.chain(&stable()).unwrap().claims,
+        [to_first.clone(), theirs],
+        "stable's chain does not still hold the walked claim"
+    );
+    assert_eq!(
+        appends_given(&world),
+        [to_first, signed],
+        "the move's appends were other than its walk and its own, once"
+    );
+    assert!(!store_written(&world, before), "the store was written");
+}
+
+#[test]
+fn a_recorded_move_refused_as_not_after_the_head_answers_naming_it_and_the_refusal_is_recorded() {
+    let Two { world, .. } = two();
+    let held = claim_of(promoted(&world, &ask(to("0.1.0"))));
+    let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    let theirs = sealed(b"another host's promotion of stable");
+    world.fakes.keeper.interpose(&stable(), &theirs, 1);
+    let (before, refusals) = (
+        world.fakes.store.calls().len(),
+        world.fakes.keeper.refusals_recorded().len(),
+    );
+    assert_eq!(
+        refused(record(&world, &signed)),
+        Why::NotHead {
+            head: Some(theirs.digest()),
+            promotion: signed.digest(),
+        }
+    );
+    assert_eq!(
+        world
+            .fakes
+            .keeper
+            .chain(&stable())
+            .unwrap()
+            .claims
+            .iter()
+            .map(Envelope::digest)
+            .collect::<Vec<_>>(),
+        [held, theirs.digest()],
+        "the refused move was held, or retried"
+    );
+    assert!(!store_written(&world, before), "the store was written");
+    let recorded = &world.fakes.keeper.refusals_recorded()[refusals..];
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Promote);
+    assert_eq!(recorded[0].source.seam, Seam::Keeper);
+    for named in [theirs.digest(), signed.digest()] {
+        assert!(
+            recorded[0].words.contains(named.as_str()),
+            "the refusal recorded does not name {named}: {:?}",
+            recorded[0].words
+        );
+    }
+}

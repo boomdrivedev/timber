@@ -400,7 +400,10 @@ fn asking(
 /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
 /// refusal at any step is the answer, nothing after it is done, and it is
-/// recorded through the keeper as a refusal of the act `promote`.
+/// recorded through the keeper as a refusal of the act `promote`: an
+/// append the keeper refuses, of the walk or of the member's move, names
+/// that promotion and the head, and the appends before it stand
+/// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
 pub fn record_signed(seams: &Seams, history: &History, ask: &RecordAsk) -> SeamResult<Promoted> {
     let promotion = Claim::from_envelope(&ask.envelope)
         .as_ref()
@@ -792,7 +795,11 @@ fn prepare(
 /// project brought and the store brought to it, and nothing appended. A
 /// refusal at any step is the answer, nothing after it is done, and
 /// nothing is retried
-/// (a-name-moves-only-from-the-digest-it-is-expected-at).
+/// (a-name-moves-only-from-the-digest-it-is-expected-at): an append the
+/// keeper refuses, of the walk or of the move's own promotion, is
+/// answered naming that promotion and the head, and the appends before
+/// it stand
+/// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
 pub(crate) fn moved(
     seams: &Seams,
     history: &History,
@@ -913,7 +920,12 @@ impl Kept {
     /// signed, in order, each after its predecessor: nothing where the
     /// keeper held the chain already. A move calls it only once its
     /// promotion is to be appended, or the channel is at its index already,
-    /// so a promotion refused or answered absent appends nothing.
+    /// so a promotion refused or answered absent appends nothing. It stops
+    /// at the first append the keeper refuses and answers that refusal,
+    /// which names the claim refused and the head; the appends before it
+    /// stand, and nothing is undone or retried, since no keeper holds
+    /// several appends as one
+    /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
     pub(crate) fn bring(&self, keeper: &dyn Keeper, channel: &ChannelId) -> SeamResult<()> {
         for link in &self.attached {
             keeper.append(channel, &link.envelope, link.promotion.predecessor.as_ref())?;
