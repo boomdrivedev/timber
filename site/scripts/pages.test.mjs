@@ -313,6 +313,10 @@ describe("the built site", () => {
     expect(builtFaults("story")).toEqual([]);
   });
 
+  test("holds the start page's routes", () => {
+    expect(builtFaults("routes")).toEqual([]);
+  });
+
   test("links the overview from the start page", () => {
     expect(hrefs("index.html", "a[href]")).toContain("/overview/");
   });
