@@ -112,6 +112,9 @@ neither of them knows timber exists.
 | `devenv.nix` | the shell: moon through proto, bun, and Playwright with its Chromium |
 | `set-version.sh` | writes a release's version into every file that carries timber's |
 | `release-commit.sh` | makes a release's commit, one id wherever it runs |
+| `LICENSE-MIT`, `LICENSE-APACHE` | timber's two licenses, of which each user takes one |
+| `deny.toml` | the licenses that a crate of timber's build may carry, which `root:lint-cargo-deny` reads each crate's license against with cargo-deny |
+| `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
 
 ```sh
 devenv shell -- moon run site:build   # the site, with every internal link checked
@@ -127,4 +130,13 @@ the tag says that version with nothing given (record 0031).
 
 ## License
 
-[MIT](LICENSE)
+timber is licensed under either of
+
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+- the MIT license ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option. Copyright (c) 2026 MadSwan LLC.
+
+A contribution comes in under the same two licenses, with a Developer
+Certificate of Origin sign-off on each of its commits
+([CONTRIBUTING.md](CONTRIBUTING.md)).
