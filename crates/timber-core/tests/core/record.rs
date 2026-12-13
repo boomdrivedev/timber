@@ -196,7 +196,7 @@ fn sorted(mut publishes: Vec<Publish>) -> Vec<Publish> {
 /// holds naming another index, left as it is; it records nothing of
 /// another branch, nor a version whose revision that branch did not land;
 /// it records the report beside a version it rebuilds as signed, once;
-/// and it appends nothing to the ledger
+/// and it appends nothing to the keeper
 /// (every-record-is-readable-with-no-timber-process-running,
 /// timbers-records-are-events-of-its-store-for-each-drive,
 /// every-publish-signs-a-link-to-its-landing,
@@ -211,13 +211,13 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
         publishes,
         report,
     } = kept();
-    let ledger = &world.fakes.keeper;
+    let keeper = &world.fakes.keeper;
     proptest!(Config::with_cases(32), |(
         on_main in any::<bool>(),
         kept in prop::array::uniform3(holds()),
         report_kept in any::<bool>(),
     )| {
-        ledger.deleted();
+        keeper.deleted();
         let mut expected = Vec::new();
         let (branch, revision) = if on_main {
             (&world.main, &next)
@@ -232,16 +232,16 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
                 Holds::Other => Some(Publish { index: Digest::of(b"another index"), ..publish.clone() }),
             };
             if let Some(holding) = &holding {
-                ledger.record(&Record::Publish(holding.clone())).unwrap();
+                keeper.record(&Record::Publish(holding.clone())).unwrap();
             }
             if holding.is_some() || publish.branch == *branch {
                 expected.push(holding.unwrap_or_else(|| publish.clone()));
             }
         }
         if report_kept {
-            ledger.record(&Record::Report(report.clone())).unwrap();
+            keeper.record(&Record::Report(report.clone())).unwrap();
         }
-        let appended = ledger.calls().iter().filter(|c| c.op == KeeperOp::Append).count();
+        let appended = keeper.calls().iter().filter(|c| c.op == KeeperOp::Append).count();
 
         let answer = rebuild(
             &world.fakes.seams(),
@@ -275,14 +275,14 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
         } else {
             prop_assert!(answer.reports.is_empty(), "{:?}", answer.reports);
         }
-        let reports = ledger.reports_recorded();
+        let reports = keeper.reports_recorded();
         if on_main || report_kept {
             prop_assert_eq!(reports, vec![report.clone()]);
         } else {
             prop_assert!(reports.is_empty(), "{:?}", reports);
         }
         prop_assert_eq!(
-            ledger.calls().iter().filter(|c| c.op == KeeperOp::Append).count(),
+            keeper.calls().iter().filter(|c| c.op == KeeperOp::Append).count(),
             appended,
             "the rebuild appended a promotion"
         );

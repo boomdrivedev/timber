@@ -458,14 +458,14 @@ pub fn moves_from(
 /// one of its promotions moved to `index`, whether or not the bound
 /// channel is still there, refused [`Why::NeverHeld`] naming the channel
 /// and the channel it is bound to otherwise
-/// (a-channel-is-its-component-and-its-name). A chain the ledger answers
+/// (a-channel-is-its-component-and-its-name). A chain the keeper answers
 /// as last read serves, since a chain only grows, and one it holds none
 /// of holds nothing.
-pub fn held_by(ledger: &dyn Keeper, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
+pub fn held_by(keeper: &dyn Keeper, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
     let Some(bound_to) = listed.bound_channel() else {
         return Ok(());
     };
-    let claims = match ledger.chain(&bound_to) {
+    let claims = match keeper.chain(&bound_to) {
         Ok(chain) => chain.claims,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),

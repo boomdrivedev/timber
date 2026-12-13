@@ -5,7 +5,7 @@
 //! keep a move from being appended. A version promoted, a promotion from
 //! a version the channel has left, a move back, a bound channel, a
 //! promotion found wanting, a forked chain, the store rewritten from the
-//! ledger, a channel read from the ledger alone and who may ask are the
+//! keeper, a channel read from its chain alone and who may ask are the
 //! conformance suite's promotion scenarios.
 
 use std::cell::Cell;
@@ -240,7 +240,7 @@ fn asked(world: &World, ask: &PromoteAsk) -> SeamResult<Asked> {
     promote(&world.fakes.seams(), &world.history(), ask)
 }
 
-/// Every write the store, the ledger and the signer were asked since the
+/// Every write the store, the keeper and the signer were asked since the
 /// counts `before`.
 fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
     let store = world.fakes.store.calls()[before.0..]
@@ -253,17 +253,17 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
         })
         .map(|c| format!("store {:?}", c.op))
         .collect::<Vec<_>>();
-    let ledger = world.fakes.keeper.calls()[before.1..]
+    let keeper = world.fakes.keeper.calls()[before.1..]
         .iter()
         .filter(|c| c.op == KeeperOp::Append)
-        .map(|c| format!("ledger {:?}", c.op))
+        .map(|c| format!("keeper {:?}", c.op))
         .collect::<Vec<_>>();
     let signer = world.fakes.signer.calls()[before.2..]
         .iter()
         .filter(|c| c.op == SignerOp::Sign)
         .map(|c| format!("signer {:?}", c.op))
         .collect::<Vec<_>>();
-    [store, ledger, signer].concat()
+    [store, keeper, signer].concat()
 }
 
 fn counts(world: &World) -> (usize, usize, usize) {
@@ -343,9 +343,9 @@ fn step() -> impl Strategy<Value = (Aim, Expecting)> {
 /// channel: its claim, signed by chuck and by no host, names the version
 /// moved to, the one moved from, the head before it as its predecessor, a
 /// person as its asker and no one who asked, and the claims that
-/// satisfied the policy, the ledger holds it as the chain's head and the
+/// satisfied the policy, the keeper holds it as the chain's head and the
 /// store's name follows; and
-/// the chain reads back from the ledger alone as every move in order,
+/// the chain reads back from its chain alone as every move in order,
 /// each after the one before
 /// (a-channel-moves-only-from-the-version-it-is-at,
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head,
@@ -365,12 +365,12 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
         (Version::new("0.2.0"), second, world.head.clone()),
     ];
     proptest!(Config::with_cases(32), |(steps in prop::collection::vec(step(), 1..7))| {
-        let (store, ledger, signer) = (copy_of(&world.fakes.store), FakeKeeper::new(), FakeSigner::new());
+        let (store, keeper, signer) = (copy_of(&world.fakes.store), FakeKeeper::new(), FakeSigner::new());
         signer.hold(&SignerId::new(GATE));
         signer.member(&SignerId::new(world::CHUCK), &MemberId::new(world::MEMBER), &world::acme());
         let mut seams = world.fakes.seams();
         seams.store = Box::new(store.clone());
-        seams.keeper = Box::new(ledger.clone());
+        seams.keeper = Box::new(keeper.clone());
         seams.signers = vec![Box::new(signer.clone())];
         let mut moves: Vec<(Digest, Moved)> = Vec::new();
         for (aim, expecting) in steps {
@@ -397,9 +397,9 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
             };
             let before = (
                 store.contents(),
-                ledger.calls().iter().filter(|c| c.op == KeeperOp::Append).count(),
+                keeper.calls().iter().filter(|c| c.op == KeeperOp::Append).count(),
                 signer.calls().iter().filter(|c| c.op == SignerOp::Sign).count(),
-                ledger.refusals_recorded().len(),
+                keeper.refusals_recorded().len(),
             );
 
             let answer = match promote(&seams, &history, &asked) {
@@ -443,7 +443,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                             refused(answer),
                             Why::ChannelAt { channel: stable(), at: at.clone() }
                         );
-                        let recorded = ledger.refusals_recorded();
+                        let recorded = keeper.refusals_recorded();
                         let refusal = recorded.last().expect("the refusal recorded");
                         prop_assert_eq!(
                             (refusal.act, &refusal.channel, &refusal.component, &refusal.version),
@@ -462,7 +462,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         };
                         let head = moves.last().map(|(digest, _)| digest.clone());
                         prop_assert_eq!((moved_to, moved_from, predecessor), (&to, &at, &head));
-                        let envelope = ledger.chain(&stable()).unwrap().claims.last().cloned().unwrap();
+                        let envelope = keeper.chain(&stable()).unwrap().claims.last().cloned().unwrap();
                         prop_assert_eq!(&envelope.digest(), claim);
                         prop_assert_eq!(&envelope.sole().unwrap().signer, &SignerId::new(world::CHUCK));
                         let made = Claim::from_envelope(&envelope).unwrap();
@@ -500,14 +500,14 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
             };
             let after = (
                 store.contents(),
-                ledger.calls().iter().filter(|c| c.op == KeeperOp::Append).count(),
+                keeper.calls().iter().filter(|c| c.op == KeeperOp::Append).count(),
                 signer.calls().iter().filter(|c| c.op == SignerOp::Sign).count(),
-                ledger.refusals_recorded().len(),
+                keeper.refusals_recorded().len(),
             );
             prop_assert_eq!(after, (before.0, before.1, before.2, before.3 + refusals));
         }
 
-        let read = channel(&ledger, &stable()).unwrap();
+        let read = channel(&keeper, &stable()).unwrap();
         if moves.is_empty() {
             prop_assert_eq!(read, Channel::Empty { read: Read::Source });
         } else {
@@ -955,7 +955,7 @@ fn a_channel_of_another_component_is_absent_naming_both_and_nothing_is_read_of_t
 
 // Requirement: A promotion is appended only after its predecessor is the head
 
-/// A ledger that, the first time the chain is read, has another
+/// A keeper that, the first time the chain is read, has another
 /// promotion appended at its head, as a second gate's would be, and
 /// counts the appends the core asks.
 struct Raced {
@@ -1026,7 +1026,7 @@ fn sealed(words: &[u8]) -> Envelope {
 }
 
 #[test]
-fn another_promotion_got_there_first_and_the_ledgers_refusal_is_the_answer() {
+fn another_promotion_got_there_first_and_the_keepers_refusal_is_the_answer() {
     let Two { world, .. } = two();
     claim_of(promoted(&world, &ask(to("0.1.0"))));
     let rival = sealed(b"a second gate's promotion");
@@ -1094,14 +1094,14 @@ fn the_channels_own_chain_read_as_last_read_is_unreadable_with_its_words() {
 // Requirement: A channel read as last read says when
 
 #[test]
-fn a_channel_read_as_last_read_says_when_with_the_ledgers_words_in_the_form_its_readers_read() {
-    let ledger = FakeKeeper::new();
+fn a_channel_read_as_last_read_says_when_with_the_keepers_words_in_the_form_its_readers_read() {
+    let keeper = FakeKeeper::new();
     assert_eq!(
-        channel(&ledger, &stable()),
+        channel(&keeper, &stable()),
         Ok(Channel::Empty { read: Read::Source })
     );
-    ledger.unreachable("fatal: unable to access");
-    let answer = channel(&ledger, &stable());
+    keeper.unreachable("fatal: unable to access");
+    let answer = channel(&keeper, &stable());
     let Ok(Channel::Empty {
         read: Read::Kept { at, said },
     }) = &answer
@@ -1136,10 +1136,10 @@ fn a_channel_read_as_last_read_says_when_with_the_ledgers_words_in_the_form_its_
 
 #[test]
 fn a_chain_whose_claim_is_no_promotion_is_unreadable_naming_it() {
-    let ledger = FakeKeeper::new();
+    let keeper = FakeKeeper::new();
     let theirs = sealed(b"not a promotion");
-    ledger.append(&stable(), &theirs, None).unwrap();
-    match channel(&ledger, &stable()) {
+    keeper.append(&stable(), &theirs, None).unwrap();
+    match channel(&keeper, &stable()) {
         Err(SeamError::Unreadable(u)) => {
             assert!(u.what.contains(theirs.digest().as_str()), "{u:?}")
         }

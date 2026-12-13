@@ -12,7 +12,7 @@
 //! The installation, its channel and its target are learned through the
 //! policy seam alone, at the governed branch's landed head
 //! (the-policy-is-read-from-a-landed-revision); the channel's head
-//! through the ledger seam alone, read from its chain and never from the
+//! through the keeper alone, read from its chain and never from the
 //! channel's name in the store (a-channels-head-is-read-from-its-chain);
 //! the target through the binding's maker where the policy carries the
 //! repository's definition of the adapter the installation's `target`
@@ -34,7 +34,7 @@
 //! target's report names the index applied, and, where the installation
 //! ran the head already, only where its newest report names another
 //! index or none, so a report the store failed to hold is made again and
-//! one held is never made twice. A chain the ledger answers as last read
+//! one held is never made twice. A chain the keeper answers as last read
 //! is not applied from, since its head may be behind the one held and an
 //! apply from it could take the installation back
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). What
@@ -50,7 +50,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Subject};
-use crate::ledger::{held, listed, promotion_of};
+use crate::promotion::{held, listed, promotion_of};
 use crate::{
     acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
     History, Landed, Promotion, Refusing, BOUND, LOCAL,
@@ -162,22 +162,22 @@ fn policy() -> Source {
     Source::new(Seam::Policy, BOUND)
 }
 
-fn ledger() -> Source {
+fn keeper() -> Source {
     Source::new(Seam::Keeper, BOUND)
 }
 
-/// The head of `channel`'s chain as the ledger holds it now: its
+/// The head of `channel`'s chain as the keeper holds it now: its
 /// envelope, the promotion it holds, and the promotion before it, none
 /// where the head is the chain's first; absent naming the channel where
-/// the ledger holds none, and unreadable naming the chain, with the
-/// ledger's words, where the ledger answered it as last read
+/// the keeper holds none, and unreadable naming the chain, with the
+/// keeper's words, where the keeper answered it as last read
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
 fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
     let chain = held(seams.keeper.as_ref(), channel_id)?;
     let Some((envelope, before)) = chain.split_last() else {
         return Err(SeamError::absent(
-            &ledger(),
+            &keeper(),
             format!("head of the chain of {channel_id}"),
         ));
     };

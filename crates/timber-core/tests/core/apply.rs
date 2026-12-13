@@ -462,7 +462,7 @@ fn desired_is_handed_the_chains_head_never_the_channels_name_in_the_store() {
 }
 
 #[test]
-fn a_chain_the_ledger_answers_as_last_read_is_unreadable_and_the_target_is_asked_nothing() {
+fn a_chain_the_keeper_answers_as_last_read_is_unreadable_and_the_target_is_asked_nothing() {
     let Applying { world, target, .. } = applying();
     world.fakes.keeper.unreachable(WORDS);
     let answer = applied(&world);
@@ -648,7 +648,7 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
     let Applying { world, second, .. } = applying();
     let held = world.fakes.store.contents();
     let chain = world.fakes.keeper.chain(&stable()).unwrap();
-    let (store, ledger, signer) = (
+    let (store, keeper, signer) = (
         world.fakes.store.calls().len(),
         world.fakes.keeper.calls().len(),
         world.fakes.signer.calls().len(),
@@ -672,10 +672,10 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         "bytes or a name were written"
     );
     assert!(
-        !world.fakes.keeper.calls()[ledger..]
+        !world.fakes.keeper.calls()[keeper..]
             .iter()
             .any(|c| c.op == KeeperOp::Append),
-        "the ledger was appended"
+        "the promotion chain was appended to"
     );
     let signs = world.fakes.signer.calls()[signer..]
         .iter()
@@ -874,7 +874,7 @@ fn promote_to(world: &World, to: To, at: u64) {
 /// A move of `stable` appended at the head of its chain, signed by
 /// `signer` in a CI job's run on `run`, naming `asker` and `cause`, from
 /// `from` to `to`, each a version and its index, as a host holding the
-/// ledger's credential appends it, with no check of it.
+/// keeper's credential appends it, with no check of it.
 fn head_moved_in(
     world: &World,
     signer: &str,

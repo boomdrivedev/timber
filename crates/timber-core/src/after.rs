@@ -27,7 +27,7 @@
 //! comes after last reported one index, and then by the policy's move,
 //! `timber follow` with no version, the one move every move makes: the
 //! host's signer one of its promoters, its policy judged as every check
-//! judges, the claim naming `ci` and the reports it moved on, the ledger
+//! judges, the claim naming `ci` and the reports it moved on, the keeper
 //! appended before the store is written
 //! (a-channel-move-is-signed-by-whoever-makes-it,
 //! an-after-channel-moves-only-to-what-every-environment-last-reported,
@@ -47,7 +47,7 @@ use timber_seams::{
     Moved, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
-use crate::ledger::{moved, Asking, Move};
+use crate::promotion::{moved, Asking, Move};
 use crate::{
     answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History, Landed,
     Promoted, Refusing, Reported, BOUND,
@@ -231,11 +231,11 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
 /// whose envelope holds no report of that installation and component is
 /// passed over.
 pub fn kept_reports(
-    ledger: &dyn Keeper,
+    keeper: &dyn Keeper,
     installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<(Reports, Read)> {
-    let held = match ledger.reports(installation, component) {
+    let held = match keeper.reports(installation, component) {
         Ok(held) => held,
         Err(SeamError::Absent(_)) => HeldReports {
             reports: Vec::new(),
@@ -273,11 +273,11 @@ pub fn kept_reports(
 /// answers them as last read
 /// (nothing-acts-on-a-chain-read-as-last-read).
 pub fn acted_reports(
-    ledger: &dyn Keeper,
+    keeper: &dyn Keeper,
     installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<Reports> {
-    match kept_reports(ledger, installation, component)? {
+    match kept_reports(keeper, installation, component)? {
         (reports, Read::Source) => Ok(reports),
         (_, Read::Kept { at, said }) => Err(SeamError::unreadable(
             &Source::new(Seam::Keeper, BOUND),

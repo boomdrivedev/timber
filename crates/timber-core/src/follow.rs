@@ -31,7 +31,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Judging, Subject};
-use crate::ledger::{moved, Asking, Move};
+use crate::promotion::{moved, Asking, Move};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
     Landed, Refusing,
@@ -135,7 +135,7 @@ pub fn following(
 /// chain never held it ([`check::held_by`]); its signer checked for the
 /// policy's move, the version
 /// judged against the claims each version requires and the channel's own,
-/// signed naming `ci` and the publish as its cause, held by the ledger
+/// signed naming `ci` and the publish as its cause, held in the promotion chain
 /// before the store is written, and a channel there already appending
 /// nothing (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved). Each

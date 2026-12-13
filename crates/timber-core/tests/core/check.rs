@@ -182,7 +182,7 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
         world.fakes.keeper.calls()[before.1..]
             .iter()
             .filter(|c| c.op != KeeperOp::Chain)
-            .map(|c| format!("ledger {:?}", c.op)),
+            .map(|c| format!("keeper {:?}", c.op)),
     );
     writes.extend(
         world.fakes.signer.calls()[before.2..]
@@ -1105,7 +1105,7 @@ fn lib_beta() -> ChannelId {
     ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"))
 }
 
-/// `beta`'s chain in the ledger moved to each of `versions` in turn, each
+/// `beta`'s chain in the keeper moved to each of `versions` in turn, each
 /// promotion naming `asker`'s kind, or none as a move made before the
 /// kinds were named, signed by `ci` as the fake signer signs and appended
 /// after the one before it.
@@ -1133,7 +1133,7 @@ fn beta_moved_to(fakes: &Fakes, versions: &[&str], asker: Option<Asker>) {
             fakes
                 .keeper
                 .append(&lib_beta(), &envelope, head.as_ref())
-                .expect("the fake ledger appends after its head"),
+                .expect("the fake keeper appends after its head"),
         );
         from = Some(version);
     }

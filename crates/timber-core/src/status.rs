@@ -1,5 +1,5 @@
 //! `timber status`: where each channel the policy declares is and the
-//! chain of promotions that put it there, read from the ledger on any
+//! chain of promotions that put it there, read from the keeper on any
 //! machine, with the notes of every version the chain moved it to, its
 //! changelog, rendered again from the repository's own history as a
 //! rebuild recovers them; beside which versions of which components this
@@ -23,7 +23,7 @@
 //! no target and no projection, and tells each report through the signer
 //! profiles bound, which status binds to verify reaching no service
 //! (the-key-service-signer-takes-a-p-256-key-by-its-arn). Every reader of
-//! one ledger, one store and one history is answered one version per
+//! one keeper, one store and one history is answered one version per
 //! channel, and the same notes for each version its chain moved it to, as
 //! of when it asked, and a chain or reports read as last read say
 //! when. Each part, each channel, each installation and each version's
@@ -119,8 +119,8 @@ impl Serialize for Shown {
 /// a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// timbers-records-are-events-of-its-store-for-each-drive). One version's
 /// notes that cannot be read leave every version answered.
-pub fn status(ledger: &dyn Keeper, history: &History, ask: &StatusAsk) -> SeamResult<Status> {
-    let mut entries: Vec<Publish> = ledger
+pub fn status(keeper: &dyn Keeper, history: &History, ask: &StatusAsk) -> SeamResult<Status> {
+    let mut entries: Vec<Publish> = keeper
         .published(ask.component.as_ref())?
         .into_iter()
         .filter(|p| ask.revision.as_ref().is_none_or(|r| *r == p.revision))
@@ -234,7 +234,7 @@ pub struct Channels {
     pub channels: Vec<ChannelStatus>,
 }
 
-/// One channel as the policy declares it, where its chain in the ledger
+/// One channel as the policy declares it, where its chain in the keeper
 /// puts it, its own answer
 /// (absent-refused-and-unreadable-are-three-answers), and its changelog:
 /// the notes of every version its chain moved it to, by version and
@@ -287,7 +287,7 @@ fn record_ask(ask: &OverviewAsk) -> StatusAsk {
 
 /// What one ask reads once, which both the channels and the installations
 /// are made from: the branch's head, landed, and the channels the policy
-/// lists at it of the component asked, each with its chain as the ledger
+/// lists at it of the component asked, each with its chain as the keeper
 /// answers it.
 struct Heads {
     head: Revision,
@@ -305,7 +305,7 @@ impl Heads {
 
 /// The branch's head, landed, and every channel the policy at it declares,
 /// of `ask.component` where it names one, each with its chain as the
-/// ledger answers it, read once (a-channel-is-its-component-and-its-name).
+/// keeper answers it, read once (a-channel-is-its-component-and-its-name).
 /// The head not landed is refused before the policy is read
 /// (the-policy-is-read-from-a-landed-revision), and refused as not landed
 /// as last fetched where the landing read that from its copy; a head
@@ -570,14 +570,14 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
 }
 
 /// The whole of status where no binding could be made, for `not`, over
-/// the keeper `ledger`, bound alone: the channels and the installations
+/// `keeper`, bound alone: the channels and the installations
 /// that answer, since with no binding there is no landing or policy to
 /// read; the versions published and the store's sync the keeper's, which
 /// no bindings file binds
 /// (every-record-is-readable-with-no-timber-process-running).
 pub fn overview_kept(
     not: SeamError,
-    ledger: &dyn Keeper,
+    keeper: &dyn Keeper,
     history: &History,
     ask: &OverviewAsk,
 ) -> Overview {
@@ -585,9 +585,9 @@ pub fn overview_kept(
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels: Err(not.clone()),
-        sync: ledger.sync(),
+        sync: keeper.sync(),
         installations: Err(not),
-        published: status(ledger, history, &record_ask(ask)),
+        published: status(keeper, history, &record_ask(ask)),
     }
 }
 

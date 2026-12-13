@@ -893,7 +893,7 @@ mod on_publish {
             world.fakes.keeper.calls()[before.1..]
                 .iter()
                 .filter(|c| c.op == KeeperOp::Append)
-                .map(|c| format!("ledger {:?}", c.op)),
+                .map(|c| format!("keeper {:?}", c.op)),
         );
         writes.extend(
             world.fakes.signer.calls()[before.2..]
@@ -1045,7 +1045,7 @@ mod on_publish {
         assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
 
         // Again, the chain at the version: there, nothing signed or
-        // appended, the store brought to the ledger.
+        // appended, the store brought to the promotion chain.
         let before = counts(&world);
         let again = channels(followed(&world, "0.2.0"));
         assert!(
@@ -1059,7 +1059,7 @@ mod on_publish {
         );
     }
 
-    // Requirement: The policy's move and the ledger learn a channel
+    // Requirement: The policy's move and the keeper learn a channel
     // through the answer
 
     #[test]
@@ -1483,12 +1483,12 @@ mod on_publish {
     }
 }
 
-/// The policy's move through the ledger first, over the two versions
+/// The policy's move through the keeper first, over the two versions
 /// [`two`] publishes: each move held at the head of `beta`'s chain before
 /// the store is asked to move the name, naming the head before it as its
 /// predecessor, and refused where another move was appended between its
 /// read of the chain and its append.
-mod ledger_first {
+mod keeper_first {
     use super::{gate, of, two, Two, AT, GATE};
     use crate::world::World;
     use std::cell::{Cell, RefCell};
@@ -1501,7 +1501,7 @@ mod ledger_first {
         Satisfied, SeamError, SeamResult, Seams, Signer, SignerId, Store, Version, Why,
     };
 
-    /// A ledger that counts the store's calls at each append the core
+    /// A keeper that counts the store's calls at each append the core
     /// asks, and, where it holds a rival, appends it at the chain's head
     /// the first time the chain is read, as another mover's would be.
     struct Watched {
@@ -1577,7 +1577,7 @@ mod ledger_first {
         two
     }
 
-    /// The world's seams, the ledger watched, holding `rival` where one
+    /// The world's seams, the keeper watched, holding `rival` where one
     /// is given; and the store's call counts at each append.
     fn watched(world: &World, rival: Option<Envelope>) -> (Seams, Rc<RefCell<Vec<usize>>>) {
         let appends = Rc::new(RefCell::new(Vec::new()));
@@ -1646,10 +1646,10 @@ mod ledger_first {
             .any(|c| c.op == StoreOp::Name && c.given["name"] == name)
     }
 
-    // Requirement: A following channel moves through the ledger first
+    // Requirement: A following channel moves through the promotion chain first
 
     #[test]
-    fn each_move_is_held_by_the_ledger_before_the_name_and_the_second_names_the_first() {
+    fn each_move_is_held_by_the_keeper_before_the_name_and_the_second_names_the_first() {
         let Two {
             world,
             first,
@@ -1667,15 +1667,15 @@ mod ledger_first {
             let at = *appends
                 .borrow()
                 .last()
-                .expect("the ledger was asked to append");
+                .expect("the keeper was asked to append");
             let calls = world.fakes.store.calls();
             assert!(
                 !writes_a_move(&calls[before..at]),
-                "the store was written before the ledger held the move to {version}"
+                "the store was written before the keeper held the move to {version}"
             );
             assert!(
                 names_beta(&calls[at..]),
-                "the store was not asked to move beta to {version} after the ledger held it"
+                "the store was not asked to move beta to {version} after the keeper held it"
             );
             assert_eq!(
                 world.fakes.store.resolve(&channel_name(&beta())),
@@ -1690,7 +1690,7 @@ mod ledger_first {
         assert_eq!(
             appends.borrow().len(),
             2,
-            "the ledger was asked other than two appends"
+            "the keeper was asked other than two appends"
         );
 
         let [(one, made_first), (_, made_second)] = <[_; 2]>::try_from(promotions(&world)).unwrap();

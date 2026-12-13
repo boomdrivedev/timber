@@ -1,6 +1,6 @@
 //! What this host keeps of the versions it published, and status answered
 //! from it alone; and beside it every channel the policy declares, read
-//! from the ledger alone.
+//! from its chain alone.
 
 use crate::common;
 use crate::world;
@@ -283,14 +283,14 @@ fn sealed_to(
     (promotion, envelope)
 }
 
-/// `channel` promoted in the fake ledger to each version in turn, each
+/// `channel` promoted in the fake keeper to each version in turn, each
 /// from the one before: every promotion with its envelope's digest.
 fn promoted(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Digest, Promotion)> {
     let moves: Vec<Moved> = versions.iter().map(|v| moved(v)).collect();
     promoted_to(world, channel, &moves)
 }
 
-/// `channel` promoted in the fake ledger to each version and index in
+/// `channel` promoted in the fake keeper to each version and index in
 /// turn, each from the one before: every promotion with its envelope's
 /// digest.
 fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Digest, Promotion)> {
@@ -477,7 +477,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         Fault::Unreadable("fatal: unable to access 'https://example.com/o/r.git/'".into()),
         Times::Once,
     );
-    let asked_of_ledger = world.fakes.keeper.calls().len();
+    let asked_of_keeper = world.fakes.keeper.calls().len();
 
     let answer = asked(&world, &ask(&world));
     let Err(SeamError::Unreadable(u)) = &answer.channels else {
@@ -497,7 +497,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
     );
     assert!(before.installations.is_ok(), "{:?}", before.installations);
     assert!(
-        world.fakes.keeper.calls()[asked_of_ledger..]
+        world.fakes.keeper.calls()[asked_of_keeper..]
             .iter()
             .all(|c| matches!(c.op, KeeperOp::Published | KeeperOp::Sync)),
         "a chain or a report was asked with the landing unread"
