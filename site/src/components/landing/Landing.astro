@@ -1,0 +1,18 @@
+---
+// The start page's sections below its hero, in the mockup's order: the
+// questions that come to a team's lead, one section for each thing timber
+// solves for them, the tools they keep, timber with no cloud, and the
+// close with the page's foot. Kept together with their stylesheet, apart
+// from the documentation's components, so the landing can be lifted out
+// to a site of its own.
+import './landing.css';
+import Why from './Why.astro';
+import Visibility from './Visibility.astro';
+import People from './People.astro';
+---
+
+<div class="landing">
+  <Why />
+  <Visibility />
+  <People />
+</div>
