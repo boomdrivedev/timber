@@ -1037,14 +1037,37 @@ main:has(.landing) {
   }
 }
 .landing .foot-site .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ap-mark-gap);
   font: 700 1.3rem / 1 var(--ap-font-display);
   letter-spacing: var(--ap-tracking-display);
   color: var(--ap-fg);
+  text-decoration: none;
+}
+.landing .mark {
+  display: block;
+  width: auto;
+  height: var(--ap-mark-height);
+}
+.landing .mark .ink {
+  stroke: var(--ap-fg);
+}
+.landing .mark .ink-fill {
+  fill: var(--ap-fg);
+}
+.landing .mark .acc {
+  stroke: var(--ap-accent);
 }
 .landing .foot-site .line {
   margin-top: 0.75rem;
   max-width: 22rem;
   color: var(--ap-fg-3);
+}
+.landing .foot-site .fine {
+  margin-top: 0.5rem;
+  font: 400 0.75rem / 1.4 var(--ap-font-mono);
+  color: var(--ap-fg-4);
 }
 .landing .foot-site .cols {
   display: grid;
