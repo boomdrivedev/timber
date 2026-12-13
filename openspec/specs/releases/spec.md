@@ -1,0 +1,172 @@
+# releases Specification
+
+## Purpose
+How a landing of `main` becomes a release of timber: main's gate builds
+each Linux archive on timber's Actions pool, the pool pushes each
+build's cache entry to timber's store, timber's policy names the
+component and what accepts a version, CI's `publish` job publishes and
+follows each landing, and the GitHub release follows `stable`.
+
+## Requirements
+
+### Requirement: timber is one component of timber's policy
+
+`.config/timber.toml` SHALL declare one component, `timber`, with the
+prefix `v`. Its outputs SHALL be `timber-x86_64-linux.tar.gz` and
+`timber-aarch64-linux.tar.gz`, each packed as `file` and made by
+`cli:dist-<system>`. Its paths SHALL be the inputs of those tasks, and
+its `[version]` SHALL give `breaking_always_bump_major = false`.
+`root:release` SHALL fail where an output's task is no task of `cli`, or
+where an input of the tasks is not among the component's paths.
+
+#### Scenario: The tree as it lands
+
+- **WHEN** `root:release` reads `.config/timber.toml` and the tasks of `cli`
+- **THEN** it passes: each output's task is a task of `cli`, each of its inputs is among the component's paths, and `[version]` gives `breaking_always_bump_major = false`
+
+#### Scenario: timber reads its own policy
+
+- **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
+- **THEN** nothing of it is unreadable, and it declares `timber` with its two outputs and their tasks, the installation `github` on `stable`, and `beta` and `stable` as given
+
+#### Scenario: A task that moon lacks
+
+- **WHEN** `[build.outputs."timber-x86_64-linux.tar.gz"]` names `task = "cli:dist-x86-linux"`
+- **THEN** `root:release` fails, naming the output and the task ("a task moon lacks" in `check-release-cases.sh`)
+
+#### Scenario: An input outside the component
+
+- **WHEN** a dist task reads `schema/**` and the component's paths leave it out
+- **THEN** `root:release` fails, naming the task and `schema/**`
+
+#### Scenario: The given bump of the major version
+
+- **WHEN** `[version]` names no `breaking_always_bump_major`
+- **THEN** `root:release` fails, naming `[version]` and `breaking_always_bump_major`
+
+### Requirement: Each Linux archive is built on its own system
+
+`cli:dist-<system>` SHALL build `timber` with cargo, `--release
+--locked`, for its system's musl target, in a target folder of its own,
+and pack it alone into `timber-<system>.tar.gz` as the task's output.
+Each task SHALL refuse to run on another system, naming both, and pack
+nothing. Each SHALL fail unless the binary prints its revision line and
+asks for no program interpreter
+(`a-timber-release-runs-on-a-runner-with-no-nix@333abd580bb6`).
+
+#### Scenario: Another system
+
+- **WHEN** `sh crates/timber/dist.sh x86_64-linux` runs on an Apple-silicon Mac
+- **THEN** it exits non-zero, naming `x86_64-linux` and `aarch64-darwin`, and packs nothing
+
+#### Scenario: A Linux archive
+
+- **WHEN** `cli:dist-x86_64-linux` runs on an `x86_64` Linux runner
+- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` alone, which asks for no program interpreter and whose `timber --version` begins `timber revision ` and the checkout's HEAD
+
+### Requirement: Main's gate requires the archives, built on the pool
+
+`main` SHALL require `#check-static` on `macos-arm64`, and each
+`cli:dist-<system>` on its own system, `linux-x64` or `linux-arm64`,
+which only the pool `forge` has runners for. deneb's signer SHALL claim
+`macos-arm64` alone, so no archive is built on deneb. A bolt's gate
+SHALL require none of the archives' tasks
+(`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`).
+
+#### Scenario: The policy
+
+- **WHEN** `root:release` reads `.config/sluice.toml`
+- **THEN** `main` requires each output's task on a system that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim, and `bolt/*` requires none of them
+
+#### Scenario: A dist task deneb could take
+
+- **WHEN** `[signers.sessions]` claims every system
+- **THEN** `root:release` fails, naming `sessions` and `linux-x64`
+
+#### Scenario: A bolt's gate that builds the archives
+
+- **WHEN** `[branches."bolt/*"]` requires `cli:dist-x86_64-linux`
+- **THEN** `root:release` fails, naming `bolt/*` and `cli:dist-x86_64-linux`
+
+### Requirement: The pool's run job pushes each archive's cache entry
+
+The run job of timber's pool SHALL run `timber push --left` as the
+repository's own step, after the checks, in the checkout that they ran
+in, so each archive's cache entry is in timber's store before the
+landing
+(`a-publish-with-verdicts-asks-the-build-seam-for-nothing@46d5e8f58815`).
+The step SHALL run timber at the tag that `ci.yml`'s `publish` job
+runs.
+
+#### Scenario: The run job's own steps
+
+- **WHEN** `root:release` reads `.github/workflows/sluice.yml`
+- **THEN** its run job's own steps run `timber push --left` in `$SLUICE_CHECKOUT`, at the timber tag that the `publish` job names
+
+#### Scenario: Two timbers
+
+- **WHEN** the run job's step runs `github:boomdrivedev/timber/v0.16.0` and the `publish` job `github:boomdrivedev/timber/v0.16.1`
+- **THEN** `root:release` fails, naming both
+
+### Requirement: A version is accepted on the pool's verdicts of the archives
+
+`.config/timber.toml`'s `[acceptance]` SHALL require a verdict of each
+`cli:dist-<system>` by the signer `forge`, the workflow identity of
+`.github/workflows/sluice.yml` on `main` as `.config/sluice.toml`'s
+`[signers.forge]` names it, which claims only those verdicts. The signer
+`main` SHALL be the workflow identity of `.github/workflows/ci.yml` on
+`main`, which claims provenance and promotions and no verdict.
+
+#### Scenario: The acceptance
+
+- **WHEN** `root:release` reads both policies
+- **THEN** `[acceptance]` requires a verdict of each output's task by `forge`, whose workflow and branch are those of sluice's `[signers.forge]`
+
+#### Scenario: Another workflow as the verdicts' signer
+
+- **WHEN** timber's `[signers.forge]` names `.github/workflows/ci.yml`
+- **THEN** `root:release` fails, naming `forge` and both workflows
+
+### Requirement: Main's publish job publishes and follows each landing
+
+On each push to `main` that a sluice landing made, `ci.yml`'s job
+`publish` SHALL run `timber publish` on the pushed commit, then `timber
+follow` with the version it named. It SHALL be the only job granted
+`id-token: write`, SHALL run no step of the build or its tests, and the
+`publish` jobs SHALL run one at a time, none in progress cancelled
+(`mains-ci-job-runs-timber-follow-after-its-publish@5271b38ab406`).
+
+#### Scenario: The workflow
+
+- **WHEN** `root:release` reads `.github/workflows/ci.yml`
+- **THEN** `publish` runs only where the `landing` job found a `Sluice-Tested` trailer, runs `timber publish` and then `timber follow`, and is the one job with `id-token: write`
+- **AND** its group allows one at a time, with `cancel-in-progress: false`
+
+#### Scenario: A test job given the identity
+
+- **WHEN** the `fast` job is granted `id-token: write`
+- **THEN** `root:release` fails, naming `fast`
+
+### Requirement: timber's GitHub release follows stable
+
+`.config/timber.toml` SHALL declare the installation `github` of
+`timber`: it follows `stable`, GitHub Actions applies it, and its target
+is `github_release`, with the credential `timber-releases` and the two
+archives as its assets. So GitHub's latest release of timber is the tag
+of the landed commit that `stable` holds, with the archives that main's
+gate built (`timbers-own-github-release-follows-its-stable@2c147a9fe544`).
+
+#### Scenario: The installation
+
+- **WHEN** `root:release` reads `.config/timber.toml`
+- **THEN** `github` names `channel = "stable"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "timber-releases"` and each output as an asset
+
+#### Scenario: A release that follows beta
+
+- **WHEN** `github` names `channel = "beta"`
+- **THEN** `root:release` fails, naming `github` and `stable`
+
+#### Scenario: An archive left off the release
+
+- **WHEN** `target.github_release` names `assets = ["timber-x86_64-linux.tar.gz"]`
+- **THEN** `root:release` fails, naming `timber-aarch64-linux.tar.gz`
