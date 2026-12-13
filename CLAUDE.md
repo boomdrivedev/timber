@@ -11,8 +11,9 @@ code cite by number. Nothing new goes into the statement
 (`new-design-goes-into-boom-not-blueprints`).
 
 The code takes sluice's shape
-(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): five
-crates under `crates/`, the gate, the flake and the release workflow.
+(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): six
+crates under `crates/`, the sixth the check of a drive's export, which
+the page runs as WebAssembly, with sluice's gate and flake.
 The language is Rust. Every cargo and moon command runs inside
 `devenv shell`.
 
