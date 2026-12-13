@@ -1,0 +1,56 @@
+---
+// One release as timber records it, the card beside the start page's hero:
+// the artifact, its version and channel, its digest and landing, then what
+// built it, what checked it, who let it out, where it runs and the public
+// log that witnessed it, each with its mark, and the offline check of all
+// five. Its words are the mockup's, an example that claims no measurement
+// (the-site-names-no-client-and-measures-only-our-own-work).
+import './landing.css';
+---
+
+<figure class="record-figure">
+  <div
+    class="record"
+    role="img"
+    aria-label="A release as timber records it: api v2.15.0 on stable, built once from main, checked by the merge gate and end-to-end tests, let out by the payments lead with a key touch, running on two production installations, and anchored in a public log."
+  >
+    <div class="head">
+      <span class="art">api</span>
+      <span class="ver">v2.15.0</span>
+      <span class="chip acc">stable</span>
+      <span class="digest">sha256:9f2c4b&hellip;e41a &middot; landed as 4e1a7c2</span>
+    </div>
+    <dl>
+      <div class="row">
+        <dt>Built</dt>
+        <dd>Once, from main, by CI<small>the bytes that passed are what runs</small></dd>
+        <span class="chip ok">provenance &check;</span>
+      </div>
+      <div class="row">
+        <dt>Checked</dt>
+        <dd>merge gate, e2e<small>each verdict signed by its check</small></dd>
+        <span class="chip ok">verdicts &check;</span>
+      </div>
+      <div class="row">
+        <dt>Let out by</dt>
+        <dd>payments-lead<small>security key, touched at 14:02</small></dd>
+        <span class="chip ok">signed &check;</span>
+      </div>
+      <div class="row">
+        <dt>Running</dt>
+        <dd>prod-eu, prod-us<small>each reports what it runs</small></dd>
+        <span class="chip ok">2 of 2 &check;</span>
+      </div>
+      <div class="row">
+        <dt>Witnessed</dt>
+        <dd>public transparency log<small>anchored at 15:00</small></dd>
+        <span class="chip ok">anchored &check;</span>
+      </div>
+    </dl>
+    <div class="foot">
+      <code>$ timber verify api@v2.15.0</code>
+      <code class="ok">&check; all five hold, checked offline</code>
+    </div>
+  </div>
+  <figcaption class="figcap">One release, as timber records it.</figcaption>
+</figure>

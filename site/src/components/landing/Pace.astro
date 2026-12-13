@@ -1,0 +1,112 @@
+---
+// 03, pace: beta takes each landing once its checks pass, stable waits for
+// the people a team names, and each team writes its gate in its own
+// repository's policy file, with require, policy and approvers
+// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+---
+
+<section class="benefit stack" id="gates" aria-labelledby="b3">
+  <div class="inner">
+    <div class="copy">
+      <div>
+        <p class="kicker"><span class="n">03</span> Pace</p>
+        <h2 id="b3" class="sents">
+          <span>Fast by default.</span> <span>Careful where it counts.</span>
+        </h2>
+      </div>
+      <div>
+        <p>
+          Betas go out on every landing once the checks pass. Stable waits for the people you name.
+          Each team writes its own gate in a short policy file in its own repository, reviewed like
+          any other change.
+        </p>
+        <p>
+          Payments can require end-to-end tests and an on-call approver. Internal tools can ship on
+          green. One tool and one record, with as many gates as you have teams.
+        </p>
+      </div>
+    </div>
+
+    <div class="side">
+      <div
+        class="flow"
+        role="img"
+        aria-label="Every landing on main is built once and goes to beta automatically when its checks pass; staging, CI runners and test laptops follow beta. Moving to stable needs its checks and a named person's touch; production follows stable."
+      >
+        <div class="step">
+          <span class="k">every landing</span>
+          <b class="name">main</b>
+          <p class="by">Built once, signed, with its provenance attached.</p>
+        </div>
+        <div class="link">
+          <span class="gate"><b class="when">checks pass</b><span class="rule">policy: auto</span></span>
+        </div>
+        <div class="step chan">
+          <span class="k">channel</span>
+          <b class="name">beta</b>
+          <p class="by">Followed by</p>
+          <div class="runs">
+            <span class="chip">staging</span><span class="chip">ci-runners</span><span class="chip"
+              >qa laptops</span
+            >
+          </div>
+        </div>
+        <div class="link">
+          <span class="gate manual"
+            ><b class="when">checks + a touch</b><span class="rule">policy: manual</span></span
+          >
+        </div>
+        <div class="step chan">
+          <span class="k">channel</span>
+          <b class="name">stable</b>
+          <p class="by">Followed by</p>
+          <div class="runs"><span class="chip">prod-eu</span><span class="chip">prod-us</span></div>
+        </div>
+      </div>
+
+      <div class="snips">
+        <div>
+          <figure
+            class="term"
+            aria-label="The payments team's policy: beta is automatic after the merge gate; stable needs end-to-end tests and an approval by the payments lead or the on-call engineer"
+          >
+            <div class="bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span
+                ><b class="file">payments-api</b> / .config/timber.toml</span
+              >
+            </div>
+            <pre><code><span class="t-k">[channels.api.beta]</span>
+require   = [<span class="t-s">"merge-gate"</span>]
+policy    = <span class="t-s">"auto"</span>
+
+<span class="t-k">[channels.api.stable]</span>
+require   = [<span class="t-s">"merge-gate"</span>, <span class="t-s">"e2e"</span>]
+policy    = <span class="t-s">"manual"</span>
+approvers = [<span class="t-s">"payments-lead"</span>, <span class="t-s">"sre-oncall"</span>]
+</code></pre>
+          </figure>
+        </div>
+        <div>
+          <figure
+            class="term"
+            aria-label="The internal tools team's policy: stable is automatic once the merge gate passes"
+          >
+            <div class="bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span
+                ><b class="file">admin-tools</b> / .config/timber.toml</span
+              >
+            </div>
+            <pre><code><span class="t-k">[channels.admin.stable]</span>
+require = [<span class="t-s">"merge-gate"</span>]
+policy  = <span class="t-s">"auto"</span>
+</code></pre>
+          </figure>
+          <p class="why-line">
+            Each policy lives with the code it governs. Loosening a gate is a pull request your
+            reviewers see.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

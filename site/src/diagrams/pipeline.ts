@@ -1,4 +1,4 @@
-// The start page's diagram, still: the whole of timber in one picture.
+// The overview's drawing of the pipeline: the whole of timber in one picture.
 // sluice lands a commit; timber publish versions what the build left from
 // history, packs and signs it, and offers it into the store, in the user's
 // own account, where its attestations hang off its digest as referrers. Each
@@ -49,9 +49,7 @@ const dot = (x: number, y: number, cls = "ok") =>
 const check = (x: number, y: number, w: number) => {
   const h = 16;
   const d = `M${x},${y} L${x + 10},${y - h} H${x + w - 10} L${x + w},${y} L${x + w - 10},${y + h} H${x + 10} Z`;
-  return (
-    `<path d="${d}" class="${c("check")}"/>` + text(x + w / 2, y + 4, "xs b acc", "check", "middle")
-  );
+  return `<path d="${d}" class="${c("check")}"/>${text(x + w / 2, y + 4, "xs b acc", "check", "middle")}`;
 };
 /** The policy: a page with a folded corner, its top-left at (x, y). */
 const page = (x: number, y: number) =>
@@ -369,6 +367,6 @@ function svg(W: number, H: number, body: string[], id: string): string {
   );
 }
 
-export function heroSvg(layout: Layout): string {
+export function pipelineSvg(layout: Layout): string {
   return layout === "wide" ? wide() : tall();
 }
