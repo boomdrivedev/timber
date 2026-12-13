@@ -1,0 +1,69 @@
+---
+// 05, offboarding: one key revoked once in the organization's ledger, and
+// each place that checks a signature refuses it, drawn inline with the
+// landing's tokens so it follows the theme.
+---
+
+<section class="benefit split flip" id="keys" aria-labelledby="b5">
+  <div class="inner">
+    <div class="copy">
+      <p class="kicker"><span class="n">05</span> Offboarding</p>
+      <h2 id="b5" class="sents">
+        <span>Someone leaves.</span> <span>A laptop goes missing.</span> <span>Revoke once.</span>
+      </h2>
+      <p>
+        One ledger holds every key your organization signs with: people's security keys and
+        passkeys, machines' SSH keys and their keys in AWS KMS.
+      </p>
+      <p>
+        Revoke a key there, from your desk or from your phone, and every server, pipeline and laptop
+        refuses it on its next sync. Nothing it signs afterward counts. No hunt through four systems
+        for the deploy key you forgot.
+      </p>
+    </div>
+    <figure class="hub">
+      <svg
+        viewBox="0 0 420 316"
+        role="img"
+        aria-label="A lost laptop's key is revoked once in the ledger, and production, staging, CI runners and laptops each refuse it."
+      >
+        <rect class="bx-bad" x="78" y="8" width="264" height="64" rx="12"></rect>
+        <g transform="translate(100 26)">
+          <circle class="key" cx="10" cy="14" r="8"></circle>
+          <path class="key" d="M18 14 H40 M33 14 V21 M39 14 V19"></path>
+          <path class="strike" d="M0 28 L44 0"></path>
+        </g>
+        <text class="b" x="162" y="36">A lost laptop's key</text>
+        <text class="s" x="162" y="55">revoked once, from a phone</text>
+        <path class="ln-acc" d="M210 72 V106"></path>
+        <path class="hd-acc" d="M205 99 L210 106 L215 99 Z"></path>
+        <rect class="bx-acc" x="116" y="108" width="188" height="58" rx="29"></rect>
+        <text class="b acc" x="210" y="133" text-anchor="middle">the ledger</text>
+        <text class="s" x="210" y="152" text-anchor="middle">one for the organization</text>
+        <path class="ln" d="M210 166 V186 M54 186 H366 M54 186 V216 M158 186 V216 M262 186 V216 M366 186 V216"
+        ></path>
+        <path class="hd" d="M49 209 L54 216 L59 209 Z"></path>
+        <path class="hd" d="M153 209 L158 216 L163 209 Z"></path>
+        <path class="hd" d="M257 209 L262 216 L267 209 Z"></path>
+        <path class="hd" d="M361 209 L366 216 L371 209 Z"></path>
+        <rect class="bx" x="6" y="218" width="96" height="88" rx="10"></rect>
+        <text class="b" x="54" y="246" text-anchor="middle">production</text>
+        <text class="s" x="54" y="264" text-anchor="middle">servers</text>
+        <text class="badt" x="54" y="290" text-anchor="middle">&#x2715; refused</text>
+        <rect class="bx" x="110" y="218" width="96" height="88" rx="10"></rect>
+        <text class="b" x="158" y="246" text-anchor="middle">staging</text>
+        <text class="s" x="158" y="264" text-anchor="middle">servers</text>
+        <text class="badt" x="158" y="290" text-anchor="middle">&#x2715; refused</text>
+        <rect class="bx" x="214" y="218" width="96" height="88" rx="10"></rect>
+        <text class="b" x="262" y="246" text-anchor="middle">deploy</text>
+        <text class="s" x="262" y="264" text-anchor="middle">keys in KMS</text>
+        <text class="badt" x="262" y="290" text-anchor="middle">&#x2715; refused</text>
+        <rect class="bx" x="318" y="218" width="96" height="88" rx="10"></rect>
+        <text class="b" x="366" y="246" text-anchor="middle">laptops</text>
+        <text class="s" x="366" y="264" text-anchor="middle">and agents</text>
+        <text class="badt" x="366" y="290" text-anchor="middle">&#x2715; refused</text>
+      </svg>
+      <figcaption class="figcap">Every place refuses the key on its next sync.</figcaption>
+    </figure>
+  </div>
+</section>

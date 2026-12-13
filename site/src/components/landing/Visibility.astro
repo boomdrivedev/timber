@@ -1,0 +1,39 @@
+---
+// 01, visibility: what runs where, and who let it out, as timber status
+// shows it.
+---
+
+<section class="benefit split" id="visibility" aria-labelledby="b1">
+  <div class="inner">
+    <div class="copy">
+      <p class="kicker"><span class="n">01</span> Visibility</p>
+      <h2 id="b1">Know what runs where, and who let it out.</h2>
+      <p>
+        Every installation follows a channel and reports what it runs: production servers,
+        staging, CI runners, the laptops your testers use. One command or one page tells you which
+        version is where, since when, and the person who approved it.
+      </p>
+      <p>No archaeology through CI logs and chat threads.</p>
+    </div>
+    <figure
+      class="term"
+      aria-label="timber status output for the api: each channel's version and who let it out, then each installation and what it runs"
+    >
+      <div class="bar">
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>terminal</span>
+      </div>
+      <pre><code><span class="t-p">$</span> <span class="t-c">timber status api</span>
+<span class="t-h">CHANNEL  VERSION  SINCE        LET OUT BY</span>
+beta     v2.15.0  today 09:12  <span class="t-m">checks, auto</span>
+stable   v2.14.3  Tue 16:40    payments-lead <span class="t-ok">&check;</span>
+
+<span class="t-h">INSTALLATION  FOLLOWS  RUNS</span>
+prod-eu       stable   v2.14.3  <span class="t-ok">&check;</span>
+prod-us       stable   v2.14.3  <span class="t-ok">&check;</span>
+staging       beta     v2.15.0  <span class="t-ok">&check;</span>
+ci-runners    beta     v2.15.0  <span class="t-ok">&check;</span>
+qa-mac-07     beta     v2.14.9  <span class="t-wn">updating</span>
+</code></pre>
+    </figure>
+  </div>
+</section>

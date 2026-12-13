@@ -1,0 +1,102 @@
+---
+title: Overview
+description: Build once, sign everything, promote with proof, in your own account.
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import Figure from '../../components/Figure.astro';
+import { pipelineSvg } from '../../diagrams/pipeline';
+
+timber delivers what the merge queue lands. Signed OCI artifacts with
+attestations, channels moved only by a signed promotion, and installations
+that converge on them, in a registry you own.
+
+<Figure wide={pipelineSvg('wide')} tall={pipelineSvg('tall')} />
+
+After [sluice](https://agentplot.github.io/sluice/) lands a change, timber
+versions, packages, signs and pushes what the build left as OCI artifacts
+into a registry you own: ECR, GHCR, Harbor, zot, or a file-based OCI layout
+on disk. To each artifact's digest it attaches attestations as OCI
+referrers: the build's provenance, sluice's signed check verdicts for the
+landed commit, and the test results. Main's CI job moves `beta` by
+`timber follow`, a member's passkey signs the move of `stable` that
+`timber promote` asks, and every apply checks the move it runs: the
+bytes each move was checked against are the bytes that run. Your
+artifacts, in your account.
+
+[The roadmap](/roadmap/) orders the work of building it.
+
+## One store, three jobs
+
+A cache hit, an artifact and a release are the same content-addressed bytes
+at three levels of trust. timber keeps them in one store, so nothing is
+rebuilt on its way to production.
+
+<CardGrid>
+  <Card title="A build cache" icon="rocket">
+    moon's remote cache and Nix store paths, written by any machine an
+    agent runs on. A hit says someone built it. Disposable, expired early.
+  </Card>
+  <Card title="An artifact repository" icon="seti:folder">
+    What Artifactory or GitHub Packages would hold: npm, Maven, PyPI, Go,
+    Cargo and NuGet packages, container images, CloudFormation templates and
+    site bundles, each one immutable, signed and addressed by its digest.
+  </Card>
+  <Card title="A release system" icon="rocket">
+    Channels such as `beta` and `stable` point at versions and move only by
+    a signed promotion, recorded first in timber's store for your drive.
+    Installations subscribe to a channel and a reconciler converges them,
+    push or pull.
+  </Card>
+  <Card title="Attestations that travel" icon="approve-check">
+    Provenance, sluice's verdicts, test results and reviews hang off the
+    artifact's digest as OCI referrers, so a copy carries them and a policy
+    can read them wherever the artifact goes.
+  </Card>
+</CardGrid>
+
+## What it never does
+
+timber never rebuilds an artifact on its way to a release: the digest the
+merge queue signed is the digest a channel points at. A machine an agent
+runs on writes only to the cache and to quarantine, and never promotes.
+A consumer is never served a version whose attestations fail the policy.
+And timber never holds your artifacts: the registry is yours, and
+timber keeps no copy of it.
+
+## Where you meet it
+
+One core answers every surface the same way, so a person at the command
+line, an agent in its session and a pane beside the agents all see one
+answer: what each landing published, where each channel stands, and what
+every installation runs.
+
+<CardGrid>
+  <Card title="Command line" icon="seti:shell">
+    `push`, `attest`, `publish`, `verify`, `sync`, `serve`, `promote` and
+    `status`, each with a machine-readable answer, so another system can
+    take timber's result as its input.
+  </Card>
+  <Card title="Claude Code" icon="puzzle">
+    A hook that refuses `npm publish` and its kin and names `timber
+    publish`; the publish's answer read back after a landing; `sync` in a
+    fresh worktree before an install. [The plugin](/guides/claude-code/).
+  </Card>
+  <Card title="herdr" icon="list-format">
+    A sidebar row per repository, a popup with channels, installations and
+    the last refusals, a toast when a channel moves, and one key to ask
+    a promotion for the approver to sign. [The plugin](/guides/herdr/).
+  </Card>
+  <Card title="Boomdrive" icon="random">
+    An adapter that prints a capture for each publish and each refusal,
+    which millpond lands once. [How it fits](/how-it-fits/).
+  </Card>
+</CardGrid>
+
+## Its first user
+
+The family's own repositories, which sluice already lands, run timber
+first: a file-based OCI layout on disk, ECR as the registry, moon's remote
+cache backed by the store, and `beta` and `stable` channels moved from the
+command line with signed promotion records, kept in timber's store for
+the drive each command names.
