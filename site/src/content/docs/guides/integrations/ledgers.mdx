@@ -8,7 +8,7 @@ sidebar:
 Every record timber keeps for a drive is an event of timber's store for
 that drive: each publish, each promotion, each apply's report and each
 refusal. The store is made with weir, as every tool of the family makes
-its own (B.8). The ledger is in it: a chain per channel, every move a
+its own (B.8). The promotion chains are in it: a chain per channel, every move a
 promotion claim that names the digest of the move it follows, so the
 chain is ordered and tamper-evident (105). The same claims are attached
 in the store a host binds, beside the versions they move to, and where
@@ -107,9 +107,9 @@ alone, so a deleted store's refusals are gone.
 
 The bindings file binds no store of timber's own. A `[ledger]` table is
 unreadable, naming it and saying that each chain is kept in timber's
-store for the drive; the git ref and store ledgers timber once bound,
-under `refs/timber/ledger/` or as walked claims, are gone, and nothing
-reads them.
+store for the drive; the chains timber once kept under
+`refs/timber/ledger/` or as the store's walked claims are gone, and
+nothing reads them.
 
 ## The sync
 
