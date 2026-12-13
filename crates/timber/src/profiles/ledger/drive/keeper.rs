@@ -38,9 +38,10 @@ use livestore_schema::EventInput;
 use serde_json::{Map, Value};
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
-    Claim, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport, HeldReports,
-    InstallationAddress, InstallationName, NotesFrom, PolicyChannel, PolicyInstallation, Promotion,
-    Publish, PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult,
+    Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope,
+    HeldReport, HeldReports, InstallationAddress, InstallationName, MemberId, NotesFrom,
+    PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
+    PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignerId,
     Source, StoreSync, SyncFailure, Version, Why,
 };
 use weir_resident::health::SyncHealth;
@@ -765,7 +766,10 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
 /// The event of `policy`, recorded under the root `bound` now: what runs
 /// each installation's apply written as the binding `by` and its `name`,
 /// and its address as written, left out where it has none
-/// (an-installations-address-is-declared-in-its-policy).
+/// (an-installations-address-is-declared-in-its-policy); and each
+/// channel's gate in the gate's words, its `policy`, its `require` and its
+/// `approvers`, the two lists empty where there are none
+/// (a-stores-gate-records-use-the-gates-words).
 fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
     v1::Declared {
         repository: bound,
@@ -794,9 +798,85 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
                     .iter()
                     .map(|e| v1::Installation(e.to_string()))
                     .collect(),
+                policy: c.policy.map(promotion_policy_written),
+                require: c.require.iter().map(claim_written).collect(),
+                approvers: c.approvers.iter().map(ToString::to_string).collect(),
             })
             .collect(),
         at: utc(now()),
+    }
+}
+
+/// A gate's promotion policy as the event writes it.
+fn promotion_policy_written(policy: PromotionPolicy) -> v1::DeclaredChannelsItemPolicy {
+    match policy {
+        PromotionPolicy::Auto => v1::DeclaredChannelsItemPolicy::Auto,
+        PromotionPolicy::Manual => v1::DeclaredChannelsItemPolicy::Manual,
+    }
+}
+
+/// A gate's promotion policy read back from the event.
+fn promotion_policy_read(written: &v1::DeclaredChannelsItemPolicy) -> PromotionPolicy {
+    match written {
+        v1::DeclaredChannelsItemPolicy::Auto => PromotionPolicy::Auto,
+        v1::DeclaredChannelsItemPolicy::Manual => PromotionPolicy::Manual,
+    }
+}
+
+/// A claim a channel requires as the event writes it: its kind by
+/// timber's name for it, mapped with no wildcard so a kind timber adds
+/// fails to compile until the schema names it, its check and its
+/// installation where it names them, and its signers by name.
+fn claim_written(claim: &PolicyClaim) -> v1::DeclaredChannelsItemRequireItem {
+    use v1::DeclaredChannelsItemRequireItemKind as Kind;
+    let kind = match claim.kind {
+        ClaimKind::Provenance => Kind::Provenance,
+        ClaimKind::Verdict => Kind::Verdict,
+        ClaimKind::Test => Kind::Test,
+        ClaimKind::Review => Kind::Review,
+        ClaimKind::Rebuild => Kind::Rebuild,
+        ClaimKind::Acceptance => Kind::Acceptance,
+        ClaimKind::Promotion => Kind::Promotion,
+        ClaimKind::Carried => Kind::Carried,
+        ClaimKind::LayoutPolicy => Kind::LayoutPolicy,
+        ClaimKind::Report => Kind::Report,
+        ClaimKind::Link => Kind::Link,
+    };
+    v1::DeclaredChannelsItemRequireItem {
+        kind,
+        check: claim.check.as_ref().map(ToString::to_string),
+        installation: claim
+            .installation
+            .as_ref()
+            .map(|e| v1::Installation(e.to_string())),
+        signers: claim.signers.iter().map(ToString::to_string).collect(),
+    }
+}
+
+/// A claim a channel requires, read back from the event.
+fn claim_read(written: &v1::DeclaredChannelsItemRequireItem) -> PolicyClaim {
+    use v1::DeclaredChannelsItemRequireItemKind as Kind;
+    let kind = match written.kind {
+        Kind::Provenance => ClaimKind::Provenance,
+        Kind::Verdict => ClaimKind::Verdict,
+        Kind::Test => ClaimKind::Test,
+        Kind::Review => ClaimKind::Review,
+        Kind::Rebuild => ClaimKind::Rebuild,
+        Kind::Acceptance => ClaimKind::Acceptance,
+        Kind::Promotion => ClaimKind::Promotion,
+        Kind::Carried => ClaimKind::Carried,
+        Kind::LayoutPolicy => ClaimKind::LayoutPolicy,
+        Kind::Report => ClaimKind::Report,
+        Kind::Link => ClaimKind::Link,
+    };
+    PolicyClaim {
+        kind,
+        check: written.check.as_deref().map(Check::new),
+        installation: written
+            .installation
+            .as_ref()
+            .map(|e| InstallationName::new(e.0.as_str())),
+        signers: written.signers.iter().map(SignerId::new).collect(),
     }
 }
 
@@ -842,7 +922,10 @@ fn json_column<T: serde::de::DeserializeOwned>(
 
 /// The policy a row of `policies` holds, each installation with its
 /// address as the event holds it, and none where the event holds none, as
-/// one written before addresses.
+/// one written before addresses; and each channel with its gate as the
+/// event holds it, a channel that names no `policy` read with no promotion
+/// policy and one that names no `require` or `approvers` with none, as one
+/// written before the gate's words.
 fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
     let installations: Vec<v1::DeclaredInstallationsItem> = json_column(row, "installations")?;
     let channels: Vec<v1::DeclaredChannelsItem> = json_column(row, "channels")?;
@@ -870,9 +953,9 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                     .iter()
                     .map(|e| InstallationName::new(e.0.as_str()))
                     .collect(),
-                policy: None,
-                require: vec![],
-                approvers: vec![],
+                policy: c.policy.as_ref().map(promotion_policy_read),
+                require: c.require.iter().map(claim_read).collect(),
+                approvers: c.approvers.iter().map(MemberId::new).collect(),
             })
             .collect(),
     })
@@ -1291,6 +1374,203 @@ mod tests {
                 InstallationName::new("site")
             );
             assert_eq!(policies[0].installations[0].address, None);
+        });
+    }
+
+    /// A claim of `kind` that `signer` alone may make, of `check` where it
+    /// names one.
+    fn claim(kind: ClaimKind, check: Option<&str>, signer: &str) -> PolicyClaim {
+        PolicyClaim {
+            kind,
+            check: check.map(Check::new),
+            installation: None,
+            signers: vec![SignerId::new(signer)],
+        }
+    }
+
+    /// [`policy`] of `revision` with its gates: `beta` auto, requiring a
+    /// verdict of `test` from `landing`, and `stable`, bound to `beta`,
+    /// `stable_policy`, requiring that verdict and a review from `qa`, and
+    /// naming `approvers`.
+    fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> DeclaredPolicy {
+        let mut gated = policy(revision, "srv", None);
+        let verdict = claim(ClaimKind::Verdict, Some("test"), "landing");
+        gated.channels[0].policy = Some(PromotionPolicy::Auto);
+        gated.channels[0].require = vec![verdict.clone()];
+        gated.channels.push(PolicyChannel {
+            component: ComponentName::new("lib"),
+            channel: ChannelName::new("stable"),
+            bound_to: Some(ChannelName::new("beta")),
+            after: vec![],
+            policy: Some(stable_policy),
+            require: vec![verdict, claim(ClaimKind::Review, None, "qa")],
+            approvers: approvers.iter().map(|a| MemberId::new(*a)).collect(),
+        });
+        gated
+    }
+
+    #[test]
+    fn gate_is_written_and_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let made = gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]);
+            let event =
+                serde_json::to_value(declared(v1::Repository("acme/app".into()), &made)).unwrap();
+            assert_eq!(event["channels"][0]["policy"], "auto", "{event}");
+            assert_eq!(
+                event["channels"][0]["require"],
+                serde_json::json!([{ "kind": "verdict", "check": "test", "signers": ["landing"] }]),
+                "{event}"
+            );
+            assert_eq!(event["channels"][1]["policy"], "manual", "{event}");
+            assert_eq!(
+                event["channels"][1]["require"],
+                serde_json::json!([
+                    { "kind": "verdict", "check": "test", "signers": ["landing"] },
+                    { "kind": "review", "signers": ["qa"] },
+                ]),
+                "{event}"
+            );
+            assert_eq!(
+                event["channels"][1]["approvers"],
+                serde_json::json!(["mbr_7Q2"]),
+                "{event}"
+            );
+            recorded(&kit, &store, std::slice::from_ref(&made)).await;
+            let written = rows(&store);
+            assert_eq!(written.len(), 1, "{written:?}");
+            let channels: Value = json_column(&written[0], "channels").unwrap();
+            assert_eq!(channels, event["channels"], "{written:?}");
+            assert_eq!(held(&kit, &store), Ok(vec![made]));
+        });
+    }
+
+    #[test]
+    fn gate_of_every_claim_kind_is_written_and_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let mut made = policy("4f2a9c1", "srv", None);
+            made.channels[0].policy = Some(PromotionPolicy::Manual);
+            made.channels[0].require = [
+                ClaimKind::Provenance,
+                ClaimKind::Verdict,
+                ClaimKind::Test,
+                ClaimKind::Review,
+                ClaimKind::Rebuild,
+                ClaimKind::Acceptance,
+                ClaimKind::Promotion,
+                ClaimKind::Carried,
+                ClaimKind::LayoutPolicy,
+                ClaimKind::Report,
+                ClaimKind::Link,
+            ]
+            .into_iter()
+            .map(|kind| PolicyClaim {
+                installation: (kind == ClaimKind::Report).then(|| InstallationName::new("us")),
+                ..claim(kind, None, "host")
+            })
+            .collect();
+            let event = declared(v1::Repository("acme/app".into()), &made);
+            Event::read("v1.Declared", serde_json::to_value(&event).unwrap())
+                .expect("version 1 refused a claim kind");
+            recorded(&kit, &store, std::slice::from_ref(&made)).await;
+            assert_eq!(held(&kit, &store), Ok(vec![made]));
+        });
+    }
+
+    #[test]
+    fn gate_made_auto_by_a_later_landing_writes_the_policy_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let made = [
+                gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]),
+                gated("7b0e3d9", PromotionPolicy::Auto, &[]),
+            ];
+            recorded(&kit, &store, &made).await;
+            assert_eq!(held(&kit, &store), Ok(made.to_vec()));
+            assert_eq!(rows(&store).len(), 2);
+        });
+    }
+
+    #[test]
+    fn gate_with_an_approver_added_writes_the_policy_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let made = [
+                gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]),
+                gated("7b0e3d9", PromotionPolicy::Manual, &["mbr_7Q2", "mbr_9K4"]),
+            ];
+            recorded(&kit, &store, &made).await;
+            assert_eq!(held(&kit, &store), Ok(made.to_vec()));
+            assert_eq!(rows(&store).len(), 2);
+        });
+    }
+
+    #[test]
+    fn gate_kept_by_a_later_landing_writes_nothing() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let first = gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]);
+            let later = gated("7b0e3d9", PromotionPolicy::Manual, &["mbr_7Q2"]);
+            recorded(&kit, &store, &[first.clone(), later]).await;
+            assert_eq!(held(&kit, &store), Ok(vec![first]));
+            assert_eq!(rows(&store).len(), 1);
+        });
+    }
+
+    /// A `v1.Declared` event as one written before the gate's words: `beta`
+    /// and `stable` of `lib`, `srv` following `beta`, naming no gate.
+    fn written_before() -> v1::Declared {
+        serde_json::from_value(serde_json::json!({
+            "repository": "acme/app",
+            "branch": "main",
+            "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+            "installations": [
+                { "component": "lib", "installation": "srv", "channel": "beta", "applied_by": null }
+            ],
+            "channels": [
+                { "component": "lib", "channel": "beta", "bound_to": null, "after": [] },
+                { "component": "lib", "channel": "stable", "bound_to": "beta", "after": [] }
+            ],
+            "at": "2026-12-07T09:25:05Z",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn gate_left_out_of_an_event_written_before_reads_as_none() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            store
+                .commit(vec![Event::Declared(written_before()).input().unwrap()])
+                .await
+                .unwrap();
+            let policies = held(&kit, &store).unwrap();
+            assert_eq!(policies.len(), 1, "{policies:?}");
+            assert_eq!(policies[0].channels.len(), 2, "{policies:?}");
+            for channel in &policies[0].channels {
+                assert_eq!(channel.policy, None, "{channel:?}");
+                assert_eq!(channel.require, [], "{channel:?}");
+                assert_eq!(channel.approvers, [], "{channel:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn gate_recorded_after_a_policy_from_before_writes_the_policy_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            store
+                .commit(vec![Event::Declared(written_before()).input().unwrap()])
+                .await
+                .unwrap();
+            let made = gated("7b0e3d9", PromotionPolicy::Manual, &["mbr_7Q2"]);
+            recorded(&kit, &store, std::slice::from_ref(&made)).await;
+            let policies = held(&kit, &store).unwrap();
+            assert_eq!(policies.len(), 2, "{policies:?}");
+            assert_eq!(policies[0].channels[1].policy, None, "{policies:?}");
+            assert_eq!(policies[1], made);
+            assert_eq!(rows(&store).len(), 2);
         });
     }
 }
