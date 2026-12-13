@@ -147,7 +147,7 @@ trial does (design.md, Migration Plan).
 
 ## 6. The claims say what was built
 
-- [ ] 6.1 The claim
+- [x] 6.1 The claim
   `timbers-main-gate-builds-its-linux-archives-and-ci-publishes-each-landing`,
   which the propose stage proposed from design.md, says what the tasks
   built. Where a task departed from design.md, a new version of the
