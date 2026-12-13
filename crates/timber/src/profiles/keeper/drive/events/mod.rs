@@ -7,6 +7,7 @@ pub const VERSIONS: &[u32] = &[1];
 /// then by name.
 pub const NAMES: &[&str] = &[
     "v1.Declared",
+    "v1.PolicySigned",
     "v1.Promoted",
     "v1.Published",
     "v1.Refused",
@@ -28,6 +29,7 @@ pub fn check(
 #[derive(Clone, Debug)]
 pub enum Event {
     Declared(v1::Declared),
+    PolicySigned(v1::PolicySigned),
     Promoted(v1::Promoted),
     Published(v1::Published),
     Refused(v1::Refused),
@@ -36,6 +38,11 @@ pub enum Event {
 impl ::std::convert::From<v1::Declared> for Event {
     fn from(event: v1::Declared) -> Self {
         Event::Declared(event)
+    }
+}
+impl ::std::convert::From<v1::PolicySigned> for Event {
+    fn from(event: v1::PolicySigned) -> Self {
+        Event::PolicySigned(event)
     }
 }
 impl ::std::convert::From<v1::Promoted> for Event {
@@ -66,6 +73,7 @@ impl Event {
     pub fn name(&self) -> &'static str {
         match self {
             Event::Declared(_) => "v1.Declared",
+            Event::PolicySigned(_) => "v1.PolicySigned",
             Event::Promoted(_) => "v1.Promoted",
             Event::Published(_) => "v1.Published",
             Event::Refused(_) => "v1.Refused",
@@ -76,6 +84,7 @@ impl Event {
     pub fn version(&self) -> u32 {
         match self {
             Event::Declared(_) => 1,
+            Event::PolicySigned(_) => 1,
             Event::Promoted(_) => 1,
             Event::Published(_) => 1,
             Event::Refused(_) => 1,
@@ -87,6 +96,7 @@ impl Event {
     pub fn args(&self) -> ::serde_json::Value {
         let written = match self {
             Event::Declared(event) => ::serde_json::to_value(event),
+            Event::PolicySigned(event) => ::serde_json::to_value(event),
             Event::Promoted(event) => ::serde_json::to_value(event),
             Event::Published(event) => ::serde_json::to_value(event),
             Event::Refused(event) => ::serde_json::to_value(event),
@@ -112,6 +122,11 @@ impl Event {
         match name {
             "v1.Declared" => {
                 ::serde_json::from_value(args).map(Event::Declared).map_err(|_| unread())
+            }
+            "v1.PolicySigned" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PolicySigned)
+                    .map_err(|_| unread())
             }
             "v1.Promoted" => {
                 ::serde_json::from_value(args).map(Event::Promoted).map_err(|_| unread())
@@ -145,6 +160,9 @@ impl Event {
         Ok(
             match self {
                 Event::Declared(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::PolicySigned(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::Promoted(event) => {

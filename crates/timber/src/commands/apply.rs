@@ -107,7 +107,9 @@ fn part<T>(
 }
 
 /// The installation, its component and channel, the version and index
-/// its chain's head names and whether it was applied; then the head's
+/// its chain's head names and whether it was applied, and beneath it the
+/// change of who signs the channel that waits, where one does
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it); then the head's
 /// move, its asker's kind, the signer it was told by and, for a person's
 /// move, the member that signer is; then what the
 /// installation ran before and what the target's report says it runs
@@ -128,6 +130,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
         "{} of {} follows {}: {} ({}) {done}",
         applied.installation, applied.component, applied.channel, applied.version, applied.index
     )?;
+    if let Some(waits) = &applied.waits {
+        render::waits(out, "  ", &applied.channel, waits)?;
+    }
     let kind = match applied.asker {
         Asker::Person => "a person's move",
         Asker::Ci => "the policy's move",
@@ -599,6 +604,7 @@ mod tests {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(s.reports_on(&s.second)[0].clone()),
+            waits: None,
         });
         assert_eq!(printed, answer_json(&core));
     }
@@ -713,5 +719,71 @@ mod tests {
             "{printed}"
         );
         assert_eq!(files(s.dir.path()), before, "timber wrote a file");
+    }
+
+    // Requirement: Apply counts a person's head through the counted
+    // approvers
+
+    /// `beta`'s change of approvers adding `alice` waits at the head, its
+    /// counted approver `chuck` at a first policy before it: an apply of
+    /// `cache`, whose head `chuck` signed, prints the change beneath its
+    /// first line, and its JSON carries it.
+    #[test]
+    fn an_apply_while_a_change_waits_names_it_beneath_its_first_line_and_in_its_json() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let first = Revision::new(format!("{:040x}", 1));
+        s.fakes.landing.land(&Branch::new("main"), &first);
+        s.fakes.policy.first_policy(&first);
+        let Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers,
+        } = requiring(&[(ClaimKind::Provenance, BUILDER)])
+        else {
+            unreachable!("a channel's policy")
+        };
+        let mut listed = approvers.signers().to_vec();
+        listed.push(NamedSigner {
+            verified_by: "mbr_alice@acme".into(),
+            root: Some(acme()),
+            ..named("alice", &[ClaimKind::Promotion])
+        });
+        s.fakes.policy.require_at(
+            &s.head,
+            Audience::Channel(of("beta")),
+            Required::Channel {
+                claims,
+                bound_to,
+                promoted_by,
+                approvers: Approvers::Named(listed),
+            },
+        );
+        let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
+        assert_eq!(code, render::OK, "{printed}");
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(
+            lines[1],
+            format!(
+                "  a change of who signs beta waits at {}, the policy {}: adds alice; signed by one of chuck",
+                s.head,
+                timber_seams::SignedOver::nothing().policy
+            ),
+            "{printed}"
+        );
+        let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT, "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            printed["value"]["waits"]["revision"],
+            s.head.as_str(),
+            "{printed}"
+        );
+        assert_eq!(
+            printed["value"]["waits"]["adds"],
+            json!(["alice"]),
+            "{printed}"
+        );
     }
 }

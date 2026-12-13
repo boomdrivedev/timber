@@ -778,6 +778,56 @@ The policy lists a repository's channels, each with its component, its
 policy and its binding, read the same way as the policy for one
 channel, so the two never disagree (131).
 
+### A change of who signs
+
+A commit that lands changes the policy, and every part of it counts as
+it lands but one: who signs a person's move of a channel. timber counts
+a person's move through the channel's counted approvers, those of the
+policy it counts for that channel, never simply the landed head's, so a
+commit alone never widens who signs.
+
+The counted policy starts at the repository's first policy: the oldest
+revision on the branch's first-parent line whose policy lets a member
+claim a promotion. Its approvers count as it lands; before it, no
+person's move of any channel counts. A side branch's commit counts only
+through the merge that brings it onto the line.
+
+A later policy counts for a channel as it lands where its approvers of
+that channel are the counted ones: the same members in any order, each
+listed by the same member id under a root of the same name whose file
+holds the same bytes. Otherwise the change waits until a member among
+the counted approvers signs it. An approver added or removed, one listed
+by another member id, and a root file of an approver replaced are each
+such a change. A channel a policy does not declare has the members it
+lets claim a promotion as its approvers, so a channel declared later
+with approvers of its own is one too:
+
+```toml
+[signers.alice]             # a commit adds alice
+passkey = "mbr_4K8@acme"
+kinds = ["promotion"]
+
+[channels.stable]           # counts once chuck signs the change
+approvers = ["chuck", "alice"]
+```
+
+While the change waits, each check counts a person's move of `stable`
+through `chuck` alone and names the change: the ask and the record of
+`timber promote`, and each apply. A move `alice` signs is refused,
+naming the change that waits and who may sign it; a move `chuck` signs
+counts. `timber policy` shows each channel's counted approvers as who
+signs for a person, and beneath the channels each change that waits:
+the head's revision, the policy's digest, who it adds, removes or
+changes, and who may sign it. A member signs the change as they sign a
+move, with their passkey, and `timber policy --signed` records it (see
+the signers' page). Signed changes count in the order timber's store
+for the drive holds them, each over a landed revision after the counted
+one; each check reads them from the store and calls no service.
+
+Every other part of the policy counts as it lands: a claim a channel
+requires, a binding, a promoter, an installation and the channel it
+follows.
+
 ### What is in force
 
 `timber policy` shows the one table in force at the branch's landed

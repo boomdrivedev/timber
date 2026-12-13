@@ -1010,6 +1010,7 @@ fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
             channel: stable(),
             asker: SignerId::new(CHUCK),
             approvers: vec![SignerId::new(CHUCK)],
+            waits: None,
         }
     );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
@@ -1019,4 +1020,225 @@ fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
         Some(timber_seams::Act::Apply),
         "{refusals:?}"
     );
+}
+
+// Requirement: A person's move counts through the counted approvers;
+// Apply counts a person's head through the counted approvers
+
+/// `stable`'s counted approver `chuck`, and the head adding `alice` with no
+/// signed policy over it.
+fn alice_waits(world: &World) {
+    world.approvers_change(&stable(), &stable_policy(REBUILD));
+}
+
+/// A person's move of `stable` signed by `signer` in no run, from 0.2.0 to
+/// 0.1.0, appended at the head of its chain with no check of it.
+fn person_head(world: &World, signer: &str, first: &Digest, second: &Digest) {
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    let chain = world.fakes.keeper.chain(&stable()).unwrap().claims;
+    let predecessor = chain.last().map(Envelope::digest);
+    let promotion = timber_seams::Promotion {
+        channel: stable().name,
+        component: ComponentName::new("lib"),
+        to: timber_seams::Moved {
+            version: Version::new("0.1.0"),
+            index: first.clone(),
+        },
+        from: Some(timber_seams::Moved {
+            version: Version::new("0.2.0"),
+            index: second.clone(),
+        }),
+        predecessor: predecessor.clone(),
+        asked_by: None,
+        asker: Some(timber_seams::Asker::Person),
+        cause: None,
+        policy: timber_seams::Satisfied {
+            revision: world.head.clone(),
+            claims: vec![],
+        },
+        at: AT + 60,
+    };
+    let envelope = theirs
+        .sign(
+            &promotion.claim(world.start.clone()),
+            &SignerId::new(signer),
+        )
+        .unwrap();
+    Keeper::append(
+        &world.fakes.keeper,
+        &stable(),
+        &envelope,
+        predecessor.as_ref(),
+    )
+    .unwrap();
+}
+
+/// The head of `stable`'s chain a move `alice` signed while her addition
+/// waits: the apply is refused naming her, `chuck` as who may sign and the
+/// head's revision as the change that waits, and the target is asked
+/// nothing.
+#[test]
+fn a_head_an_approver_of_the_head_alone_signed_is_refused_naming_the_change_that_waits() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    alice_waits(&world);
+    person_head(&world, crate::world::ALICE, &first, &second);
+    assert_eq!(
+        refused(applied(&world)),
+        Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new(crate::world::ALICE),
+            approvers: vec![SignerId::new(CHUCK)],
+            waits: Some(world.head.clone()),
+        }
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+}
+
+/// The head of `stable`'s chain a move `chuck`, its counted approver,
+/// signed while `alice`'s addition waits: the apply hands the target the
+/// head's version, and its answer names the change, `alice` added and
+/// `chuck` as who may sign it.
+#[test]
+fn a_counted_approvers_head_is_applied_naming_the_change_that_waits() {
+    let Applying { world, second, .. } = applying();
+    alice_waits(&world);
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!(applied.index, second);
+    let waits = applied
+        .waits
+        .clone()
+        .expect("the answer names no change that waits");
+    assert_eq!(waits.revision, world.head);
+    assert_eq!(waits.adds, [SignerId::new(crate::world::ALICE)]);
+    assert_eq!(waits.may_sign, [SignerId::new(CHUCK)]);
+    let json = answer_json(&Ok::<_, SeamError>(applied));
+    assert_eq!(
+        json["value"]["waits"]["revision"],
+        world.head.as_str(),
+        "{json}"
+    );
+}
+
+/// The policy's move at the head of `stable`'s chain while `alice`'s
+/// addition waits counts through the promoters at the landed head, and no
+/// change that waits is named for it.
+#[test]
+fn the_policys_head_while_a_change_waits_counts_through_the_promoters_and_names_none() {
+    let Applying {
+        world,
+        first,
+        second,
+        ..
+    } = applying();
+    stable_follows_publishes(&world);
+    alice_waits(&world);
+    world.fakes.policy.require_at(
+        &world.head,
+        Audience::Channel(stable()),
+        crate::world::naming(
+            &Required::Channel {
+                claims: stable_policy(REBUILD).claims().to_vec(),
+                bound_to: None,
+                promoted_by: vec![gate(), builder()],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+            vec![chuck(), crate::world::alice()],
+        ),
+    );
+    head_moved_in(
+        &world,
+        crate::world::HOST,
+        &world.main,
+        (
+            Some(timber_seams::Asker::Ci),
+            Some(timber_seams::Cause::Publish {
+                revision: world.start.clone(),
+                index: first.clone(),
+            }),
+        ),
+        ("0.2.0", &second),
+        ("0.1.0", &first),
+    );
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!(applied.index, first);
+    assert_eq!(
+        applied.waits, None,
+        "the policy's move named a change that waits"
+    );
+}
+
+/// The keeper, holding `stable`'s chain, answering its signed policies as
+/// last read.
+struct SignedKept(timber_fakes::FakeKeeper);
+
+const KEPT: &str = "the drive's sync is not connected";
+
+impl Keeper for SignedKept {
+    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
+        self.0.append(c, p, d)
+    }
+    fn chain(&self, c: &ChannelId) -> SeamResult<timber_seams::Chain> {
+        self.0.chain(c)
+    }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.0.record(r)
+    }
+    fn published(&self, c: Option<&ComponentName>) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.0.published(c)
+    }
+    fn reports(
+        &self,
+        i: &InstallationName,
+        c: &ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.0.reports(i, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.0.refusals()
+    }
+    fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
+        self.0.policies()
+    }
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        Ok(timber_seams::HeldSignedPolicies {
+            signed: vec![],
+            read: timber_seams::Read::Kept {
+                at: AT,
+                said: KEPT.into(),
+            },
+        })
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.0.sync()
+    }
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.0.read()
+    }
+}
+
+// Requirement: A check reads the signed policies from the keeper's source
+
+/// The keeper answers the signed policies as last read: the apply of a
+/// person's head is unreadable, naming the signed policies and the
+/// keeper's words, and the target is asked nothing.
+#[test]
+fn signed_policies_read_as_last_read_make_an_apply_unreadable() {
+    let Applying { world, target, .. } = applying();
+    alice_waits(&world);
+    let mut seams = world.fakes.seams();
+    seams.keeper = Box::new(SignedKept(world.fakes.keeper.clone()));
+    match applied_over(&world, &seams, &ask()) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.what, "the signed policies");
+            assert_eq!(u.said.as_deref(), Some(KEPT));
+        }
+        other => panic!("the apply answered {other:?}"),
+    }
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
 }

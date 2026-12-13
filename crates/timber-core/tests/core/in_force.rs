@@ -4,7 +4,9 @@
 //! each part and each channel its own answer.
 
 use crate::world::World;
-use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForce, InForceAsk};
+use timber_core::{
+    answer_json, in_force, ChannelInForce, ChannelsInForce, Counted, InForce, InForceAsk,
+};
 use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
     Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
@@ -81,8 +83,23 @@ fn gate(
     }
 }
 
-fn listed(channel: DeclaredChannel, required: SeamResult<Required>) -> ChannelInForce {
-    ChannelInForce { channel, required }
+/// `channel` listed under `required`, its counted approvers the head's,
+/// with nothing waiting, where no first policy is set.
+fn listed(
+    head: &Revision,
+    channel: DeclaredChannel,
+    required: SeamResult<Required>,
+) -> ChannelInForce {
+    let head = head.clone();
+    ChannelInForce {
+        channel,
+        counted: required.clone().map(|required| Counted {
+            revision: head,
+            approvers: required.approvers().cloned().unwrap(),
+            waits: None,
+        }),
+        required,
+    }
 }
 
 // Requirement: Policy shows the policy in force
@@ -146,14 +163,17 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
         Ok(ChannelsInForce {
             in_force: vec![
                 listed(
+                    &world.head,
                     gate(of("lib", "beta"), PromotionPolicy::Auto, None, false),
                     Ok(channel_policy(None))
                 ),
                 listed(
+                    &world.head,
                     gate(of("lib", "edge"), PromotionPolicy::Manual, None, false),
                     Ok(channel_policy(None))
                 ),
                 listed(
+                    &world.head,
                     gate(
                         of("lib", "stable"),
                         PromotionPolicy::Manual,
@@ -229,6 +249,13 @@ impl Policy for OneUnreadable {
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
+    fn signed_over(&self, revision: &Revision) -> SeamResult<timber_seams::SignedOver> {
+        self.inner.signed_over(revision)
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.inner.first_counted(revision)
+    }
 }
 
 fn layout() -> Required {
@@ -299,4 +326,108 @@ fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
         );
         assert!(standing, "{op:?} took another part with it: {answer:?}");
     }
+}
+
+// Requirement: Policy shows the counted approvers and each change that waits
+
+/// `stable`, whose counted approver is `chuck`, at a head that adds
+/// `alice` with no signed policy over it.
+fn stable_waits(world: &World) {
+    declare(&world.fakes.policy);
+    let first = crate::world::naming(&channel_policy(Some("beta")), vec![crate::world::chuck()]);
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(of("lib", "stable")), first.clone());
+    world.approvers_change(&of("lib", "stable"), &first);
+}
+
+/// The policy in force names each channel's counted approvers, and for
+/// `stable` the change that waits: the head, `alice` added, `chuck` as who
+/// may sign it, and the statement to sign; every other channel has the
+/// head's approvers and nothing waiting.
+#[test]
+fn each_channel_shows_its_counted_approvers_and_the_change_that_waits() {
+    let world = World::new();
+    stable_waits(&world);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(answer.signed_policies, Ok(timber_seams::Read::Source));
+    let channels = answer.channels.clone().unwrap().in_force;
+    let stable = channels
+        .iter()
+        .find(|c| c.channel.channel == of("lib", "stable"))
+        .unwrap();
+    let counted = stable.counted.clone().unwrap();
+    assert_eq!(counted.revision, world.start);
+    assert_eq!(
+        counted
+            .approvers
+            .signers()
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        [crate::world::CHUCK]
+    );
+    let waits = counted.waits.expect("stable's change waits");
+    assert_eq!(waits.revision, world.head);
+    assert_eq!(
+        waits.adds,
+        [timber_seams::SignerId::new(crate::world::ALICE)]
+    );
+    assert_eq!(
+        waits.may_sign,
+        [timber_seams::SignerId::new(crate::world::CHUCK)]
+    );
+    for other in channels
+        .iter()
+        .filter(|c| c.channel.channel != of("lib", "stable"))
+    {
+        let counted = other.counted.clone().unwrap();
+        assert_eq!(counted.waits, None, "{other:?}");
+    }
+
+    let json = answer_json(&Ok::<_, SeamError>(answer));
+    let stable = json["value"]["channels"]["value"]["in_force"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["channel"]["name"] == "stable")
+        .unwrap()
+        .clone();
+    let statement = &stable["counted"]["value"]["waits"]["statement"];
+    assert_eq!(statement["payload_type"], timber_seams::IN_TOTO, "{json}");
+    assert!(
+        statement["payload"]
+            .as_str()
+            .is_some_and(|p| p.contains("policy_change")),
+        "{json}"
+    );
+    assert_eq!(json["value"]["signed_policies"]["answer"], "ok", "{json}");
+}
+
+/// The keeper answers its signed policies as last read: the policy in
+/// force says so, with when and the keeper's words, and still answers each
+/// channel's counted approvers.
+#[test]
+fn signed_policies_read_as_last_read_are_shown_so() {
+    let world = World::new();
+    stable_waits(&world);
+    timber_seams::Keeper::read(&world.fakes.keeper).unwrap();
+    world.fakes.keeper.unreachable("the sync is not connected");
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(
+        answer.signed_policies,
+        Ok(timber_seams::Read::Kept {
+            at: timber_fakes::NOW,
+            said: "the sync is not connected".into(),
+        })
+    );
+    let stable = answer
+        .channels
+        .unwrap()
+        .in_force
+        .into_iter()
+        .find(|c| c.channel.channel == of("lib", "stable"))
+        .unwrap();
+    assert!(stable.counted.unwrap().waits.is_some());
 }

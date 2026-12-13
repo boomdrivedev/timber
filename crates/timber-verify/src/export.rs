@@ -749,12 +749,22 @@ struct PublishedLink {
     envelope: String,
 }
 
+/// The arguments of a member's signed policy as timber's store holds them
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[derive(Deserialize)]
+struct PolicySigned {
+    policy: Digest,
+    digest: Digest,
+    envelope: String,
+}
+
 /// Each step of `document`, timber's store's, its digests checked: each
-/// `v1.Promoted` and `v1.Reported` event, and each `v1.Published` event
-/// that holds a link, of its run and held alone, in that order. A step
-/// holds so far where its envelope's digest is the digest it names, its
-/// envelope holds a claim of timber's form of its event's kind, about the
-/// index it names, and, for a promotion that names a predecessor, a
+/// `v1.Promoted`, `v1.Reported` and `v1.PolicySigned` event, and each
+/// `v1.Published` event that holds a link, of its run and held alone, in
+/// that order. A step holds so far where its envelope's digest is the
+/// digest it names, its envelope holds a claim of timber's form of its
+/// event's kind, about the index it names, or for a signed policy the
+/// policy's digest it names, and, for a promotion that names a predecessor, a
 /// promotion before it of the same repository, component and channel has
 /// that digest; where the run begins after event 1 and none before it
 /// has, the link is told as before the held events.
@@ -773,7 +783,7 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
     events
         .into_iter()
         .filter_map(|event| {
-            let step = |kind, digest, index, envelope| (kind, digest, index, envelope);
+            let step = |kind, digest, index, envelope| (kind, digest, index, envelope, "the index");
             let read: Result<_, String> = match event.name.as_str() {
                 "v1.Promoted" => args::<Promoted>(event)
                     .map(|p| step(ClaimKind::Promotion, p.digest, p.index, p.envelope)),
@@ -787,6 +797,15 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
                     }) => Ok(step(ClaimKind::Link, link.digest, index, link.envelope)),
                     Err(why) => Err(why),
                 },
+                "v1.PolicySigned" => args::<PolicySigned>(event).map(|p| {
+                    (
+                        ClaimKind::PolicyChange,
+                        p.digest,
+                        p.policy,
+                        p.envelope,
+                        "the policy",
+                    )
+                }),
                 _ => return None,
             };
             let mut verified = StepVerified {
@@ -799,7 +818,7 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
                 expired: false,
                 answer: Answer::Holds,
             };
-            let (kind, digest, index, envelope) = match read {
+            let (kind, digest, index, envelope, about) = match read {
                 Ok(read) => read,
                 Err(why) => {
                     verified.answer = Answer::Fails(why);
@@ -811,7 +830,7 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
             };
             verified.kind = Some(kind);
             verified.digest = Some(digest.clone());
-            let checked = digests(kind, &digest, &index, &envelope).and_then(|envelope| {
+            let checked = digests(kind, &digest, &index, &envelope, about).and_then(|envelope| {
                 if kind != ClaimKind::Promotion {
                     return Ok(envelope);
                 }
@@ -859,12 +878,14 @@ fn args<T: serde::de::DeserializeOwned>(event: &Event) -> Result<T, String> {
 
 /// The envelope that `encoded`, its canonical JSON in base64, writes,
 /// where its SHA-256 is `digest` and it holds a claim of timber's form of
-/// `kind` about `index`; the words why not.
+/// `kind` about `index`, which the event names as `about`; the words why
+/// not.
 fn digests(
     kind: ClaimKind,
     digest: &Digest,
     index: &Digest,
     encoded: &str,
+    about: &str,
 ) -> Result<Envelope, String> {
     let bytes = STANDARD
         .decode(encoded)
@@ -887,7 +908,7 @@ fn digests(
     }
     if claim.subject != *index {
         return Err(format!(
-            "its claim is about {}, not the index {index} it names",
+            "its claim is about {}, not {about} {index} it names",
             claim.subject
         ));
     }
@@ -2397,5 +2418,83 @@ mod tests {
         );
         assert_eq!(part(&answer, 0).steps, Steps::NotCheckedHere);
         assert!(matches!(part(&answer, 1).steps, Steps::Checked(_)));
+    }
+
+    /// A member's signed policy over the policy whose digest is `policy`,
+    /// signed by `signer`, as event `number`.
+    fn policy_signed(number: u64, policy: &Digest, signer: &str) -> Event {
+        let envelope = sealed(ClaimKind::PolicyChange, policy, signer);
+        Event {
+            name: "v1.PolicySigned".into(),
+            args: json!({
+                "repository": "acme/app",
+                "branch": "main",
+                "revision": "4f2a9c1",
+                "policy": policy,
+                "digest": envelope.digest(),
+                "envelope": encoded(&envelope),
+            }),
+            ..event(number, Value::Null)
+        }
+    }
+
+    /// A signed policy whose envelope, digest and policy hold is a step
+    /// of the kind policy_change, its signature told by the given signers
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn step_signed_policy_as_signed_holds() {
+        let signed = policy_signed(2, &index(9), "chuck");
+        let digest = Digest::parse(signed.args["digest"].as_str().unwrap()).unwrap();
+        let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
+        let steps = read_steps(&document);
+        let step = step_of(&steps, 2);
+        assert_eq!(step.answer, Answer::Holds);
+        assert_eq!(step.kind, Some(ClaimKind::PolicyChange));
+        assert_eq!(step.digest, Some(digest));
+        assert!(steps[0].signed.is_some(), "{steps:?}");
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(FakeSigner::new())];
+        let given = vec![listed("chuck", &[ClaimKind::PolicyChange])];
+        let steps = checked(steps_of(&document, &signers, &given));
+        assert_eq!(steps[0].made_by, Some(SignerId::new("chuck")));
+        assert_eq!(steps[0].answer, Answer::Holds);
+    }
+
+    /// A signed policy naming a policy digest that is not its claim's
+    /// subject fails, naming both digests.
+    #[test]
+    fn step_signed_policy_over_another_policy_fails() {
+        let mut signed = policy_signed(2, &index(9), "chuck");
+        signed.args["policy"] = json!(index(8));
+        let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
+        let steps = read_steps(&document);
+        let step = step_of(&steps, 2);
+        assert_eq!(step.name, "v1.PolicySigned");
+        assert_eq!(
+            step.answer,
+            Answer::Fails(format!(
+                "its claim is about {}, not the policy {} it names",
+                index(9),
+                index(8)
+            ))
+        );
+        assert!(steps[0].signed.is_none());
+    }
+
+    /// A promotion's envelope held as a signed policy, under that
+    /// envelope's digest, fails naming the claim's kind and its event's.
+    #[test]
+    fn step_move_held_as_a_signed_policy_fails() {
+        let mut signed = policy_signed(2, &index(9), "chuck");
+        let promotion = sealed(ClaimKind::Promotion, &index(9), "chuck");
+        signed.args["envelope"] = json!(encoded(&promotion));
+        signed.args["digest"] = json!(promotion.digest());
+        let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
+        let steps = read_steps(&document);
+        let step = step_of(&steps, 2);
+        assert_eq!(step.name, "v1.PolicySigned");
+        assert_eq!(
+            step.answer,
+            Answer::Fails("its claim is of the kind promotion, not policy_change".into())
+        );
     }
 }

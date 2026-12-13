@@ -623,6 +623,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
             channel: ChannelId::new(None, ChannelName::new("stable")),
             asker: SignerId::new(BOX),
             approvers: vec![SignerId::new(crate::world::CHUCK)],
+            waits: None,
         }
     );
     assert_eq!(world.signs(), signs, "a refusal signed");

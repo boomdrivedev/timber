@@ -6,7 +6,10 @@
 //! claims it may make as a policy keeps it
 //! (a-claim-counts-only-through-a-signer-the-policy-names), and the
 //! declarations the policy answers
-//! (`the-policy-seam-answers-the-repositorys-declarations`).
+//! (`the-policy-seam-answers-the-repositorys-declarations`); and what a
+//! member's signature over the policy is about, with the first policy
+//! reached from a revision
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -15,8 +18,8 @@ use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind,
     Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
     HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
-    PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId, TargetProfile,
-    TargetTable,
+    PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId,
+    TargetProfile, TargetTable,
 };
 
 use crate::seams::{absent, unreadable};
@@ -72,6 +75,18 @@ pub trait PolicyRig: Rig {
     /// member listed under it is read as a member
     /// (another-systems-root-counts-only-where-the-policy-names-it).
     fn root(&self, name: &str) -> Root;
+
+    /// A landed revision at which the policy names `member`'s root and
+    /// lists `member` as a member that may claim a promotion; beside it,
+    /// what the rig wrote there: the policy's digest, and the root with
+    /// its path and its file's digest
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests);
+
+    /// A line of two landed revisions, oldest first: the first lists no
+    /// member, the second lists `member` under its root as one that may
+    /// claim a promotion and is the line's head.
+    fn line(&self, member: &NamedSigner) -> (Revision, Revision);
 }
 
 /// An installation as a repository declares it: its name, the channel it
@@ -216,6 +231,18 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[82, 32, 33],
             run: a_channels_promoters_and_approvers,
+        },
+        Scenario {
+            name: "what a signature of the policy is over",
+            plays: None,
+            cites: &[65, 143],
+            run: what_a_signature_of_the_policy_is_over,
+        },
+        Scenario {
+            name: "the first policy",
+            plays: None,
+            cites: &[65, 143],
+            run: the_first_policy,
         },
     ]
 }
@@ -811,5 +838,71 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
         ids(edge.promoted_by()),
         ["main"],
         "a member is among edge's promoters, or a promoter is missing"
+    );
+}
+
+/// `desk`, the member `mbr_desk` under the rig's root `acme`, who may
+/// claim a promotion.
+fn desk(rig: &dyn PolicyRig) -> NamedSigner {
+    crate::fakes::member(
+        &SignerId::new("desk"),
+        &MemberId::new("mbr_desk"),
+        &rig.root("acme"),
+    )
+}
+
+/// What a signature over the policy at a revision naming the root `acme`
+/// and listing `desk` is about: the policy's digest, `acme` with its path
+/// and its file's digest, and `desk` among the members that may claim a
+/// promotion (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn what_a_signature_of_the_policy_is_over(rig: &dyn PolicyRig) {
+    let desk = desk(rig);
+    let (at, written) = rig.signed_at(&desk);
+    let over = ok(
+        rig.policy().signed_over(&at),
+        "signed-over a revision listing a member",
+    );
+    assert_eq!(
+        over.digests(),
+        written,
+        "a signature is over other digests than the policy and its roots at the revision"
+    );
+    assert_eq!(
+        written
+            .roots
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>(),
+        ["acme"],
+        "the rig wrote another root than acme"
+    );
+    assert_eq!(
+        ids(&over.members),
+        ["desk"],
+        "desk is not among the members that may claim a promotion"
+    );
+}
+
+/// A line whose first revision lists no member and whose second lists
+/// `desk`: the first policy reached from the head is the second, and
+/// from the first there is none, never absent.
+fn the_first_policy(rig: &dyn PolicyRig) {
+    let desk = desk(rig);
+    let (first, second) = rig.line(&desk);
+    assert_eq!(
+        ok(
+            rig.policy().first_counted(&second),
+            "first-counted from the line's head"
+        ),
+        Some(second),
+        "the first policy reached from the head is not the revision that first lists a member"
+    );
+    assert_eq!(
+        ok(
+            rig.policy().first_counted(&first),
+            "first-counted from a revision listing no member"
+        ),
+        None,
+        "a first policy was answered from a line listing no member"
     );
 }

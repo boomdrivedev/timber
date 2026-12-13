@@ -252,8 +252,10 @@ pub struct InstallationReport {
 
 /// The act a refusal answered: a publish, a promotion, which is a
 /// person's move or the policy's (a-channel-move-is-signed-by-whoever-makes-it),
-/// or an apply. `Accept` is kept for the refusals the gate recorded before
-/// timber signed no acceptance, and no act records it.
+/// an apply, or the record of a signed policy
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// `Accept` is kept for the refusals the gate recorded before timber
+/// signed no acceptance, and no act records it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Act {
@@ -261,6 +263,7 @@ pub enum Act {
     Accept,
     Promote,
     Apply,
+    Policy,
 }
 
 /// A refusal an act answered: the act, the branch, revision, component,
@@ -447,8 +450,28 @@ impl DeclaredPolicy {
     }
 }
 
+/// A member's signed policy as the keeper holds it: the branch whose
+/// landed revision it is of, that revision, the digest of the policy file
+/// there, which its claim is about, and its envelope as the member signed
+/// it (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedPolicy {
+    pub branch: Branch,
+    pub revision: Revision,
+    pub policy: Digest,
+    pub envelope: Envelope,
+}
+
+/// The signed policies the keeper holds, in the order recorded, and how
+/// they were read, as a chain says it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldSignedPolicies {
+    pub signed: Vec<SignedPolicy>,
+    pub read: Read,
+}
+
 /// What the keeper records beside the chains: a publish, a report, a
-/// refusal or the policy a landing declares
+/// refusal, the policy a landing declares, or a member's signed policy
 /// (timbers-records-are-events-of-its-store-for-each-drive).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "record", rename_all = "snake_case")]
@@ -457,6 +480,7 @@ pub enum Record {
     Report(InstallationReport),
     Refusal(ActRefused),
     Policy(DeclaredPolicy),
+    SignedPolicy(SignedPolicy),
 }
 
 /// A report the keeper answers: the index it is about and its envelope as
@@ -551,10 +575,11 @@ pub trait Keeper {
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn chain(&self, channel: &ChannelId) -> SeamResult<Chain>;
 
-    /// `record` held: a publish, a report, a refusal or a policy. One whose
-    /// like the keeper holds already is answered held and kept once: a
-    /// publish by its component and version, whatever link a later record
-    /// of it carries, a report by its envelope's digest. A publish is held
+    /// `record` held: a publish, a report, a refusal, a policy or a signed
+    /// policy. One whose like the keeper holds already is answered held and
+    /// kept once: a publish by its component and version, whatever link a
+    /// later record of it carries, a report and a signed policy by its
+    /// envelope's digest. A publish is held
     /// with its link whole. A policy is written only where the repository's newest
     /// policy, read from the source, declares other installations or
     /// channels, holding none counting as a policy that declares neither;
@@ -596,6 +621,14 @@ pub trait Keeper {
     /// never absent. Where it never read its store from the source and
     /// cannot reach it, unreadable with the source's words.
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>>;
+
+    /// Every signed policy the keeper holds of the repository, each once
+    /// by its envelope's digest with its envelope as made, in the order
+    /// recorded, and how they were read, as [`Keeper::chain`] says it:
+    /// absent only where the source itself answers that it holds none, and
+    /// as last read where the source does not answer
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn signed_policies(&self) -> SeamResult<HeldSignedPolicies>;
 
     /// The sync of the store the keeper keeps, read with no call to a
     /// remote.
@@ -714,11 +747,13 @@ mod tests {
             chain in arbitrary::chain(),
             reports in arbitrary::held_reports(),
             sync in arbitrary::sync(),
+            signed in arbitrary::held_signed_policies(),
         ) {
             round_trip(record);
             round_trip(chain);
             round_trip(reports);
             round_trip(sync);
+            round_trip(signed);
         }
     }
 

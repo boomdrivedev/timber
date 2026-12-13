@@ -1452,3 +1452,114 @@ impl FakeWorld {
         .expect("the keeper holds the promotion")
     }
 }
+
+/// The person a change of a channel's approvers adds over the fakes: a
+/// member under [`ACME`], whom the fake signer tells once
+/// [`FakeWorld::approvers_change`] makes her one.
+pub const ALICE: &str = "alice";
+
+/// [`ALICE`] as a policy lists her: `mbr_alice` under [`ACME`], who may
+/// claim a promotion.
+pub fn alice() -> timber_seams::NamedSigner {
+    crate::fakes::member(
+        &SignerId::new(ALICE),
+        &timber_seams::MemberId::new("mbr_alice"),
+        &crate::fakes::root(ACME),
+    )
+}
+
+impl FakeWorld {
+    /// `channel`'s approvers changed by the head with no signed policy
+    /// over it: the first policy `start`, whose policy for the channel is
+    /// the one every revision answers, [`CHUCK`] alone signing for a
+    /// person; and at the head the same policy naming [`CHUCK`] and
+    /// [`ALICE`], a member the fake signer tells. A signature over the
+    /// head is about its own digest and [`ACME`]'s file
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn approvers_change(&self, channel: &str) {
+        let channel = ChannelId::new(None, ChannelName::new(channel));
+        let audience = Audience::Channel(channel);
+        let first = timber_seams::Policy::policy_for(&self.fakes.policy, &self.start, &audience)
+            .expect("the channel's policy is set");
+        let timber_seams::Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            ..
+        } = first
+        else {
+            panic!("a channel's policy is a channel's")
+        };
+        self.fakes.signer.member(
+            &SignerId::new(ALICE),
+            &timber_seams::MemberId::new("mbr_alice"),
+            &crate::fakes::root(ACME),
+        );
+        self.fakes.policy.first_policy(&self.start);
+        self.fakes.policy.require_at(
+            &self.head,
+            audience,
+            timber_seams::Required::Channel {
+                claims,
+                bound_to,
+                promoted_by,
+                approvers: Approvers::Named(vec![chuck(), alice()]),
+            },
+        );
+        let root = crate::fakes::root(ACME);
+        self.fakes.policy.signs_over(
+            &self.head,
+            timber_seams::SignedOver {
+                policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
+                roots: vec![timber_seams::RootFile {
+                    name: root.name.clone(),
+                    path: format!(".config/timber/roots/{ACME}.json"),
+                    digest: Digest::of(&root.bytes),
+                }],
+                members: vec![chuck(), alice()],
+            },
+        );
+    }
+
+    /// `statement`, a statement timber answered for a member to sign,
+    /// signed as `signer` on a device of its own.
+    pub fn sign_statement(
+        &self,
+        statement: &timber_core::Statement,
+        signer: &str,
+    ) -> timber_seams::Envelope {
+        let unsigned = timber_seams::Envelope::signed(
+            &statement.payload_type,
+            statement.payload.as_bytes().to_vec(),
+            timber_seams::Signature {
+                signer: SignerId::new(signer),
+                keyid: String::new(),
+                sig: vec![],
+                material: None,
+            },
+        );
+        let claim = Claim::from_envelope(&unsigned).expect("the statement holds a claim");
+        let device = FakeSigner::new();
+        device.hold(&SignerId::new(signer));
+        device
+            .sign(&claim, &SignerId::new(signer))
+            .expect("the device holds its member")
+    }
+
+    /// `envelope` recorded as a signed policy on `main` over the world's
+    /// seams at [`WHEN`].
+    pub fn record_signed_policy(
+        &self,
+        envelope: &timber_seams::Envelope,
+    ) -> SeamResult<timber_core::counted::PolicyHeld> {
+        timber_core::counted::record(
+            &self.seams(),
+            &self.history(),
+            &timber_core::counted::SignedPolicyAsk {
+                branch: self.main.clone(),
+                envelope: envelope.clone(),
+                at: WHEN,
+            },
+        )
+    }
+}

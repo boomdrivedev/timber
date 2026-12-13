@@ -107,7 +107,8 @@
                     "carried",
                     "layout_policy",
                     "report",
-                    "link"
+                    "link",
+                    "policy_change"
                   ]
                 },
                 "check": {
