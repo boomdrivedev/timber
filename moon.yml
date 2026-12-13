@@ -100,6 +100,29 @@ tasks:
       - '/devenv.lock'
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # cargo-deny over the licence of each crate that the workspace's build
+  # resolves, for every target and every feature, against the list
+  # deny.toml holds: it fails a crate with no licence, or with only a
+  # licence off the list, so no dependency binds timber's own licence,
+  # MIT OR Apache-2.0 (a-tools-dependencies-leave-its-license-free;
+  # the-gates-use-cargo-deny-ast-grep-and-gitleaks). It reads the
+  # manifests and the lock and builds nothing. cargo fetches a locked
+  # crate its cache lacks, as each other cargo task does, and --locked
+  # keeps it from writing Cargo.lock.
+  lint-cargo-deny:
+    command: 'cargo deny --locked --workspace --config deny.toml check licenses'
+    inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # lint-cargo-deny's cases, each a scratch workspace of its own whose
+  # crate takes a path crate under a licence on deny.toml's list or off
+  # it, by a feature or for another platform among them, read by
+  # cargo-deny with the tree's deny.toml (check-licenses-cases.sh).
+  lint-cargo-deny-cases:
+    command: 'sh check-licenses-cases.sh'
+    inputs: ['/deny.toml', '/check-licenses-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
   # openspec the release devenv.nix pins, on whichever host runs the gate
   # (tools-at-their-pinned-versions;

@@ -16,7 +16,9 @@ members = [
 # package with no version as 0.0.0, which Cargo.lock records and which
 # names no release.
 edition = "2021"
-license = "MIT"
+# Each user takes timber under one of the two licenses, LICENSE-MIT or
+# LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).
+license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 anyhow = "1"

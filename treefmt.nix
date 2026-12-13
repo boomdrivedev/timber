@@ -26,8 +26,12 @@
     # The site's mock pages, kept as drawn; Biome's HTML support is
     # experimental.
     "site/mock/**"
-    # The licence, as the licence is written.
-    "LICENSE"
+    # timber's two licences, each licence's text as its steward gives it,
+    # with MadSwan LLC's copyright line in LICENSE-MIT
+    # (each-tool-is-licensed-mit-or-apache-2-0;
+    # each-tools-copyright-line-names-madswan-llc).
+    "LICENSE-MIT"
+    "LICENSE-APACHE"
     # Empty markers that keep OpenSpec's directories in the tree.
     "*.gitkeep"
     # Build outputs and caches.
