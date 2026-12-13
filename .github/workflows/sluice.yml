@@ -39,6 +39,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: read
+      packages: write
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
@@ -68,6 +69,31 @@ jobs:
             echo "SLUICE_CHECKOUT=$(head -n 1 "$RUNNER_TEMP/sluice-checkout")" >> "$GITHUB_ENV"
           fi
       # sluice: your own steps, after the checks, in $SLUICE_CHECKOUT
+      # Each build that the checks ran left with a pass, an archive among
+      # them, pushed to timber's store from the checkout they ran in, so a
+      # publish after the landing takes its cache entry and builds nothing
+      # (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`), as
+      # boomdrivedev/sluice's sluice.yml pushes at 2cdd1e225. timber runs
+      # at the release ci.yml's publish job names. Its bindings name the
+      # store, the registry the repository's variable TIMBER_REGISTRY
+      # names, which the job's own token, given packages: write, reaches
+      # through a Docker configuration of the job's own.
+      - name: Push each build's cache entry to timber's store
+        if: ${{ !cancelled() && env.SLUICE_CHECKOUT != '' }}
+        working-directory: ${{ env.SLUICE_CHECKOUT }}
+        run: |
+          bindings="$RUNNER_TEMP/timber/config/timber"
+          docker="$RUNNER_TEMP/timber/docker"
+          mkdir -p "$bindings" "$docker"
+          printf '[store]\nregistry = "%s"\n' "$TIMBER_REGISTRY" > "$bindings/config.toml"
+          auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$GITHUB_TOKEN" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "${TIMBER_REGISTRY%%/*}" "$auth" > "$docker/config.json"
+          XDG_CONFIG_HOME="$RUNNER_TEMP/timber/config" DOCKER_CONFIG="$docker" \
+            nix run "$TIMBER" -- push --left --json
+        env:
+          TIMBER: github:boomdrivedev/timber/v0.16.1
+          TIMBER_REGISTRY: ${{ vars.TIMBER_REGISTRY }}
+          GITHUB_TOKEN: ${{ github.token }}
       # sluice: end of your own steps
       - name: Release the checkout
         if: always()

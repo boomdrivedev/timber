@@ -75,7 +75,7 @@ trial does (design.md, Migration Plan).
   stop short and say what it wrote. True when
   `devenv shell -- moon run root:lint-actionlint` passes and
   `devenv shell -- taplo check .config/sluice.toml` exits 0.
-- [ ] 2.2 The run job of `sluice.yml` holds, between its two `# sluice:`
+- [x] 2.2 The run job of `sluice.yml` holds, between its two `# sluice:`
   lines, sluice's own step at `2cdd1e225`, for timber: where the checks
   left a checkout, it writes timber's bindings with `[store] registry`
   from the repository's variable `TIMBER_REGISTRY`, a Docker
