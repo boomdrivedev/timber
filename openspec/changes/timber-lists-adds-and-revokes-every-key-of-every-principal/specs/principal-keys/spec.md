@@ -1,0 +1,244 @@
+# Spec Delta
+
+## Purpose
+
+`timber keys`: the list of every key of every principal in the local
+trust domain's ledger, and the adds and revokes of a person's security
+keys and a machine's SSH and cloud keys, under the rules of who may
+change a key, each change an entry signed in `timber-key`.
+
+## ADDED Requirements
+
+### Requirement: timber keys lists every key of every principal
+
+`timber keys` SHALL answer the domain's digest and each principal, the
+owner first and then each machine in the order of its first key event:
+its kind, a machine's name, its id, and each key it holds or held, with
+its type, its fingerprint, the entry that registered it and any entry
+that revoked it
+(`timber-manages-every-key-of-every-principal`,
+`every-member-sees-every-public-key-and-each-change`).
+
+#### Scenario: The owner and two machines
+
+- **WHEN** the ledger holds the owner's two security keys, the machine `deneb`'s `ssh-ed25519` key and the machine `deploy`'s KMS key, and `timber keys` runs
+- **THEN** it names the domain's digest, then the owner's id with both keys, then `deneb` with its key, then `deploy` with its key and its key ARN, each key with its type, its fingerprint and its entry's number, and exits 0
+
+#### Scenario: A revoked key
+
+- **WHEN** the machine `deneb`'s key was registered at entry 3 and revoked at entry 5, and `timber keys` runs
+- **THEN** `deneb`'s key is listed with entry 3 and as revoked at entry 5
+
+### Requirement: timber keys answers every key as JSON on request
+
+`timber keys --json` SHALL answer one JSON document naming the domain's
+digest, each principal with its kind, its name, its id and its last key
+event's leaf, each key with its line in OpenSSH's form, its
+fingerprint, its registration and its revocation, and each entry that
+counts for nothing with why.
+
+#### Scenario: The document
+
+- **WHEN** `timber keys --json` runs over a ledger of the owner's key and one machine's key
+- **THEN** the document names the domain's digest, two principals, each key's OpenSSH line and fingerprint, each registration's entry number, and no entry that counts for nothing
+
+### Requirement: timber keys with no domain is absent
+
+`timber keys` SHALL answer absent, saying that the host has no trust
+domain and naming `timber init`, where the ledger holds no entry.
+
+#### Scenario: A host with no domain
+
+- **WHEN** `timber keys` runs on a host whose ledger holds no entry
+- **THEN** it exits 4 naming `timber init`
+
+### Requirement: timber keys warns while fewer than two keys sign as an owner
+
+`timber keys` SHALL warn while fewer than two standing keys sign as an
+owner, saying that a lost key leaves no owner who can sign and naming
+`timber keys add --security-key`
+(`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
+
+#### Scenario: One owner key
+
+- **WHEN** the ledger holds one standing key of the owner and `timber keys` runs
+- **THEN** it warns that one key signs as an owner and names `timber keys add --security-key`, and exits 0
+
+#### Scenario: Two owner keys
+
+- **WHEN** the ledger holds two standing keys of the owner and `timber keys` runs
+- **THEN** it gives no warning of the owner's keys
+
+### Requirement: timber keys add registers a person's later security key
+
+`timber keys add --security-key <file> --key <file>` SHALL register the
+new security key for the person whose standing key `--key` names, by an
+entry that `--key` signs and that the new key signs too, each with a
+touch. No flag SHALL name another person
+(`no-one-adds-a-key-for-another-person`).
+
+#### Scenario: The owner's second key
+
+- **WHEN** `timber keys add --security-key spare --key owner` runs with `owner` standing for the owner
+- **THEN** the ledger's next entry registers `spare` for the owner, signed by `owner` and by `spare`, and `timber keys` lists both under the owner
+
+### Requirement: A key that stands for no person adds no person's key
+
+`timber keys add --security-key` SHALL be refused, writing nothing,
+where `--key` names a key that stands for no person: a machine's key, a
+revoked key, or a key the ledger never held.
+
+#### Scenario: A machine's key signs for a person's key
+
+- **WHEN** `timber keys add --security-key spare --key deneb` runs with `deneb` a machine's standing key
+- **THEN** it exits 1 saying that the key that signs stands for no person, and the ledger holds what it held
+
+### Requirement: A person's key is a security key
+
+`timber keys add --security-key` SHALL take only an
+`sk-ssh-ed25519@openssh.com` or an `sk-ecdsa-sha2-nistp256@openssh.com`
+key, and SHALL refuse any other type, naming it and saying that a
+person's key is a security key
+(`timber-manages-every-key-of-every-principal`).
+
+#### Scenario: A key with no touch for a person
+
+- **WHEN** `timber keys add --security-key host --key owner` runs with `host` an `ssh-ed25519` key
+- **THEN** it exits 1 naming `ssh-ed25519`, and no key is asked for a signature
+
+### Requirement: A key the ledger has held is never registered again
+
+timber SHALL refuse to register a key that the ledger holds or held for
+any principal, standing or revoked, naming the principal and the entry
+that registered it.
+
+#### Scenario: A revoked key added again
+
+- **WHEN** the owner's key `spare` was revoked and `timber keys add --security-key spare --key owner` runs
+- **THEN** it exits 1 naming the entry that registered `spare` and its revocation, and the ledger holds what it held
+
+### Requirement: An owner adds a machine's SSH key
+
+`timber keys add --machine <name> --ssh-key <file> --key <file>` SHALL
+register the machine's `ssh-ed25519` public key by an entry that
+`--key`, a standing owner key, signs with a touch. A name that the
+ledger holds no machine of SHALL make a new machine principal, and a
+name it holds SHALL add a later key of that machine
+(`only-an-owner-adds-or-revokes-a-machines-key`).
+
+#### Scenario: A new machine
+
+- **WHEN** `timber keys add --machine deneb --ssh-key deneb.pub --key owner` runs and the ledger holds no machine `deneb`
+- **THEN** the ledger's next entry registers `deneb`'s key, signed by `owner`, and `timber keys` lists `deneb` with an id of its own
+
+#### Scenario: A machine's later key
+
+- **WHEN** the ledger holds the machine `deneb` and `timber keys add --machine deneb --ssh-key next.pub --key owner` runs
+- **THEN** the entry registers `next.pub`'s key as a later key of `deneb`, naming `deneb`'s last key event, and `deneb`'s id stays the same
+
+### Requirement: An owner adds a machine's key in a cloud key service
+
+`timber keys add --machine <name> --kms <key ARN> --key <file>` SHALL
+read the key's public half from AWS KMS with the host's credentials,
+register it as an `ecdsa-sha2-nistp256` key with its key ARN, by an
+entry that a standing owner key signs, and SHALL be refused naming the
+key where its key spec is not `ECC_NIST_P256` for signing.
+
+#### Scenario: A KMS key
+
+- **WHEN** `timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/k1 --key owner` runs against a key of spec `ECC_NIST_P256` and usage `SIGN_VERIFY`
+- **THEN** the ledger's next entry registers its public half as `ecdsa-sha2-nistp256` with the ARN, and `timber keys` lists it under `deploy`
+
+#### Scenario: A KMS key of another spec
+
+- **WHEN** the key that `--kms` names is of spec `RSA_2048`
+- **THEN** it exits 1 naming the key and its spec, and no key is asked for a signature
+
+#### Scenario: KMS out of reach
+
+- **WHEN** KMS cannot be reached
+- **THEN** it exits 3 with KMS's words, and the ledger holds what it held
+
+### Requirement: A machine's key is a key with no touch
+
+`timber keys add --machine` SHALL take only an `ssh-ed25519` key file or
+a KMS key, and SHALL refuse a security key, saying that a machine has no
+person to touch it.
+
+#### Scenario: A security key for a machine
+
+- **WHEN** `timber keys add --machine deneb --ssh-key spare.pub --key owner` runs with `spare.pub` an `sk-ssh-ed25519@openssh.com` key
+- **THEN** it exits 1 saying that a machine's key is an SSH key or a key in a cloud key service
+
+### Requirement: Only an owner adds or revokes a machine's key
+
+timber SHALL refuse, writing nothing, an add or a revoke of a machine's
+key whose `--key` is not a standing key of an owner.
+
+#### Scenario: A machine's key signs for a machine
+
+- **WHEN** `timber keys add --machine deploy --kms <key ARN> --key deneb` runs with `deneb` a machine's standing key
+- **THEN** it exits 1 saying that only an owner adds a machine's key, and the ledger holds what it held
+
+### Requirement: timber keys revoke revokes a key by its fingerprint
+
+`timber keys revoke <fingerprint> --key <file>` SHALL revoke the key
+that the fingerprint names by an entry that `--key` signs with a touch:
+a key of the person whose standing key `--key` is, the revoked key
+among them, or a machine's key where `--key` is an owner's
+(`a-person-revokes-their-own-key-and-an-owner-revokes-any-members`).
+
+#### Scenario: The owner revokes a lost key
+
+- **WHEN** `timber keys revoke SHA256:lost --key owner` runs with `lost` and `owner` the owner's standing keys
+- **THEN** the ledger's next entry revokes `lost`, signed by `owner`, and `timber keys` lists `lost` as revoked at that entry
+
+#### Scenario: An owner revokes a machine's key
+
+- **WHEN** `timber keys revoke SHA256:deneb --key owner` runs with `deneb` a machine's standing key
+- **THEN** the ledger's next entry revokes it, signed by `owner`
+
+### Requirement: No revocation is refused for the owner keys it leaves
+
+timber SHALL take a revocation that leaves fewer than two standing owner
+keys, or none, and SHALL then warn as `timber keys` does, so that an
+owner can always revoke a stolen key
+(`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
+
+#### Scenario: The last owner key revoked
+
+- **WHEN** `timber keys revoke SHA256:owner --key owner` runs with `owner` the owner's one standing key
+- **THEN** the revocation is appended, and the answer says that no key signs as an owner
+
+### Requirement: A revocation names a key the ledger holds
+
+`timber keys revoke` SHALL answer absent where the ledger never held
+the key the fingerprint names, and SHALL answer the revocation, writing
+nothing, where the key is revoked already.
+
+#### Scenario: A key revoked twice
+
+- **WHEN** `timber keys revoke` names a key that entry 5 revoked
+- **THEN** it exits 0 naming entry 5, and the ledger holds what it held
+
+#### Scenario: A fingerprint the ledger never held
+
+- **WHEN** `timber keys revoke SHA256:none --key owner` runs
+- **THEN** it exits 4 naming the fingerprint
+
+### Requirement: Each entry is signed in timber-key with the signer present
+
+Each signature of an entry SHALL be an `sshsig` in the namespace
+`timber-key`, over the message that the published schema gives for its
+event, which names the domain's digest, and a person's SHALL carry the
+user-presence flag (`a-person-signs-each-act-with-the-key-itself`).
+
+#### Scenario: A signature in another namespace
+
+- **WHEN** an entry's signature is made over its message in the namespace `boom`
+- **THEN** timber refuses the entry naming the namespace, and it counts for nothing where the ledger's store holds it
+
+#### Scenario: A signature with no user-presence flag
+
+- **WHEN** a security key's signature over an entry's message carries no user-presence flag
+- **THEN** timber refuses the entry saying that the person was not present
