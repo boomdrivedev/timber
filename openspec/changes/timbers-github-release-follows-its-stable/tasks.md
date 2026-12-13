@@ -60,7 +60,7 @@ trial does (design.md, Migration Plan).
 
 ## 2. timber's gate builds the archives on its pool
 
-- [ ] 2.1 `sluice init actions`, run from the host's sluice, writes
+- [x] 2.1 `sluice init actions`, run from the host's sluice, writes
   `.github/workflows/sluice.yml` and `.github/workflows/sluice-pr.yml`,
   kept as it writes them, and `.config/sluice.toml` holds what design
   decision 5 gives: `[systems]`, `[signers.sessions]` claiming
