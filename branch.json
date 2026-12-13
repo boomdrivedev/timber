@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-dev-says-what-timber-solves",
+  "log": "sluice/log@1",
+  "base": "63894bebbf4ba52c108e77307ef656ec736d2c48",
+  "verified": true,
+  "covered_by": {
+    "at": "63894bebbf4ba52c108e77307ef656ec736d2c48",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 1
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "63894bebbf4ba52c108e77307ef656ec736d2c48",
+  "kept": "2026-12-13T02:53:07Z"
+}

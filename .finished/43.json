@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 43,
+  "branch": "bolt/timber-dev-says-what-timber-solves",
+  "head": "082951230dd5c4f79c6cf740dae0d65c0adc9acc",
+  "from": {
+    "agent": "change/timber-devs-landing-page-helps-a-team-choose-its-route",
+    "worktree": "change/timber-devs-landing-page-helps-a-team-choose-its-route",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-devs-landing-page-helps-a-team-choose-its-route",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-13T02:52:15Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "32bbe350c3d3eb537f00083a80cbfa8a5b4461cb",
+    "on": "6bea095e29b317d2538883a29399e3dbe8149bd3",
+    "submissions": [
+      43
+    ]
+  },
+  "result": "passed",
+  "landed_as": "63894bebbf4ba52c108e77307ef656ec736d2c48",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 24000,
+  "span": "00-d37b990cfe09e393531eca534746f7b3-734a627c05ee1623-01"
+}
