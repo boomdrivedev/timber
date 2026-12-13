@@ -1,5 +1,6 @@
 // Screenshots of the built site, to judge it by eye: every page at 1280 and
-// 390 pixels wide in both themes. Run from site/ after `bun run build`,
+// 390 pixels wide in both themes, and the start page's routes with answers
+// chosen, shot at their section alone. Run from site/ after `bun run build`,
 // inside the devenv shell, whose PLAYWRIGHT_BROWSERS_PATH holds Chromium:
 //
 //   devenv shell -- bun run shots <out-dir> [page ...]
@@ -13,13 +14,24 @@ import { chromium } from "playwright";
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, "../dist");
 const [out = resolve(here, "../shots"), ...only] = process.argv.slice(2);
+// Each shot's page; one with answers has each answer's label clicked, by
+// its question's name and its value, and is shot at the element `at`.
 const pages = {
-  start: "/",
-  overview: "/overview/",
-  "how-it-works": "/how-it-works/",
-  "how-it-fits": "/how-it-fits/",
-  design: "/design/",
-  roadmap: "/roadmap/",
+  start: { path: "/" },
+  overview: { path: "/overview/" },
+  "how-it-works": { path: "/how-it-works/" },
+  "how-it-fits": { path: "/how-it-fits/" },
+  design: { path: "/design/" },
+  roadmap: { path: "/roadmap/" },
+  routes: {
+    path: "/",
+    answers: [
+      ["hosts", "several"],
+      ["family", "no"],
+      ["cloud", "yes"],
+    ],
+    at: "#routes",
+  },
 };
 const widths = [1280, 390];
 const themes = ["dark", "light"];
@@ -49,7 +61,7 @@ mkdirSync(out, { recursive: true });
 // The full Chromium, which is the one the devenv shell's Nix store holds.
 const browser = await chromium.launch({ channel: "chromium" });
 try {
-  for (const [name, path] of Object.entries(pages)) {
+  for (const [name, { path, answers = [], at }] of Object.entries(pages)) {
     if (only.length && !only.includes(name)) continue;
     for (const theme of themes) {
       for (const width of widths) {
@@ -64,8 +76,13 @@ try {
         const page = await ctx.newPage();
         await page.goto(origin + path, { waitUntil: "networkidle" });
         await page.evaluate(() => document.fonts.ready);
+        for (const [question, value] of answers) {
+          await page.click(`label:has(input[name="${question}"][value="${value}"])`);
+        }
         await page.waitForTimeout(200);
-        await page.screenshot({ path: join(out, `${name}-${width}-${theme}.png`), fullPage: true });
+        const file = join(out, `${name}-${width}-${theme}.png`);
+        if (at) await page.locator(at).screenshot({ path: file });
+        else await page.screenshot({ path: file, fullPage: true });
         await ctx.close();
       }
     }

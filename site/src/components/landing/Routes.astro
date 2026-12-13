@@ -87,3 +87,52 @@ const parts = (text: string) => text.split('`').map((words, i) => ({ words, code
     <p class="move">Start with timber alone and move to Boomdrive later: your records come with you.</p>
   </div>
 </section>
+
+<script>
+  // Marks the route the rule names from the answers, and says why. No link
+  // changes; with no script, the routes stand with their calls and the
+  // questions name nothing.
+  import { routeFor, routes, type Answers } from './routes';
+
+  const section = document.getElementById('routes');
+  const form = section?.querySelector('form.questions');
+  const output = section?.querySelector('output.named');
+
+  if (section && form instanceof HTMLFormElement && output) {
+    const first = output.textContent ?? '';
+
+    // Writes `text` into the output, words between backticks as code.
+    const say = (text: string) =>
+      output.replaceChildren(
+        ...text.split('`').map((words, i) => {
+          if (i % 2 === 0) return document.createTextNode(words);
+          const code = document.createElement('code');
+          code.textContent = words;
+          return code;
+        }),
+      );
+
+    const mark = () => {
+      const data = new FormData(form);
+      const answer = (name: keyof Answers) => data.get(name)?.toString();
+      const fit = routeFor({
+        hosts: answer('hosts') as Answers['hosts'],
+        family: answer('family') as Answers['family'],
+        cloud: answer('cloud') as Answers['cloud'],
+      });
+      for (const route of section.querySelectorAll<HTMLElement>('[data-route]')) {
+        const fits = route.dataset.route === fit?.route;
+        route.toggleAttribute('data-fits', fits);
+        const shown = route.querySelector<HTMLElement>('.fits');
+        if (shown) shown.hidden = !fits;
+      }
+      const named = routes.find((route) => route.id === fit?.route);
+      if (fit && named) say(`${named.name} fits your answers. ${fit.why}`);
+      else output.textContent = first;
+    };
+
+    form.addEventListener('change', mark);
+    // A browser may restore the answers when the reader comes back to the page.
+    mark();
+  }
+</script>
