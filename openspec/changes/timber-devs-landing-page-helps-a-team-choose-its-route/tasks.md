@@ -28,7 +28,7 @@ gives it whole.
 
 ## 4. The live check
 
-- [ ] 4.1 In `site/live/site.test.mjs`, add the test `each route's first step answers` of design 7: read the page `https://timber.dev/` serves, find the `href` of `Sign up for Boomdrive` and of `Download timber` inside `#routes`, ask each following no redirect, and expect each status below `400`, naming the address in the failure as the file's other tests do. `site/moon.yml`'s comment on `live` says it reads the routes' first steps too. Check: `devenv shell -- biome check site/live/site.test.mjs` reports nothing, and `grep -n "each route's first step answers" site/live/site.test.mjs` prints a line; the test itself passes only once the Pages workflow has deployed the routes (Workflow follow-up).
+- [x] 4.1 In `site/live/site.test.mjs`, add the test `each route's first step answers` of design 7: read the page `https://timber.dev/` serves, find the `href` of `Sign up for Boomdrive` and of `Download timber` inside `#routes`, ask each following no redirect, and expect each status below `400`, naming the address in the failure as the file's other tests do. `site/moon.yml`'s comment on `live` says it reads the routes' first steps too. Check: `devenv shell -- biome check site/live/site.test.mjs` reports nothing, and `grep -n "each route's first step answers" site/live/site.test.mjs` prints a line; the test itself passes only once the Pages workflow has deployed the routes (Workflow follow-up).
 
 ## Workflow follow-up
 
