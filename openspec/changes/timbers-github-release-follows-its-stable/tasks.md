@@ -21,7 +21,7 @@ trial does (design.md, Migration Plan).
   `811d8affb` (design decision 4). True when
   `devenv shell -- moon run root:toolchain` passes and prints each of
   the three targets.
-- [ ] 1.2 `devenv.nix` gives, on Linux alone, the musl C compiler of the
+- [x] 1.2 `devenv.nix` gives, on Linux alone, the musl C compiler of the
   host's architecture from `pkgs.pkgsMusl`, as `CC_<target>`,
   `AR_<target>` and `CARGO_TARGET_<TARGET>_LINKER`, in a module of its
   own, as sluice's `devenv.nix` does at `811d8affb`. Its comment says
