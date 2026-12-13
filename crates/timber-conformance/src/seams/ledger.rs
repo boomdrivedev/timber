@@ -730,6 +730,9 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
         channel: ChannelName::new("beta"),
         bound_to: None,
         after: vec![],
+        policy: None,
+        require: vec![],
+        approvers: vec![],
     }];
     declared.extend_from_slice(channels);
     DeclaredPolicy {
@@ -753,6 +756,9 @@ fn eu() -> PolicyChannel {
         channel: ChannelName::new("eu"),
         bound_to: Some(ChannelName::new("us")),
         after: vec![InstallationName::new("us")],
+        policy: None,
+        require: vec![],
+        approvers: vec![],
     }
 }
 

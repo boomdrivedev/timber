@@ -41,7 +41,7 @@ use timber_core::{
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
 use timber_seams::{
     AppliedBy, ComponentName, DeclaredInstallation, DeclaredPolicy, InstallationName,
-    PolicyChannel, PolicyInstallation, REPOSITORY_COMPONENT,
+    PolicyChannel, PolicyInstallation, PromotionPolicy, REPOSITORY_COMPONENT,
 };
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
@@ -1126,6 +1126,9 @@ fn channels_declared_or_not(world: &FakeWorld) {
             channel: ChannelName::new(crate::world::STABLE),
             bound_to: None,
             after: vec![],
+            policy: Some(PromotionPolicy::Manual),
+            require: vec![],
+            approvers: vec![],
         }]),
         "the policy of a world that declares a channel does not name it"
     );

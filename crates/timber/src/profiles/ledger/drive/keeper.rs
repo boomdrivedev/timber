@@ -870,6 +870,9 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                     .iter()
                     .map(|e| InstallationName::new(e.0.as_str()))
                     .collect(),
+                policy: None,
+                require: vec![],
+                approvers: vec![],
             })
             .collect(),
     })
@@ -1032,6 +1035,9 @@ mod tests {
                 channel: ChannelName::new("beta"),
                 bound_to: None,
                 after: vec![],
+                policy: None,
+                require: vec![],
+                approvers: vec![],
             }],
         }
     }

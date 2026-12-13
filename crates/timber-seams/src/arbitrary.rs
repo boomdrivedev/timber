@@ -594,6 +594,28 @@ fn refusal() -> impl Strategy<Value = ActRefused> {
         )
 }
 
+/// A member id as a root's authority certifies one.
+pub(crate) fn member() -> impl Strategy<Value = MemberId> {
+    "mbr_[A-Za-z0-9]{1,6}".prop_map(MemberId::new)
+}
+
+/// A claim a declared policy's channel requires, as the keeper records
+/// it.
+fn policy_claim() -> impl Strategy<Value = PolicyClaim> {
+    (
+        kind(),
+        proptest::option::of(check()),
+        proptest::option::of(installation()),
+        prop::collection::vec(signer(), 0..2),
+    )
+        .prop_map(|(kind, check, installation, signers)| PolicyClaim {
+            kind,
+            check,
+            installation,
+            signers,
+        })
+}
+
 fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
     use proptest::option::of;
     let installation = (
@@ -617,13 +639,21 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         channel_name(),
         of(channel_name()),
         prop::collection::vec(self::installation(), 0..2),
+        of(promotion_policy()),
+        prop::collection::vec(policy_claim(), 0..3),
+        prop::collection::vec(member(), 0..2),
     )
-        .prop_map(|(component, channel, bound_to, after)| PolicyChannel {
-            component,
-            channel,
-            bound_to,
-            after,
-        });
+        .prop_map(
+            |(component, channel, bound_to, after, policy, require, approvers)| PolicyChannel {
+                component,
+                channel,
+                bound_to,
+                after,
+                policy,
+                require,
+                approvers,
+            },
+        );
     (
         branch(),
         revision(),

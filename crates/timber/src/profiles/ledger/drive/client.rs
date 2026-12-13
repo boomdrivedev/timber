@@ -490,6 +490,9 @@ mod tests {
                 channel: ChannelName::new("beta"),
                 bound_to: None,
                 after: vec![],
+                policy: None,
+                require: vec![],
+                approvers: vec![],
             }],
         }
     }
