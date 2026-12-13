@@ -6,10 +6,10 @@
 //! every-record-is-readable-with-no-timber-process-running,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool); and, below
 //! the marker, the channels status shows on any machine, read from the
-//! ledger beside it, each channel's answer its own, as last read where
-//! the ledger no longer answers, the same with everything kept deleted,
+//! promotion chain beside it, each channel's answer its own, as last read where
+//! the keeper no longer answers, the same with everything kept deleted,
 //! each in a world whose policy declares no installation, so status asks
-//! the landing, the policy and the ledger and the store nothing
+//! the landing, the policy and the keeper and the store nothing
 //! (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 //! a-channel-is-its-component-and-its-name); the channels shown from a
 //! landing read as last fetched, saying when; and every installation the
@@ -250,7 +250,7 @@ fn status_after_a_publish(world: &FakeWorld) {
     );
     assert!(
         !world
-            .ledger_calls()
+            .keeper_calls()
             .contains(&timber_fakes::KeeperOp::Append),
         "status appended to a chain"
     );
@@ -423,10 +423,10 @@ fn reached(world: &FakeWorld) -> usize {
             .sum::<usize>()
 }
 
-/// How many appends the ledger has been asked.
+/// How many appends the keeper has been asked.
 fn appends(world: &FakeWorld) -> usize {
     world
-        .ledger_calls()
+        .keeper_calls()
         .iter()
         .filter(|op| **op == KeeperOp::Append)
         .count()
@@ -509,7 +509,7 @@ fn every_channel_at_its_version_or_empty(world: &FakeWorld) {
         before,
         "status asked the store, a signer, a target or a projection"
     );
-    assert_eq!(appends(world), appended, "status appended to the ledger");
+    assert_eq!(appends(world), appended, "status appended to the keeper");
     assert_eq!(world.record(), record, "status wrote to the record");
 }
 
@@ -537,7 +537,7 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
     world
         .fakes
         .keeper
-        .unreachable("fatal: unable to access the ledger");
+        .unreachable("fatal: unable to access the keeper");
     let store = world.store_calls().len();
 
     let again = asked(world);
@@ -573,8 +573,8 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
         );
         assert!(*at > 0, "{} was last read at no time", is.name());
         assert_eq!(
-            said, "fatal: unable to access the ledger",
-            "the ledger's words"
+            said, "fatal: unable to access the keeper",
+            "the keeper's words"
         );
     }
     assert!(
@@ -631,7 +631,7 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
             assert_eq!(
                 u.said.as_deref(),
                 Some("connection reset"),
-                "the ledger's words were not carried verbatim"
+                "the keeper's words were not carried verbatim"
             );
         }
         other => panic!("the first channel asked answered {other:?}, not unreadable"),
@@ -1402,7 +1402,7 @@ fn an_installation_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) 
     assert_eq!(
         u.said.as_deref(),
         Some("connection reset"),
-        "the ledger's words were not carried verbatim"
+        "the keeper's words were not carried verbatim"
     );
     let srv = of(&answer, SRV);
     assert_eq!(srv.runs, Ok(runs(&first, WHEN, &report, Read::Source)));

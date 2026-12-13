@@ -417,7 +417,7 @@ fn beta_unmoved(world: &FakeWorld) {
         "beta names a version"
     );
     assert!(
-        !world.ledger_calls().contains(&KeeperOp::Append),
+        !world.keeper_calls().contains(&KeeperOp::Append),
         "a chain was appended to"
     );
 }
@@ -495,7 +495,7 @@ fn a_version_a_publish_offered_moves_beta(world: &FakeWorld) {
         "an acceptance was attached"
     );
     let appended = world
-        .ledger_calls()
+        .keeper_calls()
         .iter()
         .filter(|op| **op == KeeperOp::Append)
         .count();
@@ -627,7 +627,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
     );
     assert_eq!(world.signs(), signs, "a refusal signed");
     assert!(
-        !world.ledger_calls().contains(&KeeperOp::Append),
+        !world.keeper_calls().contains(&KeeperOp::Append),
         "a chain was appended to"
     );
     assert_eq!(

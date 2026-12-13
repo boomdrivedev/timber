@@ -7,13 +7,13 @@ use timber_conformance::core::{
     verify, version,
 };
 use timber_conformance::fakes::{
-    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig,
+    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeKeeperRig, FakeLandingRig,
     FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
 };
-use timber_conformance::seams::ledger::LedgerRig;
+use timber_conformance::seams::keeper::KeeperRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    adapters, binding, build, landing, ledger, policy, projection, signer, target,
+    adapters, binding, build, keeper, landing, policy, projection, signer, target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
@@ -257,20 +257,20 @@ fn a_target_that_reads_a_key_not_its_own_fails_the_target_group() {
     );
 }
 
-/// The fake ledger, made unreachable as one whose source is gone
+/// The fake keeper, made unreachable as one whose source is gone
 /// is: a chain it answered before answered as last read, and every other
 /// operation unreadable with the words.
-struct KeptLedgerRig(FakeLedgerRig);
+struct KeptKeeperRig(FakeKeeperRig);
 
-impl Rig for KeptLedgerRig {
+impl Rig for KeptKeeperRig {
     fn profile(&self) -> String {
         self.0.profile()
     }
 }
 
-impl LedgerRig for KeptLedgerRig {
-    fn ledger(&self) -> &dyn Keeper {
-        self.0.ledger()
+impl KeeperRig for KeptKeeperRig {
+    fn keeper(&self) -> &dyn Keeper {
+        self.0.keeper()
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -282,7 +282,7 @@ impl LedgerRig for KeptLedgerRig {
     }
 
     fn unreachable(&self) -> String {
-        self.0.ledger.unreachable(WORDS);
+        self.0.keeper.unreachable(WORDS);
         WORDS.into()
     }
 
@@ -292,9 +292,9 @@ impl LedgerRig for KeptLedgerRig {
 }
 
 #[test]
-fn the_fake_ledger_keeps_the_ledgers_contract() {
-    let report = run(ledger::GROUP, &ledger::scenarios(), &|| {
-        Box::new(KeptLedgerRig(FakeLedgerRig::new()))
+fn the_fake_keeper_keeps_the_keepers_contract() {
+    let report = run(keeper::GROUP, &keeper::scenarios(), &|| {
+        Box::new(KeptKeeperRig(FakeKeeperRig::new()))
     });
     assert!(report.not_applicable.is_empty(), "{report:?}");
     report.assert();
@@ -357,7 +357,7 @@ fn the_core_checks_each_move_over_the_fakes() {
 }
 
 #[test]
-fn the_core_follows_the_ledger_over_the_fakes() {
+fn the_core_promotes_over_the_fakes() {
     run(promotion::GROUP, &promotion::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })

@@ -49,8 +49,8 @@ pub trait StoreRig: Rig {
     /// declares: a move refused by the store itself unless the name is at
     /// the expected digest. A profile whose names take no condition, a
     /// registry's, refuses a move from a place the name has left only by
-    /// best effort, and the group runs the repair from the ledger in place
-    /// of that refusal
+    /// best effort, and the group runs the repair from the promotion chain
+    /// in place of that refusal
     /// (a-store-profile-declares-whether-its-names-take-a-condition).
     /// Every rig declares it, so no profile passes the group without
     /// saying which.
@@ -120,10 +120,10 @@ pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
         Scenario {
-            name: "a name moved from a stale place, repaired from the ledger",
+            name: "a name moved from a stale place, repaired from the promotion chain",
             plays: None,
             cites: &[70, 109],
-            run: a_name_moved_from_a_stale_place_repaired_from_the_ledger,
+            run: a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain,
         },
         Scenario {
             name: "a name's versions listed",
@@ -335,8 +335,8 @@ fn a_name_moved_from_where_it_is_not(rig: &dyn StoreRig) {
     if !rig.names_conditional() {
         not_applicable(
             "the profile's names take no condition, so it refuses a move from a place the name \
-             has left only by best effort, and the group repairs the name from the ledger in its \
-             stead (C.1)",
+             has left only by best effort, and the group repairs the name from the promotion \
+             chain in its stead (C.1)",
         );
     }
     let store = rig.store();
@@ -541,11 +541,11 @@ fn a_names_versions_listed(rig: &dyn StoreRig) {
 /// On a profile whose names take no condition, a move from a place the
 /// name has left is refused only when the check before the put reads
 /// where the name is, so the scenario takes either answer and asks the
-/// name's safety of the ledger: written before the name moves
+/// name's safety of the promotion chain: written before the name moves
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved),
 /// and the name repaired from it, wherever the stale move left it
 /// (a-store-profile-declares-whether-its-names-take-a-condition).
-fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) {
+fn a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain(rig: &dyn StoreRig) {
     if rig.names_conditional() {
         not_applicable(
             "the profile's names are conditional, so it refuses a move from a place the name has \
@@ -578,9 +578,9 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
         left,
         "the name was not made"
     );
-    let ledger = FakeKeeper::new();
+    let keeper = FakeKeeper::new();
     ok(
-        ledger.append(&channel, &promotion(&head), None),
+        keeper.append(&channel, &promotion(&head), None),
         "the promotion's append",
     );
     ok(
@@ -624,8 +624,8 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     );
 
     let followed = ok(
-        follow(store, &ledger, &channel, &name, Some(&head)),
-        "the repair from the ledger",
+        follow(store, &keeper, &channel, &name, Some(&head)),
+        "the repair from the promotion chain",
     );
     let to = match &followed {
         Followed::Moved { to } | Followed::LostRace { to, .. } => to,
@@ -633,7 +633,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     };
     assert_eq!(
         to, &head,
-        "the repair answered {followed:?}, not the digest the ledger's head is about"
+        "the repair answered {followed:?}, not the digest the chain's head is about"
     );
     assert_eq!(
         ok(
@@ -648,7 +648,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
             "resolve"
         ),
         head,
-        "the repair did not put the name where the ledger's head says"
+        "the repair did not put the name where the chain's head says"
     );
 }
 

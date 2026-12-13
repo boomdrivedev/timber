@@ -1,10 +1,10 @@
-//! The ledger's group: a promotion appended after its predecessor, and a
+//! The keeper's group: a promotion appended after its predecessor, and a
 //! channel's chain answered in order and never cut or reordered, as a
-//! ledger keeps them
+//! keeper keeps them
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-channel-moves-only-from-the-version-it-is-at,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head); a chain
-//! the ledger cannot reach answered as last read, an empty one among them
+//! the keeper cannot reach answered as last read, an empty one among them
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); and two
 //! components' channels of one name kept as two chains
 //! (a-channel-is-its-component-and-its-name); and each publish, report
@@ -37,21 +37,21 @@ use timber_seams::{
 use crate::seams::{absent, unreadable};
 use crate::{ok, Rig, Scenario};
 
-pub const GROUP: &str = "ledger";
+pub const GROUP: &str = "keeper";
 
-/// A ledger, made new for each scenario.
-pub trait LedgerRig: Rig {
-    fn ledger(&self) -> &dyn Keeper;
+/// A keeper, made new for each scenario.
+pub trait KeeperRig: Rig {
+    fn keeper(&self) -> &dyn Keeper;
 
     /// The `n`th promotion claim of `channel`, signed, each `n` another
     /// claim.
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope;
 
     /// Two promotions held in `channel`'s chain naming one predecessor, a
-    /// fork, as the ledger came to hold them.
+    /// fork, as the keeper came to hold them.
     fn fork(&self, channel: &ChannelId) -> [Envelope; 2];
 
-    /// The ledger made unreachable, and the words it answers with: every
+    /// The keeper made unreachable, and the words it answers with: every
     /// append, and the chain of a channel it never answered, unreadable
     /// with them, and a chain it answered before as last read, an empty
     /// one as a chain of no claims
@@ -67,7 +67,7 @@ pub trait LedgerRig: Rig {
     }
 }
 
-pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
+pub fn scenarios() -> Vec<Scenario<dyn KeeperRig>> {
     vec![
         Scenario {
             name: "a chain appended in order",
@@ -94,10 +94,10 @@ pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
             run: a_channel_with_no_promotion,
         },
         Scenario {
-            name: "a ledger that cannot be reached",
+            name: "a keeper that cannot be reached",
             plays: None,
             cites: &[58, 59],
-            run: a_ledger_that_cannot_be_reached,
+            run: a_keeper_that_cannot_be_reached,
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
         Scenario {
@@ -210,17 +210,17 @@ fn stable() -> ChannelId {
 }
 
 /// Two promotions of `channel`, the second following the first, appended.
-fn two(rig: &dyn LedgerRig, channel: &ChannelId) -> [Envelope; 2] {
-    let ledger = rig.ledger();
+fn two(rig: &dyn KeeperRig, channel: &ChannelId) -> [Envelope; 2] {
+    let keeper = rig.keeper();
     let (first, second) = (rig.promotion(channel, 1), rig.promotion(channel, 2));
-    let held = ok(ledger.append(channel, &first, None), "the first append");
+    let held = ok(keeper.append(channel, &first, None), "the first append");
     assert_eq!(
         held,
         first.digest(),
         "the first append answered another digest"
     );
     let held = ok(
-        ledger.append(channel, &second, Some(&first.digest())),
+        keeper.append(channel, &second, Some(&first.digest())),
         "the second append",
     );
     assert_eq!(
@@ -231,12 +231,12 @@ fn two(rig: &dyn LedgerRig, channel: &ChannelId) -> [Envelope; 2] {
     [first, second]
 }
 
-fn a_chain_appended_in_order(rig: &dyn LedgerRig) {
+fn a_chain_appended_in_order(rig: &dyn KeeperRig) {
     let channel = stable();
     let appended = two(rig, &channel);
-    let ledger = rig.ledger();
-    let first = ok(ledger.chain(&channel), "the first reader's chain").claims;
-    let second = ok(ledger.chain(&channel), "the second reader's chain").claims;
+    let keeper = rig.keeper();
+    let first = ok(keeper.chain(&channel), "the first reader's chain").claims;
+    let second = ok(keeper.chain(&channel), "the second reader's chain").claims;
     assert_eq!(first, appended, "the chain is not the promotions in order");
     assert_eq!(first, second, "two readers were answered two chains");
 }
@@ -254,33 +254,33 @@ fn not_head(answer: timber_seams::SeamResult<timber_seams::Digest>, head: &Envel
     }
 }
 
-fn a_stale_predecessor(rig: &dyn LedgerRig) {
+fn a_stale_predecessor(rig: &dyn KeeperRig) {
     let channel = stable();
     let [first, second] = two(rig, &channel);
-    let ledger = rig.ledger();
+    let keeper = rig.keeper();
     let third = rig.promotion(&channel, 3);
     not_head(
-        ledger.append(&channel, &third, Some(&first.digest())),
+        keeper.append(&channel, &third, Some(&first.digest())),
         &second,
         "an append naming a claim that is not the head",
     );
     not_head(
-        ledger.append(&channel, &third, None),
+        keeper.append(&channel, &third, None),
         &second,
         "an append naming no predecessor on a chain that has one",
     );
     assert_eq!(
-        ok(ledger.chain(&channel), "chain").claims,
+        ok(keeper.chain(&channel), "chain").claims,
         [first, second],
         "a refused append changed the chain"
     );
 }
 
-fn a_fork(rig: &dyn LedgerRig) {
+fn a_fork(rig: &dyn KeeperRig) {
     let channel = stable();
     let [a, b] = rig.fork(&channel);
     for reader in ["the first reader", "the second reader"] {
-        match rig.ledger().chain(&channel) {
+        match rig.keeper().chain(&channel) {
             Err(SeamError::Refused(r)) => match r.why {
                 Why::Fork { claims, .. } => {
                     for claim in [&a, &b] {
@@ -298,9 +298,9 @@ fn a_fork(rig: &dyn LedgerRig) {
     }
 }
 
-fn a_channel_with_no_promotion(rig: &dyn LedgerRig) {
+fn a_channel_with_no_promotion(rig: &dyn KeeperRig) {
     absent(
-        rig.ledger()
+        rig.keeper()
             .chain(&ChannelId::new(None, ChannelName::new("never-promoted"))),
         Seam::Keeper,
         "never-promoted",
@@ -308,33 +308,33 @@ fn a_channel_with_no_promotion(rig: &dyn LedgerRig) {
     );
 }
 
-fn a_ledger_that_cannot_be_reached(rig: &dyn LedgerRig) {
+fn a_keeper_that_cannot_be_reached(rig: &dyn KeeperRig) {
     let channel = stable();
     let promotion = rig.promotion(&channel, 1);
     let words = rig.unreachable();
-    let ledger = rig.ledger();
-    unreadable(ledger.chain(&channel), Seam::Keeper, &words, "chain");
+    let keeper = rig.keeper();
+    unreadable(keeper.chain(&channel), Seam::Keeper, &words, "chain");
     unreadable(
-        ledger.append(&channel, &promotion, None),
+        keeper.append(&channel, &promotion, None),
         Seam::Keeper,
         &words,
         "append",
     );
 }
 
-fn a_chain_read_as_last_read(rig: &dyn LedgerRig) {
+fn a_chain_read_as_last_read(rig: &dyn KeeperRig) {
     let channel = stable();
     let appended = two(rig, &channel);
     let third = rig.promotion(&channel, 3);
     let first_read = rig.now();
-    let read = ok(rig.ledger().chain(&channel), "the chain");
+    let read = ok(rig.keeper().chain(&channel), "the chain");
     assert_eq!(
         read.read,
         Read::Source,
-        "a chain read from the ledger itself does not say so"
+        "a chain read from the keeper itself does not say so"
     );
     let words = rig.unreachable();
-    match rig.ledger().chain(&channel) {
+    match rig.keeper().chain(&channel) {
         Ok(Chain {
             claims,
             read: Read::Kept { at, said },
@@ -349,10 +349,10 @@ fn a_chain_read_as_last_read(rig: &dyn LedgerRig) {
             );
             assert_eq!(said, words, "the chain as last read carries other words");
         }
-        other => panic!("a chain read before the ledger was unreachable answered {other:?}"),
+        other => panic!("a chain read before the keeper was unreachable answered {other:?}"),
     }
     unreadable(
-        rig.ledger()
+        rig.keeper()
             .append(&channel, &third, Some(&appended[1].digest())),
         Seam::Keeper,
         &words,
@@ -360,22 +360,22 @@ fn a_chain_read_as_last_read(rig: &dyn LedgerRig) {
     );
 }
 
-/// A channel read holding no promotion, then the ledger unreachable, is
-/// a chain of no claims as last read, saying when and with the ledger's
+/// A channel read holding no promotion, then the keeper unreachable, is
+/// a chain of no claims as last read, saying when and with the keeper's
 /// words, never absent
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-fn an_empty_chain_read_as_last_read(rig: &dyn LedgerRig) {
+fn an_empty_chain_read_as_last_read(rig: &dyn KeeperRig) {
     let channel = stable();
     let first = rig.promotion(&channel, 1);
     let first_read = rig.now();
     absent(
-        rig.ledger().chain(&channel),
+        rig.keeper().chain(&channel),
         Seam::Keeper,
         "stable",
         "the chain of a channel with no promotion",
     );
     let words = rig.unreachable();
-    match rig.ledger().chain(&channel) {
+    match rig.keeper().chain(&channel) {
         Ok(Chain {
             claims,
             read: Read::Kept { at, said },
@@ -390,17 +390,17 @@ fn an_empty_chain_read_as_last_read(rig: &dyn LedgerRig) {
                 "the empty chain as last read carries other words"
             );
         }
-        other => panic!("an empty chain read before the ledger was unreachable answered {other:?}"),
+        other => panic!("an empty chain read before the keeper was unreachable answered {other:?}"),
     }
     unreadable(
-        rig.ledger().append(&channel, &first, None),
+        rig.keeper().append(&channel, &first, None),
         Seam::Keeper,
         &words,
         "an append to an empty chain read as last read",
     );
 }
 
-fn two_components_channels_of_one_name(rig: &dyn LedgerRig) {
+fn two_components_channels_of_one_name(rig: &dyn KeeperRig) {
     let beta = |component: &str| {
         ChannelId::new(
             Some(ComponentName::new(component)),
@@ -408,26 +408,26 @@ fn two_components_channels_of_one_name(rig: &dyn LedgerRig) {
         )
     };
     let (lib, web) = (beta("lib"), beta("web"));
-    let ledger = rig.ledger();
+    let keeper = rig.keeper();
     let ours = rig.promotion(&lib, 1);
     let theirs = rig.promotion(&web, 1);
     assert_eq!(
-        ok(ledger.append(&lib, &ours, None), "beta of lib's append"),
+        ok(keeper.append(&lib, &ours, None), "beta of lib's append"),
         ours.digest(),
         "beta of lib's first append answered another digest"
     );
     assert_eq!(
-        ok(ledger.append(&web, &theirs, None), "beta of web's append"),
+        ok(keeper.append(&web, &theirs, None), "beta of web's append"),
         theirs.digest(),
         "beta of web's first append was not held beside lib's"
     );
     assert_eq!(
-        ok(ledger.chain(&lib), "beta of lib's chain").claims,
+        ok(keeper.chain(&lib), "beta of lib's chain").claims,
         [ours],
         "beta of lib's chain holds other claims than its own"
     );
     assert_eq!(
-        ok(ledger.chain(&web), "beta of web's chain").claims,
+        ok(keeper.chain(&web), "beta of web's chain").claims,
         [theirs],
         "beta of web's chain holds other claims than its own"
     );
@@ -468,17 +468,17 @@ fn srv() -> (InstallationName, ComponentName) {
     (InstallationName::new("srv"), ComponentName::new("web"))
 }
 
-fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let made = publish("lib", "0.2.0");
     ok(
-        ledger.record(&Record::Publish(made.clone())),
+        keeper.record(&Record::Publish(made.clone())),
         "the record of a publish",
     );
     let envelope = rig.promotion(&stable(), 1);
     let index = Digest::of(b"0.4.0's index");
     ok(
-        ledger.record(&Record::Report(report(&index, &envelope))),
+        keeper.record(&Record::Report(report(&index, &envelope))),
         "the record of a report",
     );
     let refused = ActRefused {
@@ -495,24 +495,24 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
         at: rig.now(),
     };
     ok(
-        ledger.record(&Record::Refusal(refused.clone())),
+        keeper.record(&Record::Refusal(refused.clone())),
         "the record of a refusal",
     );
     assert_eq!(
-        ok(ledger.published(None), "every publish"),
+        ok(keeper.published(None), "every publish"),
         std::slice::from_ref(&made),
         "the publish read back is not the one recorded"
     );
     assert_eq!(
         ok(
-            ledger.published(Some(&ComponentName::new("lib"))),
+            keeper.published(Some(&ComponentName::new("lib"))),
             "lib's publishes"
         ),
         [made],
         "lib's publishes read back are not the one recorded"
     );
     let (installation, component) = srv();
-    let reports = ok(ledger.reports(&installation, &component), "srv's reports");
+    let reports = ok(keeper.reports(&installation, &component), "srv's reports");
     assert_eq!(
         reports.reports,
         [HeldReport { index, envelope }],
@@ -524,23 +524,23 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
         "reports read from the keeper itself do not say so"
     );
     assert_eq!(
-        ok(ledger.refusals(), "the refusals"),
+        ok(keeper.refusals(), "the refusals"),
         [refused],
         "the refusal read back is not the one recorded"
     );
 }
 
-fn a_record_given_twice_held_once(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_record_given_twice_held_once(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let made = publish("lib", "0.2.0");
     for time in ["first", "second"] {
         ok(
-            ledger.record(&Record::Publish(made.clone())),
+            keeper.record(&Record::Publish(made.clone())),
             &format!("the {time} record of one publish"),
         );
     }
     assert_eq!(
-        ok(ledger.published(None), "every publish"),
+        ok(keeper.published(None), "every publish"),
         [made],
         "a publish recorded twice is held twice"
     );
@@ -548,53 +548,53 @@ fn a_record_given_twice_held_once(rig: &dyn LedgerRig) {
     let index = Digest::of(b"0.4.0's index");
     for time in ["first", "second"] {
         ok(
-            ledger.record(&Record::Report(report(&index, &envelope))),
+            keeper.record(&Record::Report(report(&index, &envelope))),
             &format!("the {time} record of one report"),
         );
     }
     let (installation, component) = srv();
     assert_eq!(
-        ok(ledger.reports(&installation, &component), "srv's reports").reports,
+        ok(keeper.reports(&installation, &component), "srv's reports").reports,
         [HeldReport { index, envelope }],
         "a report recorded twice is held twice"
     );
 }
 
-fn publishes_of_two_components_apart(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn publishes_of_two_components_apart(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let (lib, web) = (publish("lib", "0.1.0"), publish("web", "1.0.0"));
     for made in [&lib, &web] {
         ok(
-            ledger.record(&Record::Publish(made.clone())),
+            keeper.record(&Record::Publish(made.clone())),
             "the record of a publish",
         );
     }
     assert_eq!(
         ok(
-            ledger.published(Some(&ComponentName::new("lib"))),
+            keeper.published(Some(&ComponentName::new("lib"))),
             "lib's publishes"
         ),
         std::slice::from_ref(&lib),
         "lib's publishes hold another component's"
     );
     assert_eq!(
-        ok(ledger.published(None), "every publish"),
+        ok(keeper.published(None), "every publish"),
         [lib, web],
         "every publish is not each in the order recorded"
     );
     absent(
-        ledger.published(Some(&ComponentName::new("docs"))),
+        keeper.published(Some(&ComponentName::new("docs"))),
         Seam::Keeper,
         "docs",
         "the publishes of a component never published",
     );
 }
 
-fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn reports_with_their_indexes_and_envelopes(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let (installation, component) = srv();
     absent(
-        ledger.reports(&installation, &component),
+        keeper.reports(&installation, &component),
         Seam::Keeper,
         "srv",
         "the reports of an installation never reported",
@@ -604,7 +604,7 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
     let (older, newer) = (Digest::of(b"0.3.0's index"), Digest::of(b"0.4.0's index"));
     for (index, envelope) in [(&older, &first), (&newer, &second)] {
         ok(
-            ledger.record(&Record::Report(report(index, envelope))),
+            keeper.record(&Record::Report(report(index, envelope))),
             "the record of a report",
         );
     }
@@ -613,11 +613,11 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
         ..report(&newer, &rig.promotion(&stable(), 3))
     };
     ok(
-        ledger.record(&Record::Report(other)),
+        keeper.record(&Record::Report(other)),
         "the record of another installation's report",
     );
     assert_eq!(
-        ok(ledger.reports(&installation, &component), "srv's reports").reports,
+        ok(keeper.reports(&installation, &component), "srv's reports").reports,
         [
             HeldReport {
                 index: older,
@@ -636,15 +636,15 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
 /// read answers as last read, at or after the moment it read from the
 /// source, with the source's words
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-fn a_keeper_read_from_its_source_then_cut_off(rig: &dyn LedgerRig) {
+fn a_keeper_read_from_its_source_then_cut_off(rig: &dyn KeeperRig) {
     let first_read = rig.now();
     assert_eq!(
-        ok(rig.ledger().read(), "the read"),
+        ok(rig.keeper().read(), "the read"),
         Read::Source,
         "a keeper read from its source does not say so"
     );
     let words = rig.unreachable();
-    match rig.ledger().read() {
+    match rig.keeper().read() {
         Ok(Read::Kept { at, said }) => {
             assert!(
                 at >= first_read,
@@ -664,38 +664,38 @@ fn a_keeper_read_from_its_source_then_cut_off(rig: &dyn LedgerRig) {
 /// never what it holds and never absent
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// absent-refused-and-unreadable-are-three-answers).
-fn a_keeper_never_read_from_its_source(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_keeper_never_read_from_its_source(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     ok(
-        ledger.record(&Record::Publish(publish("lib", "0.2.0"))),
+        keeper.record(&Record::Publish(publish("lib", "0.2.0"))),
         "the record of a publish",
     );
     ok(
-        ledger.record(&Record::Refusal(refusal(rig))),
+        keeper.record(&Record::Refusal(refusal(rig))),
         "the record of a refusal",
     );
     let words = rig.unreachable();
-    let ledger = rig.ledger();
+    let keeper = rig.keeper();
     unreadable(
-        ledger.read(),
+        keeper.read(),
         Seam::Keeper,
         &words,
         "the read of a keeper never read from its source",
     );
     unreadable(
-        ledger.published(None),
+        keeper.published(None),
         Seam::Keeper,
         &words,
         "every publish of a keeper never read from its source",
     );
     unreadable(
-        ledger.published(Some(&ComponentName::new("lib"))),
+        keeper.published(Some(&ComponentName::new("lib"))),
         Seam::Keeper,
         &words,
         "lib's publishes of a keeper never read from its source",
     );
     unreadable(
-        ledger.refusals(),
+        keeper.refusals(),
         Seam::Keeper,
         &words,
         "the refusals of a keeper never read from its source",
@@ -704,7 +704,7 @@ fn a_keeper_never_read_from_its_source(rig: &dyn LedgerRig) {
 
 /// A refused promotion of `0.2.0` of `lib` to `stable`, at the rig's
 /// moment.
-fn refusal(rig: &dyn LedgerRig) -> ActRefused {
+fn refusal(rig: &dyn KeeperRig) -> ActRefused {
     ActRefused {
         act: Act::Promote,
         branch: Some(Branch::new("main")),
@@ -759,19 +759,19 @@ fn eu() -> PolicyChannel {
 /// A policy recorded, then recorded again for a later revision: both
 /// answered held, and the keeper answers the one policy as first given
 /// (timbers-records-are-events-of-its-store-for-each-drive).
-fn a_policy_recorded_and_read_back(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_policy_recorded_and_read_back(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let first = policy("4f2a9c1", &[]);
     ok(
-        ledger.record(&Record::Policy(first.clone())),
+        keeper.record(&Record::Policy(first.clone())),
         "the record of a policy",
     );
     ok(
-        ledger.record(&Record::Policy(policy("7b0e3d9", &[]))),
+        keeper.record(&Record::Policy(policy("7b0e3d9", &[]))),
         "the record of the same policy for a later revision",
     );
     assert_eq!(
-        ok(ledger.policies(), "the policies"),
+        ok(keeper.policies(), "the policies"),
         [first],
         "a policy declared by two landings is not held once, as first given"
     );
@@ -780,8 +780,8 @@ fn a_policy_recorded_and_read_back(rig: &dyn LedgerRig) {
 /// A policy A, then B whose channel `eu` comes after `us`, then A again:
 /// the keeper answers A, B and A, in that order, since only the newest
 /// counts.
-fn a_policy_back_as_it_was(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_policy_back_as_it_was(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let made = [
         policy("4f2a9c1", &[]),
         policy("7b0e3d9", &[eu()]),
@@ -789,12 +789,12 @@ fn a_policy_back_as_it_was(rig: &dyn LedgerRig) {
     ];
     for policy in &made {
         ok(
-            ledger.record(&Record::Policy(policy.clone())),
+            keeper.record(&Record::Policy(policy.clone())),
             "the record of a policy",
         );
     }
     assert_eq!(
-        ok(ledger.policies(), "the policies"),
+        ok(keeper.policies(), "the policies"),
         made,
         "a policy back as it was is not held again after the one between"
     );
@@ -802,19 +802,19 @@ fn a_policy_back_as_it_was(rig: &dyn LedgerRig) {
 
 /// A keeper holding no policy records one declaring no installation and no
 /// channel: held, and its policies absent.
-fn a_first_policy_that_declares_nothing(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_first_policy_that_declares_nothing(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let nothing = DeclaredPolicy {
         installations: vec![],
         channels: vec![],
         ..policy("4f2a9c1", &[])
     };
     ok(
-        ledger.record(&Record::Policy(nothing)),
+        keeper.record(&Record::Policy(nothing)),
         "the record of a policy that declares nothing",
     );
     absent(
-        ledger.policies(),
+        keeper.policies(),
         Seam::Keeper,
         "policies",
         "the policies of a keeper given only a policy that declares nothing",
@@ -832,8 +832,8 @@ fn srv_at(policy: DeclaredPolicy, address: &str) -> DeclaredPolicy {
 /// no address, recorded: the keeper answers it as given, each
 /// installation with its own address or none
 /// (an-installations-address-is-declared-in-its-policy).
-fn a_policys_addresses_recorded_and_read_back(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_policys_addresses_recorded_and_read_back(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let mut made = srv_at(policy("4f2a9c1", &[]), "https://srv.acme.example");
     made.installations.push(PolicyInstallation {
         installation: InstallationName::new("desk"),
@@ -841,11 +841,11 @@ fn a_policys_addresses_recorded_and_read_back(rig: &dyn LedgerRig) {
         ..made.installations[0].clone()
     });
     ok(
-        ledger.record(&Record::Policy(made.clone())),
+        keeper.record(&Record::Policy(made.clone())),
         "the record of a policy with an address",
     );
     assert_eq!(
-        ok(ledger.policies(), "the policies"),
+        ok(keeper.policies(), "the policies"),
         [made],
         "the keeper does not answer each installation's address, or none, as given"
     );
@@ -856,20 +856,20 @@ fn a_policys_addresses_recorded_and_read_back(rig: &dyn LedgerRig) {
 /// the keeper answers both, in that order, each with its own address,
 /// since an address counts in what a policy declares
 /// (an-installations-address-is-declared-in-its-policy).
-fn an_address_moved_by_a_later_landing(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn an_address_moved_by_a_later_landing(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let made = [
         srv_at(policy("4f2a9c1", &[]), "https://srv.acme.example"),
         srv_at(policy("7b0e3d9", &[]), "https://srv2.acme.example"),
     ];
     for policy in &made {
         ok(
-            ledger.record(&Record::Policy(policy.clone())),
+            keeper.record(&Record::Policy(policy.clone())),
             "the record of a policy",
         );
     }
     assert_eq!(
-        ok(ledger.policies(), "the policies"),
+        ok(keeper.policies(), "the policies"),
         made,
         "a policy that moves an installation's address alone is not written as a policy of its own"
     );
@@ -879,31 +879,31 @@ fn an_address_moved_by_a_later_landing(rig: &dyn LedgerRig) {
 /// source, and the same policy recorded again: held, and written whatever
 /// the keeper holds, since it cannot read its newest from the source
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-fn a_policy_recorded_as_last_read(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_policy_recorded_as_last_read(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let made = policy("4f2a9c1", &[]);
     ok(
-        ledger.record(&Record::Policy(made.clone())),
+        keeper.record(&Record::Policy(made.clone())),
         "the record of a policy",
     );
     assert_eq!(
-        ok(ledger.policies(), "the policies"),
+        ok(keeper.policies(), "the policies"),
         std::slice::from_ref(&made),
         "the policy read back is not the one recorded"
     );
     assert_eq!(
-        ok(ledger.read(), "the read"),
+        ok(keeper.read(), "the read"),
         Read::Source,
         "a keeper read from its source does not say so"
     );
     rig.unreachable();
-    let ledger = rig.ledger();
+    let keeper = rig.keeper();
     ok(
-        ledger.record(&Record::Policy(made.clone())),
+        keeper.record(&Record::Policy(made.clone())),
         "the record of a policy as last read",
     );
     assert_eq!(
-        ok(ledger.policies(), "the policies as last read"),
+        ok(keeper.policies(), "the policies as last read"),
         [made.clone(), made],
         "a policy recorded as last read is not written whatever the keeper holds"
     );
@@ -939,19 +939,19 @@ fn linked(publish: Publish, link: Envelope) -> Publish {
     }
 }
 
-fn a_publishs_link_read_back(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_publishs_link_read_back(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let second = publish("lib", "0.2.0");
     let its_link = link(&second, "main");
     let second = linked(second, its_link.clone());
     let first = publish("lib", "0.1.0");
     for made in [&second, &first] {
         ok(
-            ledger.record(&Record::Publish(made.clone())),
+            keeper.record(&Record::Publish(made.clone())),
             &format!("the record of {}", made.version),
         );
     }
-    let held = ok(ledger.published(None), "every publish");
+    let held = ok(keeper.published(None), "every publish");
     assert_eq!(
         held,
         [second, first],
@@ -974,19 +974,19 @@ fn a_publishs_link_read_back(rig: &dyn LedgerRig) {
     assert_eq!(held[1].link, None, "0.1.0 was answered with a link");
 }
 
-fn a_publish_recorded_again_with_another_link(rig: &dyn LedgerRig) {
-    let ledger = rig.ledger();
+fn a_publish_recorded_again_with_another_link(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
     let made = publish("lib", "0.2.0");
     let (laptops, mains) = (link(&made, "laptop"), link(&made, "main"));
     let first = linked(made.clone(), laptops);
     for (time, record) in [("first", &first), ("second", &linked(made, mains))] {
         ok(
-            ledger.record(&Record::Publish(record.clone())),
+            keeper.record(&Record::Publish(record.clone())),
             &format!("the {time} record of 0.2.0"),
         );
     }
     assert_eq!(
-        ok(ledger.published(None), "every publish"),
+        ok(keeper.published(None), "every publish"),
         [first],
         "a publish recorded again with another link is not held once with the first"
     );

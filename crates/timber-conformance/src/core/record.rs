@@ -175,11 +175,11 @@ fn a_rebuild_records_only_publishes_and_reports(world: &FakeWorld) {
     published(world);
     world.delete_record();
     let (writes, store) = (world.writes(), world.store_calls().len());
-    let (signer, build, policy, ledger, targets) = (
+    let (signer, build, policy, keeper, targets) = (
         world.fakes.signer.calls().len(),
         world.build_calls().len(),
         world.fakes.policy.calls().len(),
-        world.ledger_calls().len(),
+        world.keeper_calls().len(),
         world.target_calls().len(),
     );
     let projections: Vec<usize> = world
@@ -218,7 +218,7 @@ fn a_rebuild_records_only_publishes_and_reports(world: &FakeWorld) {
         "the policy was asked {asked:?}"
     );
     assert!(
-        world.ledger_calls()[ledger..]
+        world.keeper_calls()[keeper..]
             .iter()
             .all(|op| *op != timber_fakes::KeeperOp::Append),
         "the rebuild appended a promotion"

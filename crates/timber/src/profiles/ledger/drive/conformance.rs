@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
-use timber_conformance::seams::ledger::{self, LedgerRig};
+use timber_conformance::seams::keeper::{self, KeeperRig};
 use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
 use timber_seams::{
@@ -191,8 +191,8 @@ impl Keeper for DriveRig {
     }
 }
 
-impl LedgerRig for DriveRig {
-    fn ledger(&self) -> &dyn Keeper {
+impl KeeperRig for DriveRig {
+    fn keeper(&self) -> &dyn Keeper {
         self
     }
 
@@ -270,7 +270,7 @@ impl LedgerRig for DriveRig {
 
 #[test]
 fn the_keepers_group_over_timber_local() {
-    let report = run(ledger::GROUP, &ledger::scenarios(), &|| {
+    let report = run(keeper::GROUP, &keeper::scenarios(), &|| {
         Box::new(DriveRig::new(LOCAL))
     });
     assert_eq!(report.profile, "drive, timber_local");
@@ -278,7 +278,7 @@ fn the_keepers_group_over_timber_local() {
     assert_eq!(
         inapplicable,
         [
-            "a ledger that cannot be reached",
+            "a keeper that cannot be reached",
             "a chain read as last read",
             "an empty chain read as last read",
             "a keeper read from its source, then cut off",
@@ -292,7 +292,7 @@ fn the_keepers_group_over_timber_local() {
 
 #[test]
 fn the_keepers_group_over_a_store_whose_sync_answers_no_connection() {
-    let report = run(ledger::GROUP, &ledger::scenarios(), &|| {
+    let report = run(keeper::GROUP, &keeper::scenarios(), &|| {
         Box::new(DriveRig::new("d1"))
     });
     assert_eq!(report.profile, "drive, timber_d1");

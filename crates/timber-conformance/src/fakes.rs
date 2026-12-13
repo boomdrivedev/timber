@@ -24,8 +24,8 @@ use timber_seams::{
 use crate::seams::adapters::AdaptersRig;
 use crate::seams::binding::BindingRig;
 use crate::seams::build::{BuildRig, Made};
+use crate::seams::keeper::KeeperRig;
 use crate::seams::landing::{LandingRig, Recorded};
-use crate::seams::ledger::LedgerRig;
 use crate::seams::policy::{Declares, PolicyRig};
 use crate::seams::projection::ProjectionRig;
 use crate::seams::signer::SignerRig;
@@ -871,41 +871,41 @@ impl TargetRig for FakeTargetRig {
     }
 }
 
-/// The fake ledger, its promotions signed by a fake signer as the gate.
-pub struct FakeLedgerRig {
-    pub ledger: FakeKeeper,
+/// The fake keeper, its promotions signed by a fake signer as the gate.
+pub struct FakeKeeperRig {
+    pub keeper: FakeKeeper,
     gate: FakeSigner,
 }
 
-impl FakeLedgerRig {
+impl FakeKeeperRig {
     /// The identity the rig's promotions are signed in.
     pub const GATE: &'static str = "gate";
 
     pub fn new() -> Self {
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new(Self::GATE));
-        FakeLedgerRig {
-            ledger: FakeKeeper::new(),
+        FakeKeeperRig {
+            keeper: FakeKeeper::new(),
             gate,
         }
     }
 }
 
-impl Default for FakeLedgerRig {
+impl Default for FakeKeeperRig {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Rig for FakeLedgerRig {
+impl Rig for FakeKeeperRig {
     fn profile(&self) -> String {
         PROFILE.into()
     }
 }
 
-impl LedgerRig for FakeLedgerRig {
-    fn ledger(&self) -> &dyn Keeper {
-        &self.ledger
+impl KeeperRig for FakeKeeperRig {
+    fn keeper(&self) -> &dyn Keeper {
+        &self.keeper
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -923,14 +923,14 @@ impl LedgerRig for FakeLedgerRig {
 
     fn fork(&self, channel: &ChannelId) -> [Envelope; 2] {
         let (a, b) = (self.promotion(channel, 1), self.promotion(channel, 2));
-        self.ledger.fork(channel, &a, &b);
+        self.keeper.fork(channel, &a, &b);
         [a, b]
     }
 
     fn unreachable(&self) -> String {
-        let ledger = &self.ledger;
+        let keeper = &self.keeper;
         unreachable(
-            |op, f, t| ledger.fault(op, f, t),
+            |op, f, t| keeper.fault(op, f, t),
             &[KeeperOp::Append, KeeperOp::Chain],
         )
     }

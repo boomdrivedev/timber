@@ -9,7 +9,7 @@
 //! holds none of it to publish; and prune, which removes each entry once
 //! the keeping time the policy gives at a landed revision has passed
 //! since its push, and nothing accepted or released, no record of a
-//! claimed version and no ledger
+//! claimed version and no keeper
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 //! the-version-is-derived-and-claimed-before-anything-is-packed,
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
@@ -1026,7 +1026,7 @@ fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
 /// removed those entries: every name outside `cache/` at the digest it
 /// was, every claim as it was, the chain as it was and the history's
 /// tags too; and prune asked the store only to list and remove cache
-/// entries, and nothing of the ledger or a signer
+/// entries, and nothing of the keeper or a signer
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// the-version-is-derived-and-claimed-before-anything-is-packed,
 /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
@@ -1111,11 +1111,11 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         ],
         "prune asked the store otherwise than to list and remove cache entries"
     );
-    let ledger: Vec<KeeperOp> = world.fakes.keeper.calls()[counts.1..]
+    let keeper: Vec<KeeperOp> = world.fakes.keeper.calls()[counts.1..]
         .iter()
         .map(|c| c.op)
         .collect();
-    assert!(ledger.is_empty(), "prune asked the ledger {ledger:?}");
+    assert!(keeper.is_empty(), "prune asked the keeper {keeper:?}");
     let signer: Vec<SignerOp> = world.fakes.signer.calls()[counts.2..]
         .iter()
         .map(|c| c.op)
