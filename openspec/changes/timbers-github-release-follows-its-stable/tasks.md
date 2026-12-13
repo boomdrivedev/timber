@@ -99,7 +99,7 @@ trial does (design.md, Migration Plan).
   True when
   `devenv shell -- moon run cli:test-files -- --lib timbers_own_policy_reads`
   passes and runs that test.
-- [ ] 3.2 `.github/workflows/ci.yml` holds the jobs `landing` and
+- [x] 3.2 `.github/workflows/ci.yml` holds the jobs `landing` and
   `publish` of design decision 6, as sluice's `ci.yml` holds them at
   `9180d672b`, for timber: the group `timber-publish`, the variables
   `TIMBER_DRIVE` and `TIMBER_REGISTRY`, and `nix run
