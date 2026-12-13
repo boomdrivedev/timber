@@ -34,8 +34,8 @@ what was published. Each SHALL carry the source's own words verbatim
 
 #### Scenario: One channel's chain refused
 
-- **WHEN** a repository's answer holds `beta` at a version and `stable`'s chain refused with the ledger's words
-- **THEN** the pane shows `beta` and its chain, and `stable` as refused with the ledger's words verbatim, and neither as empty or absent
+- **WHEN** a repository's answer holds `beta` at a version and `stable`'s chain refused with the keeper's words
+- **THEN** the pane shows `beta` and its chain, and `stable` as refused with the keeper's words verbatim, and neither as empty or absent
 
 #### Scenario: Nothing published on this host
 
@@ -100,7 +100,7 @@ answers, the pane SHALL say so with what answered, and start nothing
 The plugin SHALL render the documents the process answers and nothing
 else. It SHALL NOT count installations, read a channel's head from its
 chain, compare versions, or turn one answer into another. It SHALL NOT
-read a store, a ledger, a policy or git, or run any timber command but
+read a store, a keeper, a policy or git, or run any timber command but
 `timber serve` (56, core.31, core.32).
 
 #### Scenario: Counts come from the answer

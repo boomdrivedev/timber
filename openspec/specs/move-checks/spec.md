@@ -519,7 +519,7 @@ before its run is asked (`only-the-gate-accepts-or-promotes`).
 `timber follow` SHALL tell each move it signs, and `timber promote
 --signed` the move a member signed that it is given, through the signer
 seam, through the list its kind names, with its run where its kind is
-`ci`, before the ledger is asked to append it. A move that would not
+`ci`, before the keeper is asked to append it. A move that would not
 count SHALL be refused as a check of it at an apply would be, and
 nothing SHALL be appended, attached or moved for it (35, core.6).
 
@@ -536,7 +536,7 @@ nothing SHALL be appended, attached or moved for it (35, core.6).
 #### Scenario: A member's move recorded
 
 - **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, `stable`'s approver and a member, signed
-- **THEN** the move is told through `stable`'s approvers before the ledger is asked to append it
+- **THEN** the move is told through `stable`'s approvers before the keeper is asked to append it
 
 ### Requirement: A bound channel's move is to a version its bound channel held
 

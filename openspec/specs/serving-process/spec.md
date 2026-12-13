@@ -187,7 +187,7 @@ own words (57, 58, 59, 134).
 
 #### Scenario: An unreadable chain on the page
 
-- **WHEN** a repository's status answers one channel's chain unreadable with the ledger's words, and its page is asked
+- **WHEN** a repository's status answers one channel's chain unreadable with the keeper's words, and its page is asked
 - **THEN** the page shows that channel unreadable with those words, and every other channel with its version and chain
 
 ### Requirement: Each request computes its answer anew and writes nothing but the host's copy

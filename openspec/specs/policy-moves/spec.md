@@ -163,12 +163,12 @@ claims the promotion names as counted
 - **WHEN** the host signing as `deployer` runs `timber follow`, and it moves `second`'s channel on `first`'s report
 - **THEN** the promotion is made by `deployer`, names `ci` as its asker's kind and as its cause the reports, naming `first`'s report by its digest, and names that report among the counted claims
 
-### Requirement: A following channel moves through the ledger first
+### Requirement: A following channel moves through the promotion chain first
 
 The policy's move SHALL sign a promotion claim about the index naming
 the channel, the versions it moves from and to, its asker's kind and
 cause, the policy and claims that satisfied it, when, and its
-predecessor; append it after the chain's head through the ledger seam;
+predecessor; append it after the chain's head through the keeper;
 attach it to the index; and only then move the channel's name in the
 store (33, 39, 105, core.6, core.15). A refused append or a fork SHALL
 be reported, and nothing retried (35, core.34).
@@ -220,7 +220,7 @@ SHALL take the version only from among those its bound channel has held
 Where every installation a channel comes after last reported a version
 older than the one the channel names, the policy's move SHALL move the
 channel back to it as any move is made: a promotion naming its
-predecessor, held by the ledger before the store is written (33, 34,
+predecessor, held in the promotion chain before the store is written (33, 34,
 105).
 
 #### Scenario: S16, back with first
@@ -303,7 +303,7 @@ record none.
 Where a channel's head already moved it to the index the policy's move
 would move it to, the move SHALL sign and append nothing, its answer
 SHALL say the channel is there already, and the store SHALL be brought
-to the ledger. Run again with nothing new, `timber follow` SHALL append
+to the promotion chain. Run again with nothing new, `timber follow` SHALL append
 nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
 
 #### Scenario: A channel already at the version
