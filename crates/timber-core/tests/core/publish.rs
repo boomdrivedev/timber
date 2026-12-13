@@ -11,8 +11,9 @@
 use crate::world;
 
 use crate::world::{eco, output, published_before_notes, version_of, World, HOST};
+use serde_json::Value;
 use timber_core::{answer_json, publish, Ask, Attached, Published, BOUND, NOTES};
-use timber_fakes::{BuildOp, FakeProjection, Fault, SignerOp, StoreOp, Times, NOW};
+use timber_fakes::{BuildOp, FakeProjection, Fault, LedgerOp, SignerOp, StoreOp, Times, NOW};
 use timber_seams::Ledger as _;
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
@@ -21,7 +22,8 @@ use timber_seams::{
     Requirement, Response, Seam, SeamError, SeamResult, SignerId, Source, Store, Version, Why,
 };
 use timber_seams::{
-    ChannelId, ChannelName, DeclaredInstallation, InstallationName, PolicyInstallation,
+    Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName, MemberId,
+    PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy,
 };
 
 fn refused(answer: SeamResult<Published>) -> timber_seams::Refusal {
@@ -977,5 +979,137 @@ fn a_publish_of_one_component_records_the_whole_policy() {
     let publish = world.publish(&world.ask_for("lib")).unwrap();
     let policy = publish.policy.expect("the policy was recorded");
     assert_eq!(policy.installations, [named(&srv), named(&www)]);
+    assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
+}
+
+/// A signer listed by a key, which may make claims of `kind`.
+fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("ssh-ed25519 {id}"),
+        kinds: vec![kind],
+        checks: vec![],
+        root: None,
+    }
+}
+
+fn lib(name: &str) -> ChannelId {
+    ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name))
+}
+
+/// The claims each version requires, the channels in force and their
+/// gates recorded by a publish, before the version's publish and with
+/// it (a-stores-gate-records-use-the-gates-words, 65, 136).
+#[test]
+fn a_publish_records_each_channels_gate() {
+    let world = World::new();
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![RequiredClaim {
+                kind: ClaimKind::Verdict,
+                check: Some(Check::new("test")),
+                installation: None,
+                signers: vec![keyed(world::LANDING, ClaimKind::Verdict)],
+                asked_of: AskedOf::Every,
+            }],
+        },
+    );
+    world.fakes.policy.require(
+        Audience::Channel(lib("stable")),
+        Required::Channel {
+            claims: vec![RequiredClaim {
+                kind: ClaimKind::Review,
+                check: None,
+                installation: None,
+                signers: vec![keyed("qa", ClaimKind::Review)],
+                asked_of: AskedOf::Every,
+            }],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![],
+            approvers: Approvers::Named(vec![world::chuck()]),
+        },
+    );
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let (version, _) = version_of(&published);
+    assert_eq!(version, &Version::new("0.2.0"));
+
+    let recorded: Vec<Value> = world
+        .fakes
+        .ledger
+        .calls()
+        .into_iter()
+        .filter(|c| c.op == LedgerOp::Record)
+        .map(|c| c.given["record"].clone())
+        .collect();
+    let at = |kind: &str| recorded.iter().position(|r| r["record"] == kind);
+    assert!(
+        at("policy") < at("publish") && at("policy").is_some(),
+        "the policy was not recorded before the publish of 0.2.0: {recorded:?}"
+    );
+
+    let policies = world.fakes.ledger.policies_recorded();
+    let [policy] = policies.as_slice() else {
+        panic!("not one policy recorded: {policies:?}")
+    };
+    let verdict = PolicyClaim {
+        kind: ClaimKind::Verdict,
+        check: Some(Check::new("test")),
+        installation: None,
+        signers: vec![SignerId::new(world::LANDING)],
+    };
+    assert_eq!(
+        policy.channels,
+        [PolicyChannel {
+            component: ComponentName::new("lib"),
+            channel: ChannelName::new("stable"),
+            bound_to: Some(ChannelName::new("beta")),
+            after: vec![],
+            policy: Some(PromotionPolicy::Manual),
+            require: vec![
+                verdict,
+                PolicyClaim {
+                    kind: ClaimKind::Review,
+                    check: None,
+                    installation: None,
+                    signers: vec![SignerId::new("qa")],
+                },
+            ],
+            approvers: vec![MemberId::new(world::MEMBER)],
+        }]
+    );
+}
+
+/// A revision that declares no acceptance requires no claim of an auto
+/// `beta` that names no approver: its gate is recorded auto, requiring
+/// nothing and naming no one
+/// (each-check-of-a-move-works-out-the-acceptance).
+#[test]
+fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
+    let world = World::new();
+    world.fakes.policy.require(
+        Audience::Channel(lib("beta")),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        },
+    );
+    world.fakes.policy.auto(&lib("beta"), false);
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let policy = publish.policy.expect("the policy was recorded");
+    assert_eq!(
+        policy.channels,
+        [PolicyChannel {
+            component: ComponentName::new("lib"),
+            channel: ChannelName::new("beta"),
+            bound_to: None,
+            after: vec![],
+            policy: Some(PromotionPolicy::Auto),
+            require: vec![],
+            approvers: vec![],
+        }]
+    );
     assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
 }

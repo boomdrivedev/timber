@@ -40,7 +40,7 @@ impl ::std::convert::From<::std::string::String> for Component {
         Self(value)
     }
 }
-///The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding and the installations it comes after.
+///The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding, the installations it comes after and its gate: its promotion policy, the claims a move into it requires and its approvers.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -69,11 +69,69 @@ pub struct Declared {
 pub struct DeclaredChannelsItem {
     ///The installations of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.
     pub after: ::std::vec::Vec<Installation>,
+    ///The gate's approvers: the member id of each approver the channel names, in the order the policy names them; empty or left out where it names none, so that each member that may claim a promotion may approve a manual channel.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub approvers: ::std::vec::Vec<::std::string::String>,
     ///The channel of the same component this one is bound to, or null where it moves on each publish or by a promotion alone.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub bound_to: ::std::option::Option<::std::string::String>,
     pub channel: Channel,
     pub component: Component,
+    ///The gate's promotion policy: auto, a channel the policy's move moves once the claims it requires are there, or manual, one that waits for a person's move signed by an approver; left out of an event written before the gate's words.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub policy: ::std::option::Option<DeclaredChannelsItemPolicy>,
+    ///The gate's required checks: each claim a move into the channel requires, the claims each version requires first and then the channel's own, in the order a check judges them; empty or left out where it requires none.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub require: ::std::vec::Vec<DeclaredChannelsItemRequireItem>,
+}
+///The gate's promotion policy: auto, a channel the policy's move moves once the claims it requires are there, or manual, one that waits for a person's move signed by an approver; left out of an event written before the gate's words.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum DeclaredChannelsItemPolicy {
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "manual")]
+    Manual,
+}
+///`DeclaredChannelsItemRequireItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredChannelsItemRequireItem {
+    ///The check a verdict is for, by the name the landing gives it; left out where the claim names none.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub check: ::std::option::Option<::std::string::String>,
+    ///The installation a report is of; left out where the claim names none.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub installation: ::std::option::Option<Installation>,
+    ///The kind of claim required, by timber's name for it.
+    pub kind: DeclaredChannelsItemRequireItemKind,
+    ///The signers that may make the claim, by the names the policy gives them; empty where none may.
+    pub signers: ::std::vec::Vec<::std::string::String>,
+}
+///The kind of claim required, by timber's name for it.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum DeclaredChannelsItemRequireItemKind {
+    #[serde(rename = "provenance")]
+    Provenance,
+    #[serde(rename = "verdict")]
+    Verdict,
+    #[serde(rename = "test")]
+    Test,
+    #[serde(rename = "review")]
+    Review,
+    #[serde(rename = "rebuild")]
+    Rebuild,
+    #[serde(rename = "acceptance")]
+    Acceptance,
+    #[serde(rename = "promotion")]
+    Promotion,
+    #[serde(rename = "carried")]
+    Carried,
+    #[serde(rename = "layout_policy")]
+    LayoutPolicy,
+    #[serde(rename = "report")]
+    Report,
+    #[serde(rename = "link")]
+    Link,
 }
 ///`DeclaredInstallationsItem`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -433,6 +491,12 @@ impl ::livestore_schema::SchemaType for DeclaredChannelsItem {
                 > as ::livestore_schema::SchemaType>::schema(),
             ),
             (
+                "approvers",
+                <::std::vec::Vec<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
                 "bound_to",
                 <::std::option::Option<
                     ::std::string::String,
@@ -440,6 +504,68 @@ impl ::livestore_schema::SchemaType for DeclaredChannelsItem {
             ),
             ("channel", <Channel as ::livestore_schema::SchemaType>::schema()),
             ("component", <Component as ::livestore_schema::SchemaType>::schema()),
+            (
+                "policy",
+                <::std::option::Option<
+                    DeclaredChannelsItemPolicy,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "require",
+                <::std::vec::Vec<
+                    DeclaredChannelsItemRequireItem,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for DeclaredChannelsItemPolicy {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["auto", "manual"])
+    }
+}
+impl ::livestore_schema::SchemaType for DeclaredChannelsItemRequireItem {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "check",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "installation",
+                <::std::option::Option<
+                    Installation,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "kind",
+                <DeclaredChannelsItemRequireItemKind as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "signers",
+                <::std::vec::Vec<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for DeclaredChannelsItemRequireItemKind {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "provenance",
+            "verdict",
+            "test",
+            "review",
+            "rebuild",
+            "acceptance",
+            "promotion",
+            "carried",
+            "layout_policy",
+            "report",
+            "link",
         ])
     }
 }
@@ -581,7 +707,7 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
     files: &[
         (
             "Declared",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A policy a landing declares\",\n  \"description\": \"The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding and the installations it comes after.\",\n  \"x-permission\": \"timber.publish\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"branch\", \"revision\", \"installations\", \"channels\", \"at\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"branch\": {\n      \"description\": \"The branch that landed the revision.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"The landed revision that declares the policy.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"installations\": {\n      \"description\": \"Each installation the policy declares, in the order the policy answers them.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"required\": [\"component\", \"installation\", \"channel\", \"applied_by\"],\n        \"properties\": {\n          \"component\": {\n            \"description\": \"The component of the channel the installation follows.\",\n            \"$ref\": \"shared.schema.json#/$defs/component\"\n          },\n          \"installation\": { \"$ref\": \"shared.schema.json#/$defs/installation\" },\n          \"channel\": {\n            \"description\": \"The channel the installation follows: the one made for it where it waits or comes after another.\",\n            \"$ref\": \"shared.schema.json#/$defs/channel\"\n          },\n          \"applied_by\": {\n            \"description\": \"What runs the installation's apply, as the policy writes `runs`, or null where it writes none.\",\n            \"type\": [\"object\", \"null\"],\n            \"additionalProperties\": false,\n            \"required\": [\"by\", \"name\"],\n            \"properties\": {\n              \"by\": {\n                \"description\": \"The binding: the repository's CI service, a kind that a host of the drive takes, or a scheduler on its own clock.\",\n                \"type\": \"string\",\n                \"enum\": [\"ci\", \"kind\", \"schedule\"]\n              },\n              \"name\": {\n                \"description\": \"The binding's one name, as the policy writes it.\",\n                \"type\": \"string\",\n                \"minLength\": 1\n              }\n            }\n          },\n          \"address\": {\n            \"description\": \"The one https URL where the installation answers, as the policy writes `address`; left out where the policy gives none.\",\n            \"type\": \"string\",\n            \"pattern\": \"^https://\\\\S+$\"\n          }\n        }\n      }\n    },\n    \"channels\": {\n      \"description\": \"Each channel in force, in the order the policy answers them; never a given held off.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"required\": [\"component\", \"channel\", \"bound_to\", \"after\"],\n        \"properties\": {\n          \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n          \"channel\": { \"$ref\": \"shared.schema.json#/$defs/channel\" },\n          \"bound_to\": {\n            \"description\": \"The channel of the same component this one is bound to, or null where it moves on each publish or by a promotion alone.\",\n            \"type\": [\"string\", \"null\"],\n            \"minLength\": 1\n          },\n          \"after\": {\n            \"description\": \"The installations of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.\",\n            \"type\": \"array\",\n            \"items\": { \"$ref\": \"shared.schema.json#/$defs/installation\" }\n          }\n        }\n      }\n    },\n    \"at\": {\n      \"description\": \"When the policy was recorded.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"installations\": [\n        {\n          \"component\": \"repository\",\n          \"installation\": \"production\",\n          \"channel\": \"stable\",\n          \"applied_by\": { \"by\": \"ci\", \"name\": \"github-actions\" },\n          \"address\": \"https://acme.example\"\n        }\n      ],\n      \"channels\": [\n        { \"component\": \"repository\", \"channel\": \"eu\", \"bound_to\": \"us\", \"after\": [\"us\"] },\n        { \"component\": \"repository\", \"channel\": \"stable\", \"bound_to\": null, \"after\": [] }\n      ],\n      \"at\": \"2026-12-07T09:25:05Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"branch\": \"main\",\n      \"revision\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"installations\": [\n        { \"component\": \"lib\", \"installation\": \"site\", \"channel\": \"beta\", \"applied_by\": null }\n      ],\n      \"channels\": [\n        { \"component\": \"lib\", \"channel\": \"beta\", \"bound_to\": null, \"after\": [] },\n        { \"component\": \"lib\", \"channel\": \"stable\", \"bound_to\": null, \"after\": [] }\n      ],\n      \"at\": \"2026-12-07T09:31:40Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A policy a landing declares\",\n  \"description\": \"The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding, the installations it comes after and its gate: its promotion policy, the claims a move into it requires and its approvers.\",\n  \"x-permission\": \"timber.publish\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"branch\", \"revision\", \"installations\", \"channels\", \"at\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"branch\": {\n      \"description\": \"The branch that landed the revision.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"The landed revision that declares the policy.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"installations\": {\n      \"description\": \"Each installation the policy declares, in the order the policy answers them.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"required\": [\"component\", \"installation\", \"channel\", \"applied_by\"],\n        \"properties\": {\n          \"component\": {\n            \"description\": \"The component of the channel the installation follows.\",\n            \"$ref\": \"shared.schema.json#/$defs/component\"\n          },\n          \"installation\": { \"$ref\": \"shared.schema.json#/$defs/installation\" },\n          \"channel\": {\n            \"description\": \"The channel the installation follows: the one made for it where it waits or comes after another.\",\n            \"$ref\": \"shared.schema.json#/$defs/channel\"\n          },\n          \"applied_by\": {\n            \"description\": \"What runs the installation's apply, as the policy writes `runs`, or null where it writes none.\",\n            \"type\": [\"object\", \"null\"],\n            \"additionalProperties\": false,\n            \"required\": [\"by\", \"name\"],\n            \"properties\": {\n              \"by\": {\n                \"description\": \"The binding: the repository's CI service, a kind that a host of the drive takes, or a scheduler on its own clock.\",\n                \"type\": \"string\",\n                \"enum\": [\"ci\", \"kind\", \"schedule\"]\n              },\n              \"name\": {\n                \"description\": \"The binding's one name, as the policy writes it.\",\n                \"type\": \"string\",\n                \"minLength\": 1\n              }\n            }\n          },\n          \"address\": {\n            \"description\": \"The one https URL where the installation answers, as the policy writes `address`; left out where the policy gives none.\",\n            \"type\": \"string\",\n            \"pattern\": \"^https://\\\\S+$\"\n          }\n        }\n      }\n    },\n    \"channels\": {\n      \"description\": \"Each channel in force, in the order the policy answers them; never a given held off.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"required\": [\"component\", \"channel\", \"bound_to\", \"after\"],\n        \"properties\": {\n          \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n          \"channel\": { \"$ref\": \"shared.schema.json#/$defs/channel\" },\n          \"bound_to\": {\n            \"description\": \"The channel of the same component this one is bound to, or null where it moves on each publish or by a promotion alone.\",\n            \"type\": [\"string\", \"null\"],\n            \"minLength\": 1\n          },\n          \"after\": {\n            \"description\": \"The installations of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.\",\n            \"type\": \"array\",\n            \"items\": { \"$ref\": \"shared.schema.json#/$defs/installation\" }\n          },\n          \"policy\": {\n            \"description\": \"The gate's promotion policy: auto, a channel the policy's move moves once the claims it requires are there, or manual, one that waits for a person's move signed by an approver; left out of an event written before the gate's words.\",\n            \"type\": \"string\",\n            \"enum\": [\"auto\", \"manual\"]\n          },\n          \"require\": {\n            \"description\": \"The gate's required checks: each claim a move into the channel requires, the claims each version requires first and then the channel's own, in the order a check judges them; empty or left out where it requires none.\",\n            \"type\": \"array\",\n            \"items\": {\n              \"type\": \"object\",\n              \"additionalProperties\": false,\n              \"required\": [\"kind\", \"signers\"],\n              \"properties\": {\n                \"kind\": {\n                  \"description\": \"The kind of claim required, by timber's name for it.\",\n                  \"type\": \"string\",\n                  \"enum\": [\n                    \"provenance\",\n                    \"verdict\",\n                    \"test\",\n                    \"review\",\n                    \"rebuild\",\n                    \"acceptance\",\n                    \"promotion\",\n                    \"carried\",\n                    \"layout_policy\",\n                    \"report\",\n                    \"link\"\n                  ]\n                },\n                \"check\": {\n                  \"description\": \"The check a verdict is for, by the name the landing gives it; left out where the claim names none.\",\n                  \"type\": \"string\",\n                  \"minLength\": 1\n                },\n                \"installation\": {\n                  \"description\": \"The installation a report is of; left out where the claim names none.\",\n                  \"$ref\": \"shared.schema.json#/$defs/installation\"\n                },\n                \"signers\": {\n                  \"description\": \"The signers that may make the claim, by the names the policy gives them; empty where none may.\",\n                  \"type\": \"array\",\n                  \"items\": { \"type\": \"string\", \"minLength\": 1 }\n                }\n              }\n            }\n          },\n          \"approvers\": {\n            \"description\": \"The gate's approvers: the member id of each approver the channel names, in the order the policy names them; empty or left out where it names none, so that each member that may claim a promotion may approve a manual channel.\",\n            \"type\": \"array\",\n            \"items\": { \"type\": \"string\", \"minLength\": 1 }\n          }\n        }\n      }\n    },\n    \"at\": {\n      \"description\": \"When the policy was recorded.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"installations\": [\n        {\n          \"component\": \"repository\",\n          \"installation\": \"production\",\n          \"channel\": \"stable\",\n          \"applied_by\": { \"by\": \"ci\", \"name\": \"github-actions\" },\n          \"address\": \"https://acme.example\"\n        }\n      ],\n      \"channels\": [\n        { \"component\": \"repository\", \"channel\": \"eu\", \"bound_to\": \"us\", \"after\": [\"us\"] },\n        {\n          \"component\": \"repository\",\n          \"channel\": \"stable\",\n          \"bound_to\": null,\n          \"after\": [],\n          \"policy\": \"manual\",\n          \"require\": [{ \"kind\": \"review\", \"signers\": [\"qa\"] }],\n          \"approvers\": [\"mbr_7Q2\"]\n        }\n      ],\n      \"at\": \"2026-12-07T09:25:05Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"branch\": \"main\",\n      \"revision\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"installations\": [\n        { \"component\": \"lib\", \"installation\": \"site\", \"channel\": \"beta\", \"applied_by\": null }\n      ],\n      \"channels\": [\n        {\n          \"component\": \"lib\",\n          \"channel\": \"beta\",\n          \"bound_to\": null,\n          \"after\": [],\n          \"policy\": \"auto\",\n          \"require\": [{ \"kind\": \"verdict\", \"check\": \"test\", \"signers\": [\"landing\"] }],\n          \"approvers\": []\n        },\n        { \"component\": \"lib\", \"channel\": \"stable\", \"bound_to\": null, \"after\": [] }\n      ],\n      \"at\": \"2026-12-07T09:31:40Z\"\n    }\n  ]\n}\n",
         ),
         (
             "Promoted",

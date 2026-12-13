@@ -873,4 +873,48 @@ mod tests {
             assert_eq!(rows(&store, "policies").len(), 0);
         });
     }
+
+    // Requirement: A Declared channel's gate holds to limits both ends check
+
+    #[test]
+    fn gate_outside_version_1_is_refused() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Declared.schema.json");
+        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let declared = file["examples"][0].clone();
+        assert!(Event::read("v1.Declared", declared.clone()).is_ok());
+        let stable = |mut declared: Value, key: &str, value: Value| {
+            declared["channels"][1][key] = value;
+            declared
+        };
+        for outside in [
+            stable(declared.clone(), "policy", json!("sometimes")),
+            stable(
+                declared.clone(),
+                "require",
+                json!([{ "kind": "vibe", "signers": ["qa"] }]),
+            ),
+            stable(declared.clone(), "approvers", json!([""])),
+        ] {
+            match Event::read("v1.Declared", outside.clone()) {
+                Err(weir_instance::Refused::Failed { name, .. }) => {
+                    assert_eq!(name, "v1.Declared", "{outside}");
+                }
+                other => panic!("version 1 answered {other:?} for {outside}"),
+            }
+        }
+
+        let no_one = stable(declared, "approvers", json!([""]));
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit, &local(), None).await;
+            let good = Event::Published(published()).input().unwrap();
+            let bad = EventInput::from(serde_json::from_value::<v1::Declared>(no_one).unwrap());
+            let answer = store.commit(vec![good, bad]).await;
+            let words = answer.expect_err("the commit was taken").to_string();
+            assert!(words.contains("v1.Declared"), "{words}");
+            assert!(words.contains("approvers"), "{words}");
+            assert_eq!(rows(&store, "publishes").len(), 0);
+            assert_eq!(rows(&store, "policies").len(), 0);
+        });
+    }
 }

@@ -388,6 +388,9 @@ mod tests {
             channel: ChannelName::new(name),
             bound_to: None,
             after: vec![],
+            policy: None,
+            require: vec![],
+            approvers: vec![],
         };
         let policy = DeclaredPolicy {
             installations: vec![installation("srv"), installation("web")],

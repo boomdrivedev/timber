@@ -364,6 +364,21 @@ pub struct NamedSigner {
     pub root: Option<Root>,
 }
 
+impl NamedSigner {
+    /// The member id the root's certificate authority certifies for a
+    /// member, the text of its listing before `@` and its root's name, so
+    /// `mbr_7Q2@acme` under `acme` is `mbr_7Q2`; none for a signer listed
+    /// under no root, a key's or a workflow identity's.
+    pub fn member_id(&self) -> Option<MemberId> {
+        let root = self.root.as_ref()?;
+        let member = self
+            .verified_by
+            .strip_suffix(&format!("@{}", root.name))
+            .unwrap_or(&self.verified_by);
+        Some(MemberId::new(member))
+    }
+}
+
 /// A trusted root a policy names, by the name the policy gives it and its
 /// bytes as the repository holds them, Sigstore's trusted root JSON
 /// naming a certificate authority and a log
@@ -539,6 +554,28 @@ mod tests {
             prop_assert_eq!(written.get("root").is_none(), listing.root.is_none());
             crate::round_trip(listing);
         }
+    }
+
+    #[test]
+    fn a_members_id_is_its_listing_before_its_root() {
+        let member = NamedSigner {
+            id: SignerId::new("chuck"),
+            verified_by: "mbr_7Q2@acme".into(),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root: Some(Root {
+                name: "acme".into(),
+                bytes: b"{}".to_vec(),
+            }),
+        };
+        assert_eq!(member.member_id(), Some(MemberId::new("mbr_7Q2")));
+        let host = NamedSigner {
+            id: SignerId::new("host"),
+            verified_by: "ssh-ed25519 AAAAC3Nza".into(),
+            root: None,
+            ..member
+        };
+        assert_eq!(host.member_id(), None);
     }
 
     #[test]
