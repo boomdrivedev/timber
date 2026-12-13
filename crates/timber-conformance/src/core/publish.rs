@@ -30,7 +30,12 @@
 //! publish's link: a version's link naming the landed revision and each
 //! verdict, attached before the first name and recorded whole, a
 //! landing with no verdict linked with none, and the same revision again
-//! signing no second link (every-publish-signs-a-link-to-its-landing).
+//! signing no second link (every-publish-signs-a-link-to-its-landing);
+//! and each channel's gate in the policy a landing declares: a landing's
+//! gates recorded, each channel's promotion policy, the claims each
+//! version requires and then its own, and its approvers' member ids, and
+//! a gate's policy that cannot be read stopping no component
+//! (a-stores-gate-records-use-the-gates-words).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -40,8 +45,9 @@ use timber_core::{
 };
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
 use timber_seams::{
-    AppliedBy, ComponentName, DeclaredInstallation, DeclaredPolicy, InstallationName,
-    PolicyChannel, PolicyInstallation, PromotionPolicy, REPOSITORY_COMPONENT,
+    AppliedBy, Check, ComponentName, DeclaredInstallation, DeclaredPolicy, InstallationName,
+    MemberId, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, SignerId,
+    REPOSITORY_COMPONENT,
 };
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
@@ -204,8 +210,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: LINK_CITES,
             run: the_same_revision_linked_once,
         },
+        Scenario {
+            name: "a landing's gates recorded",
+            plays: None,
+            cites: GATE_CITES,
+            run: a_landings_gates_recorded,
+        },
+        Scenario {
+            name: "a gate's policy that cannot be read",
+            plays: None,
+            cites: GATE_CITES,
+            run: a_gates_policy_that_cannot_be_read,
+        },
     ]
 }
+
+/// The clauses each scenario of a channel's gate in the policy recorded
+/// cites.
+const GATE_CITES: &[u16] = &[61, 65, 136];
 
 /// The clauses each scenario of the publish's link cites.
 const LINK_CITES: &[u16] = &[7, 11, 78, 144];
@@ -1861,6 +1883,154 @@ fn a_revision_not_landed_records_no_policy(world: &FakeWorld) {
     assert_eq!(world.fakes.policy.calls(), [], "the policy was asked");
     assert_eq!(world.fakes.ledger.policies_recorded(), []);
     assert_eq!(world.records_given(), ["refusal"]);
+}
+
+/// A signer listed by a key, which may make claims of `kind`.
+fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        kinds: vec![kind],
+        checks: vec![],
+        root: None,
+    }
+}
+
+/// A claim of `kind`, of `check` where it names one, that `signer` alone
+/// may make, asked of every artifact.
+fn required_of(kind: ClaimKind, check: Option<&str>, signer: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind,
+        check: check.map(Check::new),
+        installation: None,
+        signers: vec![keyed(signer, kind)],
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// The world's acceptance requiring a verdict of `test` from the landing,
+/// its `beta` auto and its `stable` manual, bound to `beta`, requiring a
+/// review from `qa` and naming [`crate::world::CHUCK`] as its approver,
+/// published: the keeper records the policy before the version's publish,
+/// each channel with its gate in the gate's words, the claims each version
+/// requires first, and the approver by its member id
+/// (a-stores-gate-records-use-the-gates-words).
+fn a_landings_gates_recorded(world: &FakeWorld) {
+    passing(world, &world.head);
+    let channel = |name: &str| ChannelId::new(None, ChannelName::new(name));
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![required_of(ClaimKind::Verdict, Some("test"), LANDING)],
+        },
+    );
+    world.fakes.policy.require(
+        Audience::Channel(channel("beta")),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+        },
+    );
+    world.fakes.policy.auto(&channel("beta"), false);
+    world.fakes.policy.require(
+        Audience::Channel(channel(crate::world::STABLE)),
+        Required::Channel {
+            claims: vec![required_of(ClaimKind::Review, None, "qa")],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![],
+            approvers: Approvers::Named(vec![crate::world::chuck()]),
+        },
+    );
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    assert_eq!(
+        world.records_given(),
+        ["policy", "publish"],
+        "the policy was not recorded before the version's publish"
+    );
+    let verdict = PolicyClaim {
+        kind: ClaimKind::Verdict,
+        check: Some(Check::new("test")),
+        installation: None,
+        signers: vec![SignerId::new(LANDING)],
+    };
+    let component = ComponentName::new(REPOSITORY_COMPONENT);
+    let gates = vec![
+        PolicyChannel {
+            component: component.clone(),
+            channel: ChannelName::new("beta"),
+            bound_to: None,
+            after: vec![],
+            policy: Some(PromotionPolicy::Auto),
+            require: vec![verdict.clone()],
+            approvers: vec![],
+        },
+        PolicyChannel {
+            component,
+            channel: ChannelName::new(crate::world::STABLE),
+            bound_to: Some(ChannelName::new("beta")),
+            after: vec![],
+            policy: Some(PromotionPolicy::Manual),
+            require: vec![
+                verdict,
+                PolicyClaim {
+                    kind: ClaimKind::Review,
+                    check: None,
+                    installation: None,
+                    signers: vec![SignerId::new("qa")],
+                },
+            ],
+            approvers: vec![MemberId::new(crate::world::MEMBER)],
+        },
+    ];
+    let held = world.fakes.ledger.policies_recorded();
+    assert_eq!(held.len(), 1, "the keeper holds {held:?}");
+    assert_eq!(
+        held[0].channels, gates,
+        "the keeper holds other gates than the landing's"
+    );
+    assert_eq!(
+        publish.policy,
+        Ok(held[0].clone()),
+        "the publish's answer names another policy"
+    );
+    assert!(
+        matches!(
+            &publish.components[..],
+            [(_, Ok(Published::Version { .. }))]
+        ),
+        "the version was not published: {publish:?}"
+    );
+}
+
+/// The policy for the next audience the publish asks unreadable with `bad
+/// table`: the version is published, the publish's policy answers
+/// unreadable with those words, and the keeper holds no policy
+/// (absent-refused-and-unreadable-are-three-answers).
+fn a_gates_policy_that_cannot_be_read(world: &FakeWorld) {
+    passing(world, &world.head);
+    world.fakes.policy.fault(
+        PolicyOp::PolicyFor,
+        Fault::Unreadable("bad table".into()),
+        Times::Once,
+    );
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    assert!(
+        matches!(
+            &publish.components[..],
+            [(_, Ok(Published::Version { .. }))]
+        ),
+        "the version was not published: {publish:?}"
+    );
+    policy_unreadable(
+        &publish,
+        "bad table",
+        Seam::Policy,
+        "a gate's policy that cannot be read",
+    );
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(world.records_given(), ["publish"]);
 }
 
 /// The links the fake store holds beside `index`, each with its envelope,
