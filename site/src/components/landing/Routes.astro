@@ -34,7 +34,7 @@ const parts = (text: string) => text.split('`').map((words, i) => ({ words, code
         questions.map((question) => (
           <fieldset>
             <legend>{question.asks}</legend>
-            {question.line && <p class="line">{question.line}</p>}
+            {question.line && <p class="hint">{question.line}</p>}
             <div class="answers">
               {question.answers.map((answer) => (
                 <label>
@@ -54,7 +54,7 @@ const parts = (text: string) => text.split('`').map((words, i) => ({ words, code
       {
         routes.map((route) => (
           <li class="route" data-route={route.id}>
-            <h3>{route.name}</h3>
+            <h3 class="route-name">{route.name}</h3>
             <p class="gives">
               {parts(route.gives).map((part) => (part.code ? <code>{part.words}</code> : part.words))}
             </p>

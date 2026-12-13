@@ -1014,6 +1014,184 @@ main:has(.landing) {
   font-weight: 600;
 }
 
+/* ---------- choose your route ---------- */
+/* The head as the other sections' heads; the questions, then the routes,
+   each in a row of three on a wide screen and one column under it. */
+.landing .choose {
+  padding-block: clamp(3.25rem, 1rem + 6vw, 6rem);
+  border-top: 1px solid var(--ap-line-soft);
+}
+.landing .choose .head {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 46rem;
+}
+.landing .choose h2 {
+  font-size: clamp(1.65rem, 1rem + 2vw, 2.5rem);
+}
+.landing .choose .questions {
+  display: grid;
+  gap: 1rem;
+  margin-top: 2rem;
+}
+.landing .choose fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 1rem 1.1rem 1.1rem;
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-radius);
+  background: var(--card);
+}
+/* A floated legend sits inside its fieldset's border, not on it. */
+.landing .choose legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font: 600 1rem / 1.35 var(--ap-font-display);
+  letter-spacing: var(--ap-tracking-display);
+  color: var(--ap-fg);
+}
+.landing .choose legend + * {
+  clear: both;
+}
+.landing .choose .hint {
+  padding-top: 0.35rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--ap-fg-3);
+}
+.landing .choose .answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.85rem;
+}
+/* Each answer is a pill; its radio covers it, unseen, and takes the focus. */
+.landing .choose .answers label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--ap-line);
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--ap-fg-2);
+  font-size: 0.92rem;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.landing .choose .answers label:hover {
+  border-color: var(--ap-fg-4);
+}
+.landing .choose .answers input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.landing .choose .answers label:has(input:focus-visible) {
+  outline: 2px solid var(--ap-accent);
+  outline-offset: 2px;
+}
+.landing .choose .answers label:has(input:checked) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--ap-fg);
+}
+.landing .choose .named {
+  display: block;
+  min-height: 1.65em;
+  margin-top: 1.75rem;
+  font-weight: 500;
+  color: var(--ap-fg-1);
+}
+.landing .choose .routes {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 64rem) {
+  .landing .choose :is(.questions, .routes) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.landing .choose .route {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 1.2rem 1.25rem 1.3rem;
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-radius);
+  background: var(--card);
+}
+.landing .choose .route[data-fits] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.landing .choose .route-name {
+  font-size: 1.2rem;
+}
+.landing .choose [data-route="boomdrive"] .route-name {
+  color: var(--bd-accent);
+}
+.landing .choose .gives {
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+.landing .choose .step {
+  font-size: 0.93rem;
+  line-height: 1.5;
+  color: var(--ap-fg-1);
+}
+.landing .choose .step .label {
+  display: block;
+  margin-bottom: 0.2rem;
+  font: 500 0.7rem / 1.2 var(--ap-font-mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ap-fg-3);
+}
+.landing .choose .calls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.75rem;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 0.4rem;
+}
+.landing .choose .calls .sl-link-button {
+  margin: 0;
+  padding: 0.6rem 1.1rem;
+  font: 600 0.95rem / 1.1 var(--ap-font-sans);
+  white-space: nowrap;
+}
+.landing .choose .calls .sl-link-button.primary {
+  border-color: var(--ap-accent);
+  background: var(--ap-accent);
+  color: var(--ap-bg);
+}
+.landing .choose .calls .sl-link-button.primary:hover {
+  background: color-mix(in oklab, var(--ap-accent) 85%, var(--ap-fg));
+}
+.landing .choose .calls .sl-link-button.secondary {
+  border-color: var(--ap-fg-4);
+  color: var(--ap-fg);
+}
+.landing .choose .calls .sl-link-button.secondary:hover {
+  border-color: var(--ap-fg-2);
+}
+.landing .choose .move {
+  margin-top: 1.5rem;
+  font-size: 0.95rem;
+  color: var(--ap-fg-3);
+}
+
 /* ---------- the close ---------- */
 .landing .close {
   padding-block: clamp(3.5rem, 1rem + 7vw, 7rem) 0;
