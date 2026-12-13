@@ -258,14 +258,15 @@ fn moved(moved: &Moved) -> String {
     format!("{} ({})", moved.version, moved.index)
 }
 
-/// How the store followed the ledger, or its own answer where it did not.
+/// How the store followed the promotion chain, or its own answer where it
+/// did not.
 fn store(out: &mut dyn Write, store: &SeamResult<Mirrored>) -> io::Result<()> {
     let mirrored = match store {
         Ok(mirrored) => mirrored,
         Err(not) => {
             writeln!(
                 out,
-                "the ledger holds the move, and the store did not follow:"
+                "the promotion chain holds the move, and the store did not follow:"
             )?;
             return render::not(out, "  ", not);
         }

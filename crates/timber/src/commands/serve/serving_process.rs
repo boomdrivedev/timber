@@ -16,11 +16,11 @@ use timber_core::{
     answer_json, artifact_name, place, sync_checkout, CheckoutAsk, History, Layouts, Noted,
     OverviewAsk, Reported, RepositoryName,
 };
-use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
+use timber_fakes::{FakeKeeper, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName,
     ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName, IndexMeta,
-    InstallationName, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request,
+    InstallationName, Keeper as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request,
     Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId, Source,
     Store as _, Version,
 };
@@ -147,7 +147,7 @@ impl World {
         };
         world
             .fakes
-            .ledger
+            .keeper
             .record(&timber_seams::Record::Publish(entry(&world.head, None)))
             .unwrap();
         world
@@ -175,7 +175,7 @@ impl World {
     /// The fakes as the one binding the checkout is bound to.
     fn binding(&self) -> Binding {
         Binding {
-            drive: crate::profiles::ledger::drive::open::local(),
+            drive: crate::profiles::keeper::drive::open::local(),
             seams: self.fakes.seams(),
             store: Source::new(Seam::Store, "fake"),
             signer: None,
@@ -199,7 +199,7 @@ impl World {
             &self.host,
             &repository,
             &self.repo,
-            &crate::profiles::ledger::drive::open::local(),
+            &crate::profiles::keeper::drive::open::local(),
         )
         .unwrap();
         repository
@@ -241,7 +241,7 @@ impl World {
         answer_json(&Ok::<_, SeamError>(timber_core::row(repository, &overview)))
     }
 
-    /// `channel` promoted in the fake ledger to each version in turn, from
+    /// `channel` promoted in the fake keeper to each version in turn, from
     /// the head it is at, sealed as the fake signer seals; every claim's
     /// digest.
     fn promote(&self, channel: &str, versions: &[&str]) -> Vec<Digest> {
@@ -253,10 +253,10 @@ impl World {
     /// [`World::promote`] promotes it.
     fn promote_to(&self, channel: &str, moves: &[Moved]) -> Vec<Digest> {
         let channel = ChannelId::new(None, ChannelName::new(channel));
-        let ledger = &self.fakes.ledger;
+        let keeper = &self.fakes.keeper;
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new("gate"));
-        let mut head = timber_core::channel(ledger, &channel).unwrap();
+        let mut head = timber_core::channel(keeper, &channel).unwrap();
         let mut claims = Vec::new();
         for to in moves {
             let (from, predecessor) = match &head {
@@ -283,11 +283,11 @@ impl World {
             let envelope = gate
                 .sign(&promotion.claim(self.head.clone()), &SignerId::new("gate"))
                 .unwrap();
-            let claim = ledger
+            let claim = keeper
                 .append(&channel, &envelope, predecessor.as_ref())
                 .unwrap();
             claims.push(claim);
-            head = timber_core::channel(ledger, &channel).unwrap();
+            head = timber_core::channel(keeper, &channel).unwrap();
         }
         claims
     }
@@ -458,11 +458,11 @@ fn the_page_names_every_channel_version_and_promotion_and_escapes_the_words() {
     );
     assert!(page.contains("v0.1.0"), "the record's part: {page}");
 
-    // A ledger whose words hold markup: each channel's chain is
+    // A keeper whose words hold markup: each channel's chain is
     // unreadable with them, which the page escapes.
-    let ledger = FakeLedger::new();
-    ledger.unreachable("<script>alert(1)</script>");
-    world.fakes.ledger = ledger;
+    let keeper = FakeKeeper::new();
+    keeper.unreachable("<script>alert(1)</script>");
+    world.fakes.keeper = keeper;
     let (status, page) = world.get("/o/r/status");
     assert_eq!(status, 200, "{page}");
     assert!(
@@ -492,7 +492,7 @@ fn the_page_and_its_json_name_the_drive_its_store_and_the_stores_sync() {
 
     world
         .fakes
-        .ledger
+        .keeper
         .set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
             connected: true,
             waiting: 2,
@@ -637,10 +637,10 @@ fn the_notes_of_a_version_this_host_published_are_shown_beneath_its_row() {
         "fix: <i>the</i> record & its notes",
         &[("site/index.html", "<p>the record</p>")],
     );
-    world.fakes.ledger.deleted();
+    world.fakes.keeper.deleted();
     world
         .fakes
-        .ledger
+        .keeper
         .record(&timber_seams::Record::Publish(entry(
             &fix,
             Some(Noted {
@@ -707,7 +707,7 @@ fn no_request_writes_a_file_of_the_repository_or_records_through_the_keeper() {
     world.named();
     world.promote("stable", &["0.1.0"]);
     let repositories = world.host.state.join(REPOSITORIES);
-    let keeper = world.fakes.ledger.calls().len();
+    let keeper = world.fakes.keeper.calls().len();
     let before = (files(&world.repo), fs::read(&repositories).unwrap());
     for path in [
         "/serving.json",
@@ -726,11 +726,11 @@ fn no_request_writes_a_file_of_the_repository_or_records_through_the_keeper() {
         "a request wrote a file of the repository"
     );
     assert!(
-        world.fakes.ledger.calls()[keeper..]
+        world.fakes.keeper.calls()[keeper..]
             .iter()
             .all(|c| !matches!(
                 c.op,
-                timber_fakes::LedgerOp::Append | timber_fakes::LedgerOp::Record
+                timber_fakes::KeeperOp::Append | timber_fakes::KeeperOp::Record
             )),
         "a request recorded through the keeper"
     );
@@ -818,8 +818,8 @@ fn srv_behind(world: &World) -> Revision {
     let envelope = signer
         .sign(&report.claim(world.head.clone()), &deployer)
         .unwrap();
-    timber_seams::Ledger::record(
-        &world.fakes.ledger,
+    timber_seams::Keeper::record(
+        &world.fakes.keeper,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
             component: report.component.clone(),

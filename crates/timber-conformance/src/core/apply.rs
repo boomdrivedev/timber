@@ -432,7 +432,7 @@ fn head_moved(
     to: &Digest,
 ) {
     let chain = ok(
-        timber_seams::Ledger::chain(&world.fakes.ledger, &channel(STABLE)),
+        timber_seams::Keeper::chain(&world.fakes.keeper, &channel(STABLE)),
         "stable's chain",
     )
     .claims;
@@ -469,8 +469,8 @@ fn head_moved(
         "the head's sign",
     );
     ok(
-        timber_seams::Ledger::append(
-            &world.fakes.ledger,
+        timber_seams::Keeper::append(
+            &world.fakes.keeper,
             &channel(STABLE),
             &envelope,
             predecessor.as_ref(),
@@ -490,7 +490,7 @@ fn stopped(world: &FakeWorld, why: Why) {
     }
     assert_eq!(ops(&target).len(), asked, "the target was asked");
     let refusals = ok(
-        timber_seams::Ledger::refusals(&world.fakes.ledger),
+        timber_seams::Keeper::refusals(&world.fakes.keeper),
         "the refusals",
     );
     assert_eq!(
@@ -579,7 +579,7 @@ fn an_empty_channel(world: &FakeWorld) {
         .policy
         .declares_at(&world.head, cache_on(channel("beta"), TARGET));
     let a = absent(applied(world), "an apply of an installation following beta");
-    assert_eq!(a.source.seam, Seam::Ledger, "{a:?}");
+    assert_eq!(a.source.seam, Seam::Keeper, "{a:?}");
     assert!(
         a.what.contains("beta"),
         "the answer did not name beta: {a:?}"

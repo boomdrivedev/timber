@@ -200,7 +200,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
             .iter()
             .filter(|e| e.channel.component_name() == component.name)
         {
-            let kept = acted_reports(seams.ledger.as_ref(), &installation.name, &component.name)?;
+            let kept = acted_reports(seams.keeper.as_ref(), &installation.name, &component.name)?;
             for index in &indexes {
                 for envelope in seams.store.claims_of(index)? {
                     let Some(report) = Claim::from_envelope(&envelope)
@@ -232,9 +232,9 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
     // record: one answering as last read is unreadable with its words,
     // whether or not the policy declares an installation whose reports
     // said so (nothing-acts-on-a-chain-read-as-last-read).
-    if let Read::Kept { at, said } = seams.ledger.read()? {
+    if let Read::Kept { at, said } = seams.keeper.read()? {
         return Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, crate::BOUND),
+            &Source::new(Seam::Keeper, crate::BOUND),
             format!(
                 "the keeper's record, which it answers as last read at {}",
                 utc(at)
@@ -246,7 +246,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
     // The records, each recorded once every read has answered: a publish
     // held already left as it is, held with the same content but its link
     // and refused naming it with other.
-    let held = match seams.ledger.published(None) {
+    let held = match seams.keeper.published(None) {
         Ok(held) => held,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
@@ -265,7 +265,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 Ok(RecordedAs::Held)
             } else {
                 seams
-                    .ledger
+                    .keeper
                     .record(&Record::Report(report.clone()))
                     .map(|()| RecordedAs::Recorded)
             };
@@ -287,7 +287,7 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
     {
         Some(same) if unlinked(same) == unlinked(entry) => Ok(RecordedAs::Held),
         Some(other) => Err(SeamError::refused(
-            &Source::new(Seam::Ledger, crate::BOUND),
+            &Source::new(Seam::Keeper, crate::BOUND),
             Why::Said,
             Some(format!(
                 "the keeper holds {} {} published from {} at {}, not {} at {}",
@@ -300,7 +300,7 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
             )),
         )),
         None => seams
-            .ledger
+            .keeper
             .record(&Record::Publish(entry.clone()))
             .map(|()| RecordedAs::Recorded),
     }

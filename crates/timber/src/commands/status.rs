@@ -1,5 +1,5 @@
 //! `timber status`: where each channel the policy declares is and the
-//! chain of promotions that put it there, read from the ledger, each
+//! chain of promotions that put it there, read from the keeper, each
 //! promotion with the notes of the version it moved to; every
 //! installation the policy declares with its state, what it runs, read
 //! from its reports in the store, what it should run, what it waits on
@@ -13,7 +13,7 @@
 //! a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! status-reads-what-an-environment-runs-from-its-reports,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). It is bound to
-//! the landing, the policy, the ledger and the store, opened and never made,
+//! the landing, the policy, the keeper and the store, opened and never made,
 //! reaches no signer or target, and writes nothing but the host's copy of a
 //! chain or of the reports. It reads the asker's time from the clock and
 //! hands it to the core, which reads none.
@@ -43,7 +43,7 @@ use timber_seams::{
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host};
-use crate::profiles::ledger::drive::open;
+use crate::profiles::keeper::drive::open;
 use crate::{render, Binding};
 use weir_resident::store::DriveId;
 
@@ -213,7 +213,7 @@ fn ask(
         args.revision.as_deref(),
         alone
             .as_ref()
-            .map(|keeper| keeper as &dyn timber_seams::Ledger),
+            .map(|keeper| keeper as &dyn timber_seams::Keeper),
     );
     (answer, drive)
 }
@@ -231,7 +231,7 @@ pub(crate) fn overview_in(
     branch: &str,
     component: Option<&str>,
     revision: Option<&str>,
-    alone: Option<&dyn timber_seams::Ledger>,
+    alone: Option<&dyn timber_seams::Keeper>,
 ) -> SeamResult<Overview> {
     let history = crate::history_of(binding, at)?;
     let ask = OverviewAsk {

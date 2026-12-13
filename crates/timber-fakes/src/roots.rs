@@ -1,6 +1,6 @@
 //! The fake roots: the root the binding's store is bound for, none until
 //! a test binds one, and per root the repository left a fake store and a
-//! fake ledger the test binds, handed out as clones so the test's
+//! fake keeper the test binds, handed out as clones so the test's
 //! handles see every asking.
 
 use std::collections::BTreeMap;
@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use timber_seams::{RepositoryName, RootLeft, Roots, Seam, SeamError, SeamResult, Source};
 
-use crate::{Fake, FakeLedger, FakeStore, PROFILE};
+use crate::{Fake, FakeKeeper, FakeStore, PROFILE};
 
 /// The fake roots' operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,12 +17,12 @@ pub enum RootsOp {
     Left,
 }
 
-/// The root bound, and each root left's store and ledger by the root
+/// The root bound, and each root left's store and keeper by the root
 /// lowercased, as two roots differing only in case are one.
 #[derive(Clone, Default)]
 pub struct RootsState {
     bound: Option<RepositoryName>,
-    left: BTreeMap<RepositoryName, (FakeStore, FakeLedger)>,
+    left: BTreeMap<RepositoryName, (FakeStore, FakeKeeper)>,
 }
 
 /// Roots in memory, answering as the host's bindings
@@ -47,11 +47,11 @@ impl FakeRoots {
     }
 
     /// `from`, a root the repository left, bound with `store` and
-    /// `ledger`, whose clones the core is handed.
-    pub fn leave(&self, from: &RepositoryName, store: &FakeStore, ledger: &FakeLedger) {
+    /// `keeper`, whose clones the core is handed.
+    pub fn leave(&self, from: &RepositoryName, store: &FakeStore, keeper: &FakeKeeper) {
         self.state()
             .left
-            .insert(from.lowercased(), (store.clone(), ledger.clone()));
+            .insert(from.lowercased(), (store.clone(), keeper.clone()));
     }
 
     /// The source a root left's store is named by, as a copy's answers
@@ -82,10 +82,10 @@ impl Roots for FakeRoots {
                 None => Err(SeamError::absent(source, format!("root left {from}"))),
             },
         )?;
-        let (store, ledger) = found.expect("a root left answered is one bound");
+        let (store, keeper) = found.expect("a root left answered is one bound");
         Ok(RootLeft {
             store: Box::new(store),
-            ledger: Box::new(ledger),
+            keeper: Box::new(keeper),
             source: FakeRoots::source_of(from),
         })
     }

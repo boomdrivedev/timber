@@ -13,16 +13,16 @@ use proptest::test_runner::Config;
 
 use crate::world::{self, build_of, output, store, World, HOST};
 use timber_core::{publish, rebuild, Ask, Published, RebuildAsk, RecordedAs, Reported, BOUND};
-use timber_fakes::{FakeSigner, LedgerOp};
+use timber_fakes::{FakeSigner, KeeperOp};
 use timber_seams::{
     Branch, ChannelId, ChannelName, ComponentName, DeclaredInstallation, Digest, Envelope,
-    InstallationName, InstallationReport, Ledger, Name, Outcome, Publish, Record, Report, Revision,
+    InstallationName, InstallationReport, Keeper, Name, Outcome, Publish, Record, Report, Revision,
     SeamError, Signer, SignerId, Store, Version, Why,
 };
 
 /// Every publish the keeper holds, none where it holds none.
 fn held(world: &World) -> Vec<Publish> {
-    world.fakes.ledger.published(None).unwrap_or_default()
+    world.fakes.keeper.published(None).unwrap_or_default()
 }
 
 fn ask(world: &World, revision: &Revision) -> RebuildAsk {
@@ -196,7 +196,7 @@ fn sorted(mut publishes: Vec<Publish>) -> Vec<Publish> {
 /// holds naming another index, left as it is; it records nothing of
 /// another branch, nor a version whose revision that branch did not land;
 /// it records the report beside a version it rebuilds as signed, once;
-/// and it appends nothing to the ledger
+/// and it appends nothing to the keeper
 /// (every-record-is-readable-with-no-timber-process-running,
 /// timbers-records-are-events-of-its-store-for-each-drive,
 /// every-publish-signs-a-link-to-its-landing,
@@ -211,13 +211,13 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
         publishes,
         report,
     } = kept();
-    let ledger = &world.fakes.ledger;
+    let keeper = &world.fakes.keeper;
     proptest!(Config::with_cases(32), |(
         on_main in any::<bool>(),
         kept in prop::array::uniform3(holds()),
         report_kept in any::<bool>(),
     )| {
-        ledger.deleted();
+        keeper.deleted();
         let mut expected = Vec::new();
         let (branch, revision) = if on_main {
             (&world.main, &next)
@@ -232,16 +232,16 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
                 Holds::Other => Some(Publish { index: Digest::of(b"another index"), ..publish.clone() }),
             };
             if let Some(holding) = &holding {
-                ledger.record(&Record::Publish(holding.clone())).unwrap();
+                keeper.record(&Record::Publish(holding.clone())).unwrap();
             }
             if holding.is_some() || publish.branch == *branch {
                 expected.push(holding.unwrap_or_else(|| publish.clone()));
             }
         }
         if report_kept {
-            ledger.record(&Record::Report(report.clone())).unwrap();
+            keeper.record(&Record::Report(report.clone())).unwrap();
         }
-        let appended = ledger.calls().iter().filter(|c| c.op == LedgerOp::Append).count();
+        let appended = keeper.calls().iter().filter(|c| c.op == KeeperOp::Append).count();
 
         let answer = rebuild(
             &world.fakes.seams(),
@@ -275,14 +275,14 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
         } else {
             prop_assert!(answer.reports.is_empty(), "{:?}", answer.reports);
         }
-        let reports = ledger.reports_recorded();
+        let reports = keeper.reports_recorded();
         if on_main || report_kept {
             prop_assert_eq!(reports, vec![report.clone()]);
         } else {
             prop_assert!(reports.is_empty(), "{:?}", reports);
         }
         prop_assert_eq!(
-            ledger.calls().iter().filter(|c| c.op == LedgerOp::Append).count(),
+            keeper.calls().iter().filter(|c| c.op == KeeperOp::Append).count(),
             appended,
             "the rebuild appended a promotion"
         );
@@ -292,7 +292,7 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
 #[test]
 fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_and_keeper_asked_nothing() {
     let world = World::new();
-    let keeper = world.fakes.ledger.calls().len();
+    let keeper = world.fakes.keeper.calls().len();
     let answer = rebuild(
         &world.fakes.seams(),
         &world.history(),
@@ -313,7 +313,7 @@ fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_and_keeper_asked_
     }
     assert_eq!(world.fakes.store.calls(), [], "the store was asked");
     assert_eq!(
-        world.fakes.ledger.calls().len(),
+        world.fakes.keeper.calls().len(),
         keeper,
         "the keeper was asked"
     );
@@ -327,7 +327,7 @@ fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_records_nothi
         .into_iter()
         .find(|p| p.component.as_str() == "web")
         .expect("web's publish");
-    world.fakes.ledger.deleted();
+    world.fakes.keeper.deleted();
     let store_handle = &world.fakes.store;
     let bytes = store_handle.put_bytes(b"not an index").unwrap().digest;
     let name = Name::new("web:web-v0.1.0");
@@ -356,9 +356,9 @@ fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_records_nothi
 fn a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothing() {
     let world = World::new();
     published(&world);
-    world.fakes.ledger.deleted();
-    world.fakes.ledger.read().unwrap();
-    world.fakes.ledger.unreachable("connection refused");
+    world.fakes.keeper.deleted();
+    world.fakes.keeper.read().unwrap();
+    world.fakes.keeper.unreachable("connection refused");
 
     match rebuild(
         &world.fakes.seams(),
@@ -371,6 +371,6 @@ fn a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothi
         }
         other => panic!("answered {other:?}"),
     }
-    assert_eq!(world.fakes.ledger.publishes_recorded(), []);
-    assert!(world.fakes.ledger.refusals_recorded().is_empty());
+    assert_eq!(world.fakes.keeper.publishes_recorded(), []);
+    assert!(world.fakes.keeper.refusals_recorded().is_empty());
 }

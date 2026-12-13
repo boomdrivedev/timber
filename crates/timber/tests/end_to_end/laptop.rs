@@ -30,7 +30,7 @@ use scratch::{git_command, moon_workspace, policy_file, ssh_keygen, Repo, Scratc
 use serde_json::{json, Value};
 use timber::profiles::store::layout::Layout;
 use timber_core::Provenance;
-use timber_seams::{Claim, Digest, Ledger, Store};
+use timber_seams::{Claim, Digest, Keeper, Store};
 
 /// The identity the laptop signs as.
 const LAPTOP: &str = "laptop";
@@ -75,8 +75,8 @@ impl Host {
     /// The keeper of the records of the repository at `repo` in the drive
     /// `local`'s store of the host's state directory, as the binary's
     /// binding keeps them; it holds the store until it is dropped.
-    fn keeper(&self, repo: &Path) -> timber::profiles::ledger::drive::client::Client {
-        use timber::profiles::ledger::drive::{client::Client, open};
+    fn keeper(&self, repo: &Path) -> timber::profiles::keeper::drive::client::Client {
+        use timber::profiles::keeper::drive::{client::Client, open};
         Client::of(
             &self.state.join("timber"),
             &open::local(),

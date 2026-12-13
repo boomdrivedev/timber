@@ -440,8 +440,8 @@ mod tests {
     use weir_resident::sync::Backend;
 
     use super::*;
-    use crate::profiles::ledger::drive::events::Event;
-    use crate::profiles::ledger::drive::keeper::{Keeper, Keeping, Reading};
+    use crate::profiles::keeper::drive::events::Event;
+    use crate::profiles::keeper::drive::keeper::{Keeping, Reading, StoreKeeper};
     use timber_seams::{
         Branch, ComponentName, Digest, Envelope, Link, Publish, Record, RepositoryName, Revision,
         Signature, SignerId, Version, IN_TOTO,
@@ -766,7 +766,7 @@ mod tests {
                 &[],
             );
             let reading = Reading::new(kit.state(), &local(), false);
-            let keeper = Keeper::new(&again, &keeping, &reading);
+            let keeper = StoreKeeper::new(&again, &keeping, &reading);
             let index = Digest::of(b"0.3.0's index");
             let claim = Link {
                 index: index.clone(),

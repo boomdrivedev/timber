@@ -97,7 +97,7 @@ pub enum Cause {
 /// and no field of the body is a name its asker fills
 /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified); a body made
 /// before that names who asked reads and writes as it did. It is defined
-/// with the seam because a ledger profile walks by it.
+/// with the seam because a keeper's profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -517,20 +517,20 @@ pub struct PushRefusal {
     pub since: u64,
 }
 
-/// The keeper: a ledger never removes or reorders a claim, and answers
+/// The keeper: it never removes or reorders a claim, and answers
 /// the same chain to every reader for as long as it holds it. A chain is
 /// a channel's with its component, so two components' channels of one
 /// name are two chains (a-channel-is-its-component-and-its-name). Beside
 /// the chains it records each publish, report and refusal it is given and
 /// answers them back, and answers the sync of the store that holds them
 /// (timbers-records-are-events-of-its-store-for-each-drive).
-pub trait Ledger {
+pub trait Keeper {
     /// `promotion` held at the head of `channel`'s chain, answering its
     /// envelope's digest, when `predecessor` is the digest of the claim
     /// at the head, or `None` and the chain is empty; refused
     /// [`Why::NotHead`](crate::Why::NotHead) naming the claim at the head
     /// otherwise, and the chain is unchanged. Never held by a copy alone:
-    /// where the source holding the ledger does not answer, unreadable
+    /// where the source holding the chain does not answer, unreadable
     /// with its words.
     fn append(
         &self,
@@ -576,7 +576,7 @@ pub trait Ledger {
     /// Every report the keeper holds of `installation` of `component`, each
     /// with the index it is about and its envelope as signed, uncounted, in
     /// the order they were recorded, and how they were read, as
-    /// [`Ledger::chain`] says it: absent only where the source itself
+    /// [`Keeper::chain`] says it: absent only where the source itself
     /// answers that it holds none, and as last read where the source does
     /// not answer.
     fn reports(

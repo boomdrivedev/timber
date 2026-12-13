@@ -1,4 +1,4 @@
-//! git as it answers what the given landing, and the landing and ledger
+//! git as it answers what the given landing, and the landing and keeper
 //! profiles a binding makes, ask of a checkout a unit test made: a
 //! stand-in for `git` that reads the checkout each run's `-C` names with
 //! libgit2 in the test's own process, so no git runs

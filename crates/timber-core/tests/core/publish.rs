@@ -13,8 +13,8 @@ use crate::world;
 use crate::world::{eco, output, published_before_notes, version_of, World, HOST};
 use serde_json::Value;
 use timber_core::{answer_json, publish, Ask, Attached, Published, BOUND, NOTES};
-use timber_fakes::{BuildOp, FakeProjection, Fault, LedgerOp, SignerOp, StoreOp, Times, NOW};
-use timber_seams::Ledger as _;
+use timber_fakes::{BuildOp, FakeProjection, Fault, KeeperOp, SignerOp, StoreOp, Times, NOW};
+use timber_seams::Keeper as _;
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
     Contents, Digest, Envelope, Held, IndexMeta, Layout, Link, Manifest, Miss, Name, NamedSigner,
@@ -218,7 +218,7 @@ fn a_components_refused_publish_is_recorded_naming_its_version_and_no_publish_is
     let answer = world.publish_one(&world.ask_for("lib"));
     let words = answer.as_ref().unwrap_err().to_string();
     refused(answer);
-    let recorded = world.fakes.ledger.refusals_recorded();
+    let recorded = world.fakes.keeper.refusals_recorded();
     assert_eq!(recorded.len(), 1, "{recorded:?}");
     assert_eq!(recorded[0].act, Act::Publish);
     assert_eq!(recorded[0].component, Some(ComponentName::new("lib")));
@@ -227,7 +227,7 @@ fn a_components_refused_publish_is_recorded_naming_its_version_and_no_publish_is
     assert_eq!(recorded[0].words, words);
     assert_eq!(recorded[0].at, NOW);
     assert!(matches!(
-        world.fakes.ledger.published(None),
+        world.fakes.keeper.published(None),
         Err(SeamError::Absent(_))
     ));
 }
@@ -743,7 +743,7 @@ fn a_link_the_signer_cannot_sign_stops_the_version_before_its_name() {
     }
     assert!(
         matches!(
-            world.fakes.ledger.published(None),
+            world.fakes.keeper.published(None),
             Err(SeamError::Absent(_))
         ),
         "the keeper holds a publish of a version with no link"
@@ -901,7 +901,7 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
     let store = world.fakes.store.contents();
     let record = world
         .fakes
-        .ledger
+        .keeper
         .published(Some(&ComponentName::new("lib")))
         .unwrap();
     assert_eq!(record.len(), 1);
@@ -926,7 +926,7 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
     assert_eq!(world.fakes.store.contents(), store);
     let now = world
         .fakes
-        .ledger
+        .keeper
         .published(Some(&ComponentName::new("lib")))
         .unwrap();
     assert_eq!(now, record);
@@ -979,7 +979,7 @@ fn a_publish_of_one_component_records_the_whole_policy() {
     let publish = world.publish(&world.ask_for("lib")).unwrap();
     let policy = publish.policy.expect("the policy was recorded");
     assert_eq!(policy.installations, [named(&srv), named(&www)]);
-    assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
+    assert_eq!(world.fakes.keeper.policies_recorded(), [policy]);
 }
 
 /// A signer listed by a key, which may make claims of `kind`.
@@ -1036,10 +1036,10 @@ fn a_publish_records_each_channels_gate() {
 
     let recorded: Vec<Value> = world
         .fakes
-        .ledger
+        .keeper
         .calls()
         .into_iter()
-        .filter(|c| c.op == LedgerOp::Record)
+        .filter(|c| c.op == KeeperOp::Record)
         .map(|c| c.given["record"].clone())
         .collect();
     let at = |kind: &str| recorded.iter().position(|r| r["record"] == kind);
@@ -1048,7 +1048,7 @@ fn a_publish_records_each_channels_gate() {
         "the policy was not recorded before the publish of 0.2.0: {recorded:?}"
     );
 
-    let policies = world.fakes.ledger.policies_recorded();
+    let policies = world.fakes.keeper.policies_recorded();
     let [policy] = policies.as_slice() else {
         panic!("not one policy recorded: {policies:?}")
     };
@@ -1111,5 +1111,5 @@ fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
             approvers: vec![],
         }]
     );
-    assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
+    assert_eq!(world.fakes.keeper.policies_recorded(), [policy]);
 }

@@ -6,10 +6,10 @@
 //! every-record-is-readable-with-no-timber-process-running,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool); and, below
 //! the marker, the channels status shows on any machine, read from the
-//! ledger beside it, each channel's answer its own, as last read where
-//! the ledger no longer answers, the same with everything kept deleted,
+//! promotion chain beside it, each channel's answer its own, as last read where
+//! the keeper no longer answers, the same with everything kept deleted,
 //! each in a world whose policy declares no installation, so status asks
-//! the landing, the policy and the ledger and the store nothing
+//! the landing, the policy and the keeper and the store nothing
 //! (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 //! a-channel-is-its-component-and-its-name); the channels shown from a
 //! landing read as last fetched, saying when; and every installation the
@@ -33,7 +33,7 @@ use timber_core::{
     InstallationCounts, InstallationStatus, Installations, MovesOn, Noted, Overview, OverviewAsk,
     Promoted, Published, RebuildAsk, Runs, State, StatusAsk,
 };
-use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
+use timber_fakes::{Fault, KeeperOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name, NamedSigner,
@@ -210,7 +210,7 @@ fn status_after_a_publish(world: &FakeWorld) {
     assert!(!record.is_empty(), "the publish recorded nothing");
 
     let answer = ok(
-        status(&world.fakes.ledger, &world.history(), &StatusAsk::default()),
+        status(&world.fakes.keeper, &world.history(), &StatusAsk::default()),
         "status",
     );
     assert_eq!(answer.components.len(), 1, "{answer:?}");
@@ -250,8 +250,8 @@ fn status_after_a_publish(world: &FakeWorld) {
     );
     assert!(
         !world
-            .ledger_calls()
-            .contains(&timber_fakes::LedgerOp::Append),
+            .keeper_calls()
+            .contains(&timber_fakes::KeeperOp::Append),
         "status appended to a chain"
     );
     assert_eq!(
@@ -270,7 +270,7 @@ fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
         unreachable!()
     };
     let held = ok(
-        timber_seams::Ledger::published(&world.fakes.ledger, None),
+        timber_seams::Keeper::published(&world.fakes.keeper, None),
         "the keeper's publishes",
     );
     // The entry keeps no envelope but its link, byte for byte the one
@@ -323,22 +323,22 @@ fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
 }
 
 fn nothing_kept_and_an_entry_that_cannot_be_read(world: &FakeWorld) {
-    match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
+    match status(&world.fakes.keeper, &world.history(), &StatusAsk::default()) {
         Err(SeamError::Absent(a)) => assert_eq!(
             a.source.seam,
-            Seam::Ledger,
+            Seam::Keeper,
             "the absence names another source than the keeper"
         ),
         other => panic!("status of a keeper holding nothing answered {other:?}"),
     }
-    world.fakes.ledger.fault(
-        LedgerOp::Published,
+    world.fakes.keeper.fault(
+        KeeperOp::Published,
         Fault::Unreadable("database disk image is malformed".into()),
         Times::UntilHealed,
     );
-    match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
+    match status(&world.fakes.keeper, &world.history(), &StatusAsk::default()) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
+            assert_eq!(u.source.seam, Seam::Keeper, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),
                 Some("database disk image is malformed"),
@@ -423,12 +423,12 @@ fn reached(world: &FakeWorld) -> usize {
             .sum::<usize>()
 }
 
-/// How many appends the ledger has been asked.
+/// How many appends the keeper has been asked.
 fn appends(world: &FakeWorld) -> usize {
     world
-        .ledger_calls()
+        .keeper_calls()
         .iter()
-        .filter(|op| **op == LedgerOp::Append)
+        .filter(|op| **op == KeeperOp::Append)
         .count()
 }
 
@@ -509,7 +509,7 @@ fn every_channel_at_its_version_or_empty(world: &FakeWorld) {
         before,
         "status asked the store, a signer, a target or a projection"
     );
-    assert_eq!(appends(world), appended, "status appended to the ledger");
+    assert_eq!(appends(world), appended, "status appended to the keeper");
     assert_eq!(world.record(), record, "status wrote to the record");
 }
 
@@ -536,8 +536,8 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
     }
     world
         .fakes
-        .ledger
-        .unreachable("fatal: unable to access the ledger");
+        .keeper
+        .unreachable("fatal: unable to access the keeper");
     let store = world.store_calls().len();
 
     let again = asked(world);
@@ -573,8 +573,8 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
         );
         assert!(*at > 0, "{} was last read at no time", is.name());
         assert_eq!(
-            said, "fatal: unable to access the ledger",
-            "the ledger's words"
+            said, "fatal: unable to access the keeper",
+            "the keeper's words"
         );
     }
     assert!(
@@ -613,10 +613,10 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
     let (a, b) = (sealed(VERSION), sealed("0.3.0"));
     world
         .fakes
-        .ledger
+        .keeper
         .fork(&ChannelId::new(None, ChannelName::new(edge)), &a, &b);
-    world.fakes.ledger.fault(
-        LedgerOp::Chain,
+    world.fakes.keeper.fault(
+        KeeperOp::Chain,
         Fault::Unreadable("connection reset".into()),
         Times::Once,
     );
@@ -627,11 +627,11 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
     let channels = channels_of(&answer);
     match &channels[0].at {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
+            assert_eq!(u.source.seam, Seam::Keeper, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),
                 Some("connection reset"),
-                "the ledger's words were not carried verbatim"
+                "the keeper's words were not carried verbatim"
             );
         }
         other => panic!("the first channel asked answered {other:?}, not unreadable"),
@@ -1354,8 +1354,8 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
     assert_eq!(installations_of(&answer).counts, counts(0, 0, 0, 1));
     // Kept by the keeper, and never counted
     // (a-claim-counts-only-through-a-signer-the-policy-names).
-    let kept: Vec<Digest> = timber_seams::Ledger::reports(
-        &world.fakes.ledger,
+    let kept: Vec<Digest> = timber_seams::Keeper::reports(
+        &world.fakes.keeper,
         &installation(SRV),
         &timber_seams::ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
     )
@@ -1383,8 +1383,8 @@ fn an_installation_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) 
     world.promote_fake_by_person(edge, "0.1.0");
     world.promote_fake_by_person(STABLE, "0.1.0");
     let report = reported(world, SRV, WHEN);
-    world.fakes.ledger.fault(
-        LedgerOp::Chain,
+    world.fakes.keeper.fault(
+        KeeperOp::Chain,
         Fault::Unreadable("connection reset".into()),
         Times::Once,
     );
@@ -1402,7 +1402,7 @@ fn an_installation_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) 
     assert_eq!(
         u.said.as_deref(),
         Some("connection reset"),
-        "the ledger's words were not carried verbatim"
+        "the keeper's words were not carried verbatim"
     );
     let srv = of(&answer, SRV);
     assert_eq!(srv.runs, Ok(runs(&first, WHEN, &report, Read::Source)));
@@ -1427,7 +1427,7 @@ fn an_installations_reports_read_across_a_chain_as_last_read(world: &FakeWorld) 
         Ok(runs(&second, WHEN, &report, Read::Source)),
         "srv was not first read from the keeper's source"
     );
-    world.fakes.ledger.unreachable(WORDS);
+    world.fakes.keeper.unreachable(WORDS);
 
     let answer = asked(world);
     assert!(
@@ -1562,7 +1562,7 @@ fn s12_the_installations_answered_again_from_the_keepers_reports(world: &FakeWor
         "the rebuild",
     );
     assert_eq!(
-        world.fakes.ledger.reports_recorded().len(),
+        world.fakes.keeper.reports_recorded().len(),
         2,
         "the rebuild did not record each report the store holds"
     );

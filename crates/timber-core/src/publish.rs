@@ -233,7 +233,7 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
         component: ask.component.clone(),
         ..Refusing::of(Act::Publish, ask.at)
     };
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.keeper.as_ref(), answer, refusing)
 }
 
 /// The publish `ask` names, its whole refusal unrecorded.
@@ -291,7 +291,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
                     version: Some(versioned.version.clone()),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(seams.ledger.as_ref(), run.component(&versioned), refusing);
+                let answer = recorded(seams.keeper.as_ref(), run.component(&versioned), refusing);
                 (versioned.component, answer)
             }
         })
@@ -335,7 +335,7 @@ fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
                 .policy_for(revision, &Audience::Channel(channel.clone()))
         },
     )?;
-    seams.ledger.record(&Record::Policy(policy.clone()))?;
+    seams.keeper.record(&Record::Policy(policy.clone()))?;
     Ok(policy)
 }
 
@@ -1096,7 +1096,7 @@ impl<'a> Run<'a> {
     ) -> SeamResult<Published> {
         let store = self.ask.store.clone();
         self.seams
-            .ledger
+            .keeper
             .record(&Record::Publish(timber_seams::Publish {
                 component: component.name.clone(),
                 version: versioned.version.clone(),

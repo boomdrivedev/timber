@@ -19,7 +19,7 @@
 //! | the policy | [`seams::policy`] | a [`PolicyRig`](seams::policy::PolicyRig) |
 //! | a projection | [`seams::projection`] | a [`ProjectionRig`](seams::projection::ProjectionRig) |
 //! | a target | [`seams::target`] | a [`TargetRig`](seams::target::TargetRig) |
-//! | the ledger | [`seams::ledger`] | a [`LedgerRig`](seams::ledger::LedgerRig) |
+//! | the keeper | [`seams::keeper`] | a [`KeeperRig`](seams::keeper::KeeperRig) |
 //! | the binding | [`seams::binding`] | a [`BindingRig`](seams::binding::BindingRig) |
 //! | the host | [`seams::host`] | a [`HostRig`](seams::host::HostRig) |
 //! | version | [`core::version`] | the [`FakeWorld`](world::FakeWorld) |
@@ -140,7 +140,7 @@ pub fn groups() -> Vec<Group> {
         status, surfaces, verify, version,
     };
     use crate::seams::{
-        adapters, binding, build, host, landing, ledger, policy, projection, signer, store, target,
+        adapters, binding, build, host, keeper, landing, policy, projection, signer, store, target,
     };
     vec![
         group(store::GROUP, store::scenarios()),
@@ -150,7 +150,7 @@ pub fn groups() -> Vec<Group> {
         group(policy::GROUP, policy::scenarios()),
         group(projection::GROUP, projection::scenarios()),
         group(target::GROUP, target::scenarios()),
-        group(ledger::GROUP, ledger::scenarios()),
+        group(keeper::GROUP, keeper::scenarios()),
         group(binding::GROUP, binding::scenarios()),
         group(host::GROUP, host::scenarios()),
         group(version::GROUP, version::scenarios()),

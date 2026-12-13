@@ -22,12 +22,12 @@ index, or that it is empty (31, 101).
 
 #### Scenario: Two channels, one promoted
 
-- **WHEN** the policy declares `beta` and `stable` of one component, and the ledger holds two promotions of `stable` and none of `beta`
+- **WHEN** the policy declares `beta` and `stable` of one component, and the keeper holds two promotions of `stable` and none of `beta`
 - **THEN** status names both, `beta` empty and `stable` at the version and index of its second promotion, each with its component and how it moves
 
 #### Scenario: A host that never published
 
-- **WHEN** status is asked on a host whose record holds nothing, of a repository whose ledger holds a promotion
+- **WHEN** status is asked on a host whose record holds nothing, of a repository whose promotion chain holds a promotion
 - **THEN** the channel is shown at its version, and the record's part of the answer is absent naming the record, apart from the channels
 
 #### Scenario: A policy that declares no channel
@@ -86,21 +86,21 @@ it as refused or as empty (36, 60, 61).
 
 ### Requirement: Each channel's answer is its own
 
-Status SHALL answer each channel apart: a chain the ledger cannot read
-SHALL be that channel's unreadable answer with the ledger's words, a
-fork the ledger refuses that channel's refusal naming the claims, and a
+Status SHALL answer each channel apart: a chain the keeper cannot read
+SHALL be that channel's unreadable answer with the keeper's words, a
+fork the keeper refuses that channel's refusal naming the claims, and a
 channel never promoted empty, and SHALL never answer one as another
 (58, 59, 105, core.19). One channel's answer SHALL leave every other
 channel shown as it is.
 
 #### Scenario: One chain cannot be read
 
-- **WHEN** the ledger answers `beta`'s chain unreadable with the words `fatal: unable to access` and `stable`'s chain as held
+- **WHEN** the keeper answers `beta`'s chain unreadable with the words `fatal: unable to access` and `stable`'s chain as held
 - **THEN** `beta` is shown unreadable carrying those words verbatim, `stable` is shown at its version, and status exits 0
 
 #### Scenario: A forked chain
 
-- **WHEN** the ledger refuses `stable`'s chain as a fork
+- **WHEN** the keeper refuses `stable`'s chain as a fork
 - **THEN** `stable` is shown refused naming both claims, and never empty
 
 ### Requirement: Everything kept deleted answers the same
@@ -171,7 +171,7 @@ the command line, in its JSON and on the host's page alike (36, 56, 57,
 
 #### Scenario: Cut off from both remotes
 
-- **WHEN** a machine that read the landing and the ledger from one remote is cut off from it, and asks status
+- **WHEN** a machine that read the landing from its remote and each chain from the drive's store is cut off from both, and asks status
 - **THEN** every channel is shown at the version of its chain as last read, the landing and each chain saying when they were fetched, and the page and `--json` give the same answer as the command line
 
 #### Scenario: The head not landed as last fetched
@@ -216,7 +216,8 @@ head reaches, its revision landed, the commits the version rule derives
 there under the policy file that revision holds, rendered by the rule's
 tool as a publish renders them (21, 63, 134). It SHALL ask no store,
 signer or target for them and write nothing (60, core.32), so every
-reader of one ledger and one history is shown the same notes (36).
+reader of one promotion chain and one history is shown the same notes
+(36).
 
 #### Scenario: A host that never published
 
@@ -266,7 +267,7 @@ installations and record (S10).
 - **WHEN** status is asked
 - **THEN** the keeper records no append, publish, report or refusal, and the store records no call
 
-### Requirement: Status reads each channel from the ledger, and one component's when asked
+### Requirement: Status reads each channel from the promotion chain, and one component's when asked
 
 A channel's version SHALL be read from the keeper alone, never from a
 name in the store (101, 106). Asked for one component, status SHALL

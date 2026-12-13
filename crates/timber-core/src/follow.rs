@@ -31,7 +31,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Judging, Subject};
-use crate::ledger::{moved, Asking, Move};
+use crate::promotion::{moved, Asking, Move};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
     Landed, Refusing,
@@ -135,7 +135,7 @@ pub fn following(
 /// chain never held it ([`check::held_by`]); its signer checked for the
 /// policy's move, the version
 /// judged against the claims each version requires and the channel's own,
-/// signed naming `ci` and the publish as its cause, held by the ledger
+/// signed naming `ci` and the publish as its cause, held in the promotion chain
 /// before the store is written, and a channel there already appending
 /// nothing (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved). Each
@@ -162,7 +162,7 @@ pub fn follow_publish(
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = publish_followed(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.keeper.as_ref(), answer, refusing)
 }
 
 /// The policy's move `ask` names, its refusals of the whole act
@@ -215,7 +215,7 @@ fn publish_followed(
     let channels = following(seams, &at_head, &component.name, &ask.version)?
         .into_iter()
         .filter_map(|listed| {
-            let held = check::held_by(seams.ledger.as_ref(), &listed, &judging.index);
+            let held = check::held_by(seams.keeper.as_ref(), &listed, &judging.index);
             if let Err(SeamError::Refused(r)) = &held {
                 if matches!(r.why, Why::NeverHeld { .. }) {
                     return None;
@@ -265,7 +265,7 @@ fn publish_followed(
                     )
                 })
                 .map(After::Promoted);
-            let answer = recorded(seams.ledger.as_ref(), answer, refusing);
+            let answer = recorded(seams.keeper.as_ref(), answer, refusing);
             Some((listed.channel, answer))
         })
         .collect();

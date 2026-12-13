@@ -1748,7 +1748,7 @@ fn a_landings_policy_recorded(world: &FakeWorld) {
         "the policy was not recorded before the version's publish"
     );
     assert_eq!(
-        world.fakes.ledger.policies_recorded(),
+        world.fakes.keeper.policies_recorded(),
         std::slice::from_ref(&policy),
         "the keeper holds another policy than the landing's"
     );
@@ -1793,7 +1793,7 @@ fn a_landing_that_touched_no_component(_: &FakeWorld) {
             .all(|(_, answer)| matches!(answer, Ok(Published::Unchanged { .. }))),
         "a component was not unchanged: {publish:?}"
     );
-    let held = world.fakes.ledger.policies_recorded();
+    let held = world.fakes.keeper.policies_recorded();
     assert_eq!(held.len(), 1, "the keeper holds {held:?}");
     assert_eq!(held[0].revision, docs, "the policy names another revision");
     assert_eq!(
@@ -1831,8 +1831,8 @@ fn a_policy_that_cannot_be_read(world: &FakeWorld) {
         Seam::Policy,
         "a policy that cannot be read",
     );
-    assert_eq!(world.fakes.ledger.policies_recorded(), []);
-    assert_eq!(world.fakes.ledger.refusals_recorded(), []);
+    assert_eq!(world.fakes.keeper.policies_recorded(), []);
+    assert_eq!(world.fakes.keeper.refusals_recorded(), []);
     assert_eq!(world.records_given(), ["publish"]);
 }
 
@@ -1841,7 +1841,7 @@ fn a_policy_that_cannot_be_read(world: &FakeWorld) {
 /// unreadable with those words.
 fn a_policy_the_keeper_cannot_hold(world: &FakeWorld) {
     passing(world, &world.head);
-    world.fakes.ledger.fault_recording(
+    world.fakes.keeper.fault_recording(
         Recording::Policy,
         Fault::Unreadable("disk full".into()),
         Times::UntilHealed,
@@ -1857,13 +1857,13 @@ fn a_policy_the_keeper_cannot_hold(world: &FakeWorld) {
     policy_unreadable(
         &publish,
         "disk full",
-        Seam::Ledger,
+        Seam::Keeper,
         "a policy the keeper cannot hold",
     );
-    let published = world.fakes.ledger.publishes_recorded();
+    let published = world.fakes.keeper.publishes_recorded();
     assert_eq!(published.len(), 1, "the keeper holds {published:?}");
     assert_eq!(published[0].version, Version::new(VERSION));
-    assert_eq!(world.fakes.ledger.refusals_recorded(), []);
+    assert_eq!(world.fakes.keeper.refusals_recorded(), []);
 }
 
 /// A revision the branch has not landed, published: the policy is asked
@@ -1881,7 +1881,7 @@ fn a_revision_not_landed_records_no_policy(world: &FakeWorld) {
         "a revision not landed was published"
     );
     assert_eq!(world.fakes.policy.calls(), [], "the policy was asked");
-    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(world.fakes.keeper.policies_recorded(), []);
     assert_eq!(world.records_given(), ["refusal"]);
 }
 
@@ -1984,7 +1984,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
             approvers: vec![MemberId::new(crate::world::MEMBER)],
         },
     ];
-    let held = world.fakes.ledger.policies_recorded();
+    let held = world.fakes.keeper.policies_recorded();
     assert_eq!(held.len(), 1, "the keeper holds {held:?}");
     assert_eq!(
         held[0].channels, gates,
@@ -2029,7 +2029,7 @@ fn a_gates_policy_that_cannot_be_read(world: &FakeWorld) {
         Seam::Policy,
         "a gate's policy that cannot be read",
     );
-    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(world.fakes.keeper.policies_recorded(), []);
     assert_eq!(world.records_given(), ["publish"]);
 }
 
@@ -2106,7 +2106,7 @@ fn a_versions_link(world: &FakeWorld) {
 
     // Recorded whole with the publish, and answered.
     let held = ok(
-        timber_seams::Ledger::published(&world.fakes.ledger, None),
+        timber_seams::Keeper::published(&world.fakes.keeper, None),
         "the keeper's publishes",
     );
     assert_eq!(held.len(), 1, "the keeper holds {held:?}");

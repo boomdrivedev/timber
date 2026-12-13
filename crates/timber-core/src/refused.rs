@@ -8,7 +8,7 @@
 //! beside the refusal.
 
 use timber_seams::{
-    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, InstallationName, Ledger, Record,
+    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, InstallationName, Keeper, Record,
     Revision, SeamError, SeamResult, Version,
 };
 
@@ -45,11 +45,11 @@ impl Refusing {
     }
 }
 
-/// `answer` as it is, its refusal recorded through `ledger` as `refusing`
+/// `answer` as it is, its refusal recorded through `keeper` as `refusing`
 /// names it; where the keeper cannot record it, the keeper's words beside
 /// the refusal.
 pub fn recorded<T>(
-    ledger: &dyn Ledger,
+    keeper: &dyn Keeper,
     answer: SeamResult<T>,
     refusing: Refusing,
 ) -> SeamResult<T> {
@@ -70,7 +70,7 @@ pub fn recorded<T>(
         words,
         at: refusing.at,
     });
-    if let Err(not) = ledger.record(&record) {
+    if let Err(not) = keeper.record(&record) {
         refusal.unrecorded = Some(not.to_string());
     }
     Err(SeamError::Refused(refusal))

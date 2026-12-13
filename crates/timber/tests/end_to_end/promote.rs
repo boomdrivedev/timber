@@ -116,7 +116,7 @@ impl Machine {
             None,
             &self.repo.path,
             command,
-            &timber::profiles::ledger::drive::open::local(),
+            &timber::profiles::keeper::drive::open::local(),
             &bindings::KeeperPlace {
                 state: self.state.join("timber"),
                 accounts: None,
@@ -339,7 +339,7 @@ fn a_promotion_in_one_checkout_is_read_in_another_from_the_drives_store_alone() 
     assert_eq!((on(&first), on(&second)), (2, 1));
 
     let ours = at_of(channel(
-        binding.as_ref().unwrap().seams.ledger.as_ref(),
+        binding.as_ref().unwrap().seams.keeper.as_ref(),
         &rc(),
     ));
     assert_eq!(ours.0.to.index, first);
@@ -350,7 +350,7 @@ fn a_promotion_in_one_checkout_is_read_in_another_from_the_drives_store_alone() 
 
     let untouched = files(&b.layout());
     let theirs = b.bind(For::Verify).expect("machine B binds");
-    let read = at_of(channel(theirs.seams.ledger.as_ref(), &rc()));
+    let read = at_of(channel(theirs.seams.keeper.as_ref(), &rc()));
     assert_eq!(read.0, ours.0, "machine B read another head");
     assert_eq!(read.1, ours.1, "machine B read another chain");
     assert_eq!(read.2, Read::Source);
@@ -363,12 +363,12 @@ fn a_promotion_in_one_checkout_is_read_in_another_from_the_drives_store_alone() 
     // The chain is the drive's store's, never the remote's: with the
     // remote gone, it reads the same from its source.
     fs::remove_dir_all(&scratch.remote).unwrap();
-    let kept = at_of(channel(theirs.seams.ledger.as_ref(), &rc()));
+    let kept = at_of(channel(theirs.seams.keeper.as_ref(), &rc()));
     assert_eq!(kept, (ours.0, ours.1, Read::Source));
     assert_eq!(
         b.repo.git(&["for-each-ref", "refs/timber/ledger"]),
         "",
-        "a ledger ref was written"
+        "a ref under refs/timber/ledger/ was written"
     );
     assert_eq!(
         files(&b.layout()),

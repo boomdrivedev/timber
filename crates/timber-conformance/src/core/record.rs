@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use timber_core::{rebuild, status, RebuildAsk, Rebuilt, Status, StatusAsk};
 use timber_fakes::{Fault, PolicyOp, StoreOp, Times};
-use timber_seams::{Ledger, Name, Outcome, Publish, Record, Revision, SeamError, SeamResult};
+use timber_seams::{Keeper, Name, Outcome, Publish, Record, Revision, SeamError, SeamResult};
 
 use crate::world::FakeWorld;
 use crate::{ok, Scenario};
@@ -107,7 +107,7 @@ fn record(world: &FakeWorld) -> Vec<(PathBuf, Vec<u8>)> {
 
 fn status_of(world: &FakeWorld) -> Status {
     ok(
-        status(&world.fakes.ledger, &world.history(), &StatusAsk::default()),
+        status(&world.fakes.keeper, &world.history(), &StatusAsk::default()),
         "status",
     )
 }
@@ -175,11 +175,11 @@ fn a_rebuild_records_only_publishes_and_reports(world: &FakeWorld) {
     published(world);
     world.delete_record();
     let (writes, store) = (world.writes(), world.store_calls().len());
-    let (signer, build, policy, ledger, targets) = (
+    let (signer, build, policy, keeper, targets) = (
         world.fakes.signer.calls().len(),
         world.build_calls().len(),
         world.fakes.policy.calls().len(),
-        world.ledger_calls().len(),
+        world.keeper_calls().len(),
         world.target_calls().len(),
     );
     let projections: Vec<usize> = world
@@ -218,9 +218,9 @@ fn a_rebuild_records_only_publishes_and_reports(world: &FakeWorld) {
         "the policy was asked {asked:?}"
     );
     assert!(
-        world.ledger_calls()[ledger..]
+        world.keeper_calls()[keeper..]
             .iter()
-            .all(|op| *op != timber_fakes::LedgerOp::Append),
+            .all(|op| *op != timber_fakes::KeeperOp::Append),
         "the rebuild appended a promotion"
     );
     assert_eq!(world.target_calls().len(), targets, "a target was asked");
@@ -255,7 +255,7 @@ fn a_rebuild_that_cannot_read_the_store(world: &FakeWorld) {
 
 /// Every publish the keeper holds.
 fn publishes(world: &FakeWorld) -> Vec<Publish> {
-    ok(world.fakes.ledger.published(None), "the keeper's publishes")
+    ok(world.fakes.keeper.published(None), "the keeper's publishes")
 }
 
 fn a_link_rebuilt(world: &FakeWorld) {
@@ -298,7 +298,7 @@ fn a_publish_held_with_no_link(world: &FakeWorld) {
     world.delete_record();
     for publish in &held {
         ok(
-            world.fakes.ledger.record(&Record::Publish(Publish {
+            world.fakes.keeper.record(&Record::Publish(Publish {
                 link: None,
                 ..publish.clone()
             })),

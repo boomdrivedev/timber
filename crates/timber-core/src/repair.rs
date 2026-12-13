@@ -1,22 +1,22 @@
-//! A channel's name moved in the store to the version the ledger's head
+//! A channel's name moved in the store to the version the chain's head
 //! promotion is about, and a race lost on the name reported and repaired
-//! from the ledger, never retried blind
+//! from the keeper, never retried blind
 //! (a-store-profile-declares-whether-its-names-take-a-condition,
 //! a-name-moves-only-from-the-digest-it-is-expected-at). The chain is
-//! read through the ledger seam and nothing is written to it, and a
-//! chain the ledger answered as last read moves no name
+//! read through the keeper and nothing is written to it, and a
+//! chain the keeper answered as last read moves no name
 //! (every-act-resolves-a-name-to-a-digest-first); the store name a
 //! channel takes is the caller's.
 
 use serde::Serialize;
 use timber_seams::{
-    ChannelId, Claim, ClaimKind, Digest, Envelope, Ledger, Name, Read, Seam, SeamError, SeamResult,
+    ChannelId, Claim, ClaimKind, Digest, Envelope, Keeper, Name, Read, Seam, SeamError, SeamResult,
     Source, Store, Why,
 };
 
 use crate::BOUND;
 
-/// What following the ledger's head answers.
+/// What following the chain's head answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "followed", rename_all = "snake_case")]
 pub enum Followed {
@@ -34,26 +34,26 @@ pub enum Followed {
 }
 
 /// The digest the head of `channel`'s chain is a promotion about:
-/// absent for an empty chain and refused naming a fork, as the ledger
+/// absent for an empty chain and refused naming a fork, as the keeper
 /// answers them
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head);
 /// unreadable naming the head when it holds no promotion claim of
-/// timber's form, and unreadable naming the chain, with the ledger's
-/// words, when the ledger answered it as last read, whose head may be
+/// timber's form, and unreadable naming the chain, with the keeper's
+/// words, when the keeper answered it as last read, whose head may be
 /// behind the one held.
-fn head(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Digest> {
-    Ok(head_of(channel, &from_source(ledger, channel)?)?.1)
+fn head(keeper: &dyn Keeper, channel: &ChannelId) -> SeamResult<Digest> {
+    Ok(head_of(channel, &from_source(keeper, channel)?)?.1)
 }
 
-/// The claims of `channel`'s chain as the ledger's source holds them;
-/// unreadable naming the chain, with the ledger's words, where the ledger
+/// The claims of `channel`'s chain as the keeper's source holds them;
+/// unreadable naming the chain, with the keeper's words, where the keeper
 /// answered it as last read, whose head may be behind the one held; any
-/// other answer as the ledger gives it.
-pub(crate) fn from_source(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
-    let chain = ledger.chain(channel)?;
+/// other answer as the keeper gives it.
+pub(crate) fn from_source(keeper: &dyn Keeper, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
+    let chain = keeper.chain(channel)?;
     if let Read::Kept { said, .. } = chain.read {
         return Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::Keeper, BOUND),
             format!("the chain of {channel}"),
             Some(said),
         ));
@@ -67,14 +67,14 @@ pub(crate) fn from_source(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResul
 pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<(Envelope, Digest)> {
     let Some(head) = claims.last() else {
         return Err(SeamError::absent(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::Keeper, BOUND),
             format!("chain of {channel}"),
         ));
     };
     match Claim::from_envelope(head) {
         Some(claim) if claim.kind == ClaimKind::Promotion => Ok((head.clone(), claim.subject)),
         _ => Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::Keeper, BOUND),
             format!("the head of the chain of {channel}, {}", head.digest()),
             Some(format!(
                 "{} holds no promotion claim of timber's form",
@@ -91,15 +91,15 @@ pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<(E
 /// other is a lost race, answered with where the name was found after
 /// one move from there to the head's digest, whose own refusal is the
 /// answer. The caller's move is never retried, and nothing is written to
-/// the ledger.
+/// the keeper.
 pub fn follow(
     store: &dyn Store,
-    ledger: &dyn Ledger,
+    keeper: &dyn Keeper,
     channel: &ChannelId,
     name: &Name,
     expected: Option<&Digest>,
 ) -> SeamResult<Followed> {
-    let to = head(ledger, channel)?;
+    let to = head(keeper, channel)?;
     let found = match store.name(name, &to, expected) {
         Ok(()) => return Ok(Followed::Moved { to }),
         Err(SeamError::Refused(r)) => match &r.why {
@@ -118,7 +118,7 @@ mod tests {
     use std::cell::Cell;
 
     use serde_json::json;
-    use timber_fakes::{FakeLedger, FakeStore, StoreOp};
+    use timber_fakes::{FakeKeeper, FakeStore, StoreOp};
     use timber_seams::{
         ChannelName, Envelope, Held, Manifest, Put, Revision, Signature, SignerId, IN_TOTO,
     };
@@ -153,19 +153,19 @@ mod tests {
         )
     }
 
-    /// A ledger whose chain of `stable` promotes `first`, then `head`.
-    fn ledger(first: &Digest, head: &Digest) -> FakeLedger {
-        let ledger = FakeLedger::new();
+    /// A keeper whose chain of `stable` promotes `first`, then `head`.
+    fn keeper(first: &Digest, head: &Digest) -> FakeKeeper {
+        let keeper = FakeKeeper::new();
         let one = signed(first, ClaimKind::Promotion);
-        ledger.append(&stable(), &one, None).unwrap();
-        ledger
+        keeper.append(&stable(), &one, None).unwrap();
+        keeper
             .append(
                 &stable(),
                 &signed(head, ClaimKind::Promotion),
                 Some(&one.digest()),
             )
             .unwrap();
-        ledger
+        keeper
     }
 
     fn names(store: &FakeStore) -> usize {
@@ -187,10 +187,10 @@ mod tests {
     #[test]
     fn a_head_that_is_no_promotion_is_unreadable_naming_it() {
         let (_, head, _) = digests();
-        let (store, ledger) = (FakeStore::new(), FakeLedger::new());
+        let (store, keeper) = (FakeStore::new(), FakeKeeper::new());
         let acceptance = signed(&head, ClaimKind::Acceptance);
-        ledger.append(&stable(), &acceptance, None).unwrap();
-        match follow(&store, &ledger, &stable(), &channel_name(), None) {
+        keeper.append(&stable(), &acceptance, None).unwrap();
+        match follow(&store, &keeper, &stable(), &channel_name(), None) {
             Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains(acceptance.digest().as_str()), "{u:?}")
             }
@@ -200,15 +200,15 @@ mod tests {
     }
 
     #[test]
-    fn a_chain_read_as_last_read_is_unreadable_with_the_ledgers_words_and_the_store_asked_nothing()
+    fn a_chain_read_as_last_read_is_unreadable_with_the_keepers_words_and_the_store_asked_nothing()
     {
         let (before, head, _) = digests();
-        let (store, ledger) = (FakeStore::new(), ledger(&before, &head));
-        ledger.chain(&stable()).unwrap();
-        ledger.unreachable("ref unreadable");
-        match follow(&store, &ledger, &stable(), &channel_name(), Some(&before)) {
+        let (store, keeper) = (FakeStore::new(), keeper(&before, &head));
+        keeper.chain(&stable()).unwrap();
+        keeper.unreachable("ref unreadable");
+        match follow(&store, &keeper, &stable(), &channel_name(), Some(&before)) {
             Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source.seam, Seam::Ledger);
+                assert_eq!(u.source.seam, Seam::Keeper);
                 assert_eq!(u.what, "the chain of stable");
                 assert_eq!(u.said.as_deref(), Some("ref unreadable"));
             }
@@ -220,10 +220,10 @@ mod tests {
     #[test]
     fn a_name_already_at_the_heads_digest_is_answered_there() {
         let (before, head, _) = digests();
-        let (store, ledger) = (FakeStore::new(), ledger(&before, &head));
+        let (store, keeper) = (FakeStore::new(), keeper(&before, &head));
         store.name(&channel_name(), &head, None).unwrap();
         assert_eq!(
-            follow(&store, &ledger, &stable(), &channel_name(), Some(&before)),
+            follow(&store, &keeper, &stable(), &channel_name(), Some(&before)),
             Ok(Followed::There { at: head.clone() })
         );
         assert_eq!(names(&store), 2, "more than the caller's move was asked");
@@ -297,8 +297,8 @@ mod tests {
             asked: Cell::new(0),
         };
         store.inner.name(&channel_name(), &other, None).unwrap();
-        let ledger = ledger(&before, &head);
-        match follow(&store, &ledger, &stable(), &channel_name(), Some(&before)) {
+        let keeper = keeper(&before, &head);
+        match follow(&store, &keeper, &stable(), &channel_name(), Some(&before)) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::NameAt {

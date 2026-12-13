@@ -8,14 +8,14 @@
 //! step writes only what the bound root lacks, so a carry again writes
 //! nothing, and a carry that stopped partway is carried again by the next
 //! (a-name-moves-only-from-the-digest-it-is-expected-at). No cache entry is
-//! carried, and the store and the ledger are reached through their seams
+//! carried, and the store and the keeper are reached through their seams
 //! alone (the-core-names-no-outside-system,
 //! each-seam-is-reached-through-one-interface).
 
 use serde::Serialize;
 use timber_seams::{
     channel_name, moved_name, version_name, ChannelId, Declarations, Digest, Envelope, Held,
-    Ledger, MovedTo, Name, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
+    Keeper, MovedTo, Name, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
 };
 
 use crate::repair::{from_source, head_of};
@@ -64,11 +64,11 @@ pub fn root(
     let recorded = history.roots(landed)?;
     let Some(last) = recorded.last().map(RepositoryName::lowercased) else {
         history.record_root(landed, &bound)?;
-        seams.ledger.across(std::slice::from_ref(&bound));
+        seams.keeper.across(std::slice::from_ref(&bound));
         return Ok(Some(Rooted::Recorded { root: bound }));
     };
     if last == bound {
-        seams.ledger.across(&recorded);
+        seams.keeper.across(&recorded);
         return Ok(None);
     }
 
@@ -82,13 +82,13 @@ pub fn root(
             repository: &last,
             store: left.store.as_ref(),
             source: &left.source,
-            ledger: left.ledger.as_ref(),
+            keeper: left.keeper.as_ref(),
         },
         Root {
             repository: &bound,
             store: seams.store.as_ref(),
             source: &source,
-            ledger: seams.ledger.as_ref(),
+            keeper: seams.keeper.as_ref(),
         },
         &roots,
         &versions,
@@ -102,12 +102,12 @@ pub fn root(
 /// `landed`, oldest first, so it reads each chain across them and the
 /// chain of a moved repository goes on from the head the root left holds
 /// (a-root-left-refuses-every-write-of-history). A carry appends nothing
-/// to the ledger: the channel's next move names that head as its
+/// to the keeper: the channel's next move names that head as its
 /// predecessor.
 pub fn hand_roots(seams: &Seams, history: &History, landed: &Landed) -> SeamResult<()> {
     let roots = history.roots(landed)?;
     if !roots.is_empty() {
-        seams.ledger.across(&roots);
+        seams.keeper.across(&roots);
     }
     Ok(())
 }
@@ -186,13 +186,13 @@ fn moved_away(store: &dyn Store, source: &Source, from: &RepositoryName, at: &Di
 }
 
 /// One root of a carry: the repository whose root it is, its store with
-/// the source a copy's answers name it by, and the ledger over it.
+/// the source a copy's answers name it by, and the keeper over it.
 #[derive(Clone, Copy)]
 pub struct Root<'a> {
     pub repository: &'a RepositoryName,
     pub store: &'a dyn Store,
     pub source: &'a Source,
-    pub ledger: &'a dyn Ledger,
+    pub keeper: &'a dyn Keeper,
 }
 
 impl<'a> Root<'a> {
@@ -266,7 +266,7 @@ pub enum ChannelCarried {
 /// `versions`, the names the record claims, and `channels`, each the
 /// policy answers, in order
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). The
-/// bound ledger is handed `roots` first, oldest first, the record's and
+/// bound keeper is handed `roots` first, oldest first, the record's and
 /// the bound one last, so it reads each chain across them as the keeper
 /// of a moved repository does before any chain is read; a keeper bound
 /// with no roots, as the host's bindings bind it, reads the head left
@@ -274,9 +274,9 @@ pub enum ChannelCarried {
 /// mark is written into the root left next, `moved` from nothing at bytes
 /// naming `to`; one naming another root refuses the carry naming it. Each
 /// version is then copied, one the root left does not hold passed over;
-/// and each channel's chain read from the root left's ledger, as its
+/// and each channel's chain read from the root left's keeper, as its
 /// source holds it, its name made in the bound store at its head's index,
-/// and the bound ledger's chain checked to hold that head. It reads no git
+/// and the bound keeper's chain checked to hold that head. It reads no git
 /// and no policy, and nothing of the cache.
 pub fn history(
     from: Root,
@@ -285,7 +285,7 @@ pub fn history(
     versions: &[Name],
     channels: &[ChannelId],
 ) -> SeamResult<Carried> {
-    to.ledger.across(roots);
+    to.keeper.across(roots);
     let mark = mark(from, to)?;
 
     let mut carried_versions = Vec::new();
@@ -347,15 +347,15 @@ fn mark(from: Root, to: Root) -> SeamResult<Marked> {
 }
 
 /// The carry's last step: `channel` carried: its chain read from the root
-/// left's ledger, `None` where it holds none; its name made at the head's
+/// left's keeper, `None` where it holds none; its name made at the head's
 /// index in the bound store from nothing; a name elsewhere left where it
-/// is where the bound ledger's chain holds the head left; the bound
-/// ledger's chain then read, which must hold the head left, or the carry
+/// is where the bound keeper's chain holds the head left; the bound
+/// keeper's chain then read, which must hold the head left, or the carry
 /// is refused as a fork naming both heads, whether the name was made now,
 /// held already or found elsewhere
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> SeamResult<Option<CarriedChannel>> {
-    let left = match from_source(from.ledger, channel) {
+    let left = match from_source(from.keeper, channel) {
         Ok(claims) => claims,
         Err(SeamError::Absent(_)) => return Ok(None),
         Err(not) => return Err(not),
@@ -377,7 +377,7 @@ fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> SeamResult<Option
         Err(not) => return Err(not),
     };
 
-    let bound = match from_source(to.ledger, channel) {
+    let bound = match from_source(to.keeper, channel) {
         Ok(claims) => claims,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),

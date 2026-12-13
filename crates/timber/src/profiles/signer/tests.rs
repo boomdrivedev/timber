@@ -49,7 +49,7 @@ fn binding_of(
         data.map(Path::as_os_str),
         repository,
         command,
-        &crate::profiles::ledger::drive::open::local(),
+        &crate::profiles::keeper::drive::open::local(),
         &KeeperPlace {
             state: dir.join("state/timber"),
             accounts: None,

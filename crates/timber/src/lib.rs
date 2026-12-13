@@ -15,7 +15,7 @@
 //! the repository's policy file ([`bindings`]): on a host with no
 //! bindings file they answer absent naming it, and a broken one
 //! unreadable, each in its own form and with its own exit. `status` is
-//! bound to the landing, the policy, the ledger and the store, opened and
+//! bound to the landing, the policy, the keeper and the store, opened and
 //! never made, a store that cannot be opened answering every operation
 //! with the opening's words, and every signer verify-only, reaching no
 //! service; on a host with no bindings file, to the givens
@@ -23,9 +23,9 @@
 //! cannot make is its channels' answer, and the host's record answers
 //! beside it
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-//! `policy` is bound to the landing, the policy and the ledger, with no
+//! `policy` is bound to the landing, the policy and the keeper, with no
 //! store and no signer, and a binding it cannot make is its answer.
-//! `apply` is bound to the landing, the policy and the ledger, signing
+//! `apply` is bound to the landing, the policy and the keeper, signing
 //! its report as the host's signer, with the store opened and never made
 //! and every target profile built beside it, and a binding it cannot make
 //! is its answer. `timber serve` is the host's one serving process,
@@ -89,7 +89,7 @@ pub enum Command {
     /// drive's export under the trusted root --trust gives alone.
     Verify(commands::verify::VerifyArgs),
     /// Where each channel is and the promotions that put it there, from
-    /// the ledger, beside the versions this host published, from its own
+    /// the keeper, beside the versions this host published, from its own
     /// record.
     Status(commands::status::StatusArgs),
     /// Render the cache entries a landed revision's passing verdicts name
@@ -104,7 +104,7 @@ pub enum Command {
     /// store and git.
     Rebuild(commands::rebuild::RebuildArgs),
     /// Move a channel to a version of its component, judged under the
-    /// channel's policy and held by the ledger before the store follows,
+    /// channel's policy and held in the promotion chain before the store follows,
     /// or back to the version it moved from.
     Promote(commands::promote::PromoteArgs),
     /// The policy's move, which main's CI job runs after its publish: each

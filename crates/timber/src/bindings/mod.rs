@@ -189,12 +189,12 @@ use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    IsLanded, Landing, Ledger, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots,
+    IsLanded, Keeper, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots,
     Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target, TargetProfile, Verdicts,
     Version,
 };
 
-use crate::profiles::ledger::drive::client::{self, Client, Starter};
+use crate::profiles::keeper::drive::client::{self, Client, Starter};
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::{profiles, Binding};
@@ -804,52 +804,52 @@ impl For {
 /// The keeper of prune, which asks none: every operation absent naming
 /// the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-struct NoLedger;
+struct NoKeeper;
 
-impl NoLedger {
+impl NoKeeper {
     fn absent() -> SeamError {
         SeamError::absent(
-            &Source::new(Seam::Ledger, "unbound"),
+            &Source::new(Seam::Keeper, "unbound"),
             "binding of the keeper, which timber prune binds none",
         )
     }
 }
 
-impl Ledger for NoLedger {
+impl Keeper for NoKeeper {
     fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
 
     fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
     fn record(&self, _: &timber_seams::Record) -> SeamResult<()> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
     fn published(
         &self,
         _: Option<&timber_seams::ComponentName>,
     ) -> SeamResult<Vec<timber_seams::Publish>> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
     fn reports(
         &self,
         _: &timber_seams::InstallationName,
         _: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
     fn read(&self) -> SeamResult<timber_seams::Read> {
-        Err(NoLedger::absent())
+        Err(NoKeeper::absent())
     }
 }
 
@@ -910,7 +910,7 @@ pub fn bind(
         xdg_data_home,
         repository,
         command,
-        &crate::profiles::ledger::drive::open::local(),
+        &crate::profiles::keeper::drive::open::local(),
         &KeeperPlace::of(file, home)?,
     )
 }
@@ -941,7 +941,7 @@ impl KeeperPlace {
         )
         .ok_or_else(|| {
             SeamError::absent(
-                &Source::new(Seam::Ledger, "drive"),
+                &Source::new(Seam::Keeper, "drive"),
                 "binding of the keeper: neither XDG_STATE_HOME nor HOME is set to place \
                  timber's state folder",
             )
@@ -1044,7 +1044,7 @@ pub fn bind_in(
     // The keeper: timber's store for the drive, keeping the records of
     // the repository the landing's remote names, opened at its first
     // operation (timbers-records-are-events-of-its-store-for-each-drive).
-    let keeper = Client::of(
+    let client = Client::of(
         &place.state,
         drive,
         named_repository.clone(),
@@ -1052,15 +1052,15 @@ pub fn bind_in(
         place.accounts.as_deref(),
         place.start.clone(),
     );
-    let ledger = || -> SeamResult<Box<dyn Ledger>> { Ok(Box::new(keeper.clone())) };
-    let (bound, ledger, projections, targets) = if command == For::Status {
+    let keeper = || -> SeamResult<Box<dyn Keeper>> { Ok(Box::new(client.clone())) };
+    let (bound, keeper, projections, targets) = if command == For::Status {
         // Status asks the keeper for the chains, the record and the
         // installations' reports; a store that cannot be opened answers why
         // at each operation, and status asks it nothing
         // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
         let bound = profiles::store::bind(store, false, named_repository.clone())
             .unwrap_or_else(Unopened::answering);
-        (bound, ledger()?, BTreeMap::new(), BTreeMap::new())
+        (bound, keeper()?, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Prune {
         // Prune lists and removes cache entries alone: its store reaches
         // the build profile's cache repository as a push's does, and a
@@ -1070,11 +1070,11 @@ pub fn bind_in(
         let build = Some(profiles::build::name());
         let bound = profiles::store::bind_for(store, false, build, true, named_repository.clone())
             .unwrap_or_else(Unopened::answering);
-        let ledger: Box<dyn Ledger> = Box::new(NoLedger);
-        (bound, ledger, BTreeMap::new(), BTreeMap::new())
+        let keeper: Box<dyn Keeper> = Box::new(NoKeeper);
+        (bound, keeper, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Policy {
         let bound = Unopened::absent("binding of the store, which timber policy binds none".into());
-        (bound, ledger()?, BTreeMap::new(), BTreeMap::new())
+        (bound, keeper()?, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Apply {
         // Apply judges the claims attached to the head's index, and each
         // target reads through a store of its own; neither is made
@@ -1087,7 +1087,7 @@ pub fn bind_in(
             &bindings.credentials,
             &bindings.adapters,
         )?;
-        (bound, ledger()?, BTreeMap::new(), targets)
+        (bound, keeper()?, BTreeMap::new(), targets)
     } else {
         // A push's store, after a landing or of what a checkout left,
         // writes cache entries alone, into the bound build profile's cache
@@ -1102,7 +1102,7 @@ pub fn bind_in(
         let packages = bind()?;
         (
             bound,
-            ledger()?,
+            keeper()?,
             profiles::projection::bound(cache, crates, packages, repository),
             BTreeMap::new(),
         )
@@ -1128,7 +1128,7 @@ pub fn bind_in(
             build: profiles::build::bind(repository),
             landing,
             policy: profiles::policy::bind(repository),
-            ledger,
+            keeper,
             signers: match command {
                 For::Status | For::Prune => profiles::signer::unreaching(&instance),
                 _ => profiles::signer::bind(signing, &instance),
@@ -1139,7 +1139,7 @@ pub fn bind_in(
             roots: Box::new(HostRoots {
                 store: store.clone(),
                 repository: named_repository.clone(),
-                keeper,
+                keeper: client,
                 named: named.clone(),
             }),
         },
@@ -1178,7 +1178,7 @@ impl Roots for HostRoots {
         let store = profiles::store::left(&self.store, from, &to)?;
         Ok(RootLeft {
             store,
-            ledger: Box::new(self.keeper.for_root(from)),
+            keeper: Box::new(self.keeper.for_root(from)),
             source: self.named.clone(),
         })
     }
@@ -1292,7 +1292,7 @@ pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<
         data.as_deref(),
         repository,
         command,
-        &crate::profiles::ledger::drive::open::command_drive(drive)?,
+        &crate::profiles::keeper::drive::open::command_drive(drive)?,
         &KeeperPlace::of(&file, home.as_deref())?,
     )
 }

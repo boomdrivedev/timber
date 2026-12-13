@@ -78,7 +78,7 @@ impl Host {
             Some(self.data().as_os_str()),
             repository,
             command,
-            &crate::profiles::ledger::drive::open::local(),
+            &crate::profiles::keeper::drive::open::local(),
             &KeeperPlace {
                 state: self.state(),
                 accounts: None,
@@ -347,7 +347,7 @@ fn claim() -> timber_seams::Claim {
 }
 
 #[test]
-fn a_file_naming_no_ledger_binds_the_keeper_to_the_drives_store() {
+fn a_file_naming_no_keeper_binds_the_keeper_to_the_drives_store() {
     let host = Host::new();
     let repo = repository(&host);
     named_acme_app(&repo);
@@ -358,9 +358,9 @@ fn a_file_naming_no_ledger_binds_the_keeper_to_the_drives_store() {
         !host.state().join("stores").exists(),
         "binding the keeper opened its store"
     );
-    match binding.seams.ledger.chain(&stable()) {
+    match binding.seams.keeper.chain(&stable()) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source.seam, Seam::Ledger);
+            assert_eq!(a.source.seam, Seam::Keeper);
             assert!(a.what.contains("stable"), "{a:?}");
         }
         other => panic!("the keeper answered {other:?}"),
@@ -1128,9 +1128,9 @@ fn refs(repo: &Path) -> Vec<String> {
 /// a chain.
 fn reads_the_drives_store(host: &Host, repo: &Path, binding: &Binding) {
     let before = refs(repo);
-    match binding.seams.ledger.chain(&stable()) {
+    match binding.seams.keeper.chain(&stable()) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source, Source::new(Seam::Ledger, "drive, timber_local"));
+            assert_eq!(a.source, Source::new(Seam::Keeper, "drive, timber_local"));
         }
         other => panic!("the keeper answered {other:?}"),
     }
@@ -1142,7 +1142,7 @@ fn reads_the_drives_store(host: &Host, repo: &Path, binding: &Binding) {
 }
 
 #[test]
-fn no_ledger_table_keeps_the_chain_in_the_drives_store_and_reaches_no_remote() {
+fn a_file_with_no_keeper_keeps_the_chain_in_the_drives_store_and_reaches_no_remote() {
     let host = Host::new();
     let (repo, _) = committed(&host, None);
     git2::Repository::open(&repo)
@@ -1194,9 +1194,9 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
 /// repository, answers unreadable naming the landing's remote, its store
 /// unopened.
 fn unnamed_keeper(binding: &Binding) {
-    match binding.seams.ledger.chain(&stable()) {
+    match binding.seams.keeper.chain(&stable()) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger);
+            assert_eq!(u.source.seam, Seam::Keeper);
             assert!(u.what.contains("landing's remote"), "{u:?}");
         }
         other => panic!("the keeper of no named repository answered {other:?}"),
@@ -1511,7 +1511,7 @@ fn prunes_registry_store_reaches_the_cache_repository_alone() {
 }
 
 #[test]
-fn prune_binds_no_ledger_and_reaches_no_signer() {
+fn prune_binds_no_keeper_and_reaches_no_signer() {
     let host = Host::new();
     let repo = repository(&host);
     let layout = host.dir.path().join("layout");
@@ -1531,12 +1531,12 @@ fn prune_binds_no_ledger_and_reaches_no_signer() {
         }
     }
     let stable = ChannelId::new(None, ChannelName::new("stable"));
-    match binding.seams.ledger.chain(&stable) {
+    match binding.seams.keeper.chain(&stable) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source.seam, Seam::Ledger);
+            assert_eq!(a.source.seam, Seam::Keeper);
             assert!(a.what.contains("binding of the keeper"), "{a:?}");
         }
-        other => panic!("prune's ledger answered {other:?}"),
+        other => panic!("prune's keeper answered {other:?}"),
     }
     assert!(binding.seams.projections.is_empty());
     assert!(binding.seams.targets.is_empty());
