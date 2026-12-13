@@ -26,12 +26,12 @@ tasks:
   # they keep cargo's `target` (root:targets).
   typecheck:
     command: 'cargo check -p timber --all-targets --all-features'
-    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p timber --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The drive profile's events, src/profiles/ledger/drive/events/, are
@@ -53,9 +53,11 @@ tasks:
   # The crate's unit and seam tiers are `test`, the task every Rust
   # project inherits (.moon/tasks/rust.yml): the library's tests and the
   # profiles' program, `tests/profiles`. The drive profile's unit test
-  # reads schema/ and the example's check, so they are its inputs too.
+  # reads schema/ and the example's check, so they are its inputs too, and
+  # the policy file profile's test timbers_own_policy_reads reads timber's
+  # own policy.
   test:
-    inputs: ['/schema/**/*', 'examples/**/*']
+    inputs: ['/schema/**/*', 'examples/**/*', '/.config/timber.toml']
   #
   # `test-files`, which it inherits too, builds the binary, so it builds in
   # a target folder of its own (root:targets), which
@@ -229,3 +231,30 @@ tasks:
     inputs: ['$TIMBER_TOOLS_CACHIX', '$TIMBER_TOOLS_CACHIX_CLI']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/cachix'}
     tags: [check-cachix]
+  # The release's archives, one for each Linux system, `timber` packed
+  # alone as dist/timber-<system>.tar.gz by dist.sh: the binary tier, which
+  # main's gate requires, each on its own system on timber's pool, and no
+  # bolt's gate does
+  # (`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`).
+  # Each refuses a host of another system. Their inputs are everything a
+  # version of timber is made from, and the script: the crates, the
+  # schema, the toolchain, the plugins and the flake, which the Boomdrive
+  # set takes at a version's tag (`plugins-come-from-the-tools-flake`).
+  # timber's policy names the same paths as the component's
+  # (.config/timber.toml), so each landing that changes a version builds
+  # the archives again. Each builds in a target folder of its own
+  # (root:targets).
+  dist-x86_64-linux:
+    command: 'sh crates/timber/dist.sh x86_64-linux'
+    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
+    outputs: ['dist/timber-x86_64-linux.tar.gz']
+    tags: [check-binary]
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dist-x86_64-linux'}
+    options: {runFromWorkspaceRoot: true}
+  dist-aarch64-linux:
+    command: 'sh crates/timber/dist.sh aarch64-linux'
+    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
+    outputs: ['dist/timber-aarch64-linux.tar.gz']
+    tags: [check-binary]
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dist-aarch64-linux'}
+    options: {runFromWorkspaceRoot: true}
