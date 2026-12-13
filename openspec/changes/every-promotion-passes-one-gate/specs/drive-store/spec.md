@@ -13,12 +13,12 @@ where it names one, and its `signers` by the policy's names; and
 #### Scenario: A manual stable and an auto beta
 
 - **WHEN** a policy whose acceptance requires a verdict of `set:boot` from `sluice`, whose `stable` is manual, bound to `beta`, requires a review from `qa` and names the approver `chuck`, listed as `mbr_7Q2@acme`, and whose `beta` writes no line, is recorded
-- **THEN** its `Declared` event names `beta` with `policy` `"auto"`, `require` the verdict of `set:boot` by `sluice` and `approvers` empty, and `stable` with `policy` `"manual"`, `require` that verdict and then the review by `qa`, and `approvers` `["mbr_7Q2"]`
+- **THEN** its `Declared` event names `beta` with `policy` `"auto"`, `require` the verdict of `set:boot` by `sluice` and no `approvers`, and `stable` with `policy` `"manual"`, `require` that verdict and then the review by `qa`, and `approvers` `["mbr_7Q2"]`
 
 #### Scenario: A manual channel that names no approver
 
 - **WHEN** a policy whose `stable` is manual and names no approvers is recorded
-- **THEN** its `Declared` event names `stable` with `policy` `"manual"` and `approvers` empty
+- **THEN** its `Declared` event names `stable` with `policy` `"manual"` and no `approvers`, which reads as none named
 
 #### Scenario: The channel a manual installation makes
 
@@ -57,13 +57,13 @@ or more, limits that both ends check
 
 #### Scenario: A promotion policy there is not
 
-- **WHEN** a `Declared` event whose channel names `policy` `"sometimes"` is committed
-- **THEN** the commit is refused naming the event and the reason, and the store holds none of the commit's events
+- **WHEN** a `Declared` event whose channel names `policy` `"sometimes"` is checked against version 1
+- **THEN** version 1 refuses it naming the event, and timber's event for version 1 has no word for it to write
 
 #### Scenario: A claim kind there is not
 
-- **WHEN** a `Declared` event whose channel's `require` names the kind `"vibe"` is committed
-- **THEN** the commit is refused naming the event and the reason, and the store holds none of the commit's events
+- **WHEN** a `Declared` event whose channel's `require` names the kind `"vibe"` is checked against version 1
+- **THEN** version 1 refuses it naming the event, and timber's event for version 1 has no word for it to write
 
 #### Scenario: Every claim kind written and read back
 

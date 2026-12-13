@@ -20,7 +20,7 @@ each task's check is its own.
 
 ## 3. The specs
 
-- [ ] 3.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate every-promotion-passes-one-gate --strict` and `devenv shell -- moon run root:changes`.
+- [x] 3.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate every-promotion-passes-one-gate --strict` and `devenv shell -- moon run root:changes`.
 
 ## Workflow follow-up
 
