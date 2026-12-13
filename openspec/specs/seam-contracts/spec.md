@@ -174,7 +174,7 @@ any, beside timber's own (59, core.19).
 #### Scenario: What each refusal names
 
 - **WHEN** a name is refused because it is at another digest (70), an append because its predecessor is not the head (120), an ensure because outputs could not be made (74), or a verify because no signer the policy names made the attestation (80)
-- **THEN** the refusal names, in turn, the digest the name is at or that it is at nothing, the claim at the head, each output not made, and the signers it was checked against
+- **THEN** the refusal names, in turn, the digest the name is at or that it is at nothing, the claim at the head and the promotion refused, each output not made, and the signers it was checked against
 
 ### Requirement: The store's contract
 
@@ -405,7 +405,8 @@ build identity, pack to the same bytes (84, 87, 100, 110, 123).
 The keeper SHALL answer append, given a channel with its component, a
 promotion claim and the digest of the promotion it names as its
 predecessor, with the claim held at the head of that channel's chain,
-or refused naming the claim at the head (120); and chain, given a
+or refused naming the claim at the head and the promotion it was given
+(120); and chain, given a
 channel with its component, with every promotion claim of it in order
 from the first, or absent when none is held (121). Two components'
 channels of one name SHALL be two chains (125).
@@ -413,7 +414,7 @@ channels of one name SHALL be two chains (125).
 #### Scenario: An append whose predecessor is not the head
 
 - **WHEN** append is given a predecessor that is not the head of the channel's chain
-- **THEN** it is refused naming the claim at the head, and the chain is unchanged
+- **THEN** it is refused naming the claim at the head and the digest of the promotion it was given, and the chain is unchanged
 
 #### Scenario: A chain read as last read
 
@@ -470,7 +471,7 @@ other audience's answer SHALL carry them.
 
 ### Requirement: The promotion claim's body
 
-A promotion claim's body SHALL be one type defined with the ledger seam,
+A promotion claim's body SHALL be one type defined with the keeper,
 readable by a program and read back the same (57): the channel, the
 component, the version and index it moves to and from or none, the
 predecessor's digest or none, who asked but for a person's move, whose
@@ -498,7 +499,7 @@ the claims that satisfied it, and when, in seconds since the Unix epoch
 A channel's name in the store SHALL be `channel/` and the channel as it
 is spelled: `channel/<channel>` where the repository declares no
 component, and `channel/<component>/<channel>` where it declares
-components; the same for the core and every ledger profile that walks
+components; the same for the core and every keeper profile that walks
 from it, and never the name of a version or a cache entry (3, 125,
 C.14).
 
@@ -964,7 +965,7 @@ as a fork, naming both, never answered by choosing one (105, 122).
 ### Requirement: A chain answered from the copy says when it was read
 
 A chain answered from the copy the host last read, because the source
-holding the ledger did not answer, SHALL say when that copy was read and
+holding the chain did not answer, SHALL say when that copy was read and
 carry the source's words of why it did not answer, a channel the copy
 holds no claim of answered as a chain of no claims saying so, never as
 an absence (60 as amended at boomdrivedev/blueprints b64d367, 61, C.13,
@@ -983,7 +984,7 @@ boomdrivedev/blueprints b64d367, 61, C.13, C.14).
 
 #### Scenario: A chain read from its source
 
-- **WHEN** chain is asked while the source holding the ledger answers
+- **WHEN** chain is asked while the source holding the chain answers
 - **THEN** the answer says it was read from the source
 
 ### Requirement: A claim of another form reads as no promotion

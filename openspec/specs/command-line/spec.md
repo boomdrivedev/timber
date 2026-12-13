@@ -433,7 +433,7 @@ with the worst code among them (51, 54, 57, 99).
 - **WHEN** `timber sync` runs over the fakes for a revision whose verdicts name one build identity the store holds no entry for, in a checkout whose lockfile pins one version the store names nothing of
 - **THEN** it answers the entry and the pin absent, and exits 0
 
-### Requirement: Promote is bound by the host's ledger and signs nothing
+### Requirement: Promote is bound by the host's bindings and signs nothing
 
 `timber promote` SHALL be bound by the host's bindings file or the
 givens: the landing, the policy, the store opened and never made, the

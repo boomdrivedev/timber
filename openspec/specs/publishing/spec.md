@@ -575,7 +575,7 @@ SHALL be the head left or a claim after it.
 
 #### Scenario: A chain as last read
 
-- **WHEN** the root left's ledger answers `beta`'s chain as last read
+- **WHEN** the root left's keeper answers `beta`'s chain as last read
 - **THEN** the carry is unreadable with its words, and the record still names the root left
 
 #### Scenario: A channel moved on after an earlier carry
@@ -632,7 +632,7 @@ The keeper SHALL read a channel's chain across the roots the record of
 claimed versions names, oldest first, each root's promotions in the
 order they were appended, and SHALL append under the bound root alone.
 A carry SHALL hand the keeper those roots, the bound one last, before
-it reads any chain, and SHALL append nothing to the ledger (105, 120,
+it reads any chain, and SHALL append nothing to the promotion chain (105, 120,
 121).
 
 #### Scenario: A move read across its roots
