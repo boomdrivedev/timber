@@ -12,7 +12,7 @@ trial does (design.md, Migration Plan).
 
 ## 1. The Linux archives
 
-- [ ] 1.1 `rust-toolchain.toml` lists `x86_64-unknown-linux-musl` and
+- [x] 1.1 `rust-toolchain.toml` lists `x86_64-unknown-linux-musl` and
   `aarch64-unknown-linux-musl` beside `wasm32-unknown-unknown`, and its
   comment says that the two are the Linux archives' static targets,
   which main's gate builds on timber's pool (`crates/timber/dist.sh`).
