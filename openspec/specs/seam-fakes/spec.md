@@ -46,7 +46,7 @@ reordered (122).
 #### Scenario: The keeper refuses a stale predecessor
 
 - **WHEN** two promotions are appended to one channel naming the same predecessor
-- **THEN** the first is held at the head and the second is refused naming the first as the head and the second as the promotion it refused
+- **THEN** the first is held at the head and the second is refused naming it
 
 ### Requirement: Scriptable per test
 
@@ -554,15 +554,3 @@ channels are (136).
 
 - **WHEN** a test scripts installations to answer unreadable
 - **THEN** installations answers unreadable carrying the scripted words, and the call is recorded
-
-### Requirement: The fake keeper takes another host's append between a move's appends
-
-The fake keeper SHALL let a test script a promotion that it appends to a
-channel's chain just before its nth append to that channel, as another
-host on the drive appends between two appends of one move, so that the
-nth append is refused as not after the head.
-
-#### Scenario: Another host's claim before the second append
-
-- **WHEN** a test scripts a claim appended to `stable`'s chain before the fake keeper's second append to it, and a first promotion is appended with no predecessor and a second naming the first
-- **THEN** the first is held, the scripted claim is held after it, and the second is refused naming the scripted claim as the head and the second as the promotion it refused

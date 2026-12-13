@@ -349,7 +349,7 @@ bytes, since a request's form is the ecosystem's.
 The keeper's group SHALL hold a keeper to 120 to 122, and to 34, 35 and
 105 as a keeper keeps them: promotions only appended, each after the
 claim it names as predecessor, a stale predecessor refused naming the
-head and the promotion, a fork reported and never chosen; to 125: two components'
+head, a fork reported and never chosen; to 125: two components'
 channels of one name kept as two chains; and to 60 and 61 as C.13 and
 C.14 keep them: a chain the keeper cannot reach answered as last read,
 saying when, an empty chain as any other, and never appended to.
@@ -362,7 +362,7 @@ saying when, an empty chain as any other, and never appended to.
 #### Scenario: A stale predecessor
 
 - **WHEN** a promotion names as its predecessor a claim that is no longer the head
-- **THEN** the append is refused naming the claim at the head and the promotion's digest, and the chain is unchanged
+- **THEN** the append is refused naming the claim at the head, and the chain is unchanged
 
 #### Scenario: A fork
 
@@ -566,7 +566,7 @@ version to 21 to 24, 65, 123 and 124.
 ### Requirement: Status over the fakes
 
 The status group SHALL hold status to 58, 60, 61 and 62: answered from
-what the host keeps and what the keeper and the store answer, with no
+what the host keeps and what the ledger and the store answer, with no
 signer or target asked, and nothing written but the host's copy.
 
 #### Scenario: Status after a publish
@@ -795,28 +795,28 @@ none scenario to one that has one.
 
 ### Requirement: Promotion over the fakes
 
-The promotion group SHALL hold the core's promotion over the fakes: S6 as
-far as the keeper goes, a person's move of `stable` signed by a member
+The ledger's group SHALL hold the core's promotion over the fakes: S6 as
+far as the ledger goes, a person's move of `stable` signed by a member
 the policy names as its approver to a version carrying the claims each
 version requires and a rebuild by a second signer the policy for
-`stable` requires, the move in the chain before the store, the claim
+`stable` requires, the move in the ledger before the store, the claim
 attached to the index and `stable`'s name at it (33, 39, 101); S7 (35,
 105); and S8 (34, 38). Each scenario SHALL cite the clauses it exercises.
 
 #### Scenario: S6 over the fakes
 
 - **WHEN** `chuck`, a member and the one approver the policy for `stable` names, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
-- **THEN** the keeper's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person`, no cause and no one who asked, and is attached to the index, and `stable`'s name resolves to it
+- **THEN** the ledger's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person`, no cause and no one who asked, and is attached to the index, and `stable`'s name resolves to it
 
 #### Scenario: S7 over the fakes
 
 - **WHEN** a promotion names `stable` at a version it has left
-- **THEN** it is refused naming the version `stable` is at, and the keeper and the store are asked to write nothing
+- **THEN** it is refused naming the version `stable` is at, and the ledger and the store are asked to write nothing
 
 #### Scenario: S8 over the fakes
 
 - **WHEN** `stable` is moved back to the version before
-- **THEN** the chain holds both moves, and the newer version's index and claims are still read by digest
+- **THEN** the ledger holds both moves, and the newer version's index and claims are still read by digest
 
 #### Scenario: The register after this unit
 
@@ -1310,13 +1310,13 @@ applicable to the other.
 
 ### Requirement: Promotion's refusals, its store and its reading over the fakes
 
-The promotion group SHALL also hold over the fakes a bound channel taking
+The ledger's group SHALL also hold over the fakes a bound channel taking
 a version its bound channel held and since left, and refusing one it
 never held (37, 83); a version wanting a claim each version or the
 channel requires, and a signer the policy does not let move it, each
 refused naming it and writing nothing (9, 31, 32, 58); a forked chain
-refusing the promotion (105); the store rewritten from the chain (106);
-and a channel read from its chain alone, the store asked
+refusing the promotion (105); the store rewritten from the ledger
+(106); and a channel read from the ledger alone, the store asked
 nothing (101, 60).
 
 #### Scenario: A bound channel over the fakes
@@ -1331,12 +1331,12 @@ nothing (101, 60).
 
 #### Scenario: A forked chain over the fakes
 
-- **WHEN** the fake keeper answers `stable`'s chain with two claims naming one predecessor, and `stable` is promoted
+- **WHEN** the fake ledger answers `stable`'s chain with two claims naming one predecessor, and `stable` is promoted
 - **THEN** the promotion is refused naming both claims, with nothing appended
 
 ### Requirement: Who may promote a given channel, over the fakes
 
-The promotion group SHALL hold a person's move of a given channel that
+The ledger's group SHALL hold a person's move of a given channel that
 names no approvers counted only where its signer is a member the policy
 lets claim a promotion, refusing any other signer (32, 9), and a
 person's move signed by a member the channel's approvers do not name
@@ -1514,7 +1514,7 @@ requires, which moves nothing and is recorded, playing S5 (9, 28)
 #### Scenario: S3, a version a publish offered moves beta
 
 - **WHEN** the suite publishes a version whose index carries every claim each version requires and every claim the policy for `beta` requires, each artifact's provenance made by `ci` in a run on the governed branch at the version's revision, then runs `timber follow` of it on a host signing as `ci`, one of `beta`'s promoters, in a run on that branch
-- **THEN** the keeper's append comes before every store write, `beta`'s chain holds one promotion signed by `ci`, naming its asker `ci` and its cause the publish, the version's revision and the index its name resolved to, the claim is attached to that index and `beta`'s name resolves to it, every digest is as the publish answered, and no acceptance is attached anywhere
+- **THEN** the ledger's append comes before every store write, `beta`'s chain holds one promotion signed by `ci`, naming its asker `ci` and its cause the publish, the version's revision and the index its name resolved to, the claim is attached to that index and `beta`'s name resolves to it, every digest is as the publish answered, and no acceptance is attached anywhere
 
 #### Scenario: S5, a version wanting a claim each version requires
 
@@ -1638,7 +1638,7 @@ in the commit that takes the gate's group away, and 28, 29, 30, 107 and
 
 The suite SHALL hold its scenarios in groups: one per seam of Part B,
 one for the binding, and one per part of the core (version, publish,
-verify, status, surfaces, follow, check, promotion, cache, record,
+verify, status, surfaces, follow, check, ledger, cache, record,
 layouts). Each group SHALL end at a marker, and a later unit SHALL add
 its scenarios below its group's marker and change no scenario above it.
 A group with nothing yet SHALL exist with its marker.
@@ -1655,7 +1655,7 @@ A group with nothing yet SHALL exist with its marker.
 
 ### Requirement: The channels the policy gives and makes, over the fakes
 
-The policy's move's and the promotion groups SHALL hold the core to the
+The policy's move's and the ledger's groups SHALL hold the core to the
 channels the policy gives and makes: `timber follow` moving each auto
 channel of the published component alone, one bound to another only to
 what its bound channel held and after it, reading no channel from the
@@ -1667,7 +1667,7 @@ may claim a promotion (32, 33).
 #### Scenario: beta of one component
 
 - **WHEN** the fake policy lists `beta` of `lib` and of `web`, both auto, and `timber follow` is run for a version of `lib` a publish offered
-- **THEN** `beta` of `lib` moves and `beta` of `web` does not, and the keeper holds one chain
+- **THEN** `beta` of `lib` moves and `beta` of `web` does not, and the ledger holds one chain
 
 #### Scenario: An auto channel bound to another
 
@@ -1869,7 +1869,7 @@ their catalogued types.
 
 ### Requirement: A person's move asked and recorded over the fakes
 
-The promotion group SHALL hold over the fakes a person's move asked,
+The ledger's group SHALL hold over the fakes a person's move asked,
 which signs, appends and attaches nothing, then signed by a member the
 fake signer scripts and recorded, the envelope appended as made before
 the store is written (33, 39, 101); and a signed move whose predecessor
@@ -1879,7 +1879,7 @@ is no longer the head, refused naming the head with nothing appended
 #### Scenario: Asked, signed and recorded
 
 - **WHEN** a move of `stable` is asked over the fakes, the fake signer signs the answered move as `chuck`, scripted as a member, and the signed move is recorded
-- **THEN** the ask asked the keeper and the store to write nothing; the record's append comes before every store write, and the chain's head is the envelope `chuck` signed, unchanged
+- **THEN** the ask asked the ledger and the store to write nothing; the record's append comes before every store write, and the chain's head is the envelope `chuck` signed, unchanged
 
 #### Scenario: Recorded after another move
 
@@ -1888,7 +1888,7 @@ is no longer the head, refused naming the head with nothing appended
 
 ### Requirement: A person's move signed by no member over the fakes
 
-The promotion and apply groups SHALL hold over the fakes a person's
+The ledger's and apply's groups SHALL hold over the fakes a person's
 move signed by an identity the fake signer tells as no member, refused
 at its record and at an apply of an installation on its channel, naming
 the signer, with nothing appended and the target asked nothing (9, 32,
@@ -1897,11 +1897,11 @@ the signer, with nothing appended and the target asked nothing (9, 32,
 #### Scenario: A key's person's move recorded
 
 - **WHEN** a move of `stable` is asked over the fakes, signed by `desk`, an approver the fake signer tells as no member, and recorded
-- **THEN** the record is refused naming `desk`, saying a person's move is signed by a member, and the keeper is asked to append nothing
+- **THEN** the record is refused naming `desk`, saying a person's move is signed by a member, and the ledger is asked to append nothing
 
 #### Scenario: A key's person's move at an apply
 
-- **WHEN** the fake keeper answers `stable`'s chain with a person's move `desk` signed at its head, and an installation on `stable` is applied
+- **WHEN** the fake ledger answers `stable`'s chain with a person's move `desk` signed at its head, and an installation on `stable` is applied
 - **THEN** the apply is refused naming `desk`, and the fake target is asked nothing
 
 ### Requirement: The signer group tells a signature under a root as it stood

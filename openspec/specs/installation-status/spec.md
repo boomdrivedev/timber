@@ -55,7 +55,7 @@ once for both parts (40, 88, rule core.50).
 
 #### Scenario: A chain that cannot be read
 
-- **WHEN** the keeper answers the chain of the channel `srv` follows unreadable with its words
+- **WHEN** the ledger answers the chain of the channel `srv` follows unreadable with its words
 - **THEN** what `srv` should run carries that answer verbatim, and its state is unread naming it
 
 ### Requirement: What an installation runs is its newest counted report

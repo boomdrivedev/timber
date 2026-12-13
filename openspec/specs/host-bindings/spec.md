@@ -84,7 +84,7 @@ nothing: a file that is there is never guessed past.
 #### Scenario: No file
 
 - **WHEN** `timber verify <version>` runs on a host with no bindings file
-- **THEN** it is bound to the given layout, the landing the repository is set up for over the given landing remote, the keeper of the drive's store and the host key verify-only, and no bindings file is written
+- **THEN** it is bound to the given layout, the landing the repository is set up for over the given landing remote, the git ref ledger on that remote and the host key verify-only, and no bindings file is written
 
 #### Scenario: Two landings named
 
@@ -621,7 +621,7 @@ opening's words. Status SHALL write nothing to bind the given bindings
 #### Scenario: A clone with no remote and no layout
 
 - **WHEN** status is bound on a host with no bindings file and no given layout, in a clone with no remote
-- **THEN** the landing is the plain branch with no remote, the keeper answers each operation unreadable naming the landing's remote, and no file or directory is made
+- **THEN** the landing is the plain branch and the ledger the git ref, each with no remote, and no file or directory is made
 
 ### Requirement: The given store is the layout in the data directory
 
@@ -680,7 +680,7 @@ none, since a layout places no name by repository (C.1, C.2).
 - **WHEN** a host bound to a layout publishes
 - **THEN** the binding answers no root
 
-### Requirement: A root left is bound with the host's store and keeper
+### Requirement: A root left is bound with the host's store and ledger
 
 Asked for a root the repository left, a binding to a registry SHALL
 bind a registry store for it under the same registry and root, reading
@@ -696,7 +696,7 @@ from the bound root's (61, 62).
 #### Scenario: A root left with the git ref ledger
 
 - **WHEN** a host whose file names no `[ledger]` binds the root left `acme/app`
-- **THEN** its keeper reads the chains of `acme/app` in the drive's store, and no ref under `refs/timber/ledger/` of the repository is read
+- **THEN** its keeper reads the chains of `acme/app` in the drive's store, and no ledger ref of the repository is read
 
 ### Requirement: Prune binds the landing, the policy and the store's cache alone
 
