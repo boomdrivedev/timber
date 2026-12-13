@@ -1,8 +1,10 @@
 ---
-// The close: one call to start, in the cloud or on one machine, then the
-// page's foot: timber's line, the page's own sections, the cloud's pricing
-// and sign-in, the documentation, the source and the design book, and that
-// timber is part of Boomdrive. The cloud's addresses are src/app.ts's.
+// The close: one call to start, in the cloud or on one machine, with a
+// link to the three questions for a reader who is not sure which, then the
+// page's foot: timber's line, the page's own sections with the routes, the
+// cloud's pricing and sign-in, the documentation, the source and the
+// design book, and that timber is part of Boomdrive. The cloud's addresses
+// are src/app.ts's.
 import { LinkButton } from '@astrojs/starlight/components';
 import { pricing, signUp } from '../../app';
 
@@ -16,7 +18,7 @@ const cloud = new URL(signUp).host;
       <h2 id="close-title" class="sents"><span>Let your teams ship.</span> <span>Keep the proof.</span></h2>
       <p>
         Set up your organization's ledger on {cloud}, or start on your own machine with
-        <code>timber init</code>.
+        <code>timber init</code>. Not sure which? <a href="#routes">Answer three questions</a>.
       </p>
       <div class="actions">
         <LinkButton href={signUp} icon="right-arrow">Get started</LinkButton>
@@ -45,6 +47,7 @@ const cloud = new URL(signUp).host;
           <ul>
             <li><a href="#why">Why timber</a></li>
             <li><a href="#no-cloud">No cloud</a></li>
+            <li><a href="#routes">Choose a route</a></li>
             <li><a href={pricing}>Pricing <span class="ext">&#8599;</span></a></li>
             <li><a href={signUp}>Sign in <span class="ext">&#8599;</span></a></li>
           </ul>
