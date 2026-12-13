@@ -15,9 +15,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppliedBy, Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName, Name,
-    PolicyChannels, Read, RepositoryName, Revision, SeamResult, SignerId, Source, Version,
+    AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim, ClaimKind,
+    ComponentName, DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName,
+    MemberId, Name, NamedSigner, PolicyChannels, PromotionPolicy, Read, RepositoryName, Required,
+    RequiredClaim, Revision, SeamResult, SignerId, Source, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -317,9 +318,16 @@ pub struct PolicyInstallation {
 }
 
 /// A channel in force of a declared policy: its component, the channel
-/// of that component it is bound to or none, and the installations it
-/// comes after, in the order the policy writes them
-/// (a-channel-is-its-component-and-its-name).
+/// of that component it is bound to or none, the installations it comes
+/// after, in the order the policy writes them
+/// (a-channel-is-its-component-and-its-name), and its gate in the gate's
+/// words (a-stores-gate-records-use-the-gates-words): `policy`, whether
+/// the policy's move moves it or it waits for a person's; `require`, each
+/// claim a move into it requires, the claims each version requires first
+/// and then its own, in the order a check judges them; and `approvers`,
+/// the member id of each approver it names, none where it names none. A
+/// channel recorded before the gate's words names no promotion policy, no
+/// claim and no approver, and its gate counts in what a policy declares.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyChannel {
     pub component: ComponentName,
@@ -327,21 +335,89 @@ pub struct PolicyChannel {
     pub bound_to: Option<ChannelName>,
     #[serde(default)]
     pub after: Vec<InstallationName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<PromotionPolicy>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub require: Vec<PolicyClaim>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvers: Vec<MemberId>,
+}
+
+/// A claim a declared policy's channel requires, as the keeper records
+/// it: its kind, the check it is for where it is a verdict, the
+/// installation it is a report of where it is a report, and the signers
+/// that may make it by the names the policy gives them. Who verifies a
+/// signer, and the artifacts a claim is asked of, are the landed policy's
+/// and are left out (a-stores-gate-records-use-the-gates-words).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyClaim {
+    pub kind: ClaimKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installation: Option<InstallationName>,
+    pub signers: Vec<SignerId>,
+}
+
+impl PolicyClaim {
+    /// `claim` as recorded: its kind, check and installation, and each
+    /// signer by its name.
+    pub fn of(claim: &RequiredClaim) -> PolicyClaim {
+        PolicyClaim {
+            kind: claim.kind,
+            check: claim.check.clone(),
+            installation: claim.installation.clone(),
+            signers: claim.signers.iter().map(|s| s.id.clone()).collect(),
+        }
+    }
 }
 
 impl DeclaredPolicy {
     /// The policy that `revision` of `branch` declares, made from the
     /// policy seam's answers: each installation with its channel's
     /// component, and each channel in force with the channel it is bound
-    /// to and the installations it comes after. A given held off is not
-    /// in force and is left out.
+    /// to, the installations it comes after and its gate: its promotion
+    /// policy, `acceptance`, the claims each version requires, and then
+    /// the claims of its own policy, which `policy_for` answers, and the
+    /// member id of each approver its policy names
+    /// (a-stores-gate-records-use-the-gates-words). A given held off is
+    /// not in force and is left out. The first answer of `policy_for` that
+    /// is no policy is the answer.
     pub fn of(
         branch: Branch,
         revision: Revision,
         channels: &PolicyChannels,
         installations: &[DeclaredInstallation],
-    ) -> DeclaredPolicy {
-        DeclaredPolicy {
+        acceptance: &[RequiredClaim],
+        policy_for: impl Fn(&ChannelId) -> SeamResult<Required>,
+    ) -> SeamResult<DeclaredPolicy> {
+        let channels = channels
+            .in_force
+            .iter()
+            .map(|declared| {
+                let required = policy_for(&declared.channel)?;
+                Ok(PolicyChannel {
+                    component: declared.channel.component_name(),
+                    channel: declared.channel.name.clone(),
+                    bound_to: declared.bound_to.clone(),
+                    after: declared.after.clone(),
+                    policy: Some(declared.policy),
+                    require: acceptance
+                        .iter()
+                        .chain(required.claims())
+                        .map(PolicyClaim::of)
+                        .collect(),
+                    approvers: required
+                        .approvers()
+                        .and_then(Approvers::named)
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(NamedSigner::member_id)
+                        .collect(),
+                })
+            })
+            .collect::<SeamResult<_>>()?;
+        Ok(DeclaredPolicy {
             branch,
             revision,
             installations: installations
@@ -354,17 +430,8 @@ impl DeclaredPolicy {
                     address: installation.address.clone(),
                 })
                 .collect(),
-            channels: channels
-                .in_force
-                .iter()
-                .map(|declared| PolicyChannel {
-                    component: declared.channel.component_name(),
-                    channel: declared.channel.name.clone(),
-                    bound_to: declared.bound_to.clone(),
-                    after: declared.after.clone(),
-                })
-                .collect(),
-        }
+            channels,
+        })
     }
 
     /// Whether `other` declares the same installations and channels as
@@ -560,7 +627,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        arbitrary, round_trip, DeclaredChannel, HeldChannel, PromotionPolicy, Signature, IN_TOTO,
+        arbitrary, round_trip, AskedOf, DeclaredChannel, HeldChannel, Root, SeamError, Signature,
+        IN_TOTO,
     };
 
     fn promotion() -> Promotion {
@@ -718,43 +786,137 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_declared_policy_is_made_from_the_policys_answers() {
-        let channels = PolicyChannels {
+    fn listed(id: &str, verified_by: &str, kinds: &[ClaimKind], root: Option<&str>) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: verified_by.into(),
+            kinds: kinds.to_vec(),
+            checks: vec![],
+            root: root.map(|name| Root {
+                name: name.into(),
+                bytes: b"{}".to_vec(),
+            }),
+        }
+    }
+
+    fn chuck() -> NamedSigner {
+        listed(
+            "chuck",
+            "mbr_7Q2@acme",
+            &[ClaimKind::Promotion],
+            Some("acme"),
+        )
+    }
+
+    fn required(
+        kind: ClaimKind,
+        check: Option<&str>,
+        installation: Option<&str>,
+        by: &str,
+    ) -> RequiredClaim {
+        RequiredClaim {
+            kind,
+            check: check.map(Check::new),
+            installation: installation.map(InstallationName::new),
+            signers: vec![listed(by, "ssh-ed25519 AAAAC3Nza", &[kind], None)],
+            asked_of: AskedOf::Every,
+        }
+    }
+
+    fn recorded(
+        kind: ClaimKind,
+        check: Option<&str>,
+        installation: Option<&str>,
+        by: &str,
+    ) -> PolicyClaim {
+        PolicyClaim {
+            kind,
+            check: check.map(Check::new),
+            installation: installation.map(InstallationName::new),
+            signers: vec![SignerId::new(by)],
+        }
+    }
+
+    fn test_by_landing() -> RequiredClaim {
+        required(ClaimKind::Verdict, Some("test"), None, "landing")
+    }
+
+    fn gate(claims: Vec<RequiredClaim>, approvers: Approvers) -> Required {
+        Required::Channel {
+            claims,
+            bound_to: None,
+            promoted_by: vec![],
+            approvers,
+        }
+    }
+
+    /// The policy for each channel of [`in_force`], as the policy seam
+    /// answers it: `stable` requires a review from `qa` and names `chuck`,
+    /// `eu` requires a report of `us` from `deployer`, and every other
+    /// names no claim and no approver.
+    fn policy_for(channel: &ChannelId) -> SeamResult<Required> {
+        Ok(match channel.name.as_str() {
+            "stable" => gate(
+                vec![required(ClaimKind::Review, None, None, "qa")],
+                Approvers::Named(vec![chuck()]),
+            ),
+            "eu" => gate(
+                vec![required(ClaimKind::Report, None, Some("us"), "deployer")],
+                Approvers::NoneNamed(vec![chuck()]),
+            ),
+            _ => gate(vec![], Approvers::NoneNamed(vec![chuck()])),
+        })
+    }
+
+    fn declared(name: &str, policy: PromotionPolicy, bound_to: Option<&str>) -> DeclaredChannel {
+        DeclaredChannel {
+            channel: lib(name),
+            policy,
+            bound_to: bound_to.map(ChannelName::new),
+            after: vec![],
+            prereleases: false,
+        }
+    }
+
+    /// `beta` auto, `edge` manual naming no approver, `eu` after `us`,
+    /// `prod` manual and `stable` manual bound to `beta`, in force, and
+    /// the given `nightly` held off.
+    fn in_force() -> PolicyChannels {
+        PolicyChannels {
             in_force: vec![
+                declared("beta", PromotionPolicy::Auto, None),
+                declared("edge", PromotionPolicy::Manual, None),
                 DeclaredChannel {
-                    channel: lib("beta"),
-                    policy: PromotionPolicy::Auto,
-                    bound_to: None,
-                    after: vec![],
-                    prereleases: false,
-                },
-                DeclaredChannel {
-                    channel: lib("eu"),
-                    policy: PromotionPolicy::Auto,
-                    bound_to: Some(ChannelName::new("us")),
                     after: vec![InstallationName::new("us")],
-                    prereleases: false,
+                    ..declared("eu", PromotionPolicy::Auto, Some("us"))
                 },
-                DeclaredChannel {
-                    channel: lib("prod"),
-                    policy: PromotionPolicy::Manual,
-                    bound_to: None,
-                    after: vec![],
-                    prereleases: false,
-                },
+                declared("prod", PromotionPolicy::Manual, None),
+                declared("stable", PromotionPolicy::Manual, Some("beta")),
             ],
             held: vec![HeldChannel {
-                channel: DeclaredChannel {
-                    channel: lib("stable"),
-                    policy: PromotionPolicy::Manual,
-                    bound_to: Some(ChannelName::new("beta")),
-                    after: vec![],
-                    prereleases: false,
-                },
-                switch: "stable = {}".into(),
+                channel: declared("nightly", PromotionPolicy::Auto, Some("beta")),
+                switch: "nightly = {}".into(),
             }],
-        };
+        }
+    }
+
+    fn made(
+        revision: &str,
+        channels: &PolicyChannels,
+        policy_for: impl Fn(&ChannelId) -> SeamResult<Required>,
+    ) -> SeamResult<DeclaredPolicy> {
+        DeclaredPolicy::of(
+            Branch::new("main"),
+            Revision::new(revision),
+            channels,
+            &[],
+            &[test_by_landing()],
+            policy_for,
+        )
+    }
+
+    #[test]
+    fn a_declared_policy_is_made_from_the_policys_answers() {
         let installations = [
             DeclaredInstallation {
                 address: Some(InstallationAddress::new("https://srv.acme.example")),
@@ -769,9 +931,12 @@ mod tests {
         let made = DeclaredPolicy::of(
             Branch::new("main"),
             Revision::new("4f2a9c1"),
-            &channels,
+            &in_force(),
             &installations,
-        );
+            &[test_by_landing()],
+            policy_for,
+        )
+        .unwrap();
         let lib_ = ComponentName::new("lib");
         assert_eq!(made.branch, Branch::new("main"));
         assert_eq!(made.revision, Revision::new("4f2a9c1"));
@@ -794,31 +959,40 @@ mod tests {
                 },
             ]
         );
+        let verdict = || recorded(ClaimKind::Verdict, Some("test"), None, "landing");
+        let channel = |name: &str, policy, bound_to: Option<&str>| PolicyChannel {
+            component: lib_.clone(),
+            channel: ChannelName::new(name),
+            bound_to: bound_to.map(ChannelName::new),
+            after: vec![],
+            policy: Some(policy),
+            require: vec![verdict()],
+            approvers: vec![],
+        };
         assert_eq!(
             made.channels,
             vec![
+                channel("beta", PromotionPolicy::Auto, None),
+                channel("edge", PromotionPolicy::Manual, None),
                 PolicyChannel {
-                    component: lib_.clone(),
-                    channel: ChannelName::new("beta"),
-                    bound_to: None,
-                    after: vec![],
-                },
-                PolicyChannel {
-                    component: lib_.clone(),
-                    channel: ChannelName::new("eu"),
-                    bound_to: Some(ChannelName::new("us")),
                     after: vec![InstallationName::new("us")],
+                    require: vec![
+                        verdict(),
+                        recorded(ClaimKind::Report, None, Some("us"), "deployer"),
+                    ],
+                    ..channel("eu", PromotionPolicy::Auto, Some("us"))
                 },
+                channel("prod", PromotionPolicy::Manual, None),
                 PolicyChannel {
-                    component: lib_,
-                    channel: ChannelName::new("prod"),
-                    bound_to: None,
-                    after: vec![],
+                    require: vec![verdict(), recorded(ClaimKind::Review, None, None, "qa")],
+                    approvers: vec![MemberId::new("mbr_7Q2")],
+                    ..channel("stable", PromotionPolicy::Manual, Some("beta"))
                 },
             ],
-            "the held given `stable` is left out"
+            "the held given `nightly` is left out"
         );
 
+        let nothing_required = |_: &ChannelId| Ok(gate(vec![], Approvers::NoneNamed(vec![])));
         let undeclared = DeclaredPolicy::of(
             Branch::new("main"),
             Revision::new("4f2a9c1"),
@@ -828,7 +1002,10 @@ mod tests {
                 ChannelId::new(None, ChannelName::new("stable")),
                 None,
             )],
-        );
+            &[],
+            nothing_required,
+        )
+        .unwrap();
         assert_eq!(
             undeclared.installations[0].component,
             ComponentName::new("repository")
@@ -839,8 +1016,127 @@ mod tests {
             Revision::new("4f2a9c1"),
             &PolicyChannels::default(),
             &[],
+            &[],
+            nothing_required,
         )
+        .unwrap()
         .declares_nothing());
+    }
+
+    /// A channel's policy that is unreadable or absent is the answer, and
+    /// no policy is made.
+    #[test]
+    fn a_declared_policy_answers_a_channels_policy_that_cannot_be_read() {
+        let source = Source::new(crate::Seam::Policy, "policy file");
+        let bad = SeamError::unreadable(
+            &source,
+            "policy for channel stable of lib",
+            Some("bad table".into()),
+        );
+        let unreadable = |channel: &ChannelId| match channel.name.as_str() {
+            "stable" => Err(bad.clone()),
+            _ => policy_for(channel),
+        };
+        assert_eq!(made("4f2a9c1", &in_force(), unreadable), Err(bad.clone()));
+
+        let gone = SeamError::absent(&source, "policy for channel edge of lib");
+        let absent = |channel: &ChannelId| match channel.name.as_str() {
+            "edge" => Err(gone.clone()),
+            "stable" => Err(bad.clone()),
+            _ => policy_for(channel),
+        };
+        assert_eq!(
+            made("4f2a9c1", &in_force(), absent),
+            Err(gone),
+            "the first answer that is no policy is the answer"
+        );
+    }
+
+    /// Two revisions that declare the same channels with the same gates
+    /// declare the same policy; one whose `stable` is made auto, names
+    /// another approver or requires another claim does not
+    /// (a-stores-gate-records-use-the-gates-words).
+    #[test]
+    fn two_policies_of_two_revisions_declare_the_same() {
+        let first = made("4f2a9c1", &in_force(), policy_for).unwrap();
+        let again = made("7b0e3d9", &in_force(), policy_for).unwrap();
+        assert!(first.declares_the_same(&again));
+
+        let mut auto = in_force();
+        auto.in_force[4].policy = PromotionPolicy::Auto;
+        let made_auto = made("7b0e3d9", &auto, policy_for).unwrap();
+
+        let another = || listed("ana", "mbr_9K4@acme", &[ClaimKind::Promotion], Some("acme"));
+        let with_approver = made("7b0e3d9", &in_force(), |channel: &ChannelId| match channel
+            .name
+            .as_str()
+        {
+            "stable" => Ok(gate(
+                vec![required(ClaimKind::Review, None, None, "qa")],
+                Approvers::Named(vec![chuck(), another()]),
+            )),
+            _ => policy_for(channel),
+        })
+        .unwrap();
+        assert_eq!(
+            with_approver.channels[4].approvers,
+            vec![MemberId::new("mbr_7Q2"), MemberId::new("mbr_9K4")]
+        );
+
+        let with_claim = made("7b0e3d9", &in_force(), |channel: &ChannelId| match channel
+            .name
+            .as_str()
+        {
+            "stable" => Ok(gate(
+                vec![
+                    required(ClaimKind::Review, None, None, "qa"),
+                    required(ClaimKind::Rebuild, None, None, "verifier"),
+                ],
+                Approvers::Named(vec![chuck()]),
+            )),
+            _ => policy_for(channel),
+        })
+        .unwrap();
+
+        for other in [&made_auto, &with_approver, &with_claim] {
+            assert!(!first.declares_the_same(other), "{other:?}");
+        }
+    }
+
+    /// A channel's gate is written in the gate's words and reads back the
+    /// same, and a channel's JSON that names none of them, one recorded
+    /// before them, reads as no promotion policy, no claim and no approver
+    /// (a-stores-gate-records-use-the-gates-words).
+    #[test]
+    fn each_record_and_answer_round_trips_through_json() {
+        let policy = made("4f2a9c1", &in_force(), policy_for).unwrap();
+        let written = serde_json::to_value(Record::Policy(policy.clone())).unwrap();
+        let stable = &written["channels"][4];
+        assert_eq!(stable["policy"], json!("manual"), "{written}");
+        assert_eq!(
+            stable["require"],
+            json!([
+                {"kind": "verdict", "check": "test", "signers": ["landing"]},
+                {"kind": "review", "signers": ["qa"]},
+            ]),
+            "{written}"
+        );
+        assert_eq!(stable["approvers"], json!(["mbr_7Q2"]), "{written}");
+        let beta = &written["channels"][0];
+        assert_eq!(beta["policy"], json!("auto"), "{written}");
+        assert!(beta.get("approvers").is_none(), "{written}");
+        round_trip(Record::Policy(policy));
+
+        let before: PolicyChannel = serde_json::from_value(json!({
+            "component": "lib",
+            "channel": "stable",
+            "bound_to": "beta",
+            "after": [],
+        }))
+        .unwrap();
+        assert_eq!(before.policy, None);
+        assert!(before.require.is_empty());
+        assert!(before.approvers.is_empty());
     }
 
     /// A policy's installation writes its address as given under

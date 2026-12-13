@@ -25,13 +25,17 @@
 //! recorded with none answered with none; and a publish recorded again
 //! with another link, held once with the first
 //! (timbers-records-are-events-of-its-store-for-each-drive,
-//! every-publish-signs-a-link-to-its-landing).
+//! every-publish-signs-a-link-to-its-landing); and each channel's gate: a
+//! policy's gates recorded and read back, and a gate changed by a later
+//! landing, written as a policy of its own
+//! (a-stores-gate-records-use-the-gates-words).
 
 use timber_seams::{
-    canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
-    DeclaredPolicy, Digest, Envelope, HeldReport, InstallationAddress, InstallationName,
-    InstallationReport, Keeper, Link, NotesFrom, PolicyChannel, PolicyInstallation, Publish, Read,
-    Record, Revision, Seam, SeamError, Signature, SignerId, Source, Version, Why, IN_TOTO,
+    canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
+    ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport, InstallationAddress,
+    InstallationName, InstallationReport, Keeper, Link, MemberId, NotesFrom, PolicyChannel,
+    PolicyClaim, PolicyInstallation, PromotionPolicy, Publish, Read, Record, Revision, Seam,
+    SeamError, Signature, SignerId, Source, Version, Why, IN_TOTO,
 };
 
 use crate::seams::{absent, unreadable};
@@ -201,6 +205,18 @@ pub fn scenarios() -> Vec<Scenario<dyn KeeperRig>> {
             plays: None,
             cites: &[60, 61, 63],
             run: a_publish_recorded_again_with_another_link,
+        },
+        Scenario {
+            name: "a policy's gates recorded and read back",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_policys_gates_recorded_and_read_back,
+        },
+        Scenario {
+            name: "a gate changed by a later landing",
+            plays: None,
+            cites: &[61, 63],
+            run: a_gate_changed_by_a_later_landing,
         },
     ]
 }
@@ -740,6 +756,9 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
         channel: ChannelName::new("beta"),
         bound_to: None,
         after: vec![],
+        policy: None,
+        require: vec![],
+        approvers: vec![],
     }];
     declared.extend_from_slice(channels);
     DeclaredPolicy {
@@ -763,6 +782,9 @@ fn eu() -> PolicyChannel {
         channel: ChannelName::new("eu"),
         bound_to: Some(ChannelName::new("us")),
         after: vec![InstallationName::new("us")],
+        policy: None,
+        require: vec![],
+        approvers: vec![],
     }
 }
 
@@ -882,6 +904,77 @@ fn an_address_moved_by_a_later_landing(rig: &dyn KeeperRig) {
         ok(keeper.policies(), "the policies"),
         made,
         "a policy that moves an installation's address alone is not written as a policy of its own"
+    );
+}
+
+/// [`policy`] of `revision` with its gates: `beta` auto, requiring a
+/// verdict of `test` from `landing`, and `stable` of `lib`, bound to
+/// `beta`, `stable_policy`, requiring that verdict and naming `approvers`
+/// (a-stores-gate-records-use-the-gates-words).
+fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> DeclaredPolicy {
+    let verdict = PolicyClaim {
+        kind: ClaimKind::Verdict,
+        check: Some(Check::new("test")),
+        installation: None,
+        signers: vec![SignerId::new("landing")],
+    };
+    let mut gated = policy(
+        revision,
+        &[PolicyChannel {
+            component: ComponentName::new("lib"),
+            channel: ChannelName::new("stable"),
+            bound_to: Some(ChannelName::new("beta")),
+            after: vec![],
+            policy: Some(stable_policy),
+            require: vec![verdict.clone()],
+            approvers: approvers.iter().map(|a| MemberId::new(*a)).collect(),
+        }],
+    );
+    gated.channels[0].policy = Some(PromotionPolicy::Auto);
+    gated.channels[0].require = vec![verdict];
+    gated
+}
+
+/// A policy declaring `beta` auto and `stable` manual, each requiring a
+/// verdict of `test` from `landing`, and `stable` naming the approver
+/// `mbr_7Q2`, recorded: the keeper answers it as given, each channel with
+/// its promotion policy, its claims in order and its approvers
+/// (a-stores-gate-records-use-the-gates-words).
+fn a_policys_gates_recorded_and_read_back(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
+    let made = gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]);
+    ok(
+        keeper.record(&Record::Policy(made.clone())),
+        "the record of a policy with its gates",
+    );
+    assert_eq!(
+        ok(keeper.policies(), "the policies"),
+        [made],
+        "the keeper does not answer each channel's gate as given"
+    );
+}
+
+/// A policy whose `stable` is manual with the approver `mbr_7Q2`, then
+/// the same policy for a later revision with `stable` auto and no
+/// approver: the keeper answers both, in that order, each with its own
+/// gate for `stable`, since a channel's gate counts in what a policy
+/// declares (a-stores-gate-records-use-the-gates-words).
+fn a_gate_changed_by_a_later_landing(rig: &dyn KeeperRig) {
+    let keeper = rig.keeper();
+    let made = [
+        gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]),
+        gated("7b0e3d9", PromotionPolicy::Auto, &[]),
+    ];
+    for policy in &made {
+        ok(
+            keeper.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(keeper.policies(), "the policies"),
+        made,
+        "a policy that changes a channel's gate alone is not written as a policy of its own"
     );
 }
 

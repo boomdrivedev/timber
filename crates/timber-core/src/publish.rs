@@ -305,19 +305,36 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
 
 /// The policy the landed revision declares, its channels and its
 /// installations as the policy seam answers them at it
-/// (the-policy-is-read-from-a-landed-revision), handed to the keeper as
-/// the policy of that revision and its branch; the policy seam's or the
-/// keeper's answer where it cannot be read or held. It starts nothing
-/// the policy names (the-core-starts-nothing-after-an-offer-or-a-landing).
+/// (the-policy-is-read-from-a-landed-revision), each channel with its
+/// gate: the claims each version requires, an absent acceptance requiring
+/// none as a check of a move reads it
+/// (each-check-of-a-move-works-out-the-acceptance), and the channel's
+/// policy at the same revision (a-stores-gate-records-use-the-gates-words);
+/// handed to the keeper as the policy of that revision and its branch;
+/// the policy seam's or the keeper's answer where it cannot be read or
+/// held. It starts nothing the policy names
+/// (the-core-starts-nothing-after-an-offer-or-a-landing).
 fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
-    let channels = seams.policy.channels(landed.revision())?;
-    let installations = seams.policy.installations(landed.revision())?;
+    let revision = landed.revision();
+    let channels = seams.policy.channels(revision)?;
+    let installations = seams.policy.installations(revision)?;
+    let acceptance = match seams.policy.policy_for(revision, &Audience::Acceptance) {
+        Ok(required) => required.claims().to_vec(),
+        Err(SeamError::Absent(_)) => Vec::new(),
+        Err(not) => return Err(not),
+    };
     let policy = DeclaredPolicy::of(
         landed.branch().clone(),
-        landed.revision().clone(),
+        revision.clone(),
         &channels,
         &installations,
-    );
+        &acceptance,
+        |channel| {
+            seams
+                .policy
+                .policy_for(revision, &Audience::Channel(channel.clone()))
+        },
+    )?;
     seams.keeper.record(&Record::Policy(policy.clone()))?;
     Ok(policy)
 }
