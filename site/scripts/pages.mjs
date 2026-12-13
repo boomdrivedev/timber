@@ -6,6 +6,9 @@
 // - hero: the start page's hero without Get started to the cloud's sign-up
 //   and See pricing to its pricing among its actions;
 // - price: an amount of money in the page's words outside its code;
+// - routes: a start page whose section #routes lacks, in order, one of the
+//   three routes, a route's call at its address, or one of the three
+//   questions with both its answers;
 // - story: a start page whose one h1 is not the promise, or whose h2s do
 //   not hold the six things it solves, in order, among others.
 //
@@ -16,9 +19,13 @@
 // (timber-dev-speaks-to-the-lead-who-answers-for-every-release): the
 // promise and the six headings are written out here, as the decision gives
 // them, and read from no component, so the page cannot stray from them.
+// The start page helps a team choose one of three routes
+// (timber-devs-sign-up-helps-a-team-choose-one-of-three-routes): the
+// routes, their calls' words and the questions are written out here too,
+// and read from no component, with the addresses from src/app.ts.
 // pages.test.mjs runs it on small pages and on every page of dist/.
 
-import { pricing, signUp } from "../src/app.ts";
+import { boomdriveSignUp, download, pricing, signUp } from "../src/app.ts";
 
 const root = "https://timber.dev/";
 const old = /boomdrivedev\.github\.io\/timber/;
@@ -54,6 +61,25 @@ const six = [
   "No lock-in. Your history stays yours.",
 ];
 
+// The start page's routes, in order, each with the calls it holds, and
+// the questions above them, each with its two answers.
+const routes = [
+  { id: "boomdrive", calls: [{ words: "Sign up for Boomdrive", href: boomdriveSignUp }] },
+  {
+    id: "timber-cloud",
+    calls: [
+      { words: "Sign up for timber", href: signUp },
+      { words: "Download timber", href: download },
+    ],
+  },
+  { id: "open-source", calls: [{ words: "Download timber", href: download }] },
+];
+const questions = [
+  { name: "hosts", answers: ["one", "several"] },
+  { name: "family", answers: ["yes", "no"] },
+  { name: "cloud", answers: ["yes", "no"] },
+];
+
 // A heading's or a link's words: entities read, spaces collapsed.
 const wordsOf = (text) => decode(text).replace(/\s+/g, " ").trim();
 
@@ -80,6 +106,9 @@ export function faults(path, html) {
   const actions = [];
   const h1s = [];
   const h2s = [];
+  const routed = [];
+  const radios = [];
+  let route = null;
   let heading = null;
   let headerCount = 0;
   let link = null;
@@ -130,6 +159,26 @@ export function faults(path, html) {
     })
     .on("header a[href]", { element: gather(headers) })
     .on(".actions a[href]", { element: gather(actions) })
+    .on("#routes [data-route]", {
+      element(el) {
+        route = { id: el.getAttribute("data-route"), links: [] };
+        routed.push(route);
+        const open = route;
+        el.onEndTag(() => {
+          if (route === open) route = null;
+        });
+      },
+    })
+    .on("#routes [data-route] a[href]", {
+      element(el) {
+        if (route) gather(route.links)(el);
+      },
+    })
+    .on('#routes input[type="radio"]', {
+      element(el) {
+        radios.push({ name: el.getAttribute("name"), value: el.getAttribute("value") });
+      },
+    })
     .on("h1", { element: title(h1s) })
     .on("h2", { element: title(h2s) })
     .on(notWords, {
@@ -174,6 +223,38 @@ export function faults(path, html) {
         break;
       }
       at = found + 1;
+    }
+  }
+  if (path === "index.html") {
+    const ids = routed.map((r) => r.id);
+    let at = 0;
+    for (const { id } of routes) {
+      const held = ids.indexOf(id, at);
+      if (held < 0) {
+        fault("routes", `a start page whose routes lack, in order, ${id}`);
+        break;
+      }
+      at = held + 1;
+    }
+    for (const { id, calls } of routes) {
+      const held = routed.find((r) => r.id === id);
+      if (!held) continue;
+      for (const call of calls) {
+        if (!held.links.some((l) => l.text === call.words && l.href === call.href)) {
+          fault("routes", `a start page whose route ${id} lacks ${call.words} to ${call.href}`);
+        }
+      }
+    }
+    for (const { name, answers } of questions) {
+      const lacking = answers.filter(
+        (value) => !radios.some((r) => r.name === name && r.value === value),
+      );
+      if (lacking.length) {
+        fault(
+          "routes",
+          `a start page whose question ${name} lacks the answers ${lacking.join(", ")}`,
+        );
+      }
     }
   }
   for (const [amount] of decode(words).matchAll(money)) {
