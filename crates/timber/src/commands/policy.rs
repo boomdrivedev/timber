@@ -13,21 +13,38 @@
 //! was not one
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
 //! claim asked of built artifacts alone is shown so
-//! (a-versions-notes-are-rendered-by-the-version-rules-tool). It is
-//! bound as status is, to the landing and the policy, binds no store and
-//! no signer, and writes nothing
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool). Who signs
+//! a person's move of each channel is its counted approvers, and beneath
+//! the channels each change of them that waits is shown with who may sign
+//! it, the statement to sign in its JSON
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! It is bound as status is, to the landing, the policy and the keeper's
+//! signed policies, shown as last read where the keeper answers them so,
+//! every signer profile verify-only to tell them; it binds no store, signs
+//! nothing and writes nothing
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+//!
+//! `timber policy --signed <path>` records a member's signed policy: the
+//! file a Sigstore bundle holding it as a DSSE envelope, read as `timber
+//! promote --signed` reads a signed move, and handed to the core, which
+//! holds it through the keeper only where it would count; a file that is
+//! no such bundle is unreadable naming it, and the core is not asked
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! It reads the asker's time from the clock and hands it to the core.
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
-use timber_core::{in_force, ChannelInForce, InForce, InForceAsk};
+use timber_core::counted::{self, PolicyHeld, SignedPolicyAsk};
+use timber_core::{in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
-    Approvers, AskedOf, Branch, DeclaredChannel, HeldChannel, Keeping, NamedSigner, Required,
+    AskedOf, Branch, ChannelId, DeclaredChannel, HeldChannel, Keeping, NamedSigner, Read, Required,
     RequiredClaim, SeamError, SeamResult,
 };
 
+use crate::commands::bundle::read_bundle;
+use crate::commands::now;
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -35,6 +52,14 @@ pub struct PolicyArgs {
     /// The branch whose landed head holds the policy.
     #[arg(long, default_value = "main")]
     pub branch: String,
+    /// Record the policy a member signed: a Sigstore bundle holding the
+    /// signed policy `timber policy --json` answered as a DSSE envelope.
+    #[arg(long)]
+    pub signed: Option<PathBuf>,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -43,13 +68,24 @@ pub struct PolicyArgs {
 /// The policy in force asked over `binding` in the repository at `at`:
 /// exit 0 whenever an answer is made, each part carrying its own, and the
 /// answer's own code where the branch's head cannot be read or has not
-/// landed.
+/// landed. With `--signed`, the signed policy recorded: exit 0 where it is
+/// held, 1 where it is refused and 3 where it cannot be read.
 pub fn run(
     args: &PolicyArgs,
     binding: &SeamResult<Binding>,
     at: &Path,
     out: &mut dyn Write,
 ) -> i32 {
+    if let Some(path) = &args.signed {
+        let drive = binding.as_ref().ok().map(|b| &b.drive);
+        let answer = read_bundle(path).and_then(|envelope| record(args, binding, at, envelope));
+        let _ = if args.json {
+            render::json_in(out, &answer, drive)
+        } else {
+            held_text(out, &answer).and_then(|()| render::drive_line(out, drive))
+        };
+        return render::exit(&answer);
+    }
     let answer = ask(args, binding, at);
     let _ = match (&answer, args.json) {
         (_, true) => render::json(out, &answer),
@@ -71,6 +107,49 @@ fn ask(args: &PolicyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResul
     )
 }
 
+/// The signed policy a member signed, `envelope`, recorded on the branch
+/// `args` names.
+fn record(
+    args: &PolicyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    envelope: timber_seams::Envelope,
+) -> SeamResult<PolicyHeld> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
+    let history = binding.history(at)?;
+    counted::record(
+        &binding.seams,
+        &history,
+        &SignedPolicyAsk {
+            branch: Branch::new(&args.branch),
+            envelope,
+            at: now(),
+        },
+    )
+}
+
+/// A signed policy recorded, as a person reads it: the revision and the
+/// policy's digest it is over, the member who signed it and each channel
+/// it counts for; or its refusal, naming who may sign each change that
+/// waits.
+fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result<()> {
+    match answer {
+        Ok(held) => writeln!(
+            out,
+            "the policy at {}, {}, signed by {}, held: it counts for {}",
+            held.revision,
+            held.policy,
+            held.signer,
+            held.channels
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Err(not) => render::not(out, "", not),
+    }
+}
+
 fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     writeln!(out, "{} at {}", in_force.branch, in_force.revision)?;
     writeln!(out)?;
@@ -81,23 +160,75 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     cache(out, &in_force.cache)?;
     writeln!(out)?;
     writeln!(out, "channels")?;
-    match &in_force.channels {
-        Ok(channels) => {
-            for channel in &channels.in_force {
-                self::channel(out, channel)?;
-            }
-            if channels.held.is_empty() {
-                return Ok(());
-            }
-            writeln!(out)?;
-            writeln!(out, "held off")?;
-            for held in &channels.held {
-                self::held(out, held)?;
-            }
-            Ok(())
-        }
-        Err(not) => render::not(out, "  ", not),
+    let channels = match &in_force.channels {
+        Ok(channels) => channels,
+        Err(not) => return render::not(out, "  ", not),
+    };
+    for channel in &channels.in_force {
+        self::channel(out, channel)?;
     }
+    if !channels.held.is_empty() {
+        writeln!(out)?;
+        writeln!(out, "held off")?;
+        for held in &channels.held {
+            self::held(out, held)?;
+        }
+    }
+    signed_policies(out, &in_force.signed_policies)?;
+    waiting(out, &channels.in_force)
+}
+
+/// How the keeper's signed policies were read, where it is not from the
+/// source: as last read, saying when, with the keeper's words, or the
+/// answer that was not one
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+fn signed_policies(out: &mut dyn Write, read: &SeamResult<Read>) -> io::Result<()> {
+    match read {
+        Ok(Read::Source) => Ok(()),
+        Ok(Read::Kept { at, said }) => {
+            writeln!(out)?;
+            writeln!(out, "signed policies as last read {}", render::utc(*at))?;
+            writeln!(out, "  {said}")
+        }
+        Err(not) => {
+            writeln!(out)?;
+            writeln!(out, "signed policies")?;
+            render::not(out, "  ", not)
+        }
+    }
+}
+
+/// Each change of a channel's approvers that waits, by the head's
+/// revision and the policy's digest there, and for each channel what it
+/// adds, removes or changes and who may sign it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn waiting(out: &mut dyn Write, channels: &[ChannelInForce]) -> io::Result<()> {
+    let mut heads: Vec<(&Waits, Vec<(&ChannelId, &Waits)>)> = Vec::new();
+    for channel in channels {
+        let Some(waits) = channel.counted.as_ref().ok().and_then(|c| c.waits.as_ref()) else {
+            continue;
+        };
+        let at = (&waits.revision, &waits.over.policy);
+        match heads
+            .iter_mut()
+            .find(|(head, _)| (&head.revision, &head.over.policy) == at)
+        {
+            Some((_, each)) => each.push((&channel.channel.channel, waits)),
+            None => heads.push((waits, vec![(&channel.channel.channel, waits)])),
+        }
+    }
+    for (head, each) in heads {
+        writeln!(out)?;
+        writeln!(
+            out,
+            "changes that wait at {}, the policy {}",
+            head.revision, head.over.policy
+        )?;
+        for (channel, waits) in each {
+            writeln!(out, "  {channel} {}", render::changed(waits))?;
+        }
+    }
+    Ok(())
 }
 
 /// How long cache entries are kept from their push, and whether the
@@ -166,10 +297,12 @@ fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()
 /// One channel, spelled, and how it moves, its policy first; then the
 /// claims its policy
 /// requires, its promoters, who may sign the policy's move of it, and who
-/// may sign a person's move of it, each a member under its root, any
-/// member that may claim a promotion where it names no approvers
-/// (a-channel-move-is-signed-by-whoever-makes-it,
-/// only-the-gate-accepts-or-promotes), or its policy's own answer
+/// may sign a person's move of it, its counted approvers, each a member
+/// under its root, any member that may claim a promotion where they name
+/// none (a-channel-move-is-signed-by-whoever-makes-it,
+/// only-the-gate-accepts-or-promotes,
+/// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
+/// or its policy's or its counted policy's own answer
 /// (absent-refused-and-unreadable-are-three-answers).
 fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
     writeln!(
@@ -187,7 +320,14 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
                 writeln!(out, "    requires {}", claims.join(", then "))?;
             }
             writeln!(out, "    promoted by {}", signers(policy.promoted_by()))?;
-            let approvers = match policy.approvers().and_then(Approvers::named) {
+            let counted = match &channel.counted {
+                Ok(counted) => counted,
+                Err(not) => {
+                    writeln!(out, "    signed for a person by")?;
+                    return render::not(out, "      ", not);
+                }
+            };
+            let approvers = match counted.approvers.named() {
                 None | Some([]) => "any member that may claim a promotion".to_string(),
                 Some(approvers) => members(approvers),
             };
@@ -269,6 +409,7 @@ mod tests {
                 in_force: vec![],
                 held: vec![],
             }),
+            signed_policies: Ok(timber_seams::Read::Source),
         };
         let mut out = Vec::new();
         text(&mut out, &in_force).unwrap();

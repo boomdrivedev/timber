@@ -1,0 +1,970 @@
+//! The counted policy of a channel, worked out over the fakes and a real
+//! git history: the repository's first policy, a later policy counted as
+//! it lands where its approvers are the counted ones, a change of them
+//! counted once a counted approver signs it, a channel a policy does not
+//! declare, the order signed policies count in, and the change that waits
+//! with its statement
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+
+use crate::world::{self, World, CHUCK, MEMBER};
+use timber_core::counted::{self, Counted, PolicyHeld, SignedPolicyAsk};
+use timber_core::{Landed, Promotion};
+use timber_fakes::FakeSigner;
+use timber_seams::{
+    Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredChannel, Digest, Envelope, MemberId, Moved, NamedSigner, PolicyChange, PromotionPolicy,
+    Record, Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult,
+    Seams, SignedOver, SignedPolicy, Signer, SignerId, Version, Waiting, Why,
+};
+
+const ALICE: &str = "alice";
+const DANA: &str = "dana";
+
+fn stable() -> ChannelId {
+    ChannelId::new(None, ChannelName::new("stable"))
+}
+
+fn edge() -> ChannelId {
+    ChannelId::new(None, ChannelName::new("edge"))
+}
+
+/// `id`, a member under `root`, who may claim a promotion.
+fn under(id: &str, root: Root) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("mbr_{id}@{}", root.name),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(root),
+    }
+}
+
+fn chuck() -> NamedSigner {
+    world::chuck()
+}
+
+fn alice() -> NamedSigner {
+    under(ALICE, world::acme())
+}
+
+fn dana() -> NamedSigner {
+    under(DANA, world::acme())
+}
+
+/// `acme` as another authority's file replaced it.
+fn replaced() -> Root {
+    Root {
+        name: "acme".into(),
+        bytes: b"another authority's root".to_vec(),
+    }
+}
+
+/// A channel's policy naming `approvers`, requiring `claims`.
+fn naming(approvers: &[NamedSigner], claims: Vec<RequiredClaim>) -> Required {
+    Required::Channel {
+        claims,
+        bound_to: None,
+        promoted_by: vec![],
+        approvers: Approvers::Named(approvers.to_vec()),
+    }
+}
+
+/// A line of landed revisions over the world's fakes, each policy set as
+/// the fake policy answers it, and the members as the fake signer tells
+/// them.
+struct Line {
+    world: World,
+    seams: Seams,
+}
+
+impl Line {
+    fn new() -> Line {
+        let world = World::new();
+        for (id, member) in [(ALICE, "mbr_alice"), (DANA, "mbr_dana")] {
+            world
+                .fakes
+                .signer
+                .member(&SignerId::new(id), &MemberId::new(member), &world::acme());
+        }
+        let seams = world.fakes.seams();
+        Line { world, seams }
+    }
+
+    /// A revision landed whose policy names `approvers` of `stable`,
+    /// requiring `claims`, and lets `members` claim a promotion; a
+    /// signature over it is about its own digest and `acme`'s file.
+    fn landing(&self, channels: &[(ChannelId, Required)], members: &[NamedSigner]) -> Revision {
+        let at = self.world.next("chore: the policy");
+        for (channel, required) in channels {
+            self.world.fakes.policy.require_at(
+                &at,
+                Audience::Channel(channel.clone()),
+                required.clone(),
+            );
+        }
+        self.world.fakes.policy.signs_over(
+            &at,
+            SignedOver {
+                policy: Digest::of(format!("the policy at {at}").as_bytes()),
+                roots: vec![RootFile {
+                    name: "acme".into(),
+                    path: ".config/timber/roots/acme.json".into(),
+                    digest: Digest::of(&world::acme().bytes),
+                }],
+                members: members.to_vec(),
+            },
+        );
+        at
+    }
+
+    /// A revision landed naming `approvers` of `stable`, each a member.
+    fn at(&self, approvers: &[NamedSigner]) -> Revision {
+        self.landing(&[(stable(), naming(approvers, vec![]))], approvers)
+    }
+
+    /// The first policy: a revision naming `approvers` of `stable`, set as
+    /// the first policy reached from every revision.
+    fn first(&self, approvers: &[NamedSigner]) -> Revision {
+        let at = self.at(approvers);
+        self.world.fakes.policy.first_policy(&at);
+        at
+    }
+
+    fn head(&self, revision: &Revision) -> Landed {
+        Landed::check(self.seams.landing.as_ref(), &self.world.main, revision).unwrap()
+    }
+
+    fn required(&self, head: &Revision, channel: &ChannelId) -> Required {
+        self.seams
+            .policy
+            .policy_for(head, &Audience::Channel(channel.clone()))
+            .unwrap()
+    }
+
+    /// `channel`'s counted policy at `head`.
+    fn counted_of(&self, head: &Revision, channel: &ChannelId) -> SeamResult<Counted> {
+        counted::counted(
+            &self.seams,
+            &self.world.history(),
+            &self.head(head),
+            channel,
+            &self.required(head, channel),
+        )
+    }
+
+    fn counted(&self, head: &Revision) -> Counted {
+        self.counted_of(head, &stable()).unwrap()
+    }
+
+    /// The statement of the policy at `at`, signed by `signer` on a device
+    /// of its own.
+    fn signed(&self, at: &Revision, signer: &str) -> Envelope {
+        let over = self.seams.policy.signed_over(at).unwrap();
+        let claim = PolicyChange { roots: over.roots }.claim(over.policy, at.clone());
+        let device = FakeSigner::new();
+        device.hold(&SignerId::new(signer));
+        device.sign(&claim, &SignerId::new(signer)).unwrap()
+    }
+
+    /// `signer`'s signed policy over `at`, held by the keeper.
+    fn holds(&self, at: &Revision, signer: &str) {
+        let over = self.seams.policy.signed_over(at).unwrap();
+        self.seams
+            .ledger
+            .record(&Record::SignedPolicy(SignedPolicy {
+                branch: self.world.main.clone(),
+                revision: at.clone(),
+                policy: over.policy,
+                envelope: self.signed(at, signer),
+            }))
+            .unwrap();
+    }
+
+    /// A person's move of `channel` to `0.2.0`, signed by `signer`, told
+    /// through the counted approvers of `counted`.
+    fn moves(
+        &self,
+        channel: &ChannelId,
+        counted: &Counted,
+        head: &Revision,
+        signer: &str,
+    ) -> SeamResult<()> {
+        let promotion = Promotion {
+            channel: channel.name.clone(),
+            component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+            to: Moved {
+                version: Version::new("0.2.0"),
+                index: Digest::of(b"0.2.0's index"),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: None,
+            asker: Some(Asker::Person),
+            cause: None,
+            policy: Satisfied {
+                revision: head.clone(),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
+        };
+        let device = FakeSigner::new();
+        device.hold(&SignerId::new(signer));
+        let envelope = device
+            .sign(&promotion.claim(head.clone()), &SignerId::new(signer))
+            .unwrap();
+        let listed = DeclaredChannel {
+            channel: channel.clone(),
+            policy: PromotionPolicy::Manual,
+            bound_to: None,
+            after: vec![],
+            prereleases: false,
+        };
+        counted::signed(
+            &self.seams,
+            counted,
+            &listed,
+            &self.required(head, channel),
+            &envelope,
+            &promotion,
+            None,
+        )
+        .map(drop)
+    }
+}
+
+fn ids(signers: &[NamedSigner]) -> Vec<&str> {
+    let mut ids: Vec<&str> = signers.iter().map(|s| s.id.as_str()).collect();
+    ids.sort_unstable();
+    ids
+}
+
+fn names(ids: &[SignerId]) -> Vec<&str> {
+    ids.iter().map(SignerId::as_str).collect()
+}
+
+/// That `answer` refused a person's move naming `signer` and `approvers`.
+fn not_approver(answer: SeamResult<()>, signer: &str, approvers: &[&str]) {
+    match answer {
+        Err(SeamError::Refused(r)) => match r.why {
+            Why::NotApprover {
+                asker,
+                approvers: named,
+                ..
+            } => {
+                assert_eq!(asker.as_str(), signer);
+                assert_eq!(names(&named), approvers);
+            }
+            other => panic!("refused for {other:?}"),
+        },
+        other => panic!("{signer}'s move answered {other:?}"),
+    }
+}
+
+// Requirement: The counted policy starts at the repository's first policy
+
+/// The branch's first policy lists `main`, a workflow, alone; a later
+/// revision lists `chuck` as a member and as `stable`'s approver. The later
+/// revision is the first policy, and `chuck`'s move counts with nothing
+/// waiting.
+#[test]
+fn the_first_policy_is_the_first_that_lists_a_member() {
+    let line = Line::new();
+    let main = NamedSigner {
+        id: SignerId::new("main"),
+        verified_by: "main's workflow".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: None,
+    };
+    line.landing(
+        &[(
+            stable(),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![main],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        )],
+        &[],
+    );
+    let first = line.first(&[chuck()]);
+    let counted = line.counted(&first);
+    assert_eq!(counted.revision, first);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    assert_eq!(counted.waits, None);
+    line.moves(&stable(), &counted, &first, CHUCK).unwrap();
+}
+
+/// No revision on the line lets a member claim a promotion: the head's
+/// policy counts, and no member may sign a person's move of `stable`.
+#[test]
+fn a_line_where_no_policy_lists_a_member_counts_the_head() {
+    let line = Line::new();
+    let head = line.landing(
+        &[(
+            stable(),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        )],
+        &[],
+    );
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, head);
+    assert_eq!(counted.waits, None);
+    let listed = DeclaredChannel {
+        channel: stable(),
+        policy: PromotionPolicy::Manual,
+        bound_to: None,
+        after: vec![],
+        prereleases: false,
+    };
+    let required = counted.required(&line.required(&head, &stable()));
+    match timber_core::check::members_for(&listed, &required) {
+        Err(SeamError::Refused(r)) => assert!(matches!(r.why, Why::NoMember { .. }), "{r:?}"),
+        other => panic!("a person's move of stable was asked: {other:?}"),
+    }
+}
+
+// Requirement: A later policy counts as it lands where its approvers are the counted ones
+
+/// A revision that adds a review to `stable`'s claims and leaves its
+/// approvers as they were counts as it lands: the review is required at
+/// once, and nothing waits.
+#[test]
+fn a_claim_required_counts_as_it_lands() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let review = RequiredClaim {
+        kind: ClaimKind::Review,
+        check: None,
+        installation: None,
+        signers: vec![],
+        asked_of: AskedOf::Every,
+    };
+    let head = line.landing(
+        &[(stable(), naming(&[chuck()], vec![review.clone()]))],
+        &[chuck()],
+    );
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, head);
+    assert_eq!(counted.waits, None);
+    let required = counted.required(&line.required(&head, &stable()));
+    assert_eq!(required.claims(), [review]);
+}
+
+/// Approvers written in another order, each listing and root as before,
+/// count as they land.
+#[test]
+fn the_approvers_written_in_another_order_count_as_they_land() {
+    let line = Line::new();
+    line.first(&[chuck(), dana()]);
+    let head = line.at(&[dana(), chuck()]);
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, head);
+    assert_eq!(counted.waits, None);
+}
+
+// Requirement: A change of a channel's approvers counts once a counted approver signs it
+
+/// `alice` added and no signed policy held: `alice`'s move is refused
+/// naming `chuck` as who may sign, and the change waits at the head for
+/// `chuck`, naming `alice` added.
+#[test]
+fn an_approver_added_unsigned_waits() {
+    let line = Line::new();
+    let first = line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, first);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    let waits = counted.waits.clone().expect("the change waits");
+    assert_eq!(waits.revision, head);
+    assert_eq!(names(&waits.adds), [ALICE]);
+    assert!(waits.removes.is_empty() && waits.changes.is_empty());
+    assert_eq!(names(&waits.may_sign), [CHUCK]);
+    assert_eq!(
+        waits.over,
+        line.seams.policy.signed_over(&head).unwrap(),
+        "the change names another policy's digests"
+    );
+    match line.moves(&stable(), &counted, &head, ALICE) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::NotApprover {
+                channel: stable(),
+                asker: SignerId::new(ALICE),
+                approvers: vec![SignerId::new(CHUCK)],
+                waits: Some(head.clone()),
+            }
+        ),
+        other => panic!("alice's move answered {other:?}"),
+    }
+    line.moves(&stable(), &counted, &head, CHUCK).unwrap();
+}
+
+/// `alice` added, and the keeper holds `chuck`'s signed policy over it:
+/// `alice`'s move counts, and nothing waits.
+#[test]
+fn an_approver_added_signed_by_a_counted_approver_counts() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    line.holds(&head, CHUCK);
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, head);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
+    assert_eq!(counted.waits, None);
+    line.moves(&stable(), &counted, &head, ALICE).unwrap();
+}
+
+/// `dana` removed with no signed policy over it: `dana`'s move counts, and
+/// the change waits naming `dana` removed.
+#[test]
+fn an_approver_removed_unsigned_still_counts_and_the_change_waits() {
+    let line = Line::new();
+    line.first(&[chuck(), dana()]);
+    let head = line.at(&[chuck()]);
+    let counted = line.counted(&head);
+    line.moves(&stable(), &counted, &head, DANA).unwrap();
+    let waits = counted.waits.expect("the change waits");
+    assert_eq!(names(&waits.removes), [DANA]);
+    assert!(waits.adds.is_empty());
+}
+
+/// The file of `acme` replaced by one naming another authority: a move
+/// signed under that authority is refused under the counted root, and the
+/// change names `chuck` changed.
+#[test]
+fn a_root_file_replaced_unsigned_is_refused_under_the_counted_root() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let moved = under(CHUCK, replaced());
+    let head = line.at(&[NamedSigner {
+        verified_by: chuck().verified_by,
+        ..moved
+    }]);
+    let counted = line.counted(&head);
+    let waits = counted.waits.clone().expect("the change waits");
+    assert_eq!(names(&waits.changes), [CHUCK]);
+    line.world
+        .fakes
+        .signer
+        .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &replaced());
+    not_approver(
+        line.moves(&stable(), &counted, &head, CHUCK),
+        CHUCK,
+        &[CHUCK],
+    );
+}
+
+/// A signed policy that `alice`, no counted approver, signed counts for
+/// nothing: `chuck` alone may sign.
+#[test]
+fn a_signed_policy_by_a_signer_who_is_no_counted_approver_counts_for_nothing() {
+    let line = Line::new();
+    let first = line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    line.holds(&head, ALICE);
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, first);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    assert!(counted.waits.is_some());
+}
+
+// Requirement: A channel that a policy does not declare has its members as approvers
+
+/// The counted policy declares no `edge` and lets `chuck` alone claim a
+/// promotion; the head declares `edge` with `approvers = ["alice"]`:
+/// `edge`'s counted approver is `chuck`, its change waits for him, and
+/// `alice`'s move of it is refused.
+#[test]
+fn a_channel_declared_later_with_approvers_waits() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.landing(
+        &[
+            (stable(), naming(&[chuck()], vec![])),
+            (edge(), naming(&[alice()], vec![])),
+        ],
+        &[chuck(), alice()],
+    );
+    let counted = line.counted_of(&head, &edge()).unwrap();
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    assert_eq!(counted.approvers.named(), None);
+    let waits = counted.waits.clone().expect("edge's change waits");
+    assert_eq!(names(&waits.may_sign), [CHUCK]);
+    not_approver(line.moves(&edge(), &counted, &head, ALICE), ALICE, &[CHUCK]);
+}
+
+/// The head declares `edge` with no approvers and the members as before:
+/// its approvers are the counted ones, and its policy counts as it lands.
+#[test]
+fn a_channel_declared_later_with_no_approvers_counts_as_it_lands() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.landing(
+        &[
+            (stable(), naming(&[chuck()], vec![])),
+            (
+                edge(),
+                Required::Channel {
+                    claims: vec![],
+                    bound_to: None,
+                    promoted_by: vec![],
+                    approvers: Approvers::NoneNamed(vec![chuck()]),
+                },
+            ),
+        ],
+        &[chuck()],
+    );
+    let counted = line.counted_of(&head, &edge()).unwrap();
+    assert_eq!(counted.revision, head);
+    assert_eq!(counted.waits, None);
+}
+
+// Requirement: Signed policies count in the order the keeper holds them
+
+/// Revision A adds `alice` and `chuck` signs it; revision B removes
+/// `chuck` and `alice` signs it, recorded in that order: `alice` alone is
+/// counted, and `chuck`'s move is refused.
+#[test]
+fn two_changes_each_signed_in_turn_count_in_order() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    let b = line.at(&[alice()]);
+    line.holds(&a, CHUCK);
+    line.holds(&b, ALICE);
+    let counted = line.counted(&b);
+    assert_eq!(counted.revision, b);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE]);
+    assert_eq!(counted.waits, None);
+    not_approver(line.moves(&stable(), &counted, &b, CHUCK), CHUCK, &[ALICE]);
+}
+
+/// `stable`'s counted policy is at B when the keeper then holds a signed
+/// policy over A, which B reaches: the one over A is passed over.
+#[test]
+fn a_signed_policy_over_a_revision_before_the_counted_one_is_passed_over() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    let b = line.at(&[chuck(), alice(), dana()]);
+    line.holds(&b, CHUCK);
+    line.holds(&a, CHUCK);
+    let head = line.at(&[chuck(), alice(), dana()]);
+    let counted = line.counted(&head);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK, DANA]);
+    assert_eq!(counted.waits, None);
+    let at_b = line.counted(&b);
+    assert_eq!(at_b.revision, b, "the counted policy moved off B");
+}
+
+// Requirement: Each check names the change that waits
+
+/// The head adds `alice` with no signed policy over it: the change names
+/// the head, the policy's digest, `alice` added and `chuck` as who may sign
+/// it; and where the head's approvers are the counted ones, none waits.
+#[test]
+fn each_check_names_the_change_that_waits_and_none_where_none_does() {
+    let line = Line::new();
+    let first = line.first(&[chuck()]);
+    assert_eq!(line.counted(&first).waits, None);
+    let head = line.at(&[chuck(), alice()]);
+    let waits = line.counted(&head).waits.expect("the change waits");
+    assert_eq!(waits.revision, head);
+    assert_eq!(
+        waits.over.policy,
+        Digest::of(format!("the policy at {head}").as_bytes())
+    );
+    assert_eq!(names(&waits.adds), [ALICE]);
+    assert_eq!(names(&waits.may_sign), [CHUCK]);
+}
+
+// Requirement: A change that waits is answered with the statement to sign
+
+/// The statement is the in-toto statement of a `policy_change` about the
+/// head's policy file, naming the head and `acme`'s file; asked twice at
+/// one head, it is the same byte for byte.
+#[test]
+fn a_change_that_waits_is_answered_with_one_statement_to_sign() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let once = line
+        .counted(&head)
+        .waits
+        .expect("the change waits")
+        .statement;
+    let twice = line
+        .counted(&head)
+        .waits
+        .expect("the change waits")
+        .statement;
+    assert_eq!(once, twice);
+    let statement: serde_json::Value = serde_json::from_str(&once.payload).unwrap();
+    assert_eq!(
+        statement["predicateType"],
+        ClaimKind::PolicyChange.predicate_type()
+    );
+    assert_eq!(statement["predicate"]["revision"], head.as_str());
+    assert_eq!(
+        statement["subject"][0]["digest"]["sha256"],
+        Digest::of(format!("the policy at {head}").as_bytes()).hex()
+    );
+    assert_eq!(statement["predicate"]["body"]["roots"][0]["name"], "acme");
+    assert_eq!(once.payload.as_bytes(), line.signed(&head, CHUCK).payload);
+}
+
+// Requirement: A signed policy is recorded only where it would count
+
+impl Line {
+    /// `envelope` given to be recorded as a signed policy on `main`.
+    fn record(&self, envelope: Envelope) -> SeamResult<PolicyHeld> {
+        counted::record(
+            &self.seams,
+            &self.world.history(),
+            &SignedPolicyAsk {
+                branch: self.world.main.clone(),
+                envelope,
+                at: 1_793_000_000,
+            },
+        )
+    }
+
+    /// The signed policies the keeper holds.
+    fn held(&self) -> Vec<SignedPolicy> {
+        self.world.fakes.ledger.signed_recorded()
+    }
+}
+
+/// `stable`'s change adding `alice` waits, and `chuck`, its counted
+/// approver, signs the statement: the keeper holds it as made, and the
+/// answer names `stable`.
+#[test]
+fn a_counted_approvers_signed_policy_is_recorded_naming_the_channels_it_counts_for() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let envelope = line.signed(&head, CHUCK);
+    let held = line.record(envelope.clone()).unwrap();
+    assert_eq!(held.revision, head);
+    assert_eq!(held.signer, SignerId::new(CHUCK));
+    assert_eq!(held.channels, [stable()]);
+    let kept = line.held();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].envelope, envelope);
+    assert_eq!(kept[0].revision, head);
+    assert_eq!(line.counted(&head).waits, None);
+}
+
+/// `alice` signs the statement of her own addition: refused naming her
+/// and, for `stable`, `chuck` as who may sign; nothing held, and a refusal
+/// of the act `policy` recorded naming the branch and the revision.
+#[test]
+fn a_signed_policy_by_a_signer_who_is_no_counted_approver_is_refused_and_recorded() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    match line.record(line.signed(&head, ALICE)) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(ALICE),
+                waiting: vec![Waiting {
+                    channel: stable(),
+                    may_sign: vec![SignerId::new(CHUCK)],
+                }],
+            }
+        ),
+        other => panic!("alice's signed policy answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+    let refusals = line.world.fakes.ledger.refusals_recorded();
+    let [refusal] = refusals.as_slice() else {
+        panic!("{refusals:?}")
+    };
+    assert_eq!(refusal.act, Act::Policy);
+    assert_eq!(refusal.branch, Some(line.world.main.clone()));
+    assert_eq!(refusal.revision, Some(head));
+    assert!(refusal.words.contains(ALICE), "{}", refusal.words);
+}
+
+/// A signed policy naming the head and a digest that is not its policy
+/// file's: refused naming the revision, the digest it names and the
+/// file's; nothing held.
+#[test]
+fn a_signed_policy_over_other_bytes_is_refused_naming_each_digest() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let over = line.seams.policy.signed_over(&head).unwrap();
+    let other = Digest::of(b"another policy file");
+    let claim = PolicyChange {
+        roots: over.roots.clone(),
+    }
+    .claim(other.clone(), head.clone());
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(CHUCK));
+    let envelope = device.sign(&claim, &SignerId::new(CHUCK)).unwrap();
+    match line.record(envelope) {
+        Err(SeamError::Refused(r)) => match r.why {
+            Why::SignedOther {
+                revision,
+                names,
+                is,
+            } => {
+                assert_eq!(revision, head);
+                assert_eq!(names.policy, other);
+                assert_eq!(is.policy, over.policy);
+            }
+            why => panic!("refused for {why:?}"),
+        },
+        other => panic!("a signed policy over other bytes answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+}
+
+/// No channel's change waits at the head, and `chuck` signs a statement
+/// over it: refused, saying no change waits; nothing held.
+#[test]
+fn a_signed_policy_where_nothing_waits_is_refused() {
+    let line = Line::new();
+    let first = line.first(&[chuck()]);
+    let words = match line.record(line.signed(&first, CHUCK)) {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(
+                r.why,
+                Why::CountsForNoChannel {
+                    signer: SignerId::new(CHUCK),
+                    waiting: vec![],
+                }
+            );
+            r.why.to_string()
+        }
+        other => panic!("a signed policy with nothing waiting answered {other:?}"),
+    };
+    assert!(words.contains("no change waits"), "{words}");
+    assert_eq!(line.held(), vec![]);
+}
+
+/// Revision A adds `alice` and `chuck` signs it, and B then lands removing
+/// `alice`, so B counts as it lands; `chuck`'s signed policy over A,
+/// recorded after B, would bring `alice` back: refused, saying no change
+/// waits; nothing held, the counted policy stays at B, and `alice`'s move
+/// is refused.
+#[test]
+fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_is_refused() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    let signed_at_a = line.signed(&a, CHUCK);
+    let b = line.at(&[chuck()]);
+    let before = line.counted(&b);
+    assert_eq!((before.revision, before.waits), (b.clone(), None));
+    match line.record(signed_at_a) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(CHUCK),
+                waiting: vec![],
+            }
+        ),
+        other => panic!("a signed policy over a revision before B answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+    let after = line.counted(&b);
+    assert_eq!(after.revision, b, "the counted policy moved off B");
+    assert_eq!(ids(after.approvers.signers()), [CHUCK]);
+    assert_eq!(after.waits, None);
+    not_approver(line.moves(&stable(), &after, &b, ALICE), ALICE, &[CHUCK]);
+}
+
+/// As above, with C after B adding `dana`, so a change waits at the head:
+/// the signed policy over A is refused, naming `stable` with `chuck` as
+/// who may sign, and the counted approver stays `chuck`.
+#[test]
+fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_is_refused_while_a_later_change_waits(
+) {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    line.at(&[chuck()]);
+    let c = line.at(&[chuck(), dana()]);
+    match line.record(line.signed(&a, CHUCK)) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(CHUCK),
+                waiting: vec![Waiting {
+                    channel: stable(),
+                    may_sign: vec![SignerId::new(CHUCK)],
+                }],
+            }
+        ),
+        other => panic!("a signed policy over a revision before B answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+    let counted = line.counted(&c);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    let waits = counted.waits.clone().expect("C's change waits");
+    assert_eq!(names(&waits.adds), [DANA]);
+    not_approver(line.moves(&stable(), &counted, &c, ALICE), ALICE, &[CHUCK]);
+}
+
+/// `stable` and `edge` each start at `chuck`; A adds `alice` to `stable`
+/// and `dana` to `edge`, and `chuck` signs it; B then removes `alice` from
+/// `stable`, so B counts for `stable` as it lands, and keeps `dana` on
+/// `edge`. `chuck`'s signed policy over A, recorded after B, would move
+/// `edge` but would bring `alice` back on `stable`: refused whole, naming
+/// `edge` with `chuck` as who may sign; nothing held, `stable` stays at B
+/// and `alice`'s move of it is refused. `chuck`'s signed policy over B is
+/// then held naming `edge` alone, and `stable` still stays at B.
+#[test]
+fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_for_one_channel_of_two_is_refused(
+) {
+    let both = |s: &[NamedSigner], e: &[NamedSigner]| {
+        vec![(stable(), naming(s, vec![])), (edge(), naming(e, vec![]))]
+    };
+    let line = Line::new();
+    let first = line.landing(&both(&[chuck()], &[chuck()]), &[chuck()]);
+    line.world.fakes.policy.first_policy(&first);
+    let a = line.landing(
+        &both(&[chuck(), alice()], &[chuck(), dana()]),
+        &[chuck(), alice(), dana()],
+    );
+    let signed_at_a = line.signed(&a, CHUCK);
+    let b = line.landing(&both(&[chuck()], &[chuck(), dana()]), &[chuck(), dana()]);
+    let before = line.counted_of(&b, &stable()).unwrap();
+    assert_eq!((before.revision, before.waits), (b.clone(), None));
+
+    match line.record(signed_at_a) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(CHUCK),
+                waiting: vec![Waiting {
+                    channel: edge(),
+                    may_sign: vec![SignerId::new(CHUCK)],
+                }],
+            }
+        ),
+        other => panic!("a signed policy over a revision before B answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+    let stable_after = line.counted_of(&b, &stable()).unwrap();
+    assert_eq!(
+        stable_after.revision, b,
+        "stable's counted policy moved off B"
+    );
+    assert_eq!(ids(stable_after.approvers.signers()), [CHUCK]);
+    assert_eq!(stable_after.waits, None);
+    not_approver(
+        line.moves(&stable(), &stable_after, &b, ALICE),
+        ALICE,
+        &[CHUCK],
+    );
+    let edge_after = line.counted_of(&b, &edge()).unwrap();
+    assert_eq!(ids(edge_after.approvers.signers()), [CHUCK]);
+    assert_eq!(
+        names(&edge_after.waits.expect("edge's change waits").adds),
+        [DANA]
+    );
+
+    let held = line.record(line.signed(&b, CHUCK)).unwrap();
+    assert_eq!((held.revision, held.channels), (b.clone(), vec![edge()]));
+    let stable_held = line.counted_of(&b, &stable()).unwrap();
+    assert_eq!(stable_held.revision, b);
+    assert_eq!(ids(stable_held.approvers.signers()), [CHUCK]);
+    assert_eq!(stable_held.waits, None);
+    let edge_held = line.counted_of(&b, &edge()).unwrap();
+    assert_eq!(ids(edge_held.approvers.signers()), [CHUCK, DANA]);
+    assert_eq!(edge_held.waits, None);
+}
+
+/// Revision A adds `alice` and B adds `dana` after it, and `chuck` signs A
+/// once B is the head: no revision after A names `chuck` alone again, so
+/// the signed policy over A is held, and B's change waits for `alice` or
+/// `chuck`.
+#[test]
+fn a_signed_policy_over_a_revision_before_another_change_is_held() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    let b = line.at(&[chuck(), alice(), dana()]);
+    let held = line.record(line.signed(&a, CHUCK)).unwrap();
+    assert_eq!((held.revision, held.channels), (a.clone(), vec![stable()]));
+    let counted = line.counted(&b);
+    assert_eq!(counted.revision, a);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
+    let waits = counted.waits.expect("B's change waits");
+    assert_eq!(names(&waits.adds), [DANA]);
+}
+
+/// `chuck`'s signed policy over A is held while A is the head, and B then
+/// lands naming `chuck` alone again: A still counts, since its signed
+/// policy was held before B landed, and B's removal of `alice` waits.
+#[test]
+fn a_signed_policy_held_before_a_later_revision_names_the_first_approvers_again_still_counts() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let a = line.at(&[chuck(), alice()]);
+    line.record(line.signed(&a, CHUCK)).unwrap();
+    let b = line.at(&[chuck()]);
+    let counted = line.counted(&b);
+    assert_eq!(counted.revision, a);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
+    let waits = counted.waits.expect("B's change waits");
+    assert_eq!(names(&waits.removes), [ALICE]);
+}
+
+/// A signed move of `stable` given as a signed policy: refused naming the
+/// kind `promotion`; nothing held.
+#[test]
+fn a_signed_move_given_as_a_signed_policy_is_refused_naming_its_kind() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let promotion = Promotion {
+        channel: stable().name,
+        component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+        to: Moved {
+            version: Version::new("0.2.0"),
+            index: Digest::of(b"0.2.0's index"),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: None,
+        asker: Some(Asker::Person),
+        cause: None,
+        policy: Satisfied {
+            revision: head.clone(),
+            claims: vec![],
+        },
+        at: 1_793_000_000,
+    };
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(CHUCK));
+    let envelope = device
+        .sign(&promotion.claim(head.clone()), &SignerId::new(CHUCK))
+        .unwrap();
+    match line.record(envelope) {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(
+                r.why,
+                Why::NotAPolicyChange {
+                    kind: ClaimKind::Promotion
+                }
+            );
+            let words = r.why.to_string();
+            assert!(words.contains("of the kind policy_change"), "{words}");
+        }
+        other => panic!("a signed move answered {other:?}"),
+    }
+    assert_eq!(line.held(), vec![]);
+}

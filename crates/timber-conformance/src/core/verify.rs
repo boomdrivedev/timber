@@ -348,6 +348,13 @@ impl Policy for Watched {
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
+    fn signed_over(&self, revision: &Revision) -> SeamResult<timber_seams::SignedOver> {
+        self.inner.signed_over(revision)
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.inner.first_counted(revision)
+    }
 }
 
 fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {

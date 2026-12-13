@@ -78,6 +78,19 @@ impl Repo {
         self.commit()
     }
 
+    /// The revisions git lists on `revision`'s line, oldest first, that
+    /// change the policy file: each made up to it whose text is not the
+    /// one before it, the history being one line.
+    fn line(&self, revision: &Revision) -> Vec<Revision> {
+        let made = usize::from_str_radix(revision.as_str(), 16).unwrap() - 0xc0_0000;
+        let revisions = self.revisions.borrow();
+        (0..made)
+            .filter(|&at| at == 0 || revisions[at] != revisions[at - 1])
+            .filter(|&at| at > 0 || revisions[0].is_some())
+            .map(|at| Revision::new(format!("{:040x}", 0xc0_0001 + at)))
+            .collect()
+    }
+
     /// The file's text at `revision`, as git answers it.
     fn text(&self, revision: &Revision) -> Option<Vec<u8>> {
         let made = usize::from_str_radix(revision.as_str(), 16).unwrap() - 0xc0_0001;
@@ -146,6 +159,17 @@ impl Policy for Judged<'_> {
 
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
         self.at(revision)?.declarations()
+    }
+
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
+        Ok(self.at(revision)?.signed_over())
+    }
+
+    /// The first of the revisions git would list, read as the profile
+    /// reads each.
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.profile.givens()?;
+        Ok(first_of(&self.repo.line(revision), &|at| self.at(at)))
     }
 }
 
@@ -1847,4 +1871,169 @@ fn a_root_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
     repo.put(ACME, b"{ \"hello\": \"world\" }");
     let read = repo.policy().at(&at).unwrap().read.unwrap();
     assert_eq!(read.signers["chuck"].root, chuck(trusted_root()).root);
+}
+
+// Requirement: The profile answers what a signature of the policy is over
+
+/// A file naming `acme`'s root and listing `chuck` as a member that may
+/// claim a promotion is answered by its bytes' digest, `acme` with its
+/// path and its file's digest, and `chuck` among the members, the
+/// signers that are no members left out
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[test]
+fn a_file_with_one_root_is_signed_over_its_digests_and_its_members() {
+    let repo = Repo::new();
+    let text = format!("{}{}{}", signers(), ci_table(), chuck_under_acme());
+    let at = repo.at(&text);
+    let over = repo.policy().signed_over(&at).unwrap();
+    assert_eq!(over.policy, Digest::of(text.as_bytes()));
+    assert_eq!(
+        over.roots,
+        vec![RootFile {
+            name: "acme".into(),
+            path: ACME.into(),
+            digest: Digest::of(&trusted_root()),
+        }]
+    );
+    assert_eq!(over.members, vec![chuck(trusted_root())]);
+}
+
+/// The digests are those of the files at the revision asked, whatever a
+/// checkout holds written and not committed.
+#[test]
+fn a_checkouts_edit_is_not_what_a_signature_is_over() {
+    let repo = Repo::new();
+    let text = chuck_under_acme();
+    let at = repo.at(&text);
+    repo.write(&format!("{text}{}", ci_table()));
+    repo.put(ACME, b"{ \"hello\": \"world\" }");
+    let over = repo.policy().signed_over(&at).unwrap();
+    assert_eq!(over.policy, Digest::of(text.as_bytes()));
+    assert_eq!(over.roots[0].digest, Digest::of(&trusted_root()));
+}
+
+/// A `[roots]` table naming a file the revision lacks makes what a
+/// signature is over unreadable, naming the file, the revision and the
+/// table, as each answer of that revision is.
+#[test]
+fn a_root_file_the_revision_lacks_is_unreadable() {
+    let repo = Repo::new();
+    let at = repo.at(&chuck_under_acme().replace(ACME, ".config/timber/roots/gone.json"));
+    let not = repo.policy().signed_over(&at).unwrap_err();
+    let SeamError::Unreadable(u) = &not else {
+        panic!("answered {not:?}, not unreadable")
+    };
+    assert!(u.what.contains(POLICY_FILE), "{not}");
+    assert!(u.what.contains(at.as_str()), "{not}");
+    let said = u.said.as_deref().unwrap_or_default();
+    assert!(said.contains("[roots.acme]"), "{said}");
+    assert!(said.contains(".config/timber/roots/gone.json"), "{said}");
+    assert_eq!(
+        repo.policy().channels(&at).unwrap_err().to_string(),
+        not.to_string()
+    );
+}
+
+/// A revision with no policy file is signed over the digest of no bytes,
+/// no root and no member.
+#[test]
+fn a_revision_with_no_file_is_signed_over_nothing() {
+    let repo = Repo::new();
+    let at = repo.commit();
+    assert_eq!(
+        repo.policy().signed_over(&at).unwrap(),
+        SignedOver::nothing()
+    );
+}
+
+// Requirement: The profile answers the first policy along the first-parent line
+
+/// The first commit lists `ci`, a workflow's key, alone, and a later
+/// one lists `chuck` as a member that may claim a promotion: the first
+/// policy reached from the head is the later commit, and from the first
+/// commit there is none.
+#[test]
+fn members_added_by_a_later_commit_count_from_that_commit() {
+    let repo = Repo::new();
+    let first = repo.at(&ci_table());
+    let members = repo.at(&format!("{}{}", ci_table(), chuck_under_acme()));
+    repo.put("README", b"later");
+    let head = repo.commit();
+    assert_eq!(repo.policy().first_counted(&head).unwrap(), Some(members));
+    assert_eq!(repo.policy().first_counted(&first).unwrap(), None);
+}
+
+/// A commit on the line whose file cannot be parsed lets no member claim
+/// a promotion, and the first policy is the later commit that lists one.
+#[test]
+fn a_malformed_file_before_the_first_member_is_passed_over() {
+    let repo = Repo::new();
+    repo.at("[signers.chuck\npasskey = ");
+    let members = repo.at(&chuck_under_acme());
+    assert_eq!(
+        repo.policy().first_counted(&members).unwrap(),
+        Some(members)
+    );
+}
+
+/// A commit on a side branch lists the first member, and its merge brings
+/// it onto the first-parent line: the profile lists the line with git's
+/// `--first-parent`, oldest first, and answers the merge commit, never
+/// reading the side branch's commit.
+#[test]
+fn a_member_added_on_a_merged_branch_counts_from_the_merge_commit() {
+    use crate::profiles::run::stand_in::StandIn;
+
+    let first = "a".repeat(40);
+    let side = "b".repeat(40);
+    let merge = "e".repeat(40);
+    let with_chuck = format!("{}{}", ci_table(), chuck_under_acme());
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    files.insert(format!("{first}:{POLICY_FILE}"), ci_table().into_bytes());
+    for commit in [&side, &merge] {
+        files.insert(
+            format!("{commit}:{POLICY_FILE}"),
+            with_chuck.clone().into_bytes(),
+        );
+        files.insert(format!("{commit}:{ACME}"), trusted_root());
+    }
+    let line = format!("{first}\n{merge}\n");
+    let git = StandIn::new("git", move |call| {
+        let args = call.args_text();
+        Ok(match args[2].as_str() {
+            "rev-parse" => Ran::exited(0, args[5].replace("^{commit}", "\n"), ""),
+            "rev-list" => Ran::exited(0, line.clone(), ""),
+            "ls-tree" => {
+                let id = format!("{}:{}", args[4], args[6]);
+                match files.contains_key(&id) {
+                    true => Ran::exited(0, format!("100644 blob {id}\t{}\0", args[6]), ""),
+                    false => Ran::exited(0, "", ""),
+                }
+            }
+            "cat-file" => Ran::exited(0, files[&args[4]].clone(), ""),
+            other => panic!("git {other} asked"),
+        })
+    });
+    let profile = PolicyFile::new("/nowhere");
+    assert_eq!(
+        Policy::first_counted(&profile, &Revision::new(&merge)).unwrap(),
+        Some(Revision::new(&merge))
+    );
+    let calls: Vec<Vec<String>> = git.calls().iter().map(|c| c.args_text()).collect();
+    assert!(
+        calls.iter().any(|args| args[2..]
+            == [
+                "rev-list",
+                "--first-parent",
+                "--reverse",
+                &merge,
+                "--",
+                POLICY_FILE
+            ]),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|args| args.contains(&side)),
+        "the side branch's commit was read: {calls:?}"
+    );
 }
