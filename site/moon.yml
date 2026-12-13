@@ -41,8 +41,12 @@ tasks:
     tags: [check-fast]
   # Reads every page the build wrote to dist/: each is at the root of
   # https://timber.dev, its header links Pricing and Sign up to the cloud,
-  # the start page's hero does too, and no page's words hold an amount of
-  # money (each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
+  # the start page's hero links Get started and See pricing there, the
+  # start page holds its story, the promise as its one h1 and the six
+  # things it solves as h2s in order
+  # (timber-dev-speaks-to-the-lead-who-answers-for-every-release), and no
+  # page's words hold an amount of money
+  # (each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
   # Its key changes with what the build reads and the check's two scripts.
   test:
     command: 'bun test scripts/'

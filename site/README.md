@@ -34,7 +34,9 @@ sign-up in the cloud, at `app.timber.dev`. The site holds no price, plan
 or limit: it leads a reader to what timber costs only by those links.
 `site:test` checks each page the build wrote: its address under
 https://timber.dev, the two links in its header and the two in the start
-page's hero, and no amount of money in its words outside its code.
+page's hero, the start page's story, its promise as its one `h1` and the
+six things it solves as `h2`s in order, and no amount of money in its
+words outside its code.
 
 ## The look and the diagram
 

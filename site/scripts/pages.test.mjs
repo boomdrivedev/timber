@@ -244,6 +244,14 @@ describe("the built site", () => {
     expect(builtFaults("price")).toEqual([]);
   });
 
+  test("holds the start page's story", () => {
+    expect(builtFaults("story")).toEqual([]);
+  });
+
+  test("links the overview from the start page", () => {
+    expect(hrefs("index.html", "a[href]")).toContain("/overview/");
+  });
+
   test("starts the documentation at its overview", () => {
     expect(existsSync(join(dist, "overview/index.html"))).toBe(true);
     expect(hrefs("how-it-works/index.html", "nav.sidebar a[href]")[0]).toBe("/overview/");
