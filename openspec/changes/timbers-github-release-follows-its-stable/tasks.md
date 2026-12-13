@@ -88,7 +88,7 @@ trial does (design.md, Migration Plan).
 
 ## 3. timber's policy and its publish
 
-- [ ] 3.1 `.config/timber.toml` holds what design decisions 7 and 8 give:
+- [x] 3.1 `.config/timber.toml` holds what design decisions 7 and 8 give:
   the component `timber`, `[version]`, `[build.outputs]`, the signers
   `forge` and `main`, `[acceptance]`, and the installation `github` on
   `stable`. Each table's comment names the claims it rests on. The test
