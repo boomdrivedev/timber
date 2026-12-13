@@ -13,7 +13,8 @@
 # version (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 # A file package's bytes hold no version, so whatever installs timber writes
 # the version it installed beside the binary
-# (a-tool-reads-its-version-from-the-package-that-installed-it): the
+# (a-tool-reads-its-version-from-the-package-that-installed-it,
+# whatever-installs-timber-writes-timber-version-beside-its-binary): the
 # package's `withVersion "<x.y.z>"` gives the same files, copied, with
 # `bin/timber.version` beside the binary, for an installer that takes a
 # version's tag. It compiles nothing.

@@ -8,7 +8,8 @@
 # revision is `unknown`. And `withVersion` gives the package at a version,
 # its files copied and the version written beside the binary, compiling
 # nothing, and refuses what is not three release numbers
-# (a-tool-reads-its-version-from-the-package-that-installed-it).
+# (a-tool-reads-its-version-from-the-package-that-installed-it,
+# whatever-installs-timber-writes-timber-version-beside-its-binary).
 t:
 let
   inherit (t) lib outputs systems;

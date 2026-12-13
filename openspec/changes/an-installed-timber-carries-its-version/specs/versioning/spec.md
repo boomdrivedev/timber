@@ -7,7 +7,7 @@ three release numbers and gives the package `timber` at that version:
 each file of the package copied, `bin/timber` the same bytes, and
 `bin/timber.version` holding the version. It SHALL compile nothing. A
 text that is not three release numbers SHALL fail its evaluation, naming
-it (`a-tool-reads-its-version-from-the-package-that-installed-it`).
+it (`whatever-installs-timber-writes-timber-version-beside-its-binary`).
 
 #### Scenario: A version's tag
 
