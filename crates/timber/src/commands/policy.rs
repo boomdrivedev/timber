@@ -222,15 +222,11 @@ fn claim(claim: &RequiredClaim) -> String {
 fn members(approvers: &[NamedSigner]) -> String {
     approvers
         .iter()
-        .map(|s| match &s.root {
-            Some(root) => {
-                let member = s
-                    .verified_by
-                    .strip_suffix(&format!("@{}", root.name))
-                    .unwrap_or(&s.verified_by);
+        .map(|s| match (s.member_id(), &s.root) {
+            (Some(member), Some(root)) => {
                 format!("{} (member {member} under {})", s.id, root.name)
             }
-            None => s.id.to_string(),
+            _ => s.id.to_string(),
         })
         .collect::<Vec<_>>()
         .join(", ")
