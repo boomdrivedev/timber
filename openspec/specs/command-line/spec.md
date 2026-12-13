@@ -248,24 +248,24 @@ address and the system's words where the port cannot be bound (114).
 `--json`, and SHALL print, at the branch's landed head, the policy for
 acceptance, the claims each version requires, and the policy for a
 layout, and every channel the channels answer lists, the givens beside
-the repository's own, each with its component, how it moves, whether a
-following channel takes prereleases, the claims its policy requires,
-its promoters and who may sign a person's move of it (C.10, 131, 82).
+the repository's own, each with its component, its policy, its binding,
+whether it takes prereleases, the claims its policy requires, its
+promoters and who may sign a person's move of it (C.10, 131, 82).
 
 #### Scenario: The givens beside a line
 
 - **WHEN** `timber policy --json` runs in a repository whose landed head holds a policy file with `[acceptance]` and `[channels.stable]` requiring a rebuild
-- **THEN** the printed JSON is the core's answer value for value, listing `beta` moving on each publish with releases alone and `stable` bound to `beta` requiring the rebuild, and the exit is 0
+- **THEN** the printed JSON is the core's answer value for value, listing `beta` auto with releases alone and `stable` manual and bound to `beta` requiring the rebuild, and the exit is 0
 
 #### Scenario: No given held off
 
 - **WHEN** `timber policy` runs at a head whose file writes no channel and declares no component
-- **THEN** it shows `beta` and `stable` and nothing held off, since the shipped givens hold no channel off, and with `--json` the same channels answer, value for value with the core's
+- **THEN** it shows `beta`, auto, and `stable`, manual and bound to `beta`, and nothing held off, since the shipped givens hold no channel off, and with `--json` the same channels answer, value for value with the core's
 
 #### Scenario: The givens held off, beneath the table
 
-- **WHEN** the policy's channels answer holds two givens held off, `canary`, which would move on each publish with prereleases and which `[channels.canary]` switches on, and `extended`, which would be bound to `stable` and which `[channels.extended]` switches on
-- **THEN** beneath the channels in force it shows `canary`, each publish with prereleases too, switched on by `[channels.canary]`, and `extended`, bound to `stable`, switched on by `[channels.extended]`, and with `--json` the same channels answer, held givens and all, value for value with the core's
+- **WHEN** the policy's channels answer holds two givens held off, `canary`, which would be auto with prereleases and which `[channels.canary]` switches on, and `extended`, which would be manual and bound to `stable` and which `[channels.extended]` switches on
+- **THEN** beneath the channels in force it shows `canary`, auto, prereleases too, switched on by `[channels.canary]`, and `extended`, manual, bound to `stable`, switched on by `[channels.extended]`, and with `--json` the same channels answer, held givens and all, value for value with the core's
 
 #### Scenario: A given switched on leaves the held part
 
@@ -274,8 +274,8 @@ its promoters and who may sign a person's move of it (C.10, 131, 82).
 
 #### Scenario: alpha and its approvers shown
 
-- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` following each publish with `prereleases = true`, and `[channels.stable]` naming `approvers = ["chuck"]`, a member listed as `mbr_7Q2@acme`
-- **THEN** it shows `alpha` moving on each publish with prereleases, and `stable` with `chuck`, the member `mbr_7Q2` under `acme`, as who may ask
+- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` naming `prereleases = true`, and `[channels.stable]` naming `approvers = ["chuck"]`, a member listed as `mbr_7Q2@acme`
+- **THEN** it shows `alpha` auto with prereleases, and `stable` manual with `chuck`, the member `mbr_7Q2` under `acme`, as who may ask
 
 #### Scenario: A channel that names no approvers shown
 

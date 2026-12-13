@@ -1,0 +1,35 @@
+---
+// The start page's sections below its hero. In the mockup's order: the
+// questions that come to a team's lead, one section for each thing timber
+// solves for them, the tools they keep and timber with no cloud. Then the
+// three routes a team can take timber by, which the mockup lacks, between
+// no cloud and the close; then the close with the page's foot. Kept
+// together with their stylesheet, apart from the documentation's
+// components, so the landing can be lifted out to a site of its own.
+import './landing.css';
+import Why from './Why.astro';
+import Visibility from './Visibility.astro';
+import People from './People.astro';
+import Pace from './Pace.astro';
+import Evidence from './Evidence.astro';
+import Offboarding from './Offboarding.astro';
+import Ownership from './Ownership.astro';
+import WorksWith from './WorksWith.astro';
+import NoCloud from './NoCloud.astro';
+import Routes from './Routes.astro';
+import Close from './Close.astro';
+---
+
+<div class="landing">
+  <Why />
+  <Visibility />
+  <People />
+  <Pace />
+  <Evidence />
+  <Offboarding />
+  <Ownership />
+  <WorksWith />
+  <NoCloud />
+  <Routes />
+  <Close />
+</div>

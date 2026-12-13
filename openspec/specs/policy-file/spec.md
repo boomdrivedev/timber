@@ -48,8 +48,8 @@ claims in the order the verdict reads them, each with its `kind`, its
 `check` where it is a verdict, and the `signers` by their names in
 `[signers]` (82). A channel's table SHALL hold such a list in
 `require` or leave it out, requiring nothing of its own, and MAY name
-`bound_to`, `on_each_publish`, `prereleases` or `approvers` (83, 37,
-C.10). The acceptance and layout tables SHALL name no channel.
+`policy`, `approvers`, `bound_to` or `prereleases` (83, 37, C.10).
+The acceptance and layout tables SHALL name no channel.
 
 #### Scenario: Acceptance requires two claims
 
@@ -218,13 +218,13 @@ fragment declares, of the one component.
 
 #### Scenario: Two components' channels
 
-- **WHEN** the file declares `lib` and `web`, `[channels.lib.next]` bound to `beta`, and `[channels.web.edge]` with `on_each_publish = true`
-- **THEN** the channels answer `beta` of `lib` and of `web` on each publish, `edge` of `web` on each publish, `next` of `lib` bound to `beta`, and `stable` of each bound to its `beta`, in that order
+- **WHEN** the file declares `lib` and `web`, `[channels.lib.next]` names `bound_to = "beta"` and `policy = "manual"`, and `[channels.web.edge]` names `policy = "auto"`
+- **THEN** the channels answer `beta` of `lib` and of `web` auto, `edge` of `web` auto, `next` of `lib` manual and bound to `beta`, and `stable` of each manual and bound to its `beta`, in that order
 
 #### Scenario: No channel declared
 
 - **WHEN** the file at the revision holds `[acceptance]` and no `[channels]` or `[installations]`, or the revision holds no policy file
-- **THEN** the channels answer `beta` moving on each publish and `stable` bound to `beta`
+- **THEN** the channels answer `beta` auto and `stable` manual and bound to `beta`
 
 #### Scenario: A checkout's channel is not read
 
@@ -233,51 +233,76 @@ fragment declares, of the one component.
 
 ### Requirement: How a declared channel moves is read from its table
 
-A channel declared by hand SHALL move on each publish that carries the
-claims each version requires, by the policy's move, where its table
-names `on_each_publish = true`, be bound where it names `bound_to`, and
-move by a promotion alone where it names neither
-(a-channel-move-is-signed-by-whoever-makes-it, 37, 131). A table naming
-both SHALL be unreadable naming it, since a bound channel takes no
-version from a publish (37).
+A channel's table in force SHALL name its promotion policy in `policy`,
+`auto` or `manual`, and be read as `auto` where it writes none, as an
+installation's is; and SHALL be bound where it names `bound_to`
+(`every-tools-policy-spells-a-gate-with-require-policy-and-approvers`,
+37, 131). Any other `policy` word SHALL be unreadable naming the table
+and the word.
 
 #### Scenario: A hand-declared following channel
 
-- **WHEN** `[channels.edge]` names `on_each_publish = true`
-- **THEN** `edge` is listed moving on each publish
+- **WHEN** `[channels.edge]` names `policy = "auto"`
+- **THEN** `edge` is listed auto and bound to no channel
 
 #### Scenario: A channel of neither key
 
 - **WHEN** `[channels.edge]` names only `require`
-- **THEN** `edge` is listed moving by a promotion alone
+- **THEN** `edge` is listed auto and bound to no channel
+
+#### Scenario: A manual channel bound to another
+
+- **WHEN** `[channels.next]` names `policy = "manual"` and `bound_to = "beta"`
+- **THEN** `next` is listed manual and bound to `beta`
+
+#### Scenario: An auto channel bound to another
+
+- **WHEN** `[channels.next]` names `bound_to = "beta"` and no `policy`
+- **THEN** `next` is listed auto and bound to `beta`
+
+#### Scenario: A policy word there is not
+
+- **WHEN** `[channels.edge]` names `policy = "sometimes"`
+- **THEN** the channels are unreadable naming `[channels.edge]` and `sometimes`
 
 ### Requirement: A following channel's prereleases are read from its table
 
-A channel whose table in force moves on each publish SHALL take
-releases alone unless the table names `prereleases = true`, and then
-prereleases too (C.10). `prereleases` in a table in force that does not
-move on each publish SHALL be unreadable naming the table and the key,
-since such a channel takes no version from a publish (37).
+An auto channel bound to no other SHALL take releases alone unless its
+table in force names `prereleases = true`, and then prereleases too
+(C.10). `prereleases` in the table in force of a manual channel, or of
+one bound to another, SHALL be unreadable naming the table and the key,
+since such a channel takes no version from a publish of its own choosing
+(37).
 
 #### Scenario: A hand-declared channel taking prereleases
 
-- **WHEN** `[channels.edge]` names `on_each_publish = true` and `prereleases = true`
-- **THEN** `edge` is listed moving on each publish with prereleases
+- **WHEN** `[channels.edge]` names `policy = "auto"` and `prereleases = true`
+- **THEN** `edge` is listed auto with prereleases
 
 #### Scenario: prereleases on a bound channel
 
 - **WHEN** `[channels.stable]` names `prereleases = true`
 - **THEN** the channels are unreadable naming `[channels.stable]` and `prereleases`
 
+#### Scenario: prereleases on a manual channel bound to none
+
+- **WHEN** `[channels.edge]` names `policy = "manual"` and `prereleases = true`
+- **THEN** the channels are unreadable naming `[channels.edge]` and `prereleases`
+
+#### Scenario: prereleases on a bound auto channel
+
+- **WHEN** `[channels.next]` names `bound_to = "beta"`, `policy = "auto"` and `prereleases = true`
+- **THEN** the channels are unreadable naming `[channels.next]` and `prereleases`
+
 ### Requirement: approvers names who may ask
 
-A channel's table MAY name `approvers`, a list of members by their
-names in `[signers]`, and the policy for the channel SHALL answer them
-as the signers that may sign a person's move of it; for a channel a
-manual installation makes, the policy SHALL answer the `approvers` the
-installation's table names; where neither names `approvers`, the policy
-SHALL answer none named, with each member `[signers]` lets claim a
-promotion as one that may sign a person's move (C.10).
+A manual channel's table MAY name `approvers`, a list of members by
+their names in `[signers]`, and the policy for the channel SHALL answer
+them as the signers that may sign a person's move of it; for a channel
+a manual installation makes, the `approvers` its installation names.
+Where none is named, and for every auto channel, the policy SHALL answer
+none named, with each member `[signers]` lets claim a promotion as one
+that may sign a person's move (C.10).
 
 #### Scenario: Approvers under a given
 
@@ -288,6 +313,11 @@ promotion as one that may sign a person's move (C.10).
 
 - **WHEN** `[signers.ci]` names a workflow and `[signers.chuck]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and `[channels.stable]` names no `approvers`
 - **THEN** the policy for `stable` answers that it names no approvers, and `chuck` and `dana` as the signers that may sign a person's move, never `ci` and never as approvers it names
+
+#### Scenario: An auto channel's person's move
+
+- **WHEN** `[signers.ci]` names a workflow and `[signers.chuck]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and the file writes no line under `beta`
+- **THEN** the policy for `beta` answers that it names no approvers, and `chuck` and `dana` as the signers that may sign a person's move
 
 #### Scenario: No member listed
 
@@ -310,12 +340,12 @@ component, as `[channels.<name>]` where no component is declared and
 #### Scenario: A line under one component's given
 
 - **WHEN** the file declares `lib` and `web` and `[channels.lib.stable]` requires a rebuild from `verifier`
-- **THEN** the policy for `stable` of `lib` requires the rebuild, and the policy for `stable` of `web` requires no claim, both bound to their component's `beta`
+- **THEN** the policy for `stable` of `lib` requires the rebuild, and the policy for `stable` of `web` requires no claim, both manual and bound to their component's `beta`
 
 #### Scenario: A line that restates how a given moves
 
-- **WHEN** `[channels.stable]` names `bound_to = "beta"` and a `require`
-- **THEN** `stable` is listed bound to `beta`, and its policy requires the line's claims
+- **WHEN** `[channels.stable]` names `policy = "manual"`, `bound_to = "beta"` and a `require`
+- **THEN** `stable` is listed manual and bound to `beta`, and its policy requires the line's claims
 
 #### Scenario: A fragment that does not parse
 
@@ -325,7 +355,7 @@ component, as `[channels.<name>]` where no component is declared and
 #### Scenario: The shipped fragment
 
 - **WHEN** the shipped fragment is read
-- **THEN** it parses, holds only channels' tables, declares `beta` moving on each publish with releases alone and `stable` bound to `beta`, and holds `alpha` moving on each publish with prereleases and `lts` bound to `stable`, both marked held
+- **THEN** it parses, declares `beta` auto with releases alone and `stable` manual and bound to `beta`, gives thirty days' keeping, and holds no channel off
 
 ### Requirement: The fragment marks what it holds back
 
@@ -520,15 +550,25 @@ ruled at boomdrivedev/blueprints 088430c).
 
 ### Requirement: A key the repository writes replaces the fragment's
 
-A key the repository writes SHALL replace the fragment's;
-`on_each_publish` and `bound_to` SHALL be replaced together where either
-is written, and with them the fragment's `prereleases` unless the
-repository writes its own (C.10).
+A key the repository writes SHALL replace the fragment's key alone. The
+fragment's `prereleases` SHALL be left out where the repository's
+`policy` makes the channel manual or its `bound_to` binds it, unless the
+repository writes its own `prereleases` (C.10).
 
 #### Scenario: stable made to move on each publish
 
-- **WHEN** `[channels.stable]` names `on_each_publish = true`
-- **THEN** `stable` is listed moving on each publish, and bound to no channel
+- **WHEN** `[channels.stable]` names `policy = "auto"`
+- **THEN** `stable` is listed auto and still bound to `beta`, so it moves at each `timber follow` that moves `beta`
+
+#### Scenario: beta made manual
+
+- **WHEN** `[channels.beta]` names `policy = "manual"`
+- **THEN** `beta` is listed manual and bound to no channel
+
+#### Scenario: A given that takes prereleases, bound by the repository
+
+- **WHEN** the fragment holds `canary`, auto with `prereleases = true`, and `[channels.canary]` names `bound_to = "beta"`
+- **THEN** `canary` is listed auto and bound to `beta`, and the channels are read
 
 ### Requirement: A fragment that cannot be read makes every answer unreadable
 
@@ -978,8 +1018,9 @@ The channel a manual or after installation is given SHALL take the
 installation's name, in its component, and a line under it SHALL add the
 claims it names (C.10). A channel so made that shares a name with a
 channel the fragment holds, held or not, or with another made channel,
-or a line under it naming another binding or `on_each_publish`, SHALL
-be unreadable naming the table (C.10).
+or a line under it naming another binding, a `policy` other than the one
+its installation gives it, or `prereleases`, SHALL be unreadable naming
+the table (C.10).
 
 #### Scenario: A manual installation named beta
 
@@ -988,8 +1029,13 @@ be unreadable naming the table (C.10).
 
 #### Scenario: A line that restates prod's binding
 
-- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `bound_to = "stable"` and a `require`
-- **THEN** `prod` is listed bound to `stable`, and its policy requires the line's claims
+- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `bound_to = "stable"`, `policy = "manual"` and a `require`
+- **THEN** `prod` is listed manual and bound to `stable`, and its policy requires the line's claims
+
+#### Scenario: A line that makes prod auto
+
+- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `policy = "auto"`
+- **THEN** the channels are unreadable naming `[channels.prod]` and `policy`
 
 #### Scenario: Approvers under a made channel
 
@@ -998,7 +1044,7 @@ be unreadable naming the table (C.10).
 
 #### Scenario: A manual installation named for a held given
 
-- **WHEN** `[installations.lts]` names `channel = "stable"` and `policy = "manual"`, and the file writes no `[channels.lts]`
+- **WHEN** the fragment holds `lts` held, and `[installations.lts]` names `channel = "stable"` and `policy = "manual"`, and the file writes no `[channels.lts]`
 - **THEN** the channels are unreadable naming `[installations.lts]`
 
 ### Requirement: The profile answers the installations the file declares
@@ -1223,6 +1269,42 @@ password, and never repeating the address as written
 
 - **WHEN** `[installations.site]` names `address = "https://deploy:hunter2@site.acme.example"`
 - **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`, and the words hold no `hunter2`
+
+### Requirement: on_each_publish is unreadable, naming policy
+
+`on_each_publish` in a channel's table of the repository's file SHALL
+be unreadable naming the table and the key, and saying that `policy`
+takes its place: `auto` for a channel that takes each publish whose
+required checks pass, and `manual` for one that waits for an approval
+(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`).
+
+#### Scenario: beta's line of before
+
+- **WHEN** `[channels.beta]` names `on_each_publish = true`
+- **THEN** the channels are unreadable naming `[channels.beta]` and `on_each_publish`, and saying that `policy` takes its place, `auto` or `manual`
+
+#### Scenario: A channel moved by a person alone, spelled as before
+
+- **WHEN** `[channels.edge]` names `on_each_publish = false` and a `require`
+- **THEN** the channels are unreadable naming `[channels.edge]` and `on_each_publish`, and so is the policy for `edge`
+
+### Requirement: approvers under an auto channel is unreadable
+
+`approvers` in the table in force of an auto channel SHALL be
+unreadable naming the table and the key, saying that only a manual
+channel waits for an approval, as on an installation whose policy is
+`auto` (C.10,
+`every-tools-policy-spells-a-gate-with-require-policy-and-approvers`).
+
+#### Scenario: approvers under beta
+
+- **WHEN** `[signers.chuck]` is a member that may claim a promotion, and `[channels.beta]` names `approvers = ["chuck"]`
+- **THEN** the channels are unreadable naming `[channels.beta]` and `approvers`, saying only a manual channel waits for an approval
+
+#### Scenario: stable made auto, keeping its approvers
+
+- **WHEN** `[channels.stable]` names `policy = "auto"` and `approvers = ["chuck"]`
+- **THEN** the channels are unreadable naming `[channels.stable]` and `approvers`
 
 ### Requirement: The profile answers what a signature of the policy is over
 

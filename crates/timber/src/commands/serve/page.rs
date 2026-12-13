@@ -15,9 +15,7 @@ use timber_core::{
     InstallationStatus, Installations, Logged, MovesOn, Overview, Repositories, RepositoryName,
     Row, State, Status,
 };
-use timber_seams::{
-    ComponentName, Digest, Moves, Promotion, Read, SeamError, SeamResult, StoreSync,
-};
+use timber_seams::{ComponentName, Digest, Promotion, Read, SeamError, SeamResult, StoreSync};
 use weir_resident::store::DriveId;
 
 use crate::commands::status::satisfied;
@@ -304,10 +302,12 @@ fn channels_html(body: &mut String, channels: &Channels) {
 }
 
 fn channel_html(body: &mut String, channel: &ChannelStatus) {
-    let bound = match &channel.declared.moves {
-        Moves::Bound { to, .. } => escape(to.as_str()),
-        Moves::EachPublish { .. } | Moves::Promotion => String::new(),
-    };
+    let bound = channel
+        .declared
+        .bound_to
+        .as_ref()
+        .map(|to| escape(to.as_str()))
+        .unwrap_or_default();
     let at = match &channel.at {
         Ok(Channel::Empty { .. }) => "empty".to_string(),
         Ok(Channel::At { head, chain, read }) => {

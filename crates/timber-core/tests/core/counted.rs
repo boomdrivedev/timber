@@ -12,9 +12,9 @@ use timber_core::{Landed, Promotion};
 use timber_fakes::FakeSigner;
 use timber_seams::{
     Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, Digest, Envelope, MemberId, Moved, Moves, NamedSigner, PolicyChange, Record,
-    Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult, Seams,
-    SignedOver, SignedPolicy, Signer, SignerId, Version, Waiting, Why,
+    DeclaredChannel, Digest, Envelope, MemberId, Moved, NamedSigner, PolicyChange, PromotionPolicy,
+    Record, Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult,
+    Seams, SignedOver, SignedPolicy, Signer, SignerId, Version, Waiting, Why,
 };
 
 const ALICE: &str = "alice";
@@ -214,7 +214,10 @@ impl Line {
             .unwrap();
         let listed = DeclaredChannel {
             channel: channel.clone(),
-            moves: Moves::Promotion,
+            policy: PromotionPolicy::Manual,
+            bound_to: None,
+            after: vec![],
+            prereleases: false,
         };
         counted::signed(
             &self.seams,
@@ -315,7 +318,10 @@ fn a_line_where_no_policy_lists_a_member_counts_the_head() {
     assert_eq!(counted.waits, None);
     let listed = DeclaredChannel {
         channel: stable(),
-        moves: Moves::Promotion,
+        policy: PromotionPolicy::Manual,
+        bound_to: None,
+        after: vec![],
+        prereleases: false,
     };
     let required = counted.required(&line.required(&head, &stable()));
     match timber_core::check::members_for(&listed, &required) {

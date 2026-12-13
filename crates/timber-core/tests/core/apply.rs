@@ -940,7 +940,7 @@ fn stable_follows_publishes(world: &World) {
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
     );
-    world.fakes.policy.follows(&stable(), false);
+    world.fakes.policy.auto(&stable(), false);
 }
 
 #[test]

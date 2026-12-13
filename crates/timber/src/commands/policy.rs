@@ -39,7 +39,7 @@ use clap::Args;
 use timber_core::counted::{self, PolicyHeld, SignedPolicyAsk};
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
-    AskedOf, Branch, ChannelId, HeldChannel, Keeping, Moves, NamedSigner, Read, Required,
+    AskedOf, Branch, ChannelId, DeclaredChannel, HeldChannel, Keeping, NamedSigner, Read, Required,
     RequiredClaim, SeamError, SeamResult,
 };
 
@@ -251,14 +251,19 @@ fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
 }
 
 /// How a channel moves, or would once switched on, in the words the
-/// channels are shown with.
-fn moves(moves: &Moves) -> String {
-    match moves {
-        Moves::EachPublish { prereleases: false } => "each publish".to_string(),
-        Moves::EachPublish { prereleases: true } => "each publish, prereleases too".to_string(),
-        Moves::Promotion => "promotion".to_string(),
-        Moves::Bound { to, .. } => format!("bound to {to}"),
+/// channels are shown with, the gate's: its policy, then `bound to
+/// <channel>` where it is bound, then `prereleases too` where it takes
+/// them, as `auto`, `manual, bound to beta` or `auto, prereleases too`
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+fn moves(channel: &DeclaredChannel) -> String {
+    let mut words = channel.policy.to_string();
+    if let Some(to) = &channel.bound_to {
+        words.push_str(&format!(", bound to {to}"));
     }
+    if channel.prereleases {
+        words.push_str(", prereleases too");
+    }
+    words
 }
 
 /// One given held off, spelled, how it would move, and the line that
@@ -268,7 +273,7 @@ fn held(out: &mut dyn Write, held: &HeldChannel) -> io::Result<()> {
         out,
         "  {}, {}, switch on with {}",
         held.channel.channel,
-        moves(&held.channel.moves),
+        moves(&held.channel),
         held.switch
     )
 }
@@ -289,7 +294,8 @@ fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()
     }
 }
 
-/// One channel, spelled, and how it moves; then the claims its policy
+/// One channel, spelled, and how it moves, its policy first; then the
+/// claims its policy
 /// requires, its promoters, who may sign the policy's move of it, and who
 /// may sign a person's move of it, its counted approvers, each a member
 /// under its root, any member that may claim a promotion where they name
@@ -303,9 +309,9 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
         out,
         "  {}, {}",
         channel.channel.channel,
-        moves(&channel.channel.moves)
+        moves(&channel.channel)
     )?;
-    match &channel.policy {
+    match &channel.required {
         Ok(policy) => {
             let claims: Vec<String> = policy.claims().iter().map(claim).collect();
             if claims.is_empty() {

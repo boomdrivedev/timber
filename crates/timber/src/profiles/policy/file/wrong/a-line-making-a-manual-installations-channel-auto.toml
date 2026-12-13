@@ -1,0 +1,8 @@
+# A line under prod, the channel a manual installation makes, that would
+# make it auto.
+[installations.prod]
+channel = "stable"
+policy = "manual"
+
+[channels.prod]
+policy = "auto"

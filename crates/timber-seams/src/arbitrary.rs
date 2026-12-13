@@ -255,13 +255,8 @@ pub(crate) fn required_claim() -> impl Strategy<Value = RequiredClaim> {
         )
 }
 
-pub(crate) fn moves() -> impl Strategy<Value = Moves> {
-    prop_oneof![
-        any::<bool>().prop_map(|prereleases| Moves::EachPublish { prereleases }),
-        Just(Moves::Promotion),
-        (channel_name(), prop::collection::vec(installation(), 0..3))
-            .prop_map(|(to, after)| Moves::Bound { to, after }),
-    ]
+pub(crate) fn promotion_policy() -> impl Strategy<Value = PromotionPolicy> {
+    prop_oneof![Just(PromotionPolicy::Auto), Just(PromotionPolicy::Manual)]
 }
 
 pub(crate) fn applied_by() -> impl Strategy<Value = AppliedBy> {
@@ -409,11 +404,18 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 names,
             }
         }),
-        (channel(), of(cause()), moves()).prop_map(|(channel, cause, moves)| Why::CauseUnfit {
-            channel,
-            cause,
-            moves,
-        }),
+        (
+            channel(),
+            of(cause()),
+            promotion_policy(),
+            prop::collection::vec(installation(), 0..3)
+        )
+            .prop_map(|(channel, cause, policy, after)| Why::CauseUnfit {
+                channel,
+                cause,
+                policy,
+                after,
+            }),
         (channel(), digest(), digest()).prop_map(|(channel, head, desired)| Why::Desired {
             channel,
             head,
@@ -818,8 +820,35 @@ pub(crate) fn required() -> impl Strategy<Value = Required> {
     ]
 }
 
+/// A declared channel in a shape the policy profile answers:
+/// `prereleases` only on an auto channel bound to none, and `after` only
+/// on an auto channel bound to another.
 pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
-    (channel(), moves()).prop_map(|(channel, moves)| DeclaredChannel { channel, moves })
+    let shape = prop_oneof![
+        any::<bool>().prop_map(|prereleases| (PromotionPolicy::Auto, None, vec![], prereleases)),
+        Just((PromotionPolicy::Manual, None, vec![], false)),
+        (promotion_policy(), channel_name()).prop_map(|(policy, to)| (
+            policy,
+            Some(to),
+            vec![],
+            false
+        )),
+        (channel_name(), prop::collection::vec(installation(), 1..3)).prop_map(|(to, after)| (
+            PromotionPolicy::Auto,
+            Some(to),
+            after,
+            false
+        )),
+    ];
+    (channel(), shape).prop_map(|(channel, (policy, bound_to, after, prereleases))| {
+        DeclaredChannel {
+            channel,
+            policy,
+            bound_to,
+            after,
+            prereleases,
+        }
+    })
 }
 
 pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {

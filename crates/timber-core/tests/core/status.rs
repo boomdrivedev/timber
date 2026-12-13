@@ -15,9 +15,9 @@ use timber_core::{
 use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times, NOW};
 use timber_seams::{
     AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
-    Envelope, Held, Ledger, Manifest, Moved, Moves, Promotion, Publish, Read, Record, Required,
-    Revision, Satisfied, Seam, SeamError, Signer, SignerId, Source, Store, TargetProfile, Version,
-    Why,
+    Envelope, Held, Ledger, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
+    Required, Revision, Satisfied, Seam, SeamError, Signer, SignerId, Source, Store, TargetProfile,
+    Version, Why,
 };
 
 fn entry(component: &str, version: &str, revision: &str) -> Publish {
@@ -358,9 +358,11 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
         channels[0].declared.channel.component_name(),
         ComponentName::new("lib")
     );
-    assert_eq!(channels[0].declared.moves, Moves::Promotion);
+    assert_eq!(channels[0].declared.policy, PromotionPolicy::Manual);
+    assert_eq!(channels[0].declared.bound_to, None);
     assert_eq!(channels[0].at, Ok(Channel::Empty { read: Read::Source }));
-    assert_eq!(channels[1].declared.bound_to(), Some(beta()));
+    assert_eq!(channels[1].declared.policy, PromotionPolicy::Manual);
+    assert_eq!(channels[1].declared.bound_channel(), Some(beta()));
     assert_eq!(
         channels[1].at,
         Ok(Channel::At {
@@ -384,11 +386,12 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
     let listed = &json["channels"]["value"]["channels"];
     assert_eq!(listed[0]["channel"]["name"], "beta", "{json}");
     assert_eq!(listed[0]["channel"]["component"], "lib", "{json}");
-    assert_eq!(listed[0]["moves"]["by"], "promotion", "{json}");
+    assert_eq!(listed[0]["policy"], "manual", "{json}");
+    assert!(listed[0].get("bound_to").is_none(), "{json}");
     assert_eq!(listed[0]["at"]["answer"], "ok", "{json}");
     assert_eq!(listed[0]["at"]["value"]["state"], "empty", "{json}");
-    assert_eq!(listed[1]["moves"]["by"], "bound", "{json}");
-    assert_eq!(listed[1]["moves"]["to"], "beta", "{json}");
+    assert_eq!(listed[1]["policy"], "manual", "{json}");
+    assert_eq!(listed[1]["bound_to"], "beta", "{json}");
     assert_eq!(listed[1]["at"]["value"]["state"], "at", "{json}");
     assert_eq!(listed[1]["at"]["value"]["head"]["to"]["version"], "0.2.0");
     assert_eq!(json["published"]["answer"], "absent", "{json}");

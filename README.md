@@ -51,11 +51,11 @@ your account.
   and Cargo read the checkout's layouts from it, and every repository
   the host knows is a page with its JSON beside it.
 - **follow.** The policy's move, which main's CI job runs as a step of
-  its own after its publish: each channel that follows each publish,
-  such as `beta`, moved to the version, or, with no version, each
-  channel an `after` makes moved to what its installations last
-  reported, each signed by a key the channel's policy names among its
-  promoters.
+  its own after its publish: each auto channel, such as `beta`, moved to
+  the version, one bound to another after it and only where it held the
+  version, or, with no version, each channel an `after` makes moved to
+  what its installations last reported, each signed by a key the
+  channel's policy names among its promoters.
 - **promote.** A person's move: a channel such as `stable` moved to a
   version by a claim the person's key signs, one the channel's
   approvers name, appended to its chain in timber's store for the
@@ -104,7 +104,7 @@ neither of them knows timber exists.
 
 | path | what |
 |---|---|
-| `crates/` | timber's five crates: the command line, the core, the seams, the fakes and the conformance suite |
+| `crates/` | timber's six crates: the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
 | `plugins/` | the Claude Code plugin and the herdr pane |
 | `nix/` | the flake's `services.timber` modules for nix-darwin and NixOS, and their checks, evaluated against no store |
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |

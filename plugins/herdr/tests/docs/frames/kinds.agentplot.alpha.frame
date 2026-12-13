@@ -2,7 +2,7 @@ agentplot/alpha · main at 111111111111, as of 2026-10-26T07:35:00Z
 landing: as last fetched 2026-10-26T07:34:00Z
   fatal: unable to access 'https://example.com/agentplot/alpha.git/': Could not resolve host: example.com
 
-beta (app) 1.2.0 sha256:aaaaaaaaaaaa, prereleases too
+beta (app) 1.2.0 sha256:aaaaaaaaaaaa, auto, prereleases too
   ← 1.2.0 from 1.1.0, asked by ci at 2026-10-26T07:33:21Z, claim sha256:666666666666
   ← 1.1.0, the first, asked by ci at 2026-10-26T07:33:20Z, claim sha256:555555555555
   notes of 1.2.0 sha256:aaaaaaaaaaaa:
@@ -14,7 +14,7 @@ beta (app) 1.2.0 sha256:aaaaaaaaaaaa, prereleases too
 stable (app) refused — the ledger (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
   error: two claims name one predecessor
    see the ledger's [31mlog[0m
-edge (app) empty, bound to beta, as last read 2026-10-26T07:33:50Z
+edge (app) empty, manual, bound to beta, as last read 2026-10-26T07:33:50Z
     fatal: could not read from remote repository.
 nightly (app) absent — the ledger (drive, timber_local) holds no chain of app/nightly
 canary (app) unreadable — the ledger (drive, timber_local) could not read chain of app/canary
