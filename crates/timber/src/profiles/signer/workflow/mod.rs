@@ -167,33 +167,39 @@ impl Job {
         }
     }
 
-    /// The job's ID token for Sigstore, asked now of its token URL; absent
-    /// naming `identity` where the job gives no means to ask one, and
-    /// unreadable naming the token endpoint where it cannot be reached or
-    /// answers no token.
-    fn token(&self, identity: &SignerId) -> SeamResult<IdentityToken> {
-        let source = Workflow::source();
-        let setting = |name: &str| (self.setting)(name).filter(|v| !v.is_empty());
-        let given = |name: &str| {
-            setting(name).ok_or_else(|| {
-                SeamError::absent(
-                    &source,
-                    format!(
-                        "identity {identity}: the job gives no ID token, since {name} is not \
-                         set, as outside GitHub Actions or in a job without the id-token: \
-                         write permission"
-                    ),
-                )
-            })
+    /// The job's token URL and the bearer it asks, as the job gives them;
+    /// or the first of them not set, as outside GitHub Actions or in a job
+    /// without the `id-token: write` permission.
+    fn means(&self) -> Result<(String, String), Unasked> {
+        let given = |name: &'static str| {
+            (self.setting)(name)
+                .filter(|value| !value.is_empty())
+                .ok_or(Unasked::NotSet(name))
         };
-        let url = given(TOKEN_URL)?;
-        let bearer = given(TOKEN_BEARER)?;
+        Ok((given(TOKEN_URL)?, given(TOKEN_BEARER)?))
+    }
+
+    /// Whether the job gives the means to ask its ID token: nothing, or
+    /// the setting not set where it does not. Nothing is reached.
+    pub fn gives_token(&self) -> Result<(), Unasked> {
+        self.means().map(drop)
+    }
+
+    /// The job's ID token for `audience`, asked now of its token URL with
+    /// the job's bearer, within [`WITHIN`]: the token as the endpoint
+    /// gives it; or the setting not set where the job gives no means to
+    /// ask one, and the words of the endpoint that cannot be reached or
+    /// answers no token. The workflow signer asks with Sigstore's
+    /// audience, and a job's sync with the cloud's origin; each ask is a
+    /// token of its own.
+    pub fn identity_token(&self, audience: &str) -> Result<String, Unasked> {
+        let (url, bearer) = self.means()?;
+        let audience: String = url::form_urlencoded::byte_serialize(audience.as_bytes()).collect();
         let asked = format!(
-            "{url}{}audience={AUDIENCE}",
+            "{url}{}audience={audience}",
             if url.contains('?') { '&' } else { '?' }
         );
-        let unreadable =
-            |words: String| SeamError::unreadable(&source, "the job's token endpoint", Some(words));
+        let unreadable = |words: String| Unasked::Unreadable(words);
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(WITHIN))
             .http_status_as_error(false)
@@ -212,11 +218,51 @@ impl Job {
         if !status.is_success() {
             return Err(unreadable(format!("it answered {status}: {body}")));
         }
-        let value = serde_json::from_str::<serde_json::Value>(&body)
+        serde_json::from_str::<serde_json::Value>(&body)
             .ok()
             .and_then(|v| v.get("value")?.as_str().map(str::to_string))
-            .ok_or_else(|| unreadable("it answered no token".into()))?;
+            .ok_or_else(|| unreadable("it answered no token".into()))
+    }
+
+    /// The job's ID token for Sigstore, asked now of its token URL; absent
+    /// naming `identity` where the job gives no means to ask one, and
+    /// unreadable naming the token endpoint where it cannot be reached or
+    /// answers no token.
+    fn token(&self, identity: &SignerId) -> SeamResult<IdentityToken> {
+        let source = Workflow::source();
+        let unreadable =
+            |words: String| SeamError::unreadable(&source, "the job's token endpoint", Some(words));
+        let value = self
+            .identity_token(AUDIENCE)
+            .map_err(|unasked| match unasked {
+                Unasked::NotSet(_) => {
+                    SeamError::absent(&source, format!("identity {identity}: {unasked}"))
+                }
+                Unasked::Unreadable(words) => unreadable(words),
+            })?;
         IdentityToken::from_jwt(&value).map_err(|e| unreadable(e.to_string()))
+    }
+}
+
+/// Why the job's ID token was not had: the job gives no means to ask one,
+/// since the setting named is not set; or its token endpoint cannot be
+/// reached or answered no token, in these words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unasked {
+    NotSet(&'static str),
+    Unreadable(String),
+}
+
+impl fmt::Display for Unasked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Unasked::NotSet(name) => write!(
+                f,
+                "the job gives no ID token, since {name} is not set, as outside GitHub Actions \
+                 or in a job without the id-token: write permission"
+            ),
+            Unasked::Unreadable(words) => f.write_str(words),
+        }
     }
 }
 
@@ -378,3 +424,6 @@ impl Signer for Workflow {
         means_workflow(&listing.verified_by)
     }
 }
+
+#[cfg(test)]
+mod tests;
