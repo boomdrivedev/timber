@@ -47,11 +47,16 @@ tasks:
   # (timber-dev-speaks-to-the-lead-who-answers-for-every-release), and no
   # page's words hold an amount of money
   # (each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
-  # Its key changes with what the build reads and the check's two scripts.
+  # Its key changes with what the build reads, the check's two scripts and
+  # the test of the rule that names a route.
   test:
     command: 'bun test scripts/'
     deps: ['~:build']
-    inputs: ['@group(build)', 'scripts/pages.mjs', 'scripts/pages.test.mjs']
+    inputs:
+      - '@group(build)'
+      - 'scripts/pages.mjs'
+      - 'scripts/pages.test.mjs'
+      - 'scripts/routes.test.mjs'
     tags: [check-fast]
   # The live check: reads https://timber.dev/, its other addresses and the
   # cloud's pricing and sign-up as a reader gets them. It reaches the
