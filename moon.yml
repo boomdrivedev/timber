@@ -261,3 +261,13 @@ tasks:
     inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/ci.yml', '/.github/workflows/sluice.yml', '/crates/timber/moon.yml', '/.moon/*.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # check-release.sh fails each break of the spec releases's scenarios:
+  # its cases, each a scratch copy of the files it reads with one break
+  # planted, check its exit and its words, and the tree's own files pass
+  # (check-release-cases.sh). cli's tasks are this repository's, as moon
+  # gives them.
+  release-cases:
+    command: 'sh check-release-cases.sh'
+    inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/ci.yml', '/.github/workflows/sluice.yml', '/crates/timber/moon.yml', '/.moon/*.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}

@@ -123,7 +123,7 @@ trial does (design.md, Migration Plan).
   `devenv.lock`. Its comment in `moon.yml` names the spec `releases` and
   `a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`.
   True when `devenv shell -- moon run root:release` passes.
-- [ ] 4.2 `check-release-cases.sh` is sluice's at `a6a4f1d77`, for
+- [x] 4.2 `check-release-cases.sh` is sluice's at `a6a4f1d77`, for
   timber's files: it plants each break of the spec `releases`'s
   scenarios in a scratch copy of the files `root:release` reads, runs
   `check-release.sh` over the copy, and fails naming each case that
