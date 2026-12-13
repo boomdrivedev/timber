@@ -44,7 +44,10 @@ tasks:
   # the start page's hero links Get started and See pricing there, the
   # start page holds its story, the promise as its one h1 and the six
   # things it solves as h2s in order
-  # (timber-dev-speaks-to-the-lead-who-answers-for-every-release), and no
+  # (timber-dev-speaks-to-the-lead-who-answers-for-every-release), the
+  # start page's routes hold the three routes in order, each with its calls
+  # at their addresses, and their three questions with both answers
+  # (timber-devs-sign-up-helps-a-team-choose-one-of-three-routes), and no
   # page's words hold an amount of money
   # (each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
   # Its key changes with what the build reads, the check's two scripts and

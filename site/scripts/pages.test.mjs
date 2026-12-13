@@ -28,17 +28,43 @@ const six = [
 ];
 const h2 = (words) => `<h2>${words}</h2>`;
 
+// The start page's three questions and three routes, each route with its
+// calls at the cloud's and the download's addresses.
+const radio = (name) => (value) =>
+  `<label><input type="radio" name="${name}" value="${value}"/>${value}</label>`;
+const question = (name, ...answers) =>
+  `<fieldset><legend>${name}</legend>${answers.map(radio(name)).join("")}</fieldset>`;
+const hosts = question("hosts", "one", "several");
+const family = question("family", "yes", "no");
+const cloud = question("cloud", "yes", "no");
+const boomdriveSignUp =
+  '<a href="https://app.boomdrive.dev/auth/sign-in?product=boomdrive">Sign up for Boomdrive</a>';
+const timberSignUp = '<a href="https://app.timber.dev/auth/sign-in">Sign up for timber</a>';
+const download =
+  '<a href="https://github.com/boomdrivedev/timber/releases/latest">Download timber</a>';
+const route = (id, calls) =>
+  `<li data-route="${id}"><h3>${id}</h3><div class="calls">${calls}</div></li>`;
+const boomdrive = route("boomdrive", boomdriveSignUp);
+const timberCloud = route("timber-cloud", `${timberSignUp}${download}`);
+const openSource = route("open-source", `${download}<code>timber init</code>`);
+const routesOf = ({
+  questions = `${hosts}${family}${cloud}`,
+  held = `${boomdrive}${timberCloud}${openSource}`,
+} = {}) =>
+  `<section id="routes"><form class="questions">${questions}</form><ol class="routes">${held}</ol></section>`;
+
 // A built page with no fault but what its parts put there.
 const page = ({
   canonical = "https://timber.dev/",
   header = `${pricing}${signUp}${github}`,
   actions = `${getStarted}${seePricing}`,
   headings = `<h1>${promise}</h1>${six.map(h2).join("")}`,
+  routes = routesOf(),
   body = "<p>Build once, sign everything.</p>",
 } = {}) =>
   `<!doctype html><html><head><link rel="canonical" href="${canonical}"/></head><body>` +
   `<header class="header">${header}</header>` +
-  `<main><div class="actions">${actions}</div>${headings}${body}</main></body></html>`;
+  `<main><div class="actions">${actions}</div>${headings}${routes}${body}</main></body></html>`;
 
 const kinds = (found) => found.map((f) => f.kind);
 
@@ -163,6 +189,45 @@ describe("faults", () => {
   test("another page's headings are no story", () => {
     const headings = "<h1>How it works</h1><h2>One store</h2>";
     expect(faults("how-it-works/index.html", page({ actions: "", headings }))).toEqual([]);
+  });
+
+  test("a start page that lacks a route is routes, naming it", () => {
+    const routes = routesOf({ held: `${boomdrive}${timberCloud}` });
+    const found = faults("index.html", page({ routes }));
+    expect(kinds(found)).toEqual(["routes"]);
+    expect(found[0].message).toContain("index.html");
+    expect(found[0].message).toContain("open-source");
+  });
+
+  test("a route whose first step leads elsewhere is routes, naming the call", () => {
+    const elsewhere = route(
+      "boomdrive",
+      '<a href="https://app.timber.dev/auth/sign-in">Sign up for Boomdrive</a>',
+    );
+    const routes = routesOf({ held: `${elsewhere}${timberCloud}${openSource}` });
+    const found = faults("index.html", page({ routes }));
+    expect(kinds(found)).toEqual(["routes"]);
+    expect(found[0].message).toContain("index.html");
+    expect(found[0].message).toContain("Sign up for Boomdrive");
+  });
+
+  test("a start page with the routes out of order is routes", () => {
+    const routes = routesOf({ held: `${openSource}${boomdrive}${timberCloud}` });
+    const found = faults("index.html", page({ routes }));
+    expect(kinds(found)).toEqual(["routes"]);
+    expect(found[0].message).toContain("index.html");
+  });
+
+  test("a start page that lacks a question is routes, naming it", () => {
+    const routes = routesOf({ questions: `${hosts}${family}` });
+    const found = faults("index.html", page({ routes }));
+    expect(kinds(found)).toEqual(["routes"]);
+    expect(found[0].message).toContain("index.html");
+    expect(found[0].message).toContain("cloud");
+  });
+
+  test("another page has no routes", () => {
+    expect(faults("how-it-works/index.html", page({ actions: "", routes: "" }))).toEqual([]);
   });
 
   test("an amount of money in a page's words is a price, naming the page and the amount", () => {
