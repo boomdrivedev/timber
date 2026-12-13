@@ -165,7 +165,7 @@
       "answer": "absent",
       "absent": {
         "source": {
-          "seam": "ledger",
+          "seam": "keeper",
           "profile": "drive, timber_local"
         },
         "what": "publishes of any component"
