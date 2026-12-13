@@ -1740,12 +1740,22 @@ mod keeper_first {
         let Err(SeamError::Refused(r)) = answer else {
             panic!("a move after another was answered {answer:?}")
         };
+        let given = world
+            .fakes
+            .keeper
+            .calls()
+            .into_iter()
+            .rfind(|c| c.op == timber_fakes::KeeperOp::Append)
+            .expect("the move was appended");
+        let made: Envelope = serde_json::from_value(given.given["promotion"].clone()).unwrap();
         assert_eq!(
             r.why,
             Why::NotHead {
-                head: Some(rival.digest())
+                head: Some(rival.digest()),
+                promotion: made.digest(),
             }
         );
+        assert_ne!(made, rival, "the rival's append was the move's");
         assert_eq!(appends.borrow().len(), 1, "the append was retried");
         assert!(
             !writes_a_move(&world.fakes.store.calls()[before..]),

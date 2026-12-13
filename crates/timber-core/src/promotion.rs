@@ -385,7 +385,8 @@ fn asking(
 /// it, as an apply does: its signature told through the channel's
 /// approvers, a member's made in no CI job's run ([`check::signed`],
 /// [`check::ran`]); the predecessor it names the chain's head, refused
-/// [`Why::NotHead`] naming the head otherwise and never retried, the
+/// [`Why::NotHead`] naming the head and the move otherwise and never
+/// retried, the
 /// member signing a move asked again; the move from where the head moved
 /// the channel ([`check::moves_from`]); for a bound channel a version its
 /// bound channel held ([`check::held_by`]), and for one bound to no other
@@ -490,7 +491,10 @@ fn recording(
     if promotion.predecessor != head {
         return Err(SeamError::refused(
             &keeper_source(),
-            Why::NotHead { head },
+            Why::NotHead {
+                head,
+                promotion: envelope.digest(),
+            },
             Some(format!(
                 "the signed move of {channel} follows {}; a member signs a move asked again",
                 promotion

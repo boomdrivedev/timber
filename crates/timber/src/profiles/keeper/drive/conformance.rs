@@ -368,7 +368,8 @@ fn a_moved_repositorys_chain_is_read_across_its_roots_and_appended_under_the_bou
             assert_eq!(
                 r.why,
                 Why::NotHead {
-                    head: Some(first.digest())
+                    head: Some(first.digest()),
+                    promotion: second.digest(),
                 }
             )
         }

@@ -1248,8 +1248,11 @@ fn a_signed_move_recorded_after_another_move(world: &FakeWorld) {
     let before = written(world);
     assert_eq!(
         refused(world.record_move(&chucks), "chuck's move after dana's"),
-        Why::NotHead { head: Some(first) },
-        "the move recorded second was not refused naming the first as the head"
+        Why::NotHead {
+            head: Some(first),
+            promotion: chucks.digest(),
+        },
+        "the move recorded second was not refused naming the first as the head and itself"
     );
     assert_eq!(
         written(world),

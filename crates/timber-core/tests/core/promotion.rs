@@ -1039,6 +1039,7 @@ fn another_promotion_got_there_first_and_the_keepers_refusal_is_the_answer() {
         appends: appends.clone(),
     });
     let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    let promotion = signed.digest();
     let before = world.fakes.store.calls().len();
     assert_eq!(
         refused(record_signed(
@@ -1051,7 +1052,8 @@ fn another_promotion_got_there_first_and_the_keepers_refusal_is_the_answer() {
             },
         )),
         Why::NotHead {
-            head: Some(rival.digest())
+            head: Some(rival.digest()),
+            promotion,
         }
     );
     assert_eq!(appends.get(), 1, "the append was retried");

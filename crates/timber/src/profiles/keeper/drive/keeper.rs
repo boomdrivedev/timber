@@ -387,7 +387,10 @@ impl<'a> StoreKeeper<'a> {
         if head.as_ref() != predecessor {
             return Err(SeamError::refused(
                 &self.source(),
-                Why::NotHead { head },
+                Why::NotHead {
+                    head,
+                    promotion: promotion.digest(),
+                },
                 None,
             ));
         }

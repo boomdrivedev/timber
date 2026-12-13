@@ -267,7 +267,12 @@ impl Keeper for FakeKeeper {
                 }
                 let head = chain.last().map(|l| l.promotion.digest());
                 if head.as_ref() != predecessor {
-                    return Err(SeamError::refused(source, Why::NotHead { head }, None));
+                    let promotion = promotion.digest();
+                    return Err(SeamError::refused(
+                        source,
+                        Why::NotHead { head, promotion },
+                        None,
+                    ));
                 }
                 chain.push(Link {
                     promotion: promotion.clone(),

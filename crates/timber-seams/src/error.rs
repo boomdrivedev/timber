@@ -259,8 +259,13 @@ pub enum Why {
     /// where it is, `None` when it names nothing.
     NameAt { at: Option<Digest> },
     /// The predecessor given is not the head of the channel's chain;
-    /// `head` is the claim at the head, `None` when the chain is empty.
-    NotHead { head: Option<Digest> },
+    /// `head` is the claim at the head, `None` when the chain is empty,
+    /// and `promotion` the digest of the envelope the append was given
+    /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
+    NotHead {
+        head: Option<Digest>,
+        promotion: Digest,
+    },
     /// The build could not make these outputs.
     Unmade { outputs: Vec<OutputName> },
     /// None of the signers checked made the attestation.
@@ -604,10 +609,21 @@ impl fmt::Display for Why {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Why::NameAt { at } => write!(f, "the name is at {}", or_nothing(at)),
-            Why::NotHead { head: None } => write!(f, "the chain is empty, so nothing is its head"),
-            Why::NotHead { head: Some(head) } => {
-                write!(f, "the predecessor is not the head, which is {head}")
-            }
+            Why::NotHead {
+                head: None,
+                promotion,
+            } => write!(
+                f,
+                "the chain is empty, so nothing is its head, and the promotion {promotion} \
+                 names a predecessor"
+            ),
+            Why::NotHead {
+                head: Some(head),
+                promotion,
+            } => write!(
+                f,
+                "the promotion {promotion} is not after the head, which is {head}"
+            ),
             Why::Unmade { outputs } => write!(f, "the build could not make {}", list(outputs)),
             Why::NoNamedSigner { checked } => {
                 write!(

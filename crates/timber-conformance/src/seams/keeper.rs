@@ -241,14 +241,22 @@ fn a_chain_appended_in_order(rig: &dyn KeeperRig) {
     assert_eq!(first, second, "two readers were answered two chains");
 }
 
-fn not_head(answer: timber_seams::SeamResult<timber_seams::Digest>, head: &Envelope, asked: &str) {
+/// `answer` refused naming the claim at `head` as the head and the digest
+/// of `promotion`, the envelope the append was given.
+fn not_head(
+    answer: timber_seams::SeamResult<timber_seams::Digest>,
+    head: &Envelope,
+    promotion: &Envelope,
+    asked: &str,
+) {
     match answer {
         Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NotHead {
-                head: Some(head.digest())
+                head: Some(head.digest()),
+                promotion: promotion.digest(),
             },
-            "{asked} was refused naming another head"
+            "{asked} was refused naming another head or another promotion"
         ),
         other => panic!("{asked} answered {other:?}, not refused"),
     }
@@ -262,11 +270,13 @@ fn a_stale_predecessor(rig: &dyn KeeperRig) {
     not_head(
         keeper.append(&channel, &third, Some(&first.digest())),
         &second,
+        &third,
         "an append naming a claim that is not the head",
     );
     not_head(
         keeper.append(&channel, &third, None),
         &second,
+        &third,
         "an append naming no predecessor on a chain that has one",
     );
     assert_eq!(

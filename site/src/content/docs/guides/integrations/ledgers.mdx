@@ -139,7 +139,8 @@ asker does; a read starts none.
 
 The leader appends a promotion in one commit: it reads the channel's
 chain, refuses a fork naming both claims, refuses a predecessor that is
-not the head naming the head, and then commits one `Promoted` event.
+not the head naming the head and the promotion it was given, and then
+commits one `Promoted` event.
 Two hosts that sync one drive can each append after one head between a
 pull and a push; every reader then refuses the chain as a fork, naming
 both, and never chooses between them.
