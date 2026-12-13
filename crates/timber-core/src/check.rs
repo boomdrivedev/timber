@@ -20,7 +20,7 @@ use serde_json::Value;
 use timber_seams::{
     version_name, Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind,
     Component, ComponentName, DeclaredChannel, Digest, Envelope, Held, Ledger, Manifest, Moved,
-    Moves, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
+    NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, Seams, SignerId, Source, Unbuilt, Version, Why, REPOSITORY_COMPONENT,
 };
 
@@ -164,8 +164,12 @@ pub fn channel_of(promotion: &Promotion) -> ChannelId {
 /// `asker`'s kind naming `cause`, once the kind fits the channel
 /// (a-channel-move-is-signed-by-whoever-makes-it): for the policy's move,
 /// `ci`, its promoters, where its cause fits how the channel moves, a
-/// publish one that follows each publish and reports one an `after`
-/// makes, refused [`Why::CauseUnfit`] otherwise; for a person's move its
+/// publish an auto channel that comes after no installation, bound or
+/// not, and reports one an `after` makes, a manual channel fitting
+/// neither, since a person's move alone moves it, refused
+/// [`Why::CauseUnfit`] otherwise
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
+/// for a person's move its
 /// approvers, or where it names none each signer the policy lets claim a
 /// promotion, refused [`Why::MovesOnReports`] for a channel an `after`
 /// makes, naming `signer`, since the policy's move alone moves it
@@ -179,16 +183,13 @@ pub fn signers_for<'a>(
     asker: Asker,
     cause: Option<&Cause>,
 ) -> SeamResult<&'a [NamedSigner]> {
-    let after = match &channel.moves {
-        Moves::Bound { after, .. } => after.as_slice(),
-        Moves::EachPublish { .. } | Moves::Promotion => &[],
-    };
+    let after = channel.after.as_slice();
     match asker {
         Asker::Ci => {
-            let fits = match (cause, &channel.moves) {
-                (Some(Cause::Publish { .. }), Moves::EachPublish { .. }) => true,
-                (Some(Cause::Reports(_)), Moves::Bound { .. }) => !after.is_empty(),
-                _ => false,
+            let fits = match cause {
+                Some(Cause::Publish { .. }) => channel.moves_on_publish(),
+                Some(Cause::Reports(_)) => channel.moves_on_reports(),
+                None => false,
             };
             if fits {
                 Ok(required.promoted_by())
@@ -198,7 +199,8 @@ pub fn signers_for<'a>(
                     Why::CauseUnfit {
                         channel: channel.channel.clone(),
                         cause: cause.cloned(),
-                        moves: channel.moves.clone(),
+                        policy: channel.policy,
+                        after: channel.after.clone(),
                     },
                     None,
                 ))
@@ -228,17 +230,15 @@ pub fn members_for<'a>(
     channel: &DeclaredChannel,
     required: &'a Required,
 ) -> SeamResult<&'a [NamedSigner]> {
-    if let Moves::Bound { after, .. } = &channel.moves {
-        if !after.is_empty() {
-            return Err(SeamError::refused(
-                &Source::new(Seam::Policy, BOUND),
-                Why::MovesOnReports {
-                    channel: channel.channel.clone(),
-                    after: after.clone(),
-                },
-                Some("a person's move of it was asked".into()),
-            ));
-        }
+    if channel.moves_on_reports() {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::MovesOnReports {
+                channel: channel.channel.clone(),
+                after: channel.after.clone(),
+            },
+            Some("a person's move of it was asked".into()),
+        ));
     }
     let members = required.approvers().map_or(&[][..], Approvers::signers);
     if members.is_empty() {
@@ -463,7 +463,7 @@ pub fn moves_from(
 /// as last read serves, since a chain only grows, and one it holds none
 /// of holds nothing.
 pub fn held_by(ledger: &dyn Ledger, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
-    let Some(bound_to) = listed.bound_to() else {
+    let Some(bound_to) = listed.bound_channel() else {
         return Ok(());
     };
     let claims = match ledger.chain(&bound_to) {
@@ -665,7 +665,7 @@ impl Judging {
         required: &Required,
         asker: Asker,
     ) -> SeamResult<()> {
-        let bound = matches!(channel.moves, Moves::Bound { .. });
+        let bound = channel.bound_to.is_some();
         match asker {
             Asker::Person if bound => Ok(()),
             Asker::Ci | Asker::Person => self.built(seams, branch, required.promoted_by()),

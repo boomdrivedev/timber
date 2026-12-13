@@ -21,11 +21,11 @@ use timber_core::{
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
     AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem,
-    EcosystemName, Held, IndexMeta, InstallationName, Ledger, Left, Manifest, Moves, NamedSigner,
-    Outcome, Output, OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim,
-    Revision, Seam, SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable,
-    Verdict, Version,
+    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel, DeclaredInstallation,
+    Digest, Ecosystem, EcosystemName, Held, IndexMeta, InstallationName, Ledger, Left, Manifest,
+    NamedSigner, Outcome, Output, OutputName, Pinned, Promotion, PromotionPolicy, PushedRef,
+    Report, Required, RequiredClaim, Revision, Seam, SharedHistory, Signer, SignerId, Source,
+    Store, TargetProfile, TargetTable, Verdict, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
@@ -1354,7 +1354,7 @@ fn following(host: &Host, channel: &str, promoters: Vec<NamedSigner>) {
             promoted_by: promoters,
         },
     );
-    host.fakes.policy.follows(&id, false);
+    host.fakes.policy.auto(&id, false);
 }
 
 /// The host's head published as 0.1.0; its index.
@@ -1687,7 +1687,10 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
     let edge = at("  edge ");
     assert!(lines[edge].contains("could not read"), "{printed}");
     assert_eq!(lines[edge + 1], "fatal: unable to access", "{printed}");
-    assert!(lines[at("  preview ")].ends_with("empty"), "{printed}");
+    assert!(
+        lines[at("  preview ")].ends_with("empty, manual"),
+        "{printed}"
+    );
     let stable = at("  stable ");
     assert!(
         lines[stable].contains(&format!(
@@ -2228,7 +2231,7 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
         .position(|l| l.starts_with("  preview "))
         .unwrap_or_else(|| panic!("no preview line: {printed}"));
     let (said, when) = lines[preview]
-        .split_once("empty, as last read ")
+        .split_once("empty, manual, as last read ")
         .unwrap_or_else(|| panic!("preview is not empty as last read: {printed}"));
     assert!(said.trim() == "preview", "{printed}");
     assert!(when.starts_with("20") && when.ends_with('Z'), "{printed}");
@@ -2367,18 +2370,25 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
 fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
     let host = Host::new();
     let beta = channel_policy(&host, "beta", None, &["main"], &[]);
-    host.fakes.policy.follows(&beta, false);
+    host.fakes.policy.auto(&beta, false);
     channel_policy(&host, "stable", Some("beta"), &["main"], &[]);
     host.fakes.policy.holds(
-        &ChannelId::new(None, ChannelName::new("canary")),
-        Moves::EachPublish { prereleases: true },
+        DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("canary")),
+            policy: PromotionPolicy::Auto,
+            bound_to: None,
+            after: vec![],
+            prereleases: true,
+        },
         "[channels.canary]",
     );
     host.fakes.policy.holds(
-        &ChannelId::new(None, ChannelName::new("extended")),
-        Moves::Bound {
-            to: ChannelName::new("stable"),
+        DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("extended")),
+            policy: PromotionPolicy::Manual,
+            bound_to: Some(ChannelName::new("stable")),
             after: vec![],
+            prereleases: false,
         },
         "[channels.extended]",
     );
@@ -2392,13 +2402,13 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             .unwrap_or_else(|| panic!("no line {line:?}: {printed}"))
     };
     let held = at("held off");
-    assert!(at("  beta, each publish") < held, "{printed}");
-    assert!(at("  stable, bound to beta") < held, "{printed}");
+    assert!(at("  beta, auto") < held, "{printed}");
+    assert!(at("  stable, manual, bound to beta") < held, "{printed}");
     assert_eq!(
         lines[held + 1..],
         [
-            "  canary, each publish, prereleases too, switch on with [channels.canary]",
-            "  extended, bound to stable, switch on with [channels.extended]",
+            "  canary, auto, prereleases too, switch on with [channels.canary]",
+            "  extended, manual, bound to stable, switch on with [channels.extended]",
         ],
         "{printed}"
     );
@@ -2409,12 +2419,14 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
         serde_json::json!([
             {
                 "channel": { "component": null, "name": "canary" },
-                "moves": { "by": "each_publish", "prereleases": true },
+                "policy": "auto",
+                "prereleases": true,
                 "switch": "[channels.canary]",
             },
             {
                 "channel": { "component": null, "name": "extended" },
-                "moves": { "by": "bound", "to": "stable" },
+                "policy": "manual",
+                "bound_to": "stable",
                 "switch": "[channels.extended]",
             },
         ])
@@ -2425,9 +2437,9 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
 fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value() {
     let host = Host::new();
     let alpha = channel_policy(&host, "alpha", None, &["main", "desk"], &[]);
-    host.fakes.policy.follows(&alpha, true);
+    host.fakes.policy.auto(&alpha, true);
     let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
-    host.fakes.policy.follows(&beta, false);
+    host.fakes.policy.auto(&beta, false);
     channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["chuck"]);
 
     let (lines, json) = policy_lines(&host);
@@ -2438,13 +2450,13 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
             .position(|l| l == line)
             .unwrap_or_else(|| panic!("no line {line:?}: {printed}"))
     };
-    let alpha = at("  alpha, each publish, prereleases too");
+    let alpha = at("  alpha, auto, prereleases too");
     assert_eq!(
         lines[alpha + 3],
         "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
-    let stable = at("  stable, bound to beta");
+    let stable = at("  stable, manual, bound to beta");
     assert_eq!(lines[stable + 2], "    promoted by ci, main", "{printed}");
     assert_eq!(lines[alpha + 2], "    promoted by main, desk", "{printed}");
     assert!(
@@ -2461,14 +2473,14 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .as_array()
         .expect("the channels");
     assert_eq!(
-        channels[0]["moves"],
-        serde_json::json!({ "by": "each_publish", "prereleases": true })
+        (&channels[0]["policy"], &channels[0]["prereleases"]),
+        (&serde_json::json!("auto"), &serde_json::json!(true))
     );
     let stable = channels
         .iter()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
-    let chuck = &stable["policy"]["value"]["channel"]["approvers"]["named"][0];
+    let chuck = &stable["required"]["value"]["channel"]["approvers"]["named"][0];
     assert_eq!(
         (&chuck["id"], &chuck["root"]["name"]),
         (&"chuck".into(), &"acme".into())
@@ -2784,7 +2796,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     declared(&host.fakes, "beta");
     host.fakes
         .policy
-        .follows(&ChannelId::new(None, ChannelName::new("beta")), false);
+        .auto(&ChannelId::new(None, ChannelName::new("beta")), false);
     host.fakes.policy.require(
         Audience::Channel(stable()),
         Required::Channel {
@@ -2815,8 +2827,12 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
         "{printed}"
     );
     let channels = at("channels");
-    assert_eq!(lines[channels + 1], "  beta, each publish", "{printed}");
-    assert_eq!(lines[channels + 5], "  stable, bound to beta", "{printed}");
+    assert_eq!(lines[channels + 1], "  beta, auto", "{printed}");
+    assert_eq!(
+        lines[channels + 5],
+        "  stable, manual, bound to beta",
+        "{printed}"
+    );
     assert_eq!(
         lines[channels + 7],
         "    promoted by no signer",
@@ -2837,8 +2853,13 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
 fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_held_part() {
     let host = Host::new();
     host.fakes.policy.holds(
-        &ChannelId::new(None, ChannelName::new("canary")),
-        timber_seams::Moves::Promotion,
+        DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("canary")),
+            policy: PromotionPolicy::Manual,
+            bound_to: None,
+            after: vec![],
+            prereleases: false,
+        },
         "[channels.canary]",
     );
     host.fakes.policy.fault(
@@ -3511,7 +3532,7 @@ fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
     let printed = lines.join("\n");
     let stable = lines
         .iter()
-        .position(|l| l == "  stable, promotion")
+        .position(|l| l == "  stable, manual")
         .unwrap_or_else(|| panic!("no stable: {printed}"));
     assert_eq!(
         lines[stable + 3],

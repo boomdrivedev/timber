@@ -44,8 +44,7 @@ use serde_json::{json, Value};
 use timber_seams::{
     utc, Act, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
     DeclaredInstallation, Digest, Envelope, HeldReport, HeldReports, InstallationName, Ledger,
-    Moved, Moves, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Why,
+    Moved, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
 use crate::ledger::{moved, Asking, Move};
@@ -441,12 +440,10 @@ fn reports_followed(
         channels_at(seams.policy.as_ref(), &at_head)?
             .into_iter()
             .filter(|c| c.channel.component_name() == component.name)
-            .filter_map(|c| match &c.moves {
-                Moves::Bound { after, .. } if !after.is_empty() => {
-                    let after = after.clone();
-                    Some((c, after))
-                }
-                _ => None,
+            .filter(|c| c.moves_on_reports())
+            .map(|c| {
+                let after = c.after.clone();
+                (c, after)
             })
             .collect();
     if after.is_empty() {

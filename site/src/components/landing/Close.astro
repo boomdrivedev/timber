@@ -1,0 +1,80 @@
+---
+// The close: one call to start, in the cloud or on one machine, with a
+// link to the three questions for a reader who is not sure which, then the
+// page's foot: timber's line, the page's own sections with the routes, the
+// cloud's pricing and sign-in, the documentation, the source and the
+// design book, and that timber is part of Boomdrive. The cloud's addresses
+// are src/app.ts's.
+import { LinkButton } from '@astrojs/starlight/components';
+import { pricing, signUp } from '../../app';
+
+const cloud = new URL(signUp).host;
+---
+
+<section class="close" aria-labelledby="close-title">
+  <div class="inner">
+    <div class="panel">
+      <p class="eyebrow">Get started</p>
+      <h2 id="close-title" class="sents"><span>Let your teams ship.</span> <span>Keep the proof.</span></h2>
+      <p>
+        Set up your organization's ledger on {cloud}, or start on your own machine with
+        <code>timber init</code>. Not sure which? <a href="#routes">Answer three questions</a>.
+      </p>
+      <div class="actions">
+        <LinkButton href={signUp} icon="right-arrow">Get started</LinkButton>
+        <LinkButton href={pricing} variant="secondary">See pricing</LinkButton>
+      </div>
+    </div>
+
+    <footer class="foot-site">
+      <div>
+        <a class="brand" href="#_top" aria-label="timber, to the top of the page">
+          <svg class="mark" viewBox="6 16 112 88" aria-hidden="true">
+            <circle class="ink" cx="40" cy="48" r="21" fill="none" stroke-width="9"></circle>
+            <circle class="ink-fill" cx="40" cy="48" r="5"></circle>
+            <path class="acc" d="M16 94 H112" fill="none" stroke-width="11" stroke-linecap="round"></path>
+            <path class="acc" d="M72 78 H108" fill="none" stroke-width="6" stroke-linecap="round" opacity=".6"
+            ></path>
+          </svg>
+          timber
+        </a>
+        <p class="line">Build once, sign everything, promote with proof, in your own account.</p>
+        <p class="fine">timber.dev</p>
+      </div>
+      <div class="cols">
+        <div>
+          <h3>Product</h3>
+          <ul>
+            <li><a href="#why">Why timber</a></li>
+            <li><a href="#no-cloud">No cloud</a></li>
+            <li><a href="#routes">Choose a route</a></li>
+            <li><a href={pricing}>Pricing <span class="ext">&#8599;</span></a></li>
+            <li><a href={signUp}>Sign in <span class="ext">&#8599;</span></a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Open</h3>
+          <ul>
+            <li><a href="/overview/">Documentation</a></li>
+            <li>
+              <a href="https://github.com/boomdrivedev/timber">Source <span class="ext">&#8599;</span></a>
+            </li>
+            <li>
+              <a href="https://boomdrivedev.github.io/blueprints/timber/"
+                >Design book <span class="ext">&#8599;</span></a
+              >
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div class="family">
+        <p class="member"><span class="dot" aria-hidden="true"></span>Part of Boomdrive</p>
+        <p>
+          Boomdrive, the agent-driven development platform, builds on timber. Its releases,
+          approvals and keys are timber's.
+        </p>
+        <a class="go" href="https://boomdrive.dev/">boomdrive.dev &rarr;</a>
+      </div>
+    </footer>
+  </div>
+</section>

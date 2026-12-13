@@ -19,10 +19,8 @@
               "component": "app",
               "name": "beta"
             },
-            "moves": {
-              "by": "each_publish",
-              "prereleases": true
-            },
+            "policy": "auto",
+            "prereleases": true,
             "at": {
               "answer": "ok",
               "value": {
@@ -137,9 +135,7 @@
               "component": "app",
               "name": "stable"
             },
-            "moves": {
-              "by": "promotion"
-            },
+            "policy": "manual",
             "at": {
               "answer": "refused",
               "refused": {
@@ -166,10 +162,8 @@
               "component": "app",
               "name": "edge"
             },
-            "moves": {
-              "by": "bound",
-              "to": "beta"
-            },
+            "policy": "manual",
+            "bound_to": "beta",
             "at": {
               "answer": "ok",
               "value": {
@@ -189,10 +183,7 @@
               "component": "app",
               "name": "nightly"
             },
-            "moves": {
-              "by": "each_publish",
-              "prereleases": false
-            },
+            "policy": "auto",
             "at": {
               "answer": "absent",
               "absent": {
@@ -210,9 +201,7 @@
               "component": "app",
               "name": "canary"
             },
-            "moves": {
-              "by": "promotion"
-            },
+            "policy": "manual",
             "at": {
               "answer": "unreadable",
               "unreadable": {

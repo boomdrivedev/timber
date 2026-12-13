@@ -35,7 +35,7 @@ The site's build SHALL write no `CNAME` file, and no file or program of the repo
 
 ### Requirement: Every page links to the cloud's pricing and sign-up
 
-The header of every page SHALL hold a link with the words `Pricing` to `https://app.timber.dev/pricing` and a link with the words `Sign up` to `https://app.timber.dev/auth/sign-in`, in that order. The start page's hero SHALL hold the same two links among its actions. The site SHALL name each of the two addresses in one place of its source.
+The header of every page SHALL hold a link with the words `Pricing` to `https://app.timber.dev/pricing` and a link with the words `Sign up` to `https://app.timber.dev/auth/sign-in`, in that order. The start page's hero SHALL hold among its actions a link with the words `Get started` to the sign-up address and a link with the words `See pricing` to the pricing address. The site SHALL name each of the two addresses in one place of its source.
 
 #### Scenario: Every page's header
 
@@ -45,7 +45,12 @@ The header of every page SHALL hold a link with the words `Pricing` to `https://
 #### Scenario: The start page's hero
 
 - **WHEN** `site:test` reads the start page that `site:build` wrote
-- **THEN** its hero's actions hold a link `Pricing` to `https://app.timber.dev/pricing` and a link `Sign up` to `https://app.timber.dev/auth/sign-in`
+- **THEN** its hero's actions hold a link `Get started` to `https://app.timber.dev/auth/sign-in` and a link `See pricing` to `https://app.timber.dev/pricing`
+
+#### Scenario: A hero with the header's words
+
+- **WHEN** `site:test` runs its check on a start page whose hero's actions hold `Pricing` and `Sign up` at the cloud's addresses, and neither `Get started` nor `See pricing`
+- **THEN** the check finds a fault of the kind `hero`, naming the page
 
 ### Requirement: The site holds no price, plan or limit
 
@@ -82,7 +87,7 @@ The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, w
 #### Scenario: The apex serves the start page
 
 - **WHEN** `site:live` asks `https://timber.dev/`
-- **THEN** it answers `200` over a certificate valid for `timber.dev`, the page holds no fault of the kinds `address`, `header`, `hero` or `price`, and each stylesheet the page links answers `200`
+- **THEN** it answers `200` over a certificate valid for `timber.dev`, the page holds no fault of the kinds `address`, `header`, `hero`, `story`, `routes` or `price`, and each stylesheet the page links answers `200`
 
 #### Scenario: Every other address leads to the apex
 
@@ -111,3 +116,131 @@ The site's moon project SHALL hold the task `live`, which runs the tests under `
 
 - **WHEN** `site:test` runs
 - **THEN** it runs no test of a file under `site/live/`
+
+### Requirement: The start page speaks to the lead who answers for every release
+
+The start page SHALL speak to the technical lead of a team of five or more, who answers for every release, and SHALL sell what timber solves for that lead, never a list of its features (`timber-dev-speaks-to-the-lead-who-answers-for-every-release`). Its one `h1` SHALL be the promise, `Own release safety without watching every merge.`
+
+#### Scenario: The built start page holds the promise
+
+- **WHEN** `site:test` reads the start page that `site:build` wrote
+- **THEN** its one `h1`, its words with their spaces collapsed, is `Own release safety without watching every merge.`
+
+#### Scenario: A start page with another headline
+
+- **WHEN** `site:test` runs its check on a start page whose `h1` is `timber`
+- **THEN** the check finds a fault of the kind `story`, naming the page and the promise
+
+#### Scenario: Another page's headline
+
+- **WHEN** `site:test` runs its check on a page other than the start page, whose `h1` is `How it works`
+- **THEN** the check finds no fault of the kind `story`
+
+### Requirement: The start page answers what the lead answers for, in order
+
+The start page's `h2` headings SHALL hold, in this order and among others, the six things it solves: `Know what runs where, and who let it out.`, `Agents write code now. Releases still need a person.`, `Fast by default. Careful where it counts.`, `Audit questions, answered with an export.`, `Someone leaves. A laptop goes missing. Revoke once.` and `No lock-in. Your history stays yours.` Each one's section SHALL show a record or a command of timber's.
+
+#### Scenario: The built start page holds the six in order
+
+- **WHEN** `site:test` reads the start page that `site:build` wrote
+- **THEN** its `h2` headings, each one's words with their spaces collapsed and `’` read as `'`, hold the six headings in their order, with other headings between them
+
+#### Scenario: A start page that lacks one
+
+- **WHEN** `site:test` runs its check on a start page whose `h2` headings hold five of the six, with no `Audit questions, answered with an export.`
+- **THEN** the check finds a fault of the kind `story`, naming the page and `Audit questions, answered with an export.`
+
+#### Scenario: A start page that holds them out of order
+
+- **WHEN** `site:test` runs its check on a start page whose `h2` headings hold the six with `No lock-in. Your history stays yours.` first
+- **THEN** the check finds a fault of the kind `story`, naming the page
+
+### Requirement: The documentation starts at its overview
+
+The page `/overview/` SHALL hold what timber is and does: the one store's three jobs, what it never does, where a reader meets it and its first user, with the drawing of the pipeline from the landing to the installations. The sidebar of every page of the documentation SHALL list it first, and the start page SHALL link it.
+
+#### Scenario: The overview and its link
+
+- **WHEN** `site:test` reads what `site:build` wrote
+- **THEN** it finds `overview/index.html`, and the start page holds a link to `/overview/`
+
+#### Scenario: The sidebar lists it first
+
+- **WHEN** `site:test` reads the page that `site:build` wrote for `/how-it-works/`
+- **THEN** the first link of its sidebar is to `/overview/`
+
+### Requirement: The start page shows three routes, each one click away
+
+The start page SHALL show, in its section `routes`, three routes in this order, each with what it gives and its first step as a link, whatever the reader answers (`timber-devs-sign-up-helps-a-team-choose-one-of-three-routes`): `boomdrive`, with `Sign up for Boomdrive` to Boomdrive's sign-up; `timber-cloud`, with `Sign up for timber` to timber's sign-up and `Download timber`; `open-source`, with `Download timber` and `timber init`. The site SHALL name each address in one place of its source.
+
+#### Scenario: The built start page holds the three routes
+
+- **WHEN** `site:test` reads the start page that `site:build` wrote
+- **THEN** its section `routes` holds `boomdrive`, `timber-cloud` and `open-source` in that order; `boomdrive` links `Sign up for Boomdrive` to `https://app.boomdrive.dev/auth/sign-in?product=boomdrive`; `timber-cloud` links `Sign up for timber` to `https://app.timber.dev/auth/sign-in` and `Download timber` to `https://github.com/boomdrivedev/timber/releases/latest`; and `open-source` links `Download timber` to that release
+
+#### Scenario: A start page that lacks a route
+
+- **WHEN** `site:test` runs its check on a start page whose section `routes` holds `boomdrive` and `timber-cloud` and no `open-source`
+- **THEN** the check finds a fault of the kind `routes`, naming the page and `open-source`
+
+#### Scenario: A route whose first step leads elsewhere
+
+- **WHEN** `site:test` runs its check on a start page whose route `boomdrive` links `Sign up for Boomdrive` to `https://app.timber.dev/auth/sign-in`
+- **THEN** the check finds a fault of the kind `routes`, naming the page and `Sign up for Boomdrive`
+
+#### Scenario: Another page has no routes
+
+- **WHEN** `site:test` runs its check on a page other than the start page, which holds no section `routes`
+- **THEN** the check finds no fault of the kind `routes`
+
+### Requirement: Three questions ask for the route
+
+The start page's section `routes` SHALL ask three questions above its routes, each answered by one of two choices: `hosts`, where the team's work runs, `one` machine or `several` hosts; `family`, whether it wants the rest of the Boomdrive family with timber, `yes` or `no`; and `cloud`, whether its records may live in a cloud, `yes` or `no`.
+
+#### Scenario: The built start page holds the three questions
+
+- **WHEN** `site:test` reads the start page that `site:build` wrote
+- **THEN** its section `routes` holds the question `hosts` with the answers `one` and `several`, `family` with `yes` and `no`, and `cloud` with `yes` and `no`
+
+#### Scenario: A start page that lacks a question
+
+- **WHEN** `site:test` runs its check on a start page whose section `routes` holds the questions `hosts` and `family` and no `cloud`
+- **THEN** the check finds a fault of the kind `routes`, naming the page and `cloud`
+
+### Requirement: The answers name the route that fits
+
+Once each of the three questions is answered, the start page SHALL mark the one route that fits and say why in a line, and until then it SHALL mark none. One rule names the route, read in this order: `cloud` `no` names `open-source`; else `family` `yes` names `boomdrive`; else `hosts` `several` names `timber-cloud`; else `open-source`. Every route keeps its link whichever is marked.
+
+#### Scenario: No cloud names timber open source
+
+- **WHEN** the site's tests give the rule `cloud` `no`, with each answer of `hosts` and of `family`
+- **THEN** it names `open-source` each time
+
+#### Scenario: The family names Boomdrive
+
+- **WHEN** the site's tests give the rule `cloud` `yes` and `family` `yes`, with `hosts` `one` and with `hosts` `several`
+- **THEN** it names `boomdrive` each time
+
+#### Scenario: Several hosts with timber alone name timber's cloud
+
+- **WHEN** the site's tests give the rule `cloud` `yes`, `family` `no` and `hosts` `several`
+- **THEN** it names `timber-cloud`
+
+#### Scenario: One machine with timber alone names timber open source
+
+- **WHEN** the site's tests give the rule `cloud` `yes`, `family` `no` and `hosts` `one`
+- **THEN** it names `open-source`
+
+#### Scenario: An unanswered question names no route
+
+- **WHEN** the site's tests give the rule the answers of two questions and none for the third, for each of the three
+- **THEN** it names no route
+
+### Requirement: The served start page's routes lead to their first steps
+
+The links of the routes of the page that `https://timber.dev/` serves SHALL reach their first steps: Boomdrive's sign-up SHALL answer with no error, where the cloud sends a reader on to its sign-in, and the download SHALL answer with no error, where GitHub sends a reader on to timber's latest release.
+
+#### Scenario: Boomdrive's sign-up and the download answer
+
+- **WHEN** `site:live` asks the addresses of `Sign up for Boomdrive` and `Download timber` in the section `routes` of the page that `https://timber.dev/` serves, following no redirect
+- **THEN** `https://app.boomdrive.dev/auth/sign-in?product=boomdrive` and `https://github.com/boomdrivedev/timber/releases/latest` each answer with a status below `400`

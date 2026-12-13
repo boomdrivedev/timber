@@ -37,7 +37,7 @@ use timber_core::{
     MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, Moves, Promotion, Read, Seam,
+    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, Promotion, Read, Seam,
     SeamError, SeamResult, Source, StoreSync,
 };
 
@@ -374,18 +374,26 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
     Ok(())
 }
 
-/// One channel's line, then its chain newest first, each promotion with
+/// One channel's line, its version or empty and then its policy, its
+/// binding and its prereleases, as `stable  empty, manual, bound to beta`;
+/// then its chain newest first, each promotion with
 /// the notes of the version it moved to beneath it, or its own answer
 /// with the source's words on a line of their own
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Result<()> {
     write!(out, "  {:<width$}  ", channel.name().as_str())?;
-    let bound = match &channel.declared.moves {
-        Moves::Bound { to, .. } => format!(", bound to {to}"),
-        Moves::EachPublish { prereleases: true } => ", prereleases too".to_string(),
-        Moves::EachPublish { prereleases: false } | Moves::Promotion => String::new(),
-    };
+    // How it moves, in the gate's words: its policy, then its binding,
+    // then its prereleases
+    // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+    let declared = &channel.declared;
+    let mut bound = format!(", {}", declared.policy);
+    if let Some(to) = &declared.bound_to {
+        bound.push_str(&format!(", bound to {to}"));
+    }
+    if declared.prereleases {
+        bound.push_str(", prereleases too");
+    }
     match &channel.at {
         Ok(Channel::Empty { read }) => {
             write!(out, "empty{bound}")?;

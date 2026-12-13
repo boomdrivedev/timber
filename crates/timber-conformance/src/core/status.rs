@@ -36,9 +36,9 @@ use timber_core::{
 use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Moves, Name,
-    NamedSigner, Read, Required, Revision, Seam, SeamError, Signer, SignerId, Store, TargetProfile,
-    TargetTable, Version, Why,
+    DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name, NamedSigner,
+    PromotionPolicy, Read, Required, Revision, Seam, SeamError, Signer, SignerId, Store,
+    TargetProfile, TargetTable, Version, Why,
 };
 
 use crate::core::publish::{link_on, one, passing, TAG, VERSION};
@@ -476,13 +476,13 @@ fn every_channel_at_its_version_or_empty(world: &FakeWorld) {
         Ok(Channel::Empty { read: Read::Source }),
         "beta was never promoted"
     );
-    assert_eq!(channels[0].declared.moves, Moves::Promotion);
     assert_eq!(
-        channels[1].declared.moves,
-        Moves::Bound {
-            to: ChannelName::new(BETA),
-            after: vec![],
-        }
+        (channels[0].declared.policy, &channels[0].declared.bound_to),
+        (PromotionPolicy::Manual, &None)
+    );
+    assert_eq!(
+        (channels[1].declared.policy, &channels[1].declared.bound_to),
+        (PromotionPolicy::Manual, &Some(ChannelName::new(BETA)))
     );
     let Ok(Channel::At { head, chain, read }) = &channels[1].at else {
         panic!("stable answered {:?}", channels[1].at)

@@ -73,14 +73,20 @@
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
 //! # A line under web's given stable: a rebuild after the claims each
-//! # version requires, stable still bound to beta, and only chuck may sign
-//! # a person's move of it.
+//! # version requires, stable still manual and bound to beta, and only
+//! # chuck may sign a person's move of it.
 //! [channels.web.stable]
 //! require = [{ kind = "rebuild", signers = ["box"] }]
 //! approvers = ["chuck"]
 //!
-//! # prod waits on a yes: its own channel, prod, bound to stable, which
-//! # only chuck may move by hand. Its target is named by its profile, the
+//! # A channel of cli's own, auto: the policy's move moves it to each
+//! # publish whose required checks pass, prereleases too.
+//! [channels.cli.edge]
+//! policy = "auto"
+//! prereleases = true
+//!
+//! # prod waits on a yes: its own channel, prod, manual and bound to
+//! # stable, which only chuck may move by hand. Its target is named by its profile, the
 //! # one key of its target table, whose table is the target's own.
 //! [installations.web.prod]
 //! channel = "stable"
@@ -90,8 +96,8 @@
 //! [installations.web.prod.target.pushed]
 //! at = "a place of the target's own"
 //!
-//! # eu comes after prod: its own channel, eu, bound to prod, moving only
-//! # to what prod last reported, a report deployer may make. The
+//! # eu comes after prod: its own channel, eu, auto and bound to prod,
+//! # moving only to what prod last reported, a report deployer may make. The
 //! # repository's CI runs its apply, and it answers at its address.
 //! [installations.web.eu]
 //! channel = "stable"
@@ -146,9 +152,12 @@
 //! beside this module, laid beneath the repository's file as one table in
 //! force: `[channels.<name>]` of the fragment lies beneath the repository's
 //! `[channels.<name>]`, or each component's
-//! `[channels.<component>.<name>]`, a key the repository writes replacing
-//! the fragment's, `on_each_publish` and `bound_to` together and with them
-//! the fragment's `prereleases` unless the repository writes its own. `held
+//! `[channels.<component>.<name>]`, each key the repository writes
+//! replacing the fragment's alone, the fragment's `prereleases` left out
+//! where the repository makes the channel manual or binds it and writes
+//! no `prereleases` of its own. The fragment gives every component `beta`,
+//! auto, and `stable`, manual and bound to `beta`
+//! (beta-takes-each-landing-and-stable-waits-where-others-take-it). `held
 //! = true` is the fragment's mark alone: a channel it marks is in force
 //! only where the repository writes its table, so an empty
 //! `[channels.<name>]` switches it on, and the same line rebinds a given or
@@ -161,15 +170,31 @@
 //!
 //! The channels are resolved from the table in force in one pass, shared by
 //! the channels listed and one channel's policy so the two never disagree
-//! (a-channel-is-its-component-and-its-name): each table moves on each
-//! accepted publish with `on_each_publish = true`, taking prereleases too
-//! where it names `prereleases = true`, bound with `bound_to`, and by a
-//! promotion alone otherwise; an installation whose `policy` is `manual`, or
-//! that names `after`, is given a channel named for it, bound to the
-//! channel it names or to the one the installations it comes after follow
-//! (an-environment-that-waits-converges-only-by-a-promotion), and a table
-//! under it is a line that adds claims and never changes how it moves;
-//! every binding is within its component and none is a cycle. Installations
+//! (a-channel-is-its-component-and-its-name). Each table spells its gate
+//! with `require`, `policy` and `approvers`, beside `bound_to` and
+//! `prereleases`
+//! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers):
+//! `policy` is `auto` or `manual`, and `auto` where the table in force
+//! writes none, as an installation's is, any other word unreadable naming
+//! the table and the word; a table is bound with `bound_to`; and
+//! `prereleases = true` takes prereleases too on an auto channel bound to
+//! none alone, `prereleases` on a manual channel or one bound to another
+//! being unreadable naming the table and the key, since it takes no
+//! version from a publish of its own choosing (37). `on_each_publish`,
+//! which `policy` takes the place of, is unreadable naming the table and
+//! saying so, as a key a person writes in the form of before is
+//! (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+//! An installation whose `policy` is `manual`, or that names `after`, is
+//! given a channel named for it, bound to the channel it names or to the
+//! one the installations it comes after follow, and taking its
+//! installation's policy: manual for a manual installation, and auto for
+//! one an `after` makes
+//! (an-environment-that-waits-converges-only-by-a-promotion). A table under
+//! it is a line that adds claims and may restate its policy and its
+//! binding; another policy, another binding or `prereleases` is
+//! unreadable naming the table, as a line never changes how a made
+//! channel moves. Every binding is within its component and none is a
+//! cycle. Installations
 //! are `[installations.<name>]` or `[installations.<component>.<name>]`
 //! alike, each holding the file's own words and no others: `channel`,
 //! `policy`, `after`, `target`, `runs`, `address`, and `approvers` where it
@@ -217,10 +242,15 @@
 //! declared by hand is promoted by the signers but members its `require`
 //! names that may claim a promotion. A member is never a promoter: a
 //! member signs a person's move alone (only-the-gate-accepts-or-promotes).
-//! A channel's table may name `approvers`, members `[signers]` lists by
-//! `passkey` that may claim a promotion, the only ones that may then sign
-//! a person's move of it; where none is named, every member `[signers]`
-//! lets claim a promotion may, answered as no approvers named. An approver
+//! A manual channel's table may name `approvers`, members `[signers]`
+//! lists by `passkey` that may claim a promotion, the only ones that may
+//! then sign a person's move of it; where none is named, every member
+//! `[signers]` lets claim a promotion may, answered as no approvers named.
+//! `approvers` in the table in force of an auto channel is unreadable
+//! naming the table and the key, since only a manual channel waits for an
+//! approval, as on an auto installation; the policy for an auto channel
+//! names no approvers, and every member that may claim a promotion may
+//! sign a person's move of it, the way a wrong move is undone (34). An approver
 //! that may not claim a promotion, or that is no member, is unreadable
 //! naming the table and the name, since a person's move counts only
 //! through a member's signature. A repository writes them on a manual
@@ -269,9 +299,9 @@ use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, Moves, NamedSigner, OutputName, Policy,
-    PolicyChannels, Required, RequiredClaim, Revision, Root, RootFile, Seam, SeamError, SeamResult,
-    SignedOver, SignerId, Source, TargetProfile, TargetTable,
+    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
+    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
+    SeamError, SeamResult, SignedOver, SignerId, Source, TargetProfile, TargetTable,
 };
 use timber_verify::trust::PASSKEY;
 use toml::Spanned;
@@ -307,21 +337,26 @@ const GIVENS: &str = include_str!("givens.toml");
 /// The fragment, as an answer that cannot read it names it.
 const GIVENS_NAME: &str = "the givens' fragment givens.toml";
 
-/// The keys a table of the givens' fragment may name
-/// (a-channel-is-its-component-and-its-name).
+/// The keys a table of the givens' fragment may name, the gate's words
+/// and the fragment's `held` mark
+/// (a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
 const GIVEN_KEYS: [&str; 6] = [
     "require",
+    "policy",
     "bound_to",
-    "on_each_publish",
     "prereleases",
     "approvers",
     "held",
 ];
 
 /// The keys that mark a table as a channel's own: what this profile
-/// reads of one, and `on`, read only to refuse it.
-const CHANNEL_KEYS: [&str; 7] = [
+/// reads of one, and `on` and `on_each_publish`, read only to refuse
+/// them
+/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+const CHANNEL_KEYS: [&str; 8] = [
     "require",
+    "policy",
     "bound_to",
     "on_each_publish",
     "prereleases",
@@ -395,16 +430,18 @@ struct AudienceTable {
 }
 
 /// A channel's table in force: the claims it requires, in order, none
-/// where it names none, how it moves
-/// (a-channel-is-its-component-and-its-name), whether it takes
-/// prereleases and who may ask for it; `held` and `on` are read only to
-/// refuse them. Its other keys are its readers'.
+/// where it names none, its promotion policy as written, the channel it
+/// is bound to (a-channel-is-its-component-and-its-name), whether it
+/// takes prereleases and who may ask for it; `on_each_publish`, `held`
+/// and `on` are read only to refuse them. Its other keys are its
+/// readers'.
 #[derive(Clone, Deserialize)]
 struct ChannelTable {
     #[serde(default)]
     require: Vec<Entry>,
+    policy: Option<String>,
     bound_to: Option<ChannelName>,
-    on_each_publish: Option<bool>,
+    on_each_publish: Option<toml::Value>,
     prereleases: Option<bool>,
     approvers: Option<Vec<SignerId>>,
     held: Option<bool>,
@@ -474,12 +511,38 @@ enum Origin {
     Declared,
 }
 
+/// How a channel moves, in the gate's words: its promotion policy, the
+/// channel of its component it is bound to, the installations it comes
+/// after, and whether it takes prereleases
+/// (a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[derive(Clone)]
+struct Movement {
+    policy: PromotionPolicy,
+    bound_to: Option<ChannelName>,
+    after: Vec<InstallationName>,
+    prereleases: bool,
+}
+
+impl Movement {
+    /// `channel`, moving as this says.
+    fn of(self, channel: ChannelId) -> DeclaredChannel {
+        DeclaredChannel {
+            channel,
+            policy: self.policy,
+            bound_to: self.bound_to,
+            after: self.after,
+            prereleases: self.prereleases,
+        }
+    }
+}
+
 /// A channel as the table in force resolves it: how it moves, where it
 /// comes from, the table that says so, the claims written for it, by its
 /// own table or a line under it, and who may ask for it, none where any
 /// asker may.
 struct Resolved {
-    moves: Moves,
+    moves: Movement,
     origin: Origin,
     table: String,
     require: Vec<Entry>,
@@ -496,6 +559,21 @@ struct Made {
     to: ChannelName,
     approvers: Vec<SignerId>,
     after: Vec<InstallationName>,
+}
+
+impl Made {
+    /// The channel's promotion policy, its installation's: manual for a
+    /// manual installation's, moved by a person's move alone, and auto
+    /// for one an `after` makes, moved by the policy's move on its
+    /// installations' reports alone
+    /// (an-after-channel-moves-only-to-what-every-environment-last-reported).
+    fn policy(&self) -> PromotionPolicy {
+        if self.after.is_empty() {
+            PromotionPolicy::Manual
+        } else {
+            PromotionPolicy::Auto
+        }
+    }
 }
 
 /// The table in force resolved in one pass: every channel by its
@@ -1045,21 +1123,23 @@ fn scopes(components: &[ComponentName]) -> Vec<Option<ComponentName>> {
 }
 
 /// The fragment's table `given` laid beneath the table `written` the
-/// repository writes for the same channel and component: the fragment's
-/// keys where the repository writes none, `on_each_publish` and
-/// `bound_to` replaced together where it writes either, and with them the
-/// fragment's `prereleases` unless it writes its own
-/// (a-channel-is-its-component-and-its-name); the fragment's `held` mark
-/// never in force.
+/// repository writes for the same channel and component: each key the
+/// repository writes replacing the fragment's alone, and the fragment's
+/// key wherever it writes none; the fragment's `prereleases` left out
+/// where the repository's `policy` makes the channel manual or its
+/// `bound_to` binds it, unless it writes its own, since only an auto
+/// channel bound to none takes prereleases
+/// (a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
+/// the fragment's `held` mark never in force.
 fn laid(given: &toml::Table, written: Option<&toml::Table>) -> toml::Table {
     let mut table = given.clone();
     table.remove("held");
     let Some(written) = written else {
         return table;
     };
-    if written.contains_key("on_each_publish") || written.contains_key("bound_to") {
-        table.remove("on_each_publish");
-        table.remove("bound_to");
+    let manual = written.get("policy").and_then(toml::Value::as_str) == Some("manual");
+    if (manual || written.contains_key("bound_to")) && !written.contains_key("prereleases") {
         table.remove("prereleases");
     }
     table.extend(written.clone());
@@ -1119,32 +1199,55 @@ fn in_force<'a>(file: &'a File, givens: &Givens) -> InForce<'a> {
     }
 }
 
-/// How the table `full` in force says its channel moves: on each accepted
-/// publish where it names `on_each_publish = true`, taking prereleases
-/// too where it names `prereleases = true`; bound where it names
-/// `bound_to`; and by a promotion alone otherwise
-/// (a-channel-is-its-component-and-its-name). Both, or `prereleases` on a
-/// channel that does not move on each publish, are the words that make
-/// the file unreadable.
-fn moves_of(full: &str, keys: &ChannelTable) -> Result<Moves, String> {
-    let moves = match (keys.on_each_publish, &keys.bound_to) {
-        (Some(true), Some(bound)) => {
-            return Err(format!(
-                "{full} follows each publish and is bound to {bound}, and a bound channel takes no version from a publish (37)"
-            ))
-        }
-        (Some(true), None) => Moves::EachPublish {
-            prereleases: keys.prereleases == Some(true),
-        },
-        (_, Some(bound)) => Moves::Bound { to: bound.clone(), after: vec![] },
-        (_, None) => Moves::Promotion,
-    };
-    if keys.prereleases.is_some() && !matches!(moves, Moves::EachPublish { .. }) {
+/// How the table `full` in force says its channel moves, in the gate's
+/// words (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+/// a-channel-is-its-component-and-its-name): its `policy`, `auto` where
+/// it writes none, as an installation's is; bound where it names
+/// `bound_to`; and, for an auto channel bound to no other, prereleases
+/// too where it names `prereleases = true`. `on_each_publish`, which
+/// `policy` takes the place of
+/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it),
+/// a policy word other than `auto` or `manual`, and `prereleases` on a
+/// manual channel or one bound to another, which takes no version from a
+/// publish of its own choosing (37), are the words that make the file
+/// unreadable.
+fn gate_of(full: &str, keys: &ChannelTable) -> Result<Movement, String> {
+    if keys.on_each_publish.is_some() {
         return Err(format!(
-            "{full} names prereleases, and only a channel that moves on each publish takes prereleases: this one takes no version from a publish (37, C.10)"
+            "{full} names on_each_publish, and policy takes its place: policy = \"auto\" for a channel that takes each publish whose required checks pass, or policy = \"manual\" for one that waits for an approval (C.10)"
         ));
     }
-    Ok(moves)
+    let policy = match keys.policy.as_deref() {
+        None | Some("auto") => PromotionPolicy::Auto,
+        Some("manual") => PromotionPolicy::Manual,
+        Some(other) => {
+            return Err(format!(
+                "{full} names the policy {other}, and a channel's policy is auto or manual (C.10)"
+            ))
+        }
+    };
+    if keys.prereleases.is_some() {
+        let takes = match (&keys.bound_to, policy) {
+            (Some(to), _) => Some(format!(
+                "this one is bound to {to} and takes only what {to} held"
+            )),
+            (None, PromotionPolicy::Manual) => {
+                Some("this one is manual and takes no version from a publish".to_string())
+            }
+            (None, PromotionPolicy::Auto) => None,
+        };
+        if let Some(takes) = takes {
+            return Err(format!(
+                "{full} names prereleases, and only an auto channel bound to no other takes prereleases: {takes} (37, C.10)"
+            ));
+        }
+    }
+    Ok(Movement {
+        policy,
+        bound_to: keys.bound_to.clone(),
+        after: vec![],
+        prereleases: keys.prereleases == Some(true),
+    })
 }
 
 /// The approvers the table `full` names, each one `[signers]` holds, lets
@@ -1231,7 +1334,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         .filter(|n| !table.held.contains(*n))
         .map(String::as_str)
         .collect();
-    let mut tables_of: Vec<(ChannelId, String, ChannelTable, Moves)> = Vec::new();
+    let mut tables_of: Vec<(ChannelId, String, ChannelTable, Movement)> = Vec::new();
     for (component, name, full, keys) in written {
         let key = match (keys.held, keys.on) {
             (Some(_), _) => Some("held"),
@@ -1244,7 +1347,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 stays.join(" or ")
             ));
         }
-        let moves = moves_of(&full, &keys)?;
+        let moves = gate_of(&full, &keys)?;
         approvers_of(&full, &keys.approvers, &table.file.signers)?;
         tables_of.push((
             ChannelId::new(component, ChannelName::new(&name)),
@@ -1353,26 +1456,45 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         }
     }
 
-    // 5: a table under a made channel is a line under it, which never
-    // changes how it moves and names no approvers, its installation's
-    // words saying both, so it takes its installation's approvers; every
-    // other is the channel it says.
+    // 5: a table under a made channel is a line under it, which may
+    // restate its policy and its binding and never changes how it moves,
+    // and names no approvers, its installation's words saying both, so it
+    // takes its installation's policy and approvers; every
+    // other is the channel it says, naming approvers only where it is
+    // manual, since only a manual channel waits for an approval
+    // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     let mut resolved: BTreeMap<ChannelId, Resolved> = BTreeMap::new();
     let off: BTreeSet<ChannelId> = table.off.iter().map(|(id, ..)| id.clone()).collect();
     let mut lines: BTreeMap<ChannelId, (String, Vec<Entry>)> = BTreeMap::new();
     for (id, full, keys, moves) in tables_of {
-        if let Some(Made {
-            table: inst_table,
-            to,
-            ..
-        }) = made.get(&id)
+        if let Some(
+            made @ Made {
+                table: inst_table,
+                to,
+                ..
+            },
+        ) = made.get(&id)
         {
-            let restates = keys.bound_to.as_ref().is_none_or(|b| b == to)
-                && keys.on_each_publish != Some(true);
+            let restates = keys.bound_to.as_ref().is_none_or(|b| b == to);
             if !restates {
                 return Err(format!(
                     "{full} would change how {} moves, and {} is bound to {to} by its installation's words: a line under a channel an installation makes never changes how it moves (C.10)",
                     id.name, id.name
+                ));
+            }
+            if let Some(written) = keys.policy.as_deref() {
+                if written != made.policy().to_string() {
+                    return Err(format!(
+                        "{full} names the policy {written}, and {} is {} by {inst_table}'s words: a line under a channel an installation makes never changes how it moves (C.10)",
+                        id.name,
+                        made.policy()
+                    ));
+                }
+            }
+            if keys.prereleases.is_some() {
+                return Err(format!(
+                    "{full} names prereleases, and {}, a channel {inst_table} makes, takes only what {to} held: a line under a channel an installation makes never changes how it moves (37, C.10)",
+                    id.name
                 ));
             }
             if keys.approvers.is_some() {
@@ -1383,6 +1505,11 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             }
             lines.insert(id, (full, keys.require));
             continue;
+        }
+        if moves.policy == PromotionPolicy::Auto && keys.approvers.is_some() {
+            return Err(format!(
+                "{full} names approvers, and only a manual channel waits for an approval: no one approves a promotion of an auto channel, and any member that may claim a promotion signs a person's move of it (C.10)"
+            ));
         }
         let origin = if table.givens.contains(id.name.as_str()) {
             Origin::Given
@@ -1400,21 +1527,24 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             },
         );
     }
-    for (
-        id,
-        Made {
+    for (id, made) in made {
+        let policy = made.policy();
+        let Made {
             table: inst_table,
             to,
             approvers,
             after,
-        },
-    ) in made
-    {
+        } = made;
         let (table, require) = lines.remove(&id).unwrap_or((inst_table, Vec::new()));
         resolved.insert(
             id,
             Resolved {
-                moves: Moves::Bound { to, after },
+                moves: Movement {
+                    policy,
+                    bound_to: Some(to),
+                    after,
+                    prereleases: false,
+                },
                 origin: Origin::Made,
                 table,
                 require,
@@ -1441,7 +1571,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         }
     }
     for (id, entry) in &resolved {
-        let Moves::Bound { to, .. } = &entry.moves else {
+        let Some(to) = &entry.moves.bound_to else {
             continue;
         };
         let target = ChannelId::new(id.component.clone(), to.clone());
@@ -1458,11 +1588,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     for (id, entry) in &resolved {
         let mut path = vec![id.name.to_string()];
         let mut at = id.clone();
-        while let Some(Resolved {
-            moves: Moves::Bound { to, .. },
-            ..
-        }) = resolved.get(&at)
-        {
+        while let Some(to) = resolved.get(&at).and_then(|r| r.moves.bound_to.as_ref()) {
             path.push(to.to_string());
             at = ChannelId::new(id.component.clone(), to.clone());
             if at == *id {
@@ -1944,15 +2070,21 @@ fn channel_policy(
         Origin::Given | Origin::Made => {
             let promoters = may_claim(no_members(signers.values()), ClaimKind::Promotion);
             let mut all = claims;
-            if let Moves::Bound { after, .. } = &resolved.moves {
+            if !resolved.moves.after.is_empty() {
                 let reporters = may_claim(signers.values(), ClaimKind::Report);
-                all.extend(after.iter().map(|installation| RequiredClaim {
-                    kind: ClaimKind::Report,
-                    check: None,
-                    installation: Some(installation.clone()),
-                    signers: reporters.clone(),
-                    asked_of: asked_of(ClaimKind::Report),
-                }));
+                all.extend(
+                    resolved
+                        .moves
+                        .after
+                        .iter()
+                        .map(|installation| RequiredClaim {
+                            kind: ClaimKind::Report,
+                            check: None,
+                            installation: Some(installation.clone()),
+                            signers: reporters.clone(),
+                            asked_of: asked_of(ClaimKind::Report),
+                        }),
+                );
             }
             (all, promoters)
         }
@@ -1976,10 +2108,7 @@ fn channel_policy(
     }
     Ok(Required::Channel {
         claims,
-        bound_to: match &resolved.moves {
-            Moves::Bound { to, .. } => Some(to.clone()),
-            Moves::EachPublish { .. } | Moves::Promotion => None,
-        },
+        bound_to: resolved.moves.bound_to.clone(),
         promoted_by,
         approvers: if approvers.is_empty() {
             Approvers::NoneNamed(may_claim(
@@ -2194,9 +2323,9 @@ impl AtRevision {
             let keys: ChannelTable = toml::Value::Table(given)
                 .try_into()
                 .map_err(|e: toml::de::Error| unreadable(format!("{switch}: {}", e.message())))?;
-            let moves = moves_of(&switch, &keys).map_err(unreadable)?;
+            let moves = gate_of(&switch, &keys).map_err(unreadable)?;
             held.push(HeldChannel {
-                channel: DeclaredChannel { channel, moves },
+                channel: moves.of(channel),
                 switch,
             });
         }
@@ -2205,10 +2334,7 @@ impl AtRevision {
             in_force: resolved
                 .channels
                 .into_iter()
-                .map(|(channel, entry)| DeclaredChannel {
-                    channel,
-                    moves: entry.moves,
-                })
+                .map(|(channel, entry)| entry.moves.of(channel))
                 .collect(),
             held,
         })

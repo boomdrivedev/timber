@@ -4,8 +4,9 @@
 //! landing, its drive's store in a state directory of its own. The
 //! repository commits the stand-in instance's trusted root, and a first
 //! policy naming `chuck`, a member under it, as `stable`'s approver; then
-//! a commit adding `alice`. `timber policy` shows the change that waits, a
-//! move `alice` signed is refused at its record, `chuck`'s device signs
+//! a commit adding `alice`. `timber policy` shows the change that waits,
+//! `chuck` moves `beta`, which `stable` is bound to, a move of `stable`
+//! `alice` signed is refused at its record, `chuck`'s device signs
 //! the statement `timber policy --json` answers, `timber policy --signed`
 //! holds it, and `alice`'s move is then recorded. Each case of the counted
 //! policy is the core's tests' and the conformance suite's. Runs git, so
@@ -38,8 +39,8 @@ const ROOT: &str = ".config/timber/roots/acme.json";
 
 /// The policy file: the one component, the stand-in's root, `chuck` and
 /// each of `more` members under it that may claim a promotion, and
-/// `stable` moving by a person's move alone, signed for a person by
-/// `approvers`.
+/// `stable` manual, bound to `beta` as the given channels make it, signed
+/// for a person by `approvers`.
 fn policy(more: &[(&str, &str)], approvers: &[&str]) -> String {
     let mut text = format!(
         "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
@@ -53,7 +54,7 @@ fn policy(more: &[(&str, &str)], approvers: &[&str]) -> String {
     }
     let approvers: Vec<String> = approvers.iter().map(|a| format!("\"{a}\"")).collect();
     text.push_str(&format!(
-        "[channels.stable]\non_each_publish = false\napprovers = [{}]\n",
+        "[channels.stable]\npolicy = \"manual\"\napprovers = [{}]\n",
         approvers.join(", ")
     ));
     text
@@ -125,13 +126,13 @@ impl Machine {
         path.to_str().unwrap().to_string()
     }
 
-    /// The move of `stable` to 0.1.0 asked, signed on `device` and
+    /// The move of `channel` to 0.1.0 asked, signed on `device` and
     /// recorded with `timber promote --signed`: the record's exit and what
     /// it printed.
-    fn moved_by(&self, stand_in: &StandIn, device: &mut Device) -> (i32, String) {
+    fn moved_by(&self, stand_in: &StandIn, device: &mut Device, channel: &str) -> (i32, String) {
         let (code, printed) = self.run(
             For::Promote,
-            &["promote", "0.1.0", "--to", "stable", "--json"],
+            &["promote", "0.1.0", "--to", channel, "--json"],
         );
         assert_eq!(code, 0, "{printed}");
         let answer: Value = serde_json::from_str(&printed).unwrap();
@@ -194,8 +195,14 @@ fn a_change_of_stables_approvers_counts_once_chuck_signs_it() {
         );
     }
 
+    // stable is bound to beta, so chuck, beta's one counted approver,
+    // moves beta to 0.1.0 first.
+    let (code, printed) = machine.moved_by(&stand_in, &mut chuck, "beta");
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("beta moved to 0.1.0"), "{printed}");
+
     // alice's move is refused at its record, naming the change.
-    let (code, printed) = machine.moved_by(&stand_in, &mut alice);
+    let (code, printed) = machine.moved_by(&stand_in, &mut alice, "stable");
     assert_eq!(code, 1, "{printed}");
     assert!(
         printed.contains("alice may not ask for stable"),
@@ -231,7 +238,7 @@ fn a_change_of_stables_approvers_counts_once_chuck_signs_it() {
     assert!(!printed.contains("changes that wait"), "{printed}");
 
     // alice's move is then recorded.
-    let (code, printed) = machine.moved_by(&stand_in, &mut alice);
+    let (code, printed) = machine.moved_by(&stand_in, &mut alice, "stable");
     assert_eq!(code, 0, "{printed}");
     assert!(printed.contains("stable moved to 0.1.0"), "{printed}");
     assert!(printed.contains(&format!("signed by {ALICE}")), "{printed}");

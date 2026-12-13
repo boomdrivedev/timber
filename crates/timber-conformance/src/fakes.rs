@@ -16,10 +16,10 @@ use timber_seams::{
     Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
     ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest,
     Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName, Landing,
-    Ledger, Left, MemberId, Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
-    PolicyDigests, Projection, Ran, Range, Report, Required, Requirement, Revision, Root, RootFile,
-    Seams, Signature, SignedOver, Signer, SignerId, Store, Target, TargetProfile, Verdict,
-    Verified, Version, IN_TOTO,
+    Ledger, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
+    PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required, Requirement,
+    Revision, Root, RootFile, Seams, Signature, SignedOver, Signer, SignerId, Store, Target,
+    TargetProfile, Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -557,13 +557,14 @@ impl PolicyRig for FakePolicyRig {
                 Audience::Channel(channel.channel.clone()),
                 Required::Channel {
                     claims: vec![],
-                    bound_to: channel.bound_to().map(|c| c.name),
+                    bound_to: channel.bound_to.clone(),
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![]),
                 },
             );
-            if let Moves::EachPublish { prereleases } = channel.moves {
-                self.policy.follows_at(&at, &channel.channel, prereleases);
+            if channel.policy == PromotionPolicy::Auto {
+                self.policy
+                    .auto_at(&at, &channel.channel, channel.prereleases);
             }
         }
         at

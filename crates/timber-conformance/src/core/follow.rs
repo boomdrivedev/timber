@@ -1,15 +1,16 @@
 //! The policy's move's group: `timber follow`, which main's CI job runs
 //! as a step of its own after its publish, over the fakes
-//! (a-channel-move-is-signed-by-whoever-makes-it): each channel of the
-//! version's component that follows each publish moved by the host's
-//! signer as one of its promoters, a prerelease moving only those that
-//! take one, and nothing moved by a publish alone.
+//! (a-channel-move-is-signed-by-whoever-makes-it): each auto channel of
+//! the version's component moved by the host's signer as one of its
+//! promoters, one bound to another after it and only to what it held, a
+//! prerelease moving only those that take one, and nothing moved by a
+//! publish alone.
 
 use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
 use timber_fakes::LedgerOp;
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, Envelope, Ledger, NamedSigner, Outcome, Promotion, Required,
+    ClaimKind, ComponentName, Digest, Envelope, Ledger, NamedSigner, Outcome, Promotion, Required,
     RequiredClaim, Revision, SeamError, SeamResult, SignerId, Store, Why,
 };
 
@@ -80,6 +81,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[9, 32],
             run: a_build_hosts_key_asks_a_persons_move,
         },
+        Scenario {
+            name: "an auto channel bound to another",
+            plays: None,
+            cites: &[37, 131],
+            run: an_auto_channel_bound_to_another,
+        },
     ]
 }
 
@@ -136,7 +143,7 @@ pub(crate) fn follows(
             approvers: Approvers::NoneNamed(vec![host()]),
         },
     );
-    world.fakes.policy.follows(channel, prereleases);
+    world.fakes.policy.auto(channel, prereleases);
 }
 
 /// The claims each version requires: the host's provenance of every
@@ -261,6 +268,71 @@ fn followed_on_publish(world: &FakeWorld, revision: &Revision) -> Vec<(String, b
         .collect()
 }
 
+/// `beta` auto, `next` auto and bound to `beta`, and `stable` manual and
+/// bound to `beta`: `timber follow` moves `beta`, then `next` to the same
+/// index, and leaves `stable`, which a person's move alone moves,
+/// unmoved and unanswered
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+/// a-channel-is-its-component-and-its-name).
+fn an_auto_channel_bound_to_another(world: &FakeWorld) {
+    let revision = world.head.clone();
+    world.land(&revision, &[]);
+    world.outputs(
+        &revision,
+        &[("site", Outcome::Pass), ("server", Outcome::Pass)],
+    );
+    provenance_alone(world);
+    let channel = |name: &str| ChannelId::new(None, ChannelName::new(name));
+    follows(world, &channel(BETA), false, vec![]);
+    for (name, auto) in [("next", true), ("stable", false)] {
+        world.fakes.policy.require(
+            Audience::Channel(channel(name)),
+            Required::Channel {
+                claims: vec![],
+                bound_to: Some(ChannelName::new(BETA)),
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        if auto {
+            world.fakes.policy.auto(&channel(name), false);
+        }
+    }
+    let publish = ok(world.publish(&world.ask(&revision)), "the publish");
+    let published = ok(publish.components[0].1.clone(), "the publish's version");
+    let (version, index) = version_of(&published);
+    let followed = ok(
+        world.follow(&world.follow_ask(version.as_str(), None)),
+        "the policy's move",
+    );
+    let moved: Vec<(String, Option<Digest>)> = followed
+        .channels
+        .iter()
+        .map(|(c, answer)| {
+            let to = match answer {
+                Ok(After::Promoted(Promoted::Moved { to, .. })) => Some(to.index.clone()),
+                _ => None,
+            };
+            (c.name.to_string(), to)
+        })
+        .collect();
+    assert_eq!(
+        moved,
+        [
+            (BETA.to_string(), Some(index.clone())),
+            ("next".to_string(), Some(index.clone()))
+        ],
+        "the policy's move did not move beta and then next to the same index alone"
+    );
+    assert!(
+        matches!(
+            world.fakes.ledger.chain(&channel("stable")),
+            Err(SeamError::Absent(_))
+        ),
+        "the manual stable's chain was appended to"
+    );
+}
+
 fn a_prerelease_and_the_channels_that_follow(world: &FakeWorld) {
     assert_eq!(
         followed_on_publish(world, &world.head),
@@ -305,7 +377,7 @@ fn beta_promoted_by_ci(world: &FakeWorld) {
             approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
     );
-    world.fakes.policy.follows(&beta(), false);
+    world.fakes.policy.auto(&beta(), false);
 }
 
 /// The policy's move on `published`'s version, signed as `id`.
