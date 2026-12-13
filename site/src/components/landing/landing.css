@@ -66,7 +66,7 @@ main:has(.landing) {
   display: inline-block;
   text-wrap: balance;
 }
-.landing a {
+.landing a:not(.sl-link-button) {
   color: var(--ap-accent);
   text-underline-offset: 3px;
 }
@@ -132,12 +132,35 @@ main:has(.landing) {
 }
 
 /* ---------- the buttons' row: Starlight's link buttons ---------- */
+/* Starlight's styles of a link button are in a cascade layer, so these
+   rules, in none, draw them at the mockup's size and colours. */
 .landing .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 1rem;
   align-items: center;
   margin-top: 2rem;
+}
+.landing .actions .sl-link-button {
+  margin: 0;
+  padding: 0.7rem 1.3rem;
+  font: 600 1rem / 1.1 var(--ap-font-sans);
+  white-space: nowrap;
+}
+.landing .actions .sl-link-button.primary {
+  border-color: var(--ap-accent);
+  background: var(--ap-accent);
+  color: var(--ap-bg);
+}
+.landing .actions .sl-link-button.primary:hover {
+  background: color-mix(in oklab, var(--ap-accent) 85%, var(--ap-fg));
+}
+.landing .actions .sl-link-button.secondary {
+  border-color: var(--ap-fg-4);
+  color: var(--ap-fg);
+}
+.landing .actions .sl-link-button.secondary:hover {
+  border-color: var(--ap-fg-2);
 }
 
 /* ---------- the hero ---------- */
@@ -155,7 +178,8 @@ main:has(.landing) {
     gap: 4rem;
   }
 }
-.landing.hero h1 {
+/* By its id, over the theme's tracking of Starlight's page title. */
+.landing.hero h1#_top {
   margin: 1rem 0 1.25rem;
   font-weight: 700;
   font-size: clamp(2.4rem, 1rem + 4.4vw, 4.3rem);
@@ -1132,4 +1156,5 @@ main:has(.landing) {
   margin-top: 0.7rem;
   color: var(--bd-accent);
   font-weight: 600;
+  text-decoration: none;
 }
