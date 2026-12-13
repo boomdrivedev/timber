@@ -5,11 +5,17 @@
 // - header: a header without Pricing, then Sign up, at the cloud's addresses;
 // - hero: the start page's hero without Get started to the cloud's sign-up
 //   and See pricing to its pricing among its actions;
-// - price: an amount of money in the page's words outside its code.
+// - price: an amount of money in the page's words outside its code;
+// - story: a start page whose one h1 is not the promise, or whose h2s do
+//   not hold the six things it solves, in order, among others.
 //
 // The site holds no price, plan or limit; it leads a reader to what timber
 // costs only by its links to the cloud
 // (each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
+// The start page speaks to the lead who answers for every release
+// (timber-dev-speaks-to-the-lead-who-answers-for-every-release): the
+// promise and the six headings are written out here, as the decision gives
+// them, and read from no component, so the page cannot stray from them.
 // pages.test.mjs runs it on small pages and on every page of dist/.
 
 import { pricing, signUp } from "../src/app.ts";
@@ -20,13 +26,36 @@ const money = /[$€£]\d+(?:[.,]\d+)*/g;
 // Text whose characters are code or markup, not the page's words.
 const notWords = "code, pre, script, style";
 
-const named = { amp: "&", dollar: "$", euro: "€", pound: "£", nbsp: " ", lt: "<", gt: ">" };
+const named = {
+  amp: "&",
+  dollar: "$",
+  euro: "€",
+  pound: "£",
+  nbsp: " ",
+  lt: "<",
+  gt: ">",
+  apos: "'",
+  rsquo: "\u2019",
+};
 const decode = (text) =>
   text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (whole, dec, hex, name) => {
     if (dec) return String.fromCodePoint(Number(dec));
     if (hex) return String.fromCodePoint(Number.parseInt(hex, 16));
     return named[name.toLowerCase()] ?? whole;
   });
+
+const promise = "Own release safety without watching every merge.";
+const six = [
+  "Know what runs where, and who let it out.",
+  "Agents write code now. Releases still need a person.",
+  "Fast by default. Careful where it counts.",
+  "Audit questions, answered with an export.",
+  "Someone leaves. A laptop goes missing. Revoke once.",
+  "No lock-in. Your history stays yours.",
+];
+
+// A heading's or a link's words: entities read, spaces collapsed.
+const wordsOf = (text) => decode(text).replace(/\s+/g, " ").trim();
 
 const isPricing = (l) => l.text === "Pricing" && l.href === pricing;
 const isSignUp = (l) => l.text === "Sign up" && l.href === signUp;
@@ -49,6 +78,9 @@ export function faults(path, html) {
 
   const headers = [];
   const actions = [];
+  const h1s = [];
+  const h2s = [];
+  let heading = null;
   let headerCount = 0;
   let link = null;
   let hidden = 0;
@@ -60,8 +92,19 @@ export function faults(path, html) {
     link = { href: el.getAttribute("href"), text: "" };
     into.push(link);
     el.onEndTag(() => {
-      link.text = decode(link.text).replace(/\s+/g, " ").trim();
+      link.text = wordsOf(link.text);
       link = null;
+    });
+  };
+
+  // Opens a heading whose words the document's text handler gathers until
+  // its end tag, with ’ read as '.
+  const title = (into) => (el) => {
+    heading = { text: "" };
+    const open = heading;
+    el.onEndTag(() => {
+      into.push(wordsOf(open.text).replaceAll("\u2019", "'"));
+      heading = null;
     });
   };
 
@@ -87,6 +130,8 @@ export function faults(path, html) {
     })
     .on("header a[href]", { element: gather(headers) })
     .on(".actions a[href]", { element: gather(actions) })
+    .on("h1", { element: title(h1s) })
+    .on("h2", { element: title(h2s) })
     .on(notWords, {
       element(el) {
         hidden += 1;
@@ -99,6 +144,7 @@ export function faults(path, html) {
     .onDocument({
       text(chunk) {
         if (link) link.text += chunk.text;
+        if (heading) heading.text += chunk.text;
         if (!hidden) words += chunk.text;
       },
     })
@@ -115,6 +161,20 @@ export function faults(path, html) {
       "hero",
       `a hero whose actions lack Get started to ${signUp} or See pricing to ${pricing}`,
     );
+  }
+  if (path === "index.html") {
+    if (!(h1s.length === 1 && h1s[0] === promise)) {
+      fault("story", `a start page whose one h1 is not the promise, ${promise}`);
+    }
+    let at = 0;
+    for (const want of six) {
+      const found = h2s.indexOf(want, at);
+      if (found < 0) {
+        fault("story", `a start page whose h2s lack, in order, ${want}`);
+        break;
+      }
+      at = found + 1;
+    }
   }
   for (const [amount] of decode(words).matchAll(money)) {
     fault("price", `an amount of money, ${amount}`);

@@ -15,16 +15,30 @@ const getStarted = '<a href="https://app.timber.dev/auth/sign-in">Get started</a
 const seePricing = '<a href="https://app.timber.dev/pricing">See pricing</a>';
 const github = '<a href="https://github.com/boomdrivedev/timber"><span>GitHub</span></a>';
 
+// The start page's promise and the six things it solves, in order, as the
+// decision gives them.
+const promise = "Own release safety without watching every merge.";
+const six = [
+  "Know what runs where, and who let it out.",
+  "Agents write code now. Releases still need a person.",
+  "Fast by default. Careful where it counts.",
+  "Audit questions, answered with an export.",
+  "Someone leaves. A laptop goes missing. Revoke once.",
+  "No lock-in. Your history stays yours.",
+];
+const h2 = (words) => `<h2>${words}</h2>`;
+
 // A built page with no fault but what its parts put there.
 const page = ({
   canonical = "https://timber.dev/",
   header = `${pricing}${signUp}${github}`,
   actions = `${getStarted}${seePricing}`,
+  headings = `<h1>${promise}</h1>${six.map(h2).join("")}`,
   body = "<p>Build once, sign everything.</p>",
 } = {}) =>
   `<!doctype html><html><head><link rel="canonical" href="${canonical}"/></head><body>` +
   `<header class="header">${header}</header>` +
-  `<main><div class="actions">${actions}</div>${body}</main></body></html>`;
+  `<main><div class="actions">${actions}</div>${headings}${body}</main></body></html>`;
 
 const kinds = (found) => found.map((f) => f.kind);
 
@@ -95,6 +109,60 @@ describe("faults", () => {
 
   test("another page's actions are no hero", () => {
     expect(faults("guides/herdr/index.html", page({ actions: "" }))).toEqual([]);
+  });
+
+  test("a start page whose h1 is not the promise is a story", () => {
+    const headings = `<h1>timber</h1>${six.map(h2).join("")}`;
+    expect(faults("index.html", page({ headings }))).toEqual([
+      {
+        kind: "story",
+        message: `index.html: a start page whose one h1 is not the promise, ${promise}`,
+      },
+    ]);
+  });
+
+  test("a start page that lacks one of the six is a story, naming it", () => {
+    const lacking = "Audit questions, answered with an export.";
+    const headings = `<h1>${promise}</h1>${six
+      .filter((w) => w !== lacking)
+      .map(h2)
+      .join("")}`;
+    const found = faults("index.html", page({ headings }));
+    expect(kinds(found)).toEqual(["story"]);
+    expect(found[0].message).toContain("index.html");
+    expect(found[0].message).toContain(lacking);
+  });
+
+  test("a start page with the six out of order is a story", () => {
+    const last = "No lock-in. Your history stays yours.";
+    const order = [last, ...six.filter((w) => w !== last)];
+    const headings = `<h1>${promise}</h1>${order.map(h2).join("")}`;
+    const found = faults("index.html", page({ headings }));
+    expect(kinds(found)).toEqual(["story"]);
+    expect(found[0].message).toContain("index.html");
+  });
+
+  test("the six with other headings between them, in spans and with ’, are no story", () => {
+    const headings =
+      `<h1>\n  Own release safety\n  without watching every merge.\n</h1>` +
+      h2("You answer for every release. You can’t read every pull request.") +
+      h2(six[0]) +
+      h2("<span>Agents write code now.</span> <span>Releases still need a person.</span>") +
+      h2("<span>Fast by default.</span>\n  <span>Careful where it counts.</span>") +
+      h2(six[3]) +
+      "<h3>Without it, every quarter</h3>" +
+      h2(
+        "<span>Someone leaves.</span> <span>A laptop goes missing.</span> <span>Revoke once.</span>",
+      ) +
+      h2(six[5]) +
+      h2("Start on one machine. Add the team when you&rsquo;re ready.") +
+      h2("Let your teams ship. Keep the proof.");
+    expect(faults("index.html", page({ headings }))).toEqual([]);
+  });
+
+  test("another page's headings are no story", () => {
+    const headings = "<h1>How it works</h1><h2>One store</h2>";
+    expect(faults("how-it-works/index.html", page({ actions: "", headings }))).toEqual([]);
   });
 
   test("an amount of money in a page's words is a price, naming the page and the amount", () => {
