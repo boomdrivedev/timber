@@ -61,7 +61,18 @@ struct Link {
     predecessor: Option<Digest>,
 }
 
-/// Each channel's chain, in the order held; per channel, the claims it
+/// A claim another host appends to a channel's chain, held at its head
+/// just before the fake's append to that channel that brings `left` to
+/// none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Interposed {
+    channel: ChannelId,
+    envelope: Envelope,
+    left: usize,
+}
+
+/// Each channel's chain, in the order held; the claims other hosts append
+/// between the fake's own appends; per channel, the claims it
 /// last answered and when, by the fakes' clock, [`NOW`]; each publish,
 /// report, refusal and policy recorded, in order; per installation and component,
 /// the reports it last answered and when; when its own read last answered
@@ -70,6 +81,7 @@ struct Link {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeeperState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
+    interposed: Vec<Interposed>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
     publishes: Vec<Publish>,
     reports: Vec<InstallationReport>,
@@ -107,6 +119,7 @@ impl Default for KeeperState {
     fn default() -> Self {
         KeeperState {
             chains: BTreeMap::new(),
+            interposed: Vec::new(),
             answered: BTreeMap::new(),
             publishes: Vec::new(),
             reports: Vec::new(),
@@ -164,6 +177,24 @@ impl FakeKeeper {
                 predecessor: predecessor.clone(),
             });
         }
+    }
+
+    /// `envelope` held at the head of `channel`'s chain, naming the head
+    /// then as its predecessor, just before the fake's `before`th append to
+    /// that channel, counted from this call, as another host on the drive
+    /// appends between two appends of one move; that append is then
+    /// refused as not after the head unless it names `envelope`
+    /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
+    pub fn interpose(&self, channel: &ChannelId, envelope: &Envelope, before: usize) {
+        assert!(
+            before > 0,
+            "an append is interposed before the first or later"
+        );
+        self.state().interposed.push(Interposed {
+            channel: channel.clone(),
+            envelope: envelope.clone(),
+            left: before,
+        });
     }
 
     /// A keeper of its own holding every chain this one holds now, with
@@ -261,7 +292,25 @@ impl Keeper for FakeKeeper {
                     let what = format!("the chain of {channel}");
                     return Err(SeamError::unreadable(source, what, Some(words.clone())));
                 }
+                let mut now = Vec::new();
+                s.interposed.retain_mut(|i| {
+                    if i.channel != *channel {
+                        return true;
+                    }
+                    i.left -= 1;
+                    if i.left == 0 {
+                        now.push(i.envelope.clone());
+                    }
+                    i.left > 0
+                });
                 let chain = s.chains.entry(channel.clone()).or_default();
+                for envelope in now {
+                    let predecessor = chain.last().map(|l| l.promotion.digest());
+                    chain.push(Link {
+                        promotion: envelope,
+                        predecessor,
+                    });
+                }
                 if let Some(why) = fork(chain) {
                     return Err(SeamError::refused(source, why, None));
                 }
@@ -586,6 +635,44 @@ mod tests {
                 after: vec![],
             }],
         }
+    }
+
+    fn sealed(words: &[u8]) -> Envelope {
+        Envelope::signed(
+            "application/vnd.in-toto+json",
+            words.to_vec(),
+            timber_seams::Signature {
+                signer: timber_seams::SignerId::new("main"),
+                keyid: String::new(),
+                sig: vec![1],
+                material: None,
+            },
+        )
+    }
+
+    #[test]
+    fn another_hosts_claim_before_the_second_append_refuses_it_naming_that_claim_and_it() {
+        let keeper = FakeKeeper::new();
+        let stable = ChannelId::new(None, ChannelName::new("stable"));
+        let theirs = sealed(b"another host's promotion");
+        let (first, second) = (sealed(b"the first"), sealed(b"the second"));
+        keeper.interpose(&stable, &theirs, 2);
+        assert_eq!(
+            keeper.append(&stable, &first, None),
+            Ok(first.digest()),
+            "the first append"
+        );
+        match keeper.append(&stable, &second, Some(&first.digest())) {
+            Err(SeamError::Refused(r)) => assert_eq!(
+                r.why,
+                Why::NotHead {
+                    head: Some(theirs.digest()),
+                    promotion: second.digest(),
+                }
+            ),
+            other => panic!("the second append answered {other:?}"),
+        }
+        assert_eq!(keeper.chain(&stable).unwrap().claims, [first, theirs]);
     }
 
     #[test]
