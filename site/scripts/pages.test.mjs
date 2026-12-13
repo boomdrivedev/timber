@@ -168,7 +168,7 @@ describe("the built site", () => {
     expect(builtFaults("header")).toEqual([]);
   });
 
-  test("links Pricing and Sign up in the start page's hero", () => {
+  test("links Get started and See pricing in the start page's hero", () => {
     expect(builtFaults("hero")).toEqual([]);
   });
 

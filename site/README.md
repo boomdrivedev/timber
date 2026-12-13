@@ -28,13 +28,13 @@ list says otherwise.
 
 ## Pricing and sign-up
 
-Every page's header, and the start page's hero, link `Pricing` and
-`Sign up` to timber's pricing and sign-up in the cloud, at
-`app.timber.dev`. The site holds no price, plan or limit: it leads a
-reader to what timber costs only by those links. `site:test` checks each
-page the build wrote: its address under https://timber.dev, the two
-links in its header and the start page's hero, and no amount of money in
-its words outside its code.
+Every page's header links `Pricing` and `Sign up`, and the start page's
+hero links `Get started` and `See pricing`, to timber's pricing and
+sign-up in the cloud, at `app.timber.dev`. The site holds no price, plan
+or limit: it leads a reader to what timber costs only by those links.
+`site:test` checks each page the build wrote: its address under
+https://timber.dev, the two links in its header and the two in the start
+page's hero, and no amount of money in its words outside its code.
 
 ## The look and the diagram
 
@@ -46,10 +46,11 @@ taken from GitHub at the commit `package.json` names.
 | `src/styles/diagrams.css` | the diagram's palette, the only colours it draws with: the family's tokens, timber's accent, `--ap-accent`, the theme's ok colour for a landing, and its warning colour for a version a policy refuses |
 | `src/diagrams/installations.ts` | how it works, still: a channel moves and the installations that follow it converge, one on its own, one waiting on an approver, one pulling, each reporting what it runs |
 | `src/diagrams/pipeline.ts` | the overview, still: the pipeline from the landing to the installations, the artifact with its referrers and the channels in a store the user owns |
-| `src/components/Hero.astro` | the start page's hero: the name, the tagline, the actions, then Pricing and Sign up, and the diagram |
+| `src/components/Hero.astro` | the start page's hero: the page's title above the promise, the subhead, Get started and See pricing to the cloud, `timber init` with no account, and the release record beside them |
+| `src/components/landing/` | the start page's sections, its release record (`Record.astro`) and their stylesheet (`landing.css`), kept together, apart from the documentation's components, so the landing can be lifted out to a site of its own |
 | `src/components/Figure.astro` | a diagram drawn wide and tall, the tall one on a phone |
 | `src/components/SocialIcons.astro` | the header's Pricing and Sign up, then Starlight's GitHub icon, on every page |
-| `src/app.ts` | the addresses of timber's pricing and sign-up in the cloud, the one place that names them |
+| `src/app.ts` | the addresses of timber's pricing and sign-up in the cloud, the one place that names them: the header's links, the start page's hero and its close, and the check of the built pages read them there |
 | `scripts/pages.mjs` | the faults of one built page, which `scripts/pages.test.mjs` finds in every page of `dist/` for `site:test` |
 | `scripts/shots.mjs` | screenshots of every page at 1280 and 390 pixels in both themes |
 
