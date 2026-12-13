@@ -450,7 +450,7 @@ mod tests {
                 .sign(&promotion.claim(self.head.clone()), &SignerId::new(CHUCK))
                 .unwrap();
             self.fakes
-                .ledger
+                .keeper
                 .append(&of(channel), &envelope, None)
                 .unwrap();
             self.fakes.policy.require(

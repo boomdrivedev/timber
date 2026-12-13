@@ -879,7 +879,7 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
     };
     let before = published();
     assert_eq!(before["answer"], "ok", "{before}");
-    host.fakes.ledger.deleted();
+    host.fakes.keeper.deleted();
     assert_eq!(
         published()["answer"],
         "absent",
@@ -1274,7 +1274,7 @@ fn channels_asked(host: &Host, before: usize) -> usize {
 
 /// The promotions `channel`'s chain holds, none where it holds none.
 fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
-    match fakes.ledger.chain(channel) {
+    match fakes.keeper.chain(channel) {
         Ok(chain) => chain
             .claims
             .iter()
@@ -1601,7 +1601,7 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             .sign(&promotion.claim(host.head.clone()), &SignerId::new("host"))
             .unwrap();
         let digest = timber_seams::Keeper::append(
-            &host.fakes.ledger,
+            &host.fakes.keeper,
             &channel,
             &envelope,
             predecessor.as_ref(),
@@ -1665,8 +1665,8 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
     }
     let claims = chained(&host, "stable", &["0.1.0", "0.2.0"]);
     // The first chain asked, edge's, cannot be read.
-    host.fakes.ledger.fault(
-        timber_fakes::LedgerOp::Chain,
+    host.fakes.keeper.fault(
+        timber_fakes::KeeperOp::Chain,
         Fault::Unreadable("fatal: unable to access".into()),
         Times::Once,
     );
@@ -1787,7 +1787,7 @@ fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
         .sign(&report.claim(host.head.clone()), &SignerId::new("host"))
         .unwrap();
     timber_seams::Keeper::record(
-        &host.fakes.ledger,
+        &host.fakes.keeper,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
             component: report.component.clone(),
@@ -2049,7 +2049,7 @@ fn the_keeper_cut_off_after_a_read_prints_what_each_installation_ran_as_last_rea
     assert_eq!(srv["runs"]["value"]["read"], "source", "{first}");
 
     const WORDS: &str = "dial tcp 10.0.0.1:443: connect: connection refused";
-    host.fakes.ledger.unreachable(WORDS);
+    host.fakes.keeper.unreachable(WORDS);
     let (code, json) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
@@ -2221,7 +2221,7 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
     let host = Host::new();
     declared(&host.fakes, "preview");
     assert_eq!(host.run(&["status"]).0, 0);
-    host.fakes.ledger.unreachable("fatal: unable to access");
+    host.fakes.keeper.unreachable("fatal: unable to access");
 
     let (code, printed) = host.run(&["status"]);
     assert_eq!(code, 0, "{printed}");
@@ -2618,7 +2618,7 @@ fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
     let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
         panic!("stable to 0.1.0 answered {first:?}")
     };
-    let chain = timber_seams::Keeper::chain(&host.fakes.ledger, &stable()).unwrap();
+    let chain = timber_seams::Keeper::chain(&host.fakes.keeper, &stable()).unwrap();
     let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
     assert_eq!(code, 0, "{printed}");
     for named in [
@@ -2631,7 +2631,7 @@ fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
         assert!(printed.contains(named), "{named} is not in {printed}");
     }
     assert_eq!(
-        timber_seams::Keeper::chain(&host.fakes.ledger, &stable()).unwrap(),
+        timber_seams::Keeper::chain(&host.fakes.keeper, &stable()).unwrap(),
         chain,
         "the ask appended to stable's chain"
     );
@@ -2653,7 +2653,7 @@ fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
     );
     assert!(
         matches!(
-            timber_seams::Keeper::chain(&host.fakes.ledger, &stable()),
+            timber_seams::Keeper::chain(&host.fakes.keeper, &stable()),
             Err(timber_seams::SeamError::Absent(_))
         ),
         "the ask appended to stable's chain"
@@ -2697,7 +2697,7 @@ fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
     assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
     assert_eq!(printed["value"]["promoted"], "moved", "{printed}");
     assert_eq!(printed["value"]["claim"], read.digest().as_str());
-    let chain = timber_seams::Keeper::chain(&host.fakes.ledger, &stable()).unwrap();
+    let chain = timber_seams::Keeper::chain(&host.fakes.keeper, &stable()).unwrap();
     assert_eq!(
         chain.claims.last(),
         Some(&read),
@@ -2710,12 +2710,12 @@ fn promote_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
     let host = Host::new();
     let path = host.root().join("notes.txt");
     fs::write(&path, "a release's notes, and no bundle").unwrap();
-    let before = host.fakes.ledger.calls().len();
+    let before = host.fakes.keeper.calls().len();
     let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
     assert_eq!(code, 3, "{printed}");
     assert!(printed.contains("notes.txt"), "{printed}");
     assert_eq!(
-        host.fakes.ledger.calls().len(),
+        host.fakes.keeper.calls().len(),
         before,
         "the core was asked"
     );
@@ -3001,7 +3001,7 @@ fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
     );
 
     host.fakes
-        .ledger
+        .keeper
         .set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
             connected: false,
             waiting: 1,
@@ -3028,8 +3028,8 @@ fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
         "{printed}"
     );
 
-    host.fakes.ledger.fault(
-        timber_fakes::LedgerOp::Sync,
+    host.fakes.keeper.fault(
+        timber_fakes::KeeperOp::Sync,
         timber_fakes::Fault::Unreadable("database disk image is malformed".into()),
         timber_fakes::Times::Once,
     );

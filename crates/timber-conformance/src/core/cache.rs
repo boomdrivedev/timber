@@ -18,7 +18,7 @@ use timber_core::{
     cache_name, prune, push, push_left, sync, write, Fate, Filled, LeftAsk, PruneAsk, Pruned,
     Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, Verified,
 };
-use timber_fakes::{LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
+use timber_fakes::{KeeperOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName,
     Contents, Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Outcome, Output,
@@ -685,7 +685,7 @@ fn a_push_offers_and_keeps_nothing(world: &FakeWorld) {
     landed(world, &world.start);
     ok(
         timber_seams::Keeper::record(
-            &world.fakes.ledger,
+            &world.fakes.keeper,
             &timber_seams::Record::Publish(timber_seams::Publish {
                 component: ComponentName::new("repository"),
                 version: Version::new("0.1.0"),
@@ -1086,14 +1086,14 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         })
         .collect();
     let chain = ok(
-        timber_seams::Keeper::chain(&world.fakes.ledger, &beta),
+        timber_seams::Keeper::chain(&world.fakes.keeper, &beta),
         "beta's chain",
     )
     .claims;
     let tags = (world.repo().tags(), world.shared().tags());
     let counts = (
         world.fakes.store.calls().len(),
-        world.fakes.ledger.calls().len(),
+        world.fakes.keeper.calls().len(),
         world.fakes.signer.calls().len(),
     );
 
@@ -1111,7 +1111,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         ],
         "prune asked the store otherwise than to list and remove cache entries"
     );
-    let ledger: Vec<LedgerOp> = world.fakes.ledger.calls()[counts.1..]
+    let ledger: Vec<KeeperOp> = world.fakes.keeper.calls()[counts.1..]
         .iter()
         .map(|c| c.op)
         .collect();
@@ -1146,7 +1146,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     }
     assert_eq!(
         ok(
-            timber_seams::Keeper::chain(&world.fakes.ledger, &beta),
+            timber_seams::Keeper::chain(&world.fakes.keeper, &beta),
             "beta's chain"
         )
         .claims,

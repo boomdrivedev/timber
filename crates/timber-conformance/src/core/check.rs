@@ -987,7 +987,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         "the head's sign",
     );
     ok(
-        timber_seams::Keeper::append(&world.fakes.ledger, &beta(), &envelope, None),
+        timber_seams::Keeper::append(&world.fakes.keeper, &beta(), &envelope, None),
         "the head's append",
     );
     let head = ok(world.history().head(&world.main), "main's head");
@@ -1180,7 +1180,7 @@ fn head_signed_as(
     world.fakes.signer.hold(&world.host);
     ok(
         timber_seams::Keeper::append(
-            &world.fakes.ledger,
+            &world.fakes.keeper,
             channel,
             &envelope,
             promotion.predecessor.as_ref(),
@@ -1320,7 +1320,7 @@ fn followed_by_ci(world: &FakeWorld, published: &Published) -> (Why, usize, usiz
     let (why, _) = refusal_of(answer, "beta's move");
     let appended = world.ledger_calls()[appends..]
         .iter()
-        .filter(|op| **op == timber_fakes::LedgerOp::Append)
+        .filter(|op| **op == timber_fakes::KeeperOp::Append)
         .count();
     (why, world.signs() - signs, appended)
 }
@@ -1466,7 +1466,7 @@ fn told_before_it_is_appended(world: &FakeWorld) {
     );
     assert_eq!(world.signs(), signs + 1, "the move was not signed once");
     assert!(
-        !world.ledger_calls()[calls..].contains(&timber_fakes::LedgerOp::Append),
+        !world.ledger_calls()[calls..].contains(&timber_fakes::KeeperOp::Append),
         "the keeper was asked to append a move told refused"
     );
     assert!(
@@ -1478,7 +1478,7 @@ fn told_before_it_is_appended(world: &FakeWorld) {
         "the store's name beta moved"
     );
     let refusals = ok(
-        timber_seams::Keeper::refusals(&world.fakes.ledger),
+        timber_seams::Keeper::refusals(&world.fakes.keeper),
         "the refusals",
     );
     assert!(
@@ -1570,7 +1570,7 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     };
     let (head, _) = kindless(&stable, CI, to, &revision_of(&published));
     ok(
-        timber_seams::Keeper::append(&world.fakes.ledger, &stable, &head, None),
+        timber_seams::Keeper::append(&world.fakes.keeper, &stable, &head, None),
         "the head's append",
     );
     let signs = world.signs();
@@ -1609,7 +1609,7 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     );
     assert_eq!(promoting.signs(), signs, "the refused promote signed");
     assert!(
-        !promoting.ledger_calls()[calls..].contains(&timber_fakes::LedgerOp::Append),
+        !promoting.ledger_calls()[calls..].contains(&timber_fakes::KeeperOp::Append),
         "the refused promote appended"
     );
 

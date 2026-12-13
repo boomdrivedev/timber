@@ -8,7 +8,7 @@ use crate::world::{version_of, World};
 use serde_json::{json, Value};
 use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{Newest, PromoteAsk, Promoted, Published, Reported, To};
-use timber_fakes::{FakeSigner, LedgerOp, SignerOp, StoreOp};
+use timber_fakes::{FakeSigner, KeeperOp, SignerOp, StoreOp};
 use timber_seams::{
     Act, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, InstallationName, Keeper, NamedSigner, Promotion,
@@ -232,7 +232,7 @@ fn move_to(world: &World, to: To, at: u64) {
 /// built away from main's runs, and a channel bound to `stable` reads its
 /// chain for the versions it held.
 fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64) {
-    let chain = match world.fakes.ledger.chain(&of("stable")) {
+    let chain = match world.fakes.keeper.chain(&of("stable")) {
         Ok(chain) => chain.claims,
         Err(SeamError::Absent(_)) => vec![],
         Err(not) => panic!("stable's chain answered {not:?}"),
@@ -266,7 +266,7 @@ fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64)
         )
         .unwrap();
     Keeper::append(
-        &world.fakes.ledger,
+        &world.fakes.keeper,
         &of("stable"),
         &envelope,
         promotion.predecessor.as_ref(),
@@ -309,7 +309,7 @@ fn report(
     };
     let envelope = theirs.sign(&report.claim(revision), &id).unwrap();
     timber_seams::Keeper::record(
-        &world.fakes.ledger,
+        &world.fakes.keeper,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
             component: report.component.clone(),
@@ -358,7 +358,7 @@ fn moved_to(answer: &SeamResult<After>) -> (Version, Digest) {
 }
 
 fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
-    match world.fakes.ledger.chain(channel) {
+    match world.fakes.keeper.chain(channel) {
         Ok(chain) => chain
             .claims
             .iter()
@@ -380,9 +380,9 @@ fn refused(answer: SeamResult<After>) -> Why {
 /// fake's calls.
 fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
     (
-        world.fakes.ledger.calls()[before.0..]
+        world.fakes.keeper.calls()[before.0..]
             .iter()
-            .filter(|c| c.op == LedgerOp::Append)
+            .filter(|c| c.op == KeeperOp::Append)
             .count(),
         world.fakes.signer.calls()[before.1..]
             .iter()
@@ -393,7 +393,7 @@ fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
 
 fn counts(world: &World) -> (usize, usize) {
     (
-        world.fakes.ledger.calls().len(),
+        world.fakes.keeper.calls().len(),
         world.fakes.signer.calls().len(),
     )
 }
@@ -474,7 +474,7 @@ fn a_head_that_did_not_land_is_refused_and_recorded_naming_no_channel() {
     let Two { world, .. } = two();
     after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
     let later = world.repo.touch("feat: lib again", &["crates/lib"]);
-    let (before, refusals) = (counts(&world), world.fakes.ledger.refusals_recorded().len());
+    let (before, refusals) = (counts(&world), world.fakes.keeper.refusals_recorded().len());
 
     let Err(SeamError::Refused(r)) = followed(&world, 1) else {
         panic!("a head that did not land was followed")
@@ -486,7 +486,7 @@ fn a_head_that_did_not_land_is_refused_and_recorded_naming_no_channel() {
             revision: later.clone(),
         }
     );
-    let recorded = world.fakes.ledger.refusals_recorded()[refusals..].to_vec();
+    let recorded = world.fakes.keeper.refusals_recorded()[refusals..].to_vec();
     let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
     assert_eq!(recorded.act, Act::Promote);
     assert_eq!(recorded.branch, Some(Branch::new("main")));
@@ -533,8 +533,8 @@ fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_th
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
     // The keeper answered srv's reports once; then its source stops
     // answering, and it answers them as last read.
-    world.fakes.ledger.reports(&inst("srv"), &lib()).unwrap();
-    world.fakes.ledger.unreachable("not connected");
+    world.fakes.keeper.reports(&inst("srv"), &lib()).unwrap();
+    world.fakes.keeper.unreachable("not connected");
     let before = counts(&world);
 
     let answer = only(followed(&world, AT + HOUR), "second");
@@ -582,11 +582,11 @@ fn the_policys_refused_move_on_reports_is_recorded_naming_the_policys_revision_a
     );
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
-    let before = world.fakes.ledger.refusals_recorded().len();
+    let before = world.fakes.keeper.refusals_recorded().len();
     let answer = only(followed(&world, AT + HOUR), "second");
     let words = answer.as_ref().unwrap_err().to_string();
     refused(answer);
-    let refusals = world.fakes.ledger.refusals_recorded();
+    let refusals = world.fakes.keeper.refusals_recorded();
     assert_eq!(refusals.len(), before + 1, "{refusals:?}");
     let refusal = refusals.last().unwrap();
     assert_eq!(refusal.act, Act::Promote);
@@ -722,7 +722,7 @@ fn a_move_on_reports_judges_the_index_they_name_and_resolves_no_name() {
 mod on_publish {
     use crate::world::{build_of, version_of, World, HOST, LANDING};
     use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
-    use timber_fakes::{Fault, LedgerOp, PolicyOp, Recording, SignerOp, StoreOp, Times};
+    use timber_fakes::{Fault, KeeperOp, PolicyOp, Recording, SignerOp, StoreOp, Times};
     use timber_seams::{
         channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId,
         ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Keeper, NamedSigner, Outcome,
@@ -866,7 +866,7 @@ mod on_publish {
     }
 
     fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
-        match world.fakes.ledger.chain(channel) {
+        match world.fakes.keeper.chain(channel) {
             Ok(chain) => chain
                 .claims
                 .iter()
@@ -890,9 +890,9 @@ mod on_publish {
             .map(|c| format!("store {:?}", c.op))
             .collect();
         writes.extend(
-            world.fakes.ledger.calls()[before.1..]
+            world.fakes.keeper.calls()[before.1..]
                 .iter()
-                .filter(|c| c.op == LedgerOp::Append)
+                .filter(|c| c.op == KeeperOp::Append)
                 .map(|c| format!("ledger {:?}", c.op)),
         );
         writes.extend(
@@ -907,7 +907,7 @@ mod on_publish {
     fn counts(world: &World) -> (usize, usize, usize) {
         (
             world.fakes.store.calls().len(),
-            world.fakes.ledger.calls().len(),
+            world.fakes.keeper.calls().len(),
             world.fakes.signer.calls().len(),
         )
     }
@@ -940,7 +940,7 @@ mod on_publish {
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
         );
-        world.fakes.ledger.fault_recording(
+        world.fakes.keeper.fault_recording(
             Recording::Refusal,
             Fault::Unreadable("disk full".into()),
             Times::UntilHealed,
@@ -979,7 +979,7 @@ mod on_publish {
 
     /// The one refusal the keeper recorded since `before` refusals.
     fn one_refusal_since(world: &World, before: usize) -> timber_seams::ActRefused {
-        let recorded = world.fakes.ledger.refusals_recorded();
+        let recorded = world.fakes.keeper.refusals_recorded();
         let [one] = <[_; 1]>::try_from(recorded[before..].to_vec())
             .unwrap_or_else(|all| panic!("the keeper recorded other than one refusal: {all:?}"));
         one
@@ -995,7 +995,7 @@ mod on_publish {
         landing.land(&world.main, &later);
         let mut seams = world.fakes.seams();
         seams.landing = Box::new(landing);
-        let (before, refusals) = (counts(&world), world.fakes.ledger.refusals_recorded().len());
+        let (before, refusals) = (counts(&world), world.fakes.keeper.refusals_recorded().len());
 
         let Err(SeamError::Refused(r)) = followed_over(&world, &seams, Some("lib"), "0.2.0") else {
             panic!("a version whose revision did not land was followed")
@@ -1034,7 +1034,7 @@ mod on_publish {
         let Ok(After::Promoted(Promoted::Moved { claim, .. })) = &answer[0].1 else {
             panic!("beta was not moved: {answer:?}")
         };
-        let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
+        let chain = world.fakes.keeper.chain(&beta()).unwrap().claims;
         assert_eq!(chain[0].digest(), *claim);
         assert!(world
             .fakes
@@ -1179,7 +1179,7 @@ mod on_publish {
         assert_eq!(channel, edge);
         assert!(moved(&moved_edge), "{moved_edge:?}");
         assert_eq!(fakes.store.resolve(&channel_name(&edge)), Ok(index));
-        let chain = fakes.ledger.chain(&edge).unwrap().claims;
+        let chain = fakes.keeper.chain(&edge).unwrap().claims;
         let [made] = <[_; 1]>::try_from(chain).unwrap();
         let made = Promotion::of(&Claim::from_envelope(&made).unwrap()).unwrap();
         assert_eq!(made.asked_by, Some(SignerId::new(HOST)));
@@ -1316,13 +1316,13 @@ mod on_publish {
         );
         let stable = of("lib", "stable");
         bound_to(&world, &stable, "beta", true, vec![]);
-        let refusals = world.fakes.ledger.refusals_recorded().len();
+        let refusals = world.fakes.keeper.refusals_recorded().len();
         let answer = channels(followed(&world, "0.2.0"));
         let [(channel, beta_answer)] = <[_; 1]>::try_from(answer).unwrap();
         assert_eq!(channel, beta());
         refusal(&beta_answer);
         assert!(chain_of(&world, &stable).is_empty());
-        let recorded = world.fakes.ledger.refusals_recorded()[refusals..].to_vec();
+        let recorded = world.fakes.keeper.refusals_recorded()[refusals..].to_vec();
         assert!(
             recorded
                 .iter()
@@ -1454,7 +1454,7 @@ mod on_publish {
         let attached = beta_attached(&world, HOST, Some(Asker::Ci));
         let answer = channels(followed(&world, "0.2.0"));
         assert!(moved(&answer[0].1), "{answer:?}");
-        let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
+        let chain = world.fakes.keeper.chain(&beta()).unwrap().claims;
         assert_eq!(chain.len(), 2);
         assert_eq!(chain[0], attached);
         let made = Promotion::of(&Claim::from_envelope(&chain[1]).unwrap()).unwrap();
@@ -1494,7 +1494,7 @@ mod ledger_first {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed};
-    use timber_fakes::{FakeLedger, FakeSigner, FakeStore, StoreOp};
+    use timber_fakes::{FakeKeeper, FakeSigner, FakeStore, StoreOp};
     use timber_seams::{
         channel_name, Act, Approvers, Asker, Audience, Branch, Chain, ChannelId, ChannelName,
         Claim, ClaimKind, ComponentName, Digest, Envelope, Keeper, Moved, Promotion, Required,
@@ -1505,7 +1505,7 @@ mod ledger_first {
     /// asks, and, where it holds a rival, appends it at the chain's head
     /// the first time the chain is read, as another mover's would be.
     struct Watched {
-        inner: FakeLedger,
+        inner: FakeKeeper,
         store: FakeStore,
         rival: Option<Envelope>,
         read: Cell<bool>,
@@ -1583,7 +1583,7 @@ mod ledger_first {
         let appends = Rc::new(RefCell::new(Vec::new()));
         let mut seams = world.fakes.seams();
         seams.keeper = Box::new(Watched {
-            inner: world.fakes.ledger.clone(),
+            inner: world.fakes.keeper.clone(),
             store: world.fakes.store.clone(),
             rival,
             read: Cell::new(false),
@@ -1618,7 +1618,7 @@ mod ledger_first {
     fn promotions(world: &World) -> Vec<(Envelope, Promotion)> {
         world
             .fakes
-            .ledger
+            .keeper
             .chain(&beta())
             .map(|c| c.claims)
             .unwrap_or_default()
@@ -1733,7 +1733,7 @@ mod ledger_first {
             .sign(&rival.claim(world.head.clone()), &SignerId::new("rival"))
             .unwrap();
         let (seams, appends) = watched(&world, Some(rival.clone()));
-        let refusals = world.fakes.ledger.refusals_recorded().len();
+        let refusals = world.fakes.keeper.refusals_recorded().len();
         let before = world.fakes.store.calls().len();
 
         let answer = beta_answer(followed(&world, &seams, "0.2.0"));
@@ -1763,7 +1763,7 @@ mod ledger_first {
                 .any(|c| c.kind == ClaimKind::Promotion),
             "a refused promotion was attached"
         );
-        let recorded = world.fakes.ledger.refusals_recorded()[refusals..].to_vec();
+        let recorded = world.fakes.keeper.refusals_recorded()[refusals..].to_vec();
         let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
         assert_eq!(recorded.act, Act::Promote);
         assert_eq!(recorded.channel, Some(ChannelName::new("beta")));

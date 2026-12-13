@@ -15,8 +15,8 @@ use timber_core::{
     History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
 use timber_fakes::{
-    BuildOp, Call, FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes,
-    LedgerOp, StoreOp, TargetOp,
+    BuildOp, Call, FakeKeeper, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes,
+    KeeperOp, StoreOp, TargetOp,
 };
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
@@ -170,7 +170,7 @@ pub struct FakeWorld {
     seeded: RefCell<Vec<usize>>,
     /// The store and ledger bound once the repository moved, in place of
     /// the fakes' own.
-    moved: RefCell<Option<(FakeStore, FakeLedger)>>,
+    moved: RefCell<Option<(FakeStore, FakeKeeper)>>,
     /// Each signer a move was bound to sign with ahead of the host's, so
     /// [`FakeWorld::signs`] counts what each was asked.
     signing: RefCell<Vec<FakeSigner>>,
@@ -188,9 +188,9 @@ pub struct Move {
     pub from: RepositoryName,
     pub to: RepositoryName,
     pub left: FakeStore,
-    pub left_ledger: FakeLedger,
+    pub left_ledger: FakeKeeper,
     pub store: FakeStore,
-    pub ledger: FakeLedger,
+    pub ledger: FakeKeeper,
 }
 
 impl Rig for FakeWorld {
@@ -384,7 +384,7 @@ impl FakeWorld {
             .moved
             .borrow()
             .clone()
-            .unwrap_or_else(|| (self.fakes.store.clone(), self.fakes.ledger.clone()));
+            .unwrap_or_else(|| (self.fakes.store.clone(), self.fakes.keeper.clone()));
         self.fakes.roots.leave(from, &left, &left_ledger);
         self.fakes.roots.bind(to);
         let (store, ledger) = (FakeStore::new(), left_ledger.chains_copied());
@@ -640,16 +640,16 @@ impl FakeWorld {
         changes(self.core_store_calls())
     }
 
-    pub fn ledger_calls(&self) -> Vec<LedgerOp> {
-        changes(self.fakes.ledger.calls())
+    pub fn ledger_calls(&self) -> Vec<KeeperOp> {
+        changes(self.fakes.keeper.calls())
     }
 
     /// Every operation asked of the keeper's chains: each append and each
     /// read of a chain.
-    pub fn chain_calls(&self) -> Vec<LedgerOp> {
+    pub fn chain_calls(&self) -> Vec<KeeperOp> {
         self.ledger_calls()
             .into_iter()
-            .filter(|op| matches!(op, LedgerOp::Append | LedgerOp::Chain))
+            .filter(|op| matches!(op, KeeperOp::Append | KeeperOp::Chain))
             .collect()
     }
 
@@ -658,10 +658,10 @@ impl FakeWorld {
     /// (timbers-records-are-events-of-its-store-for-each-drive).
     pub fn records_given(&self) -> Vec<String> {
         self.fakes
-            .ledger
+            .keeper
             .calls()
             .into_iter()
-            .filter(|c| c.op == LedgerOp::Record)
+            .filter(|c| c.op == KeeperOp::Record)
             .map(|c| {
                 c.given["record"]["record"]
                     .as_str()
@@ -728,14 +728,14 @@ impl FakeWorld {
     /// person who deletes what timber keeps does
     /// (every-record-is-readable-with-no-timber-process-running).
     pub fn delete_record(&self) {
-        self.fakes.ledger.deleted();
+        self.fakes.keeper.deleted();
     }
 
     /// Each publish the keeper holds, by its component and tag as a path,
     /// `<component>/<tag>.json`, with its JSON, in the order of those
     /// paths; none when the keeper holds none.
     pub fn record(&self) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
-        let held = self.fakes.ledger.publishes_recorded();
+        let held = self.fakes.keeper.publishes_recorded();
         let mut found: Vec<(PathBuf, Vec<u8>, SystemTime)> = held
             .into_iter()
             .map(|publish| {
@@ -1411,7 +1411,7 @@ impl FakeWorld {
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
                 .expect("the version is named in the store");
-        let read = timber_core::channel(&self.fakes.ledger, &channel).expect("the chain is read");
+        let read = timber_core::channel(&self.fakes.keeper, &channel).expect("the chain is read");
         let (from, predecessor, made) = match read {
             timber_core::Channel::Empty { .. } => (None, None, 0),
             timber_core::Channel::At { head, chain, .. } => (
@@ -1444,7 +1444,7 @@ impl FakeWorld {
             .sign(&promotion.claim(self.head.clone()), &SignerId::new(signer))
             .expect("their signer holds their identity");
         timber_seams::Keeper::append(
-            &self.fakes.ledger,
+            &self.fakes.keeper,
             &channel,
             &envelope,
             predecessor.as_ref(),

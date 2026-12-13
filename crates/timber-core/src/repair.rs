@@ -118,7 +118,7 @@ mod tests {
     use std::cell::Cell;
 
     use serde_json::json;
-    use timber_fakes::{FakeLedger, FakeStore, StoreOp};
+    use timber_fakes::{FakeKeeper, FakeStore, StoreOp};
     use timber_seams::{
         ChannelName, Envelope, Held, Manifest, Put, Revision, Signature, SignerId, IN_TOTO,
     };
@@ -154,8 +154,8 @@ mod tests {
     }
 
     /// A ledger whose chain of `stable` promotes `first`, then `head`.
-    fn ledger(first: &Digest, head: &Digest) -> FakeLedger {
-        let ledger = FakeLedger::new();
+    fn ledger(first: &Digest, head: &Digest) -> FakeKeeper {
+        let ledger = FakeKeeper::new();
         let one = signed(first, ClaimKind::Promotion);
         ledger.append(&stable(), &one, None).unwrap();
         ledger
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn a_head_that_is_no_promotion_is_unreadable_naming_it() {
         let (_, head, _) = digests();
-        let (store, ledger) = (FakeStore::new(), FakeLedger::new());
+        let (store, ledger) = (FakeStore::new(), FakeKeeper::new());
         let acceptance = signed(&head, ClaimKind::Acceptance);
         ledger.append(&stable(), &acceptance, None).unwrap();
         match follow(&store, &ledger, &stable(), &channel_name(), None) {

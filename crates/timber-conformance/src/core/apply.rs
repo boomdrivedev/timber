@@ -432,7 +432,7 @@ fn head_moved(
     to: &Digest,
 ) {
     let chain = ok(
-        timber_seams::Keeper::chain(&world.fakes.ledger, &channel(STABLE)),
+        timber_seams::Keeper::chain(&world.fakes.keeper, &channel(STABLE)),
         "stable's chain",
     )
     .claims;
@@ -470,7 +470,7 @@ fn head_moved(
     );
     ok(
         timber_seams::Keeper::append(
-            &world.fakes.ledger,
+            &world.fakes.keeper,
             &channel(STABLE),
             &envelope,
             predecessor.as_ref(),
@@ -490,7 +490,7 @@ fn stopped(world: &FakeWorld, why: Why) {
     }
     assert_eq!(ops(&target).len(), asked, "the target was asked");
     let refusals = ok(
-        timber_seams::Keeper::refusals(&world.fakes.ledger),
+        timber_seams::Keeper::refusals(&world.fakes.keeper),
         "the refusals",
     );
     assert_eq!(

@@ -11,7 +11,7 @@ use proptest::prelude::*;
 use serde_json::json;
 use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarried};
 use timber_core::{Landed, ROOT_REF};
-use timber_fakes::{FakeLedger, FakeStore, LedgerOp, RootsOp, StoreOp};
+use timber_fakes::{FakeKeeper, FakeStore, KeeperOp, RootsOp, StoreOp};
 use timber_seams::{
     channel_name, moved_name, Approvers, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
     Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName,
@@ -120,7 +120,7 @@ fn name(version: &str) -> Name {
 /// name moved there; the promotion's envelope.
 fn promoted(
     store: &FakeStore,
-    ledger: &FakeLedger,
+    ledger: &FakeKeeper,
     channel: &ChannelId,
     version: &str,
     index: &Digest,
@@ -173,14 +173,14 @@ fn promoted(
 struct Moving {
     left: FakeStore,
     bound: FakeStore,
-    ledger: FakeLedger,
+    ledger: FakeKeeper,
     heads: (Envelope, Envelope),
     sources: (Source, Source),
 }
 
 impl Moving {
     fn new() -> Self {
-        let (left, ledger) = (FakeStore::new(), FakeLedger::new());
+        let (left, ledger) = (FakeStore::new(), FakeKeeper::new());
         let one = published(&left, "1.1.0");
         let two = published(&left, "1.2.0");
         let beta_head = promoted(&left, &ledger, &beta(), "1.2.0", &two);
@@ -267,7 +267,7 @@ proptest! {
         held in prop::collection::vec(any::<bool>(), 1..4),
         chains in prop::collection::vec(prop::collection::vec(any::<usize>(), 0..3), 0..3),
     ) {
-        let (left, ledger, bound) = (FakeStore::new(), FakeLedger::new(), FakeStore::new());
+        let (left, ledger, bound) = (FakeStore::new(), FakeKeeper::new(), FakeStore::new());
         let versions: Vec<(Name, Option<Digest>)> = held
             .iter()
             .enumerate()
@@ -385,7 +385,7 @@ proptest! {
             );
         }
         prop_assert!(
-            ledger.calls()[appended..].iter().all(|c| c.op != LedgerOp::Append),
+            ledger.calls()[appended..].iter().all(|c| c.op != KeeperOp::Append),
             "the carry appended to the ledger"
         );
 
@@ -433,7 +433,7 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
 
     // The root left's chain, read through a ledger of its own, still has
     // its head where the carry found it.
-    let left_ledger = FakeLedger::new();
+    let left_ledger = FakeKeeper::new();
     for (channel, head) in [(beta(), &moving.heads.0), (stable(), &moving.heads.1)] {
         left_ledger.append(&channel, head, None).unwrap();
     }
@@ -471,7 +471,7 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
 #[test]
 fn a_carry_finding_two_heads_is_refused_as_a_fork() {
     let moving = Moving::new();
-    let (bound_ledger, elsewhere) = (FakeLedger::new(), published(&moving.bound, "1.3.0"));
+    let (bound_ledger, elsewhere) = (FakeKeeper::new(), published(&moving.bound, "1.3.0"));
     let theirs = promoted(&moving.bound, &bound_ledger, &beta(), "1.3.0", &elsewhere);
     match moving.carry_with(&bound_ledger, &["1.1.0", "1.2.0"]) {
         Err(SeamError::Refused(r)) => {
@@ -537,16 +537,16 @@ fn in_force(world: &World, channel: &ChannelId) {
 /// to `lib`'s, and a ledger of its own; the root left's store and ledger.
 /// The bound keeper answers `lib/beta`'s chain as the root left's does,
 /// as a keeper handed both roots reads it across them.
-fn moved(world: &World) -> (FakeStore, FakeLedger) {
+fn moved(world: &World) -> (FakeStore, FakeKeeper) {
     recorded(world, &app());
     world.fakes.roots.bind(&site());
-    let (left, ledger) = (FakeStore::new(), FakeLedger::new());
+    let (left, ledger) = (FakeStore::new(), FakeKeeper::new());
     let lib_index = published_as(&left, &Name::new("lib:lib-v0.1.0"), "0.1.0");
     published_as(&left, &Name::new("web:web-v0.1.0"), "0.1.0");
     let head = promoted(&left, &ledger, &lib("beta"), "0.1.0", &lib_index);
     world
         .fakes
-        .ledger
+        .keeper
         .append(&lib("beta"), &head, None)
         .unwrap();
     world.fakes.roots.leave(&app(), &left, &ledger);
@@ -564,7 +564,7 @@ fn no_root_bound_reads_nothing_and_writes_nothing() {
     assert_eq!(rooted(&world), Ok(None));
     assert!(world.fakes.store.calls().is_empty(), "the store was asked");
     assert!(
-        world.fakes.ledger.calls().is_empty(),
+        world.fakes.keeper.calls().is_empty(),
         "the ledger was asked"
     );
     assert_eq!(roots_ops(&world), [RootsOp::Bound]);
@@ -661,7 +661,7 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
     );
     let asked_of: Vec<String> = ledger.calls()[asked..]
         .iter()
-        .filter(|c| c.op == LedgerOp::Chain)
+        .filter(|c| c.op == KeeperOp::Chain)
         .map(|c| c.given["channel"].to_string())
         .collect();
     let mut once = asked_of.clone();
@@ -674,31 +674,31 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
 fn a_moved_repositorys_keeper_is_handed_its_roots_and_the_carry_appends_nothing() {
     let world = World::new();
     moved(&world);
-    let before = world.fakes.ledger.calls().len();
+    let before = world.fakes.keeper.calls().len();
     let answer = rooted(&world);
     assert!(
         matches!(answer, Ok(Some(Rooted::Carried(_)))),
         "the move was not carried: {answer:?}"
     );
-    let asked = world.fakes.ledger.calls()[before..].to_vec();
+    let asked = world.fakes.keeper.calls()[before..].to_vec();
     assert!(
-        asked.iter().all(|c| c.op != timber_fakes::LedgerOp::Append),
+        asked.iter().all(|c| c.op != timber_fakes::KeeperOp::Append),
         "the carry appended to the ledger: {asked:?}"
     );
     let handed_at = asked
         .iter()
-        .position(|c| c.op == timber_fakes::LedgerOp::Across)
+        .position(|c| c.op == timber_fakes::KeeperOp::Across)
         .expect("the keeper was handed no roots");
     assert!(
         asked[..handed_at]
             .iter()
-            .all(|c| c.op != timber_fakes::LedgerOp::Chain),
+            .all(|c| c.op != timber_fakes::KeeperOp::Chain),
         "a chain was read before the keeper was handed its roots: {asked:?}"
     );
     let handed = asked
         .iter()
         .rev()
-        .find(|c| c.op == timber_fakes::LedgerOp::Across)
+        .find(|c| c.op == timber_fakes::KeeperOp::Across)
         .expect("the keeper was handed no roots");
     assert_eq!(
         handed.given["roots"],
@@ -712,11 +712,11 @@ fn a_moved_repositorys_keeper_is_handed_its_roots_and_the_carry_appends_nothing(
     assert_eq!(rooted(&world), Ok(None));
     let again = world
         .fakes
-        .ledger
+        .keeper
         .calls()
         .into_iter()
         .rev()
-        .find(|c| c.op == timber_fakes::LedgerOp::Across)
+        .find(|c| c.op == timber_fakes::KeeperOp::Across)
         .unwrap();
     assert_eq!(again.given["roots"], handed.given["roots"]);
 }

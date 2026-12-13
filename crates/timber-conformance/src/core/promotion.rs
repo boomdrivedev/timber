@@ -12,7 +12,7 @@ use serde_json::json;
 use timber_core::{
     channel, follow, mirror, Channel, Followed, Mirrored, PromoteAsk, Promoted, Published, To,
 };
-use timber_fakes::{FakeLedger, FakeStore, Fault, LedgerOp, StoreOp, Times};
+use timber_fakes::{FakeKeeper, FakeStore, Fault, KeeperOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     Digest, Envelope, IndexMeta, Keeper, Manifest, Moved, Name, Promotion, Read, SeamError,
@@ -156,7 +156,7 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     };
     let promotion = ok(world.fakes.signer.sign(&promotion, &world.host), "a sign");
     ok(
-        world.fakes.ledger.append(&channel, &promotion, None),
+        world.fakes.keeper.append(&channel, &promotion, None),
         "the promotion's append",
     );
 
@@ -164,10 +164,10 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     let store: &dyn Store = &world.fakes.store;
     ok(store.name(&name, &other, None), "another writer's move");
     let written = world.writes().len();
-    let appended = world.fakes.ledger.calls().len();
+    let appended = world.fakes.keeper.calls().len();
 
     let answer = ok(
-        follow(store, &world.fakes.ledger, &channel, &name, None),
+        follow(store, &world.fakes.keeper, &channel, &name, None),
         "the move from the ledger",
     );
     assert_eq!(
@@ -201,7 +201,7 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
         "the store was not asked the caller's move and one repair"
     );
     assert_eq!(
-        world.fakes.ledger.calls().len() - appended,
+        world.fakes.keeper.calls().len() - appended,
         1,
         "the ledger was asked more than its chain"
     );
@@ -270,7 +270,7 @@ fn written(world: &FakeWorld) -> (usize, usize, usize) {
         world
             .ledger_calls()
             .iter()
-            .filter(|op| **op == LedgerOp::Append)
+            .filter(|op| **op == KeeperOp::Append)
             .count(),
         world.signs(),
     )
@@ -278,7 +278,7 @@ fn written(world: &FakeWorld) -> (usize, usize, usize) {
 
 /// The promotions of `channel`'s chain, in order.
 fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
-    ok(world.fakes.ledger.chain(channel), "the chain")
+    ok(world.fakes.keeper.chain(channel), "the chain")
         .claims
         .iter()
         .map(|e| {
@@ -293,7 +293,7 @@ fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
 /// A ledger that records, when it is asked to append, how many writes the
 /// store had been asked by then, the world's own among them.
 struct Watching {
-    inner: FakeLedger,
+    inner: FakeKeeper,
     store: FakeStore,
     at: Rc<Cell<Option<usize>>>,
 }
@@ -385,7 +385,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
     let at = Rc::new(Cell::new(None));
     let mut seams = world.seams();
     seams.keeper = Box::new(Watching {
-        inner: world.fakes.ledger.clone(),
+        inner: world.fakes.keeper.clone(),
         store: world.fakes.store.clone(),
         at: at.clone(),
     });
@@ -459,7 +459,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
             WHEN
         )
     );
-    let held = ok(world.fakes.ledger.chain(&stable()), "stable's chain").claims;
+    let held = ok(world.fakes.keeper.chain(&stable()), "stable's chain").claims;
     assert_eq!(
         held.last(),
         Some(&signed),
@@ -675,7 +675,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
     }
     // Each refusal is recorded naming the one component the promotion
     // resolved, though the ask names none, and the revision of the policy.
-    let refusals = world.fakes.ledger.refusals_recorded();
+    let refusals = world.fakes.keeper.refusals_recorded();
     assert_eq!(refusals.len(), asked, "{refusals:?}");
     let head = world.history().head(&world.main).expect("main's head");
     for refusal in &refusals {
@@ -701,7 +701,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
         world.promote(&world.promote_ask(STABLE, to("0.1.0"))),
         "the first promotion",
     );
-    let root = ok(world.fakes.ledger.chain(&stable()), "the chain").claims[0].digest();
+    let root = ok(world.fakes.keeper.chain(&stable()), "the chain").claims[0].digest();
     let sealed = |words: &[u8]| {
         Envelope::signed(
             IN_TOTO,
@@ -715,7 +715,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
         )
     };
     let (a, b) = (sealed(b"one side"), sealed(b"the other side"));
-    world.fakes.ledger.fork(&stable(), &a, &b);
+    world.fakes.keeper.fork(&stable(), &a, &b);
     let before = written(world);
     assert_eq!(
         refused(
@@ -805,7 +805,7 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
     let appends = written(world).1;
     assert_eq!(
         ok(
-            mirror(&world.fakes.store, &world.fakes.ledger, &stable()),
+            mirror(&world.fakes.store, &world.fakes.keeper, &stable()),
             "the mirror"
         ),
         Mirrored {
@@ -829,7 +829,7 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
 
 fn a_channel_read_from_the_ledger_alone(world: &FakeWorld) {
     assert_eq!(
-        ok(channel(&world.fakes.ledger, &stable()), "an empty channel"),
+        ok(channel(&world.fakes.keeper, &stable()), "an empty channel"),
         Channel::Empty { read: Read::Source }
     );
     let (first, second) = two_versions(world);
@@ -842,7 +842,7 @@ fn a_channel_read_from_the_ledger_alone(world: &FakeWorld) {
         "the second",
     );
     let asked = world.store_calls().len();
-    let read = ok(channel(&world.fakes.ledger, &stable()), "stable");
+    let read = ok(channel(&world.fakes.keeper, &stable()), "stable");
     let Channel::At { head, chain, read } = read else {
         panic!("stable read as {read:?}")
     };
@@ -950,7 +950,7 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     }
     assert!(
         matches!(
-            other.fakes.ledger.chain(&stable()),
+            other.fakes.keeper.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
@@ -1022,7 +1022,7 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
     assert_eq!(written(world), before, "a refused asking wrote or signed");
     assert!(
         matches!(
-            world.fakes.ledger.chain(&stable()),
+            world.fakes.keeper.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
@@ -1157,7 +1157,7 @@ fn a_keys_persons_move_recorded(world: &FakeWorld) {
     );
     assert!(
         matches!(
-            world.fakes.ledger.chain(&stable()),
+            world.fakes.keeper.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
@@ -1178,7 +1178,7 @@ fn a_persons_move_asked_signed_and_recorded(world: &FakeWorld) {
     );
     assert!(
         matches!(
-            world.fakes.ledger.chain(&stable()),
+            world.fakes.keeper.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "the ask appended to stable's chain"
@@ -1191,7 +1191,7 @@ fn a_persons_move_asked_signed_and_recorded(world: &FakeWorld) {
         signed.digest(),
         "the claim is not the one chuck signed"
     );
-    let head = ok(world.fakes.ledger.chain(&stable()), "stable's chain").claims;
+    let head = ok(world.fakes.keeper.chain(&stable()), "stable's chain").claims;
     assert_eq!(
         head,
         [signed],

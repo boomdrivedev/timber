@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use timber_core::{follow, Followed};
-use timber_fakes::FakeLedger;
+use timber_fakes::FakeKeeper;
 use timber_seams::{
     cache_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest, Ecosystem,
     EcosystemName, Envelope, Held, Keeper, Manifest, Name, Pushed, Revision, Seam, SeamError,
@@ -578,7 +578,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
         left,
         "the name was not made"
     );
-    let ledger = FakeLedger::new();
+    let ledger = FakeKeeper::new();
     ok(
         ledger.append(&channel, &promotion(&head), None),
         "the promotion's append",

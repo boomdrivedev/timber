@@ -7,7 +7,7 @@
 use crate::world::{acme, build_of, chuck, version_of, World, CHUCK, MEMBER};
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
-use timber_fakes::{FakeTarget, Fault, LedgerOp, SignerOp, StoreOp, TargetOp, Times};
+use timber_fakes::{FakeTarget, Fault, KeeperOp, SignerOp, StoreOp, TargetOp, Times};
 use timber_seams::{
     channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Envelope, Head, Installation, InstallationName,
@@ -464,7 +464,7 @@ fn desired_is_handed_the_chains_head_never_the_channels_name_in_the_store() {
 #[test]
 fn a_chain_the_ledger_answers_as_last_read_is_unreadable_and_the_target_is_asked_nothing() {
     let Applying { world, target, .. } = applying();
-    world.fakes.ledger.unreachable(WORDS);
+    world.fakes.keeper.unreachable(WORDS);
     let answer = applied(&world);
     let Err(SeamError::Unreadable(u)) = answer else {
         panic!("answered {answer:?}, not unreadable")
@@ -647,10 +647,10 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
 fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_index() {
     let Applying { world, second, .. } = applying();
     let held = world.fakes.store.contents();
-    let chain = world.fakes.ledger.chain(&stable()).unwrap();
+    let chain = world.fakes.keeper.chain(&stable()).unwrap();
     let (store, ledger, signer) = (
         world.fakes.store.calls().len(),
-        world.fakes.ledger.calls().len(),
+        world.fakes.keeper.calls().len(),
         world.fakes.signer.calls().len(),
     );
     assert!(applied(&world).unwrap().applied);
@@ -672,9 +672,9 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         "bytes or a name were written"
     );
     assert!(
-        !world.fakes.ledger.calls()[ledger..]
+        !world.fakes.keeper.calls()[ledger..]
             .iter()
-            .any(|c| c.op == LedgerOp::Append),
+            .any(|c| c.op == KeeperOp::Append),
         "the ledger was appended"
     );
     let signs = world.fakes.signer.calls()[signer..]
@@ -682,7 +682,7 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         .filter(|c| c.op == SignerOp::Sign)
         .count();
     assert_eq!(signs, 1, "signed other than the one report");
-    assert_eq!(world.fakes.ledger.chain(&stable()).unwrap(), chain);
+    assert_eq!(world.fakes.keeper.chain(&stable()).unwrap(), chain);
 }
 
 // Requirement: A report claim says what runs where, and when
@@ -806,7 +806,7 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
     assert_eq!(applied(&world).unwrap().report, Ok(report.digest()));
     assert_eq!(reports_on(&world, &second).len(), 1, "reported twice");
     assert_eq!(signed(&world).len(), 1, "a report was signed twice");
-    let kept = world.fakes.ledger.reports_recorded();
+    let kept = world.fakes.keeper.reports_recorded();
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(
         kept[0].envelope, report,
@@ -817,8 +817,8 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
 #[test]
 fn a_keeper_that_cannot_record_the_report_leaves_it_unattached_with_its_words() {
     let Applying { world, second, .. } = applying();
-    world.fakes.ledger.fault(
-        LedgerOp::Record,
+    world.fakes.keeper.fault(
+        KeeperOp::Record,
         Fault::Unreadable("disk full".into()),
         Times::UntilHealed,
     );
@@ -845,7 +845,7 @@ fn a_refused_apply_is_recorded_naming_the_installation_the_version_and_the_index
     let answer = applied(&world);
     let words = answer.as_ref().unwrap_err().to_string();
     refused(answer);
-    let refusals = world.fakes.ledger.refusals_recorded();
+    let refusals = world.fakes.keeper.refusals_recorded();
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     let refusal = &refusals[0];
     assert_eq!(refusal.act, timber_seams::Act::Apply);
@@ -886,7 +886,7 @@ fn head_moved_in(
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(signer));
     theirs.in_run(&SignerId::new(signer), Some(run));
-    let chain = world.fakes.ledger.chain(&stable()).unwrap().claims;
+    let chain = world.fakes.keeper.chain(&stable()).unwrap().claims;
     let predecessor = chain.last().map(Envelope::digest);
     let moved = |(version, index): (&str, &Digest)| timber_seams::Moved {
         version: Version::new(version),
@@ -916,7 +916,7 @@ fn head_moved_in(
         .sign(&promotion.claim(revision), &SignerId::new(signer))
         .unwrap();
     timber_seams::Keeper::append(
-        &world.fakes.ledger,
+        &world.fakes.keeper,
         &stable(),
         &envelope,
         predecessor.as_ref(),
@@ -1013,7 +1013,7 @@ fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
         }
     );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
-    let refusals = timber_seams::Keeper::refusals(&world.fakes.ledger).unwrap();
+    let refusals = timber_seams::Keeper::refusals(&world.fakes.keeper).unwrap();
     assert_eq!(
         refusals.last().map(|r| r.act),
         Some(timber_seams::Act::Apply),

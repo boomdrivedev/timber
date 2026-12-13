@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::{
-    BuildOp, FakeAdapters, FakeLedger, FakePolicy, FakeProjection, FakeSigner, FakeTarget, Fakes,
-    Fault, LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
+    BuildOp, FakeAdapters, FakeKeeper, FakePolicy, FakeProjection, FakeSigner, FakeTarget, Fakes,
+    Fault, KeeperOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
     Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
@@ -873,7 +873,7 @@ impl TargetRig for FakeTargetRig {
 
 /// The fake ledger, its promotions signed by a fake signer as the gate.
 pub struct FakeLedgerRig {
-    pub ledger: FakeLedger,
+    pub ledger: FakeKeeper,
     gate: FakeSigner,
 }
 
@@ -885,7 +885,7 @@ impl FakeLedgerRig {
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new(Self::GATE));
         FakeLedgerRig {
-            ledger: FakeLedger::new(),
+            ledger: FakeKeeper::new(),
             gate,
         }
     }
@@ -931,7 +931,7 @@ impl LedgerRig for FakeLedgerRig {
         let ledger = &self.ledger;
         unreachable(
             |op, f, t| ledger.fault(op, f, t),
-            &[LedgerOp::Append, LedgerOp::Chain],
+            &[KeeperOp::Append, KeeperOp::Chain],
         )
     }
 

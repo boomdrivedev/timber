@@ -18,9 +18,9 @@ use timber_seams::{
 
 use crate::{Fake, Fault, Times, NOW};
 
-/// The fake ledger's operations.
+/// The fake keeper's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LedgerOp {
+pub enum KeeperOp {
     Append,
     Chain,
     Record,
@@ -68,7 +68,7 @@ struct Link {
 /// from the source; the sync it answers; and the words it answers with
 /// once unreachable.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LedgerState {
+pub struct KeeperState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
     publishes: Vec<Publish>,
@@ -82,7 +82,7 @@ pub struct LedgerState {
     recording: Vec<(Recording, Fault, Times)>,
 }
 
-impl LedgerState {
+impl KeeperState {
     /// The latest moment the keeper answered from the source: its read,
     /// a chain or reports.
     fn last_read(&self) -> Option<u64> {
@@ -103,9 +103,9 @@ impl LedgerState {
     }
 }
 
-impl Default for LedgerState {
+impl Default for KeeperState {
     fn default() -> Self {
-        LedgerState {
+        KeeperState {
             chains: BTreeMap::new(),
             answered: BTreeMap::new(),
             publishes: Vec::new(),
@@ -121,10 +121,10 @@ impl Default for LedgerState {
     }
 }
 
-/// A ledger in memory.
-pub type FakeLedger = Fake<LedgerState, LedgerOp>;
+/// A keeper in memory.
+pub type FakeKeeper = Fake<KeeperState, KeeperOp>;
 
-impl Default for FakeLedger {
+impl Default for FakeKeeper {
     fn default() -> Self {
         Self::new()
     }
@@ -146,9 +146,9 @@ fn fork(chain: &[Link]) -> Option<Why> {
     })
 }
 
-impl FakeLedger {
+impl FakeKeeper {
     pub fn new() -> Self {
-        Fake::with(Seam::Keeper, LedgerState::default())
+        Fake::with(Seam::Keeper, KeeperState::default())
     }
 
     /// `a` and `b` both held in `channel`'s chain naming its head as
@@ -166,21 +166,21 @@ impl FakeLedger {
         }
     }
 
-    /// A ledger of its own holding every chain this one holds now, with
-    /// its own record and nothing answered yet, as the ledger over a root
+    /// A keeper of its own holding every chain this one holds now, with
+    /// its own record and nothing answered yet, as the keeper over a root
     /// a repository moved to reads the chains it moved with.
-    pub fn chains_copied(&self) -> FakeLedger {
+    pub fn chains_copied(&self) -> FakeKeeper {
         let chains = self.state().chains.clone();
         Fake::with(
             Seam::Keeper,
-            LedgerState {
+            KeeperState {
                 chains,
-                ..LedgerState::default()
+                ..KeeperState::default()
             },
         )
     }
 
-    /// The source holding the ledger no longer answers, for `words`, its
+    /// The source holding the chains no longer answers, for `words`, its
     /// own: a chain answered before is answered as then, [`Read::Kept`]
     /// with the time of that answer and the words, one answered holding
     /// none as a chain of no claims; one never answered, and every append,
@@ -196,7 +196,7 @@ impl FakeLedger {
 
     /// A record of `act` answers `fault`, holding nothing, from its next
     /// asking, for as long as `times` says, while a record of another act
-    /// is held as ever; [`FakeLedger::heal_recording`] lifts it.
+    /// is held as ever; [`FakeKeeper::heal_recording`] lifts it.
     pub fn fault_recording(&self, act: Recording, fault: Fault, times: Times) {
         self.state().recording.push((act, fault, times));
     }
@@ -216,9 +216,9 @@ impl FakeLedger {
     /// it.
     pub fn deleted(&self) {
         let sync = self.state().sync.clone();
-        *self.state() = LedgerState {
+        *self.state() = KeeperState {
             sync,
-            ..LedgerState::default()
+            ..KeeperState::default()
         };
     }
 
@@ -243,7 +243,7 @@ impl FakeLedger {
     }
 }
 
-impl Keeper for FakeLedger {
+impl Keeper for FakeKeeper {
     fn append(
         &self,
         channel: &ChannelId,
@@ -253,7 +253,7 @@ impl Keeper for FakeLedger {
         let given =
             json!({ "channel": channel, "promotion": promotion, "predecessor": predecessor });
         self.ask(
-            LedgerOp::Append,
+            KeeperOp::Append,
             given,
             format!("the chain of {channel}"),
             |s, source| {
@@ -281,7 +281,7 @@ impl Keeper for FakeLedger {
     fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
         let given = json!({ "channel": channel });
         self.ask(
-            LedgerOp::Chain,
+            KeeperOp::Chain,
             given,
             format!("the chain of {channel}"),
             |s, source| {
@@ -323,7 +323,7 @@ impl Keeper for FakeLedger {
 
     fn record(&self, record: &Record) -> SeamResult<()> {
         let given = json!({ "record": record });
-        self.ask(LedgerOp::Record, given, "the record", |s, source| {
+        self.ask(KeeperOp::Record, given, "the record", |s, source| {
             let act = Recording::of(record);
             if let Some(i) = s.recording.iter().position(|(a, _, _)| *a == act) {
                 let fault = match s.recording[i].2 {
@@ -374,7 +374,7 @@ impl Keeper for FakeLedger {
 
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         let given = json!({ "component": component });
-        self.ask(LedgerOp::Published, given, "the publishes", |s, source| {
+        self.ask(KeeperOp::Published, given, "the publishes", |s, source| {
             let of = component.map_or("any component".to_string(), |c| c.to_string());
             if let Some(words) = s.never_read() {
                 let what = format!("the publishes of {of}");
@@ -400,7 +400,7 @@ impl Keeper for FakeLedger {
     ) -> SeamResult<HeldReports> {
         let given = json!({ "installation": installation, "component": component });
         let what = format!("the reports of {installation} of {component}");
-        self.ask(LedgerOp::Reports, given, what.clone(), |s, source| {
+        self.ask(KeeperOp::Reports, given, what.clone(), |s, source| {
             let key = (installation.clone(), component.clone());
             if let Some(words) = &s.unreachable {
                 return match s.reported.get(&key) {
@@ -439,7 +439,7 @@ impl Keeper for FakeLedger {
 
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         self.ask(
-            LedgerOp::Refusals,
+            KeeperOp::Refusals,
             json!({}),
             "the refusals",
             |s, source| {
@@ -460,7 +460,7 @@ impl Keeper for FakeLedger {
 
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.ask(
-            LedgerOp::Policies,
+            KeeperOp::Policies,
             json!({}),
             "the policies",
             |s, source| {
@@ -480,7 +480,7 @@ impl Keeper for FakeLedger {
     }
 
     fn sync(&self) -> SeamResult<StoreSync> {
-        self.ask(LedgerOp::Sync, json!({}), "the sync", |s, _| {
+        self.ask(KeeperOp::Sync, json!({}), "the sync", |s, _| {
             Ok(s.sync.clone())
         })
     }
@@ -490,7 +490,7 @@ impl Keeper for FakeLedger {
     /// the source, a chain, reports or its read, and unreadable with the
     /// words where it answered none.
     fn read(&self) -> SeamResult<Read> {
-        self.ask(LedgerOp::Read, json!({}), "the read", |s, source| {
+        self.ask(KeeperOp::Read, json!({}), "the read", |s, source| {
             let Some(words) = &s.unreachable else {
                 s.read = Some(NOW);
                 return Ok(Read::Source);
@@ -513,7 +513,7 @@ impl Keeper for FakeLedger {
     /// fake keeps one repository's records.
     fn across(&self, roots: &[RepositoryName]) {
         let _ = self.ask(
-            LedgerOp::Across,
+            KeeperOp::Across,
             json!({ "roots": roots }),
             "the roots",
             |_, _| Ok(()),
@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn a_kind_of_record_scripted_unreadable_holds_none_of_it_and_another_kind_goes_through() {
-        let keeper = FakeLedger::new();
+        let keeper = FakeKeeper::new();
         for kind in [Recording::Publish, Recording::Policy] {
             keeper.fault_recording(
                 kind,
@@ -616,7 +616,7 @@ mod tests {
 
     #[test]
     fn a_record_faulted_once_is_held_when_given_again() {
-        let keeper = FakeLedger::new();
+        let keeper = FakeKeeper::new();
         keeper.fault_recording(
             Recording::Refusal,
             Fault::Refused("no room".into()),
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn a_keeper_never_read_from_its_source_answers_its_policies_unreadable() {
-        let never = FakeLedger::new();
+        let never = FakeKeeper::new();
         never.unreachable("connection refused");
         never.record(&Record::Policy(policy("4f2a9c1"))).unwrap();
         match never.policies() {

@@ -252,7 +252,7 @@ proptest! {
             .iter()
             .map(|c| (c.op, c.given.clone()))
             .collect();
-        prop_assert!(fakes.ledger.calls().is_empty(), "the ledger was asked");
+        prop_assert!(fakes.keeper.calls().is_empty(), "the ledger was asked");
         prop_assert!(fakes.signer.calls().is_empty(), "a signer was asked");
         prop_assert!(fakes.build.calls().is_empty(), "the build was asked");
         prop_assert!(fakes.roots.calls().is_empty(), "the roots were asked");
