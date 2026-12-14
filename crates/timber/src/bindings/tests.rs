@@ -15,8 +15,11 @@ use timber_seams::{ChannelId, ChannelName, SignerId};
 
 use super::*;
 use crate::profiles::landing::checkout;
+use crate::profiles::ledger::drive::job::{self, stand_ins};
+use crate::profiles::ledger::drive::open;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::signer::passkey::Passkeys;
+use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
 /// A configuration directory and a home in a temporary directory, and
 /// git answered for every checkout made there.
@@ -87,6 +90,31 @@ impl Host {
             },
         )
     }
+}
+
+impl Host {
+    /// The binding for `command` in the job `job`, its keeper the drive
+    /// `d1`'s store in the host's own state folder.
+    fn bind_job(&self, repository: &Path, command: For, job: JobSync) -> SeamResult<Binding> {
+        bind_in(
+            &self.file(),
+            Some(&self.home()),
+            Some(self.data().as_os_str()),
+            repository,
+            command,
+            &d1(),
+            &KeeperPlace {
+                state: self.state(),
+                accounts: None,
+                job: Some(job),
+                start: std::sync::Arc::new(|| panic!("a job's binding started a serving process")),
+            },
+        )
+    }
+}
+
+fn d1() -> weir_resident::store::DriveId {
+    weir_resident::store::DriveId::new("d1").unwrap()
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -1710,4 +1738,102 @@ fn a_ci_jobs_sync_trusts_main_only_through_trust_and_asks_no_token() {
     let status = host.bind(host.dir.path(), For::Status).unwrap();
     assert_eq!(status.signer, None);
     assert_eq!(status.seams.signers.len(), 4);
+}
+
+// Requirement: The cloud's address is TIMBER_CLOUD, else timber's cloud
+
+#[test]
+fn a_jobs_status_with_a_timber_cloud_over_plain_http_is_refused_naming_it_before_anything_is_read()
+{
+    let host = Host::new();
+    let job = stand_ins::job(&[
+        (job::GITHUB_ACTIONS, "true"),
+        (job::GITHUB_REPOSITORY_ID, "7"),
+        (job::TIMBER_CLOUD, "http://cloud.example"),
+        (TOKEN_URL, "http://127.0.0.1:9/token"),
+        (TOKEN_BEARER, "the job's bearer"),
+    ])
+    .unwrap();
+    match host.bind_job(host.dir.path(), For::Status, job) {
+        Err(SeamError::Refused(refusal)) => {
+            assert_eq!(refusal.source, job::cloud_source());
+            let said = refusal.said.unwrap_or_default();
+            assert!(said.contains("TIMBER_CLOUD"), "{said}");
+            assert!(said.contains("http://cloud.example"), "{said}");
+        }
+        Err(other) => panic!("the job's status answered {other:?}"),
+        Ok(_) => panic!("the job's status bound"),
+    }
+    assert!(!open::folder(&host.state(), &d1()).exists());
+}
+
+// Requirement: A job's command reaches its store before it acts
+
+/// The CI job's host file, its landing the branch of `origin`, and a
+/// checkout of `acme/app`.
+fn a_jobs_checkout(host: &Host) -> PathBuf {
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n\n\
+         [signing]\nsigner = \"main\"\nworkflow = \"github-actions\"\n",
+        layout.display()
+    ));
+    let (repo, _) = committed(host, None);
+    git2::Repository::open(&repo)
+        .unwrap()
+        .remote("origin", "https://github.com/acme/app.git")
+        .unwrap();
+    repo
+}
+
+#[test]
+fn a_jobs_follow_binding_whose_trade_the_cloud_refuses_is_unreadable_with_its_words() {
+    let host = Host::new();
+    let repo = a_jobs_checkout(&host);
+    let words = "No drive of yours holds this repository.";
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(
+            404,
+            serde_json::json!({ "refused": "store", "words": words }),
+        ),
+    );
+    match host.bind_job(
+        &repo,
+        For::Follow,
+        stand_ins::standing_in(&endpoint, &cloud),
+    ) {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.what.contains("timber_d1"), "{u:?}");
+            assert!(u.said.unwrap_or_default().contains(words));
+        }
+        Err(other) => panic!("the job's follow answered {other:?}"),
+        Ok(_) => panic!("the job's follow bound"),
+    }
+    assert_eq!(cloud.asked_at(job::TRADE).len(), 1);
+}
+
+#[test]
+fn a_jobs_status_binding_binds_and_opens_no_store() {
+    let host = Host::new();
+    let repo = a_jobs_checkout(&host);
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(
+            404,
+            serde_json::json!({ "refused": "store", "words": "No." }),
+        ),
+    );
+    let binding = host
+        .bind_job(
+            &repo,
+            For::Status,
+            stand_ins::standing_in(&endpoint, &cloud),
+        )
+        .unwrap_or_else(|not| panic!("the job's status bound nothing: {not}"));
+    drop(binding);
+    assert!(!open::folder(&host.state(), &d1()).exists());
+    assert!(endpoint.asked().is_empty());
+    assert!(cloud.asked().is_empty());
 }
