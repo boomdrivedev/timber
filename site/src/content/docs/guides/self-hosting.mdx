@@ -110,7 +110,7 @@ to the given ones (118):
   own refs then read. A checkout with several remotes and none of them
   `origin` answers every command unreadable, naming each remote and
   `[landing] remote`, the one line that picks one.
-- **The keeper**, which no table binds: timber's store for the
+- **The drive store**, which no table binds: timber's store for the
   command's drive, `--drive`, else `TIMBER_DRIVE`, else `local`, in
   `stores/timber_<drive>/` of timber's state folder,
   `~/.local/state/timber` or under `$XDG_STATE_HOME`, so a second
@@ -969,7 +969,7 @@ The move's claim names `ci` as its asker's kind and the publish as its
 cause, the version's revision and the index its name resolved to. Once
 signed, the move is told as every apply tells it, its signature through
 the promoters and the run it was made in, and only then held in the
-ledger, before the channel's name moves; a move no apply would count,
+promotion chain, before the channel's name moves; a move no apply would count,
 as one a host signs as a name whose identity it does not hold, is
 refused, and nothing is appended. A channel the host's signer may not
 promote is refused naming the signer and the promoters, before
@@ -1307,7 +1307,7 @@ keep_days = 14
 `timber prune` removes each entry pushed longer ago than that, read
 from the policy at the branch's landed head, and nothing else: no
 version, claim or channel's name, no tag of the repository and no
-ledger (54, 22, 34). timber starts nothing, so a scheduled workflow of
+promotion chain (54, 22, 34). timber starts nothing, so a scheduled workflow of
 the repository's own runs it, with a full checkout of the branch and the
 landing's records, as the publish workflow has. On GitHub's registry
 the job's own token removes the entries:
@@ -1410,8 +1410,8 @@ repository binds, each apply checking the move it runs.
   no copy.
 - Every signature: made by a signer you hold, bound to an identity you
   issued.
-- Every ledger entry: promotions are signed records in your store, and a
-  rollback is one more.
+- Every promotion chain: promotions are signed records in your store,
+  and a rollback is one more.
 - Every policy: a file in your repository, at the revision that landed.
 - Nothing hosted: no account with anyone, no service in the path from a
   landing to an installation.

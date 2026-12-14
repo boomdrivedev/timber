@@ -10,8 +10,8 @@
 //! with the change of them that waits and its statement to sign
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 //!
-//! It asks the landing, the policy, the keeper's signed policies, as last
-//! read where the keeper answers them so, and the signer seam to tell
+//! It asks the landing, the policy, the drive store's signed policies, as last
+//! read where the drive store answers them so, and the signer seam to tell
 //! them, which signs nothing; it writes nothing
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Each
 //! part, and each channel's policy, carries its own answer, so an absent
@@ -54,7 +54,7 @@ pub struct InForce {
     pub cache: SeamResult<Keeping>,
     #[serde(serialize_with = "one_answer")]
     pub channels: SeamResult<ChannelsInForce>,
-    /// How the keeper's signed policies were read, which each channel's
+    /// How the drive store's signed policies were read, which each channel's
     /// counted approvers are worked out from: from the source, or as last
     /// read, saying when
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
@@ -111,8 +111,8 @@ fn one_answer<T: Serialize, S: Serializer>(
 /// keeping time of cache entries, the channels with the givens held off,
 /// and each channel's policy are each asked of the policy seam at the
 /// landed revision and answered as it answers them; each channel's counted
-/// policy is worked out from them and the keeper's signed policies, read
-/// once and as last read where the keeper answers them so.
+/// policy is worked out from them and the drive store's signed policies, read
+/// once and as last read where the drive store answers them so.
 pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResult<InForce> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;

@@ -10,7 +10,7 @@
 //! | the policy | [`Policy`] | a-version-belongs-to-a-declared-component, a-channel-is-its-component-and-its-name |
 //! | a projection | [`Projection`] | sync-renders-each-ecosystems-own-layout-under-the-policy, the-core-closes-a-layout-through-the-projection-and-the-store |
 //! | a target | [`Target`] | |
-//! | the ledger | [`Ledger`] | |
+//! | the drive store | [`DriveStore`] | |
 //!
 //! The core is handed them as one [`Seams`]
 //! (the-host-binds-its-seams-in-one-file). A profile implements one of
@@ -60,9 +60,9 @@ pub mod build;
 pub mod claim;
 pub mod declarations;
 pub mod digest;
+pub mod drive_store;
 pub mod error;
 pub mod landing;
-pub mod ledger;
 pub mod policy;
 pub mod projection;
 pub mod root;
@@ -77,9 +77,9 @@ pub use build::*;
 pub use claim::*;
 pub use declarations::*;
 pub use digest::*;
+pub use drive_store::*;
 pub use error::*;
 pub use landing::*;
-pub use ledger::*;
 pub use policy::*;
 pub use projection::*;
 pub use root::*;

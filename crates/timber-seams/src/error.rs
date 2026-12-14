@@ -105,7 +105,7 @@ pub struct Refusal {
     pub source: Source,
     pub why: Why,
     pub said: Option<String>,
-    /// The keeper's words where it could not record the refusal, beside
+    /// The drive store's words where it could not record the refusal, beside
     /// the refusal as it is (timbers-records-are-events-of-its-store-for-each-drive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unrecorded: Option<String>,
@@ -237,7 +237,7 @@ pub enum Seam {
     Policy,
     Projection,
     Target,
-    Ledger,
+    DriveStore,
     /// No seam: the repository's history, local or shared, whose files,
     /// commits and tags the core reads at a landed revision and where it
     /// claims a version's name
@@ -259,8 +259,13 @@ pub enum Why {
     /// where it is, `None` when it names nothing.
     NameAt { at: Option<Digest> },
     /// The predecessor given is not the head of the channel's chain;
-    /// `head` is the claim at the head, `None` when the chain is empty.
-    NotHead { head: Option<Digest> },
+    /// `head` is the claim at the head, `None` when the chain is empty,
+    /// and `promotion` the digest of the envelope the append was given
+    /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
+    NotHead {
+        head: Option<Digest>,
+        promotion: Digest,
+    },
     /// The build could not make these outputs.
     Unmade { outputs: Vec<OutputName> },
     /// None of the signers checked made the attestation.
@@ -603,7 +608,7 @@ impl fmt::Display for Seam {
             Seam::Policy => "policy",
             Seam::Projection => "projection",
             Seam::Target => "target",
-            Seam::Ledger => "ledger",
+            Seam::DriveStore => "drive store",
             Seam::History => "history",
             Seam::Host => "host",
         })
@@ -642,10 +647,21 @@ impl fmt::Display for Why {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Why::NameAt { at } => write!(f, "the name is at {}", or_nothing(at)),
-            Why::NotHead { head: None } => write!(f, "the chain is empty, so nothing is its head"),
-            Why::NotHead { head: Some(head) } => {
-                write!(f, "the predecessor is not the head, which is {head}")
-            }
+            Why::NotHead {
+                head: None,
+                promotion,
+            } => write!(
+                f,
+                "the chain is empty, so nothing is its head, and the promotion {promotion} \
+                 names a predecessor"
+            ),
+            Why::NotHead {
+                head: Some(head),
+                promotion,
+            } => write!(
+                f,
+                "the promotion {promotion} is not after the head, which is {head}"
+            ),
             Why::Unmade { outputs } => write!(f, "the build could not make {}", list(outputs)),
             Why::NoNamedSigner { checked } => {
                 write!(
@@ -1037,7 +1053,7 @@ mod tests {
         /// was made, told apart by its one key, its source and the
         /// source's words byte for byte; it reads as its source first and
         /// the words verbatim last; and a reason or a refusal that names
-        /// no installation or holds no keeper's words writes none
+        /// no installation or holds no drive store's words writes none
         /// (absent-refused-and-unreadable-are-three-answers).
         #[test]
         fn every_answer_that_is_not_one_keeps_its_kind_its_source_and_its_words(

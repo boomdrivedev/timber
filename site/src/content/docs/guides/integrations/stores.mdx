@@ -162,7 +162,7 @@ and reads it back after the put, again while the registry still answers
 the former place, for up to 30 seconds: a tag found at another digest is
 a lost race, refused naming that digest and never retried (70, 109). A
 read can lag a put, as ECR's do, so nothing rests on the check: a
-channel's name found elsewhere is repaired from the ledger (109). A tag names only a manifest, so a
+channel's name found elsewhere is repaired from the promotion chain (109). A tag names only a manifest, so a
 cache entry's bytes are named through a cache manifest whose one layer
 is the bytes, held in the cache repository, and resolve answers the
 bytes' digest (100); the manifest is annotated with the name it was made
@@ -226,7 +226,7 @@ revision; `timber policy` shows the time in force (145). `timber prune`
 lists the store's cache entries and removes each one pushed longer ago,
 at the digest it was listed at, and keeps every other; it removes
 nothing but cache entries, and no version a move reached (54), the
-record of claimed versions (22) or the ledger (34). timber never starts
+record of claimed versions (22) or the promotion chains (34). timber never starts
 it: a scheduled workflow of the repository's own runs it (see
 [self-hosting](/guides/self-hosting/)). A build whose entry is
 gone builds again (54).

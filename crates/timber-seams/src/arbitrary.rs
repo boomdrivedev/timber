@@ -105,7 +105,7 @@ pub(crate) fn source() -> impl Strategy<Value = Source> {
         Seam::Policy,
         Seam::Projection,
         Seam::Target,
-        Seam::Ledger,
+        Seam::DriveStore,
         Seam::History,
         Seam::Host,
     ]);
@@ -305,7 +305,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
     use proptest::option::of;
     let of_names = prop_oneof![
         of(digest()).prop_map(|at| Why::NameAt { at }),
-        of(digest()).prop_map(|head| Why::NotHead { head }),
+        (of(digest()), digest()).prop_map(|(head, promotion)| Why::NotHead { head, promotion }),
         prop::collection::vec(output(), 0..3).prop_map(|outputs| Why::Unmade { outputs }),
         signers().prop_map(|checked| Why::NoNamedSigner { checked }),
         (of(digest()), digests()).prop_map(|(predecessor, claims)| Why::Fork {
@@ -648,6 +648,28 @@ fn refusal() -> impl Strategy<Value = ActRefused> {
         )
 }
 
+/// A member id as a root's authority certifies one.
+pub(crate) fn member() -> impl Strategy<Value = MemberId> {
+    "mbr_[A-Za-z0-9]{1,6}".prop_map(MemberId::new)
+}
+
+/// A claim a declared policy's channel requires, as the drive store records
+/// it.
+fn policy_claim() -> impl Strategy<Value = PolicyClaim> {
+    (
+        kind(),
+        proptest::option::of(check()),
+        proptest::option::of(installation()),
+        prop::collection::vec(signer(), 0..2),
+    )
+        .prop_map(|(kind, check, installation, signers)| PolicyClaim {
+            kind,
+            check,
+            installation,
+            signers,
+        })
+}
+
 fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
     use proptest::option::of;
     let installation = (
@@ -671,13 +693,21 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         channel_name(),
         of(channel_name()),
         prop::collection::vec(self::installation(), 0..2),
+        of(promotion_policy()),
+        prop::collection::vec(policy_claim(), 0..3),
+        prop::collection::vec(member(), 0..2),
     )
-        .prop_map(|(component, channel, bound_to, after)| PolicyChannel {
-            component,
-            channel,
-            bound_to,
-            after,
-        });
+        .prop_map(
+            |(component, channel, bound_to, after, policy, require, approvers)| PolicyChannel {
+                component,
+                channel,
+                bound_to,
+                after,
+                policy,
+                require,
+                approvers,
+            },
+        );
     (
         branch(),
         revision(),
@@ -694,7 +724,7 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         )
 }
 
-/// A member's signed policy as the keeper holds it.
+/// A member's signed policy as the drive store holds it.
 pub(crate) fn signed_policy() -> impl Strategy<Value = SignedPolicy> {
     (branch(), revision(), digest(), envelope()).prop_map(|(branch, revision, policy, envelope)| {
         SignedPolicy {
@@ -706,13 +736,13 @@ pub(crate) fn signed_policy() -> impl Strategy<Value = SignedPolicy> {
     })
 }
 
-/// The signed policies the keeper answers, and how they were read.
+/// The signed policies the drive store answers, and how they were read.
 pub(crate) fn held_signed_policies() -> impl Strategy<Value = HeldSignedPolicies> {
     (prop::collection::vec(signed_policy(), 0..3), read())
         .prop_map(|(signed, read)| HeldSignedPolicies { signed, read })
 }
 
-/// Each record the keeper is handed: a publish, a report, a refusal, a
+/// Each record the drive store is handed: a publish, a report, a refusal, a
 /// policy or a signed policy.
 pub(crate) fn record() -> impl Strategy<Value = Record> {
     let report = (

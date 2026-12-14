@@ -12,7 +12,7 @@ use timber::{run, Cli};
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks), prune to the
 /// landing, the policy and the store's cache alone
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
-/// apply with every target profile built beside its store, each keeper
+/// apply with every target profile built beside its store, each drive store
 /// the store of the drive the command names; serve binds nothing itself,
 /// and each request the checkout that named its repository; and verify of
 /// a drive's export binds nothing, checking it under the trusted root it

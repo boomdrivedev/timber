@@ -430,12 +430,12 @@ fn judged_by_the_claims_the_landing_and_the_policy_alone(world: &FakeWorld) {
     assert_eq!(world.writes().len(), written);
 
     // A counted version: the index read, the claims of each digest, and
-    // nothing of any artifact's bytes; the build, the ledger and the
+    // nothing of any artifact's bytes; the build, the drive store and the
     // target asked nothing, and nothing written.
-    let (store, build, ledger, target) = (
+    let (store, build, drive_store, target) = (
         world.fakes.store.calls().len(),
         world.build_calls().len(),
-        world.ledger_calls().len(),
+        world.drive_store_calls().len(),
         world.target_calls().len(),
     );
     counted(checked(world, &beta_requiring(vec![])));
@@ -463,9 +463,9 @@ fn judged_by_the_claims_the_landing_and_the_policy_alone(world: &FakeWorld) {
         "the check asked the build"
     );
     assert_eq!(
-        world.ledger_calls().len(),
-        ledger,
-        "the check asked the keeper"
+        world.drive_store_calls().len(),
+        drive_store,
+        "the check asked the drive store"
     );
     assert_eq!(
         world.target_calls().len(),
@@ -990,7 +990,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         "the head's sign",
     );
     ok(
-        timber_seams::Ledger::append(&world.fakes.ledger, &beta(), &envelope, None),
+        timber_seams::DriveStore::append(&world.fakes.drive_store, &beta(), &envelope, None),
         "the head's append",
     );
     let head = ok(world.history().head(&world.main), "main's head");
@@ -1182,8 +1182,8 @@ fn head_signed_as(
     );
     world.fakes.signer.hold(&world.host);
     ok(
-        timber_seams::Ledger::append(
-            &world.fakes.ledger,
+        timber_seams::DriveStore::append(
+            &world.fakes.drive_store,
             channel,
             &envelope,
             promotion.predecessor.as_ref(),
@@ -1307,7 +1307,7 @@ fn built_by_ci(world: &FakeWorld, published: &Published, at: &Revision, notes: b
 /// made.
 fn followed_by_ci(world: &FakeWorld, published: &Published) -> (Why, usize, usize) {
     let (version, _) = version_of(published);
-    let (signs, appends) = (world.signs(), world.ledger_calls().len());
+    let (signs, appends) = (world.signs(), world.drive_store_calls().len());
     let followed = ok(
         timber_core::follow_publish(
             &world.seams_signing_as(CI),
@@ -1321,9 +1321,9 @@ fn followed_by_ci(world: &FakeWorld, published: &Published) -> (Why, usize, usiz
     );
     let [(_, answer)] = <[_; 1]>::try_from(followed.channels).expect("beta alone follows");
     let (why, _) = refusal_of(answer, "beta's move");
-    let appended = world.ledger_calls()[appends..]
+    let appended = world.drive_store_calls()[appends..]
         .iter()
-        .filter(|op| **op == timber_fakes::LedgerOp::Append)
+        .filter(|op| **op == timber_fakes::DriveStoreOp::Append)
         .count();
     (why, world.signs() - signs, appended)
 }
@@ -1454,7 +1454,7 @@ fn told_before_it_is_appended(world: &FakeWorld) {
         .fakes
         .signer
         .in_run(&ci, Some(&timber_seams::Branch::new("dev")));
-    let (signs, calls) = (world.signs(), world.ledger_calls().len());
+    let (signs, calls) = (world.signs(), world.drive_store_calls().len());
     let followed = ok(
         world.follow(&timber_core::FollowPublish {
             signer: ci.clone(),
@@ -1470,8 +1470,8 @@ fn told_before_it_is_appended(world: &FakeWorld) {
     );
     assert_eq!(world.signs(), signs + 1, "the move was not signed once");
     assert!(
-        !world.ledger_calls()[calls..].contains(&timber_fakes::LedgerOp::Append),
-        "the keeper was asked to append a move told refused"
+        !world.drive_store_calls()[calls..].contains(&timber_fakes::DriveStoreOp::Append),
+        "the drive store was asked to append a move told refused"
     );
     assert!(
         world
@@ -1482,13 +1482,13 @@ fn told_before_it_is_appended(world: &FakeWorld) {
         "the store's name beta moved"
     );
     let refusals = ok(
-        timber_seams::Ledger::refusals(&world.fakes.ledger),
+        timber_seams::DriveStore::refusals(&world.fakes.drive_store),
         "the refusals",
     );
     assert!(
         refusals.iter().any(|r| r.act == timber_seams::Act::Promote
             && r.channel.as_ref().is_some_and(|c| c.as_str() == BETA)),
-        "the keeper recorded no refusal of beta's move: {refusals:?}"
+        "the drive store recorded no refusal of beta's move: {refusals:?}"
     );
 }
 
@@ -1542,7 +1542,7 @@ fn names_no_kind(channel: &ChannelId, claim: &Envelope) -> Why {
 
 /// `published`'s version as `channel`'s attached chain: a promotion of it
 /// by `ci` naming no asker's kind attached to its index, and the
-/// channel's name in the store at that index, the keeper holding none of
+/// channel's name in the store at that index, the drive store holding none of
 /// `channel`; that promotion.
 fn attached_kindless(world: &FakeWorld, channel: &ChannelId, published: &Published) -> Envelope {
     let (version, index) = version_of(published);
@@ -1565,7 +1565,7 @@ fn attached_kindless(world: &FakeWorld, channel: &ChannelId, published: &Publish
 fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     let stable = ChannelId::new(None, ChannelName::new(crate::world::STABLE));
 
-    // The head of the keeper's chain of stable, which an apply checks.
+    // The head of the drive store's chain of stable, which an apply checks.
     let published = offered_for_ci(world, CI, &stable, false);
     let (version, index) = version_of(&published);
     let to = Moved {
@@ -1574,7 +1574,7 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     };
     let (head, _) = kindless(&stable, CI, to, &revision_of(&published));
     ok(
-        timber_seams::Ledger::append(&world.fakes.ledger, &stable, &head, None),
+        timber_seams::DriveStore::append(&world.fakes.drive_store, &stable, &head, None),
         "the head's append",
     );
     let signs = world.signs();
@@ -1597,7 +1597,7 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     let published = offered_for_ci(&promoting, CI, &stable, false);
     let (version, _) = version_of(&published);
     let attached = attached_kindless(&promoting, &stable, &published);
-    let (signs, calls) = (promoting.signs(), promoting.ledger_calls().len());
+    let (signs, calls) = (promoting.signs(), promoting.drive_store_calls().len());
     let answer = promoting.ask_move(&promoting.promote_ask(
         crate::world::STABLE,
         timber_core::To::Version(version.clone()),
@@ -1613,7 +1613,7 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     );
     assert_eq!(promoting.signs(), signs, "the refused promote signed");
     assert!(
-        !promoting.ledger_calls()[calls..].contains(&timber_fakes::LedgerOp::Append),
+        !promoting.drive_store_calls()[calls..].contains(&timber_fakes::DriveStoreOp::Append),
         "the refused promote appended"
     );
 

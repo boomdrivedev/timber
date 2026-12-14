@@ -1,15 +1,15 @@
-//! A refusal the core answers, recorded through the keeper as a refusal
+//! A refusal the core answers, recorded through the drive store as a refusal
 //! of its act after the answer is made: the act, what it names, the
 //! refusing source and its words verbatim, and the moment
 //! (timbers-records-are-events-of-its-store-for-each-drive). An answer
 //! that is absent or unreadable records nothing
 //! (absent-refused-and-unreadable-are-three-answers). A record that fails
-//! leaves the answer and its exit as they are, with the keeper's words
+//! leaves the answer and its exit as they are, with the drive store's words
 //! beside the refusal.
 
 use timber_seams::{
-    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, InstallationName, Ledger, Record,
-    Revision, SeamError, SeamResult, Version,
+    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, DriveStore, InstallationName,
+    Record, Revision, SeamError, SeamResult, Version,
 };
 
 /// What a refused act names, as its refusal is recorded: the act, the
@@ -45,11 +45,11 @@ impl Refusing {
     }
 }
 
-/// `answer` as it is, its refusal recorded through `ledger` as `refusing`
-/// names it; where the keeper cannot record it, the keeper's words beside
+/// `answer` as it is, its refusal recorded through `drive_store` as `refusing`
+/// names it; where the drive store cannot record it, the drive store's words beside
 /// the refusal.
 pub fn recorded<T>(
-    ledger: &dyn Ledger,
+    drive_store: &dyn DriveStore,
     answer: SeamResult<T>,
     refusing: Refusing,
 ) -> SeamResult<T> {
@@ -70,7 +70,7 @@ pub fn recorded<T>(
         words,
         at: refusing.at,
     });
-    if let Err(not) = ledger.record(&record) {
+    if let Err(not) = drive_store.record(&record) {
         refusal.unrecorded = Some(not.to_string());
     }
     Err(SeamError::Refused(refusal))

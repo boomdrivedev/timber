@@ -1,10 +1,10 @@
 //! `timber status`: where each channel the policy declares is and the
-//! chain of promotions that put it there, read from the ledger on any
+//! chain of promotions that put it there, read from the drive store on any
 //! machine, with the notes of every version the chain moved it to, its
 //! changelog, rendered again from the repository's own history as a
 //! rebuild recovers them; beside which versions of which components this
 //! host published, from which revisions, at which index, answered from
-//! the keeper alone, each with its notes rendered again from the
+//! the drive store alone, each with its notes rendered again from the
 //! repository's own history
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! every-surface-renders-the-one-cores-answer,
@@ -14,16 +14,16 @@
 //! a-channel-is-its-component-and-its-name,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool).
 //!
-//! Status asks the landing, the policy and the keeper, which holds the
+//! Status asks the landing, the policy and the drive store, which holds the
 //! chains, the record and the installations' reports in timber's store
 //! for the drive, and the history its notes are rendered from; it asks
-//! the bound store nothing, and records nothing through the keeper
+//! the bound store nothing, and records nothing through the drive store
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! status-reads-what-an-environment-runs-from-its-reports). It asks
 //! no target and no projection, and tells each report through the signer
 //! profiles bound, which status binds to verify reaching no service
 //! (the-key-service-signer-takes-a-p-256-key-by-its-arn). Every reader of
-//! one ledger, one store and one history is answered one version per
+//! one drive store, one store and one history is answered one version per
 //! channel, and the same notes for each version its chain moved it to, as
 //! of when it asked, and a chain or reports read as last read say
 //! when. Each part, each channel, each installation and each version's
@@ -56,8 +56,8 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
     AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, InstallationName, Ledger, NamedSigner, Publish, Read, Revision,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
+    DeclaredInstallation, Digest, DriveStore, InstallationName, NamedSigner, Publish, Read,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
 };
 
 use crate::{
@@ -73,7 +73,7 @@ pub struct StatusAsk {
     pub revision: Option<Revision>,
 }
 
-/// Per component, the versions the keeper holds the publishes of,
+/// Per component, the versions the drive store holds the publishes of,
 /// ordered by the version rules
 /// (timbers-records-are-events-of-its-store-for-each-drive).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -132,16 +132,20 @@ impl Serialize for Shown {
     }
 }
 
-/// The versions `ask` names, read from the keeper's publishes and
+/// The versions `ask` names, read from the drive store's publishes and
 /// nothing else, ordered by component and then by the version rules, each
 /// with its notes rendered from `history`'s commits; absent when the
-/// keeper holds none of them, its own answer where it cannot read them
+/// drive store holds none of them, its own answer where it cannot read them
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// timbers-records-are-events-of-its-store-for-each-drive). One version's
 /// notes that cannot be read leave every version answered.
-pub fn status(ledger: &dyn Ledger, history: &History, ask: &StatusAsk) -> SeamResult<Status> {
-    let mut entries: Vec<Publish> = ledger
+pub fn status(
+    drive_store: &dyn DriveStore,
+    history: &History,
+    ask: &StatusAsk,
+) -> SeamResult<Status> {
+    let mut entries: Vec<Publish> = drive_store
         .published(ask.component.as_ref())?
         .into_iter()
         .filter(|p| ask.revision.as_ref().is_none_or(|r| *r == p.revision))
@@ -154,7 +158,10 @@ pub fn status(ledger: &dyn Ledger, history: &History, ask: &StatusAsk) -> SeamRe
         if let Some(revision) = &ask.revision {
             what.push_str(&format!(" at {revision}"));
         }
-        return Err(SeamError::absent(&Source::new(Seam::Ledger, BOUND), what));
+        return Err(SeamError::absent(
+            &Source::new(Seam::DriveStore, BOUND),
+            what,
+        ));
     }
     entries.sort_by(|a, b| {
         a.component
@@ -226,9 +233,9 @@ pub struct OverviewAsk {
 }
 
 /// The whole of status, as of `asked_at`: the channels, read from the
-/// keeper, and beside them the keeper's store's sync; the installations,
-/// read from their channels' chains and the keeper's reports; and the
-/// versions published, from the keeper's publishes; each part its own
+/// drive store, and beside them the drive store's sync; the installations,
+/// read from their channels' chains and the drive store's reports; and the
+/// versions published, from the drive store's publishes; each part its own
 /// answer (timbers-records-are-events-of-its-store-for-each-drive,
 /// a-refused-push-waits-on-its-copy-and-is-shown).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -256,7 +263,7 @@ pub struct Channels {
     pub channels: Vec<ChannelStatus>,
 }
 
-/// One channel as the policy declares it, where its chain in the ledger
+/// One channel as the policy declares it, where its chain in the drive store
 /// puts it, its own answer
 /// (absent-refused-and-unreadable-are-three-answers), and its changelog:
 /// the notes of every version its chain moved it to, by version and
@@ -309,7 +316,7 @@ fn record_ask(ask: &OverviewAsk) -> StatusAsk {
 
 /// What one ask reads once, which both the channels and the installations
 /// are made from: the branch's head, landed, and the channels the policy
-/// lists at it of the component asked, each with its chain as the ledger
+/// lists at it of the component asked, each with its chain as the drive store
 /// answers it.
 struct Heads {
     head: Revision,
@@ -327,7 +334,7 @@ impl Heads {
 
 /// The branch's head, landed, and every channel the policy at it declares,
 /// of `ask.component` where it names one, each with its chain as the
-/// ledger answers it, read once (a-channel-is-its-component-and-its-name).
+/// drive store answers it, read once (a-channel-is-its-component-and-its-name).
 /// The head not landed is refused before the policy is read
 /// (the-policy-is-read-from-a-landed-revision), and refused as not landed
 /// as last fetched where the landing read that from its copy; a head
@@ -339,7 +346,7 @@ impl Heads {
 fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Heads> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    // The keeper reads each chain across the roots the record of claimed
+    // The drive store reads each chain across the roots the record of claimed
     // versions names; a record that cannot be read leaves it reading the
     // bound root alone, and status answers what it reads.
     let _ = crate::carry::hand_roots(seams, history, &landed);
@@ -351,7 +358,7 @@ fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Head
                 .is_none_or(|named| c.channel.component_name() == *named)
         })
         .map(|declared| {
-            let at = channel(seams.ledger.as_ref(), &declared.channel);
+            let at = channel(seams.drive_store.as_ref(), &declared.channel);
             (declared, at)
         })
         .collect();
@@ -565,9 +572,9 @@ fn never_absent(what: &str, not: SeamError) -> SeamError {
 
 /// The whole of status, each part its own answer: the channels and the
 /// installations over `seams`, made from one read of the landed head, the
-/// policy and each chain, the installations' reports read from the keeper,
-/// as last read included, the versions published from the keeper's
-/// publishes, and the keeper's store's sync
+/// policy and each chain, the installations' reports read from the drive store,
+/// as last read included, the versions published from the drive store's
+/// publishes, and the drive store's sync
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where the
 /// landed head or the policy's channels cannot be read, both parts are that
 /// answer.
@@ -581,13 +588,13 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
             (Ok(channels), installations)
         }
     };
-    let mut published = status(seams.ledger.as_ref(), history, &record_ask(ask));
+    let mut published = status(seams.drive_store.as_ref(), history, &record_ask(ask));
     where_each_runs(&mut published, &installations);
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels,
-        sync: seams.ledger.sync(),
+        sync: seams.drive_store.sync(),
         installations,
         published,
     }
@@ -633,31 +640,31 @@ fn where_each_runs(published: &mut SeamResult<Status>, installations: &SeamResul
 }
 
 /// The whole of status where no binding could be made, for `not`, over
-/// the keeper `ledger`, bound alone: the channels and the installations
+/// `drive_store`, bound alone: the channels and the installations
 /// that answer, since with no binding there is no landing or policy to
-/// read; the versions published and the store's sync the keeper's, which
+/// read; the versions published and the store's sync the drive store's, which
 /// no bindings file binds
 /// (every-record-is-readable-with-no-timber-process-running).
 pub fn overview_kept(
     not: SeamError,
-    ledger: &dyn Ledger,
+    drive_store: &dyn DriveStore,
     history: &History,
     ask: &OverviewAsk,
 ) -> Overview {
     let installations = Err(not.clone());
-    let mut published = status(ledger, history, &record_ask(ask));
+    let mut published = status(drive_store, history, &record_ask(ask));
     where_each_runs(&mut published, &installations);
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels: Err(not),
-        sync: ledger.sync(),
+        sync: drive_store.sync(),
         installations,
         published,
     }
 }
 
-/// The whole of status where no binding and no keeper could be made, for
+/// The whole of status where no binding and no drive store could be made, for
 /// `not`: each part that answer.
 pub fn overview_unbound(not: SeamError, ask: &OverviewAsk) -> Overview {
     Overview {
@@ -843,7 +850,7 @@ fn store() -> Source {
 
 /// The installations' part: every installation the policy declares at the
 /// landed head `heads` read, of `ask.component` where it names one, each
-/// answered from the chains `heads` holds and its reports as the keeper
+/// answered from the chains `heads` holds and its reports as the drive store
 /// holds them, as last read included, counted through the signers the
 /// policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); the policy's
@@ -1043,7 +1050,7 @@ fn empty(declared: &DeclaredInstallation) -> SeamError {
     )
 }
 
-/// What `declared` runs, its newest report of the reports the keeper
+/// What `declared` runs, its newest report of the reports the drive store
 /// holds of it, as last read included, counted through `reporters`
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// status-reads-what-an-environment-runs-from-its-reports).
@@ -1054,7 +1061,7 @@ fn runs(
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
     let (reports, read) = kept_reports(
-        seams.ledger.as_ref(),
+        seams.drive_store.as_ref(),
         &declared.name,
         &declared.channel.component_name(),
     )?;

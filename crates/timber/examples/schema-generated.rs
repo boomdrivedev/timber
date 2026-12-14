@@ -22,7 +22,7 @@ fn main() -> ExitCode {
                 eprintln!("schema-generated: {difference}");
             }
             eprintln!(
-                "schema-generated: rewrite it with `weir schema gen schema --rust crates/timber/src/profiles/ledger/drive/events`"
+                "schema-generated: rewrite it with `weir schema gen schema --rust crates/timber/src/profiles/drive_store/drive/events`"
             );
             ExitCode::FAILURE
         }
