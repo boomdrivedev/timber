@@ -16,8 +16,8 @@ publish or record of the drive's store reads them.
 
 #### Scenario: A move reads none of it
 
-- **WHEN** `stable`'s followers see `production`, and a person's move promotes `beta`'s head to `stable` at a fixed moment
-- **THEN** the promotion signed is byte for byte the one signed where `stable` names no installation its followers see
+- **WHEN** `stable`'s followers see `production`, and a person's move of `stable` to a version is asked at a fixed moment
+- **THEN** the move to sign is byte for byte the one asked where `stable` names no installation its followers see
 
 ### Requirement: The installations a channel's followers see, written and read back
 
