@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-reads-public-packages-through-a-cache",
+  "log": "sluice/log@1",
+  "base": "b2dc910abd959969eb9c860ff240ba311d7d481f",
+  "verified": true,
+  "covered_by": {
+    "at": "b2dc910abd959969eb9c860ff240ba311d7d481f",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 19
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "b2dc910abd959969eb9c860ff240ba311d7d481f",
+  "kept": "2026-12-14T22:07:37Z"
+}

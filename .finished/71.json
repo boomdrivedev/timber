@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 71,
+  "branch": "bolt/timber-reads-public-packages-through-a-cache",
+  "head": "468b7d842317b6629e26ba182e077a446c75a8d6",
+  "from": {
+    "agent": "fix/timber-reads-public-packages-through-a-cache-1",
+    "worktree": "fix/timber-reads-public-packages-through-a-cache-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-reads-public-packages-through-a-cache-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T22:04:57Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6a157f36e402abb002752c28d530a72f58a5a53d",
+    "on": "7a085b4071df4d9513dfc4a101176fe0cc39389c",
+    "submissions": [
+      71
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b2dc910abd959969eb9c860ff240ba311d7d481f",
+  "drive": "local",
+  "under_test_ms": 132000,
+  "span": "00-5f372cdc1c6664b12639cffa56058767-6db375df92f9acef-01"
+}
