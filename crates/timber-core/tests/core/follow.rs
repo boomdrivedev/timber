@@ -69,17 +69,18 @@ fn inst(name: &str) -> InstallationName {
 }
 
 /// A channel's policy: `more`, bound to `stable`, promoted by
-/// `promoters`, asked by `approvers`.
-fn bound(more: Vec<RequiredClaim>, promoters: &[NamedSigner], approvers: &[&str]) -> Required {
+/// `promoters`, a person's move of it signed by `members`, or by the
+/// promoters where none is given.
+fn bound(more: Vec<RequiredClaim>, promoters: &[NamedSigner], members: &[&str]) -> Required {
     Required::Channel {
         claims: more,
         bound_to: Some(ChannelName::new("stable")),
         promoted_by: promoters.to_vec(),
-        approvers: if approvers.is_empty() {
-            Approvers::NoneNamed(promoters.to_vec())
+        approvers: Approvers::NoneNamed(if members.is_empty() {
+            promoters.to_vec()
         } else {
-            Approvers::Named(approvers.iter().map(|a| named(a, &[])).collect())
-        },
+            members.iter().map(|a| named(a, &[])).collect()
+        }),
     }
 }
 
@@ -145,7 +146,7 @@ fn two_built(second_by: &str) -> Two {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: Approvers::Named(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
     );
     declares(&world, "srv");

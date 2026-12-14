@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName,
-    MemberId, Name, NamedSigner, PolicyChannels, PromotionPolicy, Read, RepositoryName, Required,
-    RequiredClaim, Revision, SeamResult, SignerId, Source, Version,
+    Name, PolicyChannels, PromotionPolicy, Read, RepositoryName, Required, RequiredClaim, Revision,
+    SeamResult, SignerId, Source, Team, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -328,9 +328,10 @@ pub struct PolicyInstallation {
 /// the policy's move moves it or it waits for a person's; `require`, each
 /// claim a move into it requires, the claims each version requires first
 /// and then its own, in the order a check judges them; and `approvers`,
-/// the member id of each approver it names, none where it names none. A
-/// channel recorded before the gate's words names no promotion policy, no
-/// claim and no approver, and its gate counts in what a policy declares.
+/// each team of the account its policy names, `@<name>`, none where it
+/// names none (every-gate-names-its-approvers-as-members). A channel
+/// recorded before the gate's words names no promotion policy, no claim
+/// and no approver, and its gate counts in what a policy declares.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyChannel {
     pub component: ComponentName,
@@ -343,7 +344,7 @@ pub struct PolicyChannel {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub require: Vec<PolicyClaim>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub approvers: Vec<MemberId>,
+    pub approvers: Vec<Team>,
 }
 
 /// A claim a declared policy's channel requires, as the drive store records
@@ -381,8 +382,8 @@ impl DeclaredPolicy {
     /// component, and each channel in force with the channel it is bound
     /// to, the installations it comes after and its gate: its promotion
     /// policy, `acceptance`, the claims each version requires, and then
-    /// the claims of its own policy, which `policy_for` answers, and the
-    /// member id of each approver its policy names
+    /// the claims of its own policy, which `policy_for` answers, and each
+    /// team its policy names as its approvers
     /// (a-stores-gate-records-use-the-gates-words). A given held off is
     /// not in force and is left out. The first answer of `policy_for` that
     /// is no policy is the answer.
@@ -414,9 +415,7 @@ impl DeclaredPolicy {
                         .approvers()
                         .and_then(Approvers::named)
                         .unwrap_or_default()
-                        .iter()
-                        .filter_map(NamedSigner::member_id)
-                        .collect(),
+                        .to_vec(),
                 })
             })
             .collect::<SeamResult<_>>()?;
@@ -660,8 +659,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        arbitrary, round_trip, AskedOf, DeclaredChannel, HeldChannel, Root, SeamError, Signature,
-        IN_TOTO,
+        arbitrary, round_trip, AskedOf, DeclaredChannel, HeldChannel, NamedSigner, Root, SeamError,
+        Signature, IN_TOTO,
     };
 
     fn promotion() -> Promotion {
@@ -886,14 +885,15 @@ mod tests {
     }
 
     /// The policy for each channel of [`in_force`], as the policy seam
-    /// answers it: `stable` requires a review from `qa` and names `chuck`,
+    /// answers it: `stable` requires a review from `qa` and names the team
+    /// `@release`,
     /// `eu` requires a report of `us` from `deployer`, and every other
     /// names no claim and no approver.
     fn policy_for(channel: &ChannelId) -> SeamResult<Required> {
         Ok(match channel.name.as_str() {
             "stable" => gate(
                 vec![required(ClaimKind::Review, None, None, "qa")],
-                Approvers::Named(vec![chuck()]),
+                Approvers::Named(vec![Team::new("@release")]),
             ),
             "eu" => gate(
                 vec![required(ClaimKind::Report, None, Some("us"), "deployer")],
@@ -1021,7 +1021,7 @@ mod tests {
                 channel("prod", PromotionPolicy::Manual, None),
                 PolicyChannel {
                     require: vec![verdict(), recorded(ClaimKind::Review, None, None, "qa")],
-                    approvers: vec![MemberId::new("mbr_7Q2")],
+                    approvers: vec![Team::new("@release")],
                     ..channel("stable", PromotionPolicy::Manual, Some("beta"))
                 },
             ],
@@ -1090,7 +1090,7 @@ mod tests {
 
     /// Two revisions that declare the same channels with the same gates
     /// declare the same policy; one whose `stable` is made auto, names
-    /// another approver or requires another claim does not
+    /// another team or requires another claim does not
     /// (a-stores-gate-records-use-the-gates-words).
     #[test]
     fn two_policies_of_two_revisions_declare_the_same() {
@@ -1102,21 +1102,20 @@ mod tests {
         auto.in_force[4].policy = PromotionPolicy::Auto;
         let made_auto = made("7b0e3d9", &auto, policy_for).unwrap();
 
-        let another = || listed("ana", "mbr_9K4@acme", &[ClaimKind::Promotion], Some("acme"));
         let with_approver = made("7b0e3d9", &in_force(), |channel: &ChannelId| match channel
             .name
             .as_str()
         {
             "stable" => Ok(gate(
                 vec![required(ClaimKind::Review, None, None, "qa")],
-                Approvers::Named(vec![chuck(), another()]),
+                Approvers::Named(vec![Team::new("@release"), Team::new("@ops")]),
             )),
             _ => policy_for(channel),
         })
         .unwrap();
         assert_eq!(
             with_approver.channels[4].approvers,
-            vec![MemberId::new("mbr_7Q2"), MemberId::new("mbr_9K4")]
+            vec![Team::new("@release"), Team::new("@ops")]
         );
 
         let with_claim = made("7b0e3d9", &in_force(), |channel: &ChannelId| match channel
@@ -1128,7 +1127,7 @@ mod tests {
                     required(ClaimKind::Review, None, None, "qa"),
                     required(ClaimKind::Rebuild, None, None, "verifier"),
                 ],
-                Approvers::Named(vec![chuck()]),
+                Approvers::Named(vec![Team::new("@release")]),
             )),
             _ => policy_for(channel),
         })
@@ -1157,7 +1156,7 @@ mod tests {
             ]),
             "{written}"
         );
-        assert_eq!(stable["approvers"], json!(["mbr_7Q2"]), "{written}");
+        assert_eq!(stable["approvers"], json!(["@release"]), "{written}");
         let beta = &written["channels"][0];
         assert_eq!(beta["policy"], json!("auto"), "{written}");
         assert!(beta.get("approvers").is_none(), "{written}");

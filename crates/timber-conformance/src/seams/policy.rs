@@ -19,7 +19,7 @@ use timber_seams::{
     Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
     HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
     PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId,
-    TargetProfile, TargetTable,
+    TargetProfile, TargetTable, Team,
 };
 
 use crate::seams::{absent, unreadable};
@@ -110,7 +110,7 @@ pub trait PolicyRig: Rig {
 pub struct Declares {
     pub name: InstallationName,
     pub channel: ChannelName,
-    pub waits_on: Option<Vec<SignerId>>,
+    pub waits_on: Option<Vec<Team>>,
     pub target: Option<TargetTable>,
     pub applied_by: Option<AppliedBy>,
     pub address: Option<InstallationAddress>,
@@ -640,7 +640,7 @@ fn installations_declared(rig: &dyn PolicyRig) {
     let prod = Declares {
         name: InstallationName::new("prod"),
         channel: ChannelName::new("stable"),
-        waits_on: Some(vec![SignerId::new("box")]),
+        waits_on: Some(vec![Team::new("@release")]),
         target: target("pulled", json!({ "at": { "place": "another" } })),
         applied_by: None,
         address: None,
@@ -818,7 +818,7 @@ fn ids(signers: &[NamedSigner]) -> Vec<&str> {
 
 /// The policy for a channel declared by hand names its promoters, who
 /// may sign the policy's move of it, and who may sign a person's move:
-/// the approvers it names, each a member, or, where it names none, each
+/// the teams it names as its approvers, or, where it names none, each
 /// member the policy lets claim a promotion, which it answers as no
 /// approvers named; and no member is among the promoters
 /// (a-channel-move-is-signed-by-whoever-makes-it,
@@ -848,7 +848,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
                 claims: vec![promotion.clone()],
                 bound_to: None,
                 promoted_by: vec![main.clone()],
-                approvers: Approvers::Named(vec![desk.clone()]),
+                approvers: Approvers::Named(vec![Team::new("@release")]),
             },
         ),
         (
@@ -871,9 +871,9 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
         "rc's promoters are other signers than its policy names"
     );
     assert_eq!(
-        rc.approvers().and_then(Approvers::named).map(ids),
-        Some(vec!["desk"]),
-        "rc names desk as its one approver"
+        rc.approvers().and_then(Approvers::named),
+        Some(&[Team::new("@release")][..]),
+        "rc names the team @release as its one approver"
     );
     let edge = ok(
         rig.policy().policy_for(&at, &Audience::Channel(edge)),

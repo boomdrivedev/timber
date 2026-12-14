@@ -75,10 +75,22 @@ impl Host {
     /// store in the host's own state folder, synced nowhere, and starting
     /// no serving process.
     fn bind(&self, repository: &Path, command: For) -> SeamResult<Binding> {
+        self.bind_under(repository, command, Some(self.data().as_os_str()))
+    }
+
+    /// [`Host::bind`] with `xdg_data_home` in place of the host's data
+    /// folder. Its drive store is the host's own whatever this process's
+    /// settings say, so a run in a GitHub Actions job binds no job's store.
+    fn bind_under(
+        &self,
+        repository: &Path,
+        command: For,
+        xdg_data_home: Option<&OsStr>,
+    ) -> SeamResult<Binding> {
         bind_in(
             &self.file(),
             Some(&self.home()),
-            Some(self.data().as_os_str()),
+            xdg_data_home,
             repository,
             command,
             &crate::profiles::drive_store::drive::open::local(),
@@ -1343,7 +1355,7 @@ fn the_given_layout_and_key_are_under_the_data_directory_or_the_home() {
     );
     let home = host.home().join(".local/share/timber/layout");
     for data in [None, Some(OsStr::new(""))] {
-        let binding = bind(&host.file(), Some(&host.home()), data, &repo, For::Publish).unwrap();
+        let binding = host.bind_under(&repo, For::Publish, data).unwrap();
         assert_eq!(
             binding.store,
             Source::new(Seam::Store, format!("layout {}", home.display()))

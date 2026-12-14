@@ -17,10 +17,6 @@ use timber_seams::{
     Revision, Root, RootFile, Seam, SeamError, Source,
 };
 
-/// The root an installation's approvers are listed under, as the rig
-/// writes them.
-const ROOT: &str = "acme";
-
 /// Where the repository commits the root named `name`.
 fn root_path(name: &str) -> String {
     format!(".config/timber/roots/{name}.json")
@@ -145,7 +141,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
             text.push_str("policy = \"manual\"\n");
             text.push_str(&format!(
                 "approvers = {}\n",
-                list(approvers.iter().map(|s| s.id.as_str()))
+                list(approvers.iter().map(|team| team.as_str()))
             ));
         }
         text.push_str("require = [\n");
@@ -220,31 +216,14 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
 
 /// The policy file declaring `installations`, no component declared:
 /// each installation's table naming its channel, and where it waits
-/// `policy = "manual"` and its signers as approvers, each under
-/// `[signers]` as a member under [`ROOT`] that may claim a promotion,
-/// since a member signs a person's move; its target under its profile's one key, the target's
+/// `policy = "manual"` and the teams it waits on as its approvers; its
+/// target under its profile's one key, the target's
 /// settings as an inline table; what runs its apply as `runs`, one key
 /// naming it, and no `runs` where it names none; its address as
 /// `address`, and no `address` where it names none; and each channel one of
 /// them names that is not among `given`, declared manual.
 fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> String {
     let mut text = String::new();
-    let mut approvers: Vec<&str> = installations
-        .iter()
-        .flat_map(|e| e.waits_on.iter().flatten())
-        .map(|a| a.as_str())
-        .collect();
-    approvers.sort_unstable();
-    approvers.dedup();
-    if !approvers.is_empty() {
-        text.push_str(&root_table(ROOT));
-    }
-    for id in approvers {
-        text.push_str(&format!(
-            "[signers.{id}]\npasskey = {}\nkinds = [\"promotion\"]\n\n",
-            quoted(&format!("{id}@{ROOT}"))
-        ));
-    }
     let mut named: Vec<&ChannelName> = installations
         .iter()
         .map(|e| &e.channel)
@@ -396,18 +375,12 @@ impl PolicyRig for PolicyFileRig {
             .collect()
     }
 
-    /// The policy file declaring `installations`, committed with the root
-    /// their approvers are listed under.
+    /// The policy file declaring `installations`, committed.
     fn installations(&self, installations: &[Declares]) -> Revision {
         let repo = &self.scratch.repo;
         repo.write(
             POLICY_FILE,
             &installations_file(installations, &self.given(&[])),
-        );
-        let root = trusted_root(ROOT);
-        repo.write(
-            &root_path(ROOT),
-            std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
         );
         Revision::new(repo.commit("chore: the installations"))
     }
@@ -433,11 +406,6 @@ impl PolicyRig for PolicyFileRig {
             None => text.push_str(&format!("\n{header}{line}")),
         }
         repo.write(POLICY_FILE, &text);
-        let root = trusted_root(ROOT);
-        repo.write(
-            &root_path(ROOT),
-            std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
-        );
         Revision::new(repo.commit("chore: the installations its followers see"))
     }
 

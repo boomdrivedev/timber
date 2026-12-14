@@ -5,7 +5,10 @@
 //! policy counts for the channel as it lands where its approvers of the
 //! channel are the counted ones, and otherwise once the drive store holds a
 //! signed policy over it that a member among the counted approvers made;
-//! until then the change waits, and every check names it. Every other part
+//! until then the change waits, and every check names it. Counted
+//! approvers that are teams of the account hold no member timber reads,
+//! so no signed policy moves them
+//! (a-gate-counts-an-approval-only-from-its-teams). Every other part
 //! of the policy counts as it lands
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it,
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs).
@@ -43,16 +46,19 @@ pub struct Counted {
 
 /// A change of a channel's approvers that waits for a counted approver's
 /// signature: the head it is at, what a signature of the policy there is
-/// over, each approver it adds, removes or changes, being listed by
-/// another member or under another root file, the counted approvers who
-/// may sign it, and the statement they sign, the same for one head.
+/// over, each approver it adds, removes or changes, by the name the policy
+/// gives it, a team as `@<name>` or a member as `[signers]` names it, a
+/// member changed being listed by another member id or under another root
+/// file, the counted members who may sign it, none where the counted
+/// approvers are teams (a-gate-counts-an-approval-only-from-its-teams),
+/// and the statement they sign, the same for one head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Waits {
     pub revision: Revision,
     pub over: SignedOver,
-    pub adds: Vec<SignerId>,
-    pub removes: Vec<SignerId>,
-    pub changes: Vec<SignerId>,
+    pub adds: Vec<String>,
+    pub removes: Vec<String>,
+    pub changes: Vec<String>,
     pub may_sign: Vec<SignerId>,
     pub statement: Statement,
 }
@@ -176,7 +182,7 @@ pub fn counted_from(
             approvers = moved;
         }
     }
-    if same(head_approvers.signers(), approvers.signers()) {
+    if head_approvers.same(&approvers) {
         return Ok(Counted {
             revision: at_head.revision().clone(),
             approvers: head_approvers,
@@ -217,7 +223,7 @@ fn counts(
         Err(not) => return Err(not),
     }
     let moved = approvers_at(seams, at, channel)?;
-    if same(moved.signers(), approvers.signers()) {
+    if moved.same(approvers) {
         return Ok(None);
     }
     let over = seams.policy.signed_over(at)?;
@@ -263,10 +269,7 @@ fn landed_as_counted(
             Err(SeamError::Refused(_)) => continue,
             Err(not) => return Err(not),
         }
-        if same(
-            approvers_at(seams, later, channel)?.signers(),
-            approvers.signers(),
-        ) {
+        if approvers_at(seams, later, channel)?.same(approvers) {
             return Ok(true);
         }
     }
@@ -374,38 +377,46 @@ fn key(signer: &NamedSigner) -> Key {
     )
 }
 
-/// Whether two lists of approvers hold the same signers, in any order,
-/// each with the same listing and the same root; the kinds and the checks
-/// each may claim are not compared, since every approver may claim a
-/// promotion of the channel.
-pub fn same(a: &[NamedSigner], b: &[NamedSigner]) -> bool {
-    a.iter().map(key).collect::<BTreeSet<_>>() == b.iter().map(key).collect::<BTreeSet<_>>()
+/// Each approver `approvers` names, by the name the policy gives it, with
+/// what two lists compare it by: a team by its name alone, and a member
+/// by its id, its listing and its root.
+fn listed(approvers: &Approvers) -> Vec<(String, Option<Key>)> {
+    match approvers {
+        Approvers::Named(teams) => teams.iter().map(|t| (t.to_string(), None)).collect(),
+        Approvers::NoneNamed(members) => members
+            .iter()
+            .map(|s| (s.id.to_string(), Some(key(s))))
+            .collect(),
+    }
 }
 
 /// The change at `head` of a channel whose counted approvers are
-/// `counted` and whose head's are `at_head`.
+/// `counted` and whose head's are `at_head`: each approver the head adds,
+/// removes or lists otherwise, and the counted members who may sign it.
 fn waits(
     seams: &Seams,
     head: &Revision,
     counted: &Approvers,
     at_head: &Approvers,
 ) -> SeamResult<Waits> {
-    let (counted, at_head) = (counted.signers(), at_head.signers());
-    let find = |list: &[NamedSigner], id: &SignerId| list.iter().find(|s| s.id == *id).map(key);
-    let adds = at_head
+    let (was, is) = (listed(counted), listed(at_head));
+    let find = |list: &[(String, Option<Key>)], name: &str| {
+        list.iter().find(|(n, _)| n == name).map(|(_, k)| k.clone())
+    };
+    let adds = is
         .iter()
-        .filter(|s| find(counted, &s.id).is_none())
-        .map(|s| s.id.clone())
+        .filter(|(name, _)| find(&was, name).is_none())
+        .map(|(name, _)| name.clone())
         .collect();
-    let removes = counted
+    let removes = was
         .iter()
-        .filter(|s| find(at_head, &s.id).is_none())
-        .map(|s| s.id.clone())
+        .filter(|(name, _)| find(&is, name).is_none())
+        .map(|(name, _)| name.clone())
         .collect();
-    let changes = at_head
+    let changes = is
         .iter()
-        .filter(|s| find(counted, &s.id).is_some_and(|k| k != key(s)))
-        .map(|s| s.id.clone())
+        .filter(|(name, k)| find(&was, name).is_some_and(|before| before != *k))
+        .map(|(name, _)| name.clone())
         .collect();
     let over = seams.policy.signed_over(head)?;
     Ok(Waits {
@@ -413,7 +424,7 @@ fn waits(
         adds,
         removes,
         changes,
-        may_sign: counted.iter().map(|s| s.id.clone()).collect(),
+        may_sign: counted.signers().iter().map(|s| s.id.clone()).collect(),
         statement: statement(head, &over),
         over,
     })

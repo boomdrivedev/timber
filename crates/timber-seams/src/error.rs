@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use crate::{
     ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
     Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran,
-    RepositoryName, RequiredClaim, Revision, SignerId,
+    RepositoryName, RequiredClaim, Revision, SignerId, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -530,6 +530,14 @@ pub enum Why {
     /// no approver and lets no member claim a promotion
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
     NoMember { channel: ChannelId },
+    /// No member may sign a person's move of `channel`: its approvers are
+    /// `teams`, teams of the account whose members timber does not read,
+    /// so none of their members counts
+    /// (a-gate-counts-an-approval-only-from-its-teams).
+    NoTeamMember {
+        channel: ChannelId,
+        teams: Vec<Team>,
+    },
     /// A signed policy given to be recorded holds a claim of `kind`, and a
     /// signed policy is of the kind `policy_change`
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
@@ -964,6 +972,11 @@ impl fmt::Display for Why {
             Why::NoMember { channel } => write!(
                 f,
                 "no member may sign a person's move of {channel}; its policy names no member as an approver or as a signer that may claim a promotion"
+            ),
+            Why::NoTeamMember { channel, teams } => write!(
+                f,
+                "no member may sign a person's move of {channel}; its approvers are the teams {}, and timber reads no team's members, so none of them counts",
+                list(teams)
             ),
             Why::NotAPolicyChange { kind } => write!(
                 f,

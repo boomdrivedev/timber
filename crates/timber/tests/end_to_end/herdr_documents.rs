@@ -493,19 +493,13 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
     let (deployer, deployer_key) = key_in(&scratch.path(), "deployer.key");
     let repo = &scratch.repo;
     repo.write(
-        ".config/timber/roots/acme.json",
-        sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
-    );
-    repo.write(
         POLICY_FILE,
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
              [signers.deployer]\nssh = \"{}\"\nkinds = [\"report\"]\n\n\
-             [roots.acme]\ntrusted_root = \".config/timber/roots/acme.json\"\n\n\
-             [signers.ops]\npasskey = \"mbr_ops@acme\"\nkinds = [\"promotion\"]\n\n\
              [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n\n\
              [installations.srv]\nchannel = \"beta\"\n\n\
-             [installations.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"ops\"]\n\n\
+             [installations.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"@ops\"]\n\n\
              [installations.db]\nchannel = \"beta\"\n",
             deployer.public_key().to_openssh().unwrap(),
         ),

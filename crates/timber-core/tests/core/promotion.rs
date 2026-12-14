@@ -1510,7 +1510,7 @@ fn an_attached_persons_move_a_key_signed_refuses_the_walk_as_no_members_and_appe
             claims: vec![],
             bound_to: None,
             promoted_by: vec![gate(), builder()],
-            approvers: Approvers::Named(vec![
+            approvers: Approvers::NoneNamed(vec![
                 world::chuck(),
                 NamedSigner {
                     verified_by: "ssh-ed25519 AAAA desk@laptop".into(),
@@ -2048,7 +2048,7 @@ fn a_persons_move_asked_while_a_change_waits_names_it() {
         panic!("the ask named no change that waits")
     };
     assert_eq!(waits.revision, world.head);
-    assert_eq!(waits.adds, [SignerId::new(world::ALICE)]);
+    assert_eq!(waits.adds, [world::ALICE]);
     assert_eq!(waits.may_sign, [SignerId::new(world::CHUCK)]);
     let json = serde_json::to_value(asked(&world, &ask(to("0.2.0"))).unwrap()).unwrap();
     assert_eq!(json["waits"]["revision"], world.head.as_str(), "{json}");

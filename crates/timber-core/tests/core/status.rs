@@ -722,7 +722,7 @@ fn lets_report(world: &World) {
     );
 }
 
-/// `name` declared at `main`'s head, following `channel`, waiting on
+/// `name` declared at `main`'s head, following `channel`, waiting on a member of the teams
 /// `approvers` where `waits`, with no target and nothing that runs its
 /// apply.
 fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approvers: &[&str]) {
@@ -732,7 +732,10 @@ fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approve
             name: inst(name),
             channel: channel.clone(),
             waits,
-            approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
+            approvers: approvers
+                .iter()
+                .map(|a| timber_seams::Team::new(*a))
+                .collect(),
             target: None,
             applied_by: None,
             address: None,
@@ -907,7 +910,7 @@ fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_
     lets_report(&world);
     declare(&world, &stable(), None);
     declare(&world, &desk, Some("stable"));
-    declares(&world, "desk", &desk, true, &["ops"]);
+    declares(&world, "desk", &desk, true, &["@ops"]);
     held_chain(&world, &stable(), &["0.1.0", "0.2.0"]);
     let own = held_chain(&world, &desk, &["0.1.0"]);
     reported_by(
@@ -928,7 +931,7 @@ fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_
             at: Ok(at("0.2.0")),
         })
     );
-    assert_eq!(desk_status.approvers, [SignerId::new("ops")]);
+    assert_eq!(desk_status.approvers, [timber_seams::Team::new("@ops")]);
     assert_eq!(installations_of(&answer).counts, counts(0, 0, 1, 0));
 
     // Its own channel moved on, its converge due, it is behind and waits

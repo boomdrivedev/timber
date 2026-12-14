@@ -1,8 +1,12 @@
 //! The one decision of whether timber's generated events are fresh: they
-//! are what weir's generator writes from `schema/` now
-//! (each-stores-events-have-one-schema-and-one-generator). The task
-//! `cli:schema-generated` makes it through `examples/schema-generated.rs`,
-//! and the drive profile's unit test through this file.
+//! are what weir's generator writes now from timber's store in the
+//! published schema set that the shell pins, `stores/timber` of the folder
+//! `TIMBER_PUBLISHED_SCHEMAS` names
+//! (each-stores-events-have-one-schema-and-one-generator,
+//! each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published). The
+//! task `cli:schema-generated` makes it through
+//! `examples/schema-generated.rs`, and the drive profile's unit test
+//! through this file.
 
 use std::path::{Path, PathBuf};
 
@@ -18,9 +22,21 @@ pub fn generated() -> PathBuf {
     crate_dir().join("src/profiles/drive_store/drive/events")
 }
 
-/// The store's schema, `schema/` at the repository's root.
+/// The variable that names the published schema sets' folder, the pinned
+/// copy in the Nix store that the shell sets.
+pub const PUBLISHED: &str = "TIMBER_PUBLISHED_SCHEMAS";
+
+/// The store's schema: `stores/timber` of the published schema set the
+/// shell pins. Outside the shell no variable names it, and the panic names
+/// the variable.
 pub fn schema() -> PathBuf {
-    crate_dir().join("../../schema")
+    match std::env::var_os(PUBLISHED) {
+        Some(folder) if !folder.is_empty() => PathBuf::from(folder).join("stores/timber"),
+        _ => panic!(
+            "{PUBLISHED} names no folder: run this in timber's shell, which pins the published \
+             schema sets (devenv.yaml's input schemas)"
+        ),
+    }
 }
 
 /// Each file of the folder `rust` that differs from what weir writes from
