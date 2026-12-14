@@ -849,6 +849,13 @@ pub(crate) fn required() -> impl Strategy<Value = Required> {
                 signers,
             }
         }),
+        (required_claims(), any::<bool>(), named_signers()).prop_map(|(claims, given, signers)| {
+            Required::Upstream {
+                claims,
+                given,
+                signers,
+            }
+        }),
     ]
 }
 

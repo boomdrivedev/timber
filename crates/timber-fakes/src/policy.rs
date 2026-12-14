@@ -97,6 +97,7 @@ fn of(audience: &Audience) -> String {
         Audience::Acceptance => "a policy for acceptance".into(),
         Audience::Channel(channel) => format!("a policy for channel {channel}"),
         Audience::Layout => "a policy for a layout".into(),
+        Audience::Upstream => "a policy for upstream packages".into(),
     }
 }
 

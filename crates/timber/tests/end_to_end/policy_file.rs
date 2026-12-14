@@ -130,6 +130,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
         let table = match audience {
             Audience::Acceptance => "acceptance".to_string(),
             Audience::Layout => "layout".to_string(),
+            Audience::Upstream => "upstream".to_string(),
             Audience::Channel(channel) => match &channel.component {
                 Some(component) => format!("channels.{component}.{}", channel.name),
                 None => format!("channels.{}", channel.name),

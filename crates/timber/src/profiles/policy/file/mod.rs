@@ -836,6 +836,7 @@ fn audience_name(audience: &Audience) -> String {
         Audience::Acceptance => "acceptance".into(),
         Audience::Layout => "layout".into(),
         Audience::Channel(channel) => format!("the channel {channel}"),
+        Audience::Upstream => "upstream packages".into(),
     }
 }
 
@@ -2248,6 +2249,11 @@ impl AtRevision {
             let entry = resolved.channels.get(channel).ok_or_else(absent)?;
             return channel_policy(entry, signers).map_err(unreadable);
         }
+        // The policy for upstream packages is read once `[upstream]` is
+        // (timber-reads-public-packages-through-a-pull-through-cache).
+        if *audience == Audience::Upstream {
+            return Err(absent());
+        }
         let Some(Read {
             file,
             signers,
@@ -2260,7 +2266,9 @@ impl AtRevision {
         let (table, name) = match audience {
             Audience::Acceptance => (file.acceptance.as_ref(), "[acceptance]"),
             Audience::Layout => (file.layout.as_ref(), "[layout]"),
-            Audience::Channel(_) => unreachable!("a channel is answered above"),
+            Audience::Channel(_) | Audience::Upstream => {
+                unreachable!("a channel and upstream packages are answered above")
+            }
         };
         let table: Option<AudienceTable> = table
             .map(|table| {
