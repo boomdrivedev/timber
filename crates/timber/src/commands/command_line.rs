@@ -106,6 +106,7 @@ impl Host {
             store: store(),
             signer: Some(SignerId::new("host")),
             trust: Vec::new(),
+            upstreams: Default::default(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         }
     }

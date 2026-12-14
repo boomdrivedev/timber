@@ -182,6 +182,7 @@ impl World {
             store: Source::new(Seam::Store, "fake"),
             signer: None,
             trust: vec![],
+            upstreams: Default::default(),
             shared: std::sync::Arc::new(FakeSharedHistory),
         }
     }

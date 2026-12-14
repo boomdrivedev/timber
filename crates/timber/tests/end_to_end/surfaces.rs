@@ -25,6 +25,7 @@ fn binding(world: &FakeWorld) -> Binding {
         store: world.store(),
         signer: Some(world.host.clone()),
         trust: Vec::new(),
+        upstreams: Default::default(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }
 }

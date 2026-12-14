@@ -1258,6 +1258,10 @@ pub fn bind_in(
         store: named,
         signer: signing.map(Signing::signer),
         trust,
+        upstreams: match command {
+            For::Sync => bindings.upstreams.clone(),
+            _ => BTreeMap::new(),
+        },
         shared: std::sync::Arc::new(timber_core::GitCommand),
     })
 }
