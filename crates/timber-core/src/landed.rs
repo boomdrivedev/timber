@@ -127,6 +127,7 @@ mod tests {
                 bound_to: None,
                 after: vec![],
                 prereleases: false,
+                followers_see: vec![],
             },
             "[channels.canary]",
         );

@@ -14,6 +14,7 @@ use proptest::prelude::*;
 
 use super::*;
 use timber_seams::{Approvers, BuildTask, Component, Ecosystem, VersionRule};
+use timber_verify::trust::PASSKEY;
 
 /// A host key's listing, as a policy names one.
 const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
@@ -249,6 +250,7 @@ fn declared(channel: ChannelId, policy: PromotionPolicy) -> DeclaredChannel {
         bound_to: None,
         after: vec![],
         prereleases: false,
+        followers_see: vec![],
     }
 }
 
@@ -429,7 +431,8 @@ enum Under {
 
 /// A policy file of generated signers with one line under one channel:
 /// the claims it requires, each a kind and the signers it names, and the
-/// approvers it names, any signer the file holds; in `lib` of the two
+/// approvers it names, each a team or, wrongly, a signer the file holds;
+/// in `lib` of the two
 /// components `lib` and `web` where `components`, of none otherwise.
 #[derive(Clone, Debug)]
 struct Generated {
@@ -459,7 +462,13 @@ fn generated() -> impl Strategy<Value = Generated> {
                     Just(Under::Declared),
                 ],
                 prop::collection::vec(entry, 0..=2),
-                prop::option::of(prop::sample::subsequence(names.clone(), 1..=names.len())),
+                prop::option::of(prop::collection::vec(
+                    prop_oneof![
+                        3 => "@[a-z][a-z0-9-]{0,5}".prop_map(String::from),
+                        1 => prop::sample::select(names.clone()),
+                    ],
+                    1..=3,
+                )),
             )
         })
         .prop_map(
@@ -613,11 +622,12 @@ proptest! {
     /// the file holds and whatever the line names: a given or made
     /// channel is promoted by every signer but a member the file lets
     /// claim a promotion, as with no line; one declared by hand by those
-    /// of them its line names; its approvers are members that may claim a
-    /// promotion, every such member where it names none, and a line
-    /// naming one that may not, or that is no member, is unreadable, since
-    /// a person's move counts only through a member's signature and a
-    /// member promotes nothing (only-the-gate-accepts-or-promotes); the
+    /// of them its line names; its approvers are the teams it names, and
+    /// where it names none every member that may claim a promotion signs a
+    /// person's move, and a line naming an approver that is no team is
+    /// unreadable, since a file names a gate's approvers as teams and never
+    /// a person (every-gate-names-its-approvers-as-members), and a member
+    /// promotes nothing (only-the-gate-accepts-or-promotes); the
     /// line's claims are the channel's, beside a report of each
     /// installation an `after` names, by every signer that may claim one
     /// (a-claim-counts-only-through-a-signer-the-policy-names); and no
@@ -632,14 +642,15 @@ proptest! {
         let channel = file.channel();
         let answer = channel_policy(&policy, &with, &channel);
         let promoters = file.promoters();
-        let refused = file.approvers.iter().flatten().any(|name| {
-            let signer = file.signer(name);
-            !signer.kinds.contains(&ClaimKind::Promotion) || !signer.member()
-        });
+        let refused = file
+            .approvers
+            .iter()
+            .flatten()
+            .any(|name| Team::parse(name).is_none());
         if refused {
             prop_assert!(
                 matches!(answer, Err(SeamError::Unreadable(_))),
-                "an approver that may not claim a promotion or is no member was answered: {answer:?}"
+                "an approver that is no team was answered: {answer:?}"
             );
             prop_assert!(policy.channels(&with).is_err());
             return Ok(());
@@ -658,7 +669,7 @@ proptest! {
         match &file.approvers {
             Some(names) => prop_assert_eq!(
                 approvers,
-                &Approvers::Named(names.iter().map(|n| file.signer(n).named()).collect())
+                &Approvers::Named(names.iter().map(Team::new).collect())
             ),
             None => prop_assert_eq!(approvers, &Approvers::NoneNamed(file.members())),
         }
@@ -825,6 +836,164 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
             given: false,
             signers: vec![laptop(), the_box(), ci()],
         })
+    );
+}
+
+// Requirement: `[upstream]` lists the claims a public package requires
+
+/// `ci` listed by its key, may claim `kinds`.
+fn ci_claiming(kinds: &[ClaimKind]) -> NamedSigner {
+    NamedSigner {
+        kinds: kinds.to_vec(),
+        ..ci()
+    }
+}
+
+/// `ci`'s table, may claim `kinds`, as the file writes it.
+fn ci_table_claiming(kinds: &[&str]) -> String {
+    let kinds: Vec<String> = kinds.iter().map(|k| format!("\"{k}\"")).collect();
+    format!(
+        "[signers.ci]\nssh = \"ssh-ed25519 CCCC\"\nkinds = [{}]\n\n",
+        kinds.join(", ")
+    )
+}
+
+/// A fetch asked of the package's artifact, by `signers`.
+fn a_fetch_by(signers: Vec<NamedSigner>) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Fetch,
+        check: None,
+        installation: None,
+        signers,
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// `[upstream]` requiring a fetch by `ci`, who may claim one, is answered
+/// as written, that fetch alone asked of the package's artifact, not
+/// marked as given
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn an_upstream_line_requires_a_fetch_by_ci() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[upstream]\nrequire = [{{ kind = \"fetch\", signers = [\"ci\"] }}]\n",
+        ci_table_claiming(&["fetch"]),
+    ));
+    let ci = ci_claiming(&[ClaimKind::Fetch]);
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![ci.clone()])],
+            given: false,
+            signers: vec![ci],
+        })
+    );
+}
+
+// Requirement: The given policy for upstream packages requires a fetch
+
+/// A file writing no `[upstream]` answers the given: one fetch by every
+/// signer it lets claim one, in the file's order, marked as given.
+#[test]
+fn no_upstream_line_gives_a_fetch_by_each_signer_that_may_claim_one() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[signers.relay]\nssh = \"ssh-ed25519 RRRR\"\nkinds = [\"fetch\"]\n",
+        ci_table_claiming(&["promotion", "fetch"]),
+        signers(),
+    ));
+    let ci = ci_claiming(&[ClaimKind::Promotion, ClaimKind::Fetch]);
+    let relay = NamedSigner {
+        id: SignerId::new("relay"),
+        verified_by: "ssh-ed25519 RRRR".into(),
+        kinds: vec![ClaimKind::Fetch],
+        checks: vec![],
+        root: None,
+    };
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![ci.clone(), relay.clone()])],
+            given: true,
+            signers: vec![ci, laptop(), the_box(), relay],
+        })
+    );
+}
+
+/// A file letting no signer claim a fetch, and writing no `[upstream]`,
+/// answers a fetch naming no signer, marked as given, never absent and
+/// never unreadable; a revision with no policy file answers absent naming
+/// the audience, as for a layout.
+#[test]
+fn no_upstream_line_and_no_fetching_signer_gives_a_fetch_naming_no_signer() {
+    let repo = Repo::new();
+    let at = repo.at(&ci_table_claiming(&["promotion"]));
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![])],
+            given: true,
+            signers: vec![ci()],
+        })
+    );
+    let empty = Repo::new();
+    let none = empty.commit();
+    absent(
+        empty.policy().policy_for(&none, &Audience::Upstream),
+        "upstream packages",
+    );
+}
+
+// Requirement: The policy for upstream packages carries the file's signers
+
+/// The policy for upstream packages, written or given, carries every
+/// signer `[signers]` names, in the file's order, each with its verifier
+/// and the kinds the file lets it claim.
+#[test]
+fn an_upstream_policy_carries_the_files_signers() {
+    let repo = Repo::new();
+    let tables = format!(
+        "{}[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n\n",
+        ci_table_claiming(&["fetch"]),
+    );
+    let upstream = "[upstream]\nrequire = [{ kind = \"fetch\", signers = [\"ci\"] }]\n";
+    for text in [tables.clone(), format!("{tables}{upstream}")] {
+        let at = repo.at(&text);
+        let answer = repo.policy().policy_for(&at, &Audience::Upstream).unwrap();
+        let Required::Upstream { signers, .. } = answer else {
+            panic!("the policy for upstream packages answered {answer:?}");
+        };
+        assert_eq!(
+            signers,
+            vec![ci_claiming(&[ClaimKind::Fetch]), laptop()],
+            "{text}"
+        );
+    }
+}
+
+// Requirement: fetch is a kind a signer may claim
+
+/// `[signers.box]` naming `kinds = ["fetch"]` lets `box` claim a fetch
+/// and nothing else, and a policy requiring a fetch names it as a signer
+/// that may claim one.
+#[test]
+fn a_signer_may_claim_a_fetch() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[signers.box]\nssh = \"ssh-ed25519 BBBB\"\nkinds = [\"fetch\"]\n\n\
+         [upstream]\nrequire = [{ kind = \"fetch\", signers = [\"box\"] }]\n",
+    );
+    let answer = repo.policy().policy_for(&at, &Audience::Upstream).unwrap();
+    let [fetch] = answer.claims() else {
+        panic!("the policy for upstream packages answered {answer:?}");
+    };
+    let [signer] = fetch.signers.as_slice() else {
+        panic!("the fetch names {:?}", fetch.signers);
+    };
+    assert_eq!(
+        (signer.id.as_str(), signer.kinds.as_slice()),
+        ("box", [ClaimKind::Fetch].as_slice())
     );
 }
 
@@ -1091,9 +1260,9 @@ fn ci_chuck_and_dana() -> String {
 #[test]
 fn approvers_under_an_auto_channel_are_unreadable() {
     for (line, channel) in [
-        ("[channels.beta]\napprovers = [\"chuck\"]\n", "beta"),
+        ("[channels.beta]\napprovers = [\"@release\"]\n", "beta"),
         (
-            "[channels.stable]\npolicy = \"auto\"\napprovers = [\"chuck\"]\n",
+            "[channels.stable]\npolicy = \"auto\"\napprovers = [\"@release\"]\n",
             "stable",
         ),
     ] {
@@ -1231,7 +1400,7 @@ fn installation(
         name: InstallationName::new(name),
         channel: id(component, channel),
         waits,
-        approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
+        approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
         target: target.map(|(profile, settings)| TargetTable {
             profile: TargetProfile::new(profile),
             settings,
@@ -1251,7 +1420,7 @@ fn installations_of_components_are_answered_by_component_then_name() {
     let repo = Repo::new();
     let at = repo.at(&format!(
         "{}{}{}{}[installations.web.staging]\nchannel = \"beta\"\n\n\
-         [installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"chuck\"]\n\n\
+         [installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"@release\"]\n\n\
          [installations.lib.docs]\nchannel = \"stable\"\n",
         component("web"),
         component("lib"),
@@ -1262,7 +1431,7 @@ fn installations_of_components_are_answered_by_component_then_name() {
         repo.policy().installations(&at),
         Ok(vec![
             installation(Some("lib"), "docs", "stable", false, &[], None),
-            installation(Some("web"), "prod", "prod", true, &["chuck"], None),
+            installation(Some("web"), "prod", "prod", true, &["@release"], None),
             installation(Some("web"), "staging", "beta", false, &[], None),
         ])
     );
@@ -1641,6 +1810,151 @@ fn an_address_beside_a_key_of_no_installation_refuses_that_key() {
     );
 }
 
+// Requirement: A channel names the installations its followers see
+
+/// `declared`, its followers seeing `installations`, in that order.
+fn seeing(declared: DeclaredChannel, installations: &[&str]) -> DeclaredChannel {
+    DeclaredChannel {
+        followers_see: installations
+            .iter()
+            .map(|i| InstallationName::new(*i))
+            .collect(),
+        ..declared
+    }
+}
+
+/// `production` on `stable` and `staging` on `beta`, ahead of `line`.
+fn production_and_staging(line: &str) -> String {
+    format!(
+        "[installations.production]\nchannel = \"stable\"\n\n\
+         [installations.staging]\nchannel = \"beta\"\n\n{line}"
+    )
+}
+
+/// A channel's followers see the installations its table names in
+/// `followers_see`, in the order written, whichever channel each follows,
+/// and a channel that names none is answered with none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn followers_see_names_installations_in_the_order_written() {
+    let repo = Repo::new();
+    for seen in [["production", "staging"], ["staging", "production"]] {
+        let at = repo.at(&production_and_staging(&format!(
+            "[channels.stable]\nfollowers_see = {}\n",
+            quoted(seen)
+        )));
+        assert_eq!(
+            repo.policy().listed(&at),
+            Ok(vec![
+                auto(id(None, "beta")),
+                seeing(bound(manual(id(None, "stable")), "beta"), &seen),
+            ]),
+            "{seen:?}"
+        );
+    }
+}
+
+/// A channel whose table names no `followers_see`, or an empty one, is
+/// answered with no installation its followers see.
+#[test]
+fn followers_see_unwritten_or_empty_shows_none() {
+    let repo = Repo::new();
+    for line in ["", "[channels.stable]\nfollowers_see = []\n"] {
+        let at = repo.at(&production_and_staging(line));
+        assert_eq!(repo.policy().listed(&at), Ok(givens(None)), "{line}");
+    }
+}
+
+/// A name written twice in `followers_see` is answered once, a repeat
+/// saying nothing more.
+#[test]
+fn followers_see_takes_a_name_written_twice_once() {
+    let repo = Repo::new();
+    let at = repo.at(&production_and_staging(
+        "[channels.stable]\nfollowers_see = [\"production\", \"staging\", \"production\"]\n",
+    ));
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(vec![
+            auto(id(None, "beta")),
+            seeing(
+                bound(manual(id(None, "stable")), "beta"),
+                &["production", "staging"]
+            ),
+        ])
+    );
+}
+
+/// A component's channel names an installation of its own component, and
+/// the same channel of another component sees none
+/// (a-channel-is-its-component-and-its-name).
+#[test]
+fn followers_see_on_a_components_channel_names_its_installation() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[installations.web.site]\nchannel = \"stable\"\n\n\
+         [channels.web.stable]\nfollowers_see = [\"site\"]\n",
+        component("lib"),
+        component("web"),
+    ));
+    let in_force = vec![
+        auto(id(Some("lib"), "beta")),
+        auto(id(Some("web"), "beta")),
+        bound(manual(id(Some("lib"), "stable")), "beta"),
+        seeing(bound(manual(id(Some("web"), "stable")), "beta"), &["site"]),
+    ];
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+/// A line under a manual installation's channel may name the
+/// installations its followers see, which changes nothing of how the
+/// channel moves (C.10).
+#[test]
+fn followers_see_under_a_manual_installations_channel_is_carried() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+         [channels.prod]\nfollowers_see = [\"prod\"]\n",
+    );
+    let mut in_force = givens(None);
+    in_force.push(seeing(bound(manual(id(None, "prod")), "stable"), &["prod"]));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![installation(None, "prod", "prod", true, &[], None)])
+    );
+}
+
+/// A table that names only `followers_see` is a channel's own: `edge`,
+/// auto and bound to none, its followers seeing `production`.
+#[test]
+fn followers_see_alone_makes_a_channels_table() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.production]\nchannel = \"beta\"\n\n\
+         [channels.edge]\nfollowers_see = [\"production\"]\n");
+    let mut in_force = givens(None);
+    in_force.push(seeing(auto(id(None, "edge")), &["production"]));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+/// The givens as shipped show their followers none, at a revision with
+/// no file and at one whose file holds `[acceptance]` and no `[channels]`:
+/// a fragment knows no repository's installations.
+#[test]
+fn followers_see_the_givens_shipped_show_none() {
+    let repo = Repo::new();
+    let none = repo.commit();
+    let at = repo.at("[acceptance]\nrequire = []\n");
+    for revision in [none, at] {
+        let listed = repo.policy().listed(&revision).unwrap();
+        assert_eq!(listed, givens(None));
+        assert!(
+            listed.iter().all(|c| c.followers_see.is_empty()),
+            "{listed:?}"
+        );
+    }
+}
+
 /// How long the repository keeps its cache entries is `[cache]`'s
 /// `keep_days` as written, from 0, and the fragment's thirty days, given,
 /// where it writes none
@@ -1764,7 +2078,7 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
         )
     };
     let mut asked: Vec<(String, SeamResult<()>)> = Vec::new();
-    for audience in [Audience::Acceptance, Audience::Layout] {
+    for audience in [Audience::Acceptance, Audience::Layout, Audience::Upstream] {
         let answer = at().and_then(|at| at.policy_for(&audience)).map(drop);
         asked.push((audience_name(&audience), answer));
     }

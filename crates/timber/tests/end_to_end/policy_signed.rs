@@ -3,8 +3,9 @@
 //! a bare remote and a clone, bound to an OCI layout and a plain branch
 //! landing, its drive's store in a state directory of its own. The
 //! repository commits the stand-in instance's trusted root, and a first
-//! policy naming `chuck`, a member under it, as `stable`'s approver; then
-//! a commit adding `alice`. `timber policy` shows the change that waits,
+//! policy letting `chuck`, a member under it, claim a promotion, so that
+//! he alone signs a person's move of `stable`, which names no approvers;
+//! then a commit letting `alice` claim one too. `timber policy` shows the change that waits,
 //! `chuck` moves `beta`, which `stable` is bound to, a move of `stable`
 //! `alice` signed is refused at its record, `chuck`'s device signs
 //! the statement `timber policy --json` answers, `timber policy --signed`
@@ -39,9 +40,9 @@ const ROOT: &str = ".config/timber/roots/acme.json";
 
 /// The policy file: the one component, the stand-in's root, `chuck` and
 /// each of `more` members under it that may claim a promotion, and
-/// `stable` manual, bound to `beta` as the given channels make it, signed
-/// for a person by `approvers`.
-fn policy(more: &[(&str, &str)], approvers: &[&str]) -> String {
+/// `stable` manual, bound to `beta` as the given channels make it, naming
+/// no approvers, so each of those members signs a person's move of it.
+fn policy(more: &[(&str, &str)]) -> String {
     let mut text = format!(
         "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
          [roots.acme]\ntrusted_root = \"{ROOT}\"\n\n\
@@ -52,11 +53,7 @@ fn policy(more: &[(&str, &str)], approvers: &[&str]) -> String {
             "[signers.{name}]\npasskey = \"{member}@acme\"\nkinds = [\"promotion\"]\n\n"
         ));
     }
-    let approvers: Vec<String> = approvers.iter().map(|a| format!("\"{a}\"")).collect();
-    text.push_str(&format!(
-        "[channels.stable]\npolicy = \"manual\"\napprovers = [{}]\n",
-        approvers.join(", ")
-    ));
+    text.push_str("[channels.stable]\npolicy = \"manual\"\n");
     text
 }
 
@@ -89,7 +86,7 @@ impl Machine {
         bindings::path(Some(self.dir.join("config").as_os_str()), None).unwrap()
     }
 
-    /// The binding for `command`, its keeper the drive `local`'s store in
+    /// The binding for `command`, its drive store the drive `local`'s store in
     /// the state directory, as the binary's is.
     fn bind(&self, command: For) -> SeamResult<Binding> {
         bindings::bind_in(
@@ -98,8 +95,8 @@ impl Machine {
             None,
             &self.repo.path,
             command,
-            &timber::profiles::ledger::drive::open::local(),
-            &bindings::KeeperPlace {
+            &timber::profiles::drive_store::drive::open::local(),
+            &bindings::DriveStorePlace {
                 state: self.state.join("timber"),
                 accounts: None,
                 job: None,
@@ -146,21 +143,18 @@ impl Machine {
 }
 
 #[test]
-fn a_change_of_stables_approvers_counts_once_chuck_signs_it() {
+fn a_change_of_who_signs_stable_counts_once_chuck_signs_it() {
     let scratch = Scratch::new();
     scratch.named("agentplot/policy-signed");
     let stand_in = StandIn::start();
     let (mut chuck, mut alice) = (stand_in.device(CHUCK), stand_in.device(ALICE));
     let repo = scratch.repo.clone();
-    repo.write(POLICY_FILE, &policy(&[], &["chuck"]));
+    repo.write(POLICY_FILE, &policy(&[]));
     repo.write(ROOT, &String::from_utf8(stand_in.root_bytes()).unwrap());
     repo.write("site/index.html", "<p>hello</p>");
     let first = Revision::new(repo.commit("feat: the site"));
-    repo.write(
-        POLICY_FILE,
-        &policy(&[("alice", ALICE)], &["chuck", "alice"]),
-    );
-    let head = Revision::new(repo.commit("chore: alice approves stable"));
+    repo.write(POLICY_FILE, &policy(&[("alice", ALICE)]));
+    let head = Revision::new(repo.commit("chore: alice signs for stable"));
     repo.git(&["tag", "v0.1.0", first.as_str()]);
     repo.git(&["push", "-q", "origin", MAIN, "v0.1.0"]);
     let machine = Machine::new(repo, scratch.path().join("a"), scratch.path().join("state"));
@@ -178,11 +172,11 @@ fn a_change_of_stables_approvers_counts_once_chuck_signs_it() {
     }
 
     // The change adding alice waits, chuck its one counted approver, for
-    // stable and for beta, whose approvers are the members.
+    // stable and for beta, neither naming approvers, so the members sign.
     let (code, printed) = machine.run(For::Policy, &["policy"]);
     assert_eq!(code, 0, "{printed}");
     assert!(
-        printed.contains("    signed for a person by chuck (member mbr_7Q2 under acme)"),
+        printed.contains("    signed for a person by any member that may claim a promotion"),
         "{printed}"
     );
     assert!(
@@ -231,8 +225,9 @@ fn a_change_of_stables_approvers_counts_once_chuck_signs_it() {
     let path = machine.written(&stand_in.yes(&mut chuck, statement.as_bytes()));
     let (code, printed) = machine.run(For::Policy, &["policy", "--signed", &path]);
     assert_eq!(code, 0, "{printed}");
-    // beta names no approvers, so its approvers are the members, whom
-    // the same commit added alice to: the one signature counts for both.
+    // Neither names approvers, so each one's approvers are the members,
+    // whom the same commit added alice to: the one signature counts for
+    // both.
     assert!(printed.contains("it counts for beta, stable"), "{printed}");
     let (code, printed) = machine.run(For::Policy, &["policy"]);
     assert_eq!(code, 0, "{printed}");

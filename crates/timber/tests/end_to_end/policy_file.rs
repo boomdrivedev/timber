@@ -12,14 +12,10 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel, Digest,
-    HeldChannel, NamedSigner, Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root,
-    RootFile, Seam, SeamError, Source,
+    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner, Policy, PolicyDigests,
+    PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError, SignerId, Source,
 };
-
-/// The root an installation's approvers are listed under, as the rig
-/// writes them.
-const ROOT: &str = "acme";
 
 /// Where the repository commits the root named `name`.
 fn root_path(name: &str) -> String {
@@ -130,6 +126,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
         let table = match audience {
             Audience::Acceptance => "acceptance".to_string(),
             Audience::Layout => "layout".to_string(),
+            Audience::Upstream => "upstream".to_string(),
             Audience::Channel(channel) => match &channel.component {
                 Some(component) => format!("channels.{component}.{}", channel.name),
                 None => format!("channels.{}", channel.name),
@@ -145,7 +142,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
             text.push_str("policy = \"manual\"\n");
             text.push_str(&format!(
                 "approvers = {}\n",
-                list(approvers.iter().map(|s| s.id.as_str()))
+                list(approvers.iter().map(|team| team.as_str()))
             ));
         }
         text.push_str("require = [\n");
@@ -220,31 +217,14 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
 
 /// The policy file declaring `installations`, no component declared:
 /// each installation's table naming its channel, and where it waits
-/// `policy = "manual"` and its signers as approvers, each under
-/// `[signers]` as a member under [`ROOT`] that may claim a promotion,
-/// since a member signs a person's move; its target under its profile's one key, the target's
+/// `policy = "manual"` and the teams it waits on as its approvers; its
+/// target under its profile's one key, the target's
 /// settings as an inline table; what runs its apply as `runs`, one key
 /// naming it, and no `runs` where it names none; its address as
 /// `address`, and no `address` where it names none; and each channel one of
 /// them names that is not among `given`, declared manual.
 fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> String {
     let mut text = String::new();
-    let mut approvers: Vec<&str> = installations
-        .iter()
-        .flat_map(|e| e.waits_on.iter().flatten())
-        .map(|a| a.as_str())
-        .collect();
-    approvers.sort_unstable();
-    approvers.dedup();
-    if !approvers.is_empty() {
-        text.push_str(&root_table(ROOT));
-    }
-    for id in approvers {
-        text.push_str(&format!(
-            "[signers.{id}]\npasskey = {}\nkinds = [\"promotion\"]\n\n",
-            quoted(&format!("{id}@{ROOT}"))
-        ));
-    }
     let mut named: Vec<&ChannelName> = installations
         .iter()
         .map(|e| &e.channel)
@@ -332,6 +312,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
                     bound_to: bound_to.clone(),
                     after: vec![],
                     prereleases,
+                    followers_see: vec![],
                 },
                 held,
                 header,
@@ -395,20 +376,38 @@ impl PolicyRig for PolicyFileRig {
             .collect()
     }
 
-    /// The policy file declaring `installations`, committed with the root
-    /// their approvers are listed under.
+    /// The policy file declaring `installations`, committed.
     fn installations(&self, installations: &[Declares]) -> Revision {
         let repo = &self.scratch.repo;
         repo.write(
             POLICY_FILE,
             &installations_file(installations, &self.given(&[])),
         );
-        let root = trusted_root(ROOT);
-        repo.write(
-            &root_path(ROOT),
-            std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
-        );
         Revision::new(repo.commit("chore: the installations"))
+    }
+
+    /// The policy file declaring `installations` as
+    /// [`PolicyRig::installations`] writes it, with `[channels.<channel>]`
+    /// naming `seen` in `followers_see`, committed.
+    fn followed(
+        &self,
+        installations: &[Declares],
+        channel: &ChannelName,
+        seen: &[InstallationName],
+    ) -> Revision {
+        let repo = &self.scratch.repo;
+        let mut text = installations_file(installations, &self.given(&[]));
+        let header = format!("[channels.{channel}]\n");
+        let line = format!(
+            "followers_see = {}\n",
+            list(seen.iter().map(InstallationName::as_str))
+        );
+        match text.find(&header) {
+            Some(at) => text.insert_str(at + header.len(), &line),
+            None => text.push_str(&format!("\n{header}{line}")),
+        }
+        repo.write(POLICY_FILE, &text);
+        Revision::new(repo.commit("chore: the installations its followers see"))
     }
 
     /// The policy file writing `declarations`, committed.
@@ -475,6 +474,63 @@ impl PolicyRig for PolicyFileRig {
         fs::remove_dir_all(repo).unwrap();
         git_fails(repo, &["rev-parse", "--git-common-dir"])
     }
+
+    /// A policy file naming `ci`, which may claim a fetch, then `laptop`,
+    /// which may claim a provenance, and requiring a fetch by `ci` under
+    /// `[upstream]`, committed
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn upstream_written(&self) -> (Revision, Vec<NamedSigner>) {
+        let signers = [("ci", ClaimKind::Fetch), ("laptop", ClaimKind::Provenance)];
+        let text = format!(
+            "{}[upstream]\nrequire = [{{ kind = \"fetch\", signers = [\"ci\"] }}]\n",
+            signers_file(&signers)
+        );
+        self.committed(&text, &signers)
+    }
+
+    /// A policy file naming `box`, which may claim a fetch, then `ci`,
+    /// which may claim a promotion, and writing no `[upstream]`,
+    /// committed.
+    fn upstream_given(&self) -> (Revision, Vec<NamedSigner>) {
+        let signers = [("box", ClaimKind::Fetch), ("ci", ClaimKind::Promotion)];
+        self.committed(&signers_file(&signers), &signers)
+    }
+}
+
+impl PolicyFileRig {
+    /// `text` committed as the policy file, and `signers` as the policy
+    /// answers each: verified by its key's text, claiming its one kind.
+    fn committed(&self, text: &str, signers: &[(&str, ClaimKind)]) -> (Revision, Vec<NamedSigner>) {
+        let repo = &self.scratch.repo;
+        repo.write(POLICY_FILE, text);
+        let at = Revision::new(repo.commit("chore: the policy for upstream packages"));
+        let named = signers
+            .iter()
+            .map(|(id, kind)| NamedSigner {
+                id: SignerId::new(*id),
+                verified_by: format!("{id}'s key"),
+                kinds: vec![*kind],
+                checks: vec![],
+                root: None,
+            })
+            .collect();
+        (at, named)
+    }
+}
+
+/// A `[signers.<id>]` table for each of `signers`, in order, verified by
+/// its key's text and claiming its one kind.
+fn signers_file(signers: &[(&str, ClaimKind)]) -> String {
+    signers
+        .iter()
+        .map(|(id, kind)| {
+            format!(
+                "[signers.{id}]\nkey = {}\nkinds = [{}]\nchecks = []\n\n",
+                quoted(&format!("{id}'s key")),
+                quoted(kind.name()),
+            )
+        })
+        .collect()
 }
 
 /// `declarations` as the policy file writes them: the rule as

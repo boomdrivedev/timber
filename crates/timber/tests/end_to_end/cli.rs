@@ -173,11 +173,12 @@ fn over_the_file(host: &Host) -> Binding {
     let mut seams = host.fakes.seams();
     seams.policy = Box::new(PolicyFile::new(&host.repo));
     Binding {
-        drive: timber::profiles::ledger::drive::open::local(),
+        drive: timber::profiles::drive_store::drive::open::local(),
         seams,
         store: store(),
         signer: None,
         trust: Vec::new(),
+        upstreams: Default::default(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }
 }

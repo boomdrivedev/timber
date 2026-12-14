@@ -12,17 +12,22 @@
 //! for one repository, the checkout's, whose own repository is
 //! `<root>/<owner>/<name>`, the owner and name its landing's remote gives,
 //! lowercased (one-serving-process-answers-a-host,
-//! an-artifacts-name-points-at-its-versions-index). Three spaces hang
+//! an-artifacts-name-points-at-its-versions-index). Four spaces hang
 //! under the root: a declared component's versions and channels, tags of
 //! the component's repository under the repository's own; each cache
 //! entry, a tag of its build profile's cache repository, `cache/<build>`
-//! under the repository's own; and each artifact's name, a tag of
+//! under the repository's own; each artifact's name, a tag of
 //! `<root>/artifact/<ecosystem>/<name>`, one space for the whole store and
-//! under no repository's own. The repository's own holds the undeclared
-//! component's versions and channels, and what a publish writes before any
-//! name reaches it. A store bound for no repository answers every write,
-//! and every name of the repository's own spaces, as its binding answered
-//! the repository, and reads the artifact space as any store does.
+//! under no repository's own; and each kept public package's upstream
+//! name, a tag of `<root>/upstream/<ecosystem>/<name>`, a space of its own
+//! under no repository's own, which holds the package's one artifact, its
+//! blobs and its claims before the tag is put
+//! (timber-reads-public-packages-through-a-pull-through-cache). The
+//! repository's own holds the undeclared component's versions and
+//! channels, and what a publish or a fetch writes before any name reaches
+//! it. A store bound for no repository answers every write, and every name
+//! of the repository's own spaces, as its binding answered the repository,
+//! and reads the artifact and upstream spaces as any store does.
 //!
 //! The bound build profile's cache repository is listed and its entries
 //! removed one by one
@@ -203,6 +208,12 @@ fn system_clock() -> u64 {
 /// (an-artifacts-name-points-at-its-versions-index).
 const ARTIFACT_SPACE: &str = "artifact";
 
+/// The space of repositories under the root a kept public package's
+/// upstream names are held in, one per ecosystem and name, under no
+/// repository's own
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+const UPSTREAM_SPACE: &str = "upstream";
+
 /// Where a name is held: the repository path it is a tag of, the tag,
 /// and the space the repository is in.
 struct Place {
@@ -216,6 +227,7 @@ struct Place {
 enum Space {
     Own,
     Artifact,
+    Upstream,
     Cache,
     Component,
 }
@@ -307,25 +319,32 @@ impl Registry {
     /// the owner and the name each written as one path component,
     /// lowercased; and where the answer is absent or unreadable, that
     /// answer kept, every write and every name of the repository's own
-    /// spaces answering it. An owner written `artifact` is refused naming
-    /// it and the artifact space, `<root>/artifact/`, which its own
-    /// repository would share, so nothing is written
+    /// spaces answering it. An owner written `artifact` or `upstream` is
+    /// refused naming it and the space, `<root>/artifact/` or
+    /// `<root>/upstream/`, which its own repository would share, so
+    /// nothing is written
     /// (one-serving-process-answers-a-host,
-    /// an-artifacts-name-points-at-its-versions-index).
+    /// an-artifacts-name-points-at-its-versions-index,
+    /// timber-reads-public-packages-through-a-pull-through-cache).
     pub fn for_repository(mut self, repository: SeamResult<RepositoryName>) -> Registry {
         self.named_for = repository.as_ref().ok().map(RepositoryName::lowercased);
         self.own = repository.and_then(|named| {
-            if tag::component(&named.owner) == ARTIFACT_SPACE {
-                return Err(SeamError::refused(
-                    &self.source,
-                    Why::Said,
-                    Some(format!(
-                        "the owner {} of the repository {named} is written {ARTIFACT_SPACE}, \
-                         and {}/{}/{ARTIFACT_SPACE}/ is the artifact space, which the \
-                         repository's own would share",
-                        named.owner, self.host, self.root
-                    )),
-                ));
+            let owner = tag::component(&named.owner);
+            for (space, called) in [
+                (ARTIFACT_SPACE, "the artifact space"),
+                (UPSTREAM_SPACE, "the upstream space"),
+            ] {
+                if owner == space {
+                    return Err(SeamError::refused(
+                        &self.source,
+                        Why::Said,
+                        Some(format!(
+                            "the owner {} of the repository {named} is written {space}, and \
+                             {}/{}/{space}/ is {called}, which the repository's own would share",
+                            named.owner, self.host, self.root
+                        )),
+                    ));
+                }
             }
             self.under(
                 &[named.owner.as_str(), named.name.as_str()],
@@ -968,6 +987,20 @@ impl Registry {
     /// the artifact space answers the binding's answer where the store is
     /// bound for no repository.
     fn place(&self, name: &Name) -> SeamResult<Place> {
+        // A kept public package's name is the tag of its version in
+        // `upstream/<ecosystem>/<name>` under the root, escaped as an
+        // artifact's is
+        // (timber-reads-public-packages-through-a-pull-through-cache).
+        if let Some((ecosystem, package, version)) = name.as_upstream() {
+            return Ok(Place {
+                repository: self.under(
+                    &[UPSTREAM_SPACE, ecosystem.as_str(), package.as_str()],
+                    &format!("the name {name}"),
+                )?,
+                tag: self.tag(&Name::new(version.as_str()))?,
+                space: Space::Upstream,
+            });
+        }
         if let Some((ecosystem, artifact, version)) = name.as_artifact() {
             return Ok(Place {
                 repository: self.under(
@@ -1832,7 +1865,11 @@ impl Store for Registry {
     /// repository's own, each repository the subject was reached in, and,
     /// for timber's index, its component's repository and each of its
     /// artifacts' names' repositories, read from the index's own
-    /// annotations; and the one a read found it in. Each is written only
+    /// annotations; and the one a read found it in. A kept public
+    /// package's artifact is reached through its upstream name, so the
+    /// upstream space's repository is among those it was reached in, and
+    /// a claim on it is written there too
+    /// (timber-reads-public-packages-through-a-pull-through-cache). Each is written only
     /// where the attestation is missing, and listed in the subject's
     /// referrers tag where the registry answers the push with no
     /// `OCI-Subject`. Held already only where every holder held it, so an
@@ -1910,9 +1947,14 @@ impl Store for Registry {
     /// bound has passed, and nothing is retried
     /// (a-store-profile-declares-whether-its-names-take-a-condition,
     /// the-registry-store-checks-a-tag-before-and-after-its-put,
-    /// a-name-moves-only-from-the-digest-it-is-expected-at). A make is a
-    /// write: the binding's answer where the store is bound for no
-    /// repository, an artifact's name among them, with nothing written.
+    /// a-name-moves-only-from-the-digest-it-is-expected-at). A kept public
+    /// package's name at its artifact holds the artifact, its config and
+    /// layer blobs and its attestations in the upstream space's
+    /// repository before the tag is put, mounted or uploaded
+    /// (timber-reads-public-packages-through-a-pull-through-cache). A make
+    /// is a write: the binding's answer where the store is bound for no
+    /// repository, an artifact's or an upstream name among them, with
+    /// nothing written.
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.own()?;
         let place = self.place(name)?;
@@ -3273,6 +3315,154 @@ mod tests {
                         assert!(said.contains(&format!("the owner {owner} ")), "{said}");
                         assert!(
                             said.contains(&format!("{}/artifact/ ", stub.repository("acme/store"))),
+                            "{said}"
+                        );
+                    }
+                    other => panic!("the owner {owner} answered {other:?}"),
+                }
+            }
+            assert_eq!(writes(&stub, 0), Vec::<String>::new());
+            assert_eq!(stub.repositories(), Vec::<String>::new());
+        }
+    }
+
+    // Requirement: A public package's upstream name is a tag of a
+    // repository of its own
+
+    /// `left-pad` 1.3.0's bytes and artifact put into `store`, a claim
+    /// attached to the artifact, and its upstream name made at it, as a
+    /// fetch keeps it; the artifact's digest, its config's and its
+    /// layer's, the claim and the name.
+    fn kept(store: &Registry) -> (Digest, Vec<Digest>, Envelope, Name) {
+        let layer = store.put_bytes(b"left-pad 1.3.0").unwrap().digest;
+        let artifact = store
+            .put_artifact(&Manifest::Artifact {
+                meta: ArtifactMeta::new(
+                    Ecosystem::new("npm"),
+                    EcosystemName::new("left-pad"),
+                    Version::new("1.3.0"),
+                )
+                .unwrap(),
+                layers: vec![layer.clone()],
+            })
+            .unwrap()
+            .digest;
+        let fetched = claim("the fetch of left-pad 1.3.0");
+        store.attach(&artifact, &fetched).unwrap();
+        let name = timber_seams::upstream_name(
+            &Ecosystem::new("npm"),
+            &EcosystemName::new("left-pad"),
+            &Version::new("1.3.0"),
+        );
+        store.name(&name, &artifact, None).unwrap();
+        (artifact, vec![layer], fetched, name)
+    }
+
+    #[test]
+    fn a_kept_package_is_named_in_the_upstream_space() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let app = store_for(&stub, "acme", "app");
+        let (artifact, layers, fetched, name) = kept(&app);
+        let space = "acme/store/upstream/npm/left-pad";
+        let held = stub
+            .held(space)
+            .expect("the upstream space holds no repository");
+        assert_eq!(held.tags.get("1.3.0"), Some(&artifact));
+        assert!(
+            held.manifests.contains_key(&artifact),
+            "{space} lacks the artifact"
+        );
+        for layer in &layers {
+            assert!(
+                held.blobs.contains_key(layer),
+                "{space} lacks the layer {layer}"
+            );
+        }
+        let config = match app.read(&artifact).unwrap() {
+            Held::Manifest(Manifest::Artifact { .. }) => held
+                .blobs
+                .keys()
+                .find(|b| !layers.contains(b))
+                .cloned()
+                .expect("the upstream space holds no config"),
+            other => panic!("the artifact reads as {other:?}"),
+        };
+        assert!(held.blobs.contains_key(&config));
+
+        let site = store_for(&stub, "acme", "site");
+        let (_, asked) = asked_while(&stub, || {
+            assert_eq!(site.resolve(&name), Ok(artifact.clone()));
+            assert!(matches!(
+                site.read(&artifact),
+                Ok(Held::Manifest(Manifest::Artifact { .. }))
+            ));
+            assert_eq!(
+                site.read(&layers[0]),
+                Ok(Held::Bytes(b"left-pad 1.3.0".to_vec()))
+            );
+            assert_eq!(site.claims_of(&artifact), Ok(vec![fetched.clone()]));
+        });
+        assert_eq!(asked, [space], "the kept package was read from elsewhere");
+
+        // A claim attached through the name is written beside the artifact
+        // where it is named.
+        let another = claim("another claim on left-pad 1.3.0");
+        site.attach(&artifact, &another).unwrap();
+        assert_eq!(
+            store_for(&stub, "acme", "web").resolve(&name),
+            Ok(artifact.clone())
+        );
+        let referrers = site.claims_of(&artifact).unwrap();
+        assert!(referrers.contains(&another), "{referrers:?}");
+    }
+
+    #[test]
+    fn a_kept_package_is_read_with_no_remote() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (artifact, layers, fetched, name) = kept(&store_for(&stub, "acme", "app"));
+        let unbound = Registry::new(&stub.repository("acme/store")).unwrap();
+        let (_, asked) = asked_while(&stub, || {
+            assert_eq!(unbound.resolve(&name), Ok(artifact.clone()));
+            assert!(matches!(
+                unbound.read(&artifact),
+                Ok(Held::Manifest(Manifest::Artifact { .. }))
+            ));
+            assert_eq!(
+                unbound.read(&layers[0]),
+                Ok(Held::Bytes(b"left-pad 1.3.0".to_vec()))
+            );
+            assert_eq!(unbound.claims_of(&artifact), Ok(vec![fetched]));
+        });
+        assert_eq!(asked, ["acme/store/upstream/npm/left-pad"]);
+        let before = stub.asked().len();
+        match unbound.name(&name, &artifact, None) {
+            Err(SeamError::Absent(a)) => {
+                assert_eq!(a.what, "repository this store is bound for");
+            }
+            other => panic!("a make with no remote answered {other:?}"),
+        }
+        assert_eq!(stub.asked().len(), before, "a store bound for none asked");
+    }
+
+    #[test]
+    fn an_owner_named_upstream_is_refused() {
+        for owner in ["upstream", "Upstream"] {
+            let stub = Stub::start(Behaviour::default(), &[]);
+            let store = store_for(&stub, owner, "npm");
+            for answer in [
+                store.put_bytes(b"site").map(drop),
+                store.name(&Name::new("v1.2.0"), &Digest::of(b"an index"), None),
+            ] {
+                match answer {
+                    Err(SeamError::Refused(r)) => {
+                        assert_eq!(r.why, Why::Said);
+                        let said = r.said.unwrap();
+                        assert!(said.contains(&format!("the owner {owner} ")), "{said}");
+                        assert!(
+                            said.contains(&format!(
+                                "{}/upstream/ is the upstream space",
+                                stub.repository("acme/store")
+                            )),
                             "{said}"
                         );
                     }

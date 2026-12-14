@@ -214,7 +214,7 @@ impl Pool {
         host.timber(job, &["push", "--left", "--json"])
     }
 
-    /// A fresh clone, its `origin` named `agentplot/pool` so the keeper
+    /// A fresh clone, its `origin` named `agentplot/pool` so the drive store
     /// keeps its records by that name
     /// (timbers-records-are-events-of-its-store-for-each-drive), bound to
     /// the layout, sluice on `origin` and a key of its own, publishing

@@ -14,9 +14,9 @@ use tempfile::TempDir;
 use timber_seams::{ChannelId, ChannelName, SignerId};
 
 use super::*;
+use crate::profiles::drive_store::drive::job::{self, stand_ins};
+use crate::profiles::drive_store::drive::open;
 use crate::profiles::landing::checkout;
-use crate::profiles::ledger::drive::job::{self, stand_ins};
-use crate::profiles::ledger::drive::open;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::signer::passkey::Passkeys;
 use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
@@ -71,18 +71,30 @@ impl Host {
     }
 
     /// The binding the host's file, or its lack, makes for `command` in
-    /// the repository at `repository`, its keeper the drive `local`'s
+    /// the repository at `repository`, its drive store the drive `local`'s
     /// store in the host's own state folder, synced nowhere, and starting
     /// no serving process.
     fn bind(&self, repository: &Path, command: For) -> SeamResult<Binding> {
+        self.bind_under(repository, command, Some(self.data().as_os_str()))
+    }
+
+    /// [`Host::bind`] with `xdg_data_home` in place of the host's data
+    /// folder. Its drive store is the host's own whatever this process's
+    /// settings say, so a run in a GitHub Actions job binds no job's store.
+    fn bind_under(
+        &self,
+        repository: &Path,
+        command: For,
+        xdg_data_home: Option<&OsStr>,
+    ) -> SeamResult<Binding> {
         bind_in(
             &self.file(),
             Some(&self.home()),
-            Some(self.data().as_os_str()),
+            xdg_data_home,
             repository,
             command,
-            &crate::profiles::ledger::drive::open::local(),
-            &KeeperPlace {
+            &crate::profiles::drive_store::drive::open::local(),
+            &DriveStorePlace {
                 state: self.state(),
                 accounts: None,
                 job: None,
@@ -93,7 +105,7 @@ impl Host {
 }
 
 impl Host {
-    /// The binding for `command` in the job `job`, its keeper the drive
+    /// The binding for `command` in the job `job`, its drive store the drive
     /// `d1`'s store in the host's own state folder.
     fn bind_job(&self, repository: &Path, command: For, job: JobSync) -> SeamResult<Binding> {
         bind_in(
@@ -103,7 +115,7 @@ impl Host {
             repository,
             command,
             &d1(),
-            &KeeperPlace {
+            &DriveStorePlace {
                 state: self.state(),
                 accounts: None,
                 job: Some(job),
@@ -223,6 +235,117 @@ fn the_modules_files_are_read_as_written() {
                 .join(".config/timber/sigstore/signing_config.json"),
         })
     );
+}
+
+// Requirement: The file names an upstream for each ecosystem the
+// pull-through cache serves
+
+/// `[cache.npm]` and `[cache.cargo]` are read as written, each upstream
+/// for its ecosystem
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn two_upstreams_are_read_as_written() {
+    let host = Host::new();
+    host.write(
+        "[cache.npm]\nupstream = \"https://registry.npmjs.org\"\n\n\
+         [cache.cargo]\nupstream = \"sparse+https://index.crates.io/\"\n",
+    );
+    assert_eq!(
+        host.read().unwrap().upstreams,
+        BTreeMap::from([
+            (
+                Ecosystem::new("cargo"),
+                Upstream::new("sparse+https://index.crates.io/")
+            ),
+            (
+                Ecosystem::new("npm"),
+                Upstream::new("https://registry.npmjs.org")
+            ),
+        ])
+    );
+}
+
+// Requirement: A `[cache]` the file leaves out binds no upstream
+
+/// A host with no file, and a file naming no `[cache]`, bind no
+/// upstream; one naming `[cache.npm]` alone binds none for Cargo.
+#[test]
+fn no_cache_table_binds_no_upstream() {
+    let host = Host::new();
+    assert_eq!(host.read().unwrap().upstreams, BTreeMap::new());
+    host.write("[store]\nlayout = \"/srv/timber/layout\"\n");
+    assert_eq!(host.read().unwrap().upstreams, BTreeMap::new());
+    host.write("[cache.npm]\nupstream = \"http://127.0.0.1:4873\"\n");
+    assert_eq!(
+        host.read().unwrap().upstreams,
+        BTreeMap::from([(
+            Ecosystem::new("npm"),
+            Upstream::new("http://127.0.0.1:4873")
+        )])
+    );
+}
+
+// Requirement: Sync and a served miss alone carry the upstreams and sign
+// a fetch
+
+/// A host whose file names `[signing]` for `box` and `[cache.npm]` binds
+/// sync with npm's upstream and `box` to sign a fetch, and verify and
+/// status with no upstream
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn upstreams_are_carried_to_sync_alone() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    own_public_half(&host);
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [signing]\nsigner = \"box\"\nkey = \"~/.config/timber/signing\"\n\n\
+         [cache.npm]\nupstream = \"https://registry.npmjs.org\"\n",
+        layout.display()
+    ));
+    let sync = host.bind(host.dir.path(), For::Sync).unwrap();
+    assert_eq!(
+        sync.upstreams,
+        BTreeMap::from([(
+            Ecosystem::new("npm"),
+            Upstream::new("https://registry.npmjs.org")
+        )])
+    );
+    assert_eq!(sync.signer, Some(SignerId::new("box")));
+    for command in [For::Verify, For::Status] {
+        let binding = host.bind(host.dir.path(), command).unwrap();
+        assert_eq!(binding.upstreams, BTreeMap::new(), "{command:?}");
+    }
+}
+
+/// A host whose file names `[cache.npm]` and no `[signing]` binds sync
+/// with npm's upstream and no signer that signs, and reads or makes no
+/// given host key for it.
+#[test]
+fn upstreams_and_no_signer_bind_no_key() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [cache.npm]\nupstream = \"https://registry.npmjs.org\"\n",
+        layout.display()
+    ));
+    let sync = host.bind(host.dir.path(), For::Sync).unwrap();
+    assert_eq!(
+        sync.upstreams,
+        BTreeMap::from([(
+            Ecosystem::new("npm"),
+            Upstream::new("https://registry.npmjs.org")
+        )])
+    );
+    assert_eq!(sync.signer, None);
+    assert!(
+        !host.data().join(profiles::signer::HOST_KEY).exists(),
+        "sync made the given host key"
+    );
+    assert!(!host.data().exists(), "sync wrote under the data directory");
 }
 
 // Requirement: The file names the credentials a target's tool reads
@@ -376,7 +499,7 @@ fn claim() -> timber_seams::Claim {
 }
 
 #[test]
-fn a_file_naming_no_ledger_binds_the_keeper_to_the_drives_store() {
+fn a_file_naming_no_drive_store_binds_the_drive_store_to_the_drives_store() {
     let host = Host::new();
     let repo = repository(&host);
     named_acme_app(&repo);
@@ -385,18 +508,18 @@ fn a_file_naming_no_ledger_binds_the_keeper_to_the_drives_store() {
     let binding = host.bind(&repo, For::Publish).unwrap();
     assert!(
         !host.state().join("stores").exists(),
-        "binding the keeper opened its store"
+        "binding the drive store opened its store"
     );
-    match binding.seams.ledger.chain(&stable()) {
+    match binding.seams.drive_store.chain(&stable()) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source.seam, Seam::Ledger);
+            assert_eq!(a.source.seam, Seam::DriveStore);
             assert!(a.what.contains("stable"), "{a:?}");
         }
-        other => panic!("the keeper answered {other:?}"),
+        other => panic!("the drive store answered {other:?}"),
     }
     assert!(
         host.state().join("stores").join("timber_local").exists(),
-        "the keeper is not the drive local's store in the state folder"
+        "the drive store is not the drive local's store in the state folder"
     );
     let refs = git2::Repository::open(&repo).unwrap();
     assert!(
@@ -404,7 +527,7 @@ fn a_file_naming_no_ledger_binds_the_keeper_to_the_drives_store() {
             .unwrap()
             .next()
             .is_none(),
-        "the keeper wrote a ref of the repository"
+        "the drive store wrote a ref of the repository"
     );
     assert!(binding.seams.targets.is_empty());
     let ecosystems: Vec<&str> = binding
@@ -672,7 +795,7 @@ fn repository(host: &Host) -> PathBuf {
 }
 
 /// `repo`'s remote `origin` set to an address naming `acme/app`, so its
-/// keeper keeps that repository's records.
+/// drive store keeps that repository's records.
 fn named_acme_app(repo: &Path) {
     git2::Repository::open(repo)
         .unwrap()
@@ -1129,7 +1252,7 @@ fn a_clone_reads_origin_beside_another_remote() {
 }
 
 // Requirement: A table the file leaves out is bound to its given profile,
-// the keeper timber's store for the drive
+// the drive store timber's store for the drive
 
 /// The binding the host makes for a promote in `repo`, its given layout
 /// made first, since a promote never makes it.
@@ -1151,27 +1274,30 @@ fn refs(repo: &Path) -> Vec<String> {
     names
 }
 
-/// That `binding`'s keeper answers `stable`'s chain from the drive
+/// That `binding`'s drive store answers `stable`'s chain from the drive
 /// `local`'s store in `host`'s state folder, holding none, with no ref of
 /// the repository at `repo` fetched or written: no remote is reached for
 /// a chain.
 fn reads_the_drives_store(host: &Host, repo: &Path, binding: &Binding) {
     let before = refs(repo);
-    match binding.seams.ledger.chain(&stable()) {
+    match binding.seams.drive_store.chain(&stable()) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source, Source::new(Seam::Ledger, "drive, timber_local"));
+            assert_eq!(
+                a.source,
+                Source::new(Seam::DriveStore, "drive, timber_local")
+            );
         }
-        other => panic!("the keeper answered {other:?}"),
+        other => panic!("the drive store answered {other:?}"),
     }
     assert!(
         host.state().join("stores").join("timber_local").exists(),
-        "the keeper is not the drive local's store in the state folder"
+        "the drive store is not the drive local's store in the state folder"
     );
     assert_eq!(refs(repo), before, "a chain's read fetched or wrote a ref");
 }
 
 #[test]
-fn no_ledger_table_keeps_the_chain_in_the_drives_store_and_reaches_no_remote() {
+fn a_file_with_no_drive_store_keeps_the_chain_in_the_drives_store_and_reaches_no_remote() {
     let host = Host::new();
     let (repo, _) = committed(&host, None);
     git2::Repository::open(&repo)
@@ -1202,7 +1328,7 @@ fn given_signer(host: &Host) -> SignerId {
 /// That `binding`, in `repo`, a repository with no remote and no file
 /// of the landing's own, at `head`, is bound to the given profiles: the
 /// given layout, a plain branch reading the repository's own refs, the
-/// keeper the drive's store, which keeps no records for a checkout whose
+/// drive store the drive's store, which keeps no records for a checkout whose
 /// remote names no repository, every signer profile, and the host's own
 /// publish telling its gate.
 fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams::Revision) {
@@ -1215,20 +1341,20 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
         landing_source(binding.seams.landing.as_ref(), repo),
         branch()
     );
-    unnamed_keeper(binding);
+    unnamed_drive_store(binding);
     assert_eq!(binding.seams.signers.len(), 4);
 }
 
-/// That `binding`'s keeper, in a checkout whose remote names no
+/// That `binding`'s drive store, in a checkout whose remote names no
 /// repository, answers unreadable naming the landing's remote, its store
 /// unopened.
-fn unnamed_keeper(binding: &Binding) {
-    match binding.seams.ledger.chain(&stable()) {
+fn unnamed_drive_store(binding: &Binding) {
+    match binding.seams.drive_store.chain(&stable()) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger);
+            assert_eq!(u.source.seam, Seam::DriveStore);
             assert!(u.what.contains("landing's remote"), "{u:?}");
         }
-        other => panic!("the keeper of no named repository answered {other:?}"),
+        other => panic!("the drive store of no named repository answered {other:?}"),
     }
 }
 
@@ -1280,7 +1406,7 @@ fn status_with_no_file_binds_the_given_landing_and_the_drives_store_and_makes_no
         remote_read(&host, binding.seams.landing.as_ref(), &head).as_deref(),
         Some("origin")
     );
-    unnamed_keeper(&binding);
+    unnamed_drive_store(&binding);
     assert_eq!(binding.store, given_store(&host));
     // A host that never published has no given layout: the store answers
     // every operation with the opening's words, and none is made.
@@ -1309,7 +1435,7 @@ fn a_registry_alone_binds_it_and_the_given_rest() {
         landing_source(binding.seams.landing.as_ref(), &repo),
         branch()
     );
-    unnamed_keeper(&binding);
+    unnamed_drive_store(&binding);
     assert_eq!(binding.signer, Some(given_signer(&host)));
     assert!(
         !host.data().exists(),
@@ -1340,7 +1466,7 @@ fn the_given_layout_and_key_are_under_the_data_directory_or_the_home() {
     );
     let home = host.home().join(".local/share/timber/layout");
     for data in [None, Some(OsStr::new(""))] {
-        let binding = bind(&host.file(), Some(&host.home()), data, &repo, For::Publish).unwrap();
+        let binding = host.bind_under(&repo, For::Publish, data).unwrap();
         assert_eq!(
             binding.store,
             Source::new(Seam::Store, format!("layout {}", home.display()))
@@ -1540,7 +1666,7 @@ fn prunes_registry_store_reaches_the_cache_repository_alone() {
 }
 
 #[test]
-fn prune_binds_no_ledger_and_reaches_no_signer() {
+fn prune_binds_no_drive_store_and_reaches_no_signer() {
     let host = Host::new();
     let repo = repository(&host);
     let layout = host.dir.path().join("layout");
@@ -1560,12 +1686,12 @@ fn prune_binds_no_ledger_and_reaches_no_signer() {
         }
     }
     let stable = ChannelId::new(None, ChannelName::new("stable"));
-    match binding.seams.ledger.chain(&stable) {
+    match binding.seams.drive_store.chain(&stable) {
         Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source.seam, Seam::Ledger);
-            assert!(a.what.contains("binding of the keeper"), "{a:?}");
+            assert_eq!(a.source.seam, Seam::DriveStore);
+            assert!(a.what.contains("binding of the drive store"), "{a:?}");
         }
-        other => panic!("prune's ledger answered {other:?}"),
+        other => panic!("prune's drive store answered {other:?}"),
     }
     assert!(binding.seams.projections.is_empty());
     assert!(binding.seams.targets.is_empty());

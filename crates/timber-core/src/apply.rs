@@ -12,7 +12,7 @@
 //! The installation, its channel and its target are learned through the
 //! policy seam alone, at the governed branch's landed head
 //! (the-policy-is-read-from-a-landed-revision); the channel's head
-//! through the ledger seam alone, read from its chain and never from the
+//! through the drive store alone, read from its chain and never from the
 //! channel's name in the store (a-channels-head-is-read-from-its-chain);
 //! the target through the binding's maker where the policy carries the
 //! repository's definition of the adapter the installation's `target`
@@ -34,7 +34,7 @@
 //! target's report names the index applied, and, where the installation
 //! ran the head already, only where its newest report names another
 //! index or none, so a report the store failed to hold is made again and
-//! one held is never made twice. A chain the ledger answers as last read
+//! one held is never made twice. A chain the drive store answers as last read
 //! is not applied from, since its head may be behind the one held and an
 //! apply from it could take the installation back
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). What
@@ -51,7 +51,7 @@ use timber_seams::{
 
 use crate::check::{self, Subject};
 use crate::counted::{self, Waits};
-use crate::ledger::{held, listed, promotion_of};
+use crate::promotion::{held, listed, promotion_of};
 use crate::{
     acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
     History, Landed, Promotion, Refusing, BOUND, LOCAL,
@@ -167,22 +167,22 @@ fn policy() -> Source {
     Source::new(Seam::Policy, BOUND)
 }
 
-fn ledger() -> Source {
-    Source::new(Seam::Ledger, BOUND)
+fn drive_store() -> Source {
+    Source::new(Seam::DriveStore, BOUND)
 }
 
-/// The head of `channel`'s chain as the ledger holds it now: its
+/// The head of `channel`'s chain as the drive store holds it now: its
 /// envelope, the promotion it holds, and the promotion before it, none
 /// where the head is the chain's first; absent naming the channel where
-/// the ledger holds none, and unreadable naming the chain, with the
-/// ledger's words, where the ledger answered it as last read
+/// the drive store holds none, and unreadable naming the chain, with the
+/// drive store's words, where the drive store answered it as last read
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
 fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
-    let chain = held(seams.ledger.as_ref(), channel_id)?;
+    let chain = held(seams.drive_store.as_ref(), channel_id)?;
     let Some((envelope, before)) = chain.split_last() else {
         return Err(SeamError::absent(
-            &ledger(),
+            &drive_store(),
             format!("head of the chain of {channel_id}"),
         ));
     };
@@ -230,7 +230,7 @@ struct Head {
 /// report claim is its part of the answer, the convergence answered as
 /// made (absent-refused-and-unreadable-are-three-answers).
 ///
-/// A refusal is recorded through the keeper as a refusal of the act
+/// A refusal is recorded through the drive store as a refusal of the act
 /// `apply`, naming the branch, the installation, its component, the channel
 /// it follows and the version and index it was to apply where the apply
 /// learned them, after the answer is made
@@ -244,7 +244,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
         ..Refusing::of(Act::Apply, ask.at)
     };
     let answer = applying(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
 /// The apply `ask` names, unrecorded, `refusing` naming what it learned.
@@ -327,7 +327,7 @@ fn applying(
     // 4: the head's move checked as every move is, before the target is
     // asked anything: its signer one the channel's policy at the landed
     // head names for its kind of move, a person's through the channel's
-    // counted approvers, read from the policy seam and the keeper with no
+    // counted approvers, read from the policy seam and the drive store with no
     // service
     // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
     // made in the run its kind asks, the
@@ -379,7 +379,7 @@ fn applying(
         head_move.before.as_ref(),
         &head_move.promotion,
     )?;
-    check::held_by(seams.ledger.as_ref(), &listed, &index)?;
+    check::held_by(seams.drive_store.as_ref(), &listed, &index)?;
     let moved = Moved {
         version: version.clone(),
         index: index.clone(),
@@ -507,12 +507,12 @@ fn reported(
     // Where nothing was applied: the newest report, among those that
     // count through the signers the policy lets report, answered where it
     // names the head already.
-    // The keeper's report the store lacks beside its index, its attach
+    // The drive store's report the store lacks beside its index, its attach
     // refused at the apply that made it, attached again, byte for byte, so
     // none is made twice (timber-records-a-report-before-it-attaches-it).
     if c.already {
         let reporters = reporters(seams, c.at_head)?;
-        let reports = acted_reports(seams.ledger.as_ref(), installation, &c.component.name)?;
+        let reports = acted_reports(seams.drive_store.as_ref(), installation, &c.component.name)?;
         match newest_of(seams, &reporters, &reports) {
             Ok(counted) if counted.newest.report.index == *c.index => {
                 let kept = reports
@@ -565,16 +565,18 @@ fn reported(
         .first()
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
     let envelope = signer.sign(&claim, &ask.signer)?;
-    // Recorded before it is attached: a keeper that cannot record it
+    // Recorded before it is attached: a drive store that cannot record it
     // leaves it unattached, its words the report's answer
     // (timber-records-a-report-before-it-attaches-it).
-    seams.ledger.record(&Record::Report(InstallationReport {
-        installation: installation.clone(),
-        component: c.component.name.clone(),
-        channel: c.installation.channel.name.clone(),
-        index: c.index.clone(),
-        envelope: envelope.clone(),
-    }))?;
+    seams
+        .drive_store
+        .record(&Record::Report(InstallationReport {
+            installation: installation.clone(),
+            component: c.component.name.clone(),
+            channel: c.installation.channel.name.clone(),
+            index: c.index.clone(),
+            envelope: envelope.clone(),
+        }))?;
     seams.store.attach(c.index, &envelope)?;
     Ok(envelope.digest())
 }

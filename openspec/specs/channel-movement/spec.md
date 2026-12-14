@@ -54,7 +54,7 @@ slash and its name.
 #### Scenario: Two components' `beta`
 
 - **WHEN** a repository declares `lib` and `web` and both components' `beta` are promoted
-- **THEN** the ledger holds two chains and the store two names, `channel/lib/beta` and `channel/web/beta`, and neither chain holds the other's claims
+- **THEN** the drive store holds two chains and the store two names, `channel/lib/beta` and `channel/web/beta`, and neither chain holds the other's claims
 
 #### Scenario: No component declared
 
@@ -189,21 +189,27 @@ manual channel (C.10). No line SHALL widen who signs
 
 ### Requirement: Who may ask for a channel
 
-A manual channel SHALL move only by a person's move, signed by one of
-its approvers, or by a member `[signers]` lets claim a promotion where
-it names none. A person's move of an auto channel, the way a wrong move
-is undone (34), SHALL be signed by a member `[signers]` lets claim a
-promotion. A line SHALL narrow who may ask and never widen who signs
-(C.10, `a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
+A manual channel SHALL move only by a person's move, signed by a member
+`[signers]` lets claim a promotion where it names no approvers. Where it
+names teams, timber reads no team's members, so the move SHALL be
+refused naming them (`a-gate-counts-an-approval-only-from-its-teams`). A
+person's move of an auto channel (34) SHALL be signed by such a member.
+A line SHALL narrow who may ask and never widen who signs (C.10,
+`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 
 #### Scenario: stable narrowed to one asker
 
-- **WHEN** `[signers.ops]` and `[signers.desk]` are members that may both claim a promotion, `[channels.stable]` names `approvers = ["ops"]`, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `desk` signed
-- **THEN** the record is refused naming `desk` as the signer and `ops` as who may sign, and nothing is appended
+- **WHEN** `[signers.ops]` and `[signers.desk]` are members that may both claim a promotion, `[channels.stable]` names `approvers = ["@release"]`, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `desk` signed
+- **THEN** the record is refused naming `stable` and the team `@release`, and nothing is appended
 
 #### Scenario: The approver asks
 
-- **WHEN** the same policy, and `timber promote --signed` is given the same move signed by `ops`
+- **WHEN** the same policy, and `timber promote --signed` is given the same move signed by `ops`, a member of `@release` in the account
+- **THEN** the record is refused naming `stable` and `@release`, since timber reads no team's members, and nothing is appended
+
+#### Scenario: A member asks where stable names no approvers
+
+- **WHEN** `[signers.ops]` is the one member that may claim a promotion, `[channels.stable]` names no approvers, and `timber promote --signed` is given the same move signed by `ops`
 - **THEN** `stable` moves, its claim the one `ops` signed, naming `person` as its asker's kind
 
 #### Scenario: lts moves only at an asking
@@ -321,8 +327,8 @@ boomdrivedev/blueprints 088430c).
 
 #### Scenario: Two approvers on prod
 
-- **WHEN** the manual installation `prod` names `stable` and `approvers = ["ci", "ops"]`
-- **THEN** the channel `prod` takes `ci` and `ops` as the signers that may ask for it
+- **WHEN** the manual installation `prod` names `stable` and `approvers = ["@release", "@ops"]`
+- **THEN** the channel `prod` takes the teams `@release` and `@ops` as its approvers
 
 ### Requirement: A line under an installation's channel names no approvers
 
@@ -332,7 +338,7 @@ it is written on the installation (C.10).
 
 #### Scenario: A line under prod naming approvers
 
-- **WHEN** `[channels.prod]` names `approvers = ["ci"]` while the manual installation `prod` names `stable`
+- **WHEN** `[channels.prod]` names `approvers = ["@release"]` while the manual installation `prod` names `stable`
 - **THEN** the channels are unreadable naming `[channels.prod]`
 
 ### Requirement: A given channel's promoters sign the policy's moves of it
@@ -355,7 +361,7 @@ any other signer SHALL be refused naming the promotion and those signers
 - **WHEN** `[signers]` lets `main` alone claim a promotion, `[channels.beta]` requires a verdict signed by `laptop`, and `timber follow` signing as `laptop` runs on a published version
 - **THEN** `beta`'s move is refused naming the promotion and `main`, and nothing is appended
 
-### Requirement: The policy's move and the ledger learn a channel through the answer
+### Requirement: The policy's move and the drive store learn a channel through the answer
 
 The policy's move SHALL find the auto channels it moves, and each move
 the channel, its promotion policy, its binding and who may sign it,
@@ -388,8 +394,8 @@ make no channel.
 
 #### Scenario: Who may say yes to prod
 
-- **WHEN** the manual installation `prod` names `stable` and `approvers = ["ci"]`
-- **THEN** `prod` is listed bound to `stable`, and its policy names `ci` as the one signer that may ask for it
+- **WHEN** the manual installation `prod` names `stable` and `approvers = ["@release"]`
+- **THEN** `prod` is listed bound to `stable`, and its policy names the team `@release` as its approvers
 
 ### Requirement: An after installation has a channel bound to theirs
 
