@@ -1588,8 +1588,20 @@ fn s12_the_installations_answered_again_from_the_drive_stores_reports(world: &Fa
         "the rebuild did not record each report the store holds"
     );
     let rebuilt = asked(world);
+    // Where each version runs is read as the installations answer it, and
+    // each following the empty stable runs none of them.
+    let mut was = before.published.clone();
+    if let Ok(was) = &mut was {
+        for shown in was
+            .components
+            .iter_mut()
+            .flat_map(|c| c.versions.iter_mut())
+        {
+            shown.runs = Some(Ok(vec![]));
+        }
+    }
     assert_eq!(
-        rebuilt.published, before.published,
+        rebuilt.published, was,
         "the record's part answered otherwise once rebuilt"
     );
     for name in [SRV, EU] {

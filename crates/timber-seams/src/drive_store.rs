@@ -910,6 +910,7 @@ mod tests {
             bound_to: bound_to.map(ChannelName::new),
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         }
     }
 

@@ -686,6 +686,7 @@ fn beta_of_ci_and_desk() -> (DeclaredChannel, Required) {
             bound_to: None,
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         },
         Required::Channel {
             claims: vec![],
@@ -828,6 +829,7 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
         bound_to: Some(ChannelName::new("first")),
         after: vec![InstallationName::new("first")],
         prereleases: false,
+        followers_see: vec![],
     };
     let Err(SeamError::Refused(r)) =
         check::may_sign(&second, &policy, &SignerId::new("ci"), Asker::Person, None)

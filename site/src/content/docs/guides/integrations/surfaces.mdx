@@ -35,8 +35,12 @@ store, and the store's sync: no backend, or whether it is connected,
 how many events wait to go, and the cloud's refusal of a push or of the
 token, in the cloud's words. It names the branch and the landed revision
 its policy was read at, and then, for each channel the policy declares
-(131), its component, the channel it is bound to where it is one, and
-the version it is at or that it is empty (31). Below each version is
+(131), its component, the channel it is bound to where it is one, the
+installations its followers see where its policy names any, as
+`followers see production and staging` at the end of its line, and the
+version it is at or that it is empty (31). Status is the publisher's own
+read, so it shows every installation, whichever a channel's followers
+see. Below each version is
 the chain of promotions that put it there, newest first: the version it
 moved from, who signed the move and its kind, the policy's or a
 person's, when, and the claim (33). Beneath each promotion
@@ -126,15 +130,39 @@ carries the key's public half (C.7).
 
 The second part is what was published, from the publishes timber's
 store for the drive holds, absent on a drive no publish recorded in
-(61). A chain that cannot be read, a fork the drive store refuses and a
+(61). Beneath each version's line, above its notes, is each installation
+that runs it, and since when:
+
+```text
+published from this host
+  repository 0.4.0 (v0.4.0) from 9a1e… on main: index sha256:… in …
+    runs on production since 2026-12-05T14:02:11Z
+    runs on staging since 2026-12-04T09:00:00Z
+    ## [0.4.0] - 2026-12-04
+    …
+```
+
+A version names each installation of its component whose newest counted
+report names the version's index, the report the installation's own
+line reads, so the two never disagree; since when is the time its
+target says it converged (43, 91, 98). An installation whose reports
+are absent or cannot be read runs no version here, and shows its own
+answer among the installations. Where the installations cannot be read,
+nothing prints beneath a version, since the installations part says why
+once. A chain that cannot be read, a fork the drive store refuses and a
 channel never promoted are three answers, each carrying the store's own
 words, and one channel's or one
 installation's answer leaves every other shown (58, 59).
 `timber status --json` prints the same answer as one document, each
 installation carrying what runs its apply as `applied_by`, one key, `ci`,
 `kind` or `schedule`, whose value is the name, as the policy file writes
-`runs`, and no `applied_by` where it names none; and asking reaches no
-signer and no target and writes nothing but the host's copies (60).
+`runs`, and no `applied_by` where it names none. Each channel carries
+`followers_see`, the installations its followers see, and none where it
+names none. Each version published carries `runs` in the one answer
+form: a list of `installation`, `converged_at` and `at`, the moment of
+the apply that reported it, or the installations part's answer where it
+is not answered. Asking reaches no signer and no target and writes
+nothing but the host's copies (60).
 
 ## The pages
 

@@ -357,7 +357,9 @@ const GIVEN_KEYS: [&str; 6] = [
 /// reads of one, and `on` and `on_each_publish`, read only to refuse
 /// them
 /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
-const CHANNEL_KEYS: [&str; 8] = [
+/// `followers_see` is among them and not among [`GIVEN_KEYS`]: a fragment
+/// knows no repository's installations.
+const CHANNEL_KEYS: [&str; 9] = [
     "require",
     "policy",
     "bound_to",
@@ -366,6 +368,7 @@ const CHANNEL_KEYS: [&str; 8] = [
     "approvers",
     "held",
     "on",
+    "followers_see",
 ];
 
 /// The policy seam bound to the policy file of the repository at a path,
@@ -435,9 +438,11 @@ struct AudienceTable {
 /// A channel's table in force: the claims it requires, in order, none
 /// where it names none, its promotion policy as written, the channel it
 /// is bound to (a-channel-is-its-component-and-its-name), whether it
-/// takes prereleases and who may ask for it; `on_each_publish`, `held`
-/// and `on` are read only to refuse them. Its other keys are its
-/// readers'.
+/// takes prereleases, who may ask for it, and `followers_see`, the
+/// installations its followers see, as written until [`followers_of`]
+/// reads it (a-follow-carries-where-the-publisher-runs-each-version);
+/// `on_each_publish`, `held` and `on` are read only to refuse them. Its
+/// other keys are its readers'.
 #[derive(Clone, Deserialize)]
 struct ChannelTable {
     #[serde(default)]
@@ -449,6 +454,7 @@ struct ChannelTable {
     approvers: Option<Vec<String>>,
     held: Option<bool>,
     on: Option<bool>,
+    followers_see: Option<toml::Value>,
 }
 
 /// An installation's table, the file's own words and no others: the
@@ -536,20 +542,34 @@ impl Movement {
             bound_to: self.bound_to,
             after: self.after,
             prereleases: self.prereleases,
+            followers_see: vec![],
         }
     }
 }
 
-/// A channel as the table in force resolves it: how it moves, where it
-/// comes from, the table that says so, the claims written for it, by its
-/// own table or a line under it, and who may ask for it, none where any
-/// asker may.
+/// A channel as the table in force resolves it: how it moves, the
+/// installations its followers see, which change nothing of how it moves,
+/// where it comes from, the table that says so, the claims written for it,
+/// by its own table or a line under it, and who may ask for it, none where
+/// any asker may.
 struct Resolved {
     moves: Movement,
+    followers_see: Vec<InstallationName>,
     origin: Origin,
     table: String,
     require: Vec<Entry>,
     approvers: Vec<Team>,
+}
+
+impl Resolved {
+    /// `channel` as the channels answer lists it: moving as this says,
+    /// with the installations its followers see.
+    fn declared(self, channel: ChannelId) -> DeclaredChannel {
+        DeclaredChannel {
+            followers_see: self.followers_see,
+            ..self.moves.of(channel)
+        }
+    }
 }
 
 /// A channel an installation's words make: the installation's table, the
@@ -1316,7 +1336,13 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         .filter(|n| !table.held.contains(*n))
         .map(String::as_str)
         .collect();
-    let mut tables_of: Vec<(ChannelId, String, ChannelTable, Movement)> = Vec::new();
+    let mut tables_of: Vec<(
+        ChannelId,
+        String,
+        ChannelTable,
+        Movement,
+        Vec<InstallationName>,
+    )> = Vec::new();
     for (component, name, full, keys) in written {
         let key = match (keys.held, keys.on) {
             (Some(_), _) => Some("held"),
@@ -1331,11 +1357,13 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         }
         let moves = gate_of(&full, &keys)?;
         approvers_of(&full, &keys.approvers)?;
+        let followers_see = followers_of(&full, &keys.followers_see)?;
         tables_of.push((
             ChannelId::new(component, ChannelName::new(&name)),
             full,
             keys,
             moves,
+            followers_see,
         ));
     }
 
@@ -1441,14 +1469,17 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // 5: a table under a made channel is a line under it, which may
     // restate its policy and its binding and never changes how it moves,
     // and names no approvers, its installation's words saying both, so it
-    // takes its installation's policy and approvers; every
+    // takes its installation's policy and approvers, and carries its
+    // claims and the installations its followers see, which change
+    // nothing of how it moves; every
     // other is the channel it says, naming approvers only where it is
     // manual, since only a manual channel waits for an approval
     // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     let mut resolved: BTreeMap<ChannelId, Resolved> = BTreeMap::new();
     let off: BTreeSet<ChannelId> = table.off.iter().map(|(id, ..)| id.clone()).collect();
-    let mut lines: BTreeMap<ChannelId, (String, Vec<Entry>)> = BTreeMap::new();
-    for (id, full, keys, moves) in tables_of {
+    let mut lines: BTreeMap<ChannelId, (String, Vec<Entry>, Vec<InstallationName>)> =
+        BTreeMap::new();
+    for (id, full, keys, moves, followers_see) in tables_of {
         if let Some(
             made @ Made {
                 table: inst_table,
@@ -1485,7 +1516,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     id.name
                 ));
             }
-            lines.insert(id, (full, keys.require));
+            lines.insert(id, (full, keys.require, followers_see));
             continue;
         }
         if moves.policy == PromotionPolicy::Auto && keys.approvers.is_some() {
@@ -1502,6 +1533,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             id,
             Resolved {
                 moves,
+                followers_see,
                 origin,
                 approvers: approvers_of(&full, &keys.approvers)?,
                 table: full,
@@ -1517,7 +1549,10 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             approvers,
             after,
         } = made;
-        let (table, require) = lines.remove(&id).unwrap_or((inst_table, Vec::new()));
+        let (table, require, followers_see) =
+            lines
+                .remove(&id)
+                .unwrap_or((inst_table, Vec::new(), Vec::new()));
         resolved.insert(
             id,
             Resolved {
@@ -1527,6 +1562,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     after,
                     prereleases: false,
                 },
+                followers_see,
                 origin: Origin::Made,
                 table,
                 require,
@@ -1537,8 +1573,29 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
 
     // 6: every binding, and every installation's channel, names a channel
     // of its component in force
-    // (a-channel-is-its-component-and-its-name), and no binding is a
-    // cycle.
+    // (a-channel-is-its-component-and-its-name), no binding is a
+    // cycle, and every installation a channel's followers see is one of
+    // its component the file declares, whichever channel it follows
+    // (a-follow-carries-where-the-publisher-runs-each-version).
+    for (id, entry) in &resolved {
+        for seen in &entry.followers_see {
+            let declares = declared
+                .iter()
+                .any(|d| d.name == *seen && d.channel.component == id.component);
+            if !declares {
+                return Err(match &id.component {
+                    None => format!(
+                        "{} names {seen} in followers_see, which [installations] does not declare",
+                        entry.table
+                    ),
+                    Some(c) => format!(
+                        "{} names {seen} in followers_see, which is no installation of {c}",
+                        entry.table
+                    ),
+                });
+            }
+        }
+    }
     let known = |id: &ChannelId| resolved.contains_key(id);
     for (inst_table, scope, channel) in &follows {
         let id = ChannelId::new(scope.clone(), channel.clone());
@@ -1819,6 +1876,42 @@ fn address_of(
         return Err(refused("names a user or a password"));
     }
     Ok(Some(InstallationAddress::new(text)))
+}
+
+/// The form a channel's `followers_see` takes, as an answer that refuses
+/// one says it (a-follow-carries-where-the-publisher-runs-each-version).
+const FOLLOWERS_FORM: &str =
+    "followers_see is a list of installations of the channel's component, each by its name (C.10)";
+
+/// The installations the channel's table `table` names in `followers_see`,
+/// in the order written, each once, a name written again saying nothing
+/// more; none where it names none
+/// (a-follow-carries-where-the-publisher-runs-each-version). Whether each
+/// is an installation of the channel's component is read once every
+/// installation is known. A `followers_see` that is no list, or a list
+/// with an item that is no text, is the words that make the file
+/// unreadable, naming the table and `followers_see`.
+fn followers_of(
+    table: &str,
+    followers_see: &Option<toml::Value>,
+) -> Result<Vec<InstallationName>, String> {
+    let Some(followers_see) = followers_see else {
+        return Ok(Vec::new());
+    };
+    let items = followers_see.as_array().ok_or_else(|| {
+        format!("{table} names followers_see, which is no list, and {FOLLOWERS_FORM}")
+    })?;
+    let mut seen: Vec<InstallationName> = Vec::new();
+    for item in items {
+        let name = item.as_str().ok_or_else(|| {
+            format!("{table} names followers_see, which holds {item}, which is no name, and {FOLLOWERS_FORM}")
+        })?;
+        let name = InstallationName::new(name);
+        if !seen.contains(&name) {
+            seen.push(name);
+        }
+    }
+    Ok(seen)
 }
 
 /// A target's settings as `target.<adapter>` of the table `table` writes
@@ -2306,7 +2399,7 @@ impl AtRevision {
             in_force: resolved
                 .channels
                 .into_iter()
-                .map(|(channel, entry)| entry.moves.of(channel))
+                .map(|(channel, entry)| entry.declared(channel))
                 .collect(),
             held,
         })

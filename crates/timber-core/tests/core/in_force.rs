@@ -80,6 +80,7 @@ fn gate(
         bound_to: bound_to.map(ChannelName::new),
         after: vec![],
         prereleases,
+        followers_see: vec![],
     }
 }
 
