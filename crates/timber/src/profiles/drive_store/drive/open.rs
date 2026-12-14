@@ -23,6 +23,7 @@ use weir_resident::store::{DriveId, OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens};
 
 use super::events::{self, v1};
+use super::job::JobSync;
 use super::{MAKERS, SPOKEN};
 
 /// The store's name: a drive's store is `timber_<drive>`.
@@ -452,20 +453,44 @@ fn sql(query: Result<SqlQuery, QueryBuilderError>) -> Result<SqlStatement, Mater
         .map_err(|e| MaterializeError::Other(e.to_string()))
 }
 
+/// How a drive's store syncs, one way or none: through the `host.toml`
+/// that names the drive on an attached host, or by a GitHub Actions job's
+/// identity, with no `host.toml`
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+/// a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
+#[derive(Clone, Debug)]
+pub enum SyncBy {
+    Host(Attached),
+    Job(JobSync),
+}
+
 /// Opens the drive's store, `stores/timber_<drive>/` of `state`, through
 /// weir-resident on the current runtime, with [`spoken`] and [`schema`],
-/// attached through `attached` where a `host.toml` names the drive, and
-/// with no backend otherwise. Its end runs on `tasks`, when `stop` is
-/// cancelled or the store is shut.
+/// synced as `sync` says: attached through the `host.toml` that names the
+/// drive, or with the job's sync, its origin, its principal and its
+/// source of tokens, for a drive other than `local`, whose source is
+/// never asked; with no backend otherwise. A job whose sync does not read
+/// opens nothing, and its words name the store's folder. Its end runs on
+/// `tasks`, when `stop` is cancelled or the store is shut.
 pub async fn open(
     state: &Path,
     drive: &DriveId,
-    attached: Option<Attached>,
+    sync: Option<SyncBy>,
     tasks: &TaskTracker,
     stop: CancellationToken,
 ) -> Result<OpenStore, OpenError> {
     let mut opening = Opening::new(state, STORE, drive.as_str(), schema(), spoken());
-    opening.attached = attached;
+    match sync {
+        Some(SyncBy::Host(attached)) => opening.attached = Some(attached),
+        Some(SyncBy::Job(_)) if drive.is_local() => {}
+        Some(SyncBy::Job(job)) => {
+            opening.given = Some(job.given().map_err(|why| OpenError::Folder {
+                folder: folder(state, drive),
+                why,
+            })?);
+        }
+        None => {}
+    }
     weir_resident::store::open(opening, tasks, stop).await
 }
 
@@ -478,7 +503,10 @@ mod tests {
 
     use super::*;
     use crate::profiles::drive_store::drive::events::Event;
+    use crate::profiles::drive_store::drive::job;
     use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
+    use crate::profiles::loopback::Loopback;
+    use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
     use timber_seams::{
         Branch, ComponentName, Digest, Envelope, Link, Publish, Record, RepositoryName, Revision,
         Signature, SignerId, Version, IN_TOTO,
@@ -489,10 +517,14 @@ mod tests {
     }
 
     async fn opened(kit: &Kit, drive: &DriveId, attached: Option<Attached>) -> OpenStore {
+        opened_by(kit, drive, attached.map(SyncBy::Host)).await
+    }
+
+    async fn opened_by(kit: &Kit, drive: &DriveId, sync: Option<SyncBy>) -> OpenStore {
         open(
             kit.state(),
             drive,
-            attached,
+            sync,
             kit.tasks().tracker(),
             kit.tasks().token().child_token(),
         )
@@ -604,6 +636,75 @@ mod tests {
             .await;
             assert_eq!(none.health(), SyncHealth::NoBackend);
         });
+    }
+
+    // Requirement: A job syncs its drive's store by its identity
+
+    /// A stand-in of the job's token endpoint that gives no token, so a
+    /// sync's ask sends nothing to its cloud.
+    fn no_token() -> Loopback {
+        Loopback::start(|_| (500, json!({ "message": "no token here" }).to_string()))
+    }
+
+    #[test]
+    fn a_jobs_store_syncs_with_its_object_at_the_jobs_cloud_as_the_job() {
+        let (endpoint, cloud) = (no_token(), job::stand_ins::cloud(404, json!({})));
+        let job = job::stand_ins::standing_in(&endpoint, &cloud);
+        kit::run(Setup::default(), |kit| async move {
+            let d1 = DriveId::new("d1").unwrap();
+            let store = opened_by(&kit, &d1, Some(SyncBy::Job(job))).await;
+            assert_eq!(
+                store.backend(),
+                &Backend::Given {
+                    origin: weir_attach::Origin::of_address(cloud.address()).unwrap(),
+                    principal: "job:gh-repo-7".into(),
+                }
+            );
+        });
+    }
+
+    #[test]
+    fn a_job_that_sets_no_timber_cloud_syncs_with_timbers_cloud() {
+        let endpoint = no_token();
+        let url = format!("{}/token?api-version=2.0", endpoint.address());
+        let job = job::stand_ins::job(&[
+            (job::GITHUB_ACTIONS, "true"),
+            (job::GITHUB_REPOSITORY_ID, "7"),
+            (TOKEN_URL, &url),
+            (TOKEN_BEARER, "the job's bearer"),
+        ])
+        .unwrap();
+        kit::run(Setup::default(), |kit| async move {
+            let d1 = DriveId::new("d1").unwrap();
+            let store = opened_by(&kit, &d1, Some(SyncBy::Job(job))).await;
+            assert_eq!(
+                store.backend(),
+                &Backend::Given {
+                    origin: weir_attach::Origin::of_address("https://app.timber.dev").unwrap(),
+                    principal: "job:gh-repo-7".into(),
+                }
+            );
+        });
+    }
+
+    #[test]
+    fn a_jobs_local_store_has_no_backend_and_asks_its_source_nothing() {
+        let (endpoint, cloud) = (
+            job::stand_ins::token_endpoint(),
+            job::stand_ins::cloud(404, json!({})),
+        );
+        let job = job::stand_ins::standing_in(&endpoint, &cloud);
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened_by(&kit, &local(), Some(SyncBy::Job(job))).await;
+            assert_eq!(store.backend(), &Backend::None);
+            assert_eq!(store.health(), SyncHealth::NoBackend);
+            let input = Event::Published(published()).input().unwrap();
+            store.commit(vec![input]).await.unwrap();
+            assert_eq!(rows(&store, "publishes").len(), 1);
+            store.shut().await.unwrap();
+        });
+        assert!(endpoint.asked().is_empty(), "{:?}", endpoint.asked());
+        assert!(cloud.asked().is_empty(), "{:?}", cloud.asked());
     }
 
     #[test]

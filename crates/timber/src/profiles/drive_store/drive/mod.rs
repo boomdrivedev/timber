@@ -12,6 +12,7 @@ pub mod alone;
 pub mod client;
 #[cfg(test)]
 mod conformance;
+pub mod job;
 pub mod live;
 pub mod open;
 pub mod protocol;

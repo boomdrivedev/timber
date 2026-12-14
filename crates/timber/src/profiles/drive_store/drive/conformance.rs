@@ -29,7 +29,7 @@ use weir_resident::sync::{Attached, AttachedTokens};
 use super::alone::Alone;
 use super::events::{v1, Event};
 use super::live::{encoded, read_of, Keeping, Reading};
-use super::open::{HOST_TOML, LOCAL};
+use super::open::{SyncBy, HOST_TOML, LOCAL};
 use crate::clock::MOMENT;
 
 const GATE: &str = "gate";
@@ -73,7 +73,7 @@ fn moved(channel: &ChannelId, to: u32, predecessor: Option<Digest>, at: u64) -> 
         .unwrap()
 }
 
-fn nth(channel: &ChannelId, n: u32) -> Envelope {
+pub(super) fn nth(channel: &ChannelId, n: u32) -> Envelope {
     let predecessor = (n > 1).then(|| nth(channel, n - 1).digest());
     moved(channel, n, predecessor, 1_767_225_600 + u64::from(n))
 }
@@ -246,7 +246,7 @@ impl DriveStoreRig for DriveRig {
         let alone = Alone::open(
             self.state.path(),
             &self.drive,
-            Some(attached),
+            Some(SyncBy::Host(attached)),
             Keeping::new(&acme("App"), &[]),
             Reading::new(self.state.path(), &self.drive, false),
         )
