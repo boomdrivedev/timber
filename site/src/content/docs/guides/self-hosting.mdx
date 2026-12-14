@@ -490,7 +490,7 @@ kinds = ["provenance"]
 
 [signers.box]
 ssh = "ssh-ed25519 BBBB…"
-kinds = ["verdict"]
+kinds = ["verdict", "fetch"]
 checks = ["cli:test", "core:test"]       # by the landing's names (116)
 
 [signers.main]                   # main's CI job, by its workflow identity
@@ -513,6 +513,9 @@ require = [
 [layout]
 require = [{ kind = "provenance", signers = ["main", "laptop"] }]
 
+[upstream]                       # public packages, read through the pull-through cache
+require = [{ kind = "fetch", signers = ["box"] }]
+
 # A line under stable, which every component is given: a verdict of
 # core:test after the claims each version requires.
 [channels.stable]
@@ -531,6 +534,18 @@ carries what `[acceptance]` requires, so `acceptance` written in a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
 a checkout (65).
+
+`[upstream]` is the policy for public packages, the ones a layout reads
+through the host's pull-through cache rather than from the owner's own
+versions. It holds `require` alone, in `[layout]`'s form, each claim
+asked of the package's one artifact, and a public package is judged
+under it and never under `[layout]`. A file that writes no `[upstream]`
+is given one claim: a `fetch` by every signer whose `kinds` name
+`fetch`, and by none where none does, so a host reads the fetch through
+its own trusted signers and consumes what it fetched itself. A `fetch`
+is required under `[upstream]` alone: no version of the owner's carries
+one, so a `fetch` in `[acceptance]`, `[layout]` or a channel's table is
+unreadable naming its table.
 
 ### Roots and members
 
