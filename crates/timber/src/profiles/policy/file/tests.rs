@@ -14,6 +14,7 @@ use proptest::prelude::*;
 
 use super::*;
 use timber_seams::{Approvers, BuildTask, Component, Ecosystem, VersionRule};
+use timber_verify::trust::PASSKEY;
 
 /// A host key's listing, as a policy names one.
 const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
@@ -429,7 +430,8 @@ enum Under {
 
 /// A policy file of generated signers with one line under one channel:
 /// the claims it requires, each a kind and the signers it names, and the
-/// approvers it names, any signer the file holds; in `lib` of the two
+/// approvers it names, each a team or, wrongly, a signer the file holds;
+/// in `lib` of the two
 /// components `lib` and `web` where `components`, of none otherwise.
 #[derive(Clone, Debug)]
 struct Generated {
@@ -459,7 +461,13 @@ fn generated() -> impl Strategy<Value = Generated> {
                     Just(Under::Declared),
                 ],
                 prop::collection::vec(entry, 0..=2),
-                prop::option::of(prop::sample::subsequence(names.clone(), 1..=names.len())),
+                prop::option::of(prop::collection::vec(
+                    prop_oneof![
+                        3 => "@[a-z][a-z0-9-]{0,5}".prop_map(String::from),
+                        1 => prop::sample::select(names.clone()),
+                    ],
+                    1..=3,
+                )),
             )
         })
         .prop_map(
@@ -613,11 +621,12 @@ proptest! {
     /// the file holds and whatever the line names: a given or made
     /// channel is promoted by every signer but a member the file lets
     /// claim a promotion, as with no line; one declared by hand by those
-    /// of them its line names; its approvers are members that may claim a
-    /// promotion, every such member where it names none, and a line
-    /// naming one that may not, or that is no member, is unreadable, since
-    /// a person's move counts only through a member's signature and a
-    /// member promotes nothing (only-the-gate-accepts-or-promotes); the
+    /// of them its line names; its approvers are the teams it names, and
+    /// where it names none every member that may claim a promotion signs a
+    /// person's move, and a line naming an approver that is no team is
+    /// unreadable, since a file names a gate's approvers as teams and never
+    /// a person (every-gate-names-its-approvers-as-members), and a member
+    /// promotes nothing (only-the-gate-accepts-or-promotes); the
     /// line's claims are the channel's, beside a report of each
     /// installation an `after` names, by every signer that may claim one
     /// (a-claim-counts-only-through-a-signer-the-policy-names); and no
@@ -632,14 +641,15 @@ proptest! {
         let channel = file.channel();
         let answer = channel_policy(&policy, &with, &channel);
         let promoters = file.promoters();
-        let refused = file.approvers.iter().flatten().any(|name| {
-            let signer = file.signer(name);
-            !signer.kinds.contains(&ClaimKind::Promotion) || !signer.member()
-        });
+        let refused = file
+            .approvers
+            .iter()
+            .flatten()
+            .any(|name| Team::parse(name).is_none());
         if refused {
             prop_assert!(
                 matches!(answer, Err(SeamError::Unreadable(_))),
-                "an approver that may not claim a promotion or is no member was answered: {answer:?}"
+                "an approver that is no team was answered: {answer:?}"
             );
             prop_assert!(policy.channels(&with).is_err());
             return Ok(());
@@ -658,7 +668,7 @@ proptest! {
         match &file.approvers {
             Some(names) => prop_assert_eq!(
                 approvers,
-                &Approvers::Named(names.iter().map(|n| file.signer(n).named()).collect())
+                &Approvers::Named(names.iter().map(Team::new).collect())
             ),
             None => prop_assert_eq!(approvers, &Approvers::NoneNamed(file.members())),
         }
@@ -1091,9 +1101,9 @@ fn ci_chuck_and_dana() -> String {
 #[test]
 fn approvers_under_an_auto_channel_are_unreadable() {
     for (line, channel) in [
-        ("[channels.beta]\napprovers = [\"chuck\"]\n", "beta"),
+        ("[channels.beta]\napprovers = [\"@release\"]\n", "beta"),
         (
-            "[channels.stable]\npolicy = \"auto\"\napprovers = [\"chuck\"]\n",
+            "[channels.stable]\npolicy = \"auto\"\napprovers = [\"@release\"]\n",
             "stable",
         ),
     ] {
@@ -1231,7 +1241,7 @@ fn installation(
         name: InstallationName::new(name),
         channel: id(component, channel),
         waits,
-        approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
+        approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
         target: target.map(|(profile, settings)| TargetTable {
             profile: TargetProfile::new(profile),
             settings,
@@ -1251,7 +1261,7 @@ fn installations_of_components_are_answered_by_component_then_name() {
     let repo = Repo::new();
     let at = repo.at(&format!(
         "{}{}{}{}[installations.web.staging]\nchannel = \"beta\"\n\n\
-         [installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"chuck\"]\n\n\
+         [installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"@release\"]\n\n\
          [installations.lib.docs]\nchannel = \"stable\"\n",
         component("web"),
         component("lib"),
@@ -1262,7 +1272,7 @@ fn installations_of_components_are_answered_by_component_then_name() {
         repo.policy().installations(&at),
         Ok(vec![
             installation(Some("lib"), "docs", "stable", false, &[], None),
-            installation(Some("web"), "prod", "prod", true, &["chuck"], None),
+            installation(Some("web"), "prod", "prod", true, &["@release"], None),
             installation(Some("web"), "staging", "beta", false, &[], None),
         ])
     );

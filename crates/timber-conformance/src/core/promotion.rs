@@ -90,10 +90,16 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: stable_promoted_by_the_gates_signer,
         },
         Scenario {
-            name: "an asker the approvers do not name",
+            name: "an asker the policy does not let sign",
             plays: None,
             cites: &[32, 33],
-            run: an_asker_the_approvers_do_not_name,
+            run: an_asker_the_policy_does_not_let_sign,
+        },
+        Scenario {
+            name: "a person's move of a channel that names a team",
+            plays: None,
+            cites: &[32, 33],
+            run: a_persons_move_of_a_channel_that_names_a_team,
         },
         Scenario {
             name: "a version published before a move is promoted after it",
@@ -393,7 +399,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
             }],
             bound_to: None,
             promoted_by: vec![named(GATE), crate::world::builder()],
-            approvers: Approvers::Named(vec![crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
     );
     let asked = ok(
@@ -988,11 +994,12 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     );
 }
 
-/// Stable, given and promoted by the gate's signer, naming `approvers`
-/// as who may ask for it; the host's signer asks
+/// Stable, given and promoted by the gate's signer, naming no approvers
+/// and letting `members` alone sign a person's move of it, `chuck` where
+/// none is given; the host's signer asks
 /// (offering-is-never-trusting,
 /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
-fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
+fn stable_asked_by(world: &FakeWorld, members: &[&str]) {
     let named = |id: &str, kinds: Vec<ClaimKind>| timber_seams::NamedSigner {
         id: SignerId::new(id),
         verified_by: format!("{id}'s key"),
@@ -1011,11 +1018,11 @@ fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
             claims: vec![],
             bound_to: Some(ChannelName::new(BETA)),
             promoted_by: vec![gate],
-            approvers: if approvers.is_empty() {
-                timber_seams::Approvers::NoneNamed(vec![crate::world::chuck()])
+            approvers: timber_seams::Approvers::NoneNamed(if members.is_empty() {
+                vec![crate::world::chuck()]
             } else {
-                timber_seams::Approvers::Named(approvers.iter().map(|a| member(a)).collect())
-            },
+                members.iter().map(|a| member(a)).collect()
+            }),
         },
     );
 }
@@ -1034,7 +1041,7 @@ fn dana_a_member(world: &FakeWorld, id: &str) -> timber_seams::NamedSigner {
     crate::fakes::member(&SignerId::new(id), &member, &root)
 }
 
-fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
+fn an_asker_the_policy_does_not_let_sign(world: &FakeWorld) {
     given_stable(world);
     stable_asked_by(world, &["dana"]);
     let before = written(world);
@@ -1049,7 +1056,7 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
             approvers: vec![SignerId::new("dana")],
             waits: None,
         },
-        "an asker the approvers do not name moved stable"
+        "an asker the policy does not let sign moved stable"
     );
     assert_eq!(written(world), before, "a refused asking wrote or signed");
     assert!(
@@ -1063,11 +1070,55 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
     stable_asked_by(world, &["dana", CHUCK]);
     claim_of(
         world.promote(&world.promote_ask(STABLE, to("0.2.0"))),
-        "stable to 0.2.0 asked by an approver",
+        "stable to 0.2.0 asked by a member the policy lets sign",
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
     assert_eq!(chain[0].asked_by, None);
+}
+
+/// A channel whose approvers are a team counts no member's signature,
+/// since timber reads no team's members: chuck's move of it is refused
+/// naming the team, and nothing is written
+/// (a-gate-counts-an-approval-only-from-its-teams).
+fn a_persons_move_of_a_channel_that_names_a_team(world: &FakeWorld) {
+    given_stable(world);
+    let release = timber_seams::Team::new("@release");
+    world.fakes.policy.require(
+        timber_seams::Audience::Channel(stable()),
+        timber_seams::Required::Channel {
+            claims: vec![],
+            bound_to: Some(ChannelName::new(BETA)),
+            promoted_by: vec![timber_seams::NamedSigner {
+                id: SignerId::new(GATE),
+                verified_by: format!("{GATE}'s key"),
+                kinds: vec![ClaimKind::Promotion],
+                checks: vec![],
+                root: None,
+            }],
+            approvers: timber_seams::Approvers::Named(vec![release.clone()]),
+        },
+    );
+    let before = written(world);
+    assert_eq!(
+        refused(
+            world.promote(&world.promote_ask(STABLE, to("0.2.0"))),
+            "stable to 0.2.0 signed by chuck"
+        ),
+        Why::NoTeamMember {
+            channel: stable(),
+            teams: vec![release],
+        },
+        "a member's move of a channel that names a team counted"
+    );
+    assert_eq!(written(world), before, "a refused move wrote or signed");
+    assert!(
+        matches!(
+            world.fakes.drive_store.chain(&stable()),
+            Err(SeamError::Absent(_))
+        ),
+        "stable's chain was appended to"
+    );
 }
 
 fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
@@ -1158,7 +1209,7 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
             claims: vec![rebuild],
             bound_to: None,
             promoted_by: vec![named(GATE), crate::world::builder()],
-            approvers: Approvers::Named(vec![named("desk")]),
+            approvers: Approvers::NoneNamed(vec![named("desk")]),
         },
     );
 }

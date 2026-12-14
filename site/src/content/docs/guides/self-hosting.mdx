@@ -36,8 +36,9 @@ names the profiles a host binds.
   moving `beta` signed by main's workflow identity, which the policy
   names among its promoters, only for a version main's workflow built;
   and a member of your account signs the move of `stable` that
-  `timber promote` asks with their passkey, one its approvers name under
-  the root the policy names, and `timber promote --signed` records it.
+  `timber promote` asks with their passkey, a member the policy lets
+  claim a promotion under the root it names, and `timber promote
+  --signed` records it.
   No key on a host stands for a person.
   Every apply checks the move it runs. A machine an agent runs on writes
   the cache and quarantine, and moves no channel.
@@ -546,9 +547,6 @@ trusted_root = ".config/timber/roots/acme.json"
 [signers.chuck]
 passkey = "mbr_7Q2@acme"
 kinds = ["promotion"]
-
-[channels.stable]
-approvers = ["chuck"]
 ```
 
 `[roots.<name>]` names one trusted root by `trusted_root`, the path,
@@ -575,8 +573,8 @@ was signed (143).
 
 A member signs a person's move alone. A member is never a promoter, so
 no member signs the policy's move of any channel, whatever its line
-names; and only a member signs a person's move, so `approvers` names
-members. timber never signs as a
+names; and only a member signs a person's move. A channel's `approvers`
+names teams of the account, never a member. timber never signs as a
 member: a member's yes is their own passkey's signature over the move.
 
 ### The channels
@@ -656,32 +654,26 @@ promotion is a claim the version must carry, and the promoters stay the
 signers but members `[signers]` lets claim one. Bindings that come round to where they began are unreadable
 naming a table, since no version could reach the channel.
 
-`approvers` under a manual channel names who may sign a person's move
-of it, members `[signers]` lists by `passkey` that may claim a
-`promotion`; with none named, any member that may claim one may (129).
-`approvers` under an auto channel is unreadable naming the table and
-the key, since only a manual channel waits for an approval: any member
-that may claim a promotion signs a person's move of an auto channel,
-the way a wrong move is undone (34). An approver
-that may not claim a promotion is unreadable naming the table and the
-name, and so is one that is no member, a host key's or a key service's,
-since a person's move counts only through a member's signature. You
-write it on the channel you mean, or on a manual installation for the
-channel that installation makes, never under a channel an installation
-makes. It narrows who signs a person's move and never widens it, and an
-empty list is unreadable, since it would read as naming no one:
+`approvers` under a manual channel names the teams of the account whose
+members alone may sign a person's move of it, each written `@<name>`;
+with none named, any member `[signers]` lets claim a `promotion` may
+(129). A file names a team and never a person, so an approver that is
+no team, a `[signers]` name or a member id, is unreadable naming the
+table and the name. timber reads no team's members, so a channel that
+names teams counts no member's signature, and a person's move of it is
+refused naming its teams. `approvers` under an auto channel is
+unreadable naming the table and the key, since only a manual channel
+waits for an approval: any member that may claim a promotion signs a
+person's move of an auto channel, the way a wrong move is undone (34).
+You write it on the channel you mean, or on a manual installation for
+the channel that installation makes, never under a channel an
+installation makes. It narrows who signs a person's move and never
+widens it, and an empty list is unreadable, since it would read as
+naming no one:
 
 ```toml
-[signers.chuck]
-passkey = "mbr_7Q2@acme"
-kinds = ["promotion"]
-
-[signers.dana]
-passkey = "mbr_9D4@acme"
-kinds = ["promotion"]
-
-[channels.stable]           # only chuck may move stable by hand
-approvers = ["chuck"]
+[channels.stable]           # only a member of @release may move stable by hand
+approvers = ["@release"]
 ```
 
 A channel of your own is a table under a name the fragment does not
@@ -741,7 +733,7 @@ and bound to the channel the installations it names follow:
 [installations.us]
 channel = "stable"
 policy = "manual"           # makes us, manual and bound to stable
-approvers = ["chuck"]       # only chuck may say yes to us
+approvers = ["@release"]    # only a member of @release may say yes to us
 
 [installations.eu]
 channel = "stable"
@@ -793,22 +785,24 @@ person's move of any channel counts. A side branch's commit counts only
 through the merge that brings it onto the line.
 
 A later policy counts for a channel as it lands where its approvers of
-that channel are the counted ones: the same members in any order, each
+that channel are the counted ones: the same teams in any order, or,
+where the channel names none, the same members in any order, each
 listed by the same member id under a root of the same name whose file
 holds the same bytes. Otherwise the change waits until a member among
-the counted approvers signs it. An approver added or removed, one listed
-by another member id, and a root file of an approver replaced are each
-such a change. A channel a policy does not declare has the members it
-lets claim a promotion as its approvers, so a channel declared later
-with approvers of its own is one too:
+the counted approvers signs it. A member added or removed, one listed
+by another member id, a root file of a member replaced, and a team
+added or removed are each such a change. A channel that names no
+approvers has the members the policy lets claim a promotion as its
+approvers, and so does a channel a policy does not declare, so a
+channel declared later with teams of its own is a change too. Counted
+approvers that are teams hold no member timber reads, so no signed
+change moves them. With `stable` naming no approvers and `chuck` its
+one member:
 
 ```toml
-[signers.alice]             # a commit adds alice
-passkey = "mbr_4K8@acme"
+[signers.alice]             # a commit lets alice claim a promotion,
+passkey = "mbr_4K8@acme"    # counted once chuck signs the change
 kinds = ["promotion"]
-
-[channels.stable]           # counts once chuck signs the change
-approvers = ["chuck", "alice"]
 ```
 
 While the change waits, each check counts a person's move of `stable`
@@ -835,8 +829,9 @@ head, the givens beside your own lines: what acceptance and a layout
 require, then every channel in force, with its policy, `auto` or
 `manual`, the channel it is bound to, whether it takes prereleases, the
 claims its versions must carry, its promoters
-and who may sign a person's move of it, each member with its member id
-and its root. Beneath them, under `held off`, it shows each
+and who may sign a person's move of it: the teams it names, whose
+members timber does not read, so none counts, or, where it names none,
+any member that may claim a promotion. Beneath them, under `held off`, it shows each
 given you have not switched on, with how it would move and the line that
 switches it on, so a channel left off is seen one line away (C.10). The
 fragment timber ships holds none off, so it shows no `held off` part. The
@@ -863,7 +858,7 @@ channels
   stable, manual, bound to beta
     requires verdict of core:test by box, of built artifacts alone
     promoted by main
-    signed for a person by chuck (member mbr_7Q2 under acme)
+    signed for a person by a member of @release, and timber reads no team's members, so no one counts
 ```
 
 `--branch` names another governed branch, and `--json` prints the
@@ -991,13 +986,14 @@ appends nothing, and asked again it answers the same move but for its
 moment.
 
 A member signs the statement with their passkey on their own device,
-one of the channel's approvers, or, where it names none, a member the
-policy lets claim a promotion, under the root the policy names (see
-Roots and members above). Their signature is a Sigstore bundle.
+a member the policy lets claim a promotion, under the root the policy
+names (see Roots and members above); a channel whose approvers are
+teams counts no member's signature, and its ask is refused naming its
+teams. Their signature is a Sigstore bundle.
 
 `timber promote --signed yes.sigstore.json` records it. It checks the
 signed move as each apply would, its signature through the channel's
-approvers under the root at the landed head, a member's alone, made in
+counted approvers under the root at the landed head, a member's alone, made in
 no CI job's run, and judges the version at the landed head, so a policy
 that landed after the ask binds it; a move a key signed for a person is
 refused naming the signer, saying a person's move is signed by a member
@@ -1356,9 +1352,9 @@ fills the cache again (54, 135).
 A team needs a registry its hosts share and a signer bound to each
 identity rather than a file that travels. There is no gate to host:
 main's CI job holds the key the policy names among the promoters of
-`beta`, and runs `timber follow` after its publish; a person holds a key
-the policy names among `stable`'s approvers, and moves it with `timber
-promote`. Each developer's laptop and each agent host pushes to
+`beta`, and runs `timber follow` after its publish; a person holds a
+passkey the policy lists as a member that may claim a promotion, and
+moves `stable` with `timber promote`. Each developer's laptop and each agent host pushes to
 quarantine with a signer the policy admits for that, and none of them
 moves a channel. Installations subscribe to the channels and converge
 through the [targets](/guides/integrations/targets/) the

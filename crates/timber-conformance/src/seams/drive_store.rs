@@ -36,9 +36,9 @@
 use timber_seams::{
     canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldReport, InstallationAddress,
-    InstallationName, InstallationReport, Link, MemberId, NotesFrom, PolicyChannel, PolicyClaim,
+    InstallationName, InstallationReport, Link, NotesFrom, PolicyChannel, PolicyClaim,
     PolicyInstallation, PromotionPolicy, Publish, Read, Record, Revision, Seam, SeamError,
-    Signature, SignedPolicy, SignerId, Source, Version, Why, IN_TOTO,
+    Signature, SignedPolicy, SignerId, Source, Team, Version, Why, IN_TOTO,
 };
 
 use crate::seams::{absent, unreadable};
@@ -977,7 +977,7 @@ fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> 
             after: vec![],
             policy: Some(stable_policy),
             require: vec![verdict.clone()],
-            approvers: approvers.iter().map(|a| MemberId::new(*a)).collect(),
+            approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
         }],
     );
     gated.channels[0].policy = Some(PromotionPolicy::Auto);
@@ -986,13 +986,13 @@ fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> 
 }
 
 /// A policy declaring `beta` auto and `stable` manual, each requiring a
-/// verdict of `test` from `landing`, and `stable` naming the approver
-/// `mbr_7Q2`, recorded: the drive store answers it as given, each channel with
+/// verdict of `test` from `landing`, and `stable` naming the team
+/// `@release` as its approvers, recorded: the drive store answers it as given, each channel with
 /// its promotion policy, its claims in order and its approvers
 /// (a-stores-gate-records-use-the-gates-words).
 fn a_policys_gates_recorded_and_read_back(rig: &dyn DriveStoreRig) {
     let drive_store = rig.drive_store();
-    let made = gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]);
+    let made = gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]);
     ok(
         drive_store.record(&Record::Policy(made.clone())),
         "the record of a policy with its gates",
@@ -1004,7 +1004,7 @@ fn a_policys_gates_recorded_and_read_back(rig: &dyn DriveStoreRig) {
     );
 }
 
-/// A policy whose `stable` is manual with the approver `mbr_7Q2`, then
+/// A policy whose `stable` is manual naming the team `@release`, then
 /// the same policy for a later revision with `stable` auto and no
 /// approver: the drive store answers both, in that order, each with its own
 /// gate for `stable`, since a channel's gate counts in what a policy
@@ -1012,7 +1012,7 @@ fn a_policys_gates_recorded_and_read_back(rig: &dyn DriveStoreRig) {
 fn a_gate_changed_by_a_later_landing(rig: &dyn DriveStoreRig) {
     let drive_store = rig.drive_store();
     let made = [
-        gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]),
+        gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]),
         gated("7b0e3d9", PromotionPolicy::Auto, &[]),
     ];
     for policy in &made {

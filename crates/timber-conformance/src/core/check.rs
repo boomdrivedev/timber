@@ -209,7 +209,7 @@ pub(crate) fn beta_requiring(claims: Vec<RequiredClaim>) -> Required {
         claims,
         bound_to: None,
         promoted_by: vec![named("main", &[ClaimKind::Promotion], &[])],
-        approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+        approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
     }
 }
 
@@ -923,7 +923,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
             claims: vec![review()],
             bound_to: None,
             promoted_by: vec![host],
-            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+            approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
     );
     let wanting = Why::Wanting {

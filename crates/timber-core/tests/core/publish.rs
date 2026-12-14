@@ -22,8 +22,8 @@ use timber_seams::{
     Requirement, Response, Seam, SeamError, SeamResult, SignerId, Source, Store, Version, Why,
 };
 use timber_seams::{
-    Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName, MemberId,
-    PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy,
+    Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName,
+    PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Team,
 };
 
 fn refused(answer: SeamResult<Published>) -> timber_seams::Refusal {
@@ -1027,7 +1027,7 @@ fn a_publish_records_each_channels_gate() {
             }],
             bound_to: Some(ChannelName::new("beta")),
             promoted_by: vec![],
-            approvers: Approvers::Named(vec![world::chuck()]),
+            approvers: Approvers::Named(vec![Team::new("@release")]),
         },
     );
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
@@ -1075,7 +1075,7 @@ fn a_publish_records_each_channels_gate() {
                     signers: vec![SignerId::new("qa")],
                 },
             ],
-            approvers: vec![MemberId::new(world::MEMBER)],
+            approvers: vec![Team::new("@release")],
         }]
     );
 }

@@ -73,11 +73,11 @@
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
 //! # A line under web's given stable: a rebuild after the claims each
-//! # version requires, stable still manual and bound to beta, and only
-//! # chuck may sign a person's move of it.
+//! # version requires, stable still manual and bound to beta, and only a
+//! # member of the team @release may sign a person's move of it.
 //! [channels.web.stable]
 //! require = [{ kind = "rebuild", signers = ["box"] }]
-//! approvers = ["chuck"]
+//! approvers = ["@release"]
 //!
 //! # A channel of cli's own, auto: the policy's move moves it to each
 //! # publish whose required checks pass, prereleases too.
@@ -86,12 +86,13 @@
 //! prereleases = true
 //!
 //! # prod waits on a yes: its own channel, prod, manual and bound to
-//! # stable, which only chuck may move by hand. Its target is named by its profile, the
-//! # one key of its target table, whose table is the target's own.
+//! # stable, which only a member of @release may move by hand. Its target
+//! # is named by its profile, the one key of its target table, whose
+//! # table is the target's own.
 //! [installations.web.prod]
 //! channel = "stable"
 //! policy = "manual"
-//! approvers = ["chuck"]
+//! approvers = ["@release"]
 //!
 //! [installations.web.prod.target.pushed]
 //! at = "a place of the target's own"
@@ -242,18 +243,21 @@
 //! declared by hand is promoted by the signers but members its `require`
 //! names that may claim a promotion. A member is never a promoter: a
 //! member signs a person's move alone (only-the-gate-accepts-or-promotes).
-//! A manual channel's table may name `approvers`, members `[signers]`
-//! lists by `passkey` that may claim a promotion, the only ones that may
-//! then sign a person's move of it; where none is named, every member
-//! `[signers]` lets claim a promotion may, answered as no approvers named.
+//! A manual channel's table may name `approvers`, teams of the account
+//! each written `@<name>`, whose members alone may then sign a person's
+//! move of it (every-gate-names-its-approvers-as-members); timber reads
+//! no team's members, so none of them counts and a person's move of the
+//! channel is refused naming its teams
+//! (a-gate-counts-an-approval-only-from-its-teams). Where none is named,
+//! every member `[signers]` lets claim a promotion may, answered as no
+//! approvers named.
 //! `approvers` in the table in force of an auto channel is unreadable
 //! naming the table and the key, since only a manual channel waits for an
 //! approval, as on an auto installation; the policy for an auto channel
 //! names no approvers, and every member that may claim a promotion may
-//! sign a person's move of it, the way a wrong move is undone (34). An approver
-//! that may not claim a promotion, or that is no member, is unreadable
-//! naming the table and the name, since a person's move counts only
-//! through a member's signature. A repository writes them on a manual
+//! sign a person's move of it, the way a wrong move is undone (34). An
+//! approver that is no team is unreadable naming the table and the name,
+//! since a file names no person. A repository writes them on a manual
 //! installation for the channel it makes, which takes its installation's,
 //! and never under that channel. A policy that lets no signer claim a
 //! promotion moves no channel.
@@ -301,9 +305,8 @@ use timber_seams::{
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
     InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
-    SeamError, SeamResult, SignedOver, SignerId, Source, TargetProfile, TargetTable,
+    SeamError, SeamResult, SignedOver, SignerId, Source, TargetProfile, TargetTable, Team,
 };
-use timber_verify::trust::PASSKEY;
 use toml::Spanned;
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
@@ -443,7 +446,7 @@ struct ChannelTable {
     bound_to: Option<ChannelName>,
     on_each_publish: Option<toml::Value>,
     prereleases: Option<bool>,
-    approvers: Option<Vec<SignerId>>,
+    approvers: Option<Vec<String>>,
     held: Option<bool>,
     on: Option<bool>,
 }
@@ -463,7 +466,7 @@ struct InstallationTable {
     target: Option<toml::Value>,
     runs: Option<toml::Value>,
     address: Option<toml::Value>,
-    approvers: Option<Vec<SignerId>>,
+    approvers: Option<Vec<String>>,
     #[serde(flatten)]
     other: BTreeMap<String, toml::Value>,
 }
@@ -546,7 +549,7 @@ struct Resolved {
     origin: Origin,
     table: String,
     require: Vec<Entry>,
-    approvers: Vec<SignerId>,
+    approvers: Vec<Team>,
 }
 
 /// A channel an installation's words make: the installation's table, the
@@ -557,7 +560,7 @@ struct Resolved {
 struct Made {
     table: String,
     to: ChannelName,
-    approvers: Vec<SignerId>,
+    approvers: Vec<Team>,
     after: Vec<InstallationName>,
 }
 
@@ -1250,18 +1253,12 @@ fn gate_of(full: &str, keys: &ChannelTable) -> Result<Movement, String> {
     })
 }
 
-/// The approvers the table `full` names, each one `[signers]` holds, lets
-/// claim a promotion and lists as a member by `passkey`, since an approver
-/// signs a person's move and a person's move counts only through a
-/// member's signature, and the list never empty, since an empty one would
-/// read as naming no one; none where it names none
-/// (a-channel-move-is-signed-by-whoever-makes-it,
-/// only-the-gate-accepts-or-promotes).
-fn approvers_of(
-    full: &str,
-    approvers: &Option<Vec<SignerId>>,
-    signers: &BTreeMap<Spanned<String>, toml::Table>,
-) -> Result<Vec<SignerId>, String> {
+/// The approvers the table `full` names, each a team of the account
+/// written `@<name>`, since a file names a gate's approvers as teams and
+/// never a person (every-gate-names-its-approvers-as-members), and the
+/// list never empty, since an empty one would read as naming no one; none
+/// where it names none.
+fn approvers_of(full: &str, approvers: &Option<Vec<String>>) -> Result<Vec<Team>, String> {
     let Some(approvers) = approvers else {
         return Ok(Vec::new());
     };
@@ -1270,31 +1267,16 @@ fn approvers_of(
             "{full} names no approver, and an empty approvers would read as naming no one; leave it out for any member that may claim a promotion (C.10)"
         ));
     }
-    for approver in approvers {
-        let Some((_, table)) = signers
-            .iter()
-            .find(|(k, _)| k.get_ref() == approver.as_str())
-        else {
-            return Err(format!(
-                "{full} names the approver {approver}, which [signers] does not name"
-            ));
-        };
-        let promotes = table
-            .get("kinds")
-            .and_then(toml::Value::as_array)
-            .is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some("promotion")));
-        if !promotes {
-            return Err(format!(
-                "{full} names the approver {approver}, which [signers.{approver}] lets claim no promotion, and an approver signs a person's move (C.10)"
-            ));
-        }
-        if !table.contains_key(PASSKEY) {
-            return Err(format!(
-                "{full} names the approver {approver}, which [signers.{approver}] lists by no {PASSKEY}, and an approver is a member listed by {PASSKEY}: a person's move counts only through a member's signature"
-            ));
-        }
-    }
-    Ok(approvers.clone())
+    approvers
+        .iter()
+        .map(|approver| {
+            Team::parse(approver).ok_or_else(|| {
+                format!(
+                    "{full} names the approver {approver}, which is no team: approvers names teams of the account, each as @<name>, and never a person (C.10)"
+                )
+            })
+        })
+        .collect()
 }
 
 /// Every channel of the table in force, by its identity, and every
@@ -1326,8 +1308,8 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
 
     // 3: each table in force moves as it says
     // (a-channel-is-its-component-and-its-name), names no key that would
-    // switch a channel on or off, and names as approvers only signers
-    // the file holds.
+    // switch a channel on or off, and names as approvers only teams
+    // (every-gate-names-its-approvers-as-members).
     let stays: Vec<&str> = table
         .givens
         .iter()
@@ -1348,7 +1330,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             ));
         }
         let moves = gate_of(&full, &keys)?;
-        approvers_of(&full, &keys.approvers, &table.file.signers)?;
+        approvers_of(&full, &keys.approvers)?;
         tables_of.push((
             ChannelId::new(component, ChannelName::new(&name)),
             full,
@@ -1415,7 +1397,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             let applied_by = applied_by_of(inst_table, &inst.runs)?;
             let address = address_of(inst_table, &inst.address)?;
             follows.push(((*inst_table).clone(), scope.clone(), channel.clone()));
-            let approvers = approvers_of(inst_table, &inst.approvers, &table.file.signers)?;
+            let approvers = approvers_of(inst_table, &inst.approvers)?;
             let bound = if !inst.after.is_empty() {
                 Some(after(&of, name, inst_table, inst, scope)?)
             } else if manual {
@@ -1521,9 +1503,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             Resolved {
                 moves,
                 origin,
+                approvers: approvers_of(&full, &keys.approvers)?,
                 table: full,
                 require: keys.require,
-                approvers: keys.approvers.unwrap_or_default(),
             },
         );
     }
@@ -2057,8 +2039,8 @@ fn may_claim<'a>(
 /// (a-claim-counts-only-through-a-signer-the-policy-names); for one
 /// declared by hand, its table's claims, promoted by the signers but
 /// members they name that may claim a promotion; and for any, the
-/// approvers its table names, or for one made its installation's, each as
-/// `[signers]` names it, or, none named, every member that may claim a
+/// teams its table names as approvers, or for one made its
+/// installation's, or, none named, every member that may claim a
 /// promotion (a-channel-move-is-signed-by-whoever-makes-it,
 /// only-the-gate-accepts-or-promotes).
 fn channel_policy(
@@ -2096,27 +2078,17 @@ fn channel_policy(
             (claims, promoters)
         }
     };
-    let mut approvers = Vec::new();
-    for id in &resolved.approvers {
-        let named = signers.get(id.as_str()).ok_or_else(|| {
-            format!(
-                "{} names the approver {id}, which [signers] does not name",
-                resolved.table
-            )
-        })?;
-        approvers.push(named.clone());
-    }
     Ok(Required::Channel {
         claims,
         bound_to: resolved.moves.bound_to.clone(),
         promoted_by,
-        approvers: if approvers.is_empty() {
+        approvers: if resolved.approvers.is_empty() {
             Approvers::NoneNamed(may_claim(
                 signers.values().filter(|s| s.root.is_some()),
                 ClaimKind::Promotion,
             ))
         } else {
-            Approvers::Named(approvers)
+            Approvers::Named(resolved.approvers.clone())
         },
     })
 }

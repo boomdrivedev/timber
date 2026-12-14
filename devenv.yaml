@@ -15,3 +15,14 @@ inputs:
   # with its own inputs as its lock pins them.
   dash0-cli:
     url: github:dash0hq/dash0-cli/v1.20.0
+  # The schema sets that boomdrive-cloud publishes, at one commit: timber's
+  # store's events are built from stores/timber of it, and timber keeps no
+  # schema of its own (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published,
+  # each-tool-offers-only-schema-versions-the-cloud-speaks). The URL names
+  # the commit, so no update moves the pin unasked; a move is a change of
+  # timber: the commit here, then `devenv update schemas`. Its files are
+  # read in the Nix store by the hash devenv.lock holds, as weir pins them
+  # (weir-pins-the-published-schemas-as-an-input-of-its-shell).
+  schemas:
+    url: github:boomdrivedev/schemas/a18422ed48c81210f40834067f37a261b17ed236
+    flake: false

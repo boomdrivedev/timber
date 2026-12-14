@@ -297,9 +297,11 @@ fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()
 /// One channel, spelled, and how it moves, its policy first; then the
 /// claims its policy
 /// requires, its promoters, who may sign the policy's move of it, and who
-/// may sign a person's move of it, its counted approvers, each a member
-/// under its root, any member that may claim a promotion where they name
-/// none (a-channel-move-is-signed-by-whoever-makes-it,
+/// may sign a person's move of it: a member of the teams its counted
+/// approvers name, which timber does not read, so no one counts
+/// (a-gate-counts-an-approval-only-from-its-teams), or any member that
+/// may claim a promotion where they name none
+/// (a-channel-move-is-signed-by-whoever-makes-it,
 /// only-the-gate-accepts-or-promotes,
 /// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
 /// or its policy's or its counted policy's own answer
@@ -329,7 +331,10 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
             };
             let approvers = match counted.approvers.named() {
                 None | Some([]) => "any member that may claim a promotion".to_string(),
-                Some(approvers) => members(approvers),
+                Some(teams) => format!(
+                    "a member of {}, and timber reads no team's members, so no one counts",
+                    render::ids(teams)
+                ),
             };
             writeln!(out, "    signed for a person by {approvers}")
         }
@@ -355,21 +360,6 @@ fn claim(claim: &RequiredClaim) -> String {
         claim.kind.name(),
         signers(&claim.signers)
     )
-}
-
-/// Approvers by their names, each member with its member id and the root
-/// it is listed under, as `chuck (member mbr_7Q2 under acme)` (143).
-fn members(approvers: &[NamedSigner]) -> String {
-    approvers
-        .iter()
-        .map(|s| match (s.member_id(), &s.root) {
-            (Some(member), Some(root)) => {
-                format!("{} (member {member} under {})", s.id, root.name)
-            }
-            _ => s.id.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// Signers by their names, or no signer.

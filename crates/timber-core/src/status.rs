@@ -57,7 +57,7 @@ use serde_json::json;
 use timber_seams::{
     AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
     DeclaredInstallation, Digest, DriveStore, InstallationName, NamedSigner, Publish, Read,
-    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Team, Version,
 };
 
 use crate::{
@@ -650,7 +650,7 @@ pub struct InstallationStatus {
     pub component: ComponentName,
     pub channel: ChannelName,
     pub waits: bool,
-    pub approvers: Vec<SignerId>,
+    pub approvers: Vec<Team>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moves_on: Option<MovesOn>,
     #[serde(skip_serializing_if = "Option::is_none")]
