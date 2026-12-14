@@ -10,7 +10,7 @@
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it), and
 //! the store's sync (timbers-records-are-events-of-its-store-for-each-drive,
 //! the-ledger-is-a-signed-chain-held-behind-a-seam,
-//! timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader).
+//! timbers-drive-store-appends-a-promotion-in-one-commit-of-its-leader).
 //!
 //! Each operation runs in the store's leader, whoever leads it: the
 //! serving process, or a command that opened the store alone. Its caller
