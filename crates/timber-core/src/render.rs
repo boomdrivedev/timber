@@ -1888,7 +1888,10 @@ fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> SeamR
 /// revision is checked landed, the consumer's own policy read at it, and
 /// the one pin resolved and judged exactly as [`render`] judges a pin, so
 /// it is judged under the consumer's layout line, else its publisher's,
-/// else the given. Held, the layout is closed over it by the loop
+/// else the given; and a public package read or fetched through the
+/// pull-through cache and judged under the consumer's policy for upstream
+/// packages, as a sync in the checkout would
+/// (timber-reads-public-packages-through-a-pull-through-cache). Held, the layout is closed over it by the loop
 /// [`render`] runs: what it requires, level by level, met by a version the
 /// layout holds or held at the newest admitted version within it, a name
 /// none of whose versions is admitted leaving the pin held and its refused
@@ -1937,7 +1940,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         when: ask.when,
         upstreams: ask.upstreams.clone(),
         fetcher: ask.fetcher.clone(),
-        public: PublicPolicy::read(None),
+        public: PublicPolicy::at(&landed),
     };
     let (answer, artifact) = judged(seams, &render_ask, &ask.pin)?;
     let held = answer.answer.clone()?;

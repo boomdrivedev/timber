@@ -2552,6 +2552,102 @@ mod pull_through {
         assert!(checkout.layouts.read(&eco()).unwrap().held.is_empty());
     }
 
+    // Requirement: A served miss reads through the pull-through cache as a
+    // pin does
+
+    impl Checkout {
+        /// What a miss of `pin` asks on a host binding [`UPSTREAM`],
+        /// signing a fetch as [`BOX`] and trusting it, at `when`.
+        fn missed_through(&self, pin: Pinned, when: u64) -> MissAsk {
+            MissAsk {
+                upstreams: BTreeMap::from([(eco(), upstream())]),
+                fetcher: Some(SignerId::new(BOX)),
+                ..self.miss_ask(pin, when, trusts(&[BOX]))
+            }
+        }
+    }
+
+    #[test]
+    fn pull_through_a_served_miss_fetches_keeps_and_renders_a_public_package() {
+        let checkout = pulling();
+        checkout.landed(vec![promotion()], None);
+        let held = miss(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.missed_through(left_pad(), 1),
+        )
+        .unwrap();
+        assert_eq!(
+            (held.index.as_ref(), held.upstream.as_ref()),
+            (None, Some(&kept_name(&left_pad())))
+        );
+        assert_eq!(checkout.projection.fetches(), [(upstream(), left_pad())]);
+        assert_eq!(
+            checkout.fakes.store.resolve(&kept_name(&left_pad())),
+            Ok(held.artifact.clone())
+        );
+        let (_, rendered) = checkout.projection.renders().last().unwrap().clone();
+        assert_eq!(
+            rendered.iter().map(|a| &a.digest).collect::<Vec<_>>(),
+            [&held.artifact],
+            "the layout does not hold the package the miss kept"
+        );
+        let record = checkout.layouts.read(&eco()).unwrap();
+        let [entry] = record.held.as_slice() else {
+            panic!("the record holds {:?}", record.held);
+        };
+        assert_eq!(
+            (entry.upstream.as_ref(), &entry.policy),
+            (
+                Some(&kept_name(&left_pad())),
+                &PolicyOf::UpstreamGiven {
+                    revision: Some(Revision::new(LANDED))
+                }
+            )
+        );
+        let again = miss(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.missed_through(left_pad(), 2),
+        )
+        .unwrap();
+        assert_eq!(again.artifact, held.artifact);
+        assert_eq!(
+            checkout.projection.fetches().len(),
+            1,
+            "a held miss fetched again"
+        );
+    }
+
+    #[test]
+    fn pull_through_a_served_miss_the_upstream_lacks_leaves_the_layout() {
+        let checkout = pulling();
+        checkout.landed(vec![promotion()], None);
+        let owners = miss(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.missed_through(pin("pkg", "1.1.0"), 1),
+        );
+        assert!(owners.is_ok(), "{owners:?}");
+        let record = checkout.layouts.read(&eco()).unwrap();
+        let renders = checkout.projection.renders().len();
+        let since = checkout.fakes.store.calls().len();
+        let never = pin("left-pad", "9.9.9");
+        let answer = miss(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.missed_through(never, 2),
+        );
+        absent_naming(&answer, &["left-pad", "9.9.9", UPSTREAM]);
+        assert_eq!(checkout.layouts.read(&eco()), Ok(record));
+        assert_eq!(
+            checkout.projection.renders().len(),
+            renders,
+            "the layout was rendered"
+        );
+        assert_eq!(checkout.writes_since(since), []);
+    }
+
     // Requirement: The host keeps what each layout holds
 
     #[test]
