@@ -222,6 +222,32 @@ repository's owner and name in the path, the same on every host and in
 every checkout (114). timber writes no cargo configuration, and no
 credential into one.
 
+A consumer that reads crates.io's crates through the host's pull-through
+cache replaces `crates-io` with a source at the same served address,
+beside the registry `timber`:
+
+```toml
+[registries.timber]
+index = "sparse+http://127.0.0.1:7420/agentplot/consumer/cargo/"
+
+[source.crates-io]
+replace-with = "timber-public"
+
+[source.timber-public]
+registry = "sparse+http://127.0.0.1:7420/agentplot/consumer/cargo/"
+```
+
+A crate of crates.io that `Cargo.lock` pins is then read from the
+package the registry keeps for it, or fetched once from the sparse
+upstream the host's `[cache.cargo]` names, checked against its index
+line's checksum and kept with a `fetch` claim beside it, and judged under
+the consuming repository's `[upstream]`. A replaced source keeps
+crates.io's identity, so `Cargo.lock` still names crates.io's source and
+the checksum each crate always had, and `cargo build --locked` builds
+with the lockfile as it is. A requirement of a crates.io crate no
+lockfile pins yet is not read through it: lock the crates.io crates
+first.
+
 A consumer declares a family crate by its requirement, and needs no
 lockfile before its first sync:
 
