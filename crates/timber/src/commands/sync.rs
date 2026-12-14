@@ -187,6 +187,8 @@ fn synced(
         when: now(),
         trusted: binding.trust.clone(),
         repository: repository.clone(),
+        upstreams: Default::default(),
+        fetcher: None,
     };
     sync_checkout(&binding.seams, &Layouts::at(&history), &ask)
 }
@@ -302,7 +304,7 @@ fn refreshed(out: &mut dyn Write, ecosystem: &Ecosystem, layout: &Refreshed) -> 
             Ok(held) => writeln!(
                 out,
                 "  {name} {version} held, {}{}",
-                held.index,
+                held.index.as_ref().unwrap_or(&held.artifact),
                 judged_by(&pin.policy)
             )?,
             Err(SeamError::Absent(_)) => absent += 1,
@@ -354,7 +356,13 @@ fn kept(out: &mut dyn Write, ecosystem: &Ecosystem, layout: &Kept) -> io::Result
         )?,
     }
     for held in &layout.holds {
-        writeln!(out, "  {} {} held, {}", held.name, held.version, held.index)?;
+        writeln!(
+            out,
+            "  {} {} held, {}",
+            held.name,
+            held.version,
+            held.index.as_ref().unwrap_or(&held.artifact)
+        )?;
     }
     render::not(out, "  ", &layout.because)
 }
@@ -567,6 +575,8 @@ mod tests {
                 trusted: vec![],
                 tree: dir.path().join("checkout"),
                 when: 1_767_225_600,
+                upstreams: Default::default(),
+                fetcher: None,
             },
         )
         .unwrap();

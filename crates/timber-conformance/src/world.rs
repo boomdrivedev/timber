@@ -1027,6 +1027,8 @@ impl FakeWorld {
             when,
             trusted: trusted.to_vec(),
             repository: Ok(self.repository()),
+            upstreams: Default::default(),
+            fetcher: None,
         };
         sync_checkout(&self.seams(), &self.layouts(), &ask)
     }

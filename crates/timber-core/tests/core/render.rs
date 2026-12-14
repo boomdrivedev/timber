@@ -1132,6 +1132,8 @@ impl Checkout {
             trusted: vec![],
             tree: self.tree.clone(),
             when,
+            upstreams: Default::default(),
+            fetcher: None,
         }
     }
 
@@ -1302,6 +1304,8 @@ impl Checkout {
             when,
             trusted,
             repository: Ok(consumer()),
+            upstreams: Default::default(),
+            fetcher: None,
         }
     }
 
@@ -1592,6 +1596,8 @@ impl Checkout {
             pin,
             trusted,
             when,
+            upstreams: Default::default(),
+            fetcher: None,
         }
     }
 }
@@ -1636,6 +1642,8 @@ fn two_misses_at_once_on_two_threads_leave_both_held() {
                     pin: pin("pkg", version),
                     trusted: vec![],
                     when: 1,
+                    upstreams: Default::default(),
+                    fetcher: None,
                 };
                 together.wait();
                 miss(&fakes.seams(), &layouts, &ask).map(|_| ())
@@ -1737,4 +1745,71 @@ fn a_miss_that_requires_a_name_the_layout_lacks_holds_the_newest_admitted_within
             call.op
         );
     }
+}
+
+// Requirement: The host keeps what each layout holds, a public package
+// among it (timber-reads-public-packages-through-a-pull-through-cache)
+
+/// A record as a sync wrote it before the pull-through cache, every
+/// version held and refused at its index and none naming an upstream,
+/// reads back with every index and no upstream name, and is written again
+/// in the same form.
+#[test]
+fn pull_through_a_record_written_before_reads_as_it_was() {
+    let dir = TempDir::new().unwrap();
+    let layouts = Layouts::open(dir.path().join("git/timber/layouts"));
+    let (index, artifact, refused) = (
+        Digest::of(b"the index of pkg 1.0.0"),
+        Digest::of(b"pkg 1.0.0"),
+        Digest::of(b"the index of pkg 2.0.0"),
+    );
+    let before = json!({
+        "ecosystem": ECO,
+        "at": ".timber/layouts/eco",
+        "rendered_at": 1,
+        "policy": "publisher",
+        "held": [{
+            "name": "pkg",
+            "version": "1.0.0",
+            "index": index,
+            "artifact": artifact,
+            "policy": { "given": { "revision": null } },
+        }],
+        "refused": [{
+            "name": "pkg",
+            "version": "2.0.0",
+            "index": refused,
+            "wanting": {
+                "kind": "promotion",
+                "check": null,
+                "signers": [],
+            },
+            "policy": { "given": { "revision": null } },
+        }],
+    });
+    fs::create_dir_all(layouts.dir()).unwrap();
+    fs::write(
+        layouts.path(&eco()),
+        serde_json::to_string(&before).unwrap(),
+    )
+    .unwrap();
+    let read = layouts.read(&eco()).unwrap();
+    let [held] = read.held.as_slice() else {
+        panic!("the record holds {:?}", read.held);
+    };
+    assert_eq!(
+        (held.index.as_ref(), &held.artifact, held.upstream.as_ref()),
+        (Some(&index), &artifact, None)
+    );
+    let [wanting] = read.refused.as_slice() else {
+        panic!("the record refuses {:?}", read.refused);
+    };
+    assert_eq!(
+        (wanting.index.as_ref(), wanting.upstream.as_ref()),
+        (Some(&refused), None)
+    );
+    layouts.write(&read).unwrap();
+    let again: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(layouts.path(&eco())).unwrap()).unwrap();
+    assert_eq!(again, before, "the record is written in another form");
 }

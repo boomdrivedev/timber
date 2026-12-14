@@ -481,6 +481,8 @@ impl Consumer {
                 when: now(),
                 trusted: vec![],
                 repository: Ok(repository),
+                upstreams: Default::default(),
+                fetcher: None,
             },
         )
         .unwrap();

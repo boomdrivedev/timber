@@ -355,8 +355,8 @@ fn a_lockfiles_versions_and_no_other(world: &FakeWorld) {
             .as_ref()
             .unwrap_or_else(|not| panic!("site {version} answered {not:?}, not held"));
         assert_eq!(
-            (&held.index, &held.artifact),
-            (index, &artifact.digest),
+            (held.index.as_ref(), &held.artifact),
+            (Some(index), &artifact.digest),
             "site {version} is held at other digests than its name resolves to"
         );
     }
@@ -741,7 +741,7 @@ fn a_layout_that_cannot_be_refreshed(world: &FakeWorld) {
     let holds: Vec<(&str, &Digest)> = layout
         .holds
         .iter()
-        .map(|h| (h.version.as_str(), &h.index))
+        .filter_map(|h| Some((h.version.as_str(), h.index.as_ref()?)))
         .collect();
     assert_eq!(
         holds,
@@ -1076,6 +1076,8 @@ fn missed(world: &FakeWorld, revision: &Revision, version: &str, when: u64) -> S
         },
         trusted: vec![],
         when,
+        upstreams: Default::default(),
+        fetcher: None,
     };
     miss(&world.seams(), &world.layouts(), &ask)
 }
@@ -1099,8 +1101,8 @@ fn a_miss_rendered_beside_what_the_layout_holds(world: &FakeWorld) {
 
     let held = ok(missed(world, &revision, "1.1.0", 2), "the miss");
     assert_eq!(
-        (&held.index, &held.artifact),
-        (&two.0, &two.1.digest),
+        (held.index.as_ref(), &held.artifact),
+        (Some(&two.0), &two.1.digest),
         "the miss held site 1.1.0 at other digests than its name resolves to"
     );
     assert_eq!(

@@ -93,8 +93,8 @@ fn a_pin_found_through_what_a_publish_wrote(world: &FakeWorld) {
         .as_ref()
         .unwrap_or_else(|not| panic!("the pin answered {not:?}"));
     assert_eq!(
-        (&held.index, &held.artifact),
-        (index, &site.digest),
+        (held.index.as_ref(), &held.artifact),
+        (Some(index), &site.digest),
         "the pin was held from another index than the publish answered"
     );
     assert_eq!(

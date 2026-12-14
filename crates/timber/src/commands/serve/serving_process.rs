@@ -1152,6 +1152,8 @@ impl Consumer {
                     owner: "agentplot".into(),
                     name: "consumer".into(),
                 }),
+                upstreams: Default::default(),
+                fetcher: None,
             },
         )
         .unwrap();
