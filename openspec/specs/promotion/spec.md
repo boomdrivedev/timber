@@ -28,7 +28,7 @@ be signed, appended or written but the refusal's record (58, core.7).
 #### Scenario: A version not accepted
 
 - **WHEN** `[acceptance]` requires provenance by `laptop` of each version, and the version's index carries an acceptance the gate signed before and no provenance by `laptop`
-- **THEN** the promotion is refused naming the provenance as the claim found wanting, nothing is appended to the promotion chain, the store is not written, and the keeper records the refusal
+- **THEN** the promotion is refused naming the provenance as the claim found wanting, nothing is appended to the promotion chain, the store is not written, and the drive store records the refusal
 
 #### Scenario: A claim the channel requires is wanting
 
@@ -69,7 +69,7 @@ satisfied it, and when (33, 39, 105, core.9).
 
 A promotion SHALL append its claim to the channel's chain, naming the
 head it read as predecessor, before it attaches the claim to the index
-or moves the channel's name in the store; a promotion the keeper does
+or moves the channel's name in the store; a promotion the drive store does
 not hold SHALL write nothing to the store (33, 39, core.15). A store
 write that fails after the append SHALL be reported beside the
 promotion, which stands.
@@ -77,11 +77,11 @@ promotion, which stands.
 #### Scenario: The order of the writes
 
 - **WHEN** a promotion is made over the fakes
-- **THEN** the keeper's append comes before the store's attach, and the attach before the name's move
+- **THEN** the drive store's append comes before the store's attach, and the attach before the name's move
 
 #### Scenario: The store cannot be written after the append
 
-- **WHEN** the store's attach is unreadable after the keeper held the promotion
+- **WHEN** the store's attach is unreadable after the drive store held the promotion
 - **THEN** the answer is the promotion, with the store's unreadable answer beside it, and the chain holds the claim
 
 ### Requirement: A channel moves only from where it is
@@ -101,7 +101,7 @@ nothing SHALL be appended or written (105).
 #### Scenario: Another promotion got there first
 
 - **WHEN** another promotion is appended to the chain between this promotion's read of the head and its append
-- **THEN** the answer is the keeper's refusal naming the new head, the keeper is asked to append once, and the store is not written
+- **THEN** the answer is the drive store's refusal naming the new head, the drive store is asked to append once, and the store is not written
 
 #### Scenario: A forked chain
 
@@ -163,7 +163,7 @@ from a chain read as last read.
 #### Scenario: A claim missing from the store
 
 - **WHEN** the chain holds a promotion whose claim is not attached to its index, and another promotion of the channel is made
-- **THEN** the missing claim is attached to its index, and the keeper is not written but for the new promotion
+- **THEN** the missing claim is attached to its index, and the drive store is not written but for the new promotion
 
 #### Scenario: The channel's name moved elsewhere
 
@@ -172,7 +172,7 @@ from a chain read as last read.
 
 ### Requirement: A channel is read from the promotion chain alone
 
-The channel's state SHALL be answered from its chain through the keeper
+The channel's state SHALL be answered from its chain through the drive store
 alone: its head's version and index, the version it moved from,
 and every promotion in order with what its claim records; a head that
 holds no promotion claim of timber's form SHALL be unreadable naming
@@ -191,7 +191,7 @@ it. Reading a channel SHALL ask the store nothing and write nothing
 
 #### Scenario: An empty channel read as last read
 
-- **WHEN** the keeper answers a channel's chain as last read, holding no claim, with the time of that read and its words
+- **WHEN** the drive store answers a channel's chain as last read, holding no claim, with the time of that read and its words
 - **THEN** the answer is that the channel is empty, with that time and those words, and status shows it `empty, as last read` at that time with the words
 
 ### Requirement: Only an approver asks for a channel that names approvers
@@ -244,47 +244,29 @@ lost on it reported and repaired from the promotion chain (109).
 #### Scenario: The name follows the chain
 
 - **WHEN** `stable` is promoted from 0.1.0 to 0.2.0
-- **THEN** after the keeper's append, `stable`'s name in the store is moved from 0.1.0's index to 0.2.0's
+- **THEN** after the drive store's append, `stable`'s name in the store is moved from 0.1.0's index to 0.2.0's
 
-### Requirement: An append the keeper refuses is the answer, never retried
+### Requirement: An append the drive store refuses is the answer, never retried
 
-An append the keeper refuses as not after the head SHALL be the answer,
+An append the drive store refuses as not after the head SHALL be the answer,
 naming the head and the promotion it refused, SHALL be recorded as a refusal, and SHALL never be
 retried (core.6, core.34).
 
 #### Scenario: The ledger refuses the append
 
-- **WHEN** the keeper refuses a promotion's append as not after the head, naming the head
-- **THEN** the promotion answers that refusal naming the head and the promotion's claim, asks the keeper to append nothing more, and the keeper records the refusal with the keeper's words
+- **WHEN** the drive store refuses a promotion's append as not after the head, naming the head
+- **THEN** the promotion answers that refusal naming the head and the promotion's claim, asks the drive store to append nothing more, and the drive store records the refusal with the drive store's words
 
 ### Requirement: A channel read as last read says when
 
-Where the keeper answered the chain as last read, a channel's state
+Where the drive store answered the chain as last read, a channel's state
 SHALL say when and carry the source's words, an empty channel as any
 other (60 as amended at boomdrivedev/blueprints b64d367).
 
 #### Scenario: A promoted channel read as last read
 
-- **WHEN** the keeper answers `stable`'s chain as last read, holding two claims, with the time of that read and its words
+- **WHEN** the drive store answers `stable`'s chain as last read, holding two claims, with the time of that read and its words
 - **THEN** the answer is `stable` at its head's version and index, with that time and those words
-
-### Requirement: A refused promotion is recorded
-
-A promotion the core answers refused SHALL be recorded through the
-keeper as a refusal of the act `promote`, naming the channel, its
-component, the version, the revision of the policy, the refusing source
-and its words verbatim. A keeper that cannot record it SHALL leave the
-promotion's answer as it is, with the keeper's words beside it.
-
-#### Scenario: A refused move back
-
-- **WHEN** `stable` moved to `0.1.0` and then `0.2.0`, and `timber promote stable --back --from 0.1.0` is refused naming where `stable` is
-- **THEN** the keeper records the refusal naming `stable`, its component and `0.1.0`, the version it was to move back to
-
-#### Scenario: A refusal the keeper cannot record
-
-- **WHEN** a promotion is refused naming a claim each version requires, and the keeper's record is faulted unreadable with the words `disk full`
-- **THEN** the promotion answers its refusal naming that claim, with `disk full` beside it
 
 ### Requirement: A promotion is a person's move
 
@@ -308,8 +290,8 @@ SHALL countersign it (`only-the-gate-accepts-or-promotes`).
 
 ### Requirement: A move brings a chain the store lacks before its first append
 
-Before its first append to a channel whose chain the keeper holds none
-of while the channel's name in the store names an index, a move, the
+Before its first append to a channel whose chain the drive store lacks
+while the channel's name in the store names an index, a move, the
 policy's (`timber follow`) or a person's (`timber promote`), SHALL
 append the chain walked back from that name through the promotion
 claims attached to each index, each counted through the signers its
@@ -319,28 +301,28 @@ move naming it.
 
 #### Scenario: A chain from before the drive's store
 
-- **WHEN** `stable` names no approvers, its name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` signed by `desk`, each naming `person` as its asker's kind, which `[signers]` lets claim a promotion, the keeper holds none of `stable`, and a person promotes `stable` to `0.3.0`
+- **WHEN** `stable` names no approvers, its name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` signed by `desk`, each naming `person` as its asker's kind, which `[signers]` lets claim a promotion, the drive store holds none of `stable`, and a person promotes `stable` to `0.3.0`
 - **THEN** `stable`'s chain holds the two claims as attached and then the new one, which names the claim to `0.2.0` as its predecessor
 
 #### Scenario: A following channel's chain from before the drive's store
 
-- **WHEN** `beta` follows each publish, its name in the store names `0.1.0`'s index, whose attached claim promotes `beta` to it signed by one of `beta`'s promoters, the keeper holds none of `beta`, and `timber follow 0.2.0` moves `beta`
+- **WHEN** `beta` follows each publish, its name in the store names `0.1.0`'s index, whose attached claim promotes `beta` to it signed by one of `beta`'s promoters, the drive store holds none of `beta`, and `timber follow 0.2.0` moves `beta`
 - **THEN** `beta`'s chain holds the attached claim and then the policy's move to `0.2.0`, which names it as its predecessor
 
 #### Scenario: An attached claim no signer of its kind made
 
 - **WHEN** the walk meets a promotion claim attached to an index whose signer the channel's policy does not name for the claim's kind of move
-- **THEN** the move is refused naming that claim and its signer, and the keeper appends nothing
+- **THEN** the move is refused naming that claim and its signer, and the drive store appends nothing
 
 #### Scenario: An attached person's move by a promoter who is no approver
 
 - **WHEN** `stable` names `ops` as its one approver, and the walk meets an attached person's move of `stable` signed by `ci`, one of its promoters
-- **THEN** the move is refused naming that claim and `ci`, and the keeper appends nothing
+- **THEN** the move is refused naming that claim and `ci`, and the drive store appends nothing
 
 #### Scenario: An attached claim that names no asker's kind
 
-- **WHEN** `stable`'s name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` signed by `gate`, which name no asker's kind and which `[signers]` still lets claim a promotion, the keeper holds none of `stable`, and a person promotes `stable` to `0.3.0`
-- **THEN** the move is refused naming the claim to `0.1.0`, the chain's first, `gate` and that it names no asker's kind, and the keeper appends nothing
+- **WHEN** `stable`'s name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` signed by `gate`, which name no asker's kind and which `[signers]` still lets claim a promotion, the drive store holds none of `stable`, and a person promotes `stable` to `0.3.0`
+- **THEN** the move is refused naming the claim to `0.1.0`, the chain's first, `gate` and that it names no asker's kind, and the drive store appends nothing
 
 ### Requirement: A walked chain is appended only with the move's own promotion
 
@@ -351,18 +333,18 @@ absent SHALL append none of it.
 
 #### Scenario: A promotion refused after the walk
 
-- **WHEN** `stable`'s name in the store names an index whose attached claims the keeper lacks, and a promotion of `stable` is refused naming where `stable` is, or answered absent naming a version never published
-- **THEN** the keeper holds none of `stable`'s chain
+- **WHEN** `stable`'s name in the store names an index whose attached claims the drive store lacks, and a promotion of `stable` is refused naming where `stable` is, or answered absent naming a version never published
+- **THEN** the drive store holds none of `stable`'s chain
 
 #### Scenario: The policy's move refused after the walk
 
-- **WHEN** `beta`'s name in the store names an index whose attached claims the keeper lacks, and `timber follow` is refused for `beta` naming a claim each version requires
-- **THEN** the keeper holds none of `beta`'s chain
+- **WHEN** `beta`'s name in the store names an index whose attached claims the drive store lacks, and `timber follow` is refused for `beta` naming a claim each version requires
+- **THEN** the drive store holds none of `beta`'s chain
 
 #### Scenario: A promotion to where the walked chain is
 
-- **WHEN** `stable`'s name in the store names `0.1.0`'s index, whose attached claim the keeper lacks, and `stable` is promoted to `0.1.0`
-- **THEN** the promotion answers that `stable` is there, and the keeper holds the attached claim
+- **WHEN** `stable`'s name in the store names `0.1.0`'s index, whose attached claim the drive store lacks, and `stable` is promoted to `0.1.0`
+- **THEN** the promotion answers that `stable` is there, and the drive store holds the attached claim
 
 ### Requirement: A person's move of a channel an after makes is refused
 
@@ -403,13 +385,13 @@ or, asked to where the channel is, the chain it walked
 
 The ask of a person's move to the version its channel is at SHALL sign
 nothing and SHALL answer that the channel is there, bringing the chain
-the store's claims project to the keeper and the store after it, as a
+the store's claims project to the drive store and the store after it, as a
 move to where its channel is brings them.
 
 #### Scenario: Asked to where the channel is
 
-- **WHEN** `stable`'s name in the store names `0.1.0`'s index, whose attached claim the keeper lacks, and `timber promote 0.1.0 --to stable` runs
-- **THEN** the answer is that `stable` is at `0.1.0`, nothing is signed, and the keeper holds the attached claim
+- **WHEN** `stable`'s name in the store names `0.1.0`'s index, whose attached claim the drive store lacks, and `timber promote 0.1.0 --to stable` runs
+- **THEN** the answer is that `stable` is at `0.1.0`, nothing is signed, and the drive store holds the attached claim
 
 ### Requirement: A channel no member may move is refused when asked
 
@@ -453,7 +435,7 @@ retried, and the member SHALL sign a move asked again (35, 105,
 #### Scenario: Another move got there first
 
 - **WHEN** `chuck` signed a move of `stable` from `0.1.0`, and before it is recorded `dana`'s move of `stable` to `0.3.0` is recorded
-- **THEN** `timber promote --signed` with `chuck`'s move is refused naming `dana`'s move as the head, the keeper is asked to append nothing, and `stable` stays at `0.3.0`
+- **THEN** `timber promote --signed` with `chuck`'s move is refused naming `dana`'s move as the head, the drive store is asked to append nothing, and `stable` stays at `0.3.0`
 
 ### Requirement: A signed move is judged at the landed head when it is recorded
 
@@ -485,11 +467,11 @@ its signature names
 - **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, its approver, signed, whose body names a publish as its cause
 - **THEN** it is refused naming the cause, saying a person's move names no cause and no one who asked, and nothing is appended
 
-### Requirement: A move's appends stop at the first the keeper refuses
+### Requirement: A move's appends stop at the first the drive store refuses
 
 A move that appends several promotions, the chain it walked from the
 store's claims and then its own, SHALL append each after its own
-predecessor, in order, and stop at the first the keeper refuses,
+predecessor, in order, and stop at the first the drive store refuses,
 answering that refusal, which names the promotion refused and the claim
 at the head. The appends before it SHALL stand, and nothing SHALL be
 undone, retried or written to the store
@@ -497,12 +479,12 @@ undone, retried or written to the store
 
 #### Scenario: A walk refused part way
 
-- **WHEN** `stable`'s name in the store names `0.2.0`'s index, whose attached claims hold promotions to `0.1.0` and `0.2.0`, the keeper holds none of `stable`, a person promotes `stable` to `0.3.0`, and the keeper refuses the append of the claim to `0.2.0` as not after the head
+- **WHEN** `stable`'s name in the store names `0.2.0`'s index, whose attached claims hold promotions to `0.1.0` and `0.2.0`, the drive store holds none of `stable`, a person promotes `stable` to `0.3.0`, and the drive store refuses the append of the claim to `0.2.0` as not after the head
 - **THEN** the move answers that refusal naming the claim to `0.2.0` and the head, `stable`'s chain holds the claim to `0.1.0`, the move's own promotion is not appended, and the store is not written
 
 #### Scenario: The move's own append refused after its walk
 
-- **WHEN** `stable`'s name in the store names `0.1.0`'s index, whose attached claim the keeper lacks, a person promotes `stable` to `0.2.0`, the keeper holds the walked claim, and then refuses the move's own promotion as not after the head
+- **WHEN** `stable`'s name in the store names `0.1.0`'s index, whose attached claim the drive store lacks, a person promotes `stable` to `0.2.0`, the drive store holds the walked claim, and then refuses the move's own promotion as not after the head
 - **THEN** the move answers that refusal naming its own promotion and the head, `stable`'s chain still holds the claim to `0.1.0`, and nothing is retried
 
 ### Requirement: A person's move is asked and recorded through the counted approvers
@@ -526,7 +508,7 @@ approvers, and its answer SHALL name a change that waits
 
 #### Scenario: Recorded once the change is signed
 
-- **WHEN** the keeper then holds `chuck`'s signed policy over the head, and the move `alice` signed is recorded
+- **WHEN** the drive store then holds `chuck`'s signed policy over the head, and the move `alice` signed is recorded
 - **THEN** `stable` moves, its head the move `alice` signed, and the answer names no change that waits
 
 ### Requirement: A walked chain counts a person's move through the counted approvers
@@ -539,5 +521,23 @@ for nothing, and nothing SHALL be appended
 
 #### Scenario: An attached move by an approver of the head alone
 
-- **WHEN** the keeper lacks `stable`'s chain, the claim attached to the index `stable`'s name names is a person's move `alice` signed, and `alice` is an approver at the head alone, whose change waits
+- **WHEN** the drive store lacks `stable`'s chain, the claim attached to the index `stable`'s name names is a person's move `alice` signed, and `alice` is an approver at the head alone, whose change waits
 - **THEN** the walk counts that claim for nothing, naming `alice` and the change that waits, and nothing is appended
+
+### Requirement: A promotion that is refused is recorded
+
+A promotion the core answers refused SHALL be recorded through the
+drive store as a refusal of the act `promote`, naming the channel, its
+component, the version, the revision of the policy, the refusing source
+and its words verbatim. A drive store that cannot record it SHALL leave the
+promotion's answer as it is, with the drive store's words beside it.
+
+#### Scenario: A refused move back
+
+- **WHEN** `stable` moved to `0.1.0` and then `0.2.0`, and `timber promote stable --back --from 0.1.0` is refused naming where `stable` is
+- **THEN** the drive store records the refusal naming `stable`, its component and `0.1.0`, the version it was to move back to
+
+#### Scenario: A refusal the drive store cannot record
+
+- **WHEN** a promotion is refused naming a claim each version requires, and the drive store's record is faulted unreadable with the words `disk full`
+- **THEN** the promotion answers its refusal naming that claim, with `disk full` beside it

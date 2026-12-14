@@ -55,13 +55,13 @@ once for both parts (40, 88, rule core.50).
 
 #### Scenario: A chain that cannot be read
 
-- **WHEN** the keeper answers the chain of the channel `srv` follows unreadable with its words
+- **WHEN** the drive store answers the chain of the channel `srv` follows unreadable with its words
 - **THEN** what `srv` should run carries that answer verbatim, and its state is unread naming it
 
 ### Requirement: What an installation runs is its newest counted report
 
 What an installation runs SHALL be its newest counted report among the
-reports the keeper holds of that installation and component, with its
+reports the drive store holds of that installation and component, with its
 version, its index, the time the target says it converged, the apply's
 moment, the claim's digest and its signer (43, 91, 98). It SHALL never
 be asked of a target or of the store (60). Where no report counts, it
@@ -242,22 +242,22 @@ it; `--json` SHALL carry the part in the one answer form (57).
 - **WHEN** `timber status` is asked as text and with `--json` while `srv` is behind by two versions
 - **THEN** the text prints `srv` behind with both versions and their notes indented beneath, and the JSON carries the same part, counts and versions, value for value
 
-### Requirement: The keeper answers the reports as it last read them
+### Requirement: The drive store answers the reports as it last read them
 
-Where the keeper answers an installation's reports as last read, status
+Where the drive store answers an installation's reports as last read, status
 SHALL answer what the installation runs from them, saying when they were
-read and carrying the keeper's words verbatim. Reports the keeper
+read and carrying the drive store's words verbatim. Reports the drive store
 cannot read SHALL make what the installation runs unreadable with its
 words, and status SHALL exit 0 (58, 59, 60).
 
 #### Scenario: The store's sync cut off
 
-- **WHEN** the keeper answers `srv`'s reports as last read at a moment with the words `connection refused`
+- **WHEN** the drive store answers `srv`'s reports as last read at a moment with the words `connection refused`
 - **THEN** status shows `srv` running what its newest counted report names, saying it was read at that moment with `connection refused`, nothing refused
 
 #### Scenario: Reports that cannot be read
 
-- **WHEN** the keeper's reports of `srv` are faulted unreadable with the words `database disk image is malformed`
+- **WHEN** the drive store's reports of `srv` are faulted unreadable with the words `database disk image is malformed`
 - **THEN** what `srv` runs is unreadable with those words, its state is unread, and status exits 0
 
 ### Requirement: Status shows what runs each installation's apply

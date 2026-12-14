@@ -168,7 +168,7 @@ claims the promotion names as counted
 The policy's move SHALL sign a promotion claim about the index naming
 the channel, the versions it moves from and to, its asker's kind and
 cause, the policy and claims that satisfied it, when, and its
-predecessor; append it after the chain's head through the keeper;
+predecessor; append it after the chain's head through the drive store;
 attach it to the index; and only then move the channel's name in the
 store (33, 39, 105, core.6, core.15). A refused append or a fork SHALL
 be reported, and nothing retried (35, core.34).
@@ -259,31 +259,11 @@ whichever channels move, and nothing SHALL be retried (35, core.6).
 - **WHEN** `beta` and `alpha` follow each publish, `alpha` requires a review `1.3.0` lacks, and `timber follow 1.3.0` runs
 - **THEN** `beta` moves, `alpha`'s answer is refused naming the review, and `1.3.0` stays offered with exactly the claims it was offered with and `beta`'s promotion
 
-### Requirement: A refused policy's move is recorded
-
-A channel's move that `timber follow` answers refused SHALL be recorded
-through the keeper as a refusal of the act `promote`, naming the
-channel, its component, the version, the revision of the policy, the
-refusing source and its words verbatim. A channel held, already there,
-or answered unreadable SHALL record none. A keeper that cannot record a
-refusal SHALL leave the answer as it is, with the keeper's words beside
-it.
-
-#### Scenario: beta refused for a review
-
-- **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review `0.2.0` lacks
-- **THEN** the keeper records one refusal of the act `promote` naming `beta`, its component, `0.2.0` and the review's words, and records no refusal of the act `accept`
-
-#### Scenario: A refusal the keeper cannot record
-
-- **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review, and the keeper's record is faulted unreadable with the words `disk full`
-- **THEN** the answer for `beta` is its refusal naming the review, with `disk full` beside it
-
 ### Requirement: A refusal of the policy's whole move is recorded
 
 A refusal that `timber follow` answers for its whole act, the branch's
 head or the version's tag revision not landed, or several components
-and none named, SHALL be recorded through the keeper as one refusal of
+and none named, SHALL be recorded through the drive store as one refusal of
 the act `promote`, naming the branch, its head and the version where
 the act names one, and no channel. A name that names nothing SHALL
 record none.
@@ -291,12 +271,12 @@ record none.
 #### Scenario: A version whose revision did not land
 
 - **WHEN** `timber follow 0.2.0` is run where the revision `0.2.0`'s tag names did not land on the branch
-- **THEN** the answer is refused naming the branch and the revision, nothing is signed or appended, and the keeper records one refusal of the act `promote` naming `0.2.0` and no channel
+- **THEN** the answer is refused naming the branch and the revision, nothing is signed or appended, and the drive store records one refusal of the act `promote` naming `0.2.0` and no channel
 
 #### Scenario: Several components and none named
 
 - **WHEN** `timber follow 0.2.0` is run with no `--component` in a repository that declares `lib` and `web`
-- **THEN** the answer is refused naming both, and the keeper records one refusal of the act `promote` naming `0.2.0` and no component or channel
+- **THEN** the answer is refused naming both, and the drive store records one refusal of the act `promote` naming `0.2.0` and no component or channel
 
 ### Requirement: A move the policy has made already appends nothing
 
@@ -361,3 +341,23 @@ channel's chain holds none SHALL not be moved or answered (37, 83).
 
 - **WHEN** `[channels.lts]` names `bound_to = "stable"`, `beta` is at `0.2.0`, a person moved `stable` to `0.2.0`, and `timber follow 0.2.0` runs
 - **THEN** `beta` is there already, and `lts` moves to `0.2.0`, naming `ci` as its asker's kind and the publish as its cause
+
+### Requirement: A policy's move that is refused is recorded
+
+A channel's move that `timber follow` answers refused SHALL be recorded
+through the drive store as a refusal of the act `promote`, naming the
+channel, its component, the version, the revision of the policy, the
+refusing source and its words verbatim. A channel held, already there,
+or answered unreadable SHALL record none. A drive store that cannot record a
+refusal SHALL leave the answer as it is, with the drive store's words beside
+it.
+
+#### Scenario: beta refused for a review
+
+- **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review `0.2.0` lacks
+- **THEN** the drive store records one refusal of the act `promote` naming `beta`, its component, `0.2.0` and the review's words, and records no refusal of the act `accept`
+
+#### Scenario: A refusal the drive store cannot record
+
+- **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review, and the drive store's record is faulted unreadable with the words `disk full`
+- **THEN** the answer for `beta` is its refusal naming the review, with `disk full` beside it
