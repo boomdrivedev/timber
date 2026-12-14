@@ -254,7 +254,7 @@ impl Scratch {
 
     /// The repository's `origin` named by an address that names
     /// `owner_name`, `<owner>/<name>`, git reading it from the bare remote
-    /// (`url.<remote>.insteadOf`): the keeper keeps a repository's records
+    /// (`url.<remote>.insteadOf`): the drive store keeps a repository's records
     /// by the owner and name its landing's remote names
     /// (timbers-records-are-events-of-its-store-for-each-drive).
     pub fn named(&self, owner_name: &str) {

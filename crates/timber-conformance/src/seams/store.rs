@@ -11,11 +11,11 @@ use std::time::Duration;
 
 use serde_json::json;
 use timber_core::{follow, Followed};
-use timber_fakes::FakeKeeper;
+use timber_fakes::FakeDriveStore;
 use timber_seams::{
-    cache_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, Keeper, Manifest, Name, Pushed, Revision, Seam, SeamError,
-    SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    cache_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest,
+    DriveStore, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Revision, Seam,
+    SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::seams::unreadable;
@@ -578,9 +578,9 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain(rig: &dyn S
         left,
         "the name was not made"
     );
-    let keeper = FakeKeeper::new();
+    let drive_store = FakeDriveStore::new();
     ok(
-        keeper.append(&channel, &promotion(&head), None),
+        drive_store.append(&channel, &promotion(&head), None),
         "the promotion's append",
     );
     ok(
@@ -624,7 +624,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain(rig: &dyn S
     );
 
     let followed = ok(
-        follow(store, &keeper, &channel, &name, Some(&head)),
+        follow(store, &drive_store, &channel, &name, Some(&head)),
         "the repair from the promotion chain",
     );
     let to = match &followed {

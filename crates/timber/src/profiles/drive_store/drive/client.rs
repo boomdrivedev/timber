@@ -1,5 +1,5 @@
-//! A command's keeper: timber's store for its drive asked of the host's
-//! serving process over `keeper.sock`, or, where none answers, opened alone
+//! A command's drive store: timber's store for its drive asked of the host's
+//! serving process over `drive-store.sock`, or, where none answers, opened alone
 //! with no backend for the command's own length, waiting up to 30 seconds
 //! while another command holds it; a write to a drive that an account's
 //! `host.toml` names starts the serving process as the first asker does,
@@ -19,14 +19,14 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReports,
-    InstallationName, Keeper, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
-    Source, StoreSync,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
+    HeldReports, InstallationName, Publish, Read, Record, RepositoryName, Seam, SeamError,
+    SeamResult, Source, StoreSync,
 };
 use weir_resident::store::{DriveId, OpenError};
 
 use super::alone::Alone;
-use super::keeper::{Keeping, Reading};
+use super::live::{Keeping, Reading};
 use super::open::{self, Accounts};
 use super::protocol::{Answer, Ask, Asked, Hello, SOCKET};
 
@@ -74,7 +74,7 @@ pub fn detached(state: PathBuf) -> Starter {
     })
 }
 
-/// A command's keeper of one repository's records in one drive's store.
+/// A command's drive store of one repository's records in one drive's store.
 /// Its siblings, [`Client::for_root`]'s and its clones, share its way to
 /// the store, so one command opens the store once.
 pub struct Client {
@@ -117,7 +117,7 @@ struct Asking {
 }
 
 impl Client {
-    /// The keeper of `repository`'s records, read across `roots`, in
+    /// The drive store of `repository`'s records, read across `roots`, in
     /// `drive`'s store of timber's state folder `state`; the store syncs
     /// where a `host.toml` of the accounts folder `accounts` names the
     /// drive, and `start` starts the serving process for a write to it.
@@ -157,7 +157,7 @@ impl Client {
         }
     }
 
-    /// The keeper of `root`'s records alone, a root the repository left,
+    /// The drive store of `root`'s records alone, a root the repository left,
     /// sharing this client's way to the store
     /// (a-root-left-refuses-every-write-of-history).
     pub fn for_root(&self, root: &RepositoryName) -> Client {
@@ -181,7 +181,7 @@ impl Client {
 
     fn source(&self) -> Source {
         Source::new(
-            Seam::Keeper,
+            Seam::DriveStore,
             format!("drive, {}", open::store_id(&self.drive)),
         )
     }
@@ -309,10 +309,10 @@ impl Client {
         let mut way = self.way(writes)?;
         match way.as_mut().expect("the way is taken") {
             Way::Alone(alone) => {
-                let answer = alone.with_keeping(&keeping, |keeper| {
-                    alone.block_on(super::protocol::answer(keeper, ask))
+                let answer = alone.with_keeping(&keeping, |drive_store| {
+                    alone.block_on(super::protocol::answer(drive_store, ask))
                 })?;
-                Ok(serde_json::from_value(answer).expect("the keeper's answer reads back"))
+                Ok(serde_json::from_value(answer).expect("the drive store's answer reads back"))
             }
             Way::Asking(asking) => {
                 let unread = |said: String| {
@@ -352,7 +352,7 @@ impl Client {
     }
 }
 
-impl Keeper for Client {
+impl DriveStore for Client {
     fn append(
         &self,
         channel: &ChannelId,
@@ -448,8 +448,8 @@ mod tests {
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
 
     use super::*;
-    use crate::commands::serve::keeper::Leading;
-    use crate::profiles::keeper::drive::open::{local, HOST_TOML};
+    use crate::commands::serve::drive_store::Leading;
+    use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
 
     fn app() -> RepositoryName {
         RepositoryName {

@@ -2,7 +2,7 @@
 //! plan has build it, over the one
 //! [`FakeWorld`](crate::world::FakeWorld); the surfaces' group over a
 //! surface. The core's `promotion` module's group is promotion, and the
-//! keeper's group is `keeper`.
+//! drive store's group is `drive_store`.
 
 pub mod after;
 pub mod apply;

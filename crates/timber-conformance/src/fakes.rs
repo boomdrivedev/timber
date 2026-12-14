@@ -9,13 +9,13 @@ use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::{
-    BuildOp, FakeAdapters, FakeKeeper, FakePolicy, FakeProjection, FakeSigner, FakeTarget, Fakes,
-    Fault, KeeperOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
+    BuildOp, DriveStoreOp, FakeAdapters, FakeDriveStore, FakePolicy, FakeProjection, FakeSigner,
+    FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
     Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
     ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest,
-    Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName, Keeper,
+    DriveStore, Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName,
     Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
     PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required, Requirement,
     Revision, Root, RootFile, Seams, Signature, SignedOver, Signer, SignerId, Store, Target,
@@ -25,7 +25,7 @@ use timber_seams::{
 use crate::seams::adapters::AdaptersRig;
 use crate::seams::binding::BindingRig;
 use crate::seams::build::{BuildRig, Made};
-use crate::seams::keeper::KeeperRig;
+use crate::seams::drive_store::DriveStoreRig;
 use crate::seams::landing::{LandingRig, Recorded};
 use crate::seams::policy::{Declares, PolicyRig};
 use crate::seams::projection::ProjectionRig;
@@ -913,41 +913,41 @@ impl TargetRig for FakeTargetRig {
     }
 }
 
-/// The fake keeper, its promotions signed by a fake signer as the gate.
-pub struct FakeKeeperRig {
-    pub keeper: FakeKeeper,
+/// The fake drive store, its promotions signed by a fake signer as the gate.
+pub struct FakeDriveStoreRig {
+    pub drive_store: FakeDriveStore,
     gate: FakeSigner,
 }
 
-impl FakeKeeperRig {
+impl FakeDriveStoreRig {
     /// The identity the rig's promotions are signed in.
     pub const GATE: &'static str = "gate";
 
     pub fn new() -> Self {
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new(Self::GATE));
-        FakeKeeperRig {
-            keeper: FakeKeeper::new(),
+        FakeDriveStoreRig {
+            drive_store: FakeDriveStore::new(),
             gate,
         }
     }
 }
 
-impl Default for FakeKeeperRig {
+impl Default for FakeDriveStoreRig {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Rig for FakeKeeperRig {
+impl Rig for FakeDriveStoreRig {
     fn profile(&self) -> String {
         PROFILE.into()
     }
 }
 
-impl KeeperRig for FakeKeeperRig {
-    fn keeper(&self) -> &dyn Keeper {
-        &self.keeper
+impl DriveStoreRig for FakeDriveStoreRig {
+    fn drive_store(&self) -> &dyn DriveStore {
+        &self.drive_store
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -965,15 +965,15 @@ impl KeeperRig for FakeKeeperRig {
 
     fn fork(&self, channel: &ChannelId) -> [Envelope; 2] {
         let (a, b) = (self.promotion(channel, 1), self.promotion(channel, 2));
-        self.keeper.fork(channel, &a, &b);
+        self.drive_store.fork(channel, &a, &b);
         [a, b]
     }
 
     fn unreachable(&self) -> String {
-        let keeper = &self.keeper;
+        let drive_store = &self.drive_store;
         unreachable(
-            |op, f, t| keeper.fault(op, f, t),
-            &[KeeperOp::Append, KeeperOp::Chain],
+            |op, f, t| drive_store.fault(op, f, t),
+            &[DriveStoreOp::Append, DriveStoreOp::Chain],
         )
     }
 

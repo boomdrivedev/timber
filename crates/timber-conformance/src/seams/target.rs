@@ -100,7 +100,7 @@ fn what_an_installation_should_run(rig: &dyn TargetRig) {
     );
     let none = || {
         Err(SeamError::absent(
-            &Source::new(Seam::Keeper, "the suite"),
+            &Source::new(Seam::DriveStore, "the suite"),
             format!("the head of channel {}", empty.channel),
         ))
     };

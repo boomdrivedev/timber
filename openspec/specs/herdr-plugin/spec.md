@@ -34,8 +34,8 @@ what was published. Each SHALL carry the source's own words verbatim
 
 #### Scenario: One channel's chain refused
 
-- **WHEN** a repository's answer holds `beta` at a version and `stable`'s chain refused with the keeper's words
-- **THEN** the pane shows `beta` and its chain, and `stable` as refused with the keeper's words verbatim, and neither as empty or absent
+- **WHEN** a repository's answer holds `beta` at a version and `stable`'s chain refused with the drive store's words
+- **THEN** the pane shows `beta` and its chain, and `stable` as refused with the drive store's words verbatim, and neither as empty or absent
 
 #### Scenario: Nothing published on this host
 
@@ -100,7 +100,7 @@ answers, the pane SHALL say so with what answered, and start nothing
 The plugin SHALL render the documents the process answers and nothing
 else. It SHALL NOT count installations, read a channel's head from its
 chain, compare versions, or turn one answer into another. It SHALL NOT
-read a store, a keeper, a policy or git, or run any timber command but
+read a store, a drive store, a policy or git, or run any timber command but
 `timber serve` (56, core.31, core.32).
 
 #### Scenario: Counts come from the answer
@@ -156,7 +156,7 @@ word (`a-refused-push-waits-on-its-copy-and-is-shown`).
 #### Scenario: A sync that cannot be read
 
 - **WHEN** a repository's answer holds a sync answered unreadable
-- **THEN** the view shows the drive and its store, then `unreadable` and the keeper's words, and every other part as answered
+- **THEN** the view shows the drive and its store, then `unreadable` and the drive store's words, and every other part as answered
 
 ### Requirement: Opening a row shows that repository's whole answer
 

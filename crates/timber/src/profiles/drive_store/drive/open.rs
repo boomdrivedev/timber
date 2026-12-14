@@ -477,8 +477,8 @@ mod tests {
     use weir_resident::sync::Backend;
 
     use super::*;
-    use crate::profiles::keeper::drive::events::Event;
-    use crate::profiles::keeper::drive::keeper::{Keeping, Reading, StoreKeeper};
+    use crate::profiles::drive_store::drive::events::Event;
+    use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
     use timber_seams::{
         Branch, ComponentName, Digest, Envelope, Link, Publish, Record, RepositoryName, Revision,
         Signature, SignerId, Version, IN_TOTO,
@@ -854,7 +854,7 @@ mod tests {
                 &[],
             );
             let reading = Reading::new(kit.state(), &local(), false);
-            let keeper = StoreKeeper::new(&again, &keeping, &reading);
+            let drive_store = LiveDriveStore::new(&again, &keeping, &reading);
             let index = Digest::of(b"0.3.0's index");
             let claim = Link {
                 index: index.clone(),
@@ -883,11 +883,11 @@ mod tests {
                 notes: None,
                 link: Some(link.clone()),
             };
-            keeper
+            drive_store
                 .record(&Record::Publish(after.clone()))
                 .await
                 .unwrap();
-            let held = keeper.published(None).unwrap();
+            let held = drive_store.published(None).unwrap();
             assert_eq!(held.len(), 2, "{held:?}");
             assert_eq!(held[0].version, Version::new("0.2.0"));
             assert_eq!(held[0].link, None);

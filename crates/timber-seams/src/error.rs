@@ -105,7 +105,7 @@ pub struct Refusal {
     pub source: Source,
     pub why: Why,
     pub said: Option<String>,
-    /// The keeper's words where it could not record the refusal, beside
+    /// The drive store's words where it could not record the refusal, beside
     /// the refusal as it is (timbers-records-are-events-of-its-store-for-each-drive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unrecorded: Option<String>,
@@ -237,7 +237,7 @@ pub enum Seam {
     Policy,
     Projection,
     Target,
-    Keeper,
+    DriveStore,
     /// No seam: the repository's history, local or shared, whose files,
     /// commits and tags the core reads at a landed revision and where it
     /// claims a version's name
@@ -608,7 +608,7 @@ impl fmt::Display for Seam {
             Seam::Policy => "policy",
             Seam::Projection => "projection",
             Seam::Target => "target",
-            Seam::Keeper => "keeper",
+            Seam::DriveStore => "drive store",
             Seam::History => "history",
             Seam::Host => "host",
         })
@@ -1053,7 +1053,7 @@ mod tests {
         /// was made, told apart by its one key, its source and the
         /// source's words byte for byte; it reads as its source first and
         /// the words verbatim last; and a reason or a refusal that names
-        /// no installation or holds no keeper's words writes none
+        /// no installation or holds no drive store's words writes none
         /// (absent-refused-and-unreadable-are-three-answers).
         #[test]
         fn every_answer_that_is_not_one_keeps_its_kind_its_source_and_its_words(

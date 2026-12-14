@@ -14,13 +14,13 @@ operations and no other: the store (66 to 72, 138, 145), the build (74,
 75, 139), the landing (77, 78), the signer (79, 80,
 `a-listed-signer-that-cannot-be-read-is-unreadable`), the policy (82,
 131, 136, 145, `the-policy-seam-answers-the-repositorys-declarations`),
-a projection (84 to 86, 137, 140), a target (88 to 91) and the keeper
+a projection (84 to 86, 137, 140), a target (88 to 91) and the drive store
 (120, 121). A profile implements one interface and nothing of the core
 (core.2).
 
 #### Scenario: Each seam's operations
 - **WHEN** a reader lists the operations of each seam's interface
-- **THEN** the store has put-bytes, put-artifact, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report and left; the landing has landed and verdicts-of; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires and satisfying; a target has desired, current, apply and report; the keeper has append and chain; and no interface has any other
+- **THEN** the store has put-bytes, put-artifact, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report and left; the landing has landed and verdicts-of; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires and satisfying; a target has desired, current, apply and report; the drive store has append and chain; and no interface has any other
 
 #### Scenario: The seams name no tool
 - **WHEN** the seams' code is searched for the names core.1 rules out
@@ -400,42 +400,6 @@ build identity, pack to the same bytes (84, 87, 100, 110, 123).
 - **WHEN** a request and a response are written in their machine-readable form and read back
 - **THEN** each is the same, a response's bytes included
 
-### Requirement: The keeper's contract
-
-The keeper SHALL answer append, given a channel with its component, a
-promotion claim and the digest of the promotion it names as its
-predecessor, with the claim held at the head of that channel's chain,
-or refused naming the claim at the head and the promotion it was given
-(120); and chain, given a
-channel with its component, with every promotion claim of it in order
-from the first, or absent when none is held (121). Two components'
-channels of one name SHALL be two chains (125).
-
-#### Scenario: An append whose predecessor is not the head
-
-- **WHEN** append is given a predecessor that is not the head of the channel's chain
-- **THEN** it is refused naming the claim at the head and the digest of the promotion it was given, and the chain is unchanged
-
-#### Scenario: A chain read as last read
-
-- **WHEN** the source holding a chain the host has read cannot be reached, and the chain is asked
-- **THEN** the answer is the claims as last read, the time of that read and the source's words, and an append is unreadable
-
-#### Scenario: An empty chain read as last read
-
-- **WHEN** the host last read a channel's chain holding no claim, and the source holding it then cannot be reached
-- **THEN** the answer is a chain of no claims, the time of that read and the source's words, and not absent
-
-#### Scenario: Two components' chains of one name
-
-- **WHEN** a promotion is appended to `beta` of `lib` and the chain of `beta` of `web` is asked
-- **THEN** the chain of `beta` of `web` is absent
-
-#### Scenario: The keeper's one profile
-
-- **WHEN** a host is bound with no bindings file and with one that names every table
-- **THEN** the keeper is timber's store for the command's drive in both, and no git ref or store attachment holds a chain
-
 ### Requirement: The publisher's layout policy is a kind of claim
 The claim kinds SHALL include the publisher's layout policy: a claim
 about a version's index whose body is the claims a layout must require,
@@ -471,7 +435,7 @@ other audience's answer SHALL carry them.
 
 ### Requirement: The promotion claim's body
 
-A promotion claim's body SHALL be one type defined with the keeper,
+A promotion claim's body SHALL be one type defined with the drive store,
 readable by a program and read back the same (57): the channel, the
 component, the version and index it moves to and from or none, the
 predecessor's digest or none, who asked but for a person's move, whose
@@ -499,7 +463,7 @@ the claims that satisfied it, and when, in seconds since the Unix epoch
 A channel's name in the store SHALL be `channel/` and the channel as it
 is spelled: `channel/<channel>` where the repository declares no
 component, and `channel/<component>/<channel>` where it declares
-components; the same for the core and every keeper profile that walks
+components; the same for the core and every profile of the drive store that walks
 from it, and never the name of a version or a cache entry (3, 125,
 C.14).
 
@@ -1002,7 +966,7 @@ promotion of timber's form.
 The binding the core is handed SHALL carry the roots: the repository its
 store is bound for, or none where the store places no name by
 repository, and, asked for a root the repository left, the store and
-the keeper bound for it (92, C.1). A binding that moves no repository
+the drive store bound for it (92, C.1). A binding that moves no repository
 SHALL answer no root and bind no root left.
 
 #### Scenario: No roots
@@ -1130,10 +1094,10 @@ every path under the given rule.
 - **WHEN** a declarations answer holding two components, a task, a rule and projections is written in its machine-readable form and read back
 - **THEN** it is the same value
 
-### Requirement: The keeper records a publish, a report and a refusal
+### Requirement: The drive store records a publish, a report and a refusal
 
-The keeper SHALL record a publish, a report or a refusal it is given,
-answering it held. A record whose like the keeper holds already SHALL be
+The drive store SHALL record a publish, a report or a refusal it is given,
+answering it held. A record whose like the drive store holds already SHALL be
 answered held and written once: a publish by its component and version,
 a report by its envelope's digest. Where the store cannot take it, the
 record SHALL be unreadable with the store's words.
@@ -1141,11 +1105,11 @@ record SHALL be unreadable with the store's words.
 #### Scenario: A publish recorded twice
 
 - **WHEN** the same publish of `0.2.0` of `lib` is recorded twice
-- **THEN** both answer held, and the keeper answers one publish of `0.2.0`
+- **THEN** both answer held, and the drive store answers one publish of `0.2.0`
 
-### Requirement: The keeper answers the publishes it holds
+### Requirement: The drive store answers the publishes it holds
 
-The keeper SHALL answer the publishes of the repository it holds, of
+The drive store SHALL answer the publishes of the repository it holds, of
 one component or of every one, in the order they were recorded, each as
 it was recorded, absent where it holds none, and unreadable naming a
 record that cannot be read, never as absent.
@@ -1153,11 +1117,11 @@ record that cannot be read, never as absent.
 #### Scenario: Two components' publishes
 
 - **WHEN** `0.1.0` of `lib` and `1.0.0` of `web` are recorded, and the publishes of `lib` are asked
-- **THEN** the keeper answers `0.1.0` of `lib` alone
+- **THEN** the drive store answers `0.1.0` of `lib` alone
 
-### Requirement: The keeper answers the refusals it holds
+### Requirement: The drive store answers the refusals it holds
 
-The keeper SHALL answer every refusal it holds of the repository, in the
+The drive store SHALL answer every refusal it holds of the repository, in the
 order they were recorded, each as it was recorded, absent where it holds
 none, and unreadable naming a record that cannot be read, never as
 absent.
@@ -1165,28 +1129,11 @@ absent.
 #### Scenario: A refusal read back
 
 - **WHEN** a refusal of the act `promote` naming `stable`, the branch `main` and an index is recorded, and the refusals are asked
-- **THEN** the keeper answers that refusal as it was recorded
+- **THEN** the drive store answers that refusal as it was recorded
 
-### Requirement: The keeper says how it reads its store
+### Requirement: The drive store answers its sync
 
-The keeper SHALL answer how it reads its store now, reaching no remote:
-from the source; or as last read, with the moment it last read from the
-source and the source's words; and unreadable with those words where it
-never read from the source.
-
-#### Scenario: A keeper whose source cannot be reached
-
-- **WHEN** the keeper read its store from the source at a moment, and the source then cannot be reached
-- **THEN** its read answers as last read at that moment with the source's words
-
-#### Scenario: A keeper never read from its source
-
-- **WHEN** the keeper never read its store from the source, and the source cannot be reached
-- **THEN** its read, its publishes and its refusals answer unreadable with the source's words
-
-### Requirement: The keeper answers its sync
-
-The keeper SHALL answer the sync of the store it keeps: none where the
+The drive store SHALL answer the sync of the store it keeps: none where the
 store has no backend, else whether it is connected, how many events
 wait to go, its last error with its time, and the cloud's refusal of a
 push naming the event and the reason. Answering it SHALL reach no
@@ -1195,7 +1142,7 @@ remote.
 #### Scenario: A store with no backend
 
 - **WHEN** the sync of the store of `local` is asked
-- **THEN** the keeper answers that it has no backend
+- **THEN** the drive store answers that it has no backend
 
 ### Requirement: A promotion names its asker's kind, and the policy's move its cause
 
@@ -1347,9 +1294,9 @@ SHALL read an installation written with no `applied_by` as naming none
 - **WHEN** an installations answer whose installations carry no `applied_by` is read
 - **THEN** each installation reads as naming nothing that runs its apply, and writes back with no `applied_by`
 
-### Requirement: The keeper records the policy a landing declares
+### Requirement: The drive store records the policy a landing declares
 
-The keeper SHALL record a policy it is given, answering it held: the
+The drive store SHALL record a policy it is given, answering it held: the
 branch and the landed revision that declare it, each installation with
 its component, the channel it follows and what runs its apply or none,
 and each channel in force with its component, the channel it is bound
@@ -1360,16 +1307,16 @@ SHALL be unreadable with the store's words.
 #### Scenario: A policy recorded and read back
 
 - **WHEN** a policy of revision `4f2a9c1` on `main` declaring `srv` of `lib`, following `beta` and applied by `{ kind = "timber/apply" }`, and the channel `beta` of `lib` bound to none, is recorded, and the policies are asked
-- **THEN** the record answers held, and the keeper answers that policy as it was given
+- **THEN** the record answers held, and the drive store answers that policy as it was given
 
 #### Scenario: A record the store cannot take
 
 - **WHEN** the store answers a policy's record unreadable with the words `disk full`
-- **THEN** the record is unreadable with `disk full`, and the keeper holds no policy
+- **THEN** the record is unreadable with `disk full`, and the drive store holds no policy
 
 ### Requirement: A policy is held once where the newest declares the same
 
-The keeper SHALL write a policy only where the repository's newest
+The drive store SHALL write a policy only where the repository's newest
 policy it holds declares other installations or channels, holding none
 counting as a policy that declares neither; otherwise it SHALL answer it
 held and write nothing. It SHALL compare only while it reads its store
@@ -1379,41 +1326,22 @@ from the source, and write the policy whatever it holds otherwise
 #### Scenario: One policy declared by two landings
 
 - **WHEN** one policy is recorded for revision `4f2a9c1` and then for revision `7b0e3d9`
-- **THEN** both answer held, and the keeper answers one policy, naming `4f2a9c1`
+- **THEN** both answer held, and the drive store answers one policy, naming `4f2a9c1`
 
 #### Scenario: A policy back as it was
 
 - **WHEN** a policy A is recorded, then a policy B that declares another installation, then A again
-- **THEN** the keeper answers three policies, A, B and A, in that order
+- **THEN** the drive store answers three policies, A, B and A, in that order
 
 #### Scenario: A first policy that declares nothing
 
-- **WHEN** the keeper holds no policy and a policy declaring no installation and no channel is recorded
+- **WHEN** the drive store holds no policy and a policy declaring no installation and no channel is recorded
 - **THEN** it answers held, and the policies are absent
 
 #### Scenario: A policy recorded as last read
 
-- **WHEN** a policy is recorded and read back, the keeper's source then cannot be reached, and the same policy is recorded again
-- **THEN** the record answers held, and the keeper holds the policy twice
-
-### Requirement: The keeper answers the policies it holds
-
-The keeper SHALL answer every policy it holds of the repository, under
-the root it is bound for, in the order recorded, each as recorded;
-absent where it holds none, and unreadable naming a record that cannot
-be read, never absent. Where it never read its store from the source and
-cannot reach it, the policies SHALL be unreadable with the source's
-words.
-
-#### Scenario: Two repositories in one keeper's store
-
-- **WHEN** `acme/app` and `acme/site` each record a policy in one drive's store, and `acme/app`'s keeper is asked its policies
-- **THEN** it answers `acme/app`'s policy alone
-
-#### Scenario: A keeper never read from its source
-
-- **WHEN** the keeper never read its store from the source, and the source cannot be reached
-- **THEN** its policies answer unreadable with the source's words
+- **WHEN** a policy is recorded and read back, the drive store's source then cannot be reached, and the same policy is recorded again
+- **THEN** the record answers held, and the drive store holds the policy twice
 
 ### Requirement: A publish's link is a kind of claim
 
@@ -1451,9 +1379,9 @@ of every artifact, and a link on the version's index SHALL satisfy it
 - **WHEN** a version's index carries a link by `main`, and a channel's policy requires a link by `main`
 - **THEN** the requirement is satisfied for every artifact the index names
 
-### Requirement: The keeper records a publish with its link whole
+### Requirement: The drive store records a publish with its link whole
 
-The keeper SHALL record a publish with its link, the link's envelope as
+The drive store SHALL record a publish with its link, the link's envelope as
 signed, and SHALL answer it back byte for byte, its digest the digest of
 the envelope as recorded; a publish recorded with no link SHALL be
 answered with none. A record of a publish whose link reads under
@@ -1463,17 +1391,17 @@ answered (`timbers-records-are-events-of-its-store-for-each-drive`).
 #### Scenario: A publish recorded with its link
 
 - **WHEN** a publish of `0.2.0` of `lib` is recorded with its link, and the publishes are asked
-- **THEN** the keeper answers that publish with its link, byte for byte the envelope recorded
+- **THEN** the drive store answers that publish with its link, byte for byte the envelope recorded
 
 #### Scenario: A publish recorded with no link
 
 - **WHEN** a publish of `0.1.0` of `lib` is recorded with no link, and the publishes are asked
-- **THEN** the keeper answers that publish with no link
+- **THEN** the drive store answers that publish with no link
 
 #### Scenario: A publish recorded twice, the second with another link
 
 - **WHEN** a publish of `0.2.0` of `lib` is recorded with one link, and then with another
-- **THEN** both answer held, and the keeper answers one publish of `0.2.0`, with the first link
+- **THEN** both answer held, and the drive store answers one publish of `0.2.0`, with the first link
 
 ### Requirement: A member's listing carries its root
 
@@ -1558,7 +1486,7 @@ tag, with the installation converged or what stopped it (22, 90).
 ### Requirement: The core is handed one binding, and finds each installation's target in it
 
 The core SHALL be handed the seams as one binding holding exactly one
-store, one build, one landing, one policy, one keeper and one maker of
+store, one build, one landing, one policy, one drive store and one maker of
 targets from definitions, the signers bound for the host, and any
 number of projections by ecosystem and targets by the adapter each is
 bound as (92), and SHALL reach no seam except through it (core.2). An
@@ -1568,7 +1496,7 @@ that target by it.
 #### Scenario: A binding with two projections
 
 - **WHEN** a binding is made with two projections and one target
-- **THEN** each projection is found by its ecosystem and the target by its profile, and the binding holds one store, one landing and one keeper
+- **THEN** each projection is found by its ecosystem and the target by its profile, and the binding holds one store, one landing and one drive store
 
 #### Scenario: Two installations of one profile
 
@@ -1605,9 +1533,9 @@ declared, the answer SHALL be an empty list, never absent.
 - **WHEN** an installations answer whose target carries the repository's definition of its adapter is written in its machine-readable form and read back
 - **THEN** it is the same, the definition included, and an answer whose target carries none reads back with none
 
-### Requirement: The keeper answers an installation's reports
+### Requirement: The drive store answers an installation's reports
 
-The keeper SHALL answer every report it holds of one installation and
+The drive store SHALL answer every report it holds of one installation and
 its component, each with the index it is about and its envelope as
 signed, uncounted, in the order they were recorded, and say how they
 were read as a chain does.
@@ -1671,9 +1599,9 @@ none (57).
 - **WHEN** an installations answer whose installations carry no `address` is read
 - **THEN** each installation reads as having no address, and writes back with no `address`
 
-### Requirement: The keeper records each installation's address with its policy
+### Requirement: The drive store records each installation's address with its policy
 
-The keeper SHALL record, with each installation of a policy it is given,
+The drive store SHALL record, with each installation of a policy it is given,
 the installation's address, or none, and SHALL answer the policies it
 holds with each installation's address as recorded
 (`an-installations-address-is-declared-in-its-policy`, 65, 136). A
@@ -1683,11 +1611,11 @@ SHALL answer each of its installations with none.
 #### Scenario: A policy with an address recorded and read back
 
 - **WHEN** a policy of revision `4f2a9c1` on `main` declaring `staging` of `web`, following `beta` at `https://staging.acme.example`, and `prod` of `web` with no address, is recorded, and the policies are asked
-- **THEN** the record answers held, and the keeper answers that policy as it was given, `staging` at `https://staging.acme.example` and `prod` with no address
+- **THEN** the record answers held, and the drive store answers that policy as it was given, `staging` at `https://staging.acme.example` and `prod` with no address
 
 ### Requirement: A policy that moves an installation's address is another policy
 
-The keeper SHALL count an installation's address in what a policy
+The drive store SHALL count an installation's address in what a policy
 declares, so a policy that differs from the repository's newest only in
 an installation's address SHALL be written, and one whose addresses are
 all the same as the newest's SHALL be answered held and written once
@@ -1696,21 +1624,21 @@ all the same as the newest's SHALL be answered held and written once
 #### Scenario: An address moved by a later landing
 
 - **WHEN** a policy declaring `staging` at `https://staging.acme.example` is recorded for revision `4f2a9c1`, and the same policy with `staging` at `https://stage.acme.example` for revision `7b0e3d9`
-- **THEN** both answer held, and the keeper answers two policies, the first naming `4f2a9c1` and `https://staging.acme.example`, the second `7b0e3d9` and `https://stage.acme.example`
+- **THEN** both answer held, and the drive store answers two policies, the first naming `4f2a9c1` and `https://staging.acme.example`, the second `7b0e3d9` and `https://stage.acme.example`
 
 #### Scenario: An address given where there was none
 
 - **WHEN** a policy declaring `prod` with no address is recorded, and then the same policy with `prod` at `https://acme.example`
-- **THEN** the keeper answers two policies, `prod` with no address and then `prod` at `https://acme.example`
+- **THEN** the drive store answers two policies, `prod` with no address and then `prod` at `https://acme.example`
 
 #### Scenario: The same address declared by two landings
 
 - **WHEN** a policy declaring `staging` at `https://staging.acme.example` is recorded for revision `4f2a9c1` and then for revision `7b0e3d9`
-- **THEN** both answer held, and the keeper answers one policy, naming `4f2a9c1`
+- **THEN** both answer held, and the drive store answers one policy, naming `4f2a9c1`
 
-### Requirement: The keeper records each channel's gate with its policy
+### Requirement: The drive store records each channel's gate with its policy
 
-The keeper SHALL record, with each channel of a policy it is given, the
+The drive store SHALL record, with each channel of a policy it is given, the
 channel's promotion policy, the claims a move into it requires and the
 member ids of the approvers it names, and SHALL answer the policies it
 holds with each channel's gate as recorded
@@ -1721,7 +1649,7 @@ no promotion policy, no claim and no approver.
 #### Scenario: A policy's gates recorded and read back
 
 - **WHEN** a policy of revision `4f2a9c1` on `main` declaring `beta` of `lib`, auto and requiring a verdict of `test` from `landing`, and `stable` of `lib`, manual, bound to `beta`, requiring that verdict and naming the approver `mbr_7Q2`, is recorded, and the policies are asked
-- **THEN** the record answers held, and the keeper answers that policy as it was given, each channel with its promotion policy, its claims in order and its approvers
+- **THEN** the record answers held, and the drive store answers that policy as it was given, each channel with its promotion policy, its claims in order and its approvers
 
 #### Scenario: A declared policy's JSON
 
@@ -1735,7 +1663,7 @@ no promotion policy, no claim and no approver.
 
 ### Requirement: A policy that changes a channel's gate is another policy
 
-The keeper SHALL count each channel's gate in what a policy declares, so
+The drive store SHALL count each channel's gate in what a policy declares, so
 a policy that differs from the repository's newest only in a channel's
 promotion policy, its claims or its approvers SHALL be written, and one
 whose gates are the newest's SHALL be answered held and written once
@@ -1744,22 +1672,22 @@ whose gates are the newest's SHALL be answered held and written once
 #### Scenario: stable made auto by a later landing
 
 - **WHEN** a policy whose `stable` is manual is recorded for revision `4f2a9c1`, and the same policy with `stable` auto for revision `7b0e3d9`
-- **THEN** both answer held, and the keeper answers two policies, the first naming `4f2a9c1` and `stable` manual, the second `7b0e3d9` and `stable` auto
+- **THEN** both answer held, and the drive store answers two policies, the first naming `4f2a9c1` and `stable` manual, the second `7b0e3d9` and `stable` auto
 
 #### Scenario: An approver added
 
 - **WHEN** a policy whose `stable` names the approver `mbr_7Q2` is recorded, and then the same policy whose `stable` names `mbr_7Q2` and `mbr_9K4`
-- **THEN** the keeper answers two policies, the second naming both approvers
+- **THEN** the drive store answers two policies, the second naming both approvers
 
 #### Scenario: A policy recorded before the gate's words
 
-- **WHEN** the keeper holds a policy recorded before the gate's words, and the same installations and channels are recorded with their gates
-- **THEN** the record answers held, and the keeper answers two policies, the second with each channel's gate
+- **WHEN** the drive store holds a policy recorded before the gate's words, and the same installations and channels are recorded with their gates
+- **THEN** the record answers held, and the drive store answers two policies, the second with each channel's gate
 
 #### Scenario: The same gates declared by two landings
 
 - **WHEN** a policy whose `stable` is manual with the approver `mbr_7Q2` is recorded for revision `4f2a9c1` and then for revision `7b0e3d9`
-- **THEN** both answer held, and the keeper answers one policy, naming `4f2a9c1`
+- **THEN** both answer held, and the drive store answers one policy, naming `4f2a9c1`
 
 ### Requirement: A signed policy is a kind of claim
 
@@ -1819,9 +1747,9 @@ read lets no member claim a promotion.
 - **WHEN** no revision on the line lets a member claim a promotion
 - **THEN** the answer is none
 
-### Requirement: The keeper records and answers signed policies
+### Requirement: The drive store records and answers signed policies
 
-The keeper SHALL record a signed policy it is given, with its branch, its
+The drive store SHALL record a signed policy it is given, with its branch, its
 revision, the policy digest and its envelope as made, and SHALL answer it
 held. It SHALL hold a signed policy once by its envelope's digest. It
 SHALL answer the signed policies it holds in the order recorded, and how
@@ -1835,7 +1763,7 @@ none, and as last read where the source does not answer.
 
 #### Scenario: Signed policies read as last read
 
-- **WHEN** the keeper's source cannot be reached after the host read two signed policies from it
+- **WHEN** the drive store's source cannot be reached after the host read two signed policies from it
 - **THEN** the answer is the two signed policies, the time of that read and the source's words
 
 ### Requirement: The refusals of a signed policy
@@ -1868,3 +1796,75 @@ that names no such change SHALL be the refusal as it was before.
 
 - **WHEN** a refusal of a person's move recorded before this change is read back
 - **THEN** it names no change that waits, and is otherwise the same refusal
+
+### Requirement: The drive store's contract
+
+The drive store SHALL answer append, given a channel with its component, a
+promotion claim and the digest of the promotion it names as its
+predecessor, with the claim held at the head of that channel's chain,
+or refused naming the claim at the head and the promotion it was given
+(120); and chain, given a
+channel with its component, with every promotion claim of it in order
+from the first, or absent when none is held (121). Two components'
+channels of one name SHALL be two chains (125).
+
+#### Scenario: An append whose predecessor is not the head
+
+- **WHEN** append is given a predecessor that is not the head of the channel's chain
+- **THEN** it is refused naming the claim at the head and the digest of the promotion it was given, and the chain is unchanged
+
+#### Scenario: A chain read as last read
+
+- **WHEN** the source holding a chain the host has read cannot be reached, and the chain is asked
+- **THEN** the answer is the claims as last read, the time of that read and the source's words, and an append is unreadable
+
+#### Scenario: An empty chain read as last read
+
+- **WHEN** the host last read a channel's chain holding no claim, and the source holding it then cannot be reached
+- **THEN** the answer is a chain of no claims, the time of that read and the source's words, and not absent
+
+#### Scenario: Two components' chains of one name
+
+- **WHEN** a promotion is appended to `beta` of `lib` and the chain of `beta` of `web` is asked
+- **THEN** the chain of `beta` of `web` is absent
+
+#### Scenario: The drive store's one profile
+
+- **WHEN** a host is bound with no bindings file and with one that names every table
+- **THEN** the drive store is timber's store for the command's drive in both, and no git ref or store attachment holds a chain
+
+### Requirement: The drive store says how it reads its store
+
+The drive store SHALL answer how it reads its store now, reaching no remote:
+from the source; or as last read, with the moment it last read from the
+source and the source's words; and unreadable with those words where it
+never read from the source.
+
+#### Scenario: A drive store whose source cannot be reached
+
+- **WHEN** the drive store read its store from the source at a moment, and the source then cannot be reached
+- **THEN** its read answers as last read at that moment with the source's words
+
+#### Scenario: A drive store never read from its source
+
+- **WHEN** the drive store never read its store from the source, and the source cannot be reached
+- **THEN** its read, its publishes and its refusals answer unreadable with the source's words
+
+### Requirement: The drive store answers the policies it holds
+
+The drive store SHALL answer every policy it holds of the repository, under
+the root it is bound for, in the order recorded, each as recorded;
+absent where it holds none, and unreadable naming a record that cannot
+be read, never absent. Where it never read its store from the source and
+cannot reach it, the policies SHALL be unreadable with the source's
+words.
+
+#### Scenario: Two repositories in one drive store
+
+- **WHEN** `acme/app` and `acme/site` each record a policy in one drive's store, and `acme/app`'s drive store is asked its policies
+- **THEN** it answers `acme/app`'s policy alone
+
+#### Scenario: A drive store never read from its source
+
+- **WHEN** the drive store never read its store from the source, and the source cannot be reached
+- **THEN** its policies answer unreadable with the source's words

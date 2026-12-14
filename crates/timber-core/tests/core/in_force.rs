@@ -405,15 +405,18 @@ fn each_channel_shows_its_counted_approvers_and_the_change_that_waits() {
     assert_eq!(json["value"]["signed_policies"]["answer"], "ok", "{json}");
 }
 
-/// The keeper answers its signed policies as last read: the policy in
-/// force says so, with when and the keeper's words, and still answers each
+/// The drive store answers its signed policies as last read: the policy in
+/// force says so, with when and the drive store's words, and still answers each
 /// channel's counted approvers.
 #[test]
 fn signed_policies_read_as_last_read_are_shown_so() {
     let world = World::new();
     stable_waits(&world);
-    timber_seams::Keeper::read(&world.fakes.keeper).unwrap();
-    world.fakes.keeper.unreachable("the sync is not connected");
+    timber_seams::DriveStore::read(&world.fakes.drive_store).unwrap();
+    world
+        .fakes
+        .drive_store
+        .unreachable("the sync is not connected");
     let answer = asked(&world, &world.fakes.seams()).unwrap();
     assert_eq!(
         answer.signed_policies,

@@ -105,7 +105,7 @@ pub(crate) fn source() -> impl Strategy<Value = Source> {
         Seam::Policy,
         Seam::Projection,
         Seam::Target,
-        Seam::Keeper,
+        Seam::DriveStore,
         Seam::History,
         Seam::Host,
     ]);
@@ -653,7 +653,7 @@ pub(crate) fn member() -> impl Strategy<Value = MemberId> {
     "mbr_[A-Za-z0-9]{1,6}".prop_map(MemberId::new)
 }
 
-/// A claim a declared policy's channel requires, as the keeper records
+/// A claim a declared policy's channel requires, as the drive store records
 /// it.
 fn policy_claim() -> impl Strategy<Value = PolicyClaim> {
     (
@@ -724,7 +724,7 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         )
 }
 
-/// A member's signed policy as the keeper holds it.
+/// A member's signed policy as the drive store holds it.
 pub(crate) fn signed_policy() -> impl Strategy<Value = SignedPolicy> {
     (branch(), revision(), digest(), envelope()).prop_map(|(branch, revision, policy, envelope)| {
         SignedPolicy {
@@ -736,13 +736,13 @@ pub(crate) fn signed_policy() -> impl Strategy<Value = SignedPolicy> {
     })
 }
 
-/// The signed policies the keeper answers, and how they were read.
+/// The signed policies the drive store answers, and how they were read.
 pub(crate) fn held_signed_policies() -> impl Strategy<Value = HeldSignedPolicies> {
     (prop::collection::vec(signed_policy(), 0..3), read())
         .prop_map(|(signed, read)| HeldSignedPolicies { signed, read })
 }
 
-/// Each record the keeper is handed: a publish, a report, a refusal, a
+/// Each record the drive store is handed: a publish, a report, a refusal, a
 /// policy or a signed policy.
 pub(crate) fn record() -> impl Strategy<Value = Record> {
     let report = (

@@ -1,5 +1,5 @@
 //! timber's store for a drive led by this process: opened on a runtime of
-//! its own, the keeper over it, and its end, which shuts the store and
+//! its own, the drive store over it, and its end, which shuts the store and
 //! waits for its tasks so its locks are free once it is let go
 //! (timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers).
 //! The serving process leads each store so; a command leads one so only
@@ -10,8 +10,8 @@ use std::future::Future;
 use std::path::Path;
 
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReports,
-    InstallationName, Keeper, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
+    HeldReports, InstallationName, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
 };
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -20,7 +20,7 @@ use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 use weir_resident::sync::Attached;
 
-use super::keeper::{Keeping, Reading, StoreKeeper};
+use super::live::{Keeping, LiveDriveStore, Reading};
 use super::open;
 
 /// A drive's store this process leads, with the records it keeps for one
@@ -78,17 +78,21 @@ impl Alone {
             .expect("the store is open until its end")
     }
 
-    /// `act` run with the keeper over the store.
-    pub fn with_keeper<T>(&self, act: impl FnOnce(&StoreKeeper<'_>) -> T) -> T {
+    /// `act` run with the drive store over the store.
+    pub fn with_drive_store<T>(&self, act: impl FnOnce(&LiveDriveStore<'_>) -> T) -> T {
         let keeping = self.keeping.borrow().clone();
         self.with_keeping(&keeping, act)
     }
 
-    /// `act` run with the keeper of `keeping`'s records over the store,
+    /// `act` run with the drive store of `keeping`'s records over the store,
     /// whatever records the store was opened keeping: one command's
-    /// keepers of a bound root and a root left share the one store.
-    pub fn with_keeping<T>(&self, keeping: &Keeping, act: impl FnOnce(&StoreKeeper<'_>) -> T) -> T {
-        act(&StoreKeeper::new(self.store(), keeping, &self.reading))
+    /// drive stores of a bound root and a root left share the one store.
+    pub fn with_keeping<T>(
+        &self,
+        keeping: &Keeping,
+        act: impl FnOnce(&LiveDriveStore<'_>) -> T,
+    ) -> T {
+        act(&LiveDriveStore::new(self.store(), keeping, &self.reading))
     }
 
     /// The store's sync's health now.
@@ -103,26 +107,28 @@ impl Alone {
     }
 }
 
-impl Keeper for Alone {
+impl DriveStore for Alone {
     fn append(
         &self,
         channel: &ChannelId,
         promotion: &Envelope,
         predecessor: Option<&Digest>,
     ) -> SeamResult<Digest> {
-        self.with_keeper(|keeper| self.block_on(keeper.append(channel, promotion, predecessor)))
+        self.with_drive_store(|drive_store| {
+            self.block_on(drive_store.append(channel, promotion, predecessor))
+        })
     }
 
     fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
-        self.with_keeper(|keeper| keeper.chain(channel))
+        self.with_drive_store(|drive_store| drive_store.chain(channel))
     }
 
     fn record(&self, record: &Record) -> SeamResult<()> {
-        self.with_keeper(|keeper| self.block_on(keeper.record(record)))
+        self.with_drive_store(|drive_store| self.block_on(drive_store.record(record)))
     }
 
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
-        self.with_keeper(|keeper| keeper.published(component))
+        self.with_drive_store(|drive_store| drive_store.published(component))
     }
 
     fn reports(
@@ -130,27 +136,27 @@ impl Keeper for Alone {
         installation: &InstallationName,
         component: &ComponentName,
     ) -> SeamResult<HeldReports> {
-        self.with_keeper(|keeper| keeper.reports(installation, component))
+        self.with_drive_store(|drive_store| drive_store.reports(installation, component))
     }
 
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
-        self.with_keeper(|keeper| keeper.refusals())
+        self.with_drive_store(|drive_store| drive_store.refusals())
     }
 
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
-        self.with_keeper(|keeper| keeper.policies())
+        self.with_drive_store(|drive_store| drive_store.policies())
     }
 
     fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
-        self.with_keeper(|keeper| keeper.signed_policies())
+        self.with_drive_store(|drive_store| drive_store.signed_policies())
     }
 
     fn sync(&self) -> SeamResult<StoreSync> {
-        self.with_keeper(|keeper| keeper.sync())
+        self.with_drive_store(|drive_store| drive_store.sync())
     }
 
     fn read(&self) -> SeamResult<Read> {
-        self.with_keeper(|keeper| keeper.read_now())
+        self.with_drive_store(|drive_store| drive_store.read_now())
     }
 
     fn across(&self, roots: &[RepositoryName]) {

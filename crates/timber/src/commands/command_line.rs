@@ -22,10 +22,10 @@ use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreO
 use timber_seams::{
     AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId,
     ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel, DeclaredInstallation,
-    Digest, Ecosystem, EcosystemName, Held, IndexMeta, InstallationName, Keeper, Left, Manifest,
-    NamedSigner, Outcome, Output, OutputName, Pinned, Promotion, PromotionPolicy, PushedRef,
-    Report, Required, RequiredClaim, Revision, Seam, SharedHistory, Signer, SignerId, Source,
-    Store, TargetProfile, TargetTable, Verdict, Version,
+    Digest, DriveStore, Ecosystem, EcosystemName, Held, IndexMeta, InstallationName, Left,
+    Manifest, NamedSigner, Outcome, Output, OutputName, Pinned, Promotion, PromotionPolicy,
+    PushedRef, Report, Required, RequiredClaim, Revision, Seam, SharedHistory, Signer, SignerId,
+    Source, Store, TargetProfile, TargetTable, Verdict, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
@@ -101,7 +101,7 @@ impl Host {
 
     fn binding(&self) -> Binding {
         Binding {
-            drive: crate::profiles::keeper::drive::open::local(),
+            drive: crate::profiles::drive_store::drive::open::local(),
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
@@ -879,7 +879,7 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
     };
     let before = published();
     assert_eq!(before["answer"], "ok", "{before}");
-    host.fakes.keeper.deleted();
+    host.fakes.drive_store.deleted();
     assert_eq!(
         published()["answer"],
         "absent",
@@ -1274,7 +1274,7 @@ fn channels_asked(host: &Host, before: usize) -> usize {
 
 /// The promotions `channel`'s chain holds, none where it holds none.
 fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
-    match fakes.keeper.chain(channel) {
+    match fakes.drive_store.chain(channel) {
         Ok(chain) => chain
             .claims
             .iter()
@@ -1568,7 +1568,7 @@ fn declared(fakes: &Fakes, channel: &str) {
     );
 }
 
-/// `channel` promoted over `fakes`' keeper to each version in turn, each
+/// `channel` promoted over `fakes`' drive store to each version in turn, each
 /// from the one before, signed by the host as the fake signer signs,
 /// each satisfied by its version's acceptance; every claim's digest.
 fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
@@ -1600,8 +1600,8 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             .signer
             .sign(&promotion.claim(host.head.clone()), &SignerId::new("host"))
             .unwrap();
-        let digest = timber_seams::Keeper::append(
-            &host.fakes.keeper,
+        let digest = timber_seams::DriveStore::append(
+            &host.fakes.drive_store,
             &channel,
             &envelope,
             predecessor.as_ref(),
@@ -1665,8 +1665,8 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
     }
     let claims = chained(&host, "stable", &["0.1.0", "0.2.0"]);
     // The first chain asked, edge's, cannot be read.
-    host.fakes.keeper.fault(
-        timber_fakes::KeeperOp::Chain,
+    host.fakes.drive_store.fault(
+        timber_fakes::DriveStoreOp::Chain,
         Fault::Unreadable("fatal: unable to access".into()),
         Times::Once,
     );
@@ -1767,7 +1767,7 @@ fn index_of(version: &str) -> Digest {
 
 /// The fakes' report of `srv`, which follows `stable`, running `version`,
 /// converged at `converged_at`, from an apply at `at`, signed by the host,
-/// recorded through the keeper and attached to the version's index, as an
+/// recorded through the drive store and attached to the version's index, as an
 /// apply makes it.
 fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
     let index = index_of(version);
@@ -1786,8 +1786,8 @@ fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
         .signer
         .sign(&report.claim(host.head.clone()), &SignerId::new("host"))
         .unwrap();
-    timber_seams::Keeper::record(
-        &host.fakes.keeper,
+    timber_seams::DriveStore::record(
+        &host.fakes.drive_store,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
             component: report.component.clone(),
@@ -2035,10 +2035,10 @@ fn what_runs_an_installations_apply_prints_on_its_line_and_in_its_json() {
     assert!(named("desk").get("applied_by").is_none(), "{json}");
 }
 
-// Requirement: The keeper answers the reports as it last read them
+// Requirement: The drive store answers the reports as it last read them
 
 #[test]
-fn the_keeper_cut_off_after_a_read_prints_what_each_installation_ran_as_last_read() {
+fn the_drive_store_cut_off_after_a_read_prints_what_each_installation_ran_as_last_read() {
     let host = Host::new();
     srv_behind(&host);
     let (code, first) = host.run(&["status", "--json"]);
@@ -2049,7 +2049,7 @@ fn the_keeper_cut_off_after_a_read_prints_what_each_installation_ran_as_last_rea
     assert_eq!(srv["runs"]["value"]["read"], "source", "{first}");
 
     const WORDS: &str = "dial tcp 10.0.0.1:443: connect: connection refused";
-    host.fakes.keeper.unreachable(WORDS);
+    host.fakes.drive_store.unreachable(WORDS);
     let (code, json) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
@@ -2221,7 +2221,9 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
     let host = Host::new();
     declared(&host.fakes, "preview");
     assert_eq!(host.run(&["status"]).0, 0);
-    host.fakes.keeper.unreachable("fatal: unable to access");
+    host.fakes
+        .drive_store
+        .unreachable("fatal: unable to access");
 
     let (code, printed) = host.run(&["status"]);
     assert_eq!(code, 0, "{printed}");
@@ -2618,7 +2620,7 @@ fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
     let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
         panic!("stable to 0.1.0 answered {first:?}")
     };
-    let chain = timber_seams::Keeper::chain(&host.fakes.keeper, &stable()).unwrap();
+    let chain = timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap();
     let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
     assert_eq!(code, 0, "{printed}");
     for named in [
@@ -2631,7 +2633,7 @@ fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
         assert!(printed.contains(named), "{named} is not in {printed}");
     }
     assert_eq!(
-        timber_seams::Keeper::chain(&host.fakes.keeper, &stable()).unwrap(),
+        timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap(),
         chain,
         "the ask appended to stable's chain"
     );
@@ -2653,7 +2655,7 @@ fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
     );
     assert!(
         matches!(
-            timber_seams::Keeper::chain(&host.fakes.keeper, &stable()),
+            timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()),
             Err(timber_seams::SeamError::Absent(_))
         ),
         "the ask appended to stable's chain"
@@ -2697,7 +2699,7 @@ fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
     assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
     assert_eq!(printed["value"]["promoted"], "moved", "{printed}");
     assert_eq!(printed["value"]["claim"], read.digest().as_str());
-    let chain = timber_seams::Keeper::chain(&host.fakes.keeper, &stable()).unwrap();
+    let chain = timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap();
     assert_eq!(
         chain.claims.last(),
         Some(&read),
@@ -2710,12 +2712,12 @@ fn promote_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
     let host = Host::new();
     let path = host.root().join("notes.txt");
     fs::write(&path, "a release's notes, and no bundle").unwrap();
-    let before = host.fakes.keeper.calls().len();
+    let before = host.fakes.drive_store.calls().len();
     let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
     assert_eq!(code, 3, "{printed}");
     assert!(printed.contains("notes.txt"), "{printed}");
     assert_eq!(
-        host.fakes.keeper.calls().len(),
+        host.fakes.drive_store.calls().len(),
         before,
         "the core was asked"
     );
@@ -2978,7 +2980,7 @@ fn a_drive_of_no_drives_form_is_refused_naming_it_before_anything_is_read() {
 fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
     let host = Host::new();
     let mut d1 = host.binding();
-    d1.drive = crate::profiles::keeper::drive::open::drive(Some("d1"), None).unwrap();
+    d1.drive = crate::profiles::drive_store::drive::open::drive(Some("d1"), None).unwrap();
     let (code, json) = run_over(&host, d1, &["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
@@ -3001,7 +3003,7 @@ fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
     );
 
     host.fakes
-        .keeper
+        .drive_store
         .set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
             connected: false,
             waiting: 1,
@@ -3028,8 +3030,8 @@ fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
         "{printed}"
     );
 
-    host.fakes.keeper.fault(
-        timber_fakes::KeeperOp::Sync,
+    host.fakes.drive_store.fault(
+        timber_fakes::DriveStoreOp::Sync,
         timber_fakes::Fault::Unreadable("database disk image is malformed".into()),
         timber_fakes::Times::Once,
     );
@@ -3493,7 +3495,7 @@ fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
 }
 
 /// `timber policy` on a host whose binding names a store and a signer
-/// asks the store nothing, signs nothing, writes nothing to the keeper,
+/// asks the store nothing, signs nothing, writes nothing to the drive store,
 /// and exits 0.
 #[test]
 fn policy_asks_the_store_nothing_signs_nothing_and_writes_nothing() {
@@ -3511,11 +3513,11 @@ fn policy_asks_the_store_nothing_signs_nothing_and_writes_nothing() {
         "the signer signed"
     );
     assert!(
-        host.fakes.keeper.calls().iter().all(|c| !matches!(
+        host.fakes.drive_store.calls().iter().all(|c| !matches!(
             c.op,
-            timber_fakes::KeeperOp::Record | timber_fakes::KeeperOp::Append
+            timber_fakes::DriveStoreOp::Record | timber_fakes::DriveStoreOp::Append
         )),
-        "the keeper was written"
+        "the drive store was written"
     );
 }
 
@@ -3567,16 +3569,16 @@ fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
     assert_eq!(payload["predicate"]["revision"], head.as_str(), "{json}");
 }
 
-/// The keeper answers the signed policies as last read: `timber policy`
+/// The drive store answers the signed policies as last read: `timber policy`
 /// shows each channel's counted approvers as read, says when they were
-/// last read with the keeper's words, and exits 0.
+/// last read with the drive store's words, and exits 0.
 #[test]
 fn policy_shows_the_signed_policies_as_last_read_and_exits_0() {
     let host = Host::new();
     alice_waits(&host);
-    host.fakes.keeper.read().unwrap();
+    host.fakes.drive_store.read().unwrap();
     host.fakes
-        .keeper
+        .drive_store
         .unreachable("the drive's sync is not connected");
     let (code, printed) = host.run(&["policy"]);
     assert_eq!(code, 0, "{printed}");
@@ -3636,7 +3638,7 @@ fn signed_policy(
 
 /// `chuck`, `stable`'s counted approver, signed the policy at the head
 /// adding `alice`: `timber policy --signed` prints the head's revision,
-/// the policy's digest, `chuck` and `stable`, the keeper holds it, and
+/// the policy's digest, `chuck` and `stable`, the drive store holds it, and
 /// the exit is 0.
 #[test]
 fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
@@ -3653,7 +3655,7 @@ fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
     ] {
         assert!(printed.contains(named), "{named} is not in {printed}");
     }
-    assert_eq!(host.fakes.keeper.signed_recorded().len(), 1);
+    assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
     let (code, printed) = host.run(&["policy"]);
     assert_eq!(code, 0, "{printed}");
     assert!(
@@ -3679,7 +3681,7 @@ fn policy_signed_by_a_signer_who_is_no_counted_approver_exits_1_naming_who_may_s
         printed.contains("the change of stable waits for one of chuck to sign it"),
         "{printed}"
     );
-    assert_eq!(host.fakes.keeper.signed_recorded(), vec![]);
+    assert_eq!(host.fakes.drive_store.signed_recorded(), vec![]);
 }
 
 /// A file that is no Sigstore bundle: exit 3 naming it with the parser's
@@ -3689,17 +3691,17 @@ fn policy_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
     let host = Host::new();
     let path = host.root().join("notes.txt");
     fs::write(&path, "a release's notes, and no bundle").unwrap();
-    let (keeper, policy) = (
-        host.fakes.keeper.calls().len(),
+    let (drive_store, policy) = (
+        host.fakes.drive_store.calls().len(),
         host.fakes.policy.calls().len(),
     );
     let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
     assert_eq!(code, 3, "{printed}");
     assert!(printed.contains("notes.txt"), "{printed}");
     assert_eq!(
-        host.fakes.keeper.calls().len(),
-        keeper,
-        "the keeper was asked"
+        host.fakes.drive_store.calls().len(),
+        drive_store,
+        "the drive store was asked"
     );
     assert_eq!(
         host.fakes.policy.calls().len(),

@@ -328,7 +328,7 @@ its envelope (`timbers-records-are-events-of-its-store-for-each-drive`).
 #### Scenario: An event written before links
 
 - **WHEN** a store holds a `Published` event that names no `link`, as one written before this change, and the publishes are asked
-- **THEN** the event passes its check, and the keeper answers its publish with no link
+- **THEN** the event passes its check, and the drive store answers its publish with no link
 
 #### Scenario: A link with no digest
 
@@ -349,7 +349,7 @@ publish from timber's store alone.
 
 ### Requirement: Each policy a landing declares is a Declared event of its installations and channels
 
-Each policy the keeper writes SHALL be one `Declared` event naming the
+Each policy the drive store writes SHALL be one `Declared` event naming the
 repository, the branch, the landed revision, each installation with its
 component, the channel it follows, what runs its apply or none and its
 address or none, each channel in force with its component, the channel
@@ -359,7 +359,7 @@ SHALL hold no envelope and no target's settings.
 
 #### Scenario: A policy recorded
 
-- **WHEN** a publish of revision `4f2a9c1` on `main` in a repository that declares no component hands the keeper a policy whose `production` follows `stable` and is applied by `{ ci = "github-actions" }`, and whose `eu` comes after `us`
+- **WHEN** a publish of revision `4f2a9c1` on `main` in a repository that declares no component hands the drive store a policy whose `production` follows `stable` and is applied by `{ ci = "github-actions" }`, and whose `eu` comes after `us`
 - **THEN** the store holds one `Declared` event naming `4f2a9c1`, `main`, `production` of `repository` following `stable` with `applied_by` `{ "by": "ci", "name": "github-actions" }`, and the channel `eu` of `repository` bound to `us` and coming after `us`, and no envelope and no target
 
 #### Scenario: An installation that names nothing that runs its apply
@@ -389,7 +389,7 @@ key of its own.
 
 #### Scenario: A report's event names its installation
 
-- **WHEN** apply converges `srv` and the keeper records its report
+- **WHEN** apply converges `srv` and the drive store records its report
 - **THEN** the store's `Reported` event names `srv` under `installation`
 
 #### Scenario: An event under the key of before
@@ -410,7 +410,7 @@ an event of version 1.
 #### Scenario: An event written before addresses
 
 - **WHEN** a store holds a `Declared` event whose installations name no `address`, as one written before this change, and the policies are asked
-- **THEN** the event passes its check, and the keeper answers each of its installations with no address
+- **THEN** the event passes its check, and the drive store answers each of its installations with no address
 
 #### Scenario: An address over http
 
@@ -467,7 +467,7 @@ approver (`a-released-schema-version-never-changes`).
 #### Scenario: An event written before the gate's words
 
 - **WHEN** a store holds a `Declared` event whose channels name no `policy`, `require` or `approvers`, as one written before this change, and the policies are asked
-- **THEN** the event passes its check, and the keeper answers each of its channels with no promotion policy, no claim and no approver
+- **THEN** the event passes its check, and the drive store answers each of its channels with no promotion policy, no claim and no approver
 
 ### Requirement: A Declared channel's gate holds to limits both ends check
 
@@ -490,7 +490,7 @@ or more, limits that both ends check
 #### Scenario: Every claim kind written and read back
 
 - **WHEN** a policy whose channel requires one claim of each of timber's claim kinds is recorded, and the policies are asked
-- **THEN** the event passes its check, and the keeper answers each claim with its kind as given
+- **THEN** the event passes its check, and the drive store answers each claim with its kind as given
 
 #### Scenario: An approver of no characters
 
@@ -499,7 +499,7 @@ or more, limits that both ends check
 
 ### Requirement: Each signed policy is a PolicySigned event carrying its claim
 
-Each signed policy that the keeper holds SHALL be one `PolicySigned`
+Each signed policy that the drive store holds SHALL be one `PolicySigned`
 event. The event names the repository, the branch, the landed revision
 and the policy's digest. It carries the envelope whole, as the member
 signed it, with its digest, so a verify checks its signature as it checks

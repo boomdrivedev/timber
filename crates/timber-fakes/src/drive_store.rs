@@ -1,4 +1,4 @@
-//! The fake keeper: per channel and its component
+//! The fake drive store: per channel and its component
 //! (a-channel-is-its-component-and-its-name), a chain of promotion
 //! claims, each held with the predecessor it named, and the chain as it
 //! last answered it, which it answers as last read once made
@@ -12,16 +12,16 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport,
-    HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, Keeper, Publish, Read,
-    Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy, StoreSync, Why,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
+    HeldReport, HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, Publish,
+    Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy, StoreSync, Why,
 };
 
 use crate::{Fake, Fault, Times, NOW};
 
-/// The fake keeper's operations.
+/// The fake drive store's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeeperOp {
+pub enum DriveStoreOp {
     Append,
     Chain,
     Record,
@@ -84,7 +84,7 @@ struct Interposed {
 /// read last answered from the source; the sync it answers; and the words
 /// it answers with once unreachable.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeeperState {
+pub struct DriveStoreState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
     interposed: Vec<Interposed>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
@@ -101,8 +101,8 @@ pub struct KeeperState {
     recording: Vec<(Recording, Fault, Times)>,
 }
 
-impl KeeperState {
-    /// The latest moment the keeper answered from the source: its read,
+impl DriveStoreState {
+    /// The latest moment the drive store answered from the source: its read,
     /// a chain, reports or the signed policies.
     fn last_read(&self) -> Option<u64> {
         self.read
@@ -113,7 +113,7 @@ impl KeeperState {
             .max()
     }
 
-    /// The source's words where it cannot be reached and the keeper never
+    /// The source's words where it cannot be reached and the drive store never
     /// answered from it, which its read, its publishes and its refusals
     /// answer unreadable with, and its policies too.
     fn never_read(&self) -> Option<&String> {
@@ -123,9 +123,9 @@ impl KeeperState {
     }
 }
 
-impl Default for KeeperState {
+impl Default for DriveStoreState {
     fn default() -> Self {
-        KeeperState {
+        DriveStoreState {
             chains: BTreeMap::new(),
             interposed: Vec::new(),
             answered: BTreeMap::new(),
@@ -144,10 +144,10 @@ impl Default for KeeperState {
     }
 }
 
-/// A keeper in memory.
-pub type FakeKeeper = Fake<KeeperState, KeeperOp>;
+/// A drive store in memory.
+pub type FakeDriveStore = Fake<DriveStoreState, DriveStoreOp>;
 
-impl Default for FakeKeeper {
+impl Default for FakeDriveStore {
     fn default() -> Self {
         Self::new()
     }
@@ -169,9 +169,9 @@ fn fork(chain: &[Link]) -> Option<Why> {
     })
 }
 
-impl FakeKeeper {
+impl FakeDriveStore {
     pub fn new() -> Self {
-        Fake::with(Seam::Keeper, KeeperState::default())
+        Fake::with(Seam::DriveStore, DriveStoreState::default())
     }
 
     /// `a` and `b` both held in `channel`'s chain naming its head as
@@ -207,16 +207,16 @@ impl FakeKeeper {
         });
     }
 
-    /// A keeper of its own holding every chain this one holds now, with
-    /// its own record and nothing answered yet, as the keeper over a root
+    /// A drive store of its own holding every chain this one holds now, with
+    /// its own record and nothing answered yet, as the drive store over a root
     /// a repository moved to reads the chains it moved with.
-    pub fn chains_copied(&self) -> FakeKeeper {
+    pub fn chains_copied(&self) -> FakeDriveStore {
         let chains = self.state().chains.clone();
         Fake::with(
-            Seam::Keeper,
-            KeeperState {
+            Seam::DriveStore,
+            DriveStoreState {
                 chains,
-                ..KeeperState::default()
+                ..DriveStoreState::default()
             },
         )
     }
@@ -225,7 +225,7 @@ impl FakeKeeper {
     /// own: a chain answered before is answered as then, [`Read::Kept`]
     /// with the time of that answer and the words, one answered holding
     /// none as a chain of no claims; one never answered, and every append,
-    /// unreadable with them; and the keeper's read as last read at the
+    /// unreadable with them; and the drive store's read as last read at the
     /// latest of those answers, and its read, its publishes, its refusals
     /// and its policies unreadable with them where none was answered; and
     /// a policy recorded is kept whatever it holds, since it cannot read
@@ -237,7 +237,7 @@ impl FakeKeeper {
 
     /// A record of `act` answers `fault`, holding nothing, from its next
     /// asking, for as long as `times` says, while a record of another act
-    /// is held as ever; [`FakeKeeper::heal_recording`] lifts it.
+    /// is held as ever; [`FakeDriveStore::heal_recording`] lifts it.
     pub fn fault_recording(&self, act: Recording, fault: Fault, times: Times) {
         self.state().recording.push((act, fault, times));
     }
@@ -247,19 +247,19 @@ impl FakeKeeper {
         self.state().recording.retain(|(a, _, _)| *a != act);
     }
 
-    /// The keeper answers `sync` as its store's sync from now.
+    /// The drive store answers `sync` as its store's sync from now.
     pub fn set_sync(&self, sync: StoreSync) {
         self.state().sync = sync;
     }
 
-    /// The store holding the keeper deleted: every chain, publish, report,
+    /// The store holding the drive store deleted: every chain, publish, report,
     /// refusal and policy gone, as a host's lost copy of the drive `local` leaves
     /// it.
     pub fn deleted(&self) {
         let sync = self.state().sync.clone();
-        *self.state() = KeeperState {
+        *self.state() = DriveStoreState {
             sync,
-            ..KeeperState::default()
+            ..DriveStoreState::default()
         };
     }
 
@@ -289,7 +289,7 @@ impl FakeKeeper {
     }
 }
 
-impl Keeper for FakeKeeper {
+impl DriveStore for FakeDriveStore {
     fn append(
         &self,
         channel: &ChannelId,
@@ -299,7 +299,7 @@ impl Keeper for FakeKeeper {
         let given =
             json!({ "channel": channel, "promotion": promotion, "predecessor": predecessor });
         self.ask(
-            KeeperOp::Append,
+            DriveStoreOp::Append,
             given,
             format!("the chain of {channel}"),
             |s, source| {
@@ -350,7 +350,7 @@ impl Keeper for FakeKeeper {
     fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
         let given = json!({ "channel": channel });
         self.ask(
-            KeeperOp::Chain,
+            DriveStoreOp::Chain,
             given,
             format!("the chain of {channel}"),
             |s, source| {
@@ -398,7 +398,7 @@ impl Keeper for FakeKeeper {
             }
             _ => json!({ "record": record }),
         };
-        self.ask(KeeperOp::Record, given, "the record", |s, source| {
+        self.ask(DriveStoreOp::Record, given, "the record", |s, source| {
             let act = Recording::of(record);
             if let Some(i) = s.recording.iter().position(|(a, _, _)| *a == act) {
                 let fault = match s.recording[i].2 {
@@ -436,7 +436,7 @@ impl Keeper for FakeKeeper {
                     }
                 }
                 Record::Policy(policy) => {
-                    // Only while reachable does the keeper read its newest
+                    // Only while reachable does the drive store read its newest
                     // policy from the source; once not, it keeps the policy
                     // whatever it holds.
                     let held = s.unreachable.is_none()
@@ -455,23 +455,28 @@ impl Keeper for FakeKeeper {
 
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         let given = json!({ "component": component });
-        self.ask(KeeperOp::Published, given, "the publishes", |s, source| {
-            let of = component.map_or("any component".to_string(), |c| c.to_string());
-            if let Some(words) = s.never_read() {
-                let what = format!("the publishes of {of}");
-                return Err(SeamError::unreadable(source, what, Some(words.clone())));
-            }
-            let publishes: Vec<Publish> = s
-                .publishes
-                .iter()
-                .filter(|p| component.is_none_or(|c| *c == p.component))
-                .cloned()
-                .collect();
-            if publishes.is_empty() {
-                return Err(SeamError::absent(source, format!("publishes of {of}")));
-            }
-            Ok(publishes)
-        })
+        self.ask(
+            DriveStoreOp::Published,
+            given,
+            "the publishes",
+            |s, source| {
+                let of = component.map_or("any component".to_string(), |c| c.to_string());
+                if let Some(words) = s.never_read() {
+                    let what = format!("the publishes of {of}");
+                    return Err(SeamError::unreadable(source, what, Some(words.clone())));
+                }
+                let publishes: Vec<Publish> = s
+                    .publishes
+                    .iter()
+                    .filter(|p| component.is_none_or(|c| *c == p.component))
+                    .cloned()
+                    .collect();
+                if publishes.is_empty() {
+                    return Err(SeamError::absent(source, format!("publishes of {of}")));
+                }
+                Ok(publishes)
+            },
+        )
     }
 
     fn reports(
@@ -481,7 +486,7 @@ impl Keeper for FakeKeeper {
     ) -> SeamResult<HeldReports> {
         let given = json!({ "installation": installation, "component": component });
         let what = format!("the reports of {installation} of {component}");
-        self.ask(KeeperOp::Reports, given, what.clone(), |s, source| {
+        self.ask(DriveStoreOp::Reports, given, what.clone(), |s, source| {
             let key = (installation.clone(), component.clone());
             if let Some(words) = &s.unreachable {
                 return match s.reported.get(&key) {
@@ -520,7 +525,7 @@ impl Keeper for FakeKeeper {
 
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         self.ask(
-            KeeperOp::Refusals,
+            DriveStoreOp::Refusals,
             json!({}),
             "the refusals",
             |s, source| {
@@ -541,7 +546,7 @@ impl Keeper for FakeKeeper {
 
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.ask(
-            KeeperOp::Policies,
+            DriveStoreOp::Policies,
             json!({}),
             "the policies",
             |s, source| {
@@ -566,7 +571,7 @@ impl Keeper for FakeKeeper {
     /// with the words where it answered none.
     fn signed_policies(&self) -> SeamResult<HeldSignedPolicies> {
         self.ask(
-            KeeperOp::SignedPolicies,
+            DriveStoreOp::SignedPolicies,
             json!({}),
             "the signed policies",
             |s, source| {
@@ -599,7 +604,7 @@ impl Keeper for FakeKeeper {
     }
 
     fn sync(&self) -> SeamResult<StoreSync> {
-        self.ask(KeeperOp::Sync, json!({}), "the sync", |s, _| {
+        self.ask(DriveStoreOp::Sync, json!({}), "the sync", |s, _| {
             Ok(s.sync.clone())
         })
     }
@@ -609,7 +614,7 @@ impl Keeper for FakeKeeper {
     /// the source, a chain, reports or its read, and unreadable with the
     /// words where it answered none.
     fn read(&self) -> SeamResult<Read> {
-        self.ask(KeeperOp::Read, json!({}), "the read", |s, source| {
+        self.ask(DriveStoreOp::Read, json!({}), "the read", |s, source| {
             let Some(words) = &s.unreachable else {
                 s.read = Some(NOW);
                 return Ok(Read::Source);
@@ -632,7 +637,7 @@ impl Keeper for FakeKeeper {
     /// fake keeps one repository's records.
     fn across(&self, roots: &[RepositoryName]) {
         let _ = self.ask(
-            KeeperOp::Across,
+            DriveStoreOp::Across,
             json!({ "roots": roots }),
             "the roots",
             |_, _| Ok(()),
@@ -640,7 +645,7 @@ impl Keeper for FakeKeeper {
     }
 }
 
-/// What the fake keeper does that the keeper's group does not play: the
+/// What the fake drive store does that the drive store's group does not play: the
 /// faults core tests script on a kind of record, and its policies once
 /// it is cut off having never read from its source. Everything else it
 /// answers is proved by the group alone, over the fake
@@ -720,17 +725,17 @@ mod tests {
 
     #[test]
     fn another_hosts_claim_before_the_second_append_refuses_it_naming_that_claim_and_it() {
-        let keeper = FakeKeeper::new();
+        let drive_store = FakeDriveStore::new();
         let stable = ChannelId::new(None, ChannelName::new("stable"));
         let theirs = sealed(b"another host's promotion");
         let (first, second) = (sealed(b"the first"), sealed(b"the second"));
-        keeper.interpose(&stable, &theirs, 2);
+        drive_store.interpose(&stable, &theirs, 2);
         assert_eq!(
-            keeper.append(&stable, &first, None),
+            drive_store.append(&stable, &first, None),
             Ok(first.digest()),
             "the first append"
         );
-        match keeper.append(&stable, &second, Some(&first.digest())) {
+        match drive_store.append(&stable, &second, Some(&first.digest())) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::NotHead {
@@ -740,14 +745,14 @@ mod tests {
             ),
             other => panic!("the second append answered {other:?}"),
         }
-        assert_eq!(keeper.chain(&stable).unwrap().claims, [first, theirs]);
+        assert_eq!(drive_store.chain(&stable).unwrap().claims, [first, theirs]);
     }
 
     #[test]
     fn a_kind_of_record_scripted_unreadable_holds_none_of_it_and_another_kind_goes_through() {
-        let keeper = FakeKeeper::new();
+        let drive_store = FakeDriveStore::new();
         for kind in [Recording::Publish, Recording::Policy] {
-            keeper.fault_recording(
+            drive_store.fault_recording(
                 kind,
                 Fault::Unreadable("disk full".into()),
                 Times::UntilHealed,
@@ -757,50 +762,50 @@ mod tests {
             Record::Publish(publish()),
             Record::Policy(policy("4f2a9c1")),
         ] {
-            match keeper.record(&faulted) {
+            match drive_store.record(&faulted) {
                 Err(SeamError::Unreadable(u)) => {
                     assert_eq!(u.said.as_deref(), Some("disk full"), "{u:?}");
                 }
                 other => panic!("a faulted record answered {other:?}"),
             }
         }
-        assert_eq!(keeper.publishes_recorded(), []);
-        assert_eq!(keeper.policies_recorded(), []);
-        keeper.record(&Record::Refusal(refusal())).unwrap();
-        assert_eq!(keeper.refusals_recorded(), [refusal()]);
+        assert_eq!(drive_store.publishes_recorded(), []);
+        assert_eq!(drive_store.policies_recorded(), []);
+        drive_store.record(&Record::Refusal(refusal())).unwrap();
+        assert_eq!(drive_store.refusals_recorded(), [refusal()]);
 
-        keeper.heal_recording(Recording::Publish);
-        keeper.record(&Record::Publish(publish())).unwrap();
-        assert_eq!(keeper.publishes_recorded(), [publish()]);
+        drive_store.heal_recording(Recording::Publish);
+        drive_store.record(&Record::Publish(publish())).unwrap();
+        assert_eq!(drive_store.publishes_recorded(), [publish()]);
     }
 
     #[test]
     fn a_record_faulted_once_is_held_when_given_again() {
-        let keeper = FakeKeeper::new();
-        keeper.fault_recording(
+        let drive_store = FakeDriveStore::new();
+        drive_store.fault_recording(
             Recording::Refusal,
             Fault::Refused("no room".into()),
             Times::Once,
         );
         assert!(matches!(
-            keeper.record(&Record::Refusal(refusal())),
+            drive_store.record(&Record::Refusal(refusal())),
             Err(SeamError::Refused(_))
         ));
-        assert!(matches!(keeper.refusals(), Err(SeamError::Absent(_))));
-        keeper.record(&Record::Refusal(refusal())).unwrap();
-        assert_eq!(keeper.refusals().unwrap(), [refusal()]);
+        assert!(matches!(drive_store.refusals(), Err(SeamError::Absent(_))));
+        drive_store.record(&Record::Refusal(refusal())).unwrap();
+        assert_eq!(drive_store.refusals().unwrap(), [refusal()]);
     }
 
     #[test]
-    fn a_keeper_never_read_from_its_source_answers_its_policies_unreadable() {
-        let never = FakeKeeper::new();
+    fn a_drive_store_never_read_from_its_source_answers_its_policies_unreadable() {
+        let never = FakeDriveStore::new();
         never.unreachable("connection refused");
         never.record(&Record::Policy(policy("4f2a9c1"))).unwrap();
         match never.policies() {
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.said.as_deref(), Some("connection refused"), "{u:?}")
             }
-            other => panic!("a keeper never read answered its policies {other:?}"),
+            other => panic!("a drive store never read answered its policies {other:?}"),
         }
         assert_eq!(never.policies_recorded(), [policy("4f2a9c1")]);
     }
@@ -826,23 +831,27 @@ mod tests {
     /// is held once (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     #[test]
     fn a_signed_policy_is_kept_once_by_its_envelopes_digest() {
-        let keeper = FakeKeeper::new();
+        let drive_store = FakeDriveStore::new();
         assert!(matches!(
-            keeper.signed_policies(),
+            drive_store.signed_policies(),
             Err(SeamError::Absent(_))
         ));
         let made = signed("4f2a9c1");
-        keeper.record(&Record::SignedPolicy(made.clone())).unwrap();
-        keeper.record(&Record::SignedPolicy(made.clone())).unwrap();
-        let call = keeper
+        drive_store
+            .record(&Record::SignedPolicy(made.clone()))
+            .unwrap();
+        drive_store
+            .record(&Record::SignedPolicy(made.clone()))
+            .unwrap();
+        let call = drive_store
             .calls()
             .into_iter()
-            .find(|c| c.op == KeeperOp::Record)
+            .find(|c| c.op == DriveStoreOp::Record)
             .unwrap();
         assert_eq!(call.given["record"]["revision"], "4f2a9c1");
         assert_eq!(call.given["digest"], json!(made.envelope.digest()));
         assert_eq!(
-            keeper.signed_policies().unwrap(),
+            drive_store.signed_policies().unwrap(),
             HeldSignedPolicies {
                 signed: vec![made],
                 read: Read::Source,
@@ -855,12 +864,14 @@ mod tests {
     /// of one scripted refused holds none.
     #[test]
     fn signed_policies_are_answered_as_last_read_and_a_record_scripted_refused_holds_none() {
-        let keeper = FakeKeeper::new();
-        keeper.record(&Record::SignedPolicy(signed("a"))).unwrap();
-        keeper.signed_policies().unwrap();
-        keeper.unreachable("connection refused");
+        let drive_store = FakeDriveStore::new();
+        drive_store
+            .record(&Record::SignedPolicy(signed("a")))
+            .unwrap();
+        drive_store.signed_policies().unwrap();
+        drive_store.unreachable("connection refused");
         assert_eq!(
-            keeper.signed_policies().unwrap(),
+            drive_store.signed_policies().unwrap(),
             HeldSignedPolicies {
                 signed: vec![signed("a")],
                 read: Read::Kept {
@@ -869,7 +880,7 @@ mod tests {
                 },
             }
         );
-        let refused = FakeKeeper::new();
+        let refused = FakeDriveStore::new();
         refused.fault_recording(
             Recording::SignedPolicy,
             Fault::Refused("no".into()),

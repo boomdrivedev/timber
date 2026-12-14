@@ -1,6 +1,6 @@
 ---
 title: timber's store
-description: Where timber keeps its records, a store for each drive, made with weir as every tool's store is, and the keeper that reads and records through it.
+description: Where timber keeps its records, a store for each drive, made with weir as every tool's store is, and the drive store that reads and records through it.
 sidebar:
   order: 5
 ---
@@ -62,7 +62,7 @@ the version's build record, and the claims its version carries.
 
 Each move is told before it is appended. `timber follow` signs its move,
 then verifies its own signature through the list its kind names, with
-the run it was made in, and only then asks the keeper to append it.
+the run it was made in, and only then asks the drive store to append it.
 `timber promote --signed` tells the member's move it is given in the
 same way, through the channel's approvers, with its predecessor the
 chain's head, and judges the version at the landed head. A move no
@@ -74,7 +74,7 @@ is appended, attached or moved; the member signs a move asked again.
 
 ## The chain a move brings
 
-Where the keeper holds none of a channel's chain while the channel's
+Where the drive store holds none of a channel's chain while the channel's
 name in the store names an index, the first move, the policy's or a
 person's, walks the chain back from that name through the promotion
 claims attached to each index. Each claim walked counts through the
@@ -130,7 +130,7 @@ own words, and unreadable where it was never read so (60, 61).
 ## The leader
 
 The host's one serving process leads timber's store of each drive a
-command asks of it, on `keeper.sock` in the state folder, and syncs it.
+command asks of it, on `drive-store.sock` in the state folder, and syncs it.
 A command asks the serving process where one answers. Where none does,
 it opens the store alone, with no backend, for its own length, and waits
 up to 30 seconds while another command holds it. A command that writes
@@ -201,9 +201,9 @@ A moved repository's chains are read across its roots, oldest first, as
 the record of claimed versions names them, and appended under the bound
 root alone; a carry appends nothing.
 
-## The keeper
+## The drive store
 
-The core reaches the store through one seam, the keeper: it appends and
+The core reaches the store through one seam, the drive store: it appends and
 reads chains, records a publish, a report, a refusal, a policy or a
 signed policy, and answers the publishes, the reports, the refusals, the
 policies, the signed policies and the sync (120, 121). It answers the
@@ -216,7 +216,7 @@ policy event, read from the source, declares other installations or
 channels; read as last read, it writes the policy whatever its copy
 holds. A channel is its
 component and its name, so two components' `beta` are two chains (125).
-The keeper never removes or reorders a claim, and answers the same
+The drive store never removes or reorders a claim, and answers the same
 chain to every reader of one drive for as long as it holds it (122).
 The one conformance suite holds the store for the drive and the fake
-keeper alike (93).
+drive store alike (93).

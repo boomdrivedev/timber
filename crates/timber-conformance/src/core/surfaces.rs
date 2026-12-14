@@ -176,7 +176,7 @@ fn the_command_line_answers_what_the_core_answers(surface: &dyn Surface) {
         surface,
         &Question::Status,
         answer_json(&status(
-            &world.fakes.keeper,
+            &world.fakes.drive_store,
             &world.history(),
             &StatusAsk::default(),
         )),

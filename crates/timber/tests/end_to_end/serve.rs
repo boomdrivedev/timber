@@ -190,7 +190,7 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     let answered = page(
         &repo.path,
         &host,
-        &timber::profiles::keeper::drive::open::local(),
+        &timber::profiles::drive_store::drive::open::local(),
         address,
         move || {
             thread::spawn(move || serve_on(address, &started, Duration::from_secs(60)));
@@ -207,14 +207,14 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     assert_eq!(status, 200, "{served}");
     assert_eq!(
         served["value"]["channels"]["answer"], "ok",
-        "the landing and keeper answer through the rewritten remote: {served}"
+        "the landing and drive store answer through the rewritten remote: {served}"
     );
 
     // Asked again, the process answers and nothing is started.
     let again = page(
         &repo.path,
         &host,
-        &timber::profiles::keeper::drive::open::local(),
+        &timber::profiles::drive_store::drive::open::local(),
         address,
         || panic!("started a second"),
     );
@@ -432,7 +432,7 @@ impl Consumer {
             &host,
             &repository,
             &repo,
-            &timber::profiles::keeper::drive::open::local(),
+            &timber::profiles::drive_store::drive::open::local(),
         )
         .unwrap();
 
@@ -507,7 +507,7 @@ impl Consumer {
 /// `seams` as the one binding a checkout is bound to.
 fn binding(seams: timber_seams::Seams) -> Binding {
     Binding {
-        drive: timber::profiles::keeper::drive::open::local(),
+        drive: timber::profiles::drive_store::drive::open::local(),
         seams,
         store: Source::new(Seam::Store, "fake"),
         signer: None,
