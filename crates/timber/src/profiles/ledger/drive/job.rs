@@ -23,12 +23,21 @@
 //! (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
 //! weir asks a trade only where the token it holds is due, and each trade
 //! asks an identity token of its own, since the cloud takes each once.
+//!
+//! A job's runner ends with the job, so a job's command waits: before its
+//! first act, until its store is read from its source, by the rule a
+//! read follows
+//! (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting),
+//! and after each write, until the store's object has taken its events.
+//! Each wait is a function of the sync's health at each look, and the
+//! cloud's refusal ends it at once.
 
 use std::fmt;
 use std::future::Future;
 use std::pin::{pin, Pin};
 use std::sync::Arc;
 use std::task::Poll;
+use std::time::Duration;
 
 use serde::Deserialize;
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
@@ -36,8 +45,10 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use weir_attach::{Call, CallError, Failure, Origin, SyncToken};
 use weir_bounded::Halt;
+use weir_resident::health::SyncHealth;
 use weir_resident::sync::{Given, Tokens};
 
+use super::keeper::read_of;
 use crate::profiles::signer::workflow::{Job, Unasked, WITHIN};
 
 /// The setting GitHub Actions gives every step of a job, `true`.
@@ -323,6 +334,86 @@ impl Tokens for JobTokens {
     }
 }
 
+/// How long a job's command waits for its store to be read from its
+/// source before its first act, and for its object to take each write's
+/// events: a token ask, the trade, a connection and a pull on a new
+/// runner.
+pub const WAIT: Duration = Duration::from_secs(60);
+
+/// How long a job's command waits between two looks at its sync.
+pub const LOOK_EVERY: Duration = Duration::from_millis(100);
+
+/// Where a wait on the sync stands at one look: done, still waiting, or
+/// ended with the words a command answers unreadable with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wait {
+    Done,
+    Waiting,
+    Ended(String),
+}
+
+/// The wait before a job's first act on the store `id`, whose sync's
+/// health is `health`, `waited` into a wait of `limit`: done once the
+/// store is read from its source, connected with nothing waiting, as
+/// [`read_of`] reads it, and for a store with no backend; ended at once
+/// by the cloud's refusal of the sync's token, in its words; and ended
+/// past `limit` with the sync's words, as [`read_of`] gives them.
+pub fn reached(health: &SyncHealth, id: &str, waited: Duration, limit: Duration) -> Wait {
+    let SyncHealth::Cloud(cloud) = health else {
+        return Wait::Done;
+    };
+    if let Some(refusal) = &cloud.token_refusal {
+        return Wait::Ended(refusal.clone());
+    }
+    match read_of(health, false, id, None) {
+        Ok(_) => Wait::Done,
+        Err(_) if waited < limit => Wait::Waiting,
+        Err(said) => Wait::Ended(past(&said, limit)),
+    }
+}
+
+/// The wait after a job's write to the store `id`, whose sync's health is
+/// `health`, `waited` into a wait of `limit`: done once no event waits to
+/// go, and for a store with no backend; ended at once by the cloud's
+/// refusal of a push, naming the store, the event and the cloud's reason,
+/// or by its refusal of the sync's token, in its words; and ended past
+/// `limit` with the sync's words, as [`read_of`] gives them.
+pub fn taken(health: &SyncHealth, id: &str, waited: Duration, limit: Duration) -> Wait {
+    let SyncHealth::Cloud(cloud) = health else {
+        return Wait::Done;
+    };
+    if let Some(refusal) = &cloud.push_refusal {
+        return Wait::Ended(format!(
+            "the object of the store {id} refused its push of {}: {}",
+            refusal.event, refusal.reason
+        ));
+    }
+    if let Some(refusal) = &cloud.token_refusal {
+        return Wait::Ended(refusal.clone());
+    }
+    if cloud.waiting == 0 {
+        return Wait::Done;
+    }
+    if waited < limit {
+        return Wait::Waiting;
+    }
+    let said = read_of(health, false, id, None).err().unwrap_or_else(|| {
+        format!(
+            "the store {id} holds {} events that its object has not taken",
+            cloud.waiting
+        )
+    });
+    Wait::Ended(past(&said, limit))
+}
+
+/// The sync's words `said` of a wait that ran out at `limit`.
+fn past(said: &str, limit: Duration) -> String {
+    format!(
+        "{said}, and timber waited {} seconds for its sync",
+        limit.as_secs()
+    )
+}
+
 #[cfg(test)]
 pub(crate) mod stand_ins {
     //! Stand-ins of a job for the library's unit tests: its settings, its
@@ -575,5 +666,133 @@ mod tests {
         assert_eq!(halted.failure(), Some(&Failure::Halted));
         assert!(endpoint.asked().is_empty());
         assert!(cloud.asked().is_empty());
+    }
+
+    // Requirement: A job's command reaches its store before it acts
+    // Requirement: A job's write waits until its object takes it
+
+    /// A store's sync, connected or not, with `waiting` events, and no
+    /// failure or refusal.
+    fn sync(connected: bool, waiting: usize) -> weir_resident::health::CloudSync {
+        weir_resident::health::CloudSync {
+            connected,
+            waiting,
+            last_error: None,
+            token_refusal: None,
+            push_refusal: None,
+        }
+    }
+
+    /// The first look of `healths`, each a look [`LOOK_EVERY`] after the
+    /// one before, at which `wait` is not waiting, with that look's place.
+    fn walk(
+        healths: &[SyncHealth],
+        wait: fn(&SyncHealth, &str, Duration, Duration) -> Wait,
+    ) -> (usize, Wait) {
+        for (look, health) in healths.iter().enumerate() {
+            let waited = LOOK_EVERY * u32::try_from(look).unwrap();
+            match wait(health, "timber_d1", waited, WAIT) {
+                Wait::Waiting => {}
+                done => return (look, done),
+            }
+        }
+        (healths.len(), Wait::Waiting)
+    }
+
+    #[test]
+    fn a_store_not_connected_then_connected_with_nothing_waiting_is_read_from_its_source() {
+        let healths = [
+            SyncHealth::Cloud(sync(false, 0)),
+            SyncHealth::Cloud(sync(false, 0)),
+            SyncHealth::Cloud(sync(true, 1)),
+            SyncHealth::Cloud(sync(true, 0)),
+        ];
+        assert_eq!(walk(&healths, reached), (3, Wait::Done));
+        assert_eq!(walk(&[SyncHealth::NoBackend], reached), (0, Wait::Done));
+    }
+
+    #[test]
+    fn a_token_refusal_ends_the_first_wait_at_once_with_the_clouds_words() {
+        let words = "the sync of timber_d1 asks for no token for an hour after the cloud's \
+                     refusal: the sync token call with https://app.timber.dev was refused 404, \
+                     `store`: No drive of yours holds this repository.";
+        let refused = SyncHealth::Cloud(weir_resident::health::CloudSync {
+            token_refusal: Some(words.into()),
+            ..sync(false, 0)
+        });
+        let healths = [SyncHealth::Cloud(sync(false, 0)), refused];
+        assert_eq!(walk(&healths, reached), (1, Wait::Ended(words.into())));
+    }
+
+    #[test]
+    fn a_write_is_taken_once_no_event_waits_and_not_before() {
+        let healths = [
+            SyncHealth::Cloud(sync(false, 1)),
+            SyncHealth::Cloud(sync(true, 1)),
+            SyncHealth::Cloud(sync(true, 0)),
+        ];
+        assert_eq!(walk(&healths, taken), (2, Wait::Done));
+        assert_eq!(walk(&[SyncHealth::NoBackend], taken), (0, Wait::Done));
+    }
+
+    #[test]
+    fn a_push_refusal_ends_the_writes_wait_at_once_naming_the_event_and_the_reason() {
+        let refused = SyncHealth::Cloud(weir_resident::health::CloudSync {
+            push_refusal: Some(weir_resident::health::PushRefusal {
+                event: "v1.Promoted".into(),
+                reason: "v1.Promoted is not a version the store speaks".into(),
+                since: OffsetDateTime::UNIX_EPOCH,
+            }),
+            ..sync(true, 1)
+        });
+        let (look, ended) = walk(&[SyncHealth::Cloud(sync(true, 1)), refused], taken);
+        assert_eq!(look, 1);
+        let Wait::Ended(said) = ended else {
+            panic!("the push refusal answered {ended:?}");
+        };
+        assert!(said.contains("timber_d1"), "{said}");
+        assert!(said.contains("v1.Promoted"), "{said}");
+        assert!(said.contains("is not a version the store speaks"), "{said}");
+    }
+
+    #[test]
+    fn a_wait_past_its_limit_ends_with_the_syncs_words() {
+        let past = WAIT + LOOK_EVERY;
+        let failed = SyncHealth::Cloud(weir_resident::health::CloudSync {
+            last_error: Some(weir_resident::health::SyncFailure {
+                words: "the socket to http://127.0.0.1:9 did not open".into(),
+                at: OffsetDateTime::UNIX_EPOCH,
+            }),
+            ..sync(false, 0)
+        });
+        assert_eq!(
+            reached(&failed, "timber_d1", WAIT - LOOK_EVERY, WAIT),
+            Wait::Waiting
+        );
+        let Wait::Ended(said) = reached(&failed, "timber_d1", past, WAIT) else {
+            panic!("the first wait did not end past its limit");
+        };
+        assert!(
+            said.contains("the socket to http://127.0.0.1:9 did not open"),
+            "{said}"
+        );
+        assert!(said.contains("60 seconds"), "{said}");
+        let Wait::Ended(said) = taken(&SyncHealth::Cloud(sync(true, 2)), "timber_d1", past, WAIT)
+        else {
+            panic!("the write's wait did not end past its limit");
+        };
+        assert!(
+            said.contains("the store timber_d1 holds 2 events that its object has not taken"),
+            "{said}"
+        );
+        assert_eq!(
+            taken(
+                &SyncHealth::Cloud(sync(true, 2)),
+                "timber_d1",
+                WAIT - LOOK_EVERY,
+                WAIT
+            ),
+            Wait::Waiting
+        );
     }
 }
