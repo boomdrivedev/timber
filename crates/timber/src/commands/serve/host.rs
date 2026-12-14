@@ -124,6 +124,7 @@ impl Host {
             &bindings::DriveStorePlace {
                 state: self.state.clone(),
                 accounts: self.accounts(),
+                job: None,
                 start: crate::profiles::drive_store::drive::client::detached(self.state.clone()),
             },
         )

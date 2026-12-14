@@ -24,7 +24,7 @@ use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
-use crate::profiles::drive_store::drive::open::{self, Accounts};
+use crate::profiles::drive_store::drive::open::{self, Accounts, SyncBy};
 use crate::profiles::drive_store::drive::protocol::{answer, Answer, Asked, Hello};
 
 /// How long the serving process waits for a store a command holds alone
@@ -83,6 +83,7 @@ impl Leading {
             self.accounts
                 .as_ref()
                 .and_then(|accounts| accounts.attached(drive))
+                .map(SyncBy::Host)
         };
         let until = Instant::now() + WAIT;
         let store = loop {

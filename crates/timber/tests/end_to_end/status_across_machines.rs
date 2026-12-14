@@ -269,6 +269,7 @@ impl Two {
         bindings::DriveStorePlace {
             state: self.state.join("timber"),
             accounts: None,
+            job: None,
             start: std::sync::Arc::new(|| panic!("a test started a serving process")),
         }
     }

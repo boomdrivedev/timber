@@ -8,6 +8,8 @@
 pub mod build;
 pub mod drive_store;
 pub mod landing;
+#[cfg(test)]
+pub(crate) mod loopback;
 pub mod policy;
 pub mod projection;
 pub(crate) mod run;

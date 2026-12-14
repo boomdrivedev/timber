@@ -62,6 +62,8 @@ semver.workspace = true
 # client, schema and sync that its tables and events are written in.
 weir-resident.workspace = true
 weir-attach.workspace = true
+weir-bounded.workspace = true
+time.workspace = true
 tokio-util.workspace = true
 # The check of each event against its version, which the generated events
 # call.
@@ -87,7 +89,6 @@ weir-schema.workspace = true
 # kit's state folder on tokio's paused clock
 # (weir-residents-kit-makes-a-unit-test-the-easy-test).
 weir-resident = { workspace = true, features = ["kit"] }
-time.workspace = true
 timber-fakes = { path = "../timber-fakes" }
 git2.workspace = true
 timber-conformance = { path = "../timber-conformance" }
