@@ -1,5 +1,6 @@
 //! `cli:schema-generated`: fails naming each file of the drive profile's
-//! `events/` that is not what weir's generator writes from `schema/` now.
+//! `events/` that is not what weir's generator writes now from timber's
+//! store in the published schema set the shell pins.
 //! It runs no test and writes nothing, so the gate runs it.
 
 #[path = "schema-generated/check.rs"]
@@ -22,7 +23,7 @@ fn main() -> ExitCode {
                 eprintln!("schema-generated: {difference}");
             }
             eprintln!(
-                "schema-generated: rewrite it with `weir schema gen schema --rust crates/timber/src/profiles/drive_store/drive/events`"
+                "schema-generated: rewrite it with `weir schema gen \"$TIMBER_PUBLISHED_SCHEMAS/stores/timber\" --rust crates/timber/src/profiles/drive_store/drive/events`"
             );
             ExitCode::FAILURE
         }

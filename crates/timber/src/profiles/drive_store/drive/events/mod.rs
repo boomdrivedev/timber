@@ -1,20 +1,29 @@
-// Written by `weir schema gen` from version 1 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2 and 3 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
+pub mod v2;
+pub mod v3;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1];
+pub const VERSIONS: &[u32] = &[1, 2, 3];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
     "v1.Declared",
-    "v1.PolicySigned",
     "v1.Promoted",
     "v1.Published",
     "v1.Refused",
     "v1.Reported",
+    "v2.ApplyStarted",
+    "v3.Declared",
+    "v3.PolicySigned",
+    "v3.Refused",
 ];
 /// The text of each version's files.
-const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA];
+const SCHEMA: &[::weir_instance::Version<'static>] = &[
+    v1::SCHEMA,
+    v2::SCHEMA,
+    v3::SCHEMA,
+];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
 /// version's own shared definitions, fetching nothing.
@@ -29,20 +38,18 @@ pub fn check(
 #[derive(Clone, Debug)]
 pub enum Event {
     Declared(v1::Declared),
-    PolicySigned(v1::PolicySigned),
     Promoted(v1::Promoted),
     Published(v1::Published),
     Refused(v1::Refused),
     Reported(v1::Reported),
+    ApplyStarted(v2::ApplyStarted),
+    V3Declared(v3::Declared),
+    PolicySigned(v3::PolicySigned),
+    V3Refused(v3::Refused),
 }
 impl ::std::convert::From<v1::Declared> for Event {
     fn from(event: v1::Declared) -> Self {
         Event::Declared(event)
-    }
-}
-impl ::std::convert::From<v1::PolicySigned> for Event {
-    fn from(event: v1::PolicySigned) -> Self {
-        Event::PolicySigned(event)
     }
 }
 impl ::std::convert::From<v1::Promoted> for Event {
@@ -65,6 +72,26 @@ impl ::std::convert::From<v1::Reported> for Event {
         Event::Reported(event)
     }
 }
+impl ::std::convert::From<v2::ApplyStarted> for Event {
+    fn from(event: v2::ApplyStarted) -> Self {
+        Event::ApplyStarted(event)
+    }
+}
+impl ::std::convert::From<v3::Declared> for Event {
+    fn from(event: v3::Declared) -> Self {
+        Event::V3Declared(event)
+    }
+}
+impl ::std::convert::From<v3::PolicySigned> for Event {
+    fn from(event: v3::PolicySigned) -> Self {
+        Event::PolicySigned(event)
+    }
+}
+impl ::std::convert::From<v3::Refused> for Event {
+    fn from(event: v3::Refused) -> Self {
+        Event::V3Refused(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -73,22 +100,28 @@ impl Event {
     pub fn name(&self) -> &'static str {
         match self {
             Event::Declared(_) => "v1.Declared",
-            Event::PolicySigned(_) => "v1.PolicySigned",
             Event::Promoted(_) => "v1.Promoted",
             Event::Published(_) => "v1.Published",
             Event::Refused(_) => "v1.Refused",
             Event::Reported(_) => "v1.Reported",
+            Event::ApplyStarted(_) => "v2.ApplyStarted",
+            Event::V3Declared(_) => "v3.Declared",
+            Event::PolicySigned(_) => "v3.PolicySigned",
+            Event::V3Refused(_) => "v3.Refused",
         }
     }
     /// The number of the event's version.
     pub fn version(&self) -> u32 {
         match self {
             Event::Declared(_) => 1,
-            Event::PolicySigned(_) => 1,
             Event::Promoted(_) => 1,
             Event::Published(_) => 1,
             Event::Refused(_) => 1,
             Event::Reported(_) => 1,
+            Event::ApplyStarted(_) => 2,
+            Event::V3Declared(_) => 3,
+            Event::PolicySigned(_) => 3,
+            Event::V3Refused(_) => 3,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -96,11 +129,14 @@ impl Event {
     pub fn args(&self) -> ::serde_json::Value {
         let written = match self {
             Event::Declared(event) => ::serde_json::to_value(event),
-            Event::PolicySigned(event) => ::serde_json::to_value(event),
             Event::Promoted(event) => ::serde_json::to_value(event),
             Event::Published(event) => ::serde_json::to_value(event),
             Event::Refused(event) => ::serde_json::to_value(event),
             Event::Reported(event) => ::serde_json::to_value(event),
+            Event::ApplyStarted(event) => ::serde_json::to_value(event),
+            Event::V3Declared(event) => ::serde_json::to_value(event),
+            Event::PolicySigned(event) => ::serde_json::to_value(event),
+            Event::V3Refused(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -123,11 +159,6 @@ impl Event {
             "v1.Declared" => {
                 ::serde_json::from_value(args).map(Event::Declared).map_err(|_| unread())
             }
-            "v1.PolicySigned" => {
-                ::serde_json::from_value(args)
-                    .map(Event::PolicySigned)
-                    .map_err(|_| unread())
-            }
             "v1.Promoted" => {
                 ::serde_json::from_value(args).map(Event::Promoted).map_err(|_| unread())
             }
@@ -141,6 +172,26 @@ impl Event {
             }
             "v1.Reported" => {
                 ::serde_json::from_value(args).map(Event::Reported).map_err(|_| unread())
+            }
+            "v2.ApplyStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ApplyStarted)
+                    .map_err(|_| unread())
+            }
+            "v3.Declared" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V3Declared)
+                    .map_err(|_| unread())
+            }
+            "v3.PolicySigned" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PolicySigned)
+                    .map_err(|_| unread())
+            }
+            "v3.Refused" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V3Refused)
+                    .map_err(|_| unread())
             }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
@@ -162,9 +213,6 @@ impl Event {
                 Event::Declared(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
-                Event::PolicySigned(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
                 Event::Promoted(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
@@ -175,6 +223,18 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::Reported(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ApplyStarted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V3Declared(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::PolicySigned(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V3Refused(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

@@ -514,6 +514,14 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
+  # The folder of the published schema sets at the commit devenv.yaml pins,
+  # read only in the Nix store: timber's store's schema is stores/timber of
+  # it (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
+  # cli:schema-generated and the drive store's unit tests read it, and name
+  # the variable among their inputs, whose store path changes exactly when
+  # the pinned files do (a-test-tasks-key-changes-only-with-what-its-tests-read).
+  env.TIMBER_PUBLISHED_SCHEMAS = "${inputs.schemas}";
+
   # The flake's checks (nix/check.sh): the pinned nix by its path, and the
   # flake's inputs as flake.lock locks them (nix/inputs.nix), fetched by
   # this shell outside the gate's sandbox and given to nix:typecheck and
