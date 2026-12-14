@@ -558,8 +558,8 @@ fn layout(
             pin: pin.clone(),
             trusted: binding.trust.clone(),
             when: now(),
-            upstreams: Default::default(),
-            fetcher: None,
+            upstreams: binding.upstreams.clone(),
+            fetcher: binding.signer.clone(),
         };
         miss(&binding.seams, &Layouts::at(&history), &ask).map(|_| ())
     };
