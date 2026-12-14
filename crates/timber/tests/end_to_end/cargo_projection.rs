@@ -6,7 +6,10 @@
 //! crate as Cargo downloads one, and a pack leaving the checkout as it was
 //! whatever cargo answers. What a pack writes into the manifests, and what
 //! it refuses of a sibling or another component's crate, are the
-//! projection's unit tests'. Needs cargo, so it is in the tools layer.
+//! projection's unit tests'. The rig serves a sparse upstream on the
+//! loopback, so the group's fetch scenarios run over Cargo
+//! (timber-reads-public-packages-through-a-pull-through-cache). Needs
+//! cargo, so it is in the tools layer.
 
 use crate::scratch;
 
@@ -17,15 +20,17 @@ use std::process::Command;
 use scratch::{sealed_cargo, Repo, Scratch};
 use timber::profiles::projection::cargo::{CargoProjection, ECOSYSTEM};
 use timber::profiles::store::layout::Layout;
-use timber_conformance::seams::projection::{self, ProjectionRig};
+use timber_conformance::seams::projection::{self, ProjectionRig, RigUpstream};
 use timber_conformance::{run, Rig};
 use timber_core::paths_hold;
 use timber_fakes::FakeStore;
 use timber_seams::{
-    Artifact, ArtifactMeta, BuildId, Component, ComponentName, Ecosystem, EcosystemName, Manifest,
-    Output, OutputName, PackAt, Packed, Pinned, Projection, Range, Requirement, SeamError,
-    SeamResult, Store, Version,
+    Artifact, ArtifactMeta, BuildId, Checksum, Component, ComponentName, Digest, Ecosystem,
+    EcosystemName, Manifest, Output, OutputName, PackAt, Packed, Pinned, Projection, Range,
+    Requirement, SeamError, SeamResult, Store, Upstream, Version,
 };
+
+use crate::upstream::Served;
 
 /// The family crate packed, which depends by path on its sibling.
 const CRATE: &str = "fam-a";
@@ -230,6 +235,7 @@ struct CargoRig {
     workspace: Workspace,
     layout: Layout,
     projection: CargoProjection,
+    upstream: Served,
 }
 
 impl CargoRig {
@@ -241,6 +247,7 @@ impl CargoRig {
             workspace,
             layout,
             projection,
+            upstream: Served::start(),
         }
     }
 }
@@ -252,6 +259,51 @@ impl Rig for CargoRig {
 }
 
 impl ProjectionRig for CargoRig {
+    fn fetches(&self) -> bool {
+        true
+    }
+
+    /// A sparse index on the loopback whose `config.json` names a `dl`
+    /// with no marker, and whose index file of `left-pad` holds a line of
+    /// 1.3.0 alone, its crate's checksum; 9.9.9 it holds not.
+    fn upstream(&self) -> RigUpstream {
+        let bytes = b"the crate of left-pad 1.3.0".to_vec();
+        let cksum = Digest::of(&bytes).hex().to_string();
+        let origin = self.upstream.address();
+        self.upstream.serve(
+            "/index/config.json",
+            serde_json::to_vec(&serde_json::json!({ "dl": format!("{origin}/api/v1/crates") }))
+                .unwrap(),
+        );
+        self.upstream.serve(
+            "/index/le/ft/left-pad",
+            serde_json::json!({
+                "name": "left-pad", "vers": "1.3.0", "deps": [], "cksum": cksum,
+                "features": {}, "yanked": false,
+            })
+            .to_string(),
+        );
+        let path = "/api/v1/crates/left-pad/1.3.0/download";
+        self.upstream.serve(path, bytes.clone());
+        let pin = |version: &str| Pinned {
+            name: EcosystemName::new("left-pad"),
+            version: Version::new(version),
+        };
+        RigUpstream {
+            upstream: Upstream::new(format!("sparse+{origin}/index/")),
+            ecosystem: Ecosystem::new(ECOSYSTEM),
+            held: pin("1.3.0"),
+            bytes,
+            address: format!("{origin}{path}"),
+            checksum: Checksum::Sha256(cksum),
+            lacked: pin("9.9.9"),
+        }
+    }
+
+    fn upstream_down(&self) {
+        self.upstream.down();
+    }
+
     fn projection(&self) -> &dyn Projection {
         &self.projection
     }
@@ -409,16 +461,12 @@ impl ProjectionRig for CargoRig {
     }
 }
 
-/// The scenarios a projection that packs no cache entries, whose
-/// ecosystem has a manifest, and which fetches from no upstream yet, is
-/// not held to, by the group's own word.
-const CACHE: [&str; 6] = [
+/// The scenarios a projection that packs no cache entries, and whose
+/// ecosystem has a manifest, is not held to, by the group's own word.
+const CACHE: [&str; 3] = [
     "a cache entry packed with no version",
     "a layout of the build identities given",
     "no manifest, none",
-    "a version the upstream holds, fetched",
-    "a version the upstream lacks, absent",
-    "an upstream that answers an error, unreadable",
 ];
 
 #[test]
