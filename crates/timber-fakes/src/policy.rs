@@ -21,14 +21,18 @@
 //! sets: the digest of no bytes, no root, no member and no first policy
 //! where it sets none
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! The policy for upstream packages is what a test sets, and otherwise
+//! the given, a fetch by each signer the test set, for every revision or
+//! for one, that may claim one
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
-    DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
+    given_upstream, AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations,
+    DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner,
+    Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, SignedOver,
 };
 
@@ -78,6 +82,8 @@ pub struct PolicyState {
     over: BTreeMap<Revision, SignedOver>,
     first: Option<Revision>,
     first_from: BTreeMap<Revision, Option<Revision>>,
+    signers: Vec<NamedSigner>,
+    signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
 }
 
 /// The installations one revision declares, by component and then name.
@@ -120,6 +126,22 @@ impl FakePolicy {
         self.state()
             .at
             .insert((revision.clone(), audience), required);
+    }
+
+    /// The policy names `signers` at every revision, each with what it may
+    /// claim, from which the given for upstream packages takes each that
+    /// may claim a fetch
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub fn signers(&self, signers: &[NamedSigner]) {
+        self.state().signers = signers.to_vec();
+    }
+
+    /// The policy names `signers` at `revision`, over those it names at
+    /// every revision.
+    pub fn signers_at(&self, revision: &Revision, signers: &[NamedSigner]) {
+        self.state()
+            .signers_at
+            .insert(revision.clone(), signers.to_vec());
     }
 
     /// `channel`, where a policy is held for it, is auto at every
@@ -283,6 +305,9 @@ impl Policy for FakePolicy {
                 (Audience::Layout, scripted) if !s.reporters.is_empty() => {
                     Ok(with_reporters(scripted, &s.reporters))
                 }
+                (Audience::Upstream, None) => Ok(given_upstream(
+                    s.signers_at.get(revision).unwrap_or(&s.signers),
+                )),
                 (_, scripted) => scripted.ok_or_else(|| SeamError::absent(source, of(audience))),
             }
         })

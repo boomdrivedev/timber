@@ -122,6 +122,30 @@ fn is_false(given: &bool) -> bool {
     !given
 }
 
+/// The given policy for upstream packages, where a policy writes none:
+/// one fetch, asked of the package's artifact, by every one of `signers`
+/// that may claim a fetch, in their order, and by none where none may,
+/// so its reader reads the fetch through its host's trusted signers;
+/// marked as given, and carrying `signers`
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub fn given_upstream(signers: &[NamedSigner]) -> Required {
+    Required::Upstream {
+        claims: vec![RequiredClaim {
+            kind: ClaimKind::Fetch,
+            check: None,
+            installation: None,
+            signers: signers
+                .iter()
+                .filter(|s| s.kinds.contains(&ClaimKind::Fetch))
+                .cloned()
+                .collect(),
+            asked_of: AskedOf::Every,
+        }],
+        given: true,
+        signers: signers.to_vec(),
+    }
+}
+
 /// Who may sign a person's move of a channel
 /// (a-channel-move-is-signed-by-whoever-makes-it): the approvers the
 /// channel's policy names, members each, or, where it names none, each

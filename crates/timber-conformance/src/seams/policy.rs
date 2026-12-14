@@ -87,6 +87,17 @@ pub trait PolicyRig: Rig {
     /// member, the second lists `member` under its root as one that may
     /// claim a promotion and is the line's head.
     fn line(&self, member: &NamedSigner) -> (Revision, Revision);
+
+    /// A landed revision whose policy lets `ci` claim a fetch and
+    /// requires a fetch by `ci` of upstream packages, and every signer it
+    /// names, in its order, as the policy answers each
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn upstream_written(&self) -> (Revision, Vec<NamedSigner>);
+
+    /// A landed revision whose policy lets `box` claim a fetch and writes
+    /// no policy for upstream packages, and every signer it names, in its
+    /// order, as the policy answers each.
+    fn upstream_given(&self) -> (Revision, Vec<NamedSigner>);
 }
 
 /// An installation as a repository declares it: its name, the channel it
@@ -243,6 +254,18 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[65, 143],
             run: the_first_policy,
+        },
+        Scenario {
+            name: "an upstream policy written",
+            plays: None,
+            cites: &[82, 116],
+            run: an_upstream_policy_written,
+        },
+        Scenario {
+            name: "no upstream policy written",
+            plays: None,
+            cites: &[82, 116],
+            run: no_upstream_policy_written,
         },
     ]
 }
@@ -905,4 +928,81 @@ fn the_first_policy(rig: &dyn PolicyRig) {
         None,
         "a first policy was answered from a line listing no member"
     );
+}
+
+/// The signers of `signers` that may claim a fetch, by id, in order.
+fn fetchers(signers: &[NamedSigner]) -> Vec<SignerId> {
+    signers
+        .iter()
+        .filter(|s| s.kinds.contains(&ClaimKind::Fetch))
+        .map(|s| s.id.clone())
+        .collect()
+}
+
+/// That `read` is the policy for upstream packages, marked given or not
+/// as `given`, requiring a fetch alone by `by`, asked of the package's
+/// artifact, and carrying `signers` (C.10).
+fn an_upstream_policy(read: &Required, given: bool, by: &[&str], signers: &[NamedSigner]) {
+    let Required::Upstream {
+        claims,
+        given: marked,
+        signers: carried,
+    } = read
+    else {
+        panic!("the policy for upstream packages answered {read:?}");
+    };
+    assert_eq!(
+        *marked, given,
+        "the policy for upstream packages is marked given {marked}"
+    );
+    let [fetch] = claims.as_slice() else {
+        panic!("the policy for upstream packages requires {claims:?}, not one fetch");
+    };
+    assert_eq!(
+        (fetch.kind, fetch.asked_of),
+        (ClaimKind::Fetch, AskedOf::Every),
+        "the policy for upstream packages requires {fetch:?}"
+    );
+    let named: Vec<&str> = fetch.signers.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(named, by, "the fetch is asked of other signers");
+    assert_eq!(
+        carried, signers,
+        "the policy for upstream packages carries other signers than the policy names"
+    );
+}
+
+/// A revision whose policy requires a fetch by `ci` of upstream packages
+/// answers that fetch, asked of the package's artifact, not marked as
+/// given, carrying the policy's signers
+/// (timber-reads-public-packages-through-a-pull-through-cache, C.10).
+fn an_upstream_policy_written(rig: &dyn PolicyRig) {
+    let (at, signers) = rig.upstream_written();
+    assert!(
+        fetchers(&signers).contains(&SignerId::new("ci")),
+        "the rig's policy lets ci claim no fetch"
+    );
+    let read = ok(
+        rig.policy().policy_for(&at, &Audience::Upstream),
+        "policy-for upstream packages",
+    );
+    an_upstream_policy(&read, false, &["ci"], &signers);
+}
+
+/// A revision whose policy writes no policy for upstream packages
+/// answers the given: a fetch by each signer it lets claim one, marked as
+/// given (timber-reads-public-packages-through-a-pull-through-cache,
+/// C.10).
+fn no_upstream_policy_written(rig: &dyn PolicyRig) {
+    let (at, signers) = rig.upstream_given();
+    let by = fetchers(&signers);
+    assert!(
+        by.contains(&SignerId::new("box")),
+        "the rig's policy lets box claim no fetch"
+    );
+    let read = ok(
+        rig.policy().policy_for(&at, &Audience::Upstream),
+        "policy-for upstream packages",
+    );
+    let by: Vec<&str> = by.iter().map(SignerId::as_str).collect();
+    an_upstream_policy(&read, true, &by, &signers);
 }

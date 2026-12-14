@@ -12,9 +12,9 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel, Digest,
-    HeldChannel, NamedSigner, Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root,
-    RootFile, Seam, SeamError, Source,
+    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredChannel, Digest, HeldChannel, NamedSigner, Policy, PolicyDigests, PromotionPolicy,
+    Required, Revision, Root, RootFile, Seam, SeamError, SignerId, Source,
 };
 
 /// The root an installation's approvers are listed under, as the rig
@@ -476,6 +476,63 @@ impl PolicyRig for PolicyFileRig {
         fs::remove_dir_all(repo).unwrap();
         git_fails(repo, &["rev-parse", "--git-common-dir"])
     }
+
+    /// A policy file naming `ci`, which may claim a fetch, then `laptop`,
+    /// which may claim a provenance, and requiring a fetch by `ci` under
+    /// `[upstream]`, committed
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn upstream_written(&self) -> (Revision, Vec<NamedSigner>) {
+        let signers = [("ci", ClaimKind::Fetch), ("laptop", ClaimKind::Provenance)];
+        let text = format!(
+            "{}[upstream]\nrequire = [{{ kind = \"fetch\", signers = [\"ci\"] }}]\n",
+            signers_file(&signers)
+        );
+        self.committed(&text, &signers)
+    }
+
+    /// A policy file naming `box`, which may claim a fetch, then `ci`,
+    /// which may claim a promotion, and writing no `[upstream]`,
+    /// committed.
+    fn upstream_given(&self) -> (Revision, Vec<NamedSigner>) {
+        let signers = [("box", ClaimKind::Fetch), ("ci", ClaimKind::Promotion)];
+        self.committed(&signers_file(&signers), &signers)
+    }
+}
+
+impl PolicyFileRig {
+    /// `text` committed as the policy file, and `signers` as the policy
+    /// answers each: verified by its key's text, claiming its one kind.
+    fn committed(&self, text: &str, signers: &[(&str, ClaimKind)]) -> (Revision, Vec<NamedSigner>) {
+        let repo = &self.scratch.repo;
+        repo.write(POLICY_FILE, text);
+        let at = Revision::new(repo.commit("chore: the policy for upstream packages"));
+        let named = signers
+            .iter()
+            .map(|(id, kind)| NamedSigner {
+                id: SignerId::new(*id),
+                verified_by: format!("{id}'s key"),
+                kinds: vec![*kind],
+                checks: vec![],
+                root: None,
+            })
+            .collect();
+        (at, named)
+    }
+}
+
+/// A `[signers.<id>]` table for each of `signers`, in order, verified by
+/// its key's text and claiming its one kind.
+fn signers_file(signers: &[(&str, ClaimKind)]) -> String {
+    signers
+        .iter()
+        .map(|(id, kind)| {
+            format!(
+                "[signers.{id}]\nkey = {}\nkinds = [{}]\nchecks = []\n\n",
+                quoted(&format!("{id}'s key")),
+                quoted(kind.name()),
+            )
+        })
+        .collect()
 }
 
 /// `declarations` as the policy file writes them: the rule as

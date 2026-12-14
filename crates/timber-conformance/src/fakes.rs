@@ -13,13 +13,13 @@ use timber_fakes::{
     FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
-    ChannelId, ChannelName, Checksum, Claim, ClaimKind, ComponentName, Declarations,
+    Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build, BuildId,
+    BuildTask, ChannelId, ChannelName, Checksum, Claim, ClaimKind, ComponentName, Declarations,
     DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, HeldChannel,
     Installation, InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output,
     OutputName, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
-    Required, Requirement, Revision, Root, RootFile, Seams, Signature, SignedOver, Signer,
-    SignerId, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version, IN_TOTO,
+    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seams, Signature, SignedOver,
+    Signer, SignerId, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -649,6 +649,57 @@ impl PolicyRig for FakePolicyRig {
         self.policy.first_policy_from(&first, None);
         self.policy.first_policy_from(&second, Some(second.clone()));
         (first, second)
+    }
+
+    /// A new revision naming `ci`, which may claim a fetch, and `laptop`,
+    /// which may claim a provenance, set to require a fetch by `ci` of
+    /// upstream packages.
+    fn upstream_written(&self) -> (Revision, Vec<NamedSigner>) {
+        let at = revision(&self.revisions);
+        let signers = vec![
+            listed("ci", ClaimKind::Fetch),
+            listed("laptop", ClaimKind::Provenance),
+        ];
+        self.policy.signers_at(&at, &signers);
+        self.policy.require_at(
+            &at,
+            Audience::Upstream,
+            Required::Upstream {
+                claims: vec![RequiredClaim {
+                    kind: ClaimKind::Fetch,
+                    check: None,
+                    installation: None,
+                    signers: signers[..1].to_vec(),
+                    asked_of: AskedOf::Every,
+                }],
+                given: false,
+                signers: signers.clone(),
+            },
+        );
+        (at, signers)
+    }
+
+    /// A new revision naming `box`, which may claim a fetch, and `ci`,
+    /// which may claim a promotion, set no policy for upstream packages.
+    fn upstream_given(&self) -> (Revision, Vec<NamedSigner>) {
+        let at = revision(&self.revisions);
+        let signers = vec![
+            listed("box", ClaimKind::Fetch),
+            listed("ci", ClaimKind::Promotion),
+        ];
+        self.policy.signers_at(&at, &signers);
+        (at, signers)
+    }
+}
+
+/// `id` listed by its key, may claim `kind` alone.
+fn listed(id: &str, kind: ClaimKind) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        kinds: vec![kind],
+        checks: vec![],
+        root: None,
     }
 }
 
