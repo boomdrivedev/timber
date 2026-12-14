@@ -498,8 +498,19 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         u.said.as_deref(),
         Some("fatal: unable to access 'https://example.com/o/r.git/'")
     );
-    assert_eq!(answer.published, before.published);
-    assert!(answer.published.is_ok(), "{:?}", answer.published);
+    let mut was = before.published.clone().expect("the record answered");
+    for shown in was
+        .components
+        .iter_mut()
+        .flat_map(|c| c.versions.iter_mut())
+    {
+        shown.runs = Some(Err(SeamError::Unreadable(u.clone())));
+    }
+    assert_eq!(
+        answer.published,
+        Ok(was),
+        "the record is not as before, each version carrying the landing's answer for where it runs"
+    );
     assert_eq!(
         answer.installations.as_ref().err(),
         Some(&SeamError::Unreadable(u.clone())),
