@@ -13,8 +13,8 @@ use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
     AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel, Digest,
-    HeldChannel, NamedSigner, Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root,
-    RootFile, Seam, SeamError, Source,
+    HeldChannel, InstallationName, NamedSigner, Policy, PolicyDigests, PromotionPolicy, Required,
+    Revision, Root, RootFile, Seam, SeamError, Source,
 };
 
 /// The root an installation's approvers are listed under, as the rig
@@ -410,6 +410,35 @@ impl PolicyRig for PolicyFileRig {
             std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
         );
         Revision::new(repo.commit("chore: the installations"))
+    }
+
+    /// The policy file declaring `installations` as
+    /// [`PolicyRig::installations`] writes it, with `[channels.<channel>]`
+    /// naming `seen` in `followers_see`, committed.
+    fn followed(
+        &self,
+        installations: &[Declares],
+        channel: &ChannelName,
+        seen: &[InstallationName],
+    ) -> Revision {
+        let repo = &self.scratch.repo;
+        let mut text = installations_file(installations, &self.given(&[]));
+        let header = format!("[channels.{channel}]\n");
+        let line = format!(
+            "followers_see = {}\n",
+            list(seen.iter().map(InstallationName::as_str))
+        );
+        match text.find(&header) {
+            Some(at) => text.insert_str(at + header.len(), &line),
+            None => text.push_str(&format!("\n{header}{line}")),
+        }
+        repo.write(POLICY_FILE, &text);
+        let root = trusted_root(ROOT);
+        repo.write(
+            &root_path(ROOT),
+            std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
+        );
+        Revision::new(repo.commit("chore: the installations its followers see"))
     }
 
     /// The policy file writing `declarations`, committed.

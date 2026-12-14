@@ -62,6 +62,18 @@ pub trait PolicyRig: Rig {
     /// alone and requiring no claim.
     fn installations(&self, installations: &[Declares]) -> Revision;
 
+    /// A landed revision at which the repository, declaring no component,
+    /// declares each of `installations` as [`PolicyRig::installations`]
+    /// does, and names `seen` as the installations `channel`'s followers
+    /// see, in that order
+    /// (a-follow-carries-where-the-publisher-runs-each-version).
+    fn followed(
+        &self,
+        installations: &[Declares],
+        channel: &ChannelName,
+        seen: &[InstallationName],
+    ) -> Revision;
+
     /// A landed revision at which the repository declares `declarations`:
     /// its components, each output's build task, its version rule and its
     /// projections (a-version-belongs-to-a-declared-component).
@@ -243,6 +255,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[65, 143],
             run: the_first_policy,
+        },
+        Scenario {
+            name: "a channel's followers see its installations",
+            plays: None,
+            cites: &[131, 136],
+            run: a_channels_followers_see_its_installations,
         },
     ]
 }
@@ -634,6 +652,45 @@ fn installations_declared(rig: &dyn PolicyRig) {
         answer,
         [cache.answered(), prod.answered()],
         "the policy answered other installations, channels, waits, approvers, targets, what runs each apply or addresses than it declares, or not by name"
+    );
+}
+
+/// A channel's followers see the installations the policy names for it,
+/// in the order named, whichever channel each follows, and a channel that
+/// names none is answered with none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+fn a_channels_followers_see_its_installations(rig: &dyn PolicyRig) {
+    let declares = |name: &str, channel: &str| Declares {
+        name: InstallationName::new(name),
+        channel: ChannelName::new(channel),
+        waits_on: None,
+        target: None,
+        applied_by: None,
+        address: None,
+    };
+    let seen = [
+        InstallationName::new("staging"),
+        InstallationName::new("production"),
+    ];
+    let at = rig.followed(
+        &[
+            declares("production", "stable"),
+            declares("staging", "beta"),
+        ],
+        &ChannelName::new("stable"),
+        &seen,
+    );
+    let listed = ok(rig.policy().channels(&at), "channels").in_force;
+    let seen_by = |name: &str| {
+        listed
+            .iter()
+            .find(|c| c.channel == ChannelId::new(None, ChannelName::new(name)))
+            .map(|c| c.followers_see.clone())
+    };
+    assert_eq!(
+        (seen_by("stable"), seen_by("beta")),
+        (Some(seen.to_vec()), Some(vec![])),
+        "the policy answered stable's and beta's followers other installations than it names, or not in its order: {listed:?}"
     );
 }
 
