@@ -41,9 +41,10 @@ mod serve;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    no_cache_entries, Artifact, ArtifactMeta, BuildId, Contents, Ecosystem, EcosystemName, Layout,
-    Miss, Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response,
-    Seam, SeamError, SeamResult, Source, Store, Version, Why,
+    no_cache_entries, no_fetching, Artifact, ArtifactMeta, BuildId, Contents, Ecosystem,
+    EcosystemName, Fetched, Layout, Miss, Output, PackAt, Packed, Pin, Pinned, Projection, Range,
+    Rendered, Request, Requirement, Response, Seam, SeamError, SeamResult, Source, Store, Upstream,
+    Version, Why,
 };
 
 use crate::profiles::run::Tool;
@@ -165,6 +166,13 @@ impl Projection for CargoProjection {
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         satisfying::satisfying(range, versions)
+    }
+
+    /// Fetches from no upstream until the pull-through cache gives this
+    /// projection its own fetch
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn fetch(&self, _: &Upstream, _: &Pinned) -> SeamResult<Fetched> {
+        Err(no_fetching(&CargoProjection::source()))
     }
 }
 

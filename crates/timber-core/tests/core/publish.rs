@@ -17,9 +17,10 @@ use timber_fakes::{BuildOp, DriveStoreOp, FakeProjection, Fault, SignerOp, Store
 use timber_seams::DriveStore as _;
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
-    Contents, Digest, Envelope, Held, IndexMeta, Layout, Link, Manifest, Miss, Name, NamedSigner,
-    Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Required, RequiredClaim,
-    Requirement, Response, Seam, SeamError, SeamResult, SignerId, Source, Store, Version, Why,
+    Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
+    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
+    Required, RequiredClaim, Requirement, Response, Seam, SeamError, SeamResult, SignerId, Source,
+    Store, Upstream, Version, Why,
 };
 use timber_seams::{
     Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName, MemberId,
@@ -265,6 +266,10 @@ impl Projection for Metaless {
     }
     fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        self.0.fetch(upstream, pin)
     }
 }
 

@@ -14,9 +14,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    no_cache_entries, no_lockfile, Artifact, BuildId, Contents, EcosystemName, Layout, Miss,
-    Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response, Seam,
-    SeamError, SeamResult, Source, Store, Version,
+    no_cache_entries, no_fetching, no_lockfile, Artifact, BuildId, Contents, EcosystemName,
+    Fetched, Layout, Miss, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered,
+    Request, Requirement, Response, Seam, SeamError, SeamResult, Source, Store, Upstream, Version,
 };
 
 mod declared;
@@ -199,5 +199,12 @@ impl Projection for NpmProjection {
         within.sort_by(|(a, _), (b, _)| b.cmp(a));
         within.dedup_by(|(a, _), (b, _)| a == b);
         Ok(within.into_iter().map(|(_, v)| v.clone()).collect())
+    }
+
+    /// Fetches from no upstream until the pull-through cache gives this
+    /// projection its own fetch
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn fetch(&self, _: &Upstream, _: &Pinned) -> SeamResult<Fetched> {
+        Err(no_fetching(&NpmProjection::source()))
     }
 }

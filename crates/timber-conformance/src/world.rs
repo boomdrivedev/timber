@@ -21,10 +21,10 @@ use timber_fakes::{
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
     Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Layout, Manifest,
-    Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection,
-    Range, Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams,
-    Signer, SignerId, Source, Store, TargetProfile, Verdict, Version,
+    EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName, Layout,
+    Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
+    Projection, Range, Rendered, Report, Request, Requirement, Response, Revision, Seam,
+    SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -1082,6 +1082,10 @@ impl Projection for Watched {
 
     fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.inner.satisfying(range, versions)
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        self.inner.fetch(upstream, pin)
     }
 }
 

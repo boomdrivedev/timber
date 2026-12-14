@@ -22,10 +22,10 @@ use std::slice;
 
 use serde_json::json;
 use timber_seams::{
-    canonical, no_cache_entries, no_lockfile, no_serving, Artifact, ArtifactMeta, BuildId,
-    Component, ComponentName, Contents, Digest, Ecosystem, EcosystemName, Holds, Layout, Miss,
-    Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
-    Requirement, Response, Seam, SeamError, SeamResult, Version, Why,
+    canonical, no_cache_entries, no_fetching, no_lockfile, no_serving, Artifact, ArtifactMeta,
+    BuildId, Component, ComponentName, Contents, Digest, Ecosystem, EcosystemName, Fetched, Holds,
+    Layout, Miss, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered,
+    Request, Requirement, Response, Seam, SeamError, SeamResult, Upstream, Version, Why,
 };
 
 use crate::Fake;
@@ -39,6 +39,7 @@ pub enum ProjectionOp {
     Pinned,
     Requires,
     Satisfying,
+    Fetch,
 }
 
 /// The projection's ecosystem, the names outputs take in it, whether its
@@ -486,6 +487,16 @@ impl Projection for FakeProjection {
                 kept.sort_by(|(a, _), (b, _)| b.cmp_precedence(a));
                 Ok(kept.into_iter().map(|(_, v)| v.clone()).collect())
             },
+        )
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        let given = json!({ "upstream": upstream, "pin": pin });
+        self.ask(
+            ProjectionOp::Fetch,
+            given,
+            format!("{}@{} from {upstream}", pin.name, pin.version),
+            |_, source| Err(no_fetching(source)),
         )
     }
 }
