@@ -121,6 +121,21 @@ backend; or whether the store is connected, how many events wait to go,
 its last failure, and the cloud's refusal of the token or of a push,
 naming the event refused and the reason.
 
+In a GitHub Actions job, a process where `GITHUB_ACTIONS` is `true`, the
+store of a drive other than `local` syncs by the job's identity instead.
+The cloud is at `TIMBER_CLOUD`, else `https://app.timber.dev`; an address
+that is not `https`, or `http` on the loopback, refuses the command,
+naming it. For each sync token, timber asks the job's ID token with the
+cloud's origin as its audience and trades it at `/ci/v1/sync-token` for
+a short-lived token of the drive's store. The job reads no `host.toml`,
+holds no host key and keeps no token: each lives in the command's memory
+alone. The job needs the `id-token: write` permission; without it, each
+act on the store is unreadable, naming the setting the job does not set.
+A writing command, `publish`, `rebuild`, `promote`, `follow`, `apply` or
+`policy`, reaches its store before it acts: where the cloud refuses the
+trade, it exits 3 with the cloud's words before it pushes, tags or moves
+anything.
+
 A store read from its source answers as read from it: always for a store
 with no backend, and for a synced store while its sync is connected and
 no event waits to go. Otherwise it answers a chain or a report as last
@@ -136,6 +151,14 @@ it opens the store alone, with no backend, for its own length, and waits
 up to 30 seconds while another command holds it. A command that writes
 to a drive an account names starts the serving process, as the first
 asker does; a read starts none.
+
+A command in a GitHub Actions job neither asks nor starts the serving
+process, which the runner would end with the job before its events go.
+It holds its drive's store alone, with the job's sync, for its own
+length. Before its first act it waits up to 60 seconds for the store to
+be read from its source, and after each write up to 60 seconds for the
+store's object to take its events, since the runner ends with the job.
+The cloud's refusal ends either wait at once.
 
 The leader appends a promotion in one commit: it reads the channel's
 chain, refuses a fork naming both claims, refuses a predecessor that is

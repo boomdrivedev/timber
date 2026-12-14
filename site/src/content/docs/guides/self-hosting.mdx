@@ -1165,12 +1165,14 @@ concurrency:
 
 permissions:
   contents: write # the version's tag (22)
-  id-token: write # the store's role, and each signature's certificate, by OIDC
+  id-token: write # the store's role, the drive's sync token, and each signature's certificate, by OIDC
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     environment: timber
+    env:
+      TIMBER_DRIVE: ${{ vars.TIMBER_DRIVE }} # the drive whose store the job's records sync with
     steps:
       - uses: actions/checkout@v5
         with:
