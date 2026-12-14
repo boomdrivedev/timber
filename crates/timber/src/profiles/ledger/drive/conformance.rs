@@ -72,7 +72,7 @@ fn moved(channel: &ChannelId, to: u32, predecessor: Option<Digest>, at: u64) -> 
         .unwrap()
 }
 
-fn nth(channel: &ChannelId, n: u32) -> Envelope {
+pub(super) fn nth(channel: &ChannelId, n: u32) -> Envelope {
     let predecessor = (n > 1).then(|| nth(channel, n - 1).digest());
     moved(channel, n, predecessor, 1_767_225_600 + u64::from(n))
 }

@@ -124,6 +124,7 @@ impl Host {
             &bindings::KeeperPlace {
                 state: self.state.clone(),
                 accounts: self.accounts(),
+                job: None,
                 start: crate::profiles::ledger::drive::client::detached(self.state.clone()),
             },
         )

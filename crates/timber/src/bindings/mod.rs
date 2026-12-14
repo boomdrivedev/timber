@@ -197,6 +197,7 @@ use timber_seams::{
 };
 
 use crate::profiles::ledger::drive::client::{self, Client, Starter};
+use crate::profiles::ledger::drive::job::JobSync;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::{profiles, Binding};
@@ -923,12 +924,16 @@ pub fn bind(
 /// Where a binding's keeper keeps timber's store for its drive
 /// (timbers-records-are-events-of-its-store-for-each-drive): timber's
 /// state folder, flume's accounts folder, whose `host.toml` names the
-/// drives that sync, and what starts the serving process for a write to
-/// a synced drive (the-first-asker-starts-the-hosts-serving-process).
+/// drives that sync, the GitHub Actions job the command runs in, whose
+/// sync its store syncs with in place of `host.toml`
+/// (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity), and
+/// what starts the serving process for a write to a synced drive
+/// (the-first-asker-starts-the-hosts-serving-process).
 #[derive(Clone)]
 pub struct KeeperPlace {
     pub state: PathBuf,
     pub accounts: Option<PathBuf>,
+    pub job: Option<JobSync>,
     pub start: Starter,
 }
 
@@ -954,6 +959,7 @@ impl KeeperPlace {
         Ok(KeeperPlace {
             start: client::detached(state.clone()),
             accounts: accounts_beside(file),
+            job: None,
             state,
         })
     }
@@ -1055,6 +1061,7 @@ pub fn bind_in(
         named_repository.clone(),
         &[],
         place.accounts.as_deref(),
+        place.job.clone(),
         place.start.clone(),
     );
     let ledger = || -> SeamResult<Box<dyn Ledger>> { Ok(Box::new(keeper.clone())) };
@@ -1266,6 +1273,7 @@ pub fn keeper_alone(
         repository_named(repository, remote.as_deref()),
         &[],
         place.accounts.as_deref(),
+        place.job,
         place.start,
     ))
 }

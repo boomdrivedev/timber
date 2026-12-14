@@ -82,6 +82,7 @@ impl Host {
             &KeeperPlace {
                 state: self.state(),
                 accounts: None,
+                job: None,
                 start: std::sync::Arc::new(|| panic!("a binding's test started a serving process")),
             },
         )

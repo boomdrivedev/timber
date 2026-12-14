@@ -83,6 +83,7 @@ impl Host {
             timber::bindings::repository_named(repo, Some("origin")),
             &[],
             None,
+            None,
             std::sync::Arc::new(|| panic!("a test's read started a serving process")),
         )
     }

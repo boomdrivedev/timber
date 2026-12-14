@@ -208,6 +208,7 @@ impl Host {
             &bindings::KeeperPlace {
                 state: self.state.join("timber"),
                 accounts: None,
+                job: None,
                 start: std::sync::Arc::new(|| panic!("a test's read started a serving process")),
             },
         )
@@ -232,6 +233,7 @@ impl Host {
             &bindings::KeeperPlace {
                 state: self.state.join("timber"),
                 accounts: None,
+                job: None,
                 start: std::sync::Arc::new(|| panic!("a test's apply started a serving process")),
             },
         )
