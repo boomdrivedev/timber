@@ -409,12 +409,16 @@ impl ProjectionRig for CargoRig {
     }
 }
 
-/// The scenarios a projection that packs no cache entries, and whose
-/// ecosystem has a manifest, is not held to, by the group's own word.
-const CACHE: [&str; 3] = [
+/// The scenarios a projection that packs no cache entries, whose
+/// ecosystem has a manifest, and which fetches from no upstream yet, is
+/// not held to, by the group's own word.
+const CACHE: [&str; 6] = [
     "a cache entry packed with no version",
     "a layout of the build identities given",
     "no manifest, none",
+    "a version the upstream holds, fetched",
+    "a version the upstream lacks, absent",
+    "an upstream that answers an error, unreadable",
 ];
 
 #[test]
