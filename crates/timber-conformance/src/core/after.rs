@@ -143,7 +143,7 @@ fn bound(
 
 /// How many moves `name`'s chain holds.
 fn chain_len(world: &FakeWorld, name: &str) -> usize {
-    match chain(&world.fakes.ledger, &channel(name)) {
+    match chain(&world.fakes.drive_store, &channel(name)) {
         Ok(Channel::At { chain, .. }) => chain.len(),
         _ => 0,
     }
@@ -248,7 +248,7 @@ fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<
 
 /// The index `name`'s chain has its head at, none where it is empty.
 fn head_of(world: &FakeWorld, name: &str) -> Option<Digest> {
-    match chain(&world.fakes.ledger, &channel(name)) {
+    match chain(&world.fakes.drive_store, &channel(name)) {
         Ok(Channel::Empty { .. }) => None,
         Ok(Channel::At { head, .. }) => Some(head.to.index),
         Err(not) => panic!("the chain of {name} answered {not:?}"),
@@ -479,7 +479,7 @@ fn s16(world: &FakeWorld) {
     };
     assert_eq!(to.index, second, "step 2: second moved to another index");
     assert_eq!(head_of(world, SECOND), Some(second.clone()));
-    let promotion = chain(&world.fakes.ledger, &channel(SECOND));
+    let promotion = chain(&world.fakes.drive_store, &channel(SECOND));
     let Ok(Channel::At { head, .. }) = promotion else {
         panic!("step 2: second's chain answered {promotion:?}")
     };
@@ -531,7 +531,7 @@ fn s16(world: &FakeWorld) {
         "step 3: second moved from another index"
     );
     never_ahead(world, "step 3");
-    let moves = match chain(&world.fakes.ledger, &channel(SECOND)) {
+    let moves = match chain(&world.fakes.drive_store, &channel(SECOND)) {
         Ok(Channel::At { chain, .. }) => chain.len(),
         other => panic!("step 3: second's chain answered {other:?}"),
     };

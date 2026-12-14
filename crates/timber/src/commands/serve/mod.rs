@@ -47,18 +47,18 @@ use crate::commands::now;
 use crate::commands::status::overview_in;
 use crate::{render, Binding, REVISION};
 
+pub mod drive_store;
 pub mod host;
-pub mod keeper;
 pub mod page;
 #[cfg(test)]
 mod serving_process;
 #[cfg(test)]
 mod tests;
 
-use crate::profiles::ledger::drive::open::Accounts;
-use crate::profiles::ledger::drive::protocol::SOCKET;
+use crate::profiles::drive_store::drive::open::Accounts;
+use crate::profiles::drive_store::drive::protocol::SOCKET;
+use drive_store::Leading;
 use host::{Host, Serving, SERVING_NAME};
-use keeper::Leading;
 
 /// How long the process waits with nothing asked before it ends.
 pub const IDLE: Duration = Duration::from_secs(600);
@@ -123,8 +123,8 @@ fn serving(address: SocketAddr) -> Source {
 
 /// The serving process at `address` over `host`, each checkout bound as
 /// the host binds it ([`Host::bind_for`]), leading timber's store of each
-/// drive a command asks of it on `keeper.sock` in the host's state folder
-/// ([`keeper::Leading`]), ending once nothing has asked for `idle`, no
+/// drive a command asks of it on `drive-store.sock` in the host's state folder
+/// ([`drive_store::Leading`]), ending once nothing has asked for `idle`, no
 /// event of a store it leads waits to sync, and no checkout the host's
 /// file names holds a rendered layout its projection serves
 /// ([`host::serves_a_layout`]); while one does, the idle time starts
@@ -210,8 +210,8 @@ pub fn serve_with(
         )
     };
     let _ = std::fs::remove_file(&socket);
-    let keepers = UnixListener::bind(&socket).map_err(unsocketed)?;
-    keepers.set_nonblocking(true).map_err(unsocketed)?;
+    let drive_stores = UnixListener::bind(&socket).map_err(unsocketed)?;
+    drive_stores.set_nonblocking(true).map_err(unsocketed)?;
     let leading = Arc::new(
         Leading::new(
             &host.state,
@@ -221,7 +221,7 @@ pub fn serve_with(
     );
     let asked = Arc::new(Mutex::new(Instant::now()));
     loop {
-        match keepers.accept() {
+        match drive_stores.accept() {
             Ok((stream, _)) => {
                 *asked.lock().expect("the moment asked") = Instant::now();
                 let leading = Arc::clone(&leading);
@@ -258,7 +258,7 @@ pub fn serve_with(
                         continue;
                     }
                     drop(listener);
-                    drop(keepers);
+                    drop(drive_stores);
                     let _ = std::fs::remove_file(&socket);
                     drop(leading);
                     drop(lock);

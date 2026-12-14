@@ -341,7 +341,7 @@ its envelope (`timbers-records-are-events-of-its-store-for-each-drive`).
 #### Scenario: An event written before links
 
 - **WHEN** a store holds a `Published` event that names no `link`, as one written before this change, and the publishes are asked
-- **THEN** the event passes its check, and the keeper answers its publish with no link
+- **THEN** the event passes its check, and the drive store answers its publish with no link
 
 #### Scenario: A link with no digest
 
@@ -362,7 +362,7 @@ publish from timber's store alone.
 
 ### Requirement: Each policy a landing declares is a Declared event of its installations and channels
 
-Each policy the keeper writes SHALL be one `Declared` event naming the
+Each policy the drive store writes SHALL be one `Declared` event naming the
 repository, the branch, the landed revision, each installation with its
 component, the channel it follows, what runs its apply or none and its
 address or none, each channel in force with its component, the channel
@@ -372,7 +372,7 @@ SHALL hold no envelope and no target's settings.
 
 #### Scenario: A policy recorded
 
-- **WHEN** a publish of revision `4f2a9c1` on `main` in a repository that declares no component hands the keeper a policy whose `production` follows `stable` and is applied by `{ ci = "github-actions" }`, and whose `eu` comes after `us`
+- **WHEN** a publish of revision `4f2a9c1` on `main` in a repository that declares no component hands the drive store a policy whose `production` follows `stable` and is applied by `{ ci = "github-actions" }`, and whose `eu` comes after `us`
 - **THEN** the store holds one `Declared` event naming `4f2a9c1`, `main`, `production` of `repository` following `stable` with `applied_by` `{ "by": "ci", "name": "github-actions" }`, and the channel `eu` of `repository` bound to `us` and coming after `us`, and no envelope and no target
 
 #### Scenario: An installation that names nothing that runs its apply
@@ -402,7 +402,7 @@ key of its own.
 
 #### Scenario: A report's event names its installation
 
-- **WHEN** apply converges `srv` and the keeper records its report
+- **WHEN** apply converges `srv` and the drive store records its report
 - **THEN** the store's `Reported` event names `srv` under `installation`
 
 #### Scenario: An event under the key of before
@@ -423,7 +423,7 @@ an event of version 1.
 #### Scenario: An event written before addresses
 
 - **WHEN** a store holds a `Declared` event whose installations name no `address`, as one written before this change, and the policies are asked
-- **THEN** the event passes its check, and the keeper answers each of its installations with no address
+- **THEN** the event passes its check, and the drive store answers each of its installations with no address
 
 #### Scenario: An address over http
 
@@ -435,9 +435,84 @@ an event of version 1.
 - **WHEN** a policy declaring `staging` at `https://staging.acme.example` and `prod` with no address is recorded in `timber_local`
 - **THEN** the row of `policies` holds the installations as the event holds them, `staging` with its `address` and `prod` with none
 
+### Requirement: A Declared channel names its gate
+
+Each channel of a `Declared` event SHALL name its gate in the gate's
+words beside `bound_to` and `after`: `policy`, `auto` or `manual`;
+`require`, each claim a move into it requires, the claims each version
+requires first, each with its `kind`, its `check` or `installation`
+where it names one, and its `signers` by the policy's names; and
+`approvers`, the member id of each approver it names
+(`a-stores-gate-records-use-the-gates-words`).
+
+#### Scenario: A manual stable and an auto beta
+
+- **WHEN** a policy whose acceptance requires a verdict of `set:boot` from `sluice`, whose `stable` is manual, bound to `beta`, requires a review from `qa` and names the approver `chuck`, listed as `mbr_7Q2@acme`, and whose `beta` writes no line, is recorded
+- **THEN** its `Declared` event names `beta` with `policy` `"auto"`, `require` the verdict of `set:boot` by `sluice` and no `approvers`, and `stable` with `policy` `"manual"`, `require` that verdict and then the review by `qa`, and `approvers` `["mbr_7Q2"]`
+
+#### Scenario: A manual channel that names no approver
+
+- **WHEN** a policy whose `stable` is manual and names no approvers is recorded
+- **THEN** its `Declared` event names `stable` with `policy` `"manual"` and no `approvers`, which reads as none named
+
+#### Scenario: The channel a manual installation makes
+
+- **WHEN** a policy whose installation `prod` follows `stable`, manual, with the approver `chuck`, listed as `mbr_7Q2@acme`, is recorded
+- **THEN** its `Declared` event names `prod` following the channel `prod`, and the channel `prod`, bound to `stable`, with `policy` `"manual"` and `approvers` `["mbr_7Q2"]`
+
+#### Scenario: A channel an after makes
+
+- **WHEN** a policy whose `eu` comes after `us`, and whose signer `deployer` may claim a report, is recorded
+- **THEN** its `Declared` event names `eu` with `policy` `"auto"`, and in `require` a report of `us` by `deployer`
+
+#### Scenario: The policies table keeps each channel's gate
+
+- **WHEN** a policy declaring `beta` auto and `stable` manual with the approver `mbr_7Q2` is recorded in `timber_local`
+- **THEN** the row of `policies` holds the channels as the event holds them, each with its `policy`, its `require` and its `approvers`
+
+### Requirement: A Declared channel's gate may be left out
+
+Version 1 SHALL take `policy`, `require` and `approvers` in place, none
+of them required, so an event written before them reads as written,
+each of its channels naming no promotion policy, no claim and no
+approver (`a-released-schema-version-never-changes`).
+
+#### Scenario: An event written before the gate's words
+
+- **WHEN** a store holds a `Declared` event whose channels name no `policy`, `require` or `approvers`, as one written before this change, and the policies are asked
+- **THEN** the event passes its check, and the drive store answers each of its channels with no promotion policy, no claim and no approver
+
+### Requirement: A Declared channel's gate holds to limits both ends check
+
+A `Declared` channel's `policy` SHALL be `auto` or `manual`, each
+`kind` in its `require` the name of one of timber's claim kinds, and
+each check, installation, signer and member id text of one character
+or more, limits that both ends check
+(`a-stores-schema-gives-only-limits-both-ends-check`).
+
+#### Scenario: A promotion policy there is not
+
+- **WHEN** a `Declared` event whose channel names `policy` `"sometimes"` is checked against version 1
+- **THEN** version 1 refuses it naming the event, and timber's event for version 1 has no word for it to write
+
+#### Scenario: A claim kind there is not
+
+- **WHEN** a `Declared` event whose channel's `require` names the kind `"vibe"` is checked against version 1
+- **THEN** version 1 refuses it naming the event, and timber's event for version 1 has no word for it to write
+
+#### Scenario: Every claim kind written and read back
+
+- **WHEN** a policy whose channel requires one claim of each of timber's claim kinds is recorded, and the policies are asked
+- **THEN** the event passes its check, and the drive store answers each claim with its kind as given
+
+#### Scenario: An approver of no characters
+
+- **WHEN** a `Declared` event whose channel names `approvers` `[""]` is committed
+- **THEN** the commit is refused naming the event and the reason, and the store holds none of the commit's events
+
 ### Requirement: Each signed policy is a PolicySigned event carrying its claim
 
-Each signed policy that the keeper holds SHALL be one `PolicySigned`
+Each signed policy that the drive store holds SHALL be one `PolicySigned`
 event. The event names the repository, the branch, the landed revision
 and the policy's digest. It carries the envelope whole, as the member
 signed it, with its digest, so a verify checks its signature as it checks

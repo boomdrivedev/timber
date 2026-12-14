@@ -519,7 +519,7 @@ before its run is asked (`only-the-gate-accepts-or-promotes`).
 `timber follow` SHALL tell each move it signs, and `timber promote
 --signed` the move a member signed that it is given, through the signer
 seam, through the list its kind names, with its run where its kind is
-`ci`, before the ledger is asked to append it. A move that would not
+`ci`, before the drive store is asked to append it. A move that would not
 count SHALL be refused as a check of it at an apply would be, and
 nothing SHALL be appended, attached or moved for it (35, core.6).
 
@@ -536,7 +536,7 @@ nothing SHALL be appended, attached or moved for it (35, core.6).
 #### Scenario: A member's move recorded
 
 - **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, `stable`'s approver and a member, signed
-- **THEN** the move is told through `stable`'s approvers before the ledger is asked to append it
+- **THEN** the move is told through `stable`'s approvers before the drive store is asked to append it
 
 ### Requirement: A bound channel's move is to a version its bound channel held
 
@@ -573,7 +573,7 @@ as last read SHALL serve, since a chain only grows.
 Each check of a move SHALL refuse a promotion whose body names no
 asker's kind, naming the claim, the signer its envelope names and that
 it names no kind, before it tells the signature: an apply of a
-channel's head, the walk of a chain the keeper lacks by `timber follow`
+channel's head, the walk of a chain the drive store lacks by `timber follow`
 or `timber promote`, and a layout's admission of a version by a
 promotion (`offering-is-never-trusting`,
 `a-channel-move-is-signed-by-whoever-makes-it`). No check SHALL read it
@@ -581,7 +581,7 @@ as a host's move.
 
 #### Scenario: One refusal for every check
 
-- **WHEN** a promotion of `stable` names no asker's kind, signed by `gate`, which the policy lets claim a promotion, and it is met in turn as the head of the keeper's chain of `stable` that an apply checks, as the claim attached in the store that `timber promote` walks where the keeper holds none of `stable`, and as the one promotion on the index by which a layout admits its version
+- **WHEN** a promotion of `stable` names no asker's kind, signed by `gate`, which the policy lets claim a promotion, and it is met in turn as the head of the drive store's chain of `stable` that an apply checks, as the claim attached in the store that `timber promote` walks where the drive store holds none of `stable`, and as the one promotion on the index by which a layout admits its version
 - **THEN** the apply and the move are each refused naming that claim, `gate` and that it names no asker's kind, the layout refuses the version naming the promotion as the claim found wanting with words naming that claim, and nothing is signed, appended, applied or held
 
 #### Scenario: A kindless move refused before its signature is told

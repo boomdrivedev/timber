@@ -89,7 +89,7 @@ impl Machine {
         bindings::path(Some(self.dir.join("config").as_os_str()), None).unwrap()
     }
 
-    /// The binding for `command`, its keeper the drive `local`'s store in
+    /// The binding for `command`, its drive store the drive `local`'s store in
     /// the state directory, as the binary's is.
     fn bind(&self, command: For) -> SeamResult<Binding> {
         bindings::bind_in(
@@ -98,8 +98,8 @@ impl Machine {
             None,
             &self.repo.path,
             command,
-            &timber::profiles::ledger::drive::open::local(),
-            &bindings::KeeperPlace {
+            &timber::profiles::drive_store::drive::open::local(),
+            &bindings::DriveStorePlace {
                 state: self.state.join("timber"),
                 accounts: None,
                 job: None,

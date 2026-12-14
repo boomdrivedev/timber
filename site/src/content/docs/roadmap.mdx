@@ -70,17 +70,17 @@ git ref the gate pushes, the same claim attached in the store, a
 rollback a promotion back; `timber status` reading channels and the
 chain on any machine.\
 *Done when* a promotion made on one machine is read on another from the
-ledger alone, a promotion from a stale predecessor is refused naming the
+promotion chain alone, a promotion from a stale predecessor is refused naming the
 head, and a rollback is a promotion to an older version.\
 *Landed:* the key in AWS KMS as the signer; the gate accepting under the
-policy, with `beta` following each publish; and the ledger and
-promotion: `timber promote` judging a version under the channel's
-policy and its binding, the ledger as a git ref or as the claims in the
+policy, with `beta` following each publish; and promotion and its
+chain: `timber promote` judging a version under the channel's
+policy and its binding, the promotion chain as a git ref or as the claims in the
 store, which bolt 7 replaces with timber's store for each drive, a
 rollback a promotion back, and a channel read on a second machine from
-the ledger alone; and status on any machine: `timber status` showing
+its chain alone; and status on any machine: `timber status` showing
 every channel the policy declares at its version, with the chain that
-put it there, read from the ledger on a machine that never published,
+put it there, read from the promotion chain on a machine that never published,
 and the host's one serving process showing every repository it knows
 on one page and each whole on a page of its own.
 
@@ -166,7 +166,7 @@ and every seam has the profiles the statement names.
   CloudFormation stack or StackSet, a function; the installation that
   waits for an approver, whose approval is a promotion.
 - The profiles a control plane binds, generic and held to the
-  conformance suite: the ledger as a database table with conditional
+  conformance suite: the drive store as a database table with conditional
   writes (C.15), the roster a target answers (126), the pool target
   (C.12) and the CloudFormation template set projection (C.11).
 - Keyless signing against a public or private issuer: main's CI job
@@ -195,7 +195,7 @@ told nothing but its channel.
 - The Boomdrive plugin, whose adapter prints a capture for each publish
   and each refusal.
 - A control plane that keeps its own tables and fans out to many
-  instances, running end to end on the table ledger and the pool
+  instances, running end to end on the drive store's table and the pool
   target.
 
 *Done when* a `stable` promotion is refused without the second signature
@@ -208,4 +208,4 @@ The formats and the command line stay frozen. Anything hosted, a
 private certificate authority tied to the user's identity provider, a
 transparency log, countersigning, comes only when people running the
 open-source tool ask for it, and holds none of their artifacts and none
-of their ledger.
+of their promotion chains.

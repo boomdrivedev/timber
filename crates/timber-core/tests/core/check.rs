@@ -7,10 +7,10 @@ use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::{Landed, Published};
-use timber_fakes::{FakeSigner, Fakes, LedgerOp, SignerOp, StoreOp};
+use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, InstallationName, Ledger,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, InstallationName,
     MemberId, Moved, NamedSigner, Outcome, Promotion, PromotionPolicy, Ran, Required,
     RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Unbuilt,
     Version, Why,
@@ -179,10 +179,10 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
         .map(|c| format!("store {:?}", c.op))
         .collect();
     writes.extend(
-        world.fakes.ledger.calls()[before.1..]
+        world.fakes.drive_store.calls()[before.1..]
             .iter()
-            .filter(|c| c.op != LedgerOp::Chain)
-            .map(|c| format!("ledger {:?}", c.op)),
+            .filter(|c| c.op != DriveStoreOp::Chain)
+            .map(|c| format!("drive store {:?}", c.op)),
     );
     writes.extend(
         world.fakes.signer.calls()[before.2..]
@@ -196,7 +196,7 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
 fn counts(world: &World) -> (usize, usize, usize) {
     (
         world.fakes.store.calls().len(),
-        world.fakes.ledger.calls().len(),
+        world.fakes.drive_store.calls().len(),
         world.fakes.signer.calls().len(),
     )
 }
@@ -1107,7 +1107,7 @@ fn lib_beta() -> ChannelId {
     ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"))
 }
 
-/// `beta`'s chain in the ledger moved to each of `versions` in turn, each
+/// `beta`'s chain in the drive store moved to each of `versions` in turn, each
 /// promotion naming `asker`'s kind, or none as a move made before the
 /// kinds were named, signed by `ci` as the fake signer signs and appended
 /// after the one before it.
@@ -1133,9 +1133,9 @@ fn beta_moved_to(fakes: &Fakes, versions: &[&str], asker: Option<Asker>) {
             .expect("the fake signer signs a held identity");
         head = Some(
             fakes
-                .ledger
+                .drive_store
                 .append(&lib_beta(), &envelope, head.as_ref())
-                .expect("the fake ledger appends after its head"),
+                .expect("the fake drive store appends after its head"),
         );
         from = Some(version);
     }
@@ -1143,7 +1143,7 @@ fn beta_moved_to(fakes: &Fakes, versions: &[&str], asker: Option<Asker>) {
 
 fn held_by_stable(fakes: &Fakes, version: &str) -> SeamResult<()> {
     check::held_by(
-        &fakes.ledger,
+        &fakes.drive_store,
         &stable_bound_to_beta(),
         &Digest::of(version.as_bytes()),
     )
@@ -1171,16 +1171,16 @@ proptest! {
     ) {
         let fakes = Fakes::new();
         beta_moved_to(&fakes, &moved, asker);
-        let before = fakes.ledger.calls().len();
+        let before = fakes.drive_store.calls().len();
         if !bound {
             let answer = check::held_by(
-                &fakes.ledger,
+                &fakes.drive_store,
                 &declared("stable", PromotionPolicy::Manual, None),
                 &Digest::of(asked.as_bytes()),
             );
             prop_assert_eq!(answer, Ok(()));
             prop_assert!(
-                fakes.ledger.calls()[before..].iter().all(|c| c.op != LedgerOp::Chain),
+                fakes.drive_store.calls()[before..].iter().all(|c| c.op != DriveStoreOp::Chain),
                 "a chain was read for a channel bound to none"
             );
         } else if moved.contains(&asked) {
@@ -1196,12 +1196,12 @@ fn a_bound_channels_chain_answered_as_last_read_serves() {
     let fakes = Fakes::new();
     beta_moved_to(&fakes, &["0.2.0"], Some(Asker::Ci));
     fakes
-        .ledger
+        .drive_store
         .chain(&lib_beta())
         .expect("beta's chain is read once from the source");
-    fakes.ledger.unreachable("ref unreadable");
+    fakes.drive_store.unreachable("ref unreadable");
     assert!(matches!(
-        fakes.ledger.chain(&lib_beta()).map(|c| c.read),
+        fakes.drive_store.chain(&lib_beta()).map(|c| c.read),
         Ok(timber_seams::Read::Kept { .. })
     ));
     assert_eq!(held_by_stable(&fakes, "0.2.0"), Ok(()));

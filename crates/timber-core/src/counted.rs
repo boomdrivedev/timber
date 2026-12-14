@@ -3,7 +3,7 @@
 //! policy, the oldest revision on the landed head's first-parent line that
 //! lets a member claim a promotion, which counts as it lands. A later
 //! policy counts for the channel as it lands where its approvers of the
-//! channel are the counted ones, and otherwise once the keeper holds a
+//! channel are the counted ones, and otherwise once the drive store holds a
 //! signed policy over it that a member among the counted approvers made;
 //! until then the change waits, and every check names it. Every other part
 //! of the policy counts as it lands
@@ -11,7 +11,7 @@
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs).
 //!
 //! It is worked out at each check from the repository, through the policy
-//! seam and the history, and from the signed policies the keeper holds, in
+//! seam and the history, and from the signed policies the drive store holds, in
 //! the order recorded, each told through the signer seam: no service is
 //! called and nothing is cached.
 
@@ -26,7 +26,7 @@ use timber_seams::{
 };
 
 use crate::check;
-use crate::ledger::Statement;
+use crate::promotion::Statement;
 use crate::verify::tell_run;
 use crate::{channels_at, policy_at, recorded, History, Landed, Refusing, BOUND};
 
@@ -80,10 +80,10 @@ impl Counted {
     }
 }
 
-/// The signed policies the keeper holds, in the order recorded, and how
+/// The signed policies the drive store holds, in the order recorded, and how
 /// they were read; none read from the source where it holds none.
 pub fn signed_policies(seams: &Seams) -> SeamResult<HeldSignedPolicies> {
-    match seams.ledger.signed_policies() {
+    match seams.drive_store.signed_policies() {
         Err(SeamError::Absent(_)) => Ok(HeldSignedPolicies {
             signed: vec![],
             read: Read::Source,
@@ -93,7 +93,7 @@ pub fn signed_policies(seams: &Seams) -> SeamResult<HeldSignedPolicies> {
 }
 
 /// The signed policies an act that counts a person's move reads: those the
-/// keeper holds, unreadable naming them with the keeper's words where it
+/// drive store holds, unreadable naming them with the drive store's words where it
 /// answers them as last read, since a copy behind may lack one another host
 /// recorded (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 pub fn held(seams: &Seams) -> SeamResult<Vec<SignedPolicy>> {
@@ -101,7 +101,7 @@ pub fn held(seams: &Seams) -> SeamResult<Vec<SignedPolicy>> {
     match held.read {
         Read::Source => Ok(held.signed),
         Read::Kept { said, .. } => Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::DriveStore, BOUND),
             "the signed policies",
             Some(said),
         )),
@@ -109,7 +109,7 @@ pub fn held(seams: &Seams) -> SeamResult<Vec<SignedPolicy>> {
 }
 
 /// `channel`'s counted policy at `at_head`, whose policy for the channel
-/// is `head`, read with the signed policies the keeper holds ([`held`]),
+/// is `head`, read with the signed policies the drive store holds ([`held`]),
 /// which are read only once there is a first policy for them to move on.
 pub fn counted(
     seams: &Seams,
@@ -547,15 +547,15 @@ pub struct PolicyHeld {
 /// digests compared with the policy's and its roots' at that revision,
 /// refused [`Why::SignedOther`] naming each where they differ; each
 /// channel in force at the head worked out with the signed policies the
-/// keeper holds, and with this one after them, refused
+/// drive store holds, and with this one after them, refused
 /// [`Why::CountsForNoChannel`] where no channel's counted policy moves, or
 /// where a landed revision after the claim's, up to the head, names again
 /// the counted approvers of any channel it moves, since that revision
 /// counted as it landed ([`landed_as_counted`]) and each check counts a
 /// held signed policy for every channel, naming its signer and each
 /// channel whose change waits with who may sign it; and then held through
-/// the keeper as made, answering the channels it counts for. A refusal at any step is the answer, nothing after it is
-/// done, and it is recorded through the keeper as a refusal of the act
+/// the drive store as made, answering the channels it counts for. A refusal at any step is the answer, nothing after it is
+/// done, and it is recorded through the drive store as a refusal of the act
 /// `policy`, naming the branch and the revision the claim names where it
 /// was read
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
@@ -567,7 +567,7 @@ pub fn record(seams: &Seams, history: &History, ask: &SignedPolicyAsk) -> SeamRe
         ..Refusing::of(Act::Policy, ask.at)
     };
     let answer = recording(seams, history, ask, claim);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
 /// The signed policy `ask` gives, holding `claim`, recorded and
@@ -582,7 +582,7 @@ fn recording(
     let Some(claim) = claim else {
         let digest = ask.envelope.digest();
         return Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::DriveStore, BOUND),
             format!("the signed policy {digest}"),
             Some(format!("{digest} holds no claim of timber's form")),
         ));
@@ -676,7 +676,7 @@ fn recording(
             None,
         ));
     }
-    seams.ledger.record(&Record::SignedPolicy(signed))?;
+    seams.drive_store.record(&Record::SignedPolicy(signed))?;
     Ok(PolicyHeld {
         revision,
         policy: over.policy,

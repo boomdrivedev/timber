@@ -585,7 +585,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
         &host,
         &repository,
         consumer.at(),
-        &timber::profiles::ledger::drive::open::local(),
+        &timber::profiles::drive_store::drive::open::local(),
     )
     .unwrap();
     assert!(!consumer.at().join("Cargo.lock").exists());

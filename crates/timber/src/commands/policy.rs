@@ -18,8 +18,8 @@
 //! the channels each change of them that waits is shown with who may sign
 //! it, the statement to sign in its JSON
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
-//! It is bound as status is, to the landing, the policy and the keeper's
-//! signed policies, shown as last read where the keeper answers them so,
+//! It is bound as status is, to the landing, the policy and the drive store's
+//! signed policies, shown as last read where the drive store answers them so,
 //! every signer profile verify-only to tell them; it binds no store, signs
 //! nothing and writes nothing
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
@@ -27,7 +27,7 @@
 //! `timber policy --signed <path>` records a member's signed policy: the
 //! file a Sigstore bundle holding it as a DSSE envelope, read as `timber
 //! promote --signed` reads a signed move, and handed to the core, which
-//! holds it through the keeper only where it would count; a file that is
+//! holds it through the drive store only where it would count; a file that is
 //! no such bundle is unreadable naming it, and the core is not asked
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 //! It reads the asker's time from the clock and hands it to the core.
@@ -178,8 +178,8 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     waiting(out, &channels.in_force)
 }
 
-/// How the keeper's signed policies were read, where it is not from the
-/// source: as last read, saying when, with the keeper's words, or the
+/// How the drive store's signed policies were read, where it is not from the
+/// source: as last read, saying when, with the drive store's words, or the
 /// answer that was not one
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 fn signed_policies(out: &mut dyn Write, read: &SeamResult<Read>) -> io::Result<()> {
@@ -362,15 +362,11 @@ fn claim(claim: &RequiredClaim) -> String {
 fn members(approvers: &[NamedSigner]) -> String {
     approvers
         .iter()
-        .map(|s| match &s.root {
-            Some(root) => {
-                let member = s
-                    .verified_by
-                    .strip_suffix(&format!("@{}", root.name))
-                    .unwrap_or(&s.verified_by);
+        .map(|s| match (s.member_id(), &s.root) {
+            (Some(member), Some(root)) => {
                 format!("{} (member {member} under {})", s.id, root.name)
             }
-            None => s.id.to_string(),
+            _ => s.id.to_string(),
         })
         .collect::<Vec<_>>()
         .join(", ")
