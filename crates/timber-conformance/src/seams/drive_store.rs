@@ -1,22 +1,22 @@
-//! The keeper's group: a promotion appended after its predecessor, and a
+//! The drive store's group: a promotion appended after its predecessor, and a
 //! channel's chain answered in order and never cut or reordered, as a
-//! keeper keeps them
+//! drive store keeps them
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-channel-moves-only-from-the-version-it-is-at,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head); a chain
-//! the keeper cannot reach answered as last read, an empty one among them
+//! the drive store cannot reach answered as last read, an empty one among them
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); and two
 //! components' channels of one name kept as two chains
 //! (a-channel-is-its-component-and-its-name); and each publish, report
 //! and refusal recorded and answered back, a record given twice kept once
 //! (timbers-records-are-events-of-its-store-for-each-drive); and how the
-//! keeper reads its store, as last read once its source is cut off, and
+//! drive store reads its store, as last read once its source is cut off, and
 //! its read, publishes and refusals unreadable where it never read from
 //! the source (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
 //! and the policies a landing declares: a policy recorded and read back,
 //! held once for a later revision; a policy back as it was, written again;
 //! a first policy that declares nothing, which writes none; and a policy
-//! recorded as last read, written whatever the keeper holds
+//! recorded as last read, written whatever the drive store holds
 //! (timbers-records-are-events-of-its-store-for-each-drive); and each
 //! installation's address: a policy's addresses recorded and read back,
 //! and an address moved by a later landing, written as a policy of its own
@@ -35,30 +35,30 @@
 
 use timber_seams::{
     canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport, InstallationAddress,
-    InstallationName, InstallationReport, Keeper, Link, MemberId, NotesFrom, PolicyChannel,
-    PolicyClaim, PolicyInstallation, PromotionPolicy, Publish, Read, Record, Revision, Seam,
-    SeamError, Signature, SignedPolicy, SignerId, Source, Version, Why, IN_TOTO,
+    ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldReport, InstallationAddress,
+    InstallationName, InstallationReport, Link, MemberId, NotesFrom, PolicyChannel, PolicyClaim,
+    PolicyInstallation, PromotionPolicy, Publish, Read, Record, Revision, Seam, SeamError,
+    Signature, SignedPolicy, SignerId, Source, Version, Why, IN_TOTO,
 };
 
 use crate::seams::{absent, unreadable};
 use crate::{ok, Rig, Scenario};
 
-pub const GROUP: &str = "keeper";
+pub const GROUP: &str = "drive_store";
 
-/// A keeper, made new for each scenario.
-pub trait KeeperRig: Rig {
-    fn keeper(&self) -> &dyn Keeper;
+/// A drive store, made new for each scenario.
+pub trait DriveStoreRig: Rig {
+    fn drive_store(&self) -> &dyn DriveStore;
 
     /// The `n`th promotion claim of `channel`, signed, each `n` another
     /// claim.
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope;
 
     /// Two promotions held in `channel`'s chain naming one predecessor, a
-    /// fork, as the keeper came to hold them.
+    /// fork, as the drive store came to hold them.
     fn fork(&self, channel: &ChannelId) -> [Envelope; 2];
 
-    /// The keeper made unreachable, and the words it answers with: every
+    /// The drive store made unreachable, and the words it answers with: every
     /// append, and the chain of a channel it never answered, unreadable
     /// with them, and a chain it answered before as last read, an empty
     /// one as a chain of no claims
@@ -74,7 +74,7 @@ pub trait KeeperRig: Rig {
     }
 }
 
-pub fn scenarios() -> Vec<Scenario<dyn KeeperRig>> {
+pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
     vec![
         Scenario {
             name: "a chain appended in order",
@@ -101,10 +101,10 @@ pub fn scenarios() -> Vec<Scenario<dyn KeeperRig>> {
             run: a_channel_with_no_promotion,
         },
         Scenario {
-            name: "a keeper that cannot be reached",
+            name: "a drive store that cannot be reached",
             plays: None,
             cites: &[58, 59],
-            run: a_keeper_that_cannot_be_reached,
+            run: a_drive_store_that_cannot_be_reached,
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
         Scenario {
@@ -150,16 +150,16 @@ pub fn scenarios() -> Vec<Scenario<dyn KeeperRig>> {
             run: reports_with_their_indexes_and_envelopes,
         },
         Scenario {
-            name: "a keeper read from its source, then cut off",
+            name: "a drive store read from its source, then cut off",
             plays: None,
             cites: &[60, 61],
-            run: a_keeper_read_from_its_source_then_cut_off,
+            run: a_drive_store_read_from_its_source_then_cut_off,
         },
         Scenario {
-            name: "a keeper never read from its source",
+            name: "a drive store never read from its source",
             plays: None,
             cites: &[58, 60, 61],
-            run: a_keeper_never_read_from_its_source,
+            run: a_drive_store_never_read_from_its_source,
         },
         Scenario {
             name: "a policy recorded and read back",
@@ -247,17 +247,20 @@ fn stable() -> ChannelId {
 }
 
 /// Two promotions of `channel`, the second following the first, appended.
-fn two(rig: &dyn KeeperRig, channel: &ChannelId) -> [Envelope; 2] {
-    let keeper = rig.keeper();
+fn two(rig: &dyn DriveStoreRig, channel: &ChannelId) -> [Envelope; 2] {
+    let drive_store = rig.drive_store();
     let (first, second) = (rig.promotion(channel, 1), rig.promotion(channel, 2));
-    let held = ok(keeper.append(channel, &first, None), "the first append");
+    let held = ok(
+        drive_store.append(channel, &first, None),
+        "the first append",
+    );
     assert_eq!(
         held,
         first.digest(),
         "the first append answered another digest"
     );
     let held = ok(
-        keeper.append(channel, &second, Some(&first.digest())),
+        drive_store.append(channel, &second, Some(&first.digest())),
         "the second append",
     );
     assert_eq!(
@@ -268,12 +271,12 @@ fn two(rig: &dyn KeeperRig, channel: &ChannelId) -> [Envelope; 2] {
     [first, second]
 }
 
-fn a_chain_appended_in_order(rig: &dyn KeeperRig) {
+fn a_chain_appended_in_order(rig: &dyn DriveStoreRig) {
     let channel = stable();
     let appended = two(rig, &channel);
-    let keeper = rig.keeper();
-    let first = ok(keeper.chain(&channel), "the first reader's chain").claims;
-    let second = ok(keeper.chain(&channel), "the second reader's chain").claims;
+    let drive_store = rig.drive_store();
+    let first = ok(drive_store.chain(&channel), "the first reader's chain").claims;
+    let second = ok(drive_store.chain(&channel), "the second reader's chain").claims;
     assert_eq!(first, appended, "the chain is not the promotions in order");
     assert_eq!(first, second, "two readers were answered two chains");
 }
@@ -299,35 +302,35 @@ fn not_head(
     }
 }
 
-fn a_stale_predecessor(rig: &dyn KeeperRig) {
+fn a_stale_predecessor(rig: &dyn DriveStoreRig) {
     let channel = stable();
     let [first, second] = two(rig, &channel);
-    let keeper = rig.keeper();
+    let drive_store = rig.drive_store();
     let third = rig.promotion(&channel, 3);
     not_head(
-        keeper.append(&channel, &third, Some(&first.digest())),
+        drive_store.append(&channel, &third, Some(&first.digest())),
         &second,
         &third,
         "an append naming a claim that is not the head",
     );
     not_head(
-        keeper.append(&channel, &third, None),
+        drive_store.append(&channel, &third, None),
         &second,
         &third,
         "an append naming no predecessor on a chain that has one",
     );
     assert_eq!(
-        ok(keeper.chain(&channel), "chain").claims,
+        ok(drive_store.chain(&channel), "chain").claims,
         [first, second],
         "a refused append changed the chain"
     );
 }
 
-fn a_fork(rig: &dyn KeeperRig) {
+fn a_fork(rig: &dyn DriveStoreRig) {
     let channel = stable();
     let [a, b] = rig.fork(&channel);
     for reader in ["the first reader", "the second reader"] {
-        match rig.keeper().chain(&channel) {
+        match rig.drive_store().chain(&channel) {
             Err(SeamError::Refused(r)) => match r.why {
                 Why::Fork { claims, .. } => {
                     for claim in [&a, &b] {
@@ -345,43 +348,48 @@ fn a_fork(rig: &dyn KeeperRig) {
     }
 }
 
-fn a_channel_with_no_promotion(rig: &dyn KeeperRig) {
+fn a_channel_with_no_promotion(rig: &dyn DriveStoreRig) {
     absent(
-        rig.keeper()
+        rig.drive_store()
             .chain(&ChannelId::new(None, ChannelName::new("never-promoted"))),
-        Seam::Keeper,
+        Seam::DriveStore,
         "never-promoted",
         "the chain of a channel never appended to",
     );
 }
 
-fn a_keeper_that_cannot_be_reached(rig: &dyn KeeperRig) {
+fn a_drive_store_that_cannot_be_reached(rig: &dyn DriveStoreRig) {
     let channel = stable();
     let promotion = rig.promotion(&channel, 1);
     let words = rig.unreachable();
-    let keeper = rig.keeper();
-    unreadable(keeper.chain(&channel), Seam::Keeper, &words, "chain");
+    let drive_store = rig.drive_store();
     unreadable(
-        keeper.append(&channel, &promotion, None),
-        Seam::Keeper,
+        drive_store.chain(&channel),
+        Seam::DriveStore,
+        &words,
+        "chain",
+    );
+    unreadable(
+        drive_store.append(&channel, &promotion, None),
+        Seam::DriveStore,
         &words,
         "append",
     );
 }
 
-fn a_chain_read_as_last_read(rig: &dyn KeeperRig) {
+fn a_chain_read_as_last_read(rig: &dyn DriveStoreRig) {
     let channel = stable();
     let appended = two(rig, &channel);
     let third = rig.promotion(&channel, 3);
     let first_read = rig.now();
-    let read = ok(rig.keeper().chain(&channel), "the chain");
+    let read = ok(rig.drive_store().chain(&channel), "the chain");
     assert_eq!(
         read.read,
         Read::Source,
-        "a chain read from the keeper itself does not say so"
+        "a chain read from the drive store itself does not say so"
     );
     let words = rig.unreachable();
-    match rig.keeper().chain(&channel) {
+    match rig.drive_store().chain(&channel) {
         Ok(Chain {
             claims,
             read: Read::Kept { at, said },
@@ -396,33 +404,33 @@ fn a_chain_read_as_last_read(rig: &dyn KeeperRig) {
             );
             assert_eq!(said, words, "the chain as last read carries other words");
         }
-        other => panic!("a chain read before the keeper was unreachable answered {other:?}"),
+        other => panic!("a chain read before the drive store was unreachable answered {other:?}"),
     }
     unreadable(
-        rig.keeper()
+        rig.drive_store()
             .append(&channel, &third, Some(&appended[1].digest())),
-        Seam::Keeper,
+        Seam::DriveStore,
         &words,
         "an append to a chain read as last read",
     );
 }
 
-/// A channel read holding no promotion, then the keeper unreachable, is
-/// a chain of no claims as last read, saying when and with the keeper's
+/// A channel read holding no promotion, then the drive store unreachable, is
+/// a chain of no claims as last read, saying when and with the drive store's
 /// words, never absent
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-fn an_empty_chain_read_as_last_read(rig: &dyn KeeperRig) {
+fn an_empty_chain_read_as_last_read(rig: &dyn DriveStoreRig) {
     let channel = stable();
     let first = rig.promotion(&channel, 1);
     let first_read = rig.now();
     absent(
-        rig.keeper().chain(&channel),
-        Seam::Keeper,
+        rig.drive_store().chain(&channel),
+        Seam::DriveStore,
         "stable",
         "the chain of a channel with no promotion",
     );
     let words = rig.unreachable();
-    match rig.keeper().chain(&channel) {
+    match rig.drive_store().chain(&channel) {
         Ok(Chain {
             claims,
             read: Read::Kept { at, said },
@@ -437,17 +445,19 @@ fn an_empty_chain_read_as_last_read(rig: &dyn KeeperRig) {
                 "the empty chain as last read carries other words"
             );
         }
-        other => panic!("an empty chain read before the keeper was unreachable answered {other:?}"),
+        other => {
+            panic!("an empty chain read before the drive store was unreachable answered {other:?}")
+        }
     }
     unreadable(
-        rig.keeper().append(&channel, &first, None),
-        Seam::Keeper,
+        rig.drive_store().append(&channel, &first, None),
+        Seam::DriveStore,
         &words,
         "an append to an empty chain read as last read",
     );
 }
 
-fn two_components_channels_of_one_name(rig: &dyn KeeperRig) {
+fn two_components_channels_of_one_name(rig: &dyn DriveStoreRig) {
     let beta = |component: &str| {
         ChannelId::new(
             Some(ComponentName::new(component)),
@@ -455,26 +465,32 @@ fn two_components_channels_of_one_name(rig: &dyn KeeperRig) {
         )
     };
     let (lib, web) = (beta("lib"), beta("web"));
-    let keeper = rig.keeper();
+    let drive_store = rig.drive_store();
     let ours = rig.promotion(&lib, 1);
     let theirs = rig.promotion(&web, 1);
     assert_eq!(
-        ok(keeper.append(&lib, &ours, None), "beta of lib's append"),
+        ok(
+            drive_store.append(&lib, &ours, None),
+            "beta of lib's append"
+        ),
         ours.digest(),
         "beta of lib's first append answered another digest"
     );
     assert_eq!(
-        ok(keeper.append(&web, &theirs, None), "beta of web's append"),
+        ok(
+            drive_store.append(&web, &theirs, None),
+            "beta of web's append"
+        ),
         theirs.digest(),
         "beta of web's first append was not held beside lib's"
     );
     assert_eq!(
-        ok(keeper.chain(&lib), "beta of lib's chain").claims,
+        ok(drive_store.chain(&lib), "beta of lib's chain").claims,
         [ours],
         "beta of lib's chain holds other claims than its own"
     );
     assert_eq!(
-        ok(keeper.chain(&web), "beta of web's chain").claims,
+        ok(drive_store.chain(&web), "beta of web's chain").claims,
         [theirs],
         "beta of web's chain holds other claims than its own"
     );
@@ -515,17 +531,17 @@ fn srv() -> (InstallationName, ComponentName) {
     (InstallationName::new("srv"), ComponentName::new("web"))
 }
 
-fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let made = publish("lib", "0.2.0");
     ok(
-        keeper.record(&Record::Publish(made.clone())),
+        drive_store.record(&Record::Publish(made.clone())),
         "the record of a publish",
     );
     let envelope = rig.promotion(&stable(), 1);
     let index = Digest::of(b"0.4.0's index");
     ok(
-        keeper.record(&Record::Report(report(&index, &envelope))),
+        drive_store.record(&Record::Report(report(&index, &envelope))),
         "the record of a report",
     );
     let refused = ActRefused {
@@ -542,24 +558,27 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn KeeperRig) {
         at: rig.now(),
     };
     ok(
-        keeper.record(&Record::Refusal(refused.clone())),
+        drive_store.record(&Record::Refusal(refused.clone())),
         "the record of a refusal",
     );
     assert_eq!(
-        ok(keeper.published(None), "every publish"),
+        ok(drive_store.published(None), "every publish"),
         std::slice::from_ref(&made),
         "the publish read back is not the one recorded"
     );
     assert_eq!(
         ok(
-            keeper.published(Some(&ComponentName::new("lib"))),
+            drive_store.published(Some(&ComponentName::new("lib"))),
             "lib's publishes"
         ),
         [made],
         "lib's publishes read back are not the one recorded"
     );
     let (installation, component) = srv();
-    let reports = ok(keeper.reports(&installation, &component), "srv's reports");
+    let reports = ok(
+        drive_store.reports(&installation, &component),
+        "srv's reports",
+    );
     assert_eq!(
         reports.reports,
         [HeldReport { index, envelope }],
@@ -568,26 +587,26 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn KeeperRig) {
     assert_eq!(
         reports.read,
         Read::Source,
-        "reports read from the keeper itself do not say so"
+        "reports read from the drive store itself do not say so"
     );
     assert_eq!(
-        ok(keeper.refusals(), "the refusals"),
+        ok(drive_store.refusals(), "the refusals"),
         [refused],
         "the refusal read back is not the one recorded"
     );
 }
 
-fn a_record_given_twice_held_once(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_record_given_twice_held_once(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let made = publish("lib", "0.2.0");
     for time in ["first", "second"] {
         ok(
-            keeper.record(&Record::Publish(made.clone())),
+            drive_store.record(&Record::Publish(made.clone())),
             &format!("the {time} record of one publish"),
         );
     }
     assert_eq!(
-        ok(keeper.published(None), "every publish"),
+        ok(drive_store.published(None), "every publish"),
         [made],
         "a publish recorded twice is held twice"
     );
@@ -595,54 +614,58 @@ fn a_record_given_twice_held_once(rig: &dyn KeeperRig) {
     let index = Digest::of(b"0.4.0's index");
     for time in ["first", "second"] {
         ok(
-            keeper.record(&Record::Report(report(&index, &envelope))),
+            drive_store.record(&Record::Report(report(&index, &envelope))),
             &format!("the {time} record of one report"),
         );
     }
     let (installation, component) = srv();
     assert_eq!(
-        ok(keeper.reports(&installation, &component), "srv's reports").reports,
+        ok(
+            drive_store.reports(&installation, &component),
+            "srv's reports"
+        )
+        .reports,
         [HeldReport { index, envelope }],
         "a report recorded twice is held twice"
     );
 }
 
-fn publishes_of_two_components_apart(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn publishes_of_two_components_apart(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let (lib, web) = (publish("lib", "0.1.0"), publish("web", "1.0.0"));
     for made in [&lib, &web] {
         ok(
-            keeper.record(&Record::Publish(made.clone())),
+            drive_store.record(&Record::Publish(made.clone())),
             "the record of a publish",
         );
     }
     assert_eq!(
         ok(
-            keeper.published(Some(&ComponentName::new("lib"))),
+            drive_store.published(Some(&ComponentName::new("lib"))),
             "lib's publishes"
         ),
         std::slice::from_ref(&lib),
         "lib's publishes hold another component's"
     );
     assert_eq!(
-        ok(keeper.published(None), "every publish"),
+        ok(drive_store.published(None), "every publish"),
         [lib, web],
         "every publish is not each in the order recorded"
     );
     absent(
-        keeper.published(Some(&ComponentName::new("docs"))),
-        Seam::Keeper,
+        drive_store.published(Some(&ComponentName::new("docs"))),
+        Seam::DriveStore,
         "docs",
         "the publishes of a component never published",
     );
 }
 
-fn reports_with_their_indexes_and_envelopes(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn reports_with_their_indexes_and_envelopes(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let (installation, component) = srv();
     absent(
-        keeper.reports(&installation, &component),
-        Seam::Keeper,
+        drive_store.reports(&installation, &component),
+        Seam::DriveStore,
         "srv",
         "the reports of an installation never reported",
     );
@@ -651,7 +674,7 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn KeeperRig) {
     let (older, newer) = (Digest::of(b"0.3.0's index"), Digest::of(b"0.4.0's index"));
     for (index, envelope) in [(&older, &first), (&newer, &second)] {
         ok(
-            keeper.record(&Record::Report(report(index, envelope))),
+            drive_store.record(&Record::Report(report(index, envelope))),
             "the record of a report",
         );
     }
@@ -660,11 +683,15 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn KeeperRig) {
         ..report(&newer, &rig.promotion(&stable(), 3))
     };
     ok(
-        keeper.record(&Record::Report(other)),
+        drive_store.record(&Record::Report(other)),
         "the record of another installation's report",
     );
     assert_eq!(
-        ok(keeper.reports(&installation, &component), "srv's reports").reports,
+        ok(
+            drive_store.reports(&installation, &component),
+            "srv's reports"
+        )
+        .reports,
         [
             HeldReport {
                 index: older,
@@ -679,19 +706,19 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn KeeperRig) {
     );
 }
 
-/// The keeper's read from its source, then the source unreachable: its
+/// The drive store's read from its source, then the source unreachable: its
 /// read answers as last read, at or after the moment it read from the
 /// source, with the source's words
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-fn a_keeper_read_from_its_source_then_cut_off(rig: &dyn KeeperRig) {
+fn a_drive_store_read_from_its_source_then_cut_off(rig: &dyn DriveStoreRig) {
     let first_read = rig.now();
     assert_eq!(
-        ok(rig.keeper().read(), "the read"),
+        ok(rig.drive_store().read(), "the read"),
         Read::Source,
-        "a keeper read from its source does not say so"
+        "a drive store read from its source does not say so"
     );
     let words = rig.unreachable();
-    match rig.keeper().read() {
+    match rig.drive_store().read() {
         Ok(Read::Kept { at, said }) => {
             assert!(
                 at >= first_read,
@@ -700,58 +727,60 @@ fn a_keeper_read_from_its_source_then_cut_off(rig: &dyn KeeperRig) {
             assert_eq!(said, words, "the read as last read carries other words");
         }
         other => {
-            panic!("the read of a keeper read from its source, then cut off, answered {other:?}")
+            panic!(
+                "the read of a drive store read from its source, then cut off, answered {other:?}"
+            )
         }
     }
 }
 
-/// A publish and a refusal recorded through a keeper that never read its
+/// A publish and a refusal recorded through a drive store that never read its
 /// store from its source, then the source unreachable: its read, its
 /// publishes and its refusals answer unreadable with the source's words,
 /// never what it holds and never absent
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// absent-refused-and-unreadable-are-three-answers).
-fn a_keeper_never_read_from_its_source(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_drive_store_never_read_from_its_source(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     ok(
-        keeper.record(&Record::Publish(publish("lib", "0.2.0"))),
+        drive_store.record(&Record::Publish(publish("lib", "0.2.0"))),
         "the record of a publish",
     );
     ok(
-        keeper.record(&Record::Refusal(refusal(rig))),
+        drive_store.record(&Record::Refusal(refusal(rig))),
         "the record of a refusal",
     );
     let words = rig.unreachable();
-    let keeper = rig.keeper();
+    let drive_store = rig.drive_store();
     unreadable(
-        keeper.read(),
-        Seam::Keeper,
+        drive_store.read(),
+        Seam::DriveStore,
         &words,
-        "the read of a keeper never read from its source",
+        "the read of a drive store never read from its source",
     );
     unreadable(
-        keeper.published(None),
-        Seam::Keeper,
+        drive_store.published(None),
+        Seam::DriveStore,
         &words,
-        "every publish of a keeper never read from its source",
+        "every publish of a drive store never read from its source",
     );
     unreadable(
-        keeper.published(Some(&ComponentName::new("lib"))),
-        Seam::Keeper,
+        drive_store.published(Some(&ComponentName::new("lib"))),
+        Seam::DriveStore,
         &words,
-        "lib's publishes of a keeper never read from its source",
+        "lib's publishes of a drive store never read from its source",
     );
     unreadable(
-        keeper.refusals(),
-        Seam::Keeper,
+        drive_store.refusals(),
+        Seam::DriveStore,
         &words,
-        "the refusals of a keeper never read from its source",
+        "the refusals of a drive store never read from its source",
     );
 }
 
 /// A refused promotion of `0.2.0` of `lib` to `stable`, at the rig's
 /// moment.
-fn refusal(rig: &dyn KeeperRig) -> ActRefused {
+fn refusal(rig: &dyn DriveStoreRig) -> ActRefused {
     ActRefused {
         act: Act::Promote,
         branch: Some(Branch::new("main")),
@@ -810,31 +839,31 @@ fn eu() -> PolicyChannel {
 }
 
 /// A policy recorded, then recorded again for a later revision: both
-/// answered held, and the keeper answers the one policy as first given
+/// answered held, and the drive store answers the one policy as first given
 /// (timbers-records-are-events-of-its-store-for-each-drive).
-fn a_policy_recorded_and_read_back(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_policy_recorded_and_read_back(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let first = policy("4f2a9c1", &[]);
     ok(
-        keeper.record(&Record::Policy(first.clone())),
+        drive_store.record(&Record::Policy(first.clone())),
         "the record of a policy",
     );
     ok(
-        keeper.record(&Record::Policy(policy("7b0e3d9", &[]))),
+        drive_store.record(&Record::Policy(policy("7b0e3d9", &[]))),
         "the record of the same policy for a later revision",
     );
     assert_eq!(
-        ok(keeper.policies(), "the policies"),
+        ok(drive_store.policies(), "the policies"),
         [first],
         "a policy declared by two landings is not held once, as first given"
     );
 }
 
 /// A policy A, then B whose channel `eu` comes after `us`, then A again:
-/// the keeper answers A, B and A, in that order, since only the newest
+/// the drive store answers A, B and A, in that order, since only the newest
 /// counts.
-fn a_policy_back_as_it_was(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_policy_back_as_it_was(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let made = [
         policy("4f2a9c1", &[]),
         policy("7b0e3d9", &[eu()]),
@@ -842,35 +871,35 @@ fn a_policy_back_as_it_was(rig: &dyn KeeperRig) {
     ];
     for policy in &made {
         ok(
-            keeper.record(&Record::Policy(policy.clone())),
+            drive_store.record(&Record::Policy(policy.clone())),
             "the record of a policy",
         );
     }
     assert_eq!(
-        ok(keeper.policies(), "the policies"),
+        ok(drive_store.policies(), "the policies"),
         made,
         "a policy back as it was is not held again after the one between"
     );
 }
 
-/// A keeper holding no policy records one declaring no installation and no
+/// A drive store holding no policy records one declaring no installation and no
 /// channel: held, and its policies absent.
-fn a_first_policy_that_declares_nothing(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_first_policy_that_declares_nothing(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let nothing = DeclaredPolicy {
         installations: vec![],
         channels: vec![],
         ..policy("4f2a9c1", &[])
     };
     ok(
-        keeper.record(&Record::Policy(nothing)),
+        drive_store.record(&Record::Policy(nothing)),
         "the record of a policy that declares nothing",
     );
     absent(
-        keeper.policies(),
-        Seam::Keeper,
+        drive_store.policies(),
+        Seam::DriveStore,
         "policies",
-        "the policies of a keeper given only a policy that declares nothing",
+        "the policies of a drive store given only a policy that declares nothing",
     );
 }
 
@@ -882,11 +911,11 @@ fn srv_at(policy: DeclaredPolicy, address: &str) -> DeclaredPolicy {
 }
 
 /// A policy declaring `srv` at `https://srv.acme.example` and `desk` with
-/// no address, recorded: the keeper answers it as given, each
+/// no address, recorded: the drive store answers it as given, each
 /// installation with its own address or none
 /// (an-installations-address-is-declared-in-its-policy).
-fn a_policys_addresses_recorded_and_read_back(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_policys_addresses_recorded_and_read_back(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let mut made = srv_at(policy("4f2a9c1", &[]), "https://srv.acme.example");
     made.installations.push(PolicyInstallation {
         installation: InstallationName::new("desk"),
@@ -894,35 +923,35 @@ fn a_policys_addresses_recorded_and_read_back(rig: &dyn KeeperRig) {
         ..made.installations[0].clone()
     });
     ok(
-        keeper.record(&Record::Policy(made.clone())),
+        drive_store.record(&Record::Policy(made.clone())),
         "the record of a policy with an address",
     );
     assert_eq!(
-        ok(keeper.policies(), "the policies"),
+        ok(drive_store.policies(), "the policies"),
         [made],
-        "the keeper does not answer each installation's address, or none, as given"
+        "the drive store does not answer each installation's address, or none, as given"
     );
 }
 
 /// A policy declaring `srv` at `https://srv.acme.example`, then the same
 /// policy for a later revision with `srv` at `https://srv2.acme.example`:
-/// the keeper answers both, in that order, each with its own address,
+/// the drive store answers both, in that order, each with its own address,
 /// since an address counts in what a policy declares
 /// (an-installations-address-is-declared-in-its-policy).
-fn an_address_moved_by_a_later_landing(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn an_address_moved_by_a_later_landing(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let made = [
         srv_at(policy("4f2a9c1", &[]), "https://srv.acme.example"),
         srv_at(policy("7b0e3d9", &[]), "https://srv2.acme.example"),
     ];
     for policy in &made {
         ok(
-            keeper.record(&Record::Policy(policy.clone())),
+            drive_store.record(&Record::Policy(policy.clone())),
             "the record of a policy",
         );
     }
     assert_eq!(
-        ok(keeper.policies(), "the policies"),
+        ok(drive_store.policies(), "the policies"),
         made,
         "a policy that moves an installation's address alone is not written as a policy of its own"
     );
@@ -958,83 +987,83 @@ fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> 
 
 /// A policy declaring `beta` auto and `stable` manual, each requiring a
 /// verdict of `test` from `landing`, and `stable` naming the approver
-/// `mbr_7Q2`, recorded: the keeper answers it as given, each channel with
+/// `mbr_7Q2`, recorded: the drive store answers it as given, each channel with
 /// its promotion policy, its claims in order and its approvers
 /// (a-stores-gate-records-use-the-gates-words).
-fn a_policys_gates_recorded_and_read_back(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_policys_gates_recorded_and_read_back(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let made = gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]);
     ok(
-        keeper.record(&Record::Policy(made.clone())),
+        drive_store.record(&Record::Policy(made.clone())),
         "the record of a policy with its gates",
     );
     assert_eq!(
-        ok(keeper.policies(), "the policies"),
+        ok(drive_store.policies(), "the policies"),
         [made],
-        "the keeper does not answer each channel's gate as given"
+        "the drive store does not answer each channel's gate as given"
     );
 }
 
 /// A policy whose `stable` is manual with the approver `mbr_7Q2`, then
 /// the same policy for a later revision with `stable` auto and no
-/// approver: the keeper answers both, in that order, each with its own
+/// approver: the drive store answers both, in that order, each with its own
 /// gate for `stable`, since a channel's gate counts in what a policy
 /// declares (a-stores-gate-records-use-the-gates-words).
-fn a_gate_changed_by_a_later_landing(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_gate_changed_by_a_later_landing(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let made = [
         gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]),
         gated("7b0e3d9", PromotionPolicy::Auto, &[]),
     ];
     for policy in &made {
         ok(
-            keeper.record(&Record::Policy(policy.clone())),
+            drive_store.record(&Record::Policy(policy.clone())),
             "the record of a policy",
         );
     }
     assert_eq!(
-        ok(keeper.policies(), "the policies"),
+        ok(drive_store.policies(), "the policies"),
         made,
         "a policy that changes a channel's gate alone is not written as a policy of its own"
     );
 }
 
-/// A policy recorded and read back, the keeper then cut off from its
+/// A policy recorded and read back, the drive store then cut off from its
 /// source, and the same policy recorded again: held, and written whatever
-/// the keeper holds, since it cannot read its newest from the source
+/// the drive store holds, since it cannot read its newest from the source
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-fn a_policy_recorded_as_last_read(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_policy_recorded_as_last_read(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let made = policy("4f2a9c1", &[]);
     ok(
-        keeper.record(&Record::Policy(made.clone())),
+        drive_store.record(&Record::Policy(made.clone())),
         "the record of a policy",
     );
     assert_eq!(
-        ok(keeper.policies(), "the policies"),
+        ok(drive_store.policies(), "the policies"),
         std::slice::from_ref(&made),
         "the policy read back is not the one recorded"
     );
     assert_eq!(
-        ok(keeper.read(), "the read"),
+        ok(drive_store.read(), "the read"),
         Read::Source,
-        "a keeper read from its source does not say so"
+        "a drive store read from its source does not say so"
     );
     rig.unreachable();
-    let keeper = rig.keeper();
+    let drive_store = rig.drive_store();
     ok(
-        keeper.record(&Record::Policy(made.clone())),
+        drive_store.record(&Record::Policy(made.clone())),
         "the record of a policy as last read",
     );
     assert_eq!(
-        ok(keeper.policies(), "the policies as last read"),
+        ok(drive_store.policies(), "the policies as last read"),
         [made.clone(), made],
-        "a policy recorded as last read is not written whatever the keeper holds"
+        "a policy recorded as last read is not written whatever the drive store holds"
     );
 }
 
 /// The link of `publish`'s index, made for its revision and naming one
-/// verdict, signed by `signer`: the keeper holds it as given and checks
+/// verdict, signed by `signer`: the drive store holds it as given and checks
 /// no signature.
 fn link(publish: &Publish, signer: &str) -> Envelope {
     let claim = Link {
@@ -1063,19 +1092,19 @@ fn linked(publish: Publish, link: Envelope) -> Publish {
     }
 }
 
-fn a_publishs_link_read_back(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_publishs_link_read_back(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let second = publish("lib", "0.2.0");
     let its_link = link(&second, "main");
     let second = linked(second, its_link.clone());
     let first = publish("lib", "0.1.0");
     for made in [&second, &first] {
         ok(
-            keeper.record(&Record::Publish(made.clone())),
+            drive_store.record(&Record::Publish(made.clone())),
             &format!("the record of {}", made.version),
         );
     }
-    let held = ok(keeper.published(None), "every publish");
+    let held = ok(drive_store.published(None), "every publish");
     assert_eq!(
         held,
         [second, first],
@@ -1098,19 +1127,19 @@ fn a_publishs_link_read_back(rig: &dyn KeeperRig) {
     assert_eq!(held[1].link, None, "0.1.0 was answered with a link");
 }
 
-fn a_publish_recorded_again_with_another_link(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_publish_recorded_again_with_another_link(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let made = publish("lib", "0.2.0");
     let (laptops, mains) = (link(&made, "laptop"), link(&made, "main"));
     let first = linked(made.clone(), laptops);
     for (time, record) in [("first", &first), ("second", &linked(made, mains))] {
         ok(
-            keeper.record(&Record::Publish(record.clone())),
+            drive_store.record(&Record::Publish(record.clone())),
             &format!("the {time} record of 0.2.0"),
         );
     }
     assert_eq!(
-        ok(keeper.published(None), "every publish"),
+        ok(drive_store.published(None), "every publish"),
         [first],
         "a publish recorded again with another link is not held once with the first"
     );
@@ -1118,7 +1147,7 @@ fn a_publish_recorded_again_with_another_link(rig: &dyn KeeperRig) {
 
 /// A member's signed policy over `revision` on `main`: the digest of the
 /// policy file there and an envelope as signed, the rig's `n`th.
-fn signed_policy(rig: &dyn KeeperRig, revision: &str, n: u32) -> SignedPolicy {
+fn signed_policy(rig: &dyn DriveStoreRig, revision: &str, n: u32) -> SignedPolicy {
     SignedPolicy {
         branch: Branch::new("main"),
         revision: Revision::new(revision),
@@ -1130,22 +1159,22 @@ fn signed_policy(rig: &dyn KeeperRig, revision: &str, n: u32) -> SignedPolicy {
 /// A signed policy recorded, then recorded again: held once, answered
 /// with its revision, its policy's digest and its envelope byte for byte,
 /// read from the source (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
-fn a_signed_policy_recorded_twice(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn a_signed_policy_recorded_twice(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     absent(
-        keeper.signed_policies(),
-        Seam::Keeper,
+        drive_store.signed_policies(),
+        Seam::DriveStore,
         "signed policies",
-        "the signed policies of a keeper holding none",
+        "the signed policies of a drive store holding none",
     );
     let made = signed_policy(rig, "4f2a9c1", 1);
     for _ in 0..2 {
         ok(
-            keeper.record(&Record::SignedPolicy(made.clone())),
+            drive_store.record(&Record::SignedPolicy(made.clone())),
             "the record of a signed policy",
         );
     }
-    let held = ok(keeper.signed_policies(), "the signed policies");
+    let held = ok(drive_store.signed_policies(), "the signed policies");
     assert_eq!(
         held.read,
         Read::Source,
@@ -1165,17 +1194,17 @@ fn a_signed_policy_recorded_twice(rig: &dyn KeeperRig) {
 
 /// Signed policies over revisions A and B recorded in that order are
 /// answered A, then B.
-fn two_signed_policies_in_order(rig: &dyn KeeperRig) {
-    let keeper = rig.keeper();
+fn two_signed_policies_in_order(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
     let (a, b) = (signed_policy(rig, "a", 1), signed_policy(rig, "b", 2));
     for made in [&a, &b] {
         ok(
-            keeper.record(&Record::SignedPolicy(made.clone())),
+            drive_store.record(&Record::SignedPolicy(made.clone())),
             "the record of a signed policy",
         );
     }
     assert_eq!(
-        ok(keeper.signed_policies(), "the signed policies").signed,
+        ok(drive_store.signed_policies(), "the signed policies").signed,
         [a, b],
         "the signed policies are not answered in the order recorded"
     );
@@ -1185,18 +1214,19 @@ fn two_signed_policies_in_order(rig: &dyn KeeperRig) {
 /// signed policies answer it as last read, at or after the moment read,
 /// with the source's words
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-fn signed_policies_as_last_read(rig: &dyn KeeperRig) {
+fn signed_policies_as_last_read(rig: &dyn DriveStoreRig) {
     let made = signed_policy(rig, "4f2a9c1", 1);
     ok(
-        rig.keeper().record(&Record::SignedPolicy(made.clone())),
+        rig.drive_store()
+            .record(&Record::SignedPolicy(made.clone())),
         "the record of a signed policy",
     );
     let first_read = rig.now();
-    ok(rig.keeper().signed_policies(), "the signed policies");
+    ok(rig.drive_store().signed_policies(), "the signed policies");
     let words = rig.unreachable();
     let held = ok(
-        rig.keeper().signed_policies(),
-        "the signed policies of a keeper cut off",
+        rig.drive_store().signed_policies(),
+        "the signed policies of a drive store cut off",
     );
     match held.read {
         Read::Kept { at, said } => {
@@ -1209,7 +1239,9 @@ fn signed_policies_as_last_read(rig: &dyn KeeperRig) {
                 "the signed policies as last read carry other words"
             );
         }
-        Read::Source => panic!("the signed policies of a keeper cut off are read from the source"),
+        Read::Source => {
+            panic!("the signed policies of a drive store cut off are read from the source")
+        }
     }
     assert_eq!(
         held.signed,

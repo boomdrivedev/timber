@@ -161,7 +161,7 @@ mod tests {
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
     use timber_seams::{
         Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName, Claim,
-        ClaimKind, DeclaredInstallation, Digest, Ecosystem, EcosystemName, IndexMeta, Keeper,
+        ClaimKind, DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta,
         Manifest, Moved, NamedSigner, Promotion, Required, RequiredClaim, Revision, Running,
         Satisfied, Seam, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Version,
     };
@@ -455,7 +455,7 @@ mod tests {
                 .sign(&promotion.claim(self.head.clone()), &SignerId::new(CHUCK))
                 .unwrap();
             self.fakes
-                .keeper
+                .drive_store
                 .append(&of(channel), &envelope, None)
                 .unwrap();
             self.fakes.policy.require(
@@ -487,7 +487,7 @@ mod tests {
 
         fn binding(&self) -> Binding {
             Binding {
-                drive: crate::profiles::keeper::drive::open::local(),
+                drive: crate::profiles::drive_store::drive::open::local(),
                 seams: self.fakes.seams(),
                 store: Source::new(Seam::Store, "layout /srv/timber/layout"),
                 signer: Some(SignerId::new(HOST)),

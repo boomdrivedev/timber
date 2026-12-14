@@ -1,4 +1,4 @@
-//! The keeper's group over timber's store for a drive, opened alone in a
+//! The drive store's group over timber's store for a drive, opened alone in a
 //! temporary state folder: over the drive `local`, which never syncs, and
 //! over the drive `d1`, which a `host.toml` comes to name at an origin
 //! whose sync answers no connection, so its store is read as last read
@@ -12,13 +12,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
-use timber_conformance::seams::keeper::{self, KeeperRig};
+use timber_conformance::seams::drive_store::{self, DriveStoreRig};
 use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, Envelope,
-    HeldReports, InstallationName, Keeper, Moved, Promotion, Publish, Read, Record, RepositoryName,
-    Revision, Satisfied, SeamError, SeamResult, Signer, SignerId, StoreSync, Version, Why,
+    ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, DriveStore,
+    Envelope, HeldReports, InstallationName, Moved, Promotion, Publish, Read, Record,
+    RepositoryName, Revision, Satisfied, SeamError, SeamResult, Signer, SignerId, StoreSync,
+    Version, Why,
 };
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
 use weir_resident::health::{CloudSync, SyncFailure, SyncHealth};
@@ -27,7 +28,7 @@ use weir_resident::sync::{Attached, AttachedTokens};
 
 use super::alone::Alone;
 use super::events::{v1, Event};
-use super::keeper::{encoded, read_of, Keeping, Reading};
+use super::live::{encoded, read_of, Keeping, Reading};
 use super::open::{HOST_TOML, LOCAL};
 use crate::clock::MOMENT;
 
@@ -161,7 +162,7 @@ impl Rig for DriveRig {
     }
 }
 
-impl Keeper for DriveRig {
+impl DriveStore for DriveRig {
     fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         self.alone(|alone| alone.append(c, p, d))
     }
@@ -194,8 +195,8 @@ impl Keeper for DriveRig {
     }
 }
 
-impl KeeperRig for DriveRig {
-    fn keeper(&self) -> &dyn Keeper {
+impl DriveStoreRig for DriveRig {
+    fn drive_store(&self) -> &dyn DriveStore {
         self
     }
 
@@ -272,8 +273,8 @@ impl KeeperRig for DriveRig {
 }
 
 #[test]
-fn the_keepers_group_over_timber_local() {
-    let report = run(keeper::GROUP, &keeper::scenarios(), &|| {
+fn the_drive_stores_group_over_timber_local() {
+    let report = run(drive_store::GROUP, &drive_store::scenarios(), &|| {
         Box::new(DriveRig::new(LOCAL))
     });
     assert_eq!(report.profile, "drive, timber_local");
@@ -281,11 +282,11 @@ fn the_keepers_group_over_timber_local() {
     assert_eq!(
         inapplicable,
         [
-            "a keeper that cannot be reached",
+            "a drive store that cannot be reached",
             "a chain read as last read",
             "an empty chain read as last read",
-            "a keeper read from its source, then cut off",
-            "a keeper never read from its source",
+            "a drive store read from its source, then cut off",
+            "a drive store never read from its source",
             "a policy recorded as last read",
             "signed policies as last read",
         ],
@@ -295,8 +296,8 @@ fn the_keepers_group_over_timber_local() {
 }
 
 #[test]
-fn the_keepers_group_over_a_store_whose_sync_answers_no_connection() {
-    let report = run(keeper::GROUP, &keeper::scenarios(), &|| {
+fn the_drive_stores_group_over_a_store_whose_sync_answers_no_connection() {
+    let report = run(drive_store::GROUP, &drive_store::scenarios(), &|| {
         Box::new(DriveRig::new("d1"))
     });
     assert_eq!(report.profile, "drive, timber_d1");
@@ -310,7 +311,7 @@ fn beta() -> ChannelId {
 
 /// A store of the drive `local` in `state`, keeping `repository`'s
 /// records across `roots`.
-fn keeper(state: &Path, repository: &RepositoryName, roots: &[RepositoryName]) -> Alone {
+fn drive_store(state: &Path, repository: &RepositoryName, roots: &[RepositoryName]) -> Alone {
     let drive = DriveId::new(LOCAL).unwrap();
     Alone::open(
         state,
@@ -341,16 +342,16 @@ fn two_repositories_in_one_drive_keep_their_chains_apart() {
     let state = TempDir::new().unwrap();
     let (ours, theirs) = (nth(&beta(), 1), moved(&beta(), 1, None, 1_767_225_700));
     {
-        let app = keeper(state.path(), &acme("App"), &[]);
+        let app = drive_store(state.path(), &acme("App"), &[]);
         app.append(&beta(), &ours, None).unwrap();
     }
-    let site = keeper(state.path(), &acme("Site"), &[]);
+    let site = drive_store(state.path(), &acme("Site"), &[]);
     assert!(matches!(site.chain(&beta()), Err(SeamError::Absent(_))));
     site.append(&beta(), &theirs, None).unwrap();
     assert_eq!(site.chain(&beta()).unwrap().claims, [theirs]);
     assert_eq!(promoted_repositories(&site), ["acme/app", "acme/site"]);
     drop(site);
-    let app = keeper(state.path(), &acme("App"), &[]);
+    let app = drive_store(state.path(), &acme("App"), &[]);
     assert_eq!(app.chain(&beta()).unwrap().claims, [ours]);
 }
 
@@ -359,10 +360,10 @@ fn a_moved_repositorys_chain_is_read_across_its_roots_and_appended_under_the_bou
     let state = TempDir::new().unwrap();
     let (first, second) = (nth(&beta(), 1), nth(&beta(), 2));
     {
-        let old = keeper(state.path(), &acme("Old"), &[]);
+        let old = drive_store(state.path(), &acme("Old"), &[]);
         old.append(&beta(), &first, None).unwrap();
     }
-    let moved_to = keeper(state.path(), &acme("App"), &[acme("Old"), acme("App")]);
+    let moved_to = drive_store(state.path(), &acme("App"), &[acme("Old"), acme("App")]);
     assert_eq!(
         moved_to.chain(&beta()).unwrap().claims,
         std::slice::from_ref(&first)
@@ -388,14 +389,14 @@ fn a_moved_repositorys_chain_is_read_across_its_roots_and_appended_under_the_bou
     );
     assert_eq!(promoted_repositories(&moved_to), ["acme/old", "acme/app"]);
     drop(moved_to);
-    let left = keeper(state.path(), &acme("Old"), &[]);
+    let left = drive_store(state.path(), &acme("Old"), &[]);
     assert_eq!(left.chain(&beta()).unwrap().claims, [first]);
 }
 
 #[test]
 fn a_promotion_back_keeps_every_event_of_the_chain() {
     let state = TempDir::new().unwrap();
-    let app = keeper(state.path(), &acme("App"), &[]);
+    let app = drive_store(state.path(), &acme("App"), &[]);
     let (first, second) = (nth(&beta(), 1), nth(&beta(), 2));
     app.append(&beta(), &first, None).unwrap();
     app.append(&beta(), &second, Some(&first.digest())).unwrap();
@@ -408,7 +409,7 @@ fn a_promotion_back_keeps_every_event_of_the_chain() {
 #[test]
 fn a_claim_naming_another_predecessor_than_the_one_given_is_refused() {
     let state = TempDir::new().unwrap();
-    let app = keeper(state.path(), &acme("App"), &[]);
+    let app = drive_store(state.path(), &acme("App"), &[]);
     let first = nth(&beta(), 1);
     app.append(&beta(), &first, None).unwrap();
     let names_none = moved(&beta(), 2, None, 1_767_225_900);
@@ -504,7 +505,7 @@ fn a_store_is_read_from_its_source_only_while_its_sync_is_connected_with_nothing
 #[test]
 fn a_read_from_the_source_keeps_its_moment_beside_weirs_folder() {
     let state = TempDir::new().unwrap();
-    let app = keeper(state.path(), &acme("App"), &[]);
+    let app = drive_store(state.path(), &acme("App"), &[]);
     assert!(app.chain(&beta()).is_err());
     let kept = std::fs::read_to_string(state.path().join("read/timber_local")).unwrap();
     assert_eq!(kept.trim(), MOMENT.to_string());

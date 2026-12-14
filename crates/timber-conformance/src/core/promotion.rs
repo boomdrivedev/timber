@@ -1,6 +1,6 @@
 //! Promotion's group: a race lost on a channel's name repaired from the
 //! promotion chain (a-store-profile-declares-whether-its-names-take-a-condition),
-//! and below the marker promotion, the keeper and bound channels, and a
+//! and below the marker promotion, the drive store and bound channels, and a
 //! version published before a move promoted after it
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
@@ -12,10 +12,10 @@ use serde_json::json;
 use timber_core::{
     channel, follow, mirror, Channel, Followed, Mirrored, PromoteAsk, Promoted, Published, To,
 };
-use timber_fakes::{FakeKeeper, FakeStore, Fault, KeeperOp, StoreOp, Times};
+use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, Fault, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, IndexMeta, Keeper, Manifest, Moved, Name, Promotion, Read, SeamError,
+    Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Name, Promotion, Read, SeamError,
     SeamResult, Signature, Signer, SignerId, Store, Version, Why, IN_TOTO,
 };
 
@@ -174,7 +174,7 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     };
     let promotion = ok(world.fakes.signer.sign(&promotion, &world.host), "a sign");
     ok(
-        world.fakes.keeper.append(&channel, &promotion, None),
+        world.fakes.drive_store.append(&channel, &promotion, None),
         "the promotion's append",
     );
 
@@ -182,10 +182,10 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     let store: &dyn Store = &world.fakes.store;
     ok(store.name(&name, &other, None), "another writer's move");
     let written = world.writes().len();
-    let appended = world.fakes.keeper.calls().len();
+    let appended = world.fakes.drive_store.calls().len();
 
     let answer = ok(
-        follow(store, &world.fakes.keeper, &channel, &name, None),
+        follow(store, &world.fakes.drive_store, &channel, &name, None),
         "the move from the promotion chain",
     );
     assert_eq!(
@@ -219,9 +219,9 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
         "the store was not asked the caller's move and one repair"
     );
     assert_eq!(
-        world.fakes.keeper.calls().len() - appended,
+        world.fakes.drive_store.calls().len() - appended,
         1,
-        "the keeper was asked more than its chain"
+        "the drive store was asked more than its chain"
     );
 }
 
@@ -280,15 +280,15 @@ fn refused<T: std::fmt::Debug>(answer: SeamResult<T>, asked: &str) -> Why {
     }
 }
 
-/// How many writes the store, appends the keeper and signatures every
+/// How many writes the store, appends the drive store and signatures every
 /// signer the world bound were asked ([`FakeWorld::signs`]).
 fn written(world: &FakeWorld) -> (usize, usize, usize) {
     (
         world.writes().len(),
         world
-            .keeper_calls()
+            .drive_store_calls()
             .iter()
-            .filter(|op| **op == KeeperOp::Append)
+            .filter(|op| **op == DriveStoreOp::Append)
             .count(),
         world.signs(),
     )
@@ -296,7 +296,7 @@ fn written(world: &FakeWorld) -> (usize, usize, usize) {
 
 /// The promotions of `channel`'s chain, in order.
 fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
-    ok(world.fakes.keeper.chain(channel), "the chain")
+    ok(world.fakes.drive_store.chain(channel), "the chain")
         .claims
         .iter()
         .map(|e| {
@@ -308,15 +308,15 @@ fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
         .collect()
 }
 
-/// A keeper that records, when it is asked to append, how many writes the
+/// A drive store that records, when it is asked to append, how many writes the
 /// store had been asked by then, the world's own among them.
 struct Watching {
-    inner: FakeKeeper,
+    inner: FakeDriveStore,
     store: FakeStore,
     at: Rc<Cell<Option<usize>>>,
 }
 
-impl Keeper for Watching {
+impl DriveStore for Watching {
     fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         let writes = self
             .store
@@ -405,8 +405,8 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
     let signs = world.signs();
     let at = Rc::new(Cell::new(None));
     let mut seams = world.seams();
-    seams.keeper = Box::new(Watching {
-        inner: world.fakes.keeper.clone(),
+    seams.drive_store = Box::new(Watching {
+        inner: world.fakes.drive_store.clone(),
         store: world.fakes.store.clone(),
         at: at.clone(),
     });
@@ -428,11 +428,11 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
     else {
         panic!("an approver's promotion answered {answer:?}")
     };
-    let at = at.get().expect("the keeper was asked to append");
+    let at = at.get().expect("the drive store was asked to append");
     assert_eq!(
         at,
         before + world.seeded(),
-        "the store was written before the keeper held the move"
+        "the store was written before the drive store held the move"
     );
     let writes = world.writes().split_off(before);
     let Some(Write::Attach { subject, envelope }) = writes.first() else {
@@ -480,7 +480,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
             WHEN
         )
     );
-    let held = ok(world.fakes.keeper.chain(&stable()), "stable's chain").claims;
+    let held = ok(world.fakes.drive_store.chain(&stable()), "stable's chain").claims;
     assert_eq!(
         held.last(),
         Some(&signed),
@@ -540,7 +540,7 @@ fn s8_stable_moved_back(world: &FakeWorld) {
     assert_eq!(
         chain.iter().map(|p| &p.to.index).collect::<Vec<_>>(),
         [&first, &second, &first],
-        "the keeper does not hold both moves and the move back"
+        "the drive store does not hold both moves and the move back"
     );
     assert_eq!(
         chain[2].from.as_ref().map(|f| &f.version),
@@ -697,7 +697,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
     }
     // Each refusal is recorded naming the one component the promotion
     // resolved, though the ask names none, and the revision of the policy.
-    let refusals = world.fakes.keeper.refusals_recorded();
+    let refusals = world.fakes.drive_store.refusals_recorded();
     assert_eq!(refusals.len(), asked, "{refusals:?}");
     let head = world.history().head(&world.main).expect("main's head");
     for refusal in &refusals {
@@ -723,7 +723,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
         world.promote(&world.promote_ask(STABLE, to("0.1.0"))),
         "the first promotion",
     );
-    let root = ok(world.fakes.keeper.chain(&stable()), "the chain").claims[0].digest();
+    let root = ok(world.fakes.drive_store.chain(&stable()), "the chain").claims[0].digest();
     let sealed = |words: &[u8]| {
         Envelope::signed(
             IN_TOTO,
@@ -737,7 +737,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
         )
     };
     let (a, b) = (sealed(b"one side"), sealed(b"the other side"));
-    world.fakes.keeper.fork(&stable(), &a, &b);
+    world.fakes.drive_store.fork(&stable(), &a, &b);
     let before = written(world);
     assert_eq!(
         refused(
@@ -796,7 +796,7 @@ fn the_store_rewritten_from_the_promotion_chain(world: &FakeWorld) {
     assert_eq!(
         written(world).1 - appends,
         1,
-        "the keeper was written but for the promotion"
+        "the drive store was written but for the promotion"
     );
     let on = |index: &Digest| {
         ok(world.fakes.store.claims_of(index), "claims-of")
@@ -827,7 +827,7 @@ fn the_store_rewritten_from_the_promotion_chain(world: &FakeWorld) {
     let appends = written(world).1;
     assert_eq!(
         ok(
-            mirror(&world.fakes.store, &world.fakes.keeper, &stable()),
+            mirror(&world.fakes.store, &world.fakes.drive_store, &stable()),
             "the mirror"
         ),
         Mirrored {
@@ -846,12 +846,19 @@ fn the_store_rewritten_from_the_promotion_chain(world: &FakeWorld) {
         ),
         second
     );
-    assert_eq!(written(world).1, appends, "the mirror wrote to the keeper");
+    assert_eq!(
+        written(world).1,
+        appends,
+        "the mirror wrote to the drive store"
+    );
 }
 
 fn a_channel_read_from_its_chain_alone(world: &FakeWorld) {
     assert_eq!(
-        ok(channel(&world.fakes.keeper, &stable()), "an empty channel"),
+        ok(
+            channel(&world.fakes.drive_store, &stable()),
+            "an empty channel"
+        ),
         Channel::Empty { read: Read::Source }
     );
     let (first, second) = two_versions(world);
@@ -864,7 +871,7 @@ fn a_channel_read_from_its_chain_alone(world: &FakeWorld) {
         "the second",
     );
     let asked = world.store_calls().len();
-    let read = ok(channel(&world.fakes.keeper, &stable()), "stable");
+    let read = ok(channel(&world.fakes.drive_store, &stable()), "stable");
     let Channel::At { head, chain, read } = read else {
         panic!("stable read as {read:?}")
     };
@@ -974,7 +981,7 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     }
     assert!(
         matches!(
-            other.fakes.keeper.chain(&stable()),
+            other.fakes.drive_store.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
@@ -1047,7 +1054,7 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
     assert_eq!(written(world), before, "a refused asking wrote or signed");
     assert!(
         matches!(
-            world.fakes.keeper.chain(&stable()),
+            world.fakes.drive_store.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
@@ -1066,7 +1073,11 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
 fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
     let carried = crate::core::publish::carried(world);
     let (moved, indexes) = (&carried.moved, &carried.indexes);
-    let left_chain = ok(moved.left_keeper.chain(&stable()), "the chain at acme/app").claims;
+    let left_chain = ok(
+        moved.left_drive_store.chain(&stable()),
+        "the chain at acme/app",
+    )
+    .claims;
 
     let answer = world.promote(&world.promote_ask(STABLE, to("0.2.0")));
     let Ok(Promoted::Moved {
@@ -1088,7 +1099,7 @@ fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
         Some(Version::new("0.1.0")),
         "stable did not move from where it was under acme/app"
     );
-    let chain = ok(moved.keeper.chain(&stable()), "the chain at acme/site").claims;
+    let chain = ok(moved.drive_store.chain(&stable()), "the chain at acme/site").claims;
     assert_eq!(
         chain.iter().map(Envelope::digest).collect::<Vec<_>>(),
         [carried.head_left.clone(), claim],
@@ -1110,7 +1121,11 @@ fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
         "stable moved at the root left"
     );
     assert_eq!(
-        ok(moved.left_keeper.chain(&stable()), "the chain at acme/app").claims,
+        ok(
+            moved.left_drive_store.chain(&stable()),
+            "the chain at acme/app"
+        )
+        .claims,
         left_chain,
         "the chain at the root left was appended to"
     );
@@ -1182,7 +1197,7 @@ fn a_keys_persons_move_recorded(world: &FakeWorld) {
     );
     assert!(
         matches!(
-            world.fakes.keeper.chain(&stable()),
+            world.fakes.drive_store.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
@@ -1199,11 +1214,11 @@ fn a_persons_move_asked_signed_and_recorded(world: &FakeWorld) {
     assert_eq!(
         written(world),
         before,
-        "the ask wrote to the store, appended to the keeper or signed"
+        "the ask wrote to the store, appended to the drive store or signed"
     );
     assert!(
         matches!(
-            world.fakes.keeper.chain(&stable()),
+            world.fakes.drive_store.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "the ask appended to stable's chain"
@@ -1216,7 +1231,7 @@ fn a_persons_move_asked_signed_and_recorded(world: &FakeWorld) {
         signed.digest(),
         "the claim is not the one chuck signed"
     );
-    let head = ok(world.fakes.keeper.chain(&stable()), "stable's chain").claims;
+    let head = ok(world.fakes.drive_store.chain(&stable()), "stable's chain").claims;
     assert_eq!(
         head,
         [signed],
@@ -1330,7 +1345,7 @@ fn a_counted_approvers_move_while_a_change_waits(world: &FakeWorld) {
 }
 
 /// `chuck` signs the statement of the change that waits and it is
-/// recorded: the keeper holds it, and the move `alice` signed then moves
+/// recorded: the drive store holds it, and the move `alice` signed then moves
 /// `stable`, naming no change that waits
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 fn the_change_signed_then_the_move_recorded(world: &FakeWorld) {
@@ -1345,9 +1360,9 @@ fn the_change_signed_then_the_move_recorded(world: &FakeWorld) {
         "the signed policy counts for another channel"
     );
     assert_eq!(
-        world.fakes.keeper.signed_recorded().len(),
+        world.fakes.drive_store.signed_recorded().len(),
         1,
-        "the keeper does not hold the signed policy"
+        "the drive store does not hold the signed policy"
     );
     match world.moved_by(&world.promote_ask(STABLE, to("0.2.0")), crate::world::ALICE) {
         Ok(Promoted::Moved { waits: None, .. }) => {}
@@ -1361,7 +1376,7 @@ fn the_change_signed_then_the_move_recorded(world: &FakeWorld) {
 }
 
 /// `alice`, an approver of the head alone, signs the statement and it is
-/// recorded: refused naming her and `chuck`, the fake keeper holds no
+/// recorded: refused naming her and `chuck`, the fake drive store holds no
 /// signed policy, and it holds a refusal of the act `policy`
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 fn a_signed_policy_by_an_approver_of_the_head_alone(world: &FakeWorld) {
@@ -1379,12 +1394,17 @@ fn a_signed_policy_by_an_approver_of_the_head_alone(world: &FakeWorld) {
         "alice's signed policy was refused for another reason"
     );
     assert_eq!(
-        world.fakes.keeper.signed_recorded(),
+        world.fakes.drive_store.signed_recorded(),
         vec![],
-        "the keeper holds alice's signed policy"
+        "the drive store holds alice's signed policy"
     );
     assert_eq!(
-        world.fakes.keeper.refusals_recorded().last().map(|r| r.act),
+        world
+            .fakes
+            .drive_store
+            .refusals_recorded()
+            .last()
+            .map(|r| r.act),
         Some(timber_seams::Act::Policy),
         "no refusal of the act policy was recorded"
     );

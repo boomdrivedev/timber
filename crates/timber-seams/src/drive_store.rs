@@ -1,4 +1,4 @@
-//! The keeper: where each channel's chain of promotion claims is held,
+//! The drive store: where each channel's chain of promotion claims is held,
 //! and each publish, report and refusal of the repository is recorded
 //! (timbers-records-are-events-of-its-store-for-each-drive,
 //! the-ledger-is-a-signed-chain-held-behind-a-seam); and what crosses it:
@@ -97,7 +97,7 @@ pub enum Cause {
 /// and no field of the body is a name its asker fills
 /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified); a body made
 /// before that names who asked reads and writes as it did. It is defined
-/// with the seam because a keeper's profile walks by it.
+/// with the seam because a drive store's profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -287,7 +287,7 @@ pub struct ActRefused {
 }
 
 /// The policy a landed revision declares, as the publish of the landing
-/// hands it to the keeper: the branch and the revision, each installation
+/// hands it to the drive store: the branch and the revision, each installation
 /// the policy declares and each channel in force, in the order the
 /// policy answers them (timbers-records-are-events-of-its-store-for-each-drive).
 /// It carries no target's settings and acts on nothing: an apply reads
@@ -346,7 +346,7 @@ pub struct PolicyChannel {
     pub approvers: Vec<MemberId>,
 }
 
-/// A claim a declared policy's channel requires, as the keeper records
+/// A claim a declared policy's channel requires, as the drive store records
 /// it: its kind, the check it is for where it is a verdict, the
 /// installation it is a report of where it is a report, and the signers
 /// that may make it by the names the policy gives them. Who verifies a
@@ -444,13 +444,13 @@ impl DeclaredPolicy {
     }
 
     /// Whether the policy declares no installation and no channel, which
-    /// a keeper holding no policy takes as the one it holds.
+    /// a drive store holding no policy takes as the one it holds.
     pub fn declares_nothing(&self) -> bool {
         self.installations.is_empty() && self.channels.is_empty()
     }
 }
 
-/// A member's signed policy as the keeper holds it: the branch whose
+/// A member's signed policy as the drive store holds it: the branch whose
 /// landed revision it is of, that revision, the digest of the policy file
 /// there, which its claim is about, and its envelope as the member signed
 /// it (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
@@ -462,7 +462,7 @@ pub struct SignedPolicy {
     pub envelope: Envelope,
 }
 
-/// The signed policies the keeper holds, in the order recorded, and how
+/// The signed policies the drive store holds, in the order recorded, and how
 /// they were read, as a chain says it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldSignedPolicies {
@@ -470,7 +470,7 @@ pub struct HeldSignedPolicies {
     pub read: Read,
 }
 
-/// What the keeper records beside the chains: a publish, a report, a
+/// What the drive store records beside the chains: a publish, a report, a
 /// refusal, the policy a landing declares, or a member's signed policy
 /// (timbers-records-are-events-of-its-store-for-each-drive).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -483,7 +483,7 @@ pub enum Record {
     SignedPolicy(SignedPolicy),
 }
 
-/// A report the keeper answers: the index it is about and its envelope as
+/// A report the drive store answers: the index it is about and its envelope as
 /// signed, uncounted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldReport {
@@ -499,7 +499,7 @@ pub struct HeldReports {
     pub read: Read,
 }
 
-/// The sync of the store the keeper keeps, as weir's health gives it:
+/// The sync of the store the drive store keeps, as weir's health gives it:
 /// none where the store has no backend, and nothing of it leaves the
 /// host; else its sync with its object in the cloud
 /// (a-refused-push-waits-on-its-copy-and-is-shown).
@@ -541,14 +541,14 @@ pub struct PushRefusal {
     pub since: u64,
 }
 
-/// The keeper: it never removes or reorders a claim, and answers
+/// The drive store: it never removes or reorders a claim, and answers
 /// the same chain to every reader for as long as it holds it. A chain is
 /// a channel's with its component, so two components' channels of one
 /// name are two chains (a-channel-is-its-component-and-its-name). Beside
 /// the chains it records each publish, report and refusal it is given and
 /// answers them back, and answers the sync of the store that holds them
 /// (timbers-records-are-events-of-its-store-for-each-drive).
-pub trait Keeper {
+pub trait DriveStore {
     /// `promotion` held at the head of `channel`'s chain, answering its
     /// envelope's digest, when `predecessor` is the digest of the claim
     /// at the head, or `None` and the chain is empty; refused
@@ -576,21 +576,21 @@ pub trait Keeper {
     fn chain(&self, channel: &ChannelId) -> SeamResult<Chain>;
 
     /// `record` held: a publish, a report, a refusal, a policy or a signed
-    /// policy. One whose like the keeper holds already is answered held and
+    /// policy. One whose like the drive store holds already is answered held and
     /// kept once: a publish by its component and version, whatever link a
     /// later record of it carries, a report and a signed policy by its
     /// envelope's digest. A publish is held
     /// with its link whole. A policy is written only where the repository's newest
     /// policy, read from the source, declares other installations or
     /// channels, holding none counting as a policy that declares neither;
-    /// where the keeper does not read its store from the source, it writes
+    /// where the drive store does not read its store from the source, it writes
     /// the policy whatever it holds. A record is held whatever the store's
     /// sync, waiting on the host's copy until it goes
     /// (a-refused-push-waits-on-its-copy-and-is-shown); where the store
     /// cannot take it, unreadable with the store's words.
     fn record(&self, record: &Record) -> SeamResult<()>;
 
-    /// The publishes the keeper holds of `component`, or of every
+    /// The publishes the drive store holds of `component`, or of every
     /// component where none is given, in the order they were recorded,
     /// each as it was first recorded, with its link byte for byte or none;
     /// absent where it holds none, and unreadable naming a record that
@@ -598,10 +598,10 @@ pub trait Keeper {
     /// absent.
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>>;
 
-    /// Every report the keeper holds of `installation` of `component`, each
+    /// Every report the drive store holds of `installation` of `component`, each
     /// with the index it is about and its envelope as signed, uncounted, in
     /// the order they were recorded, and how they were read, as
-    /// [`Keeper::chain`] says it: absent only where the source itself
+    /// [`DriveStore::chain`] says it: absent only where the source itself
     /// answers that it holds none, and as last read where the source does
     /// not answer.
     fn reports(
@@ -610,31 +610,31 @@ pub trait Keeper {
         component: &ComponentName,
     ) -> SeamResult<HeldReports>;
 
-    /// Every refusal the keeper holds of the repository, in the order they
+    /// Every refusal the drive store holds of the repository, in the order they
     /// were recorded, each as it was recorded; absent where it holds none,
     /// and unreadable naming a record that cannot be read, never absent.
     fn refusals(&self) -> SeamResult<Vec<ActRefused>>;
 
-    /// Every policy the keeper holds of the repository, under the root it
+    /// Every policy the drive store holds of the repository, under the root it
     /// is bound for, in the order recorded, each as recorded; absent where
     /// it holds none, and unreadable naming a record that cannot be read,
     /// never absent. Where it never read its store from the source and
     /// cannot reach it, unreadable with the source's words.
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>>;
 
-    /// Every signed policy the keeper holds of the repository, each once
+    /// Every signed policy the drive store holds of the repository, each once
     /// by its envelope's digest with its envelope as made, in the order
-    /// recorded, and how they were read, as [`Keeper::chain`] says it:
+    /// recorded, and how they were read, as [`DriveStore::chain`] says it:
     /// absent only where the source itself answers that it holds none, and
     /// as last read where the source does not answer
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn signed_policies(&self) -> SeamResult<HeldSignedPolicies>;
 
-    /// The sync of the store the keeper keeps, read with no call to a
+    /// The sync of the store the drive store keeps, read with no call to a
     /// remote.
     fn sync(&self) -> SeamResult<StoreSync>;
 
-    /// How the keeper reads its store now, asked with no call to a
+    /// How the drive store reads its store now, asked with no call to a
     /// remote: [`Read::Source`] where it reads from the source; else as
     /// last read, [`Read::Kept`] with the moment it last read from the
     /// source and the source's words; and unreadable with those words
@@ -644,9 +644,9 @@ pub trait Keeper {
     fn read(&self) -> SeamResult<Read>;
 
     /// `roots`, oldest first, as the record of claimed versions names them,
-    /// handed to the keeper: from now it reads each chain across them, and
+    /// handed to the drive store: from now it reads each chain across them, and
     /// appends and records under the root it is bound for alone
-    /// (a-root-left-refuses-every-write-of-history). A keeper of one root
+    /// (a-root-left-refuses-every-write-of-history). A drive store of one root
     /// alone reads across nothing more.
     fn across(&self, roots: &[RepositoryName]) {
         let _ = roots;
@@ -735,14 +735,14 @@ mod tests {
             }
         }
 
-        /// Each record the keeper is handed, a publish with its link whole,
+        /// Each record the drive store is handed, a publish with its link whole,
         /// a report, a refusal or a policy, and each answer it gives, a
         /// chain, reports and the store's sync with how each was read,
         /// reads back from the JSON they cross the serving process's
         /// socket in (residents-speak-json-lines-over-a-unix-socket,
         /// timbers-records-are-events-of-its-store-for-each-drive).
         #[test]
-        fn every_record_and_answer_of_the_keeper_reads_back_from_its_json(
+        fn every_record_and_answer_of_the_drive_store_reads_back_from_its_json(
             record in arbitrary::record(),
             chain in arbitrary::chain(),
             reports in arbitrary::held_reports(),

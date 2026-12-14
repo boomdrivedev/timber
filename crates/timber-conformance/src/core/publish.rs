@@ -23,7 +23,7 @@
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head); and
 //! the policy a landing declares: a landing's policy recorded before its
 //! version, a landing that touched no component recording its policy, a
-//! policy that cannot be read and a policy the keeper cannot hold each
+//! policy that cannot be read and a policy the drive store cannot hold each
 //! stopping no component, and a revision not landed recording no policy
 //! (timbers-records-are-events-of-its-store-for-each-drive,
 //! the-core-starts-nothing-after-an-offer-or-a-landing); and the
@@ -181,10 +181,10 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_policy_that_cannot_be_read,
         },
         Scenario {
-            name: "a policy the keeper cannot hold",
+            name: "a policy the drive store cannot hold",
             plays: None,
             cites: POLICY_CITES,
-            run: a_policy_the_keeper_cannot_hold,
+            run: a_policy_the_drive_store_cannot_hold,
         },
         Scenario {
             name: "a revision not landed records no policy",
@@ -662,7 +662,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
     assert_eq!(world.chain_calls(), [], "a chain was asked");
     assert!(
         world.only_publishes_and_policies_recorded(),
-        "the keeper recorded {:?}, not the publish and its policy alone",
+        "the drive store recorded {:?}, not the publish and its policy alone",
         world.records_given()
     );
     assert_eq!(world.target_calls(), [], "a target was asked");
@@ -776,7 +776,7 @@ fn a_revision_not_landed(world: &FakeWorld) {
     assert_eq!(
         world.records_given(),
         ["refusal"],
-        "the keeper did not record the refusal alone"
+        "the drive store did not record the refusal alone"
     );
     nothing_offered(world, "a revision not landed");
 }
@@ -1158,7 +1158,7 @@ fn channels_declared_or_not(world: &FakeWorld) {
         assert_eq!(w.chain_calls(), [], "{case}: a chain was asked");
         assert!(
             w.only_publishes_and_policies_recorded(),
-            "{case}: the keeper recorded {:?}, not the publish and its policy alone",
+            "{case}: the drive store recorded {:?}, not the publish and its policy alone",
             w.records_given()
         );
         assert_eq!(w.target_calls(), [], "{case}: a target was asked");
@@ -1729,7 +1729,7 @@ fn policy_unreadable(publish: &Publish, words: &str, seam: Seam, case: &str) {
 }
 
 /// A landing whose policy declares `srv` following `beta` and applied by
-/// the CI service `github-actions`, published: the keeper records the
+/// the CI service `github-actions`, published: the drive store records the
 /// policy before the version's publish, and the answer names it
 /// (timbers-records-are-events-of-its-store-for-each-drive).
 fn a_landings_policy_recorded(world: &FakeWorld) {
@@ -1748,9 +1748,9 @@ fn a_landings_policy_recorded(world: &FakeWorld) {
         "the policy was not recorded before the version's publish"
     );
     assert_eq!(
-        world.fakes.keeper.policies_recorded(),
+        world.fakes.drive_store.policies_recorded(),
         std::slice::from_ref(&policy),
-        "the keeper holds another policy than the landing's"
+        "the drive store holds another policy than the landing's"
     );
     assert_eq!(
         publish.policy,
@@ -1769,7 +1769,7 @@ fn a_landings_policy_recorded(world: &FakeWorld) {
 
 /// In a repository declaring `lib` and `app`, a revision that touched
 /// neither since its last release, whose policy declares `srv` of `lib`,
-/// published: every component unchanged, and the keeper holds the
+/// published: every component unchanged, and the drive store holds the
 /// policy. The repository's one undeclared component covers every path,
 /// so the scenario runs over a world of two components of its own.
 fn a_landing_that_touched_no_component(_: &FakeWorld) {
@@ -1793,8 +1793,8 @@ fn a_landing_that_touched_no_component(_: &FakeWorld) {
             .all(|(_, answer)| matches!(answer, Ok(Published::Unchanged { .. }))),
         "a component was not unchanged: {publish:?}"
     );
-    let held = world.fakes.keeper.policies_recorded();
-    assert_eq!(held.len(), 1, "the keeper holds {held:?}");
+    let held = world.fakes.drive_store.policies_recorded();
+    assert_eq!(held.len(), 1, "the drive store holds {held:?}");
     assert_eq!(held[0].revision, docs, "the policy names another revision");
     assert_eq!(
         held[0].installations,
@@ -1808,7 +1808,7 @@ fn a_landing_that_touched_no_component(_: &FakeWorld) {
 
 /// The policy's installations unreadable with `bad table`: the version is
 /// published, the policy answers unreadable with those words, and the
-/// keeper holds no policy and no refusal
+/// drive store holds no policy and no refusal
 /// (absent-refused-and-unreadable-are-three-answers).
 fn a_policy_that_cannot_be_read(world: &FakeWorld) {
     passing(world, &world.head);
@@ -1831,17 +1831,17 @@ fn a_policy_that_cannot_be_read(world: &FakeWorld) {
         Seam::Policy,
         "a policy that cannot be read",
     );
-    assert_eq!(world.fakes.keeper.policies_recorded(), []);
-    assert_eq!(world.fakes.keeper.refusals_recorded(), []);
+    assert_eq!(world.fakes.drive_store.policies_recorded(), []);
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
     assert_eq!(world.records_given(), ["publish"]);
 }
 
-/// The keeper's record of a policy unreadable with `disk full`: the
+/// The drive store's record of a policy unreadable with `disk full`: the
 /// version is published and its publish recorded, and the policy answers
 /// unreadable with those words.
-fn a_policy_the_keeper_cannot_hold(world: &FakeWorld) {
+fn a_policy_the_drive_store_cannot_hold(world: &FakeWorld) {
     passing(world, &world.head);
-    world.fakes.keeper.fault_recording(
+    world.fakes.drive_store.fault_recording(
         Recording::Policy,
         Fault::Unreadable("disk full".into()),
         Times::UntilHealed,
@@ -1857,17 +1857,17 @@ fn a_policy_the_keeper_cannot_hold(world: &FakeWorld) {
     policy_unreadable(
         &publish,
         "disk full",
-        Seam::Keeper,
-        "a policy the keeper cannot hold",
+        Seam::DriveStore,
+        "a policy the drive store cannot hold",
     );
-    let published = world.fakes.keeper.publishes_recorded();
-    assert_eq!(published.len(), 1, "the keeper holds {published:?}");
+    let published = world.fakes.drive_store.publishes_recorded();
+    assert_eq!(published.len(), 1, "the drive store holds {published:?}");
     assert_eq!(published[0].version, Version::new(VERSION));
-    assert_eq!(world.fakes.keeper.refusals_recorded(), []);
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
 }
 
 /// A revision the branch has not landed, published: the policy is asked
-/// nothing, and the keeper records the publish's refusal and no policy.
+/// nothing, and the drive store records the publish's refusal and no policy.
 fn a_revision_not_landed_records_no_policy(world: &FakeWorld) {
     world.outputs(
         &world.head,
@@ -1881,7 +1881,7 @@ fn a_revision_not_landed_records_no_policy(world: &FakeWorld) {
         "a revision not landed was published"
     );
     assert_eq!(world.fakes.policy.calls(), [], "the policy was asked");
-    assert_eq!(world.fakes.keeper.policies_recorded(), []);
+    assert_eq!(world.fakes.drive_store.policies_recorded(), []);
     assert_eq!(world.records_given(), ["refusal"]);
 }
 
@@ -1911,7 +1911,7 @@ fn required_of(kind: ClaimKind, check: Option<&str>, signer: &str) -> RequiredCl
 /// The world's acceptance requiring a verdict of `test` from the landing,
 /// its `beta` auto and its `stable` manual, bound to `beta`, requiring a
 /// review from `qa` and naming [`crate::world::CHUCK`] as its approver,
-/// published: the keeper records the policy before the version's publish,
+/// published: the drive store records the policy before the version's publish,
 /// each channel with its gate in the gate's words, the claims each version
 /// requires first, and the approver by its member id
 /// (a-stores-gate-records-use-the-gates-words).
@@ -1984,11 +1984,11 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
             approvers: vec![MemberId::new(crate::world::MEMBER)],
         },
     ];
-    let held = world.fakes.keeper.policies_recorded();
-    assert_eq!(held.len(), 1, "the keeper holds {held:?}");
+    let held = world.fakes.drive_store.policies_recorded();
+    assert_eq!(held.len(), 1, "the drive store holds {held:?}");
     assert_eq!(
         held[0].channels, gates,
-        "the keeper holds other gates than the landing's"
+        "the drive store holds other gates than the landing's"
     );
     assert_eq!(
         publish.policy,
@@ -2006,7 +2006,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
 
 /// The policy for the next audience the publish asks unreadable with `bad
 /// table`: the version is published, the publish's policy answers
-/// unreadable with those words, and the keeper holds no policy
+/// unreadable with those words, and the drive store holds no policy
 /// (absent-refused-and-unreadable-are-three-answers).
 fn a_gates_policy_that_cannot_be_read(world: &FakeWorld) {
     passing(world, &world.head);
@@ -2029,7 +2029,7 @@ fn a_gates_policy_that_cannot_be_read(world: &FakeWorld) {
         Seam::Policy,
         "a gate's policy that cannot be read",
     );
-    assert_eq!(world.fakes.keeper.policies_recorded(), []);
+    assert_eq!(world.fakes.drive_store.policies_recorded(), []);
     assert_eq!(world.records_given(), ["publish"]);
 }
 
@@ -2106,18 +2106,18 @@ fn a_versions_link(world: &FakeWorld) {
 
     // Recorded whole with the publish, and answered.
     let held = ok(
-        timber_seams::Keeper::published(&world.fakes.keeper, None),
-        "the keeper's publishes",
+        timber_seams::DriveStore::published(&world.fakes.drive_store, None),
+        "the drive store's publishes",
     );
-    assert_eq!(held.len(), 1, "the keeper holds {held:?}");
+    assert_eq!(held.len(), 1, "the drive store holds {held:?}");
     let kept = held[0]
         .link
         .as_ref()
-        .expect("the keeper's publish holds no link");
+        .expect("the drive store's publish holds no link");
     assert_eq!(
         timber_seams::canonical(kept),
         timber_seams::canonical(&envelope),
-        "the keeper's link is not the one beside the index, byte for byte"
+        "the drive store's link is not the one beside the index, byte for byte"
     );
     assert_eq!(
         *link_of(&published),

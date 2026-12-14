@@ -1,4 +1,4 @@
-//! The keeper's operations over timber's open store for a drive: a
+//! The drive store's operations over timber's open store for a drive: a
 //! promotion appended as one commit at the head the store's leader reads,
 //! each channel's chain read in commit order across the repository's
 //! roots, each publish, with its link whole, report and refusal recorded
@@ -57,7 +57,7 @@ use super::open::store_id;
 /// from its source, beside weir's `stores/` and not in it.
 pub const READ: &str = "read";
 
-/// What the keeper keeps for one repository: the root it is bound for,
+/// What the drive store keeps for one repository: the root it is bound for,
 /// under which it appends and records, and the repository's roots, oldest
 /// first, as the record of claimed versions names them, across which it
 /// reads each chain (a-root-left-refuses-every-write-of-history).
@@ -97,8 +97,8 @@ impl Keeping {
         match repository {
             Ok(repository) => Ok(Keeping::new(repository, roots)),
             Err(not) => Err(SeamError::unreadable(
-                &Source::new(Seam::Keeper, "drive"),
-                "the repository whose records the keeper keeps, by its landing's remote",
+                &Source::new(Seam::DriveStore, "drive"),
+                "the repository whose records the drive store keeps, by its landing's remote",
                 Some(said_of(not)),
             )),
         }
@@ -122,7 +122,7 @@ impl Keeping {
         }
     }
 
-    /// The root the keeper appends and records under.
+    /// The root the drive store appends and records under.
     pub fn bound(&self) -> &str {
         &self.bound
     }
@@ -202,7 +202,7 @@ pub fn read_of(
     }
 }
 
-/// The sync's health as the keeper answers it, each moment in seconds
+/// The sync's health as the drive store answers it, each moment in seconds
 /// since the Unix epoch.
 pub fn sync_of(health: &SyncHealth) -> StoreSync {
     match health {
@@ -245,31 +245,31 @@ fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
-/// The keeper over one open store, for one repository.
-pub struct StoreKeeper<'a> {
+/// The drive store over one open store, for one repository.
+pub struct LiveDriveStore<'a> {
     store: &'a OpenStore,
     keeping: &'a Keeping,
     reading: &'a Reading,
 }
 
-impl<'a> StoreKeeper<'a> {
-    /// The keeper of `keeping`'s records in `store`, read as `reading`
+impl<'a> LiveDriveStore<'a> {
+    /// The drive store of `keeping`'s records in `store`, read as `reading`
     /// says.
     pub fn new(
         store: &'a OpenStore,
         keeping: &'a Keeping,
         reading: &'a Reading,
-    ) -> StoreKeeper<'a> {
-        StoreKeeper {
+    ) -> LiveDriveStore<'a> {
+        LiveDriveStore {
             store,
             keeping,
             reading,
         }
     }
 
-    /// The keeper's source: the keeper's seam, timber's store for the drive.
+    /// The drive store's source: the drive store's seam, timber's store for the drive.
     pub fn source(&self) -> Source {
-        Source::new(Seam::Keeper, format!("drive, {}", self.store.id()))
+        Source::new(Seam::DriveStore, format!("drive, {}", self.store.id()))
     }
 
     fn unreadable(&self, what: impl Into<String>, said: impl Into<String>) -> SeamError {
@@ -1080,7 +1080,7 @@ fn named_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<Option<&'r 
 }
 
 /// The store's word for a refusal's seam. Version 1 of the store's schema
-/// names the keeper's seam `ledger`, so the keeper's refusals are written
+/// names the drive store's seam `ledger`, so the drive store's refusals are written
 /// with that word, as the store's events already hold it and the cloud
 /// checks each event against version 1; each other seam is written as
 /// its own.
@@ -1093,14 +1093,14 @@ fn source_seam(seam: Seam) -> v1::SourceSeam {
         Seam::Policy => v1::SourceSeam::Policy,
         Seam::Projection => v1::SourceSeam::Projection,
         Seam::Target => v1::SourceSeam::Target,
-        Seam::Keeper => v1::SourceSeam::Ledger,
+        Seam::DriveStore => v1::SourceSeam::Ledger,
         Seam::History => v1::SourceSeam::History,
         Seam::Host => v1::SourceSeam::Host,
     }
 }
 
 /// The seam a refusal's source names in the store's words, read back as
-/// [`source_seam`] writes it: the schema's `ledger` is the keeper.
+/// [`source_seam`] writes it: the schema's `ledger` is the drive store.
 fn seam_of(seam: &v1::SourceSeam) -> Seam {
     match seam {
         v1::SourceSeam::Store => Seam::Store,
@@ -1110,7 +1110,7 @@ fn seam_of(seam: &v1::SourceSeam) -> Seam {
         v1::SourceSeam::Policy => Seam::Policy,
         v1::SourceSeam::Projection => Seam::Projection,
         v1::SourceSeam::Target => Seam::Target,
-        v1::SourceSeam::Ledger => Seam::Keeper,
+        v1::SourceSeam::Ledger => Seam::DriveStore,
         v1::SourceSeam::History => Seam::History,
         v1::SourceSeam::Host => Seam::Host,
     }
@@ -1275,8 +1275,8 @@ mod tests {
                 Keeping::new(&repository("Site"), &[]),
             );
             let (app, site) = (
-                StoreKeeper::new(&store, &app, &reading),
-                StoreKeeper::new(&store, &site, &reading),
+                LiveDriveStore::new(&store, &app, &reading),
+                LiveDriveStore::new(&store, &site, &reading),
             );
             assert!(matches!(app.signed_policies(), Err(SeamError::Absent(_))));
             for made in [signed("a"), signed("a"), signed("b")] {
@@ -1309,7 +1309,7 @@ mod tests {
             let store = opened(&kit).await;
             let reading = Reading::new(kit.state(), &local(), false);
             let keeping = Keeping::new(&repository("App"), &[]);
-            let keeper = StoreKeeper::new(&store, &keeping, &reading);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
             let refused = ActRefused {
                 act: Act::Policy,
                 branch: Some(Branch::new("main")),
@@ -1323,11 +1323,11 @@ mod tests {
                 words: "alice's signed policy counts for no channel".into(),
                 at: 1_793_000_000,
             };
-            keeper
+            drive_store
                 .record(&Record::Refusal(refused.clone()))
                 .await
                 .unwrap();
-            assert_eq!(keeper.refusals(), Ok(vec![refused]));
+            assert_eq!(drive_store.refusals(), Ok(vec![refused]));
         });
     }
 
@@ -1341,8 +1341,8 @@ mod tests {
                 Keeping::new(&repository("Site"), &[]),
             );
             let (app, site) = (
-                StoreKeeper::new(&store, &app, &reading),
-                StoreKeeper::new(&store, &site, &reading),
+                LiveDriveStore::new(&store, &app, &reading),
+                LiveDriveStore::new(&store, &site, &reading),
             );
             app.record(&Record::Policy(policy("4f2a9c1", "srv", None)))
                 .await
@@ -1375,11 +1375,11 @@ mod tests {
                 .unwrap();
             let keeping = Keeping::new(&repository("App"), &[]);
             let reading = Reading::new(kit.state(), &local(), false);
-            let keeper = StoreKeeper::new(&store, &keeping, &reading);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&link.envelope.0)
                 .unwrap();
-            match keeper.published(None) {
+            match drive_store.published(None) {
                 Err(SeamError::Unreadable(u)) => {
                     let said = u.said.unwrap_or_default();
                     assert!(said.contains("the publish of 0.2.0 of lib"), "{said}");
@@ -1392,12 +1392,12 @@ mod tests {
     }
 
     #[test]
-    fn the_keepers_seam_is_written_in_the_schemas_word_and_read_back_as_the_keeper() {
+    fn the_drive_stores_seam_is_written_in_the_schemas_word_and_read_back_as_the_drive_store() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let keeping = Keeping::new(&repository("App"), &[]);
             let reading = Reading::new(kit.state(), &local(), false);
-            let keeper = StoreKeeper::new(&store, &keeping, &reading);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
             let refused = ActRefused {
                 act: Act::Promote,
                 branch: None,
@@ -1407,11 +1407,11 @@ mod tests {
                 channel: Some(ChannelName::new("stable")),
                 installation: None,
                 index: None,
-                source: Source::new(Seam::Keeper, "drive, timber_local"),
+                source: Source::new(Seam::DriveStore, "drive, timber_local"),
                 words: "the promotion is not after the head".into(),
                 at: 1_700_000_000,
             };
-            keeper
+            drive_store
                 .record(&Record::Refusal(refused.clone()))
                 .await
                 .unwrap();
@@ -1426,9 +1426,9 @@ mod tests {
                 other => other.clone(),
             };
             assert_eq!(source["seam"], "ledger", "{source}");
-            let held = keeper.refusals().unwrap();
+            let held = drive_store.refusals().unwrap();
             assert_eq!(held, vec![refused]);
-            assert_eq!(held[0].source.seam, Seam::Keeper);
+            assert_eq!(held[0].source.seam, Seam::DriveStore);
         });
     }
 
@@ -1438,7 +1438,7 @@ mod tests {
             let store = opened(&kit).await;
             let keeping = Keeping::new(&repository("App"), &[]);
             let reading = Reading::new(kit.state(), &local(), false);
-            let keeper = StoreKeeper::new(&store, &keeping, &reading);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
             let made = [
                 (
                     policy("a1", "srv", Some(AppliedBy::Ci("github-actions".into()))),
@@ -1455,7 +1455,7 @@ mod tests {
                 (policy("d4", "srv", None), Value::Null),
             ];
             for (policy, _) in &made {
-                keeper
+                drive_store
                     .record(&Record::Policy(policy.clone()))
                     .await
                     .unwrap();
@@ -1466,7 +1466,7 @@ mod tests {
                 assert_eq!(installations[0]["applied_by"], *applied_by, "{row:?}");
             }
             assert_eq!(
-                keeper.policies(),
+                drive_store.policies(),
                 Ok(made.iter().map(|(policy, _)| policy.clone()).collect())
             );
         });
@@ -1479,13 +1479,13 @@ mod tests {
         policy
     }
 
-    /// The keeper of `App` in `store`, recording each of `made` in order.
+    /// The drive store of `App` in `store`, recording each of `made` in order.
     async fn recorded(kit: &Kit, store: &OpenStore, made: &[DeclaredPolicy]) {
         let keeping = Keeping::new(&repository("App"), &[]);
         let reading = Reading::new(kit.state(), &local(), false);
-        let keeper = StoreKeeper::new(store, &keeping, &reading);
+        let drive_store = LiveDriveStore::new(store, &keeping, &reading);
         for policy in made {
-            keeper
+            drive_store
                 .record(&Record::Policy(policy.clone()))
                 .await
                 .unwrap();
@@ -1496,7 +1496,7 @@ mod tests {
     fn held(kit: &Kit, store: &OpenStore) -> SeamResult<Vec<DeclaredPolicy>> {
         let keeping = Keeping::new(&repository("App"), &[]);
         let reading = Reading::new(kit.state(), &local(), false);
-        StoreKeeper::new(store, &keeping, &reading).policies()
+        LiveDriveStore::new(store, &keeping, &reading).policies()
     }
 
     #[test]

@@ -439,7 +439,7 @@ fn head_moved(
     to: &Digest,
 ) {
     let chain = ok(
-        timber_seams::Keeper::chain(&world.fakes.keeper, &channel(STABLE)),
+        timber_seams::DriveStore::chain(&world.fakes.drive_store, &channel(STABLE)),
         "stable's chain",
     )
     .claims;
@@ -476,8 +476,8 @@ fn head_moved(
         "the head's sign",
     );
     ok(
-        timber_seams::Keeper::append(
-            &world.fakes.keeper,
+        timber_seams::DriveStore::append(
+            &world.fakes.drive_store,
             &channel(STABLE),
             &envelope,
             predecessor.as_ref(),
@@ -487,7 +487,7 @@ fn head_moved(
 }
 
 /// That the apply was refused for `why`, the target asked nothing and
-/// the keeper recording a refusal of the act `apply`.
+/// the drive store recording a refusal of the act `apply`.
 fn stopped(world: &FakeWorld, why: Why) {
     let target = target(world);
     let asked = ops(&target).len();
@@ -497,13 +497,13 @@ fn stopped(world: &FakeWorld, why: Why) {
     }
     assert_eq!(ops(&target).len(), asked, "the target was asked");
     let refusals = ok(
-        timber_seams::Keeper::refusals(&world.fakes.keeper),
+        timber_seams::DriveStore::refusals(&world.fakes.drive_store),
         "the refusals",
     );
     assert_eq!(
         refusals.last().map(|r| r.act),
         Some(timber_seams::Act::Apply),
-        "the keeper recorded no refusal of the apply: {refusals:?}"
+        "the drive store recorded no refusal of the apply: {refusals:?}"
     );
 }
 
@@ -586,7 +586,7 @@ fn an_empty_channel(world: &FakeWorld) {
         .policy
         .declares_at(&world.head, cache_on(channel("beta"), TARGET));
     let a = absent(applied(world), "an apply of an installation following beta");
-    assert_eq!(a.source.seam, Seam::Keeper, "{a:?}");
+    assert_eq!(a.source.seam, Seam::DriveStore, "{a:?}");
     assert!(
         a.what.contains("beta"),
         "the answer did not name beta: {a:?}"

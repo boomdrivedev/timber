@@ -14,10 +14,10 @@
 //! | a projection | [`FakeProjection`] | its ecosystem, the name each output takes, whether it packs cache entries, the build identities it holds no archive for, each checkout's pins, each render of artifacts |
 //! | a target | [`FakeTarget`] | per installation, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
 //! | the maker of targets from definitions | [`FakeAdapters`] | per adapter's name, the fake target it makes or the words it refuses with, and each name and definition handed |
-//! | the keeper | [`FakeKeeper`] | per channel and its component, a chain of promotion claims |
+//! | the drive store | [`FakeDriveStore`] | per channel and its component, a chain of promotion claims |
 //!
 //! Beside them, [`FakeRoots`] answers the binding's roots: the root a
-//! test binds, none by default, and a store and a keeper per root left.
+//! test binds, none by default, and a store and a drive store per root left.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
 //! fake shares: every clone is a view of the same state, so a test keeps
@@ -40,7 +40,7 @@ use std::collections::BTreeMap;
 use timber_seams::{Ecosystem, Seams, TargetProfile};
 
 pub mod build;
-pub mod keeper;
+pub mod drive_store;
 pub mod landing;
 pub mod policy;
 pub mod projection;
@@ -52,7 +52,7 @@ pub mod store;
 pub mod target;
 
 pub use build::*;
-pub use keeper::*;
+pub use drive_store::*;
 pub use landing::*;
 pub use policy::*;
 pub use projection::*;
@@ -75,7 +75,7 @@ pub struct Fakes {
     pub landing: FakeLanding,
     pub signer: FakeSigner,
     pub policy: FakePolicy,
-    pub keeper: FakeKeeper,
+    pub drive_store: FakeDriveStore,
     pub projections: BTreeMap<Ecosystem, FakeProjection>,
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
     pub adapters: FakeAdapters,
@@ -98,7 +98,7 @@ impl Fakes {
             landing: FakeLanding::new(),
             signer: FakeSigner::new(),
             policy: FakePolicy::new(),
-            keeper: FakeKeeper::new(),
+            drive_store: FakeDriveStore::new(),
             projections: BTreeMap::new(),
             targets: BTreeMap::new(),
             adapters: FakeAdapters::new(),
@@ -127,7 +127,7 @@ impl Fakes {
             build: Box::new(self.build.clone()),
             landing: Box::new(self.landing.clone()),
             policy: Box::new(self.policy.clone()),
-            keeper: Box::new(self.keeper.clone()),
+            drive_store: Box::new(self.drive_store.clone()),
             signers: vec![Box::new(self.signer.clone())],
             projections: self
                 .projections

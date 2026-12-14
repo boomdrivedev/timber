@@ -5,8 +5,8 @@
 //! (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 //! a-channel-is-its-component-and-its-name,
 //! each-seam-is-reached-through-one-interface). Each move, the policy's
-//! or a person's, brings it into the keeper before its first append to a
-//! channel the keeper holds none of
+//! or a person's, brings it into the drive store before its first append to a
+//! channel the drive store holds none of
 //! (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
 
 use timber_seams::{

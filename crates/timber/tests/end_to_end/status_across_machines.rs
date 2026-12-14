@@ -263,17 +263,17 @@ impl Two {
         )
     }
 
-    /// The keeper's place: the drive's store in the state directory
+    /// The drive store's place: the drive's store in the state directory
     /// both machines share.
-    fn place(&self) -> bindings::KeeperPlace {
-        bindings::KeeperPlace {
+    fn place(&self) -> bindings::DriveStorePlace {
+        bindings::DriveStorePlace {
             state: self.state.join("timber"),
             accounts: None,
             start: std::sync::Arc::new(|| panic!("a test started a serving process")),
         }
     }
 
-    /// Machine A's binding for `command`; its keeper holds the drive's
+    /// Machine A's binding for `command`; its drive store holds the drive's
     /// store from its first operation until it is dropped, as a command
     /// does.
     fn bind_a(&self, command: For) -> SeamResult<Binding> {
@@ -283,7 +283,7 @@ impl Two {
             None,
             &self.a.path,
             command,
-            &timber::profiles::keeper::drive::open::local(),
+            &timber::profiles::drive_store::drive::open::local(),
             &self.place(),
         )
     }
@@ -298,7 +298,7 @@ impl Two {
             None,
             &self.b.path,
             For::Status,
-            &timber::profiles::keeper::drive::open::local(),
+            &timber::profiles::drive_store::drive::open::local(),
             &self.place(),
         )
     }
@@ -356,7 +356,7 @@ fn serve_b(two: &Two) -> SocketAddr {
         &host,
         &repository,
         &two.b.path,
-        &timber::profiles::keeper::drive::open::local(),
+        &timber::profiles::drive_store::drive::open::local(),
     )
     .unwrap();
     let address = free();

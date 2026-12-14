@@ -195,7 +195,7 @@ impl Host {
         )
     }
 
-    /// The host's binding for a verify, its keeper the drive `local`'s
+    /// The host's binding for a verify, its drive store the drive `local`'s
     /// store in the host's state directory, as the binary's is.
     fn binding(&self) -> timber::Binding {
         bindings::bind_in(
@@ -204,8 +204,8 @@ impl Host {
             None,
             &self.repo().path,
             For::Verify,
-            &timber::profiles::keeper::drive::open::local(),
-            &bindings::KeeperPlace {
+            &timber::profiles::drive_store::drive::open::local(),
+            &bindings::DriveStorePlace {
                 state: self.state.join("timber"),
                 accounts: None,
                 start: std::sync::Arc::new(|| panic!("a test's read started a serving process")),
@@ -228,8 +228,8 @@ impl Host {
             None,
             &self.repo().path,
             For::Apply,
-            &timber::profiles::keeper::drive::open::local(),
-            &bindings::KeeperPlace {
+            &timber::profiles::drive_store::drive::open::local(),
+            &bindings::DriveStorePlace {
                 state: self.state.join("timber"),
                 accounts: None,
                 start: std::sync::Arc::new(|| panic!("a test's apply started a serving process")),
@@ -274,7 +274,7 @@ impl Host {
     /// Whether `beta`'s chain holds no promotion.
     fn beta_unmoved(&self) -> bool {
         matches!(
-            self.binding().seams.keeper.chain(&beta()),
+            self.binding().seams.drive_store.chain(&beta()),
             Err(SeamError::Absent(_))
         )
     }
@@ -343,7 +343,7 @@ fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
     // beta's chain holds the one move, by main's workflow identity: its
     // promotion carries a certificate for the job's identity.
     let binding = host.binding();
-    let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.keeper.as_ref(), &beta())
+    let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.drive_store.as_ref(), &beta())
     else {
         panic!("beta's chain does not read")
     };
@@ -351,7 +351,7 @@ fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
     assert_eq!(head.to.index, index);
     assert_eq!(head.asked_by, Some(SignerId::new(MAIN)));
     assert_eq!(head.asker, Some(Asker::Ci));
-    let envelope = binding.seams.keeper.chain(&beta()).unwrap().claims[0].clone();
+    let envelope = binding.seams.drive_store.chain(&beta()).unwrap().claims[0].clone();
     let identity = certified(&envelope);
     assert!(
         identity.contains(&StandIn::identity_on("refs/heads/main")),

@@ -208,7 +208,7 @@ fn overview_html(body: &mut String, overview: &Overview, drive: Option<&DriveId>
     published(body, &overview.published);
 }
 
-/// The drive status read, its store, and the store's sync as the keeper
+/// The drive status read, its store, and the store's sync as the drive store
 /// gives it, as the command line says them: no backend; or whether it is
 /// connected and how many events wait to go, with its last failure, the
 /// cloud's refusal of its token and of a push, each with when and its own

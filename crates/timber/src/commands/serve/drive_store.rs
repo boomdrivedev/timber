@@ -2,8 +2,8 @@
 //! (timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers):
 //! the store of each drive a command asks of it, opened with its backend
 //! where an account's `host.toml` names the drive and synced on a runtime
-//! of the process's own; each ask over `keeper.sock`, one JSON line each
-//! after the `hello`, answered by the keeper in the store's leader under
+//! of the process's own; each ask over `drive-store.sock`, one JSON line each
+//! after the `hello`, answered by the drive store in the store's leader under
 //! the store's one lock, so an append's read of the head and its commit
 //! are one step; and whether an event of a store it leads waits to sync,
 //! which keeps the process from ending
@@ -23,9 +23,9 @@ use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
 
-use crate::profiles::keeper::drive::keeper::{Keeping, Reading, StoreKeeper};
-use crate::profiles::keeper::drive::open::{self, Accounts};
-use crate::profiles::keeper::drive::protocol::{answer, Answer, Asked, Hello};
+use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
+use crate::profiles::drive_store::drive::open::{self, Accounts};
+use crate::profiles::drive_store::drive::protocol::{answer, Answer, Asked, Hello};
 
 /// How long the serving process waits for a store a command holds alone
 /// before it answers that store unreadable.
@@ -50,7 +50,7 @@ pub struct Leading {
 }
 
 fn source() -> Source {
-    Source::new(Seam::Keeper, "serve")
+    Source::new(Seam::DriveStore, "serve")
 }
 
 impl Leading {
@@ -110,7 +110,7 @@ impl Leading {
         Ok(led)
     }
 
-    /// `asked` answered by the keeper of its repository in its drive's
+    /// `asked` answered by the drive store of its repository in its drive's
     /// store, under the store's one lock.
     pub fn ask(&self, asked: Asked) -> SeamResult<serde_json::Value> {
         let drive = open::drive(Some(&asked.drive), None)?;
@@ -118,8 +118,8 @@ impl Leading {
         let store = led.lock().unwrap_or_else(PoisonError::into_inner);
         let keeping = Keeping::new(&asked.repository, &asked.roots);
         let reading = Reading::new(&self.state, &drive, false);
-        let keeper = StoreKeeper::new(&store, &keeping, &reading);
-        self.runtime.block_on(answer(&keeper, asked.ask))
+        let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+        self.runtime.block_on(answer(&drive_store, asked.ask))
     }
 
     /// Whether an event of a store this process leads waits to go to its
@@ -138,7 +138,7 @@ impl Leading {
         stores.keys().cloned().collect()
     }
 
-    /// One connection on `keeper.sock`: the `hello` first, then each line
+    /// One connection on `drive-store.sock`: the `hello` first, then each line
     /// asked answered with one line, until the asker closes it. A line
     /// that is no ask is answered unreadable with the parser's words.
     pub fn serve(&self, stream: UnixStream) -> io::Result<()> {
@@ -199,9 +199,9 @@ mod tests {
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
 
     use super::*;
-    use crate::profiles::keeper::drive::alone::Alone;
-    use crate::profiles::keeper::drive::open::{local, HOST_TOML};
-    use crate::profiles::keeper::drive::protocol::Ask;
+    use crate::profiles::drive_store::drive::alone::Alone;
+    use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
+    use crate::profiles::drive_store::drive::protocol::Ask;
 
     fn app() -> RepositoryName {
         RepositoryName {
@@ -234,7 +234,7 @@ mod tests {
     }
 
     /// A connection served by `leading` on a thread of its own, as
-    /// `keeper.sock` serves each: the asker's end, its `hello` read.
+    /// `drive-store.sock` serves each: the asker's end, its `hello` read.
     fn connected(leading: &Arc<Leading>) -> (BufReader<UnixStream>, UnixStream) {
         let (asker, served) = UnixStream::pair().unwrap();
         let leading = Arc::clone(leading);
@@ -329,8 +329,8 @@ mod tests {
             state.path(),
             &local(),
             None,
-            crate::profiles::keeper::drive::keeper::Keeping::new(&app(), &[]),
-            crate::profiles::keeper::drive::keeper::Reading::new(state.path(), &local(), false),
+            crate::profiles::drive_store::drive::live::Keeping::new(&app(), &[]),
+            crate::profiles::drive_store::drive::live::Reading::new(state.path(), &local(), false),
         );
         assert!(
             matches!(alone, Err(OpenError::Held(_))),

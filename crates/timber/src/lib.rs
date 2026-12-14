@@ -15,7 +15,7 @@
 //! the repository's policy file ([`bindings`]): on a host with no
 //! bindings file they answer absent naming it, and a broken one
 //! unreadable, each in its own form and with its own exit. `status` is
-//! bound to the landing, the policy, the keeper and the store, opened and
+//! bound to the landing, the policy, the drive store and the store, opened and
 //! never made, a store that cannot be opened answering every operation
 //! with the opening's words, and every signer verify-only, reaching no
 //! service; on a host with no bindings file, to the givens
@@ -23,9 +23,9 @@
 //! cannot make is its channels' answer, and the host's record answers
 //! beside it
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-//! `policy` is bound to the landing, the policy and the keeper, with no
+//! `policy` is bound to the landing, the policy and the drive store, with no
 //! store and no signer, and a binding it cannot make is its answer.
-//! `apply` is bound to the landing, the policy and the keeper, signing
+//! `apply` is bound to the landing, the policy and the drive store, signing
 //! its report as the host's signer, with the store opened and never made
 //! and every target profile built beside it, and a binding it cannot make
 //! is its answer. `timber serve` is the host's one serving process,
@@ -89,7 +89,7 @@ pub enum Command {
     /// drive's export under the trusted root --trust gives alone.
     Verify(commands::verify::VerifyArgs),
     /// Where each channel is and the promotions that put it there, from
-    /// the keeper, beside the versions this host published, from its own
+    /// the drive store, beside the versions this host published, from its own
     /// record.
     Status(commands::status::StatusArgs),
     /// Render the cache entries a landed revision's passing verdicts name
@@ -148,7 +148,7 @@ impl Command {
     }
 
     /// The binding the command is made in the repository at `at`, from
-    /// the host's bindings file, its keeper the store of the drive it
+    /// the host's bindings file, its drive store the store of the drive it
     /// names, else `TIMBER_DRIVE`'s, else `local`'s: none for serve, which
     /// binds each request's checkout itself.
     pub fn binding(&self, at: &Path) -> SeamResult<Binding> {
@@ -197,7 +197,7 @@ impl Command {
 /// policy file names no signer for.
 pub struct Binding {
     pub seams: Seams,
-    /// The drive whose store the keeper is: the one the command names,
+    /// The drive whose store the drive store is: the one the command names,
     /// or, for a page, the one its repository's entry names
     /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
     pub drive: weir_resident::store::DriveId,

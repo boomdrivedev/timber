@@ -1,4 +1,4 @@
-//! What a command and the serving process say over `keeper.sock`, the
+//! What a command and the serving process say over `drive-store.sock`, the
 //! socket the serving process leads timber's stores on: JSON lines, the
 //! serving process's `hello` with the protocol's version first, then each
 //! ask of one drive's store for one repository and its answer, one line
@@ -12,11 +12,11 @@ use timber_seams::{
     SeamResult,
 };
 
-use super::keeper::StoreKeeper;
+use super::live::LiveDriveStore;
 
 /// The socket in timber's state folder the serving process leads the
 /// stores on.
-pub const SOCKET: &str = "keeper.sock";
+pub const SOCKET: &str = "drive-store.sock";
 
 /// The version of the protocol, which the `hello` names: an asker that
 /// speaks another asks nothing of it. Version 2 takes the record of a
@@ -26,13 +26,15 @@ pub const SOCKET: &str = "keeper.sock";
 /// unknown fields without refusal. Version 4 names the installation in
 /// its records and its asks under the keys `installation` and
 /// `installations`, which a serving process of version 3 cannot read.
-/// Version 6 names the keeper's seam `keeper` in each answer's source,
-/// names the promotion a refused append was given beside the claim at the
-/// head, and takes the record of a signed policy and the ask
+/// Version 6 names the promotion a refused append was given beside the
+/// claim at the head, and takes the record of a signed policy and the ask
 /// `signed_policies`, which a command or a serving process of version 5 or
 /// before cannot read
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
-pub const PROTOCOL: u32 = 6;
+/// Version 7 names the drive store's seam `drive_store` in each answer's
+/// source, which a command or a serving process of version 6 cannot read,
+/// and is spoken on `drive-store.sock`.
+pub const PROTOCOL: u32 = 7;
 
 /// The serving process's first line: timber's name and the protocol's
 /// version.
@@ -52,7 +54,7 @@ impl Hello {
     }
 }
 
-/// One of the keeper's operations.
+/// One of the drive store's operations.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Ask {
@@ -99,8 +101,8 @@ pub struct Answer {
     pub answer: SeamResult<Value>,
 }
 
-/// `ask` answered by `keeper`, each answer in its machine-readable form.
-pub async fn answer(keeper: &StoreKeeper<'_>, ask: Ask) -> SeamResult<Value> {
+/// `ask` answered by `drive_store`, each answer in its machine-readable form.
+pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Value> {
     fn value(answer: impl Serialize) -> Value {
         serde_json::to_value(answer).expect("a seam's answer is plain data")
     }
@@ -110,22 +112,22 @@ pub async fn answer(keeper: &StoreKeeper<'_>, ask: Ask) -> SeamResult<Value> {
             promotion,
             predecessor,
         } => value(
-            keeper
+            drive_store
                 .append(&channel, &promotion, predecessor.as_ref())
                 .await?,
         ),
-        Ask::Chain { channel } => value(keeper.chain(&channel)?),
-        Ask::Record { record } => value(keeper.record(&record).await?),
-        Ask::Published { component } => value(keeper.published(component.as_ref())?),
+        Ask::Chain { channel } => value(drive_store.chain(&channel)?),
+        Ask::Record { record } => value(drive_store.record(&record).await?),
+        Ask::Published { component } => value(drive_store.published(component.as_ref())?),
         Ask::Reports {
             installation,
             component,
-        } => value(keeper.reports(&installation, &component)?),
-        Ask::Refusals => value(keeper.refusals()?),
-        Ask::Policies => value(keeper.policies()?),
-        Ask::SignedPolicies => value(keeper.signed_policies()?),
-        Ask::Sync => value(keeper.sync()?),
-        Ask::Read => value(keeper.read_now()?),
+        } => value(drive_store.reports(&installation, &component)?),
+        Ask::Refusals => value(drive_store.refusals()?),
+        Ask::Policies => value(drive_store.policies()?),
+        Ask::SignedPolicies => value(drive_store.signed_policies()?),
+        Ask::Sync => value(drive_store.sync()?),
+        Ask::Read => value(drive_store.read_now()?),
     })
 }
 
@@ -134,12 +136,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_6() {
+    fn the_hello_names_protocol_7() {
         assert_eq!(
             serde_json::to_value(Hello::ours()).unwrap(),
-            serde_json::json!({ "hello": "timber", "protocol": 6 })
+            serde_json::json!({ "hello": "timber", "protocol": 7 })
         );
-        for before in [1, 2, 3, 4, 5] {
+        for before in [1, 2, 3, 4, 5, 6] {
             let hello: Hello = serde_json::from_value(
                 serde_json::json!({ "hello": "timber", "protocol": before }),
             )

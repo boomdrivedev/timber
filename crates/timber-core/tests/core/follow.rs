@@ -8,11 +8,12 @@ use crate::world::{version_of, World};
 use serde_json::{json, Value};
 use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{Newest, PromoteAsk, Promoted, Published, Reported, To};
-use timber_fakes::{FakeSigner, KeeperOp, SignerOp, StoreOp};
+use timber_fakes::{DriveStoreOp, FakeSigner, SignerOp, StoreOp};
 use timber_seams::{
     Act, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredInstallation, Digest, InstallationName, Keeper, NamedSigner, Promotion,
-    Required, RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
+    ComponentName, DeclaredInstallation, Digest, DriveStore, InstallationName, NamedSigner,
+    Promotion, Required, RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version,
+    Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -227,12 +228,12 @@ fn move_to(world: &World, to: To, at: u64) {
 /// `stable` moved to `version` at `index` at `at` by a person's move
 /// `chuck` signed, appended at the head of its chain, the first move of
 /// one it holds none of, as a host holding the
-/// keeper's credential appends it, with no check: a person's move of a
+/// drive store's credential appends it, with no check: a person's move of a
 /// channel bound to no other counts at no check where the version was
 /// built away from main's runs, and a channel bound to `stable` reads its
 /// chain for the versions it held.
 fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64) {
-    let chain = match world.fakes.keeper.chain(&of("stable")) {
+    let chain = match world.fakes.drive_store.chain(&of("stable")) {
         Ok(chain) => chain.claims,
         Err(SeamError::Absent(_)) => vec![],
         Err(not) => panic!("stable's chain answered {not:?}"),
@@ -265,8 +266,8 @@ fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64)
             &SignerId::new(world::CHUCK),
         )
         .unwrap();
-    Keeper::append(
-        &world.fakes.keeper,
+    DriveStore::append(
+        &world.fakes.drive_store,
         &of("stable"),
         &envelope,
         promotion.predecessor.as_ref(),
@@ -279,7 +280,7 @@ fn to(version: &str) -> To {
 }
 
 /// A report of `installation` of `lib` running `version` at `index`, from
-/// an apply at `at`, signed by `signer`, recorded through the keeper and
+/// an apply at `at`, signed by `signer`, recorded through the drive store and
 /// attached to the index, as an apply makes it.
 fn report(
     world: &World,
@@ -308,8 +309,8 @@ fn report(
         world.head.clone()
     };
     let envelope = theirs.sign(&report.claim(revision), &id).unwrap();
-    timber_seams::Keeper::record(
-        &world.fakes.keeper,
+    timber_seams::DriveStore::record(
+        &world.fakes.drive_store,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
             component: report.component.clone(),
@@ -358,7 +359,7 @@ fn moved_to(answer: &SeamResult<After>) -> (Version, Digest) {
 }
 
 fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
-    match world.fakes.keeper.chain(channel) {
+    match world.fakes.drive_store.chain(channel) {
         Ok(chain) => chain
             .claims
             .iter()
@@ -380,9 +381,9 @@ fn refused(answer: SeamResult<After>) -> Why {
 /// fake's calls.
 fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
     (
-        world.fakes.keeper.calls()[before.0..]
+        world.fakes.drive_store.calls()[before.0..]
             .iter()
-            .filter(|c| c.op == KeeperOp::Append)
+            .filter(|c| c.op == DriveStoreOp::Append)
             .count(),
         world.fakes.signer.calls()[before.1..]
             .iter()
@@ -393,7 +394,7 @@ fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
 
 fn counts(world: &World) -> (usize, usize) {
     (
-        world.fakes.keeper.calls().len(),
+        world.fakes.drive_store.calls().len(),
         world.fakes.signer.calls().len(),
     )
 }
@@ -474,7 +475,10 @@ fn a_head_that_did_not_land_is_refused_and_recorded_naming_no_channel() {
     let Two { world, .. } = two();
     after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
     let later = world.repo.touch("feat: lib again", &["crates/lib"]);
-    let (before, refusals) = (counts(&world), world.fakes.keeper.refusals_recorded().len());
+    let (before, refusals) = (
+        counts(&world),
+        world.fakes.drive_store.refusals_recorded().len(),
+    );
 
     let Err(SeamError::Refused(r)) = followed(&world, 1) else {
         panic!("a head that did not land was followed")
@@ -486,7 +490,7 @@ fn a_head_that_did_not_land_is_refused_and_recorded_naming_no_channel() {
             revision: later.clone(),
         }
     );
-    let recorded = world.fakes.keeper.refusals_recorded()[refusals..].to_vec();
+    let recorded = world.fakes.drive_store.refusals_recorded()[refusals..].to_vec();
     let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
     assert_eq!(recorded.act, Act::Promote);
     assert_eq!(recorded.branch, Some(Branch::new("main")));
@@ -526,15 +530,20 @@ fn two_installations_that_disagree_hold_the_channel_naming_each_and_nothing_is_w
 }
 
 #[test]
-fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_the_keeper() {
+fn reports_the_drive_store_answers_as_last_read_hold_the_channel_unreadable_naming_the_drive_store()
+{
     let Two { world, first, .. } = two();
     after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
-    // The keeper answered srv's reports once; then its source stops
+    // The drive store answered srv's reports once; then its source stops
     // answering, and it answers them as last read.
-    world.fakes.keeper.reports(&inst("srv"), &lib()).unwrap();
-    world.fakes.keeper.unreachable("not connected");
+    world
+        .fakes
+        .drive_store
+        .reports(&inst("srv"), &lib())
+        .unwrap();
+    world.fakes.drive_store.unreachable("not connected");
     let before = counts(&world);
 
     let answer = only(followed(&world, AT + HOUR), "second");
@@ -545,7 +554,7 @@ fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_th
     assert_eq!(reports[0].0, inst("srv"));
     match &reports[0].1 {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, timber_seams::Seam::Keeper, "{u:?}");
+            assert_eq!(u.source.seam, timber_seams::Seam::DriveStore, "{u:?}");
             assert_eq!(u.said.as_deref(), Some("not connected"));
             assert!(u.what.contains("as last read"), "{}", u.what);
         }
@@ -582,11 +591,11 @@ fn the_policys_refused_move_on_reports_is_recorded_naming_the_policys_revision_a
     );
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
-    let before = world.fakes.keeper.refusals_recorded().len();
+    let before = world.fakes.drive_store.refusals_recorded().len();
     let answer = only(followed(&world, AT + HOUR), "second");
     let words = answer.as_ref().unwrap_err().to_string();
     refused(answer);
-    let refusals = world.fakes.keeper.refusals_recorded();
+    let refusals = world.fakes.drive_store.refusals_recorded();
     assert_eq!(refusals.len(), before + 1, "{refusals:?}");
     let refusal = refusals.last().unwrap();
     assert_eq!(refusal.act, Act::Promote);
@@ -722,11 +731,12 @@ fn a_move_on_reports_judges_the_index_they_name_and_resolves_no_name() {
 mod on_publish {
     use crate::world::{build_of, version_of, World, HOST, LANDING};
     use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
-    use timber_fakes::{Fault, KeeperOp, PolicyOp, Recording, SignerOp, StoreOp, Times};
+    use timber_fakes::{DriveStoreOp, Fault, PolicyOp, Recording, SignerOp, StoreOp, Times};
     use timber_seams::{
         channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId,
-        ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Keeper, NamedSigner, Outcome,
-        Promotion, Required, RequiredClaim, SeamError, SeamResult, SignerId, Store, Version, Why,
+        ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore, NamedSigner,
+        Outcome, Promotion, Required, RequiredClaim, SeamError, SeamResult, SignerId, Store,
+        Version, Why,
     };
 
     /// The moment every move here is made at.
@@ -866,7 +876,7 @@ mod on_publish {
     }
 
     fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
-        match world.fakes.keeper.chain(channel) {
+        match world.fakes.drive_store.chain(channel) {
             Ok(chain) => chain
                 .claims
                 .iter()
@@ -890,10 +900,10 @@ mod on_publish {
             .map(|c| format!("store {:?}", c.op))
             .collect();
         writes.extend(
-            world.fakes.keeper.calls()[before.1..]
+            world.fakes.drive_store.calls()[before.1..]
                 .iter()
-                .filter(|c| c.op == KeeperOp::Append)
-                .map(|c| format!("keeper {:?}", c.op)),
+                .filter(|c| c.op == DriveStoreOp::Append)
+                .map(|c| format!("drive store {:?}", c.op)),
         );
         writes.extend(
             world.fakes.signer.calls()[before.2..]
@@ -907,7 +917,7 @@ mod on_publish {
     fn counts(world: &World) -> (usize, usize, usize) {
         (
             world.fakes.store.calls().len(),
-            world.fakes.keeper.calls().len(),
+            world.fakes.drive_store.calls().len(),
             world.fakes.signer.calls().len(),
         )
     }
@@ -929,7 +939,7 @@ mod on_publish {
     }
 
     #[test]
-    fn a_refusal_the_keeper_cannot_record_carries_its_words_beside() {
+    fn a_refusal_the_drive_store_cannot_record_carries_its_words_beside() {
         let (world, _) = beta_world();
         world.fakes.policy.require(
             Audience::Channel(beta()),
@@ -940,7 +950,7 @@ mod on_publish {
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
         );
-        world.fakes.keeper.fault_recording(
+        world.fakes.drive_store.fault_recording(
             Recording::Refusal,
             Fault::Unreadable("disk full".into()),
             Times::UntilHealed,
@@ -977,11 +987,12 @@ mod on_publish {
         )
     }
 
-    /// The one refusal the keeper recorded since `before` refusals.
+    /// The one refusal the drive store recorded since `before` refusals.
     fn one_refusal_since(world: &World, before: usize) -> timber_seams::ActRefused {
-        let recorded = world.fakes.keeper.refusals_recorded();
-        let [one] = <[_; 1]>::try_from(recorded[before..].to_vec())
-            .unwrap_or_else(|all| panic!("the keeper recorded other than one refusal: {all:?}"));
+        let recorded = world.fakes.drive_store.refusals_recorded();
+        let [one] = <[_; 1]>::try_from(recorded[before..].to_vec()).unwrap_or_else(|all| {
+            panic!("the drive store recorded other than one refusal: {all:?}")
+        });
         one
     }
 
@@ -995,7 +1006,10 @@ mod on_publish {
         landing.land(&world.main, &later);
         let mut seams = world.fakes.seams();
         seams.landing = Box::new(landing);
-        let (before, refusals) = (counts(&world), world.fakes.keeper.refusals_recorded().len());
+        let (before, refusals) = (
+            counts(&world),
+            world.fakes.drive_store.refusals_recorded().len(),
+        );
 
         let Err(SeamError::Refused(r)) = followed_over(&world, &seams, Some("lib"), "0.2.0") else {
             panic!("a version whose revision did not land was followed")
@@ -1034,7 +1048,7 @@ mod on_publish {
         let Ok(After::Promoted(Promoted::Moved { claim, .. })) = &answer[0].1 else {
             panic!("beta was not moved: {answer:?}")
         };
-        let chain = world.fakes.keeper.chain(&beta()).unwrap().claims;
+        let chain = world.fakes.drive_store.chain(&beta()).unwrap().claims;
         assert_eq!(chain[0].digest(), *claim);
         assert!(world
             .fakes
@@ -1059,7 +1073,7 @@ mod on_publish {
         );
     }
 
-    // Requirement: The policy's move and the keeper learn a channel
+    // Requirement: The policy's move and the drive store learn a channel
     // through the answer
 
     #[test]
@@ -1179,7 +1193,7 @@ mod on_publish {
         assert_eq!(channel, edge);
         assert!(moved(&moved_edge), "{moved_edge:?}");
         assert_eq!(fakes.store.resolve(&channel_name(&edge)), Ok(index));
-        let chain = fakes.keeper.chain(&edge).unwrap().claims;
+        let chain = fakes.drive_store.chain(&edge).unwrap().claims;
         let [made] = <[_; 1]>::try_from(chain).unwrap();
         let made = Promotion::of(&Claim::from_envelope(&made).unwrap()).unwrap();
         assert_eq!(made.asked_by, Some(SignerId::new(HOST)));
@@ -1316,13 +1330,13 @@ mod on_publish {
         );
         let stable = of("lib", "stable");
         bound_to(&world, &stable, "beta", true, vec![]);
-        let refusals = world.fakes.keeper.refusals_recorded().len();
+        let refusals = world.fakes.drive_store.refusals_recorded().len();
         let answer = channels(followed(&world, "0.2.0"));
         let [(channel, beta_answer)] = <[_; 1]>::try_from(answer).unwrap();
         assert_eq!(channel, beta());
         refusal(&beta_answer);
         assert!(chain_of(&world, &stable).is_empty());
-        let recorded = world.fakes.keeper.refusals_recorded()[refusals..].to_vec();
+        let recorded = world.fakes.drive_store.refusals_recorded()[refusals..].to_vec();
         assert!(
             recorded
                 .iter()
@@ -1395,7 +1409,7 @@ mod on_publish {
 
     /// `beta`'s name in the store at a version before, whose attached
     /// claim, made by `signer` naming `asker` as its kind, none where it
-    /// names none, moves `beta` to it, the keeper holding none of `beta`:
+    /// names none, moves `beta` to it, the drive store holding none of `beta`:
     /// that claim. The policy's move, `ci`, names the publish of that
     /// version as its cause and is signed in a run on the governed branch.
     fn beta_attached(world: &World, signer: &str, asker: Option<Asker>) -> timber_seams::Envelope {
@@ -1454,7 +1468,7 @@ mod on_publish {
         let attached = beta_attached(&world, HOST, Some(Asker::Ci));
         let answer = channels(followed(&world, "0.2.0"));
         assert!(moved(&answer[0].1), "{answer:?}");
-        let chain = world.fakes.keeper.chain(&beta()).unwrap().claims;
+        let chain = world.fakes.drive_store.chain(&beta()).unwrap().claims;
         assert_eq!(chain.len(), 2);
         assert_eq!(chain[0], attached);
         let made = Promotion::of(&Claim::from_envelope(&chain[1]).unwrap()).unwrap();
@@ -1483,36 +1497,36 @@ mod on_publish {
     }
 }
 
-/// The policy's move through the keeper first, over the two versions
+/// The policy's move through the drive store first, over the two versions
 /// [`two`] publishes: each move held at the head of `beta`'s chain before
 /// the store is asked to move the name, naming the head before it as its
 /// predecessor, and refused where another move was appended between its
 /// read of the chain and its append.
-mod keeper_first {
+mod drive_store_first {
     use super::{gate, of, two, Two, AT, GATE};
     use crate::world::World;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed};
-    use timber_fakes::{FakeKeeper, FakeSigner, FakeStore, StoreOp};
+    use timber_fakes::{FakeDriveStore, FakeSigner, FakeStore, StoreOp};
     use timber_seams::{
         channel_name, Act, Approvers, Asker, Audience, Branch, Chain, ChannelId, ChannelName,
-        Claim, ClaimKind, ComponentName, Digest, Envelope, Keeper, Moved, Promotion, Required,
+        Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Moved, Promotion, Required,
         Satisfied, SeamError, SeamResult, Seams, Signer, SignerId, Store, Version, Why,
     };
 
-    /// A keeper that counts the store's calls at each append the core
+    /// A drive store that counts the store's calls at each append the core
     /// asks, and, where it holds a rival, appends it at the chain's head
     /// the first time the chain is read, as another mover's would be.
     struct Watched {
-        inner: FakeKeeper,
+        inner: FakeDriveStore,
         store: FakeStore,
         rival: Option<Envelope>,
         read: Cell<bool>,
         appends: Rc<RefCell<Vec<usize>>>,
     }
 
-    impl Keeper for Watched {
+    impl DriveStore for Watched {
         fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
             self.appends.borrow_mut().push(self.store.calls().len());
             self.inner.append(c, p, d)
@@ -1580,13 +1594,13 @@ mod keeper_first {
         two
     }
 
-    /// The world's seams, the keeper watched, holding `rival` where one
+    /// The world's seams, the drive store watched, holding `rival` where one
     /// is given; and the store's call counts at each append.
     fn watched(world: &World, rival: Option<Envelope>) -> (Seams, Rc<RefCell<Vec<usize>>>) {
         let appends = Rc::new(RefCell::new(Vec::new()));
         let mut seams = world.fakes.seams();
-        seams.keeper = Box::new(Watched {
-            inner: world.fakes.keeper.clone(),
+        seams.drive_store = Box::new(Watched {
+            inner: world.fakes.drive_store.clone(),
             store: world.fakes.store.clone(),
             rival,
             read: Cell::new(false),
@@ -1621,7 +1635,7 @@ mod keeper_first {
     fn promotions(world: &World) -> Vec<(Envelope, Promotion)> {
         world
             .fakes
-            .keeper
+            .drive_store
             .chain(&beta())
             .map(|c| c.claims)
             .unwrap_or_default()
@@ -1652,7 +1666,7 @@ mod keeper_first {
     // Requirement: A following channel moves through the promotion chain first
 
     #[test]
-    fn each_move_is_held_by_the_keeper_before_the_name_and_the_second_names_the_first() {
+    fn each_move_is_held_by_the_drive_store_before_the_name_and_the_second_names_the_first() {
         let Two {
             world,
             first,
@@ -1670,15 +1684,15 @@ mod keeper_first {
             let at = *appends
                 .borrow()
                 .last()
-                .expect("the keeper was asked to append");
+                .expect("the drive store was asked to append");
             let calls = world.fakes.store.calls();
             assert!(
                 !writes_a_move(&calls[before..at]),
-                "the store was written before the keeper held the move to {version}"
+                "the store was written before the drive store held the move to {version}"
             );
             assert!(
                 names_beta(&calls[at..]),
-                "the store was not asked to move beta to {version} after the keeper held it"
+                "the store was not asked to move beta to {version} after the drive store held it"
             );
             assert_eq!(
                 world.fakes.store.resolve(&channel_name(&beta())),
@@ -1693,7 +1707,7 @@ mod keeper_first {
         assert_eq!(
             appends.borrow().len(),
             2,
-            "the keeper was asked other than two appends"
+            "the drive store was asked other than two appends"
         );
 
         let [(one, made_first), (_, made_second)] = <[_; 2]>::try_from(promotions(&world)).unwrap();
@@ -1736,7 +1750,7 @@ mod keeper_first {
             .sign(&rival.claim(world.head.clone()), &SignerId::new("rival"))
             .unwrap();
         let (seams, appends) = watched(&world, Some(rival.clone()));
-        let refusals = world.fakes.keeper.refusals_recorded().len();
+        let refusals = world.fakes.drive_store.refusals_recorded().len();
         let before = world.fakes.store.calls().len();
 
         let answer = beta_answer(followed(&world, &seams, "0.2.0"));
@@ -1745,10 +1759,10 @@ mod keeper_first {
         };
         let given = world
             .fakes
-            .keeper
+            .drive_store
             .calls()
             .into_iter()
-            .rfind(|c| c.op == timber_fakes::KeeperOp::Append)
+            .rfind(|c| c.op == timber_fakes::DriveStoreOp::Append)
             .expect("the move was appended");
         let made: Envelope = serde_json::from_value(given.given["promotion"].clone()).unwrap();
         assert_eq!(
@@ -1776,7 +1790,7 @@ mod keeper_first {
                 .any(|c| c.kind == ClaimKind::Promotion),
             "a refused promotion was attached"
         );
-        let recorded = world.fakes.keeper.refusals_recorded()[refusals..].to_vec();
+        let recorded = world.fakes.drive_store.refusals_recorded()[refusals..].to_vec();
         let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
         assert_eq!(recorded.act, Act::Promote);
         assert_eq!(recorded.channel, Some(ChannelName::new("beta")));
