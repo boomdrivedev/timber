@@ -254,7 +254,7 @@
             "channel": "desk",
             "waits": true,
             "approvers": [
-              "ops"
+              "@ops"
             ],
             "moves_on": {
               "by": "asking",

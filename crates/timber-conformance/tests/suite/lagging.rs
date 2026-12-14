@@ -159,9 +159,11 @@ impl StoreRig for LaggingRig {
 /// The report's words over a lagging store whose rig declares `within`,
 /// which fails the scenarios that read a name once it is moved: the move
 /// refused, the names a listing's versions resolve by
-/// (an-artifacts-name-points-at-its-versions-index), and the three that
+/// (an-artifacts-name-points-at-its-versions-index), the three that
 /// read a cache entry's name once it is made
-/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed),
+/// and the upstream name read once it is made
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 fn failed(within: Duration, elsewhere: Option<Digest>) -> String {
     failed_keeping(within, elsewhere, &Rc::default())
 }
@@ -188,6 +190,7 @@ fn failed_keeping(
             "a cache entry listed with when it was pushed",
             "a cache entry removed, its bytes' other names left",
             "a cache entry's removal from where it is not",
+            "an upstream name at an artifact",
         ],
         "{report}"
     );

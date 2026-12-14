@@ -209,7 +209,7 @@ pub(crate) fn beta_requiring(claims: Vec<RequiredClaim>) -> Required {
         claims,
         bound_to: None,
         promoted_by: vec![named("main", &[ClaimKind::Promotion], &[])],
-        approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+        approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
     }
 }
 
@@ -686,6 +686,7 @@ fn beta_of_ci_and_desk() -> (DeclaredChannel, Required) {
             bound_to: None,
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         },
         Required::Channel {
             claims: vec![],
@@ -828,6 +829,7 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
         bound_to: Some(ChannelName::new("first")),
         after: vec![InstallationName::new("first")],
         prereleases: false,
+        followers_see: vec![],
     };
     let Err(SeamError::Refused(r)) =
         check::may_sign(&second, &policy, &SignerId::new("ci"), Asker::Person, None)
@@ -923,7 +925,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
             claims: vec![review()],
             bound_to: None,
             promoted_by: vec![host],
-            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+            approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
     );
     let wanting = Why::Wanting {

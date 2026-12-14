@@ -57,7 +57,7 @@ use serde_json::json;
 use timber_seams::{
     AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
     DeclaredInstallation, Digest, DriveStore, InstallationName, NamedSigner, Publish, Read,
-    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Team, Version,
 };
 
 use crate::{
@@ -91,21 +91,42 @@ pub struct Versions {
 /// A version as status shows it: its entry, and, where the entry names
 /// the commits its notes were rendered from, those notes rendered
 /// again, or why they cannot be
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); and, where
+/// status read the installations beside it, each installation that runs
+/// it, or the installations part's answer where that part is not
+/// answered (a-follow-carries-where-the-publisher-runs-each-version).
+/// [`status`], which reads the drive's store alone, leaves `runs` none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub entry: Publish,
     pub notes: Option<SeamResult<String>>,
+    pub runs: Option<SeamResult<Vec<RunsOn>>>,
+}
+
+/// One installation that runs a version: its name, the time its target
+/// says it converged, which status shows as since when, and the moment of
+/// the apply that reported it, which orders the reports; each copied from
+/// the installation's newest counted report, as the installations part
+/// reads it (a-follow-carries-where-the-publisher-runs-each-version).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RunsOn {
+    pub installation: InstallationName,
+    pub converged_at: String,
+    pub at: u64,
 }
 
 /// The entry's fields, with `notes` the notes in the one answer form
-/// where the entry names any; the commits they were rendered from are the
-/// record's file's to tell.
+/// where the entry names any, and `runs` where each installation that
+/// runs it in the one answer form where status read it; the commits the
+/// notes were rendered from are the record's file's to tell.
 impl Serialize for Shown {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut value = json!(self.entry);
         if let Some(notes) = &self.notes {
             value["notes"] = answer_json(notes);
+        }
+        if let Some(runs) = &self.runs {
+            value["runs"] = answer_json(runs);
         }
         value.serialize(serializer)
     }
@@ -154,6 +175,7 @@ pub fn status(
                 .notes
                 .as_ref()
                 .map(|noted| notes_of(history, &entry, noted)),
+            runs: None,
             entry,
         };
         match components.last_mut() {
@@ -566,13 +588,54 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
             (Ok(channels), installations)
         }
     };
+    let mut published = status(seams.drive_store.as_ref(), history, &record_ask(ask));
+    where_each_runs(&mut published, &installations);
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels,
         sync: seams.drive_store.sync(),
         installations,
-        published: status(seams.drive_store.as_ref(), history, &record_ask(ask)),
+        published,
+    }
+}
+
+/// Each version of `published`, where it is answered, given the
+/// installations of its component that run it: those whose newest counted
+/// report, as `installations` answers what each runs, names the version's
+/// index, in the installations part's order, each copied from that answer.
+/// An installation whose report is absent or cannot be read runs no
+/// version here, and shows its own answer in the installations part.
+/// Where the installations part is not answered, each version carries
+/// that answer in place of its list. The list is read from the counted
+/// reports the installations part reads, and from nothing else, so status
+/// never says that an installation runs one version on its line and
+/// another beside the version
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+fn where_each_runs(published: &mut SeamResult<Status>, installations: &SeamResult<Installations>) {
+    let Ok(published) = published else {
+        return;
+    };
+    for versions in &mut published.components {
+        for shown in &mut versions.versions {
+            let runs = match installations {
+                Err(not) => Err(not.clone()),
+                Ok(part) => Ok(part
+                    .installations
+                    .iter()
+                    .filter(|i| i.component == shown.entry.component)
+                    .filter_map(|i| match &i.runs {
+                        Ok(runs) if runs.index == shown.entry.index => Some(RunsOn {
+                            installation: i.installation.clone(),
+                            converged_at: runs.converged_at.clone(),
+                            at: runs.at,
+                        }),
+                        _ => None,
+                    })
+                    .collect()),
+            };
+            shown.runs = Some(runs);
+        }
     }
 }
 
@@ -588,13 +651,16 @@ pub fn overview_kept(
     history: &History,
     ask: &OverviewAsk,
 ) -> Overview {
+    let installations = Err(not.clone());
+    let mut published = status(drive_store, history, &record_ask(ask));
+    where_each_runs(&mut published, &installations);
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
-        channels: Err(not.clone()),
+        channels: Err(not),
         sync: drive_store.sync(),
-        installations: Err(not),
-        published: status(drive_store, history, &record_ask(ask)),
+        installations,
+        published,
     }
 }
 
@@ -650,7 +716,7 @@ pub struct InstallationStatus {
     pub component: ComponentName,
     pub channel: ChannelName,
     pub waits: bool,
-    pub approvers: Vec<SignerId>,
+    pub approvers: Vec<Team>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moves_on: Option<MovesOn>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -796,8 +796,8 @@ none scenario to one that has one.
 ### Requirement: Promotion over the fakes
 
 The promotion group SHALL hold the core's promotion over the fakes: S6 as
-far as the drive store goes, a person's move of `stable` signed by a member
-the policy names as its approver to a version carrying the claims each
+far as the drive store goes, a person's move of `stable` signed by the
+one member that may sign it, to a version carrying the claims each
 version requires and a rebuild by a second signer the policy for
 `stable` requires, the move in the chain before the store, the claim
 attached to the index and `stable`'s name at it (33, 39, 101); S7 (35,
@@ -805,7 +805,7 @@ attached to the index and `stable`'s name at it (33, 39, 101); S7 (35,
 
 #### Scenario: S6 over the fakes
 
-- **WHEN** `chuck`, a member and the one approver the policy for `stable` names, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
+- **WHEN** `chuck`, the one member the policy for `stable`, which names no approvers, lets sign a person's move of it, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
 - **THEN** the drive store's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person`, no cause and no one who asked, and is attached to the index, and `stable`'s name resolves to it
 
 #### Scenario: S7 over the fakes
@@ -1106,12 +1106,12 @@ and the first SHALL also cite 11 (rule core.33).
 ### Requirement: S16 over the fakes
 
 The `after` group SHALL play S16 over the fakes, with `first` a manual
-installation on `stable` whose `approvers` name `desk`, and `second`
-after `first`. An asking by `desk` moves `first`'s channel and not
-`second`'s; `first` is applied and reports, moving no channel, and
-`timber follow` with no version moves `second`'s channel; `first` is
-moved back, applied and reports, and `timber follow` moves `second`'s
-channel back. It SHALL cite 37, 41, 43, 83, 91 and 97.
+installation on `stable` whose channel `chuck`, a member, alone may
+move, and `second` after `first`. An asking by `chuck` moves `first`'s
+channel and not `second`'s; `first` is applied and reports, moving no
+channel, and `timber follow` with no version moves `second`'s channel;
+`first` is moved back, applied and reports, and `timber follow` moves
+`second`'s channel back. It SHALL cite 37, 41, 43, 83, 91 and 97.
 
 #### Scenario: S16 passes over the fakes
 
@@ -1340,9 +1340,12 @@ nothing (101, 60).
 
 The promotion group SHALL hold a person's move of a given channel that
 names no approvers counted only where its signer is a member the policy
-lets claim a promotion, refusing any other signer (32, 9), and a
-person's move signed by a member the channel's approvers do not name
-refused (32, 33). Each scenario SHALL cite the clauses it exercises.
+lets claim a promotion, refusing any other signer (32, 9), a person's
+move signed by a member the policy does not let sign refused, and a
+person's move of a channel that names a team refused naming the team,
+with nothing written (32, 33,
+`a-gate-counts-an-approval-only-from-its-teams`). Each scenario SHALL
+cite the clauses it exercises.
 
 #### Scenario: A host that is not the promoter
 
@@ -1353,6 +1356,16 @@ refused (32, 33). Each scenario SHALL cite the clauses it exercises.
 
 - **WHEN** the policy for `stable` names no approvers and lets `chuck`, a member, alone claim its promotion, and `dana`, a member the fake signer tells, signs a move of `stable` to a version `beta` held, which is recorded
 - **THEN** the record is refused naming `dana` and `chuck`, with nothing appended
+
+#### Scenario: An asker the policy does not let sign
+
+- **WHEN** the policy for `stable` names no approvers and lets `dana`, a member, alone sign a person's move of it, and `chuck` signs a move of `stable` to a version `beta` held
+- **THEN** the move is refused naming `chuck` and `dana`, with nothing written or signed and `stable`'s chain unwritten
+
+#### Scenario: A person's move of a channel that names a team
+
+- **WHEN** the policy for `stable` names the team `@release` as its approvers, and `chuck`, a member, signs a move of `stable` to a version `beta` held
+- **THEN** the move is refused naming `stable` and `@release`, with nothing written or signed and `stable`'s chain unwritten
 
 ### Requirement: Serve is not applicable where the clients read files
 
@@ -1525,7 +1538,7 @@ its part at an apply.
 
 #### Scenario: A build host's key asks a person's move
 
-- **WHEN** a host signing as `box` promotes `stable`, whose policy names `desk` as its one approver, to the version `box` offered
+- **WHEN** a host signing as `box` promotes `stable`, whose policy names no approvers and lets `desk` alone sign a person's move of it, to the version `box` offered
 - **THEN** the promotion is refused naming `box` and `desk`, nothing is signed or appended, and the version reads back by digest as `box` offered it
 
 ### Requirement: The one judgment over the fakes
@@ -1643,9 +1656,8 @@ channels the policy gives and makes: `timber follow` moving each auto
 channel of the published component alone, one bound to another only to
 what its bound channel held and after it, reading no channel from the
 policy file, a prerelease moving only those that take prereleases (125,
-131); and a person's
-move counted through the approvers, or with none named the signers that
-may claim a promotion (32, 33).
+131); and a person's move counted through the members that may claim a
+promotion, none where the channel names teams (32, 33).
 
 #### Scenario: beta of one component
 
@@ -1669,7 +1681,7 @@ may claim a promotion (32, 33).
 
 #### Scenario: An asker the approvers do not name
 
-- **WHEN** the policy for `next` names `ci` as its promoter and `desk` as its one approver, and a host signing as `ci` promotes a version
+- **WHEN** the policy for `next` names `ci` as its promoter and no approvers, letting `desk` alone sign a person's move of it, and a host signing as `ci` promotes a version
 - **THEN** the promotion is refused naming `ci` as the signer and `desk`, with nothing signed or appended
 
 ### Requirement: A move's run and the version's build record over the fakes
@@ -1698,7 +1710,7 @@ told before it is appended, nothing appended for one refused (9, 13,
 
 #### Scenario: A member's person's move made in a run
 
-- **WHEN** the fake signer scripts `chuck`, `stable`'s approver, as a member signing in a run on the governed branch, and a `person` head of `stable` signed by `chuck` is checked
+- **WHEN** the fake signer scripts `chuck`, who may sign a person's move of `stable`, as a member signing in a run on the governed branch, and a `person` head of `stable` signed by `chuck` is checked
 - **THEN** it is refused naming `chuck` and the run
 
 #### Scenario: Told before it is appended
@@ -1845,7 +1857,7 @@ the signer, with nothing appended and the target asked nothing (9, 32,
 
 #### Scenario: A key's person's move recorded
 
-- **WHEN** a move of `stable` is asked over the fakes, signed by `desk`, an approver the fake signer tells as no member, and recorded
+- **WHEN** a move of `stable` is asked over the fakes, signed by `desk`, whom the policy lets sign a person's move of `stable` and the fake signer tells as no member, and recorded
 - **THEN** the record is refused naming `desk`, saying a person's move is signed by a member, and the drive store is asked to append nothing
 
 #### Scenario: A key's person's move at an apply
@@ -2026,12 +2038,12 @@ Its scenarios SHALL cite 61 and 63, and the one that reads a policy back
 
 #### Scenario: A policy's gates recorded and read back
 
-- **WHEN** a policy declaring `beta`, auto and requiring a verdict of `test` from `landing`, and `stable`, manual, bound to `beta`, requiring that verdict and naming the approver `mbr_7Q2`, is recorded, and the policies are asked
+- **WHEN** a policy declaring `beta`, auto and requiring a verdict of `test` from `landing`, and `stable`, manual, bound to `beta`, requiring that verdict and naming the team `@release` as its approvers, is recorded, and the policies are asked
 - **THEN** one policy is answered, each channel with its promotion policy, its claims in order and its approvers, as given
 
 #### Scenario: A gate changed by a later landing
 
-- **WHEN** a policy whose `stable` is manual with the approver `mbr_7Q2` is recorded, and then the same policy for a later revision with `stable` auto and no approver
+- **WHEN** a policy whose `stable` is manual with the team `@release` as its approvers is recorded, and then the same policy for a later revision with `stable` auto and no approver
 - **THEN** the policies answer both, in that order, each with its own gate for `stable`
 
 ### Requirement: The publish group holds each channel's gate
@@ -2039,14 +2051,14 @@ Its scenarios SHALL cite 61 and 63, and the one that reads a policy back
 The publish group SHALL hold publish, over the fakes and below its
 marker, citing 61, 65 and 136, to handing the drive store each channel in
 force with its promotion policy, the claims each version requires
-followed by its own, and its approvers' member ids, and to answering a
+followed by its own, and the teams it names as its approvers, and to answering a
 channel's policy that cannot be read as the publish's policy while every
 component is published.
 
 #### Scenario: A landing's gates recorded
 
-- **WHEN** a world's acceptance requires a verdict of `test` from `landing`, its `stable` is manual, requires a review from `qa` and names a member as its approver, and the landed revision is published
-- **THEN** the fake drive store records the policy before the version's publish, `beta` auto requiring the verdict, and `stable` manual requiring the verdict and then the review, with the approver's member id
+- **WHEN** a world's acceptance requires a verdict of `test` from `landing`, its `stable` is manual, requires a review from `qa` and names the team `@release` as its approvers, and the landed revision is published
+- **THEN** the fake drive store records the policy before the version's publish, `beta` auto requiring the verdict, and `stable` manual requiring the verdict and then the review, naming `@release`
 
 #### Scenario: A gate's policy that cannot be read
 
@@ -2125,6 +2137,19 @@ cite the clauses it exercises (65, 143).
 
 - **WHEN** a rig's line holds a first revision that lists no member and a second that lists `desk` as a member that may claim a promotion
 - **THEN** the profile answers the second revision as the first policy reached from the head
+
+### Requirement: The policy's group holds the installations each channel's followers see
+
+The policy's group SHALL hold a policy to carrying the installations
+each channel's followers see as declared, its rig declaring at a landed
+revision two installations of one component and a channel whose
+followers see both, over the fake policy and over the policy file; its
+scenario SHALL cite 131 and 136.
+
+#### Scenario: Stable's followers see two installations
+
+- **WHEN** the rig declares `production`, following `stable`, and `staging`, following `beta`, with `stable`'s followers seeing `staging` and then `production`, at a landed revision
+- **THEN** channels answers `stable` with `staging` and `production`, in that order, as the installations its followers see, and `beta` with none
 
 ### Requirement: timber's store for a drive runs the drive store's group
 

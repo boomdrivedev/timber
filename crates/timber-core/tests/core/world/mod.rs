@@ -199,7 +199,7 @@ pub fn naming(
             claims: claims.clone(),
             bound_to: bound_to.clone(),
             promoted_by: promoted_by.clone(),
-            approvers: timber_seams::Approvers::Named(approvers),
+            approvers: timber_seams::Approvers::NoneNamed(approvers),
         },
         other => other.clone(),
     }

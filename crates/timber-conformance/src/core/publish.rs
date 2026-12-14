@@ -33,7 +33,8 @@
 //! signing no second link (every-publish-signs-a-link-to-its-landing);
 //! and each channel's gate in the policy a landing declares: a landing's
 //! gates recorded, each channel's promotion policy, the claims each
-//! version requires and then its own, and its approvers' member ids, and
+//! version requires and then its own, and the teams it names as its
+//! approvers, and
 //! a gate's policy that cannot be read stopping no component
 //! (a-stores-gate-records-use-the-gates-words).
 
@@ -46,7 +47,7 @@ use timber_core::{
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
 use timber_seams::{
     AppliedBy, Check, ComponentName, DeclaredInstallation, DeclaredPolicy, InstallationName,
-    MemberId, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, SignerId,
+    PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, SignerId, Team,
     REPOSITORY_COMPONENT,
 };
 use timber_seams::{
@@ -1917,8 +1918,9 @@ fn required_of(kind: ClaimKind, check: Option<&str>, signer: &str) -> RequiredCl
 /// review from `qa` and naming [`crate::world::CHUCK`] as its approver,
 /// published: the drive store records the policy before the version's publish,
 /// each channel with its gate in the gate's words, the claims each version
-/// requires first, and the approver by its member id
-/// (a-stores-gate-records-use-the-gates-words).
+/// requires first, and its approvers as the team its policy names
+/// (a-stores-gate-records-use-the-gates-words,
+/// every-gate-names-its-approvers-as-members).
 fn a_landings_gates_recorded(world: &FakeWorld) {
     passing(world, &world.head);
     let channel = |name: &str| ChannelId::new(None, ChannelName::new(name));
@@ -1944,7 +1946,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
             claims: vec![required_of(ClaimKind::Review, None, "qa")],
             bound_to: Some(ChannelName::new("beta")),
             promoted_by: vec![],
-            approvers: Approvers::Named(vec![crate::world::chuck()]),
+            approvers: Approvers::Named(vec![Team::new("@release")]),
         },
     );
     let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
@@ -1985,7 +1987,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
                     signers: vec![SignerId::new("qa")],
                 },
             ],
-            approvers: vec![MemberId::new(crate::world::MEMBER)],
+            approvers: vec![Team::new("@release")],
         },
     ];
     let held = world.fakes.drive_store.policies_recorded();

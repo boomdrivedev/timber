@@ -1403,9 +1403,16 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
         format!("{CACHE}b7e1"),
         "the cache was not filled first"
     );
+    // left-pad, which the owner's names do not hold, is then read
+    // through its upstream name, and with no upstream bound, absent
+    // (timber-reads-public-packages-through-a-pull-through-cache).
     assert_eq!(
         resolved[1..],
-        ["artifact/eco/pkg@1.1.0", "artifact/eco/left-pad@1.3.0"],
+        [
+            "artifact/eco/pkg@1.1.0",
+            "artifact/eco/left-pad@1.3.0",
+            "upstream/eco/left-pad@1.3.0",
+        ],
         "the layouts resolved a name beginning {CACHE}"
     );
 

@@ -1,4 +1,4 @@
-# An approver that [signers] does not name.
+# An approver named as a signer, not as a team of the account.
 [signers.ci]
 ssh = "ssh-ed25519 CCCC"
 kinds = ["promotion"]
@@ -8,4 +8,4 @@ ssh = "ssh-ed25519 DDDD"
 kinds = ["promotion"]
 
 [channels.stable]
-approvers = ["nobody"]
+approvers = ["desk"]

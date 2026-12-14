@@ -21,7 +21,7 @@ person's move counts under it.
 
 #### Scenario: The first policy that lists a member
 
-- **WHEN** the branch's first policy lists `main`, a workflow, alone, a later revision lists `chuck` as a member that may claim a promotion and as `stable`'s approver, and `chuck` signs a move of `stable`
+- **WHEN** the branch's first policy lists `main`, a workflow, alone, a later revision lists `chuck` as a member that may claim a promotion, `stable` naming no approvers, and `chuck` signs a move of `stable`
 - **THEN** the later revision is the first policy, `chuck`'s move counts, and no signed policy is asked for
 
 #### Scenario: A line where no policy lists a member
@@ -32,11 +32,12 @@ person's move counts under it.
 ### Requirement: A later policy counts as it lands where its approvers are the counted ones
 
 A later policy SHALL count for a channel as it lands where its approvers
-of the channel are the counted approvers. Two lists of approvers are the
-same where they hold the same signers, in any order, each with the same
-listing, the same root name and the same digest of its root's file. Each
-part of the policy other than a channel's approvers SHALL count as it
-lands.
+of the channel are the counted approvers. Two lists are the same where
+they name the same teams in any order, or, both naming none, hold the
+same members in any order, each with the same listing, root name and
+digest of its root's file. A list of teams and one of members are never
+the same. Each part of the policy other than a channel's approvers SHALL
+count as it lands.
 
 #### Scenario: A claim required as it lands
 
@@ -45,17 +46,23 @@ lands.
 
 #### Scenario: The approvers written in another order
 
-- **WHEN** `stable`'s counted approvers are `chuck` and `dana`, and a revision lands naming `approvers = ["dana", "chuck"]` with each listing and root as before
+- **WHEN** `stable`'s counted approvers are the teams `@release` and `@ops`, and a revision lands naming `approvers = ["@ops", "@release"]`
+- **THEN** that revision's policy counts for `stable` as it lands, and no change waits
+
+#### Scenario: The members listed in another order
+
+- **WHEN** `stable` names no approvers, its counted approvers are the members `chuck` and `dana`, and a revision lands listing `dana` before `chuck`, each with its listing and root as before
 - **THEN** that revision's policy counts for `stable` as it lands, and no change waits
 
 ### Requirement: A change of a channel's approvers counts once a counted approver signs it
 
 A later policy whose approvers of a channel differ from the counted
-approvers SHALL count for that channel only once the drive store holds a signed
-policy over it. A member among the counted approvers must have signed it,
-and the signer seam must tell it under the counted policy's roots. Each of
-these is such a change: an approver added, an approver removed, an
-approver listed by another member, and a root file of an approver changed.
+approvers SHALL count for that channel only once the drive store holds a
+signed policy over it, signed by a member among the counted approvers
+and told under the counted policy's roots. Such a change is an approver
+added or removed, one listed by another member, or an approver's root
+file changed. Counted teams count no member, so no signed policy counts
+for them (`a-gate-counts-an-approval-only-from-its-teams`).
 
 #### Scenario: An approver added, unsigned
 
@@ -82,6 +89,11 @@ approver listed by another member, and a root file of an approver changed.
 - **WHEN** `stable`'s counted approver is `chuck`, a revision lands that adds `alice`, and the drive store holds a signed policy over it that `alice` alone signed
 - **THEN** that signed policy counts for nothing, and `chuck` alone may sign a move of `stable`
 
+#### Scenario: A change of a channel that names a team
+
+- **WHEN** `stable`'s counted approvers are the team `@release`, a revision lands naming `@ops` in its place, and `chuck`, a member, signs a policy over it
+- **THEN** that signed policy counts for nothing, and the change waits with no member who may sign it
+
 ### Requirement: A channel that a policy does not declare has its members as approvers
 
 Where the policy at a revision does not declare a channel, its approvers
@@ -91,7 +103,7 @@ later with approvers of its own is a change of them.
 
 #### Scenario: A channel declared later
 
-- **WHEN** the counted policy declares no `edge` and lets `chuck` alone among members claim a promotion, and a revision lands declaring `edge` with `approvers = ["alice"]`
+- **WHEN** the counted policy declares no `edge` and lets `chuck` alone among members claim a promotion, and a revision lands declaring `edge` with `approvers = ["@release"]`
 - **THEN** `edge`'s counted approver is `chuck`, its change waits for `chuck`'s signature, and a move of `edge` that `alice` signs is refused
 
 #### Scenario: A channel declared later with no approvers
@@ -136,7 +148,9 @@ Where the head's approvers of a channel differ from its counted approvers,
 the change SHALL wait. Each check of a person's move of that channel SHALL
 count the move through the counted approvers. Each check SHALL name the
 change: the head's revision, the policy's digest, each approver it adds,
-removes or changes, and the counted approvers who may sign it.
+removes or changes by the name the policy gives it, a team as
+`@<name>`, and the counted members who may sign it, none where the
+counted approvers are teams.
 
 #### Scenario: The ask names the change
 

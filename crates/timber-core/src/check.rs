@@ -169,9 +169,11 @@ pub fn channel_of(promotion: &Promotion) -> ChannelId {
 /// neither, since a person's move alone moves it, refused
 /// [`Why::CauseUnfit`] otherwise
 /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
-/// for a person's move its
-/// approvers, or where it names none each signer the policy lets claim a
-/// promotion, refused [`Why::MovesOnReports`] for a channel an `after`
+/// for a person's move, where it names no approvers, each signer the
+/// policy lets claim a promotion, refused [`Why::NoTeamMember`] where it
+/// names teams, whose members timber does not read
+/// (a-gate-counts-an-approval-only-from-its-teams), and
+/// [`Why::MovesOnReports`] for a channel an `after`
 /// makes, naming `signer`, since the policy's move alone moves it
 /// (an-after-channel-moves-only-to-what-every-environment-last-reported).
 /// A move that names no asker's kind has no list: [`kind`] refuses it
@@ -214,15 +216,39 @@ pub fn signers_for<'a>(
             },
             Some(format!("{signer} signed a person's move of it")),
         )),
-        Asker::Person => Ok(required.approvers().map_or(&[], Approvers::signers)),
+        Asker::Person => person_signers(channel, required),
+    }
+}
+
+/// The members whose signature counts for a person's move of `channel`
+/// under `required`: each member the policy lets claim a promotion where
+/// it names no approvers; refused [`Why::NoTeamMember`] naming its teams
+/// where it names teams, whose members timber does not read, so none of
+/// them counts (a-gate-counts-an-approval-only-from-its-teams).
+fn person_signers<'a>(
+    channel: &DeclaredChannel,
+    required: &'a Required,
+) -> SeamResult<&'a [NamedSigner]> {
+    match required.approvers() {
+        Some(Approvers::Named(teams)) => Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::NoTeamMember {
+                channel: channel.channel.clone(),
+                teams: teams.clone(),
+            },
+            None,
+        )),
+        approvers => Ok(approvers.map_or(&[], Approvers::signers)),
     }
 }
 
 /// The members who may sign a person's move of `channel` under its policy,
-/// `required`: its approvers, or where it names none each member the
-/// policy lets claim a promotion, as the policy seam answers them; refused
-/// [`Why::NoMember`] naming the channel where there is none, since no
-/// signature of the move would count, and [`Why::MovesOnReports`] for a
+/// `required`: where it names no approvers, each member the policy lets
+/// claim a promotion, as the policy seam answers them; refused
+/// [`Why::NoTeamMember`] naming its teams where it names teams
+/// (a-gate-counts-an-approval-only-from-its-teams), [`Why::NoMember`]
+/// naming the channel where there is none, since no signature of the move
+/// would count, and [`Why::MovesOnReports`] for a
 /// channel an `after` makes, which the policy's move alone moves
 /// (a-yes-that-moves-a-channel-is-the-members-signed-ask,
 /// an-after-channel-moves-only-to-what-every-environment-last-reported).
@@ -240,7 +266,7 @@ pub fn members_for<'a>(
             Some("a person's move of it was asked".into()),
         ));
     }
-    let members = required.approvers().map_or(&[][..], Approvers::signers);
+    let members = person_signers(channel, required)?;
     if members.is_empty() {
         return Err(SeamError::refused(
             &Source::new(Seam::Policy, BOUND),

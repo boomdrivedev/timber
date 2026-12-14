@@ -226,12 +226,15 @@ of your account signs it with their passkey on their own device, a
 short-lived key certified to their member id. `timber promote --signed
 <bundle>` records the Sigstore bundle they signed, as they made it.
 Each apply verifies that signature under the trusted root the policy
-names for the member, one of the channel's approvers, and reaches no
-service to do so. The approvers are the channel's counted ones: the
-repository's first policy that lists a member counts as it lands, and a
-later commit that changes a channel's approvers or their roots counts
-only once a member the counted policy already lists signs the change,
-so a commit alone never widens who signs a person's move. Until then
+names for the member, a member the policy lets claim a promotion, and
+reaches no service to do so. A channel's `approvers` names teams of the
+account, each `@<name>`, never a person; timber reads no team's members,
+so a channel that names teams counts no member's signature, and a
+person's move of it is refused naming its teams. Who signs is counted:
+the repository's first policy that lists a member counts as it lands,
+and a later commit that changes who signs a person's move of a channel
+counts only once a member the counted policy already lists signs the
+change, so a commit alone never widens who signs a person's move. Until then
 each check names the change that waits. Every other part of the policy
 counts as it lands. No host key, no key service and no CI job stands for
 the person, and nothing countersigns the move. No gate accepts anything: each check of a move
