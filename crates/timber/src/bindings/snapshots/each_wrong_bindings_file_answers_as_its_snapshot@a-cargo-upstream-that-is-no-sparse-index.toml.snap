@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/bindings/tests.rs
+expression: bound_for_each_command(&text)
+input_file: crates/timber/src/bindings/wrong/a-cargo-upstream-that-is-no-sparse-index.toml
+---
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [cache.cargo]; it said: [cache.cargo] upstream https://github.com/rust-lang/crates.io-index is not a sparse index's address, a sparse+https:// or sparse+http:// address ending in /, as sparse+https://index.crates.io/

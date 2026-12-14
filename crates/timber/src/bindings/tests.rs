@@ -225,6 +225,54 @@ fn the_modules_files_are_read_as_written() {
     );
 }
 
+// Requirement: The file names an upstream for each ecosystem the
+// pull-through cache serves
+
+/// `[cache.npm]` and `[cache.cargo]` are read as written, each upstream
+/// for its ecosystem
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn two_upstreams_are_read_as_written() {
+    let host = Host::new();
+    host.write(
+        "[cache.npm]\nupstream = \"https://registry.npmjs.org\"\n\n\
+         [cache.cargo]\nupstream = \"sparse+https://index.crates.io/\"\n",
+    );
+    assert_eq!(
+        host.read().unwrap().upstreams,
+        BTreeMap::from([
+            (
+                Ecosystem::new("cargo"),
+                Upstream::new("sparse+https://index.crates.io/")
+            ),
+            (
+                Ecosystem::new("npm"),
+                Upstream::new("https://registry.npmjs.org")
+            ),
+        ])
+    );
+}
+
+// Requirement: A `[cache]` the file leaves out binds no upstream
+
+/// A host with no file, and a file naming no `[cache]`, bind no
+/// upstream; one naming `[cache.npm]` alone binds none for Cargo.
+#[test]
+fn no_cache_table_binds_no_upstream() {
+    let host = Host::new();
+    assert_eq!(host.read().unwrap().upstreams, BTreeMap::new());
+    host.write("[store]\nlayout = \"/srv/timber/layout\"\n");
+    assert_eq!(host.read().unwrap().upstreams, BTreeMap::new());
+    host.write("[cache.npm]\nupstream = \"http://127.0.0.1:4873\"\n");
+    assert_eq!(
+        host.read().unwrap().upstreams,
+        BTreeMap::from([(
+            Ecosystem::new("npm"),
+            Upstream::new("http://127.0.0.1:4873")
+        )])
+    );
+}
+
 // Requirement: The file names the credentials a target's tool reads
 
 #[test]

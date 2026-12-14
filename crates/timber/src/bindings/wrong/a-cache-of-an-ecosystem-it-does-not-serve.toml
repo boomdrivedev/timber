@@ -1,0 +1,3 @@
+# An upstream for pypi, an ecosystem the pull-through cache does not serve.
+[cache.pypi]
+upstream = "https://pypi.org/simple/"
