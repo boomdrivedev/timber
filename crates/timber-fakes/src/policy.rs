@@ -4,7 +4,8 @@
 //! of it, the approvers it names or, none named, the signers a test lets
 //! claim a promotion (a-channel-move-is-signed-by-whoever-makes-it);
 //! which channels are auto and which manual, which come after
-//! installations, the givens it holds off, and the installations each
+//! installations, the installations each channel's followers see at a
+//! revision, the givens it holds off, and the installations each
 //! revision declares, as a test scripts it
 //! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers). A channel carries its
 //! component (a-channel-is-its-component-and-its-name), and the fake
@@ -55,7 +56,8 @@ pub enum PolicyOp {
 /// channels marked auto, each with its prereleases, at every revision and
 /// at one, the
 /// installations each bound channel comes after and the signers that may
-/// report them, the givens held off, each with how it would move and its
+/// report them, the installations each channel's followers see at a
+/// revision, the givens held off, each with how it would move and its
 /// line, the installations each revision declares, by component and
 /// then name, the days cache entries are kept, at every revision and at
 /// one, the declarations, at every revision and at one, what a signature
@@ -69,6 +71,7 @@ pub struct PolicyState {
     auto_at: BTreeMap<(Revision, ChannelId), bool>,
     after: BTreeMap<ChannelId, Vec<InstallationName>>,
     reporters: Vec<NamedSigner>,
+    followers_see: BTreeMap<(Revision, ChannelId), Vec<InstallationName>>,
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
     installations: BTreeMap<Revision, Declared>,
     keeps: Option<u32>,
@@ -177,6 +180,20 @@ impl FakePolicy {
         state
             .every
             .insert(Audience::Channel(channel.clone()), required);
+    }
+
+    /// `channel`'s followers see `installations` at `revision`, in the
+    /// order named, answered as scripted, never checked
+    /// (a-follow-carries-where-the-publisher-runs-each-version).
+    pub fn followers_see_at(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installations: &[InstallationName],
+    ) {
+        self.state()
+            .followers_see
+            .insert((revision.clone(), channel.clone()), installations.to_vec());
     }
 
     /// `held` held off at every revision, moving as it says once
@@ -293,8 +310,10 @@ impl Policy for FakePolicy {
     /// (a-channel-is-its-component-and-its-name): bound where its policy
     /// names a binding, and then coming after the installations the test
     /// scripted it after; auto where the test marked it so or scripted its
-    /// `after`, and manual otherwise; taking prereleases as marked. Its
-    /// shape is answered as scripted, never checked. Apart from them,
+    /// `after`, and manual otherwise; taking prereleases as marked; its
+    /// followers seeing the installations scripted for it at `revision`,
+    /// none where none are. Its shape is answered as scripted, never
+    /// checked. Apart from them,
     /// each given scripted held off, by name and then component, with how
     /// it would move and its line; an empty list where none is.
     fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
@@ -333,6 +352,11 @@ impl Policy for FakePolicy {
                         bound_to: required.bound_to().cloned(),
                         after,
                         prereleases: auto.copied().unwrap_or(false),
+                        followers_see: s
+                            .followers_see
+                            .get(&(revision.clone(), channel.clone()))
+                            .cloned()
+                            .unwrap_or_default(),
                     }
                 })
                 .collect();

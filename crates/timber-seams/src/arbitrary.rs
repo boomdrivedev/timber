@@ -840,15 +840,22 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
             false
         )),
     ];
-    (channel(), shape).prop_map(|(channel, (policy, bound_to, after, prereleases))| {
-        DeclaredChannel {
+    // Zero to two installations its followers see, each once: of two,
+    // a repeat is the one neighbour `dedup` drops.
+    let followers_see = prop::collection::vec(installation(), 0..3).prop_map(|mut seen| {
+        seen.dedup();
+        seen
+    });
+    (channel(), shape, followers_see).prop_map(
+        |(channel, (policy, bound_to, after, prereleases), followers_see)| DeclaredChannel {
             channel,
             policy,
             bound_to,
             after,
             prereleases,
-        }
-    })
+            followers_see,
+        },
+    )
 }
 
 pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {

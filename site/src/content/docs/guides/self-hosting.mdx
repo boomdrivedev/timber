@@ -774,9 +774,49 @@ to the version the installations it names last reported they run, never
 at an apply, as [the targets page](/guides/integrations/targets/#an-installation-after-another)
 says.
 
+Another drive may follow a repository's channel, and a follow names one
+channel. Each version a follow carries names where the publisher runs
+it, and since when, on the installations that channel lists in
+`followers_see` alone: a public repository's followers see no other
+installation, and the named drives that follow a private repository see
+every installation, whatever the list says.
+
+```toml
+[installations.production]
+channel = "stable"
+
+[installations.staging]
+channel = "beta"
+
+[channels.stable]           # stable's followers see both, in this order
+followers_see = ["production", "staging"]
+```
+
+A follower of `stable` here sees `staging`, which follows `beta`, run a
+version before `stable` takes it; a follower of `beta`, whose table
+names no `followers_see`, sees none. `followers_see` is a list of
+installations of the channel's component, each by its name, kept in the
+order written, each once. You may write it on a given, on a channel of
+your own or on a line under a channel an installation makes, and a
+table naming it alone is a channel's. A value that is no list, or a
+list holding anything but a name, is unreadable naming the table and
+`followers_see`; a name that is no installation of the channel's
+component the file declares is unreadable naming the table,
+`followers_see` and the name (C.10). It moves no channel, judges no
+claim and applies nothing: a move, a check, an apply and a publish read
+none of it. The givens name none, since a fragment knows no
+repository's installations, and a fragment's table naming it is
+unreadable. `timber status` is the publisher's own read, and shows
+every installation, listed or not.
+
+The drive's store records the list with each channel of a landing's
+policy once timber writes version 3 of its store. Until then the store
+holds no list, so no follower sees one.
+
 The policy lists a repository's channels, each with its component, its
-policy and its binding, read the same way as the policy for one
-channel, so the two never disagree (131).
+policy, its binding and the installations its followers see, read the
+same way as the policy for one channel, so the two never disagree
+(131).
 
 ### A change of who signs
 

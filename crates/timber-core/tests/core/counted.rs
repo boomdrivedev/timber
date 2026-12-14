@@ -218,6 +218,7 @@ impl Line {
             bound_to: None,
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         };
         counted::signed(
             &self.seams,
@@ -322,6 +323,7 @@ fn a_line_where_no_policy_lists_a_member_counts_the_head() {
         bound_to: None,
         after: vec![],
         prereleases: false,
+        followers_see: vec![],
     };
     let required = counted.required(&line.required(&head, &stable()));
     match timber_core::check::members_for(&listed, &required) {

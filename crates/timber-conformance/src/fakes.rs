@@ -596,6 +596,36 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
+    /// Each of `installations` scripted as [`PolicyRig::installations`]
+    /// scripts it, each channel they name and `channel` held at the
+    /// revision, requiring nothing, and `seen` scripted as the
+    /// installations `channel`'s followers see.
+    fn followed(
+        &self,
+        installations: &[Declares],
+        channel: &ChannelName,
+        seen: &[InstallationName],
+    ) -> Revision {
+        let at = self.installations(installations);
+        let mut named: Vec<&ChannelName> = installations.iter().map(|i| &i.channel).collect();
+        named.push(channel);
+        for name in named {
+            self.policy.require_at(
+                &at,
+                Audience::Channel(ChannelId::new(None, name.clone())),
+                Required::Channel {
+                    claims: vec![],
+                    bound_to: None,
+                    promoted_by: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
+                },
+            );
+        }
+        self.policy
+            .followers_see_at(&at, &ChannelId::new(None, channel.clone()), seen);
+        at
+    }
+
     fn unreachable(&self) -> String {
         let policy = &self.policy;
         unreachable(

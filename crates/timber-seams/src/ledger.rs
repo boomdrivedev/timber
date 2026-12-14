@@ -763,6 +763,7 @@ mod tests {
                     bound_to: None,
                     after: vec![],
                     prereleases: false,
+                    followers_see: vec![],
                 },
                 DeclaredChannel {
                     channel: lib("eu"),
@@ -770,6 +771,7 @@ mod tests {
                     bound_to: Some(ChannelName::new("us")),
                     after: vec![InstallationName::new("us")],
                     prereleases: false,
+                    followers_see: vec![],
                 },
                 DeclaredChannel {
                     channel: lib("prod"),
@@ -777,6 +779,7 @@ mod tests {
                     bound_to: None,
                     after: vec![],
                     prereleases: false,
+                    followers_see: vec![],
                 },
             ],
             held: vec![HeldChannel {
@@ -786,6 +789,7 @@ mod tests {
                     bound_to: Some(ChannelName::new("beta")),
                     after: vec![],
                     prereleases: false,
+                    followers_see: vec![],
                 },
                 switch: "stable = {}".into(),
             }],
