@@ -166,11 +166,11 @@ impl Line {
         device.sign(&claim, &SignerId::new(signer)).unwrap()
     }
 
-    /// `signer`'s signed policy over `at`, held by the keeper.
+    /// `signer`'s signed policy over `at`, held by the drive store.
     fn holds(&self, at: &Revision, signer: &str) {
         let over = self.seams.policy.signed_over(at).unwrap();
         self.seams
-            .ledger
+            .drive_store
             .record(&Record::SignedPolicy(SignedPolicy {
                 branch: self.world.main.clone(),
                 revision: at.clone(),
@@ -407,7 +407,7 @@ fn an_approver_added_unsigned_waits() {
     line.moves(&stable(), &counted, &head, CHUCK).unwrap();
 }
 
-/// `alice` added, and the keeper holds `chuck`'s signed policy over it:
+/// `alice` added, and the drive store holds `chuck`'s signed policy over it:
 /// `alice`'s move counts, and nothing waits.
 #[test]
 fn an_approver_added_signed_by_a_counted_approver_counts() {
@@ -527,7 +527,7 @@ fn a_channel_declared_later_with_no_approvers_counts_as_it_lands() {
     assert_eq!(counted.waits, None);
 }
 
-// Requirement: Signed policies count in the order the keeper holds them
+// Requirement: Signed policies count in the order the drive store holds them
 
 /// Revision A adds `alice` and `chuck` signs it; revision B removes
 /// `chuck` and `alice` signs it, recorded in that order: `alice` alone is
@@ -547,7 +547,7 @@ fn two_changes_each_signed_in_turn_count_in_order() {
     not_approver(line.moves(&stable(), &counted, &b, CHUCK), CHUCK, &[ALICE]);
 }
 
-/// `stable`'s counted policy is at B when the keeper then holds a signed
+/// `stable`'s counted policy is at B when the drive store then holds a signed
 /// policy over A, which B reaches: the one over A is passed over.
 #[test]
 fn a_signed_policy_over_a_revision_before_the_counted_one_is_passed_over() {
@@ -637,14 +637,14 @@ impl Line {
         )
     }
 
-    /// The signed policies the keeper holds.
+    /// The signed policies the drive store holds.
     fn held(&self) -> Vec<SignedPolicy> {
-        self.world.fakes.ledger.signed_recorded()
+        self.world.fakes.drive_store.signed_recorded()
     }
 }
 
 /// `stable`'s change adding `alice` waits, and `chuck`, its counted
-/// approver, signs the statement: the keeper holds it as made, and the
+/// approver, signs the statement: the drive store holds it as made, and the
 /// answer names `stable`.
 #[test]
 fn a_counted_approvers_signed_policy_is_recorded_naming_the_channels_it_counts_for() {
@@ -685,7 +685,7 @@ fn a_signed_policy_by_a_signer_who_is_no_counted_approver_is_refused_and_recorde
         other => panic!("alice's signed policy answered {other:?}"),
     }
     assert_eq!(line.held(), vec![]);
-    let refusals = line.world.fakes.ledger.refusals_recorded();
+    let refusals = line.world.fakes.drive_store.refusals_recorded();
     let [refusal] = refusals.as_slice() else {
         panic!("{refusals:?}")
     };

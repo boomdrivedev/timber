@@ -9,7 +9,7 @@ alone, reaching no store, signer or target and writing nothing.
 
 ### Requirement: The host keeps which versions it published from which revisions
 
-After a publish moves a version's name to its index, the keeper SHALL
+After a publish moves a version's name to its index, the drive store SHALL
 record one publish for that version naming its component, version, tag,
 revision, branch, the index's digest and the store it was offered to,
 the store as the host's bindings name it, where the index names notes,
@@ -19,7 +19,7 @@ rendered from, and its link whole (61, 118, 134, 144, core.20).
 #### Scenario: An entry after a publish
 
 - **WHEN** a version is published
-- **THEN** the keeper holds one publish for that component and version naming the revision, the branch, the index's digest, the store, the revisions its notes were rendered from and its link, and no other envelope, no artifact digest, no notes' text and no credential
+- **THEN** the drive store holds one publish for that component and version naming the revision, the branch, the index's digest, the store, the revisions its notes were rendered from and its link, and no other envelope, no artifact digest, no notes' text and no credential
 
 #### Scenario: The store as the bindings name it
 
@@ -29,19 +29,19 @@ rendered from, and its link whole (61, 118, 134, 144, core.20).
 #### Scenario: Nothing kept of a refused publish
 
 - **WHEN** a publish is refused or stops before its index
-- **THEN** the keeper holds no publish for that version
+- **THEN** the drive store holds no publish for that version
 
 #### Scenario: An entry written before notes
 
 - **WHEN** a publish of a version whose index names no notes is recorded, and the same version is published again
-- **THEN** the publish reads back naming no notes, the keeper answers each record of it held, and it is held once
+- **THEN** the publish reads back naming no notes, the drive store answers each record of it held, and it is held once
 
 ### Requirement: Status answers from the record alone
 
 `timber status` SHALL answer, as the record's part of its answer and
 beside the channels, for each component, the versions the drive's store
 holds of the repository, each with its revision, branch, index's digest
-and store, and its notes where its publish names them, from the keeper
+and store, and its notes where its publish names them, from the drive store
 and the repository's own history alone, ordered by the version rules
 (23), and SHALL reach no bound store, signer or target and record
 nothing (60, 132, core.32).
@@ -54,7 +54,7 @@ nothing (60, 132, core.32).
 #### Scenario: Status writes nothing
 
 - **WHEN** status is asked
-- **THEN** the keeper records no publish, promotion, report or refusal, and the fake store records no call
+- **THEN** the drive store records no publish, promotion, report or refusal, and the fake store records no call
 
 #### Scenario: Which version a revision became
 
@@ -65,7 +65,7 @@ nothing (60, 132, core.32).
 
 The record's part of status SHALL answer absent when the drive's store
 holds no publish of the repository, and unreadable naming the store,
-with its words, when the keeper cannot read it; it SHALL never answer an
+with its words, when the drive store cannot read it; it SHALL never answer an
 unreadable record as absent or as an empty list (58, 59, core.19). An
 absent or unreadable record SHALL leave the channels' part answered as
 it is, and status SHALL exit 0 with both parts.
@@ -77,7 +77,7 @@ it is, and status SHALL exit 0 with both parts.
 
 #### Scenario: An entry that cannot be read
 
-- **WHEN** the keeper's publishes are faulted unreadable with the words `database disk image is malformed`
+- **WHEN** the drive store's publishes are faulted unreadable with the words `database disk image is malformed`
 - **THEN** the record's part is unreadable naming the store with those words verbatim
 
 ### Requirement: The record is rebuilt from the store and git
@@ -92,17 +92,17 @@ holds beside that index made for the tag's revision, or none (61 to 63).
 #### Scenario: S12, everything kept is deleted and rebuilt
 
 - **WHEN** two components' versions are published and promoted, an installation reports, the drive's store `timber_local` is deleted, and the record is rebuilt
-- **THEN** the keeper holds the same publishes, the notes' commits and the links among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each installation following one saying its channel is empty; and once the next move of each channel, the policy's or a person's, moves it again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and installations as before
+- **THEN** the drive store holds the same publishes, the notes' commits and the links among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each installation following one saying its channel is empty; and once the next move of each channel, the policy's or a person's, moves it again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and installations as before
 
 #### Scenario: A claimed version with no index
 
 - **WHEN** a version's tag is claimed but the store names no index under it, and the record is rebuilt
-- **THEN** the keeper holds no publish for that version, as a publish that stopped before its index records none
+- **THEN** the drive store holds no publish for that version, as a publish that stopped before its index records none
 
 #### Scenario: A version another branch landed
 
 - **WHEN** a tag carrying a component's prefix names a revision the branch asked for did not land, and the record is rebuilt for that branch
-- **THEN** the keeper holds no publish for that tag
+- **THEN** the drive store holds no publish for that tag
 
 #### Scenario: A version published before notes
 
@@ -124,7 +124,7 @@ holds beside that index made for the tag's revision, or none (61 to 63).
 A rebuild SHALL ask the landing first and refuse a revision its branch
 has not landed before anything else is read; it SHALL ask the bound
 store only to resolve names and read digests, sign nothing, and write
-nothing but the keeper's publishes and reports, appending no promotion
+nothing but the drive store's publishes and reports, appending no promotion
 (60, 63).
 
 #### Scenario: Nothing written to the store
@@ -135,11 +135,11 @@ nothing but the keeper's publishes and reports, appending no promotion
 #### Scenario: A rebuild of a revision not landed
 
 - **WHEN** a rebuild is asked for a revision its branch has not landed
-- **THEN** it is refused naming the branch and the revision, and the store and the keeper are asked nothing
+- **THEN** it is refused naming the branch and the revision, and the store and the drive store are asked nothing
 
 ### Requirement: A rebuild never rewrites what the record holds
 
-A rebuild SHALL leave a record the keeper already holds with the same
+A rebuild SHALL leave a record the drive store already holds with the same
 content as it is and answer it held, a publish compared on every part
 but its link, SHALL answer a publish held with other content refused
 naming its component and version, leaving it as it is, and SHALL remove
@@ -147,23 +147,23 @@ nothing (63).
 
 #### Scenario: A rebuild over a whole record
 
-- **WHEN** the record is rebuilt while the keeper holds every publish and report already
-- **THEN** every one is answered held, and the keeper records nothing
+- **WHEN** the record is rebuilt while the drive store holds every publish and report already
+- **THEN** every one is answered held, and the drive store records nothing
 
 #### Scenario: An entry that disagrees
 
-- **WHEN** the keeper holds a publish of a version naming another index than the store names for its tag, and the record is rebuilt
+- **WHEN** the drive store holds a publish of a version naming another index than the store names for its tag, and the record is rebuilt
 - **THEN** that publish is answered refused naming its component and version, it is unchanged, and every other version is rebuilt
 
 #### Scenario: An entry held with no link
 
-- **WHEN** the keeper holds a publish of a version with no link, as one recorded before this change, its index now carries a link, and the record is rebuilt
+- **WHEN** the drive store holds a publish of a version with no link, as one recorded before this change, its index now carries a link, and the record is rebuilt
 - **THEN** that publish is answered held, and it is unchanged
 
 ### Requirement: A rebuild that cannot read is unreadable, and writes nothing
 
 A rebuild SHALL answer unreadable, recording nothing, when the bound
-store, the shared history or the keeper cannot be read, or when a tag's
+store, the shared history or the drive store cannot be read, or when a tag's
 name resolves to a digest that holds no index of that component at that
 version, naming what could not be read with the source's own words (58,
 59, rule core.19).
@@ -171,12 +171,12 @@ version, naming what could not be read with the source's own words (58,
 #### Scenario: The store unreachable
 
 - **WHEN** the store's resolve is unreadable with the words `connection refused` and the record is rebuilt
-- **THEN** the answer is unreadable carrying `connection refused` verbatim, and the keeper records nothing
+- **THEN** the answer is unreadable carrying `connection refused` verbatim, and the drive store records nothing
 
 #### Scenario: A name at something else
 
 - **WHEN** a version's tag name in the store resolves to a digest that holds bytes rather than that component's index
-- **THEN** the answer is unreadable naming the tag and the digest, and the keeper records nothing
+- **THEN** the answer is unreadable naming the tag and the digest, and the drive store records nothing
 
 ### Requirement: Status shows each version's notes from git
 
@@ -238,25 +238,25 @@ syncs, whichever published the version.
 - **WHEN** a version is published from one worktree of a repository and status is asked in another worktree of it on the same host, both with the drive `local`
 - **THEN** status answers that version
 
-### Requirement: A rebuild records each installation's reports the store holds and appends no promotion
+### Requirement: A rebuild records the reports of each installation that the store holds and appends no promotion
 
 A rebuild SHALL, for each installation the policy declares at the landed
 revision, record each report attached beside an index of its component
-in the bound store that the keeper lacks, as signed. It SHALL append no
+in the bound store that the drive store lacks, as signed. It SHALL append no
 promotion, since only a move appends one, the policy's or a person's
 (`the-ledger-is-a-signed-chain-held-behind-a-seam`).
 
 #### Scenario: Reports rebuilt, the chain not
 
 - **WHEN** `stable` was promoted to `0.2.0` and `srv` reported it, the drive's store is deleted, and the record is rebuilt
-- **THEN** the keeper holds `srv`'s report byte for byte as attached, and `stable`'s chain is empty
+- **THEN** the drive store holds `srv`'s report byte for byte as attached, and `stable`'s chain is empty
 
-#### Scenario: A keeper as last read
+#### Scenario: A drive store as last read
 
-- **WHEN** the keeper answers as last read and the record is rebuilt
-- **THEN** the rebuild is unreadable with the keeper's words, and nothing is recorded
+- **WHEN** the drive store answers as last read and the record is rebuilt
+- **THEN** the rebuild is unreadable with the drive store's words, and nothing is recorded
 
-#### Scenario: A keeper as last read under a policy of no installation
+#### Scenario: A drive store as last read under a policy of no installation
 
-- **WHEN** the policy declares no installation, the keeper answers its read as last read, and the record is rebuilt
-- **THEN** the rebuild is unreadable with the keeper's words, and no publish is recorded
+- **WHEN** the policy declares no installation, the drive store answers its read as last read, and the record is rebuilt
+- **THEN** the rebuild is unreadable with the drive store's words, and no publish is recorded

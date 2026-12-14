@@ -109,7 +109,7 @@
 //! (absent-refused-and-unreadable-are-three-answers), and binds nothing
 //! given in its place.
 //!
-//! The keeper is timber's store for the command's drive on every host,
+//! The drive store is timber's store for the command's drive on every host,
 //! which the file does not bind
 //! (timbers-records-are-events-of-its-store-for-each-drive): the drive's
 //! store in timber's state folder, `$XDG_STATE_HOME/timber` or
@@ -117,12 +117,12 @@
 //! flume's accounts folder beside the bindings file names the drive, and
 //! asked of the serving process or opened alone at its first operation,
 //! never in binding it. It keeps the records of the repository the
-//! landing's remote names, and a root left's keeper is the same store's,
+//! landing's remote names, and a root left's drive store is the same store's,
 //! keeping that root's records apart. A `[ledger]` table is unreadable
 //! naming it, saying that each chain is kept in timber's store for the
 //! drive.
 //!
-//! In a GitHub Actions job, the keeper's store of a drive other than
+//! In a GitHub Actions job, the drive store of a drive other than
 //! `local` syncs by the job's identity at `TIMBER_CLOUD`, else timber's
 //! cloud, and no `host.toml` is read; a `TIMBER_CLOUD` that weir does not
 //! take refuses every command naming it before anything is read. A job's
@@ -145,7 +145,7 @@
 //! is bound all the same and answers it for every write and every name of
 //! the repository's own spaces, so a sync still reads an artifact's name.
 //!
-//! The binding binds the store, the landing, the keeper and the signers,
+//! The binding binds the store, the landing, the drive store and the signers,
 //! written or given, carries the signers it trusts, its own among them
 //! for a sync, the one command that reads through them, and from the
 //! repository the command runs in the
@@ -171,7 +171,7 @@
 //! publish-refuses-a-revision-that-has-not-landed); every other command
 //! opens it, and a promote makes nothing.
 //!
-//! Status asks the landing, the policy and the keeper, and reaches no
+//! Status asks the landing, the policy and the drive store, and reaches no
 //! signer
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! status-reads-what-an-environment-runs-from-its-reports): it is bound
@@ -184,7 +184,7 @@
 //! nothing written reads the given landing and the drive's store and
 //! makes nothing. The policy command is bound as status is but with no
 //! store whether or not the file names one, every operation of it absent
-//! naming the binding, the keeper of the drive's store for its signed
+//! naming the binding, the drive store of the drive's store for its signed
 //! policies, and every signer profile verify-only, reaching no service
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it). Apply binds the host's signer to sign its report, every other
 //! profile verify-only, with the store opened and never made, since it
@@ -202,14 +202,14 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Adapters, Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    IsLanded, Landing, Ledger, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target, TargetProfile, Verdicts,
-    Version,
+    Adapters, Branch, BuildId, Chain, ChannelId, Digest, DriveStore, Ecosystem, EcosystemName,
+    Envelope, Held, IsLanded, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision,
+    RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target,
+    TargetProfile, Verdicts, Version,
 };
 
-use crate::profiles::ledger::drive::client::{self, Client, Starter};
-use crate::profiles::ledger::drive::job::JobSync;
+use crate::profiles::drive_store::drive::client::{self, Client, Starter};
+use crate::profiles::drive_store::drive::job::JobSync;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::{profiles, Binding};
@@ -654,14 +654,14 @@ fn credential(
 /// rebuild, which never make or write one; promote, which asks a person's
 /// move and records the one a member signed, signing nothing and never
 /// making the layout; status, which asks the landing, the policy and the
-/// keeper, binds the store opened and never made, and reaches no signer;
-/// policy, which asks the landing, the policy and the keeper, with no
+/// drive store, binds the store opened and never made, and reaches no signer;
+/// policy, which asks the landing, the policy and the drive store, with no
 /// store; apply, bound with the store opened and the targets beside, and
 /// signing its report as follow signs its moves
 /// (timber-signs-only-what-its-own-party-observed); or prune, which asks
 /// the landing, the policy and the store's cache alone: the store bound
 /// for the build profile's cache repository as a push's is, a layout
-/// opened and never made, and no keeper, projection, target or signer
+/// opened and never made, and no drive store, projection, target or signer
 /// reached
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks).
@@ -816,58 +816,58 @@ impl For {
     }
 }
 
-/// The keeper of prune, which asks none: every operation absent naming
+/// The drive store of prune, which asks none: every operation absent naming
 /// the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-struct NoLedger;
+struct NoDriveStore;
 
-impl NoLedger {
+impl NoDriveStore {
     fn absent() -> SeamError {
         SeamError::absent(
-            &Source::new(Seam::Ledger, "unbound"),
-            "binding of the keeper, which timber prune binds none",
+            &Source::new(Seam::DriveStore, "unbound"),
+            "binding of the drive store, which timber prune binds none",
         )
     }
 }
 
-impl Ledger for NoLedger {
+impl DriveStore for NoDriveStore {
     fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
 
     fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
     fn record(&self, _: &timber_seams::Record) -> SeamResult<()> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
     fn published(
         &self,
         _: Option<&timber_seams::ComponentName>,
     ) -> SeamResult<Vec<timber_seams::Publish>> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
     fn reports(
         &self,
         _: &timber_seams::InstallationName,
         _: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
     fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
     fn read(&self) -> SeamResult<timber_seams::Read> {
-        Err(NoLedger::absent())
+        Err(NoDriveStore::absent())
     }
 }
 
@@ -892,8 +892,8 @@ impl Ledger for NoLedger {
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); prune binds
 /// its signers as status does, the store as a push's is, bound for the build
 /// profile's cache repository, opened and never made, one that cannot be opened
-/// answering every operation with the opening's words, and no keeper,
-/// projection or target, the keeper absent naming the binding
+/// answering every operation with the opening's words, and no drive store,
+/// projection or target, the drive store absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); every
 /// other command binds every signer profile verify-only. A sync trusts the host's own
 /// signer, the one `[signing]` names, before the signers `[trust]` names, what
@@ -908,10 +908,10 @@ impl Ledger for NoLedger {
 /// landing whose file names no `[landing]`, the answer kept and not required
 /// (one-serving-process-answers-a-host). Every command's binding answers the
 /// roots of its store: the repository a registry is bound for, none for a
-/// layout, and a root left's store and the keeper of its records in the
-/// same drive's store, carrying to the bound repository. The keeper is
+/// layout, and a root left's store and the drive store of its records in the
+/// same drive's store, carrying to the bound repository. The drive store is
 /// timber's store for the drive `local` in the state folder this process's
-/// `XDG_STATE_HOME` or `home` places ([`KeeperPlace::of`]), bound on every
+/// `XDG_STATE_HOME` or `home` places ([`DriveStorePlace::of`]), bound on every
 /// host and opened at its first operation
 /// (timbers-records-are-events-of-its-store-for-each-drive). The signers are bound in the signer family's order: the one the
 /// host signs with first, and every other bound profile after it, verify-only.
@@ -928,12 +928,12 @@ pub fn bind(
         xdg_data_home,
         repository,
         command,
-        &crate::profiles::ledger::drive::open::local(),
-        &KeeperPlace::of(file, home)?,
+        &crate::profiles::drive_store::drive::open::local(),
+        &DriveStorePlace::of(file, home)?,
     )
 }
 
-/// Where a binding's keeper keeps timber's store for its drive
+/// Where a binding's drive store keeps timber's store for its drive
 /// (timbers-records-are-events-of-its-store-for-each-drive): timber's
 /// state folder, flume's accounts folder, whose `host.toml` names the
 /// drives that sync, the GitHub Actions job the command runs in, whose
@@ -942,14 +942,14 @@ pub fn bind(
 /// what starts the serving process for a write to a synced drive
 /// (the-first-asker-starts-the-hosts-serving-process).
 #[derive(Clone)]
-pub struct KeeperPlace {
+pub struct DriveStorePlace {
     pub state: PathBuf,
     pub accounts: Option<PathBuf>,
     pub job: Option<JobSync>,
     pub start: Starter,
 }
 
-impl KeeperPlace {
+impl DriveStorePlace {
     /// The place for a host whose bindings file is `file`: timber's state
     /// folder under this process's `XDG_STATE_HOME`, or under `home`
     /// where that is unset or empty; the GitHub Actions job of this
@@ -958,20 +958,20 @@ impl KeeperPlace {
     /// store reads no `host.toml`; and this binary's `timber serve`,
     /// detached, started in the state folder. Absent naming both variables
     /// where neither places the state folder.
-    pub fn of(file: &Path, home: Option<&Path>) -> SeamResult<KeeperPlace> {
+    pub fn of(file: &Path, home: Option<&Path>) -> SeamResult<DriveStorePlace> {
         let state = crate::commands::serve::host::state(
             std::env::var_os("XDG_STATE_HOME").as_deref(),
             home,
         )
         .ok_or_else(|| {
             SeamError::absent(
-                &Source::new(Seam::Ledger, "drive"),
-                "binding of the keeper: neither XDG_STATE_HOME nor HOME is set to place \
+                &Source::new(Seam::DriveStore, "drive"),
+                "binding of the drive store: neither XDG_STATE_HOME nor HOME is set to place \
                  timber's state folder",
             )
         })?;
         let job = JobSync::process();
-        Ok(KeeperPlace {
+        Ok(DriveStorePlace {
             start: client::detached(state.clone()),
             accounts: accounts_beside(file).filter(|_| job.is_none()),
             job,
@@ -989,7 +989,7 @@ pub fn accounts_beside(file: &Path) -> Option<PathBuf> {
     Some(config.join("flume").join("accounts"))
 }
 
-/// [`bind`] for the drive `drive`, whose store the keeper is, kept where
+/// [`bind`] for the drive `drive`, whose store the drive store is, kept where
 /// `place` says (timber-takes-its-drive-from-drive-timber-drive-or-local).
 /// In a job, a drive other than `local` is refused where weir does not
 /// take `TIMBER_CLOUD`, before anything is read, and a writing command's
@@ -1002,7 +1002,7 @@ pub fn bind_in(
     repository: &Path,
     command: For,
     drive: &weir_resident::store::DriveId,
-    place: &KeeperPlace,
+    place: &DriveStorePlace,
 ) -> SeamResult<Binding> {
     if let Some(job) = place.job.as_ref().filter(|_| !drive.is_local()) {
         job.cloud()?;
@@ -1074,10 +1074,10 @@ pub fn bind_in(
     // A publish or a push makes the layout at its store's first
     // operation, through whichever binding of it is asked first.
     let make = matches!(command, For::Publish | For::Push | For::Left);
-    // The keeper: timber's store for the drive, keeping the records of
+    // The drive store: timber's store for the drive, keeping the records of
     // the repository the landing's remote names, opened at its first
     // operation (timbers-records-are-events-of-its-store-for-each-drive).
-    let keeper = Client::of(
+    let client = Client::of(
         &place.state,
         drive,
         named_repository.clone(),
@@ -1095,17 +1095,17 @@ pub fn bind_in(
         For::Publish | For::Rebuild | For::Promote | For::Follow | For::Apply | For::Policy
     );
     if place.job.is_some() && writes {
-        keeper.reach()?;
+        client.reach()?;
     }
-    let ledger = || -> SeamResult<Box<dyn Ledger>> { Ok(Box::new(keeper.clone())) };
-    let (bound, ledger, projections, targets) = if command == For::Status {
-        // Status asks the keeper for the chains, the record and the
+    let drive_store = || -> SeamResult<Box<dyn DriveStore>> { Ok(Box::new(client.clone())) };
+    let (bound, drive_store, projections, targets) = if command == For::Status {
+        // Status asks the drive store for the chains, the record and the
         // installations' reports; a store that cannot be opened answers why
         // at each operation, and status asks it nothing
         // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
         let bound = profiles::store::bind(store, false, named_repository.clone())
             .unwrap_or_else(Unopened::answering);
-        (bound, ledger()?, BTreeMap::new(), BTreeMap::new())
+        (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Prune {
         // Prune lists and removes cache entries alone: its store reaches
         // the build profile's cache repository as a push's does, and a
@@ -1115,11 +1115,11 @@ pub fn bind_in(
         let build = Some(profiles::build::name());
         let bound = profiles::store::bind_for(store, false, build, true, named_repository.clone())
             .unwrap_or_else(Unopened::answering);
-        let ledger: Box<dyn Ledger> = Box::new(NoLedger);
-        (bound, ledger, BTreeMap::new(), BTreeMap::new())
+        let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore);
+        (bound, drive_store, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Policy {
         let bound = Unopened::absent("binding of the store, which timber policy binds none".into());
-        (bound, ledger()?, BTreeMap::new(), BTreeMap::new())
+        (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Apply {
         // Apply judges the claims attached to the head's index, and each
         // target reads through a store of its own; neither is made
@@ -1132,7 +1132,7 @@ pub fn bind_in(
             &bindings.credentials,
             &bindings.adapters,
         )?;
-        (bound, ledger()?, BTreeMap::new(), targets)
+        (bound, drive_store()?, BTreeMap::new(), targets)
     } else {
         // A push's store, after a landing or of what a checkout left,
         // writes cache entries alone, into the bound build profile's cache
@@ -1147,7 +1147,7 @@ pub fn bind_in(
         let packages = bind()?;
         (
             bound,
-            ledger()?,
+            drive_store()?,
             profiles::projection::bound(cache, crates, packages, repository),
             BTreeMap::new(),
         )
@@ -1173,7 +1173,7 @@ pub fn bind_in(
             build: profiles::build::bind(repository),
             landing,
             policy: profiles::policy::bind(repository),
-            ledger,
+            drive_store,
             signers: match command {
                 For::Status | For::Policy | For::Prune => profiles::signer::unreaching(&instance),
                 _ => profiles::signer::bind(signing, &instance),
@@ -1184,7 +1184,7 @@ pub fn bind_in(
             roots: Box::new(HostRoots {
                 store: store.clone(),
                 repository: named_repository.clone(),
-                keeper,
+                drive_store: client,
                 named: named.clone(),
             }),
         },
@@ -1200,13 +1200,13 @@ pub fn bind_in(
 /// unreadable answer among them, and none for a layout, which places no
 /// name by repository; and a root left bound with the store `[store]`
 /// names under the same registry and root, carrying to the bound
-/// repository, and the keeper of the root left's records in the same
+/// repository, and the drive store of the root left's records in the same
 /// drive's store, apart from the bound root's, with the store's source
 /// (a-root-left-refuses-every-write-of-history).
 struct HostRoots {
     store: Table,
     repository: SeamResult<RepositoryName>,
-    keeper: Client,
+    drive_store: Client,
     named: Source,
 }
 
@@ -1223,7 +1223,7 @@ impl Roots for HostRoots {
         let store = profiles::store::left(&self.store, from, &to)?;
         Ok(RootLeft {
             store,
-            ledger: Box::new(self.keeper.for_root(from)),
+            drive_store: Box::new(self.drive_store.for_root(from)),
             source: self.named.clone(),
         })
     }
@@ -1275,13 +1275,13 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<Rep
     })
 }
 
-/// The keeper alone, where a command's binding could not be made: the
+/// The drive store alone, where a command's binding could not be made: the
 /// store of `drive` in the state folder this process's `XDG_STATE_HOME`
 /// or `HOME` places, keeping the records of the repository the checkout
 /// at `repository`'s given landing remote names, the bindings file not
 /// read, so a broken file leaves every record readable
 /// (every-record-is-readable-with-no-timber-process-running).
-pub fn keeper_alone(
+pub fn drive_store_alone(
     repository: &Path,
     drive: &weir_resident::store::DriveId,
 ) -> SeamResult<Client> {
@@ -1298,7 +1298,7 @@ pub fn keeper_alone(
             format!("bindings file: neither XDG_CONFIG_HOME nor HOME is set to place {FILE}"),
         )
     })?;
-    let place = KeeperPlace::of(&file, home.as_deref())?;
+    let place = DriveStorePlace::of(&file, home.as_deref())?;
     let remote = profiles::landing::given_remote(&file, repository)?;
     Ok(Client::of(
         &place.state,
@@ -1313,7 +1313,7 @@ pub fn keeper_alone(
 
 /// The binding for `command` in the repository at `repository`, from the
 /// bindings file this process's `XDG_CONFIG_HOME` or `HOME` places, the
-/// given layout under its `XDG_DATA_HOME` or `HOME`, and the keeper the
+/// given layout under its `XDG_DATA_HOME` or `HOME`, and the drive store the
 /// store of the drive `drive` names, else `TIMBER_DRIVE`, else `local`,
 /// refused naming a drive of no drive's form before anything is read, in
 /// the state
@@ -1338,7 +1338,7 @@ pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<
         data.as_deref(),
         repository,
         command,
-        &crate::profiles::ledger::drive::open::command_drive(drive)?,
-        &KeeperPlace::of(&file, home.as_deref())?,
+        &crate::profiles::drive_store::drive::open::command_drive(drive)?,
+        &DriveStorePlace::of(&file, home.as_deref())?,
     )
 }

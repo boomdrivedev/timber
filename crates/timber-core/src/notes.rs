@@ -25,7 +25,7 @@ use toml::{Table, Value};
 use crate::version::{derive, Derived};
 use crate::{declared, History, Landed, Tag, Versioned, LOCAL};
 
-/// What a version's notes were rendered from, as the keeper records it
+/// What a version's notes were rendered from, as the drive store records it
 /// with each publish (a-versions-notes-are-rendered-by-the-version-rules-tool).
 pub type Noted = timber_seams::NotesFrom;
 

@@ -30,7 +30,7 @@ use scratch::{git_command, moon_workspace, policy_file, ssh_keygen, Repo, Scratc
 use serde_json::{json, Value};
 use timber::profiles::store::layout::Layout;
 use timber_core::Provenance;
-use timber_seams::{Claim, Digest, Ledger, Store};
+use timber_seams::{Claim, Digest, DriveStore, Store};
 
 /// The identity the laptop signs as.
 const LAPTOP: &str = "laptop";
@@ -72,11 +72,11 @@ impl Host {
         release_push(&env, out)
     }
 
-    /// The keeper of the records of the repository at `repo` in the drive
+    /// The drive store of the records of the repository at `repo` in the drive
     /// `local`'s store of the host's state directory, as the binary's
     /// binding keeps them; it holds the store until it is dropped.
-    fn keeper(&self, repo: &Path) -> timber::profiles::ledger::drive::client::Client {
-        use timber::profiles::ledger::drive::{client::Client, open};
+    fn drive_store(&self, repo: &Path) -> timber::profiles::drive_store::drive::client::Client {
+        use timber::profiles::drive_store::drive::{client::Client, open};
         Client::of(
             &self.state.join("timber"),
             &open::local(),
@@ -313,7 +313,7 @@ impl Laptop {
     /// none.
     fn recorded(&self) -> Vec<timber_seams::Publish> {
         self.host
-            .keeper(&self.scratch.repo.path)
+            .drive_store(&self.scratch.repo.path)
             .published(None)
             .unwrap_or_default()
     }
@@ -438,7 +438,7 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
     assert_eq!(entry["store"], store, "{status}");
 
     // The same revision again answers the same index, and changes no
-    // file of the layout and no publish the keeper holds.
+    // file of the layout and no publish the drive store holds.
     let before = (listing(&laptop.layout), laptop.recorded());
     assert!(!before.1.is_empty(), "the host recorded nothing");
     let (code, again) = laptop.publish();

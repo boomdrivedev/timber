@@ -707,22 +707,22 @@ pub fn published_before_links(world: &World) -> Published {
 
 /// `world`'s `lib` published by a publisher before notes: its index names
 /// the two outputs' artifacts and no notes, and its publish recorded
-/// through the keeper names no notes' commits, as that publisher recorded
+/// through the drive store names no notes' commits, as that publisher recorded
 /// it.
 pub fn published_before_notes(world: &World) -> Published {
     let history = world.history();
     let mut seams = world.fakes.seams();
     seams.store = Box::new(BeforeNotes(world.fakes.store.clone()));
-    seams.ledger = Box::new(NoNotes(world.fakes.ledger.clone()));
+    seams.drive_store = Box::new(NoNotes(world.fakes.drive_store.clone()));
     let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
 
-/// The keeper of a publisher before notes: each publish recorded naming
+/// The drive store of a publisher before notes: each publish recorded naming
 /// no notes' commits.
-struct NoNotes(timber_fakes::FakeLedger);
+struct NoNotes(timber_fakes::FakeDriveStore);
 
-impl timber_seams::Ledger for NoNotes {
+impl timber_seams::DriveStore for NoNotes {
     fn append(
         &self,
         c: &timber_seams::ChannelId,

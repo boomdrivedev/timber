@@ -1,5 +1,5 @@
 //! `timber status`: where each channel the policy declares is and the
-//! chain of promotions that put it there, read from the ledger, each
+//! chain of promotions that put it there, read from the drive store, each
 //! promotion with the notes of the version it moved to; every
 //! installation the policy declares with its state, what it runs, read
 //! from its reports in the store, what it should run, what it waits on
@@ -13,7 +13,7 @@
 //! a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! status-reads-what-an-environment-runs-from-its-reports,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). It is bound to
-//! the landing, the policy, the ledger and the store, opened and never made,
+//! the landing, the policy, the drive store and the store, opened and never made,
 //! reaches no signer or target, and writes nothing but the host's copy of a
 //! chain or of the reports. It reads the asker's time from the clock and
 //! hands it to the core, which reads none.
@@ -43,7 +43,7 @@ use timber_seams::{
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host};
-use crate::profiles::ledger::drive::open;
+use crate::profiles::drive_store::drive::open;
 use crate::{render, Binding};
 use weir_resident::store::DriveId;
 
@@ -108,7 +108,7 @@ pub fn run(
 /// Status's answer as one JSON document, in the core's one form, with the
 /// drive it read as its member `drive` and that drive's store as its
 /// member `store`, where its binding was made or, the binding failing, a
-/// keeper was bound alone: what `timber status --json` prints and the
+/// drive store was bound alone: what `timber status --json` prints and the
 /// serving process serves
 /// (every-surface-renders-the-one-cores-answer,
 /// timber-takes-its-drive-from-drive-timber-drive-or-local).
@@ -129,7 +129,7 @@ pub(crate) fn kept_in(drive: Option<&DriveId>) -> String {
     }
 }
 
-/// The drive status read, its store, and the store's sync as the keeper
+/// The drive status read, its store, and the store's sync as the drive store
 /// gives it, beside the channels: no backend; or whether it is
 /// connected and how many events wait to go, with its last failure, the
 /// cloud's refusal of its token and of a push, each with when and its own
@@ -185,21 +185,21 @@ pub(crate) fn synced(cloud: &CloudSync) -> String {
 }
 
 /// Status's answer over `binding`, and the drive whose store it read: the
-/// binding's, or, where the binding failed, the drive of the keeper bound
+/// binding's, or, where the binding failed, the drive of the drive store bound
 /// alone, none where none was bound.
 fn ask(
     args: &StatusArgs,
     binding: &SeamResult<Binding>,
     at: &Path,
 ) -> (SeamResult<Overview>, Option<DriveId>) {
-    // Where the binding failed, the keeper bound alone still answers the
+    // Where the binding failed, the drive store bound alone still answers the
     // record and the store's sync, and status names its drive
     // (every-record-is-readable-with-no-timber-process-running).
     let (alone, drive) = match binding {
         Ok(binding) => (None, Some(binding.drive.clone())),
         Err(_) => match open::command_drive(args.drive.as_deref()) {
-            Ok(drive) => match crate::bindings::keeper_alone(at, &drive) {
-                Ok(keeper) => (Some(keeper), Some(drive)),
+            Ok(drive) => match crate::bindings::drive_store_alone(at, &drive) {
+                Ok(drive_store) => (Some(drive_store), Some(drive)),
                 Err(_) => (None, None),
             },
             Err(not) => return (Err(not), None),
@@ -213,13 +213,13 @@ fn ask(
         args.revision.as_deref(),
         alone
             .as_ref()
-            .map(|keeper| keeper as &dyn timber_seams::Ledger),
+            .map(|drive_store| drive_store as &dyn timber_seams::DriveStore),
     );
     (answer, drive)
 }
 
 /// The whole of status in the repository at `at` over `binding`, or,
-/// where the binding failed, over the keeper `alone` where one was bound
+/// where the binding failed, over the drive store `alone` where one was bound
 /// apart from it, or over none, for `branch`, of `component` and
 /// `revision` where they are named, as of now: what the command line
 /// prints and the serving process serves
@@ -231,7 +231,7 @@ pub(crate) fn overview_in(
     branch: &str,
     component: Option<&str>,
     revision: Option<&str>,
-    alone: Option<&dyn timber_seams::Ledger>,
+    alone: Option<&dyn timber_seams::DriveStore>,
 ) -> SeamResult<Overview> {
     let history = crate::history_of(binding, at)?;
     let ask = OverviewAsk {
@@ -245,7 +245,7 @@ pub(crate) fn overview_in(
     };
     Ok(match (binding, alone) {
         (Ok(binding), _) => overview(&binding.seams, &history, &ask),
-        (Err(not), Some(keeper)) => overview_kept(not.clone(), keeper, &history, &ask),
+        (Err(not), Some(drive_store)) => overview_kept(not.clone(), drive_store, &history, &ask),
         (Err(not), None) => overview_unbound(not.clone(), &ask),
     })
 }

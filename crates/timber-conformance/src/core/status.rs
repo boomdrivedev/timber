@@ -6,10 +6,10 @@
 //! every-record-is-readable-with-no-timber-process-running,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool); and, below
 //! the marker, the channels status shows on any machine, read from the
-//! ledger beside it, each channel's answer its own, as last read where
-//! the ledger no longer answers, the same with everything kept deleted,
+//! promotion chain beside it, each channel's answer its own, as last read where
+//! the drive store no longer answers, the same with everything kept deleted,
 //! each in a world whose policy declares no installation, so status asks
-//! the landing, the policy and the ledger and the store nothing
+//! the landing, the policy and the drive store and the store nothing
 //! (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 //! a-channel-is-its-component-and-its-name); the channels shown from a
 //! landing read as last fetched, saying when; and every installation the
@@ -33,7 +33,7 @@ use timber_core::{
     InstallationCounts, InstallationStatus, Installations, MovesOn, Noted, Overview, OverviewAsk,
     Promoted, Published, RebuildAsk, Runs, State, StatusAsk,
 };
-use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
+use timber_fakes::{DriveStoreOp, Fault, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name, NamedSigner,
@@ -60,7 +60,7 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             name: "the record read with a file reader",
             plays: None,
             cites: &[62],
-            run: the_record_read_by_a_program_from_the_keeper,
+            run: the_record_read_by_a_program_from_the_drive_store,
         },
         Scenario {
             name: "nothing kept, and an entry that cannot be read",
@@ -148,13 +148,13 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: an_installation_whose_chain_cannot_be_read_beside_another,
         },
         Scenario {
-            name: "an installation's reports and its chain as the keeper last read them",
+            name: "an installation's reports and its chain as the drive store last read them",
             plays: None,
             cites: &[59, 60, 98],
             run: an_installations_reports_read_across_a_chain_as_last_read,
         },
         Scenario {
-            name: "S10 the installations as the keeper holds them, the store unreachable",
+            name: "S10 the installations as the drive store holds them, the store unreachable",
             plays: Some("S10"),
             cites: &[60, 61],
             run: s10_the_installations_as_last_fetched_the_store_unreachable,
@@ -163,7 +163,7 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             name: "S12 the installations answered again once rebuilt and stable brought back",
             plays: Some("S12"),
             cites: &[61, 63],
-            run: s12_the_installations_answered_again_from_the_keepers_reports,
+            run: s12_the_installations_answered_again_from_the_drive_stores_reports,
         },
         Scenario {
             name: "one installation of each state, counted on the part and the row",
@@ -210,7 +210,11 @@ fn status_after_a_publish(world: &FakeWorld) {
     assert!(!record.is_empty(), "the publish recorded nothing");
 
     let answer = ok(
-        status(&world.fakes.ledger, &world.history(), &StatusAsk::default()),
+        status(
+            &world.fakes.drive_store,
+            &world.history(),
+            &StatusAsk::default(),
+        ),
         "status",
     );
     assert_eq!(answer.components.len(), 1, "{answer:?}");
@@ -241,17 +245,21 @@ fn status_after_a_publish(world: &FakeWorld) {
         Some(Ok(String::from_utf8(carried).expect("the notes are text"))),
         "status's notes are not the bytes the version carries"
     );
-    assert_eq!(world.asked(), asked, "status asked a seam but the keeper");
+    assert_eq!(
+        world.asked(),
+        asked,
+        "status asked a seam but the drive store"
+    );
     assert_eq!(world.record(), record, "status wrote to the record");
     assert_eq!(
         world.records_given(),
         given,
-        "status recorded through the keeper"
+        "status recorded through the drive store"
     );
     assert!(
         !world
-            .ledger_calls()
-            .contains(&timber_fakes::LedgerOp::Append),
+            .drive_store_calls()
+            .contains(&timber_fakes::DriveStoreOp::Append),
         "status appended to a chain"
     );
     assert_eq!(
@@ -261,7 +269,7 @@ fn status_after_a_publish(world: &FakeWorld) {
     );
 }
 
-fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
+fn the_record_read_by_a_program_from_the_drive_store(world: &FakeWorld) {
     let published = published(world);
     let Published::Version {
         index, artifacts, ..
@@ -270,8 +278,8 @@ fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
         unreachable!()
     };
     let held = ok(
-        timber_seams::Ledger::published(&world.fakes.ledger, None),
-        "the keeper's publishes",
+        timber_seams::DriveStore::published(&world.fakes.drive_store, None),
+        "the drive store's publishes",
     );
     // The entry keeps no envelope but its link, byte for byte the one
     // beside the index.
@@ -323,26 +331,34 @@ fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
 }
 
 fn nothing_kept_and_an_entry_that_cannot_be_read(world: &FakeWorld) {
-    match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
+    match status(
+        &world.fakes.drive_store,
+        &world.history(),
+        &StatusAsk::default(),
+    ) {
         Err(SeamError::Absent(a)) => assert_eq!(
             a.source.seam,
-            Seam::Ledger,
-            "the absence names another source than the keeper"
+            Seam::DriveStore,
+            "the absence names another source than the drive store"
         ),
-        other => panic!("status of a keeper holding nothing answered {other:?}"),
+        other => panic!("status of a drive store holding nothing answered {other:?}"),
     }
-    world.fakes.ledger.fault(
-        LedgerOp::Published,
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Published,
         Fault::Unreadable("database disk image is malformed".into()),
         Times::UntilHealed,
     );
-    match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
+    match status(
+        &world.fakes.drive_store,
+        &world.history(),
+        &StatusAsk::default(),
+    ) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
+            assert_eq!(u.source.seam, Seam::DriveStore, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),
                 Some("database disk image is malformed"),
-                "the keeper's words were not carried: {u:?}"
+                "the drive store's words were not carried: {u:?}"
             );
         }
         other => panic!("status of publishes that cannot be read answered {other:?}"),
@@ -423,12 +439,12 @@ fn reached(world: &FakeWorld) -> usize {
             .sum::<usize>()
 }
 
-/// How many appends the ledger has been asked.
+/// How many appends the drive store has been asked.
 fn appends(world: &FakeWorld) -> usize {
     world
-        .ledger_calls()
+        .drive_store_calls()
         .iter()
-        .filter(|op| **op == LedgerOp::Append)
+        .filter(|op| **op == DriveStoreOp::Append)
         .count()
 }
 
@@ -509,7 +525,11 @@ fn every_channel_at_its_version_or_empty(world: &FakeWorld) {
         before,
         "status asked the store, a signer, a target or a projection"
     );
-    assert_eq!(appends(world), appended, "status appended to the ledger");
+    assert_eq!(
+        appends(world),
+        appended,
+        "status appended to the drive store"
+    );
     assert_eq!(world.record(), record, "status wrote to the record");
 }
 
@@ -536,8 +556,8 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
     }
     world
         .fakes
-        .ledger
-        .unreachable("fatal: unable to access the ledger");
+        .drive_store
+        .unreachable("fatal: unable to access the drive store");
     let store = world.store_calls().len();
 
     let again = asked(world);
@@ -573,8 +593,8 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
         );
         assert!(*at > 0, "{} was last read at no time", is.name());
         assert_eq!(
-            said, "fatal: unable to access the ledger",
-            "the ledger's words"
+            said, "fatal: unable to access the drive store",
+            "the drive store's words"
         );
     }
     assert!(
@@ -613,10 +633,10 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
     let (a, b) = (sealed(VERSION), sealed("0.3.0"));
     world
         .fakes
-        .ledger
+        .drive_store
         .fork(&ChannelId::new(None, ChannelName::new(edge)), &a, &b);
-    world.fakes.ledger.fault(
-        LedgerOp::Chain,
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Chain,
         Fault::Unreadable("connection reset".into()),
         Times::Once,
     );
@@ -627,11 +647,11 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
     let channels = channels_of(&answer);
     match &channels[0].at {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
+            assert_eq!(u.source.seam, Seam::DriveStore, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),
                 Some("connection reset"),
-                "the ledger's words were not carried verbatim"
+                "the drive store's words were not carried verbatim"
             );
         }
         other => panic!("the first channel asked answered {other:?}, not unreadable"),
@@ -1352,14 +1372,14 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
         "a report by a signer the policy lets claim none was counted: {what}"
     );
     assert_eq!(installations_of(&answer).counts, counts(0, 0, 0, 1));
-    // Kept by the keeper, and never counted
+    // Kept by the drive store, and never counted
     // (a-claim-counts-only-through-a-signer-the-policy-names).
-    let kept: Vec<Digest> = timber_seams::Ledger::reports(
-        &world.fakes.ledger,
+    let kept: Vec<Digest> = timber_seams::DriveStore::reports(
+        &world.fakes.drive_store,
         &installation(SRV),
         &timber_seams::ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
     )
-    .expect("the keeper's reports of srv")
+    .expect("the drive store's reports of srv")
     .reports
     .iter()
     .map(|held| {
@@ -1370,7 +1390,7 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
     assert_eq!(
         kept,
         [report],
-        "the keeper does not keep the report uncounted"
+        "the drive store does not keep the report uncounted"
     );
 }
 
@@ -1383,8 +1403,8 @@ fn an_installation_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) 
     world.promote_fake_by_person(edge, "0.1.0");
     world.promote_fake_by_person(STABLE, "0.1.0");
     let report = reported(world, SRV, WHEN);
-    world.fakes.ledger.fault(
-        LedgerOp::Chain,
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Chain,
         Fault::Unreadable("connection reset".into()),
         Times::Once,
     );
@@ -1402,7 +1422,7 @@ fn an_installation_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) 
     assert_eq!(
         u.said.as_deref(),
         Some("connection reset"),
-        "the ledger's words were not carried verbatim"
+        "the drive store's words were not carried verbatim"
     );
     let srv = of(&answer, SRV);
     assert_eq!(srv.runs, Ok(runs(&first, WHEN, &report, Read::Source)));
@@ -1425,9 +1445,9 @@ fn an_installations_reports_read_across_a_chain_as_last_read(world: &FakeWorld) 
     assert_eq!(
         of(&first, SRV).runs,
         Ok(runs(&second, WHEN, &report, Read::Source)),
-        "srv was not first read from the keeper's source"
+        "srv was not first read from the drive store's source"
     );
-    world.fakes.ledger.unreachable(WORDS);
+    world.fakes.drive_store.unreachable(WORDS);
 
     let answer = asked(world);
     assert!(
@@ -1454,7 +1474,7 @@ fn an_installations_reports_read_across_a_chain_as_last_read(world: &FakeWorld) 
                 said: WORDS.into(),
             },
         )),
-        "srv's reports were not answered as the keeper last read them, with its words"
+        "srv's reports were not answered as the drive store last read them, with its words"
     );
     assert_eq!(srv.state, Ok(State::Converged));
 }
@@ -1496,7 +1516,7 @@ fn s10_the_installations_as_last_fetched_the_store_unreachable(world: &FakeWorld
     let writes = world.writes().len();
     let signed = world.fakes.signer.calls().len();
 
-    // The installations, the channels and the record are the keeper's:
+    // The installations, the channels and the record are the drive store's:
     // the store unreachable, status answers them as before.
     let again = asked_at(world, ASKED);
     assert_eq!(
@@ -1523,7 +1543,7 @@ fn s10_the_installations_as_last_fetched_the_store_unreachable(world: &FakeWorld
     );
 }
 
-fn s12_the_installations_answered_again_from_the_keepers_reports(world: &FakeWorld) {
+fn s12_the_installations_answered_again_from_the_drive_stores_reports(world: &FakeWorld) {
     // stable promoted twice by the gate, srv reporting the first version
     // and eu the second.
     three_versions(world);
@@ -1544,7 +1564,7 @@ fn s12_the_installations_answered_again_from_the_keepers_reports(world: &FakeWor
     let before = asked(world);
     assert_eq!(installations_of(&before).counts, counts(1, 1, 0, 0));
 
-    // timber_local deleted and the record rebuilt: the keeper holds the
+    // timber_local deleted and the record rebuilt: the drive store holds the
     // publishes and reports again, and the rebuild appends no promotion,
     // so stable is empty and each installation following it says so.
     world.delete_record();
@@ -1562,7 +1582,7 @@ fn s12_the_installations_answered_again_from_the_keepers_reports(world: &FakeWor
         "the rebuild",
     );
     assert_eq!(
-        world.fakes.ledger.reports_recorded().len(),
+        world.fakes.drive_store.reports_recorded().len(),
         2,
         "the rebuild did not record each report the store holds"
     );

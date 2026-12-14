@@ -7,10 +7,10 @@ from the ledger, never retried blind (109, 101, 106).
 
 ## Requirements
 
-### Requirement: A channel's name follows the ledger's head
+### Requirement: A channel's name follows the chain's head
 
 Moving a channel's name SHALL read the channel's chain through the
-ledger seam and move the name to the digest its head promotion claim
+drive store and move the name to the digest its head promotion claim
 is about, from the digest the caller expects it at (39, 109). An empty
 chain SHALL be absent and a forked one refused naming the fork, and
 the name SHALL not move (105, 121).
@@ -25,9 +25,9 @@ the name SHALL not move (105, 121).
 - **WHEN** the channel's chain holds two promotions naming one predecessor
 - **THEN** the answer is refused naming the fork, and the store is not written
 
-### Requirement: A lost race is reported and repaired from the ledger
+### Requirement: A lost race is reported and repaired from the promotion chain
 
-When the store refuses the move naming a digest the ledger's head is
+When the store refuses the move naming a digest the chain's head is
 not about, the answer SHALL report a lost race naming that digest, and
 the name SHALL be moved once from that digest to the head's; the
 caller's move SHALL never be retried (109, core.6).
@@ -40,7 +40,7 @@ caller's move SHALL never be retried (109, core.6).
 #### Scenario: The name already where the ledger says
 
 - **WHEN** the store refuses the move naming the digest the head is about
-- **THEN** the answer says the name is where the ledger says, and nothing more is written
+- **THEN** the answer says the name is where the chain says, and nothing more is written
 
 #### Scenario: The repair refused
 
@@ -50,21 +50,21 @@ caller's move SHALL never be retried (109, core.6).
 ### Requirement: A race lost on a registry is repaired
 
 A race lost on a registry's tag SHALL be reported and repaired from
-the ledger as on any store (109, C.1).
+the promotion chain as on any store (109, C.1).
 
 #### Scenario: A race on zot
 
 - **WHEN** another writer moves a channel's tag in zot between the store's put and its read back
-- **THEN** the answer reports the lost race naming the other writer's index, and the tag ends at the index the ledger's head is about
+- **THEN** the answer reports the lost race naming the other writer's index, and the tag ends at the index the chain's head is about
 
 ### Requirement: A chain read as last read moves no name
 
-Moving a channel's name SHALL refuse to act on a chain the ledger
+Moving a channel's name SHALL refuse to act on a chain the drive store
 answered as last read: the answer SHALL be unreadable naming the
-channel's chain and carrying the ledger's words, and the store SHALL not
+channel's chain and carrying the drive store's words, and the store SHALL not
 be written (101, 106, core.4).
 
 #### Scenario: The ledger unreachable after a read
 
-- **WHEN** the channel's chain is answered as last read because the ledger cannot be reached
-- **THEN** the answer is unreadable with the ledger's words, and the store is asked nothing
+- **WHEN** the channel's chain is answered as last read because the drive store cannot be reached
+- **THEN** the answer is unreadable with the drive store's words, and the store is asked nothing

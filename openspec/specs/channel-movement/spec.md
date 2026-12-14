@@ -54,7 +54,7 @@ slash and its name.
 #### Scenario: Two components' `beta`
 
 - **WHEN** a repository declares `lib` and `web` and both components' `beta` are promoted
-- **THEN** the ledger holds two chains and the store two names, `channel/lib/beta` and `channel/web/beta`, and neither chain holds the other's claims
+- **THEN** the drive store holds two chains and the store two names, `channel/lib/beta` and `channel/web/beta`, and neither chain holds the other's claims
 
 #### Scenario: No component declared
 
@@ -355,7 +355,7 @@ any other signer SHALL be refused naming the promotion and those signers
 - **WHEN** `[signers]` lets `main` alone claim a promotion, `[channels.beta]` requires a verdict signed by `laptop`, and `timber follow` signing as `laptop` runs on a published version
 - **THEN** `beta`'s move is refused naming the promotion and `main`, and nothing is appended
 
-### Requirement: The policy's move and the ledger learn a channel through the answer
+### Requirement: The policy's move and the drive store learn a channel through the answer
 
 The policy's move SHALL find the auto channels it moves, and each move
 the channel, its promotion policy, its binding and who may sign it,

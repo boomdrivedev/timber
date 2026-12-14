@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A policy a landing declares",
-  "description": "The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding and the installations it comes after.",
+  "description": "The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding, the installations it comes after and its gate: its promotion policy, the claims a move into it requires and its approvers.",
   "x-permission": "timber.publish",
   "type": "object",
   "additionalProperties": false,
@@ -79,6 +79,59 @@
             "description": "The installations of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.",
             "type": "array",
             "items": { "$ref": "shared.schema.json#/$defs/installation" }
+          },
+          "policy": {
+            "description": "The gate's promotion policy: auto, a channel the policy's move moves once the claims it requires are there, or manual, one that waits for a person's move signed by an approver; left out of an event written before the gate's words.",
+            "type": "string",
+            "enum": ["auto", "manual"]
+          },
+          "require": {
+            "description": "The gate's required checks: each claim a move into the channel requires, the claims each version requires first and then the channel's own, in the order a check judges them; empty or left out where it requires none.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "signers"],
+              "properties": {
+                "kind": {
+                  "description": "The kind of claim required, by timber's name for it.",
+                  "type": "string",
+                  "enum": [
+                    "provenance",
+                    "verdict",
+                    "test",
+                    "review",
+                    "rebuild",
+                    "acceptance",
+                    "promotion",
+                    "carried",
+                    "layout_policy",
+                    "report",
+                    "link",
+                    "policy_change"
+                  ]
+                },
+                "check": {
+                  "description": "The check a verdict is for, by the name the landing gives it; left out where the claim names none.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "installation": {
+                  "description": "The installation a report is of; left out where the claim names none.",
+                  "$ref": "shared.schema.json#/$defs/installation"
+                },
+                "signers": {
+                  "description": "The signers that may make the claim, by the names the policy gives them; empty where none may.",
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          },
+          "approvers": {
+            "description": "The gate's approvers: the member id of each approver the channel names, in the order the policy names them; empty or left out where it names none, so that each member that may claim a promotion may approve a manual channel.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
           }
         }
       }
@@ -105,7 +158,15 @@
       ],
       "channels": [
         { "component": "repository", "channel": "eu", "bound_to": "us", "after": ["us"] },
-        { "component": "repository", "channel": "stable", "bound_to": null, "after": [] }
+        {
+          "component": "repository",
+          "channel": "stable",
+          "bound_to": null,
+          "after": [],
+          "policy": "manual",
+          "require": [{ "kind": "review", "signers": ["qa"] }],
+          "approvers": ["mbr_7Q2"]
+        }
       ],
       "at": "2026-12-07T09:25:05Z"
     },
@@ -117,7 +178,15 @@
         { "component": "lib", "installation": "site", "channel": "beta", "applied_by": null }
       ],
       "channels": [
-        { "component": "lib", "channel": "beta", "bound_to": null, "after": [] },
+        {
+          "component": "lib",
+          "channel": "beta",
+          "bound_to": null,
+          "after": [],
+          "policy": "auto",
+          "require": [{ "kind": "verdict", "check": "test", "signers": ["landing"] }],
+          "approvers": []
+        },
         { "component": "lib", "channel": "stable", "bound_to": null, "after": [] }
       ],
       "at": "2026-12-07T09:31:40Z"

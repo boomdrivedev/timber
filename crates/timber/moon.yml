@@ -34,7 +34,7 @@ tasks:
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The drive profile's events, src/profiles/ledger/drive/events/, are
+  # The drive profile's events, src/profiles/drive_store/drive/events/, are
   # what weir's generator writes from schema/ now, file for file and byte
   # for byte (each-stores-events-have-one-schema-and-one-generator). It
   # builds and runs examples/schema-generated.rs, the one check of it,
@@ -46,7 +46,7 @@ tasks:
   # folder of its own (root:targets).
   schema-generated:
     command: 'cargo run --quiet --locked -p timber --example schema-generated'
-    inputs: ['/schema/**/*', '/crates/timber/src/profiles/ledger/drive/events/**/*', '/crates/timber/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/schema/**/*', '/crates/timber/src/profiles/drive_store/drive/events/**/*', '/crates/timber/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}

@@ -29,7 +29,7 @@ use weir_resident::store::DriveId;
 
 use super::Bind;
 use crate::bindings::{self, For};
-use crate::profiles::ledger::drive::open::local;
+use crate::profiles::drive_store::drive::open::local;
 use crate::Binding;
 
 /// The file of the repositories a checkout named, in the state directory.
@@ -110,7 +110,7 @@ impl Host {
     /// layout's is sync's, whose projections and trust render a version
     /// the layout lacks as a sync would.
     ///
-    /// Its keeper is the store of the drive the entry naming the checkout
+    /// Its drive store is the store of the drive the entry naming the checkout
     /// names, so a repository's page is read from the store its command
     /// read ([`drive_for`]).
     pub fn bind_for(&self, checkout: &Path, command: For) -> SeamResult<Binding> {
@@ -121,11 +121,11 @@ impl Host {
             checkout,
             command,
             &drive_for(self, checkout),
-            &bindings::KeeperPlace {
+            &bindings::DriveStorePlace {
                 state: self.state.clone(),
                 accounts: self.accounts(),
                 job: None,
-                start: crate::profiles::ledger::drive::client::detached(self.state.clone()),
+                start: crate::profiles::drive_store::drive::client::detached(self.state.clone()),
             },
         )
     }
