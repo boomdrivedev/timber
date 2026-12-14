@@ -226,6 +226,14 @@ pub struct DeclaredChannel {
     pub after: Vec<InstallationName>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub prereleases: bool,
+    /// The installations of the channel's component that the channel's
+    /// followers see, in the policy's order, each once, and none where
+    /// it names none
+    /// (a-follow-carries-where-the-publisher-runs-each-version). The
+    /// policy carries them and acts on none of them: no move, apply,
+    /// check, publish or record of the drive's store reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followers_see: Vec<InstallationName>,
 }
 
 impl DeclaredChannel {
@@ -521,6 +529,7 @@ mod tests {
             bound_to: None,
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         };
         assert_eq!(
             serde_json::to_value(&beta).unwrap(),
@@ -549,6 +558,7 @@ mod tests {
             bound_to: Some(ChannelName::new("us")),
             after: vec![InstallationName::new("us")],
             prereleases: false,
+            followers_see: vec![],
         };
         assert!(!eu.moves_on_publish() && eu.moves_on_reports());
         let canary = DeclaredChannel {
@@ -563,6 +573,49 @@ mod tests {
         for declared in [beta, stable, eu, canary] {
             round_trip(declared);
         }
+    }
+
+    /// A channel's followers see the installations the policy names, in
+    /// its order, written as `followers_see` only where it names any; a
+    /// channel written before reads as one whose followers see none
+    /// (a-follow-carries-where-the-publisher-runs-each-version).
+    #[test]
+    fn the_installations_a_channels_followers_see_are_written_as_the_policy_names_them() {
+        let stable = DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("stable")),
+            policy: PromotionPolicy::Manual,
+            bound_to: Some(ChannelName::new("beta")),
+            after: vec![],
+            prereleases: false,
+            followers_see: vec![
+                InstallationName::new("production"),
+                InstallationName::new("staging"),
+            ],
+        };
+        let json = serde_json::to_value(&stable).unwrap();
+        assert_eq!(
+            json["followers_see"],
+            json!(["production", "staging"]),
+            "{json}"
+        );
+        round_trip(stable.clone());
+
+        let none = DeclaredChannel {
+            followers_see: vec![],
+            ..stable.clone()
+        };
+        let json = serde_json::to_value(&none).unwrap();
+        assert!(json.get("followers_see").is_none(), "{json}");
+        round_trip(none.clone());
+
+        let before: DeclaredChannel = serde_json::from_value(json!({
+            "channel": { "component": null, "name": "stable" },
+            "policy": "manual",
+            "bound_to": "beta",
+        }))
+        .unwrap();
+        assert_eq!(before, none);
+        assert!(before.followers_see.is_empty());
     }
 
     #[test]

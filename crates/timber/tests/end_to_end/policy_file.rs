@@ -332,6 +332,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
                     bound_to: bound_to.clone(),
                     after: vec![],
                     prereleases,
+                    followers_see: vec![],
                 },
                 held,
                 header,

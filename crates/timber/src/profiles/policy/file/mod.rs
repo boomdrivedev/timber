@@ -533,6 +533,7 @@ impl Movement {
             bound_to: self.bound_to,
             after: self.after,
             prereleases: self.prereleases,
+            followers_see: vec![],
         }
     }
 }

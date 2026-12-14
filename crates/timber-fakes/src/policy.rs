@@ -333,6 +333,7 @@ impl Policy for FakePolicy {
                         bound_to: required.bound_to().cloned(),
                         after,
                         prereleases: auto.copied().unwrap_or(false),
+                        followers_see: vec![],
                     }
                 })
                 .collect();

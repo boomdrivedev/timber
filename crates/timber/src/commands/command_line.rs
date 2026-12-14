@@ -2379,6 +2379,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             bound_to: None,
             after: vec![],
             prereleases: true,
+            followers_see: vec![],
         },
         "[channels.canary]",
     );
@@ -2389,6 +2390,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             bound_to: Some(ChannelName::new("stable")),
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         },
         "[channels.extended]",
     );
@@ -2859,6 +2861,7 @@ fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_
             bound_to: None,
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         },
         "[channels.canary]",
     );

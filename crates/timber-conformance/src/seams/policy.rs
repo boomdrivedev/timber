@@ -390,6 +390,7 @@ fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> Dec
         bound_to: None,
         after: vec![],
         prereleases: false,
+        followers_see: vec![],
     }
 }
 

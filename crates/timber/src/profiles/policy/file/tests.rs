@@ -249,6 +249,7 @@ fn declared(channel: ChannelId, policy: PromotionPolicy) -> DeclaredChannel {
         bound_to: None,
         after: vec![],
         prereleases: false,
+        followers_see: vec![],
     }
 }
 
