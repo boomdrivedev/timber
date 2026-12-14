@@ -189,10 +189,10 @@ Before the target is asked anything, the core SHALL check the head's
 signer against those the channel's policy names for its kind of move
 (`move-checks`, `a-channel-move-is-signed-by-whoever-makes-it`): the
 promoters for the policy's move, whose cause fits how the channel
-moves; for a person's move the approvers, or with none named the
-members the policy lets claim a promotion. Any other SHALL refuse the
-apply naming the signer and who may sign; a head naming no kind, naming
-the head.
+moves; for a person's move the members the policy lets claim a
+promotion, none where the channel names teams. Any other SHALL refuse
+the apply naming the signer and who may sign; a head naming no kind,
+naming the head.
 
 #### Scenario: A policy's move by no promoter
 
@@ -201,7 +201,7 @@ the head.
 
 #### Scenario: A person's move by no approver
 
-- **WHEN** `stable` names `chuck` as its one approver, and the head of its chain is a person's move that `dana`, another member under `acme`, signed
+- **WHEN** `stable` names no approvers and lets `chuck` alone among members sign a person's move of it, and the head of its chain is a person's move that `dana`, another member under `acme`, signed
 - **THEN** the apply is refused naming `dana` and `chuck`, and the target is asked nothing
 
 #### Scenario: A policy's move whose cause does not fit
@@ -360,21 +360,22 @@ or a timer that applies one: what runs an installation's apply runs
 ### Requirement: Apply verifies a person's head under the root at the landed head
 
 Where the head of the installation's channel is a person's move, the
-core SHALL tell its signature through the channel's approvers as the
-policy at the governed branch's landed head names them, each member
-under the root that revision holds, before the target is asked
+core SHALL tell its signature through the members who may sign a
+person's move of the channel as the policy at the governed branch's
+landed head names them, each under the root that revision holds, before
+the target is asked
 anything, and SHALL refuse the apply where it is no member's, naming
 the signer (143, `a-reconciler-verifies-before-every-apply`).
 
 #### Scenario: A member's move applied
 
-- **WHEN** the head of `stable`'s chain is a move `chuck` signed under `acme`, and the landed head's policy lists `chuck` under `acme` as `stable`'s approver
+- **WHEN** the head of `stable`'s chain is a move `chuck` signed under `acme`, and the landed head's policy lists `chuck` under `acme` as a member that may claim a promotion, `stable` naming no approvers
 - **THEN** the target is handed the head's version
 
 #### Scenario: A root that no longer names the authority
 
 - **WHEN** the landed head's `acme` root names none of the authorities that issued the certificate of `chuck`'s move at the head of `stable`
-- **THEN** the apply is refused naming `chuck` and `stable`'s approvers, and the target is asked nothing
+- **THEN** the apply is refused naming `chuck` and who may sign a person's move of `stable`, and the target is asked nothing
 
 #### Scenario: A person's move by a key at the head
 
