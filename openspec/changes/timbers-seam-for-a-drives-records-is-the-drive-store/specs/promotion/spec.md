@@ -179,8 +179,8 @@ other (60 as amended at boomdrivedev/blueprints b64d367).
 
 ### Requirement: A move brings a chain the store lacks before its first append
 
-Before its first append to a channel whose chain the drive store holds none
-of while the channel's name in the store names an index, a move, the
+Before its first append to a channel whose chain the drive store lacks
+while the channel's name in the store names an index, a move, the
 policy's (`timber follow`) or a person's (`timber promote`), SHALL
 append the chain walked back from that name through the promotion
 claims attached to each index, each counted through the signers its

@@ -33,7 +33,7 @@ chain.
 | Before | After |
 |---|---|
 | `crates/timber-seams/src/keeper.rs`, trait `Keeper` | `drive_store.rs`, `DriveStore` |
-| `Seam::Keeper`, `Seams::keeper`, `Left::keeper` | `Seam::DriveStore`, `Seams::drive_store`, `Left::drive_store` |
+| `Seam::Keeper`, `Seams::keeper`, `RootLeft::keeper` | `Seam::DriveStore`, `Seams::drive_store`, `RootLeft::drive_store` |
 | `crates/timber-fakes/src/keeper.rs`, `FakeKeeper`, `KeeperOp`, `KeeperState`, the fakes' `keeper` | `drive_store.rs`, `FakeDriveStore`, `DriveStoreOp`, `DriveStoreState`, `drive_store` |
 | `crates/timber-conformance/src/seams/keeper.rs`, `KeeperRig`, group `keeper` | `drive_store.rs`, `DriveStoreRig`, group `drive_store` |
 | `crates/timber/src/profiles/keeper/`, `NoKeeper`, `KeeperPlace` | `profiles/drive_store/`, `NoDriveStore`, `DriveStorePlace` |
@@ -101,6 +101,13 @@ name of its own, worded as before:
 
 The Purpose line of `seam-contracts` holds the word, and no delta writes
 a Purpose line.
+
+The drive store's longer word takes two requirements' text past the 500
+characters that `openspec validate --strict` allows, so their words are
+shorter, with the same meaning: the conformance suite's "The drive
+store's contract" says "as it keeps them" and "a chain it cannot reach";
+the promotion's "A move brings a chain the store lacks before its first
+append" says "whose chain the drive store lacks".
 
 ### 7. Claims cited by name
 

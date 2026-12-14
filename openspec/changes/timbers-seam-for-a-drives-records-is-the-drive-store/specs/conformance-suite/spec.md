@@ -36,13 +36,13 @@
 
 ### Requirement: The drive store's contract
 
-The drive store's group SHALL hold a drive store to 120 to 122, and to 34, 35 and
-105 as a drive store keeps them: promotions only appended, each after the
-claim it names as predecessor, a stale predecessor refused naming the
-head and the promotion, a fork reported and never chosen; to 125: two components'
-channels of one name kept as two chains; and to 60 and 61 as C.13 and
-C.14 keep them: a chain the drive store cannot reach answered as last read,
-saying when, an empty chain as any other, and never appended to.
+The drive store's group SHALL hold a drive store to 120 to 122, and to
+34, 35 and 105 as it keeps them: promotions only appended, each after
+the claim it names as predecessor, a stale predecessor refused naming
+the head and the promotion, a fork reported and never chosen; to 125:
+two components' channels of one name kept as two chains; and to 60 and
+61 as C.13 and C.14 keep them: a chain it cannot reach answered as last
+read, saying when, an empty chain as any other, and never appended to.
 
 #### Scenario: A chain appended in order
 
