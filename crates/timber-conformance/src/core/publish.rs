@@ -52,10 +52,10 @@ use timber_seams::{
 };
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
-    Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest, Miss, Name,
-    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range,
-    Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError,
-    SeamResult, Source, Store, Verdict, Version, Why,
+    Contents, Digest, Ecosystem, EcosystemName, Envelope, Fetched, Held, Layout, Manifest, Miss,
+    Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Put,
+    Range, Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision, Seam,
+    SeamError, SeamResult, Source, Store, Upstream, Verdict, Version, Why,
 };
 
 use crate::fixture::DATE;
@@ -1270,6 +1270,10 @@ impl Projection for Filling {
 
     fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.inner.satisfying(range, versions)
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        self.inner.fetch(upstream, pin)
     }
 }
 

@@ -205,7 +205,7 @@ use timber_seams::{
     Adapters, Branch, BuildId, Chain, ChannelId, Digest, DriveStore, Ecosystem, EcosystemName,
     Envelope, Held, IsLanded, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision,
     RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target,
-    TargetProfile, Verdicts, Version,
+    TargetProfile, Upstream, Verdicts, Version,
 };
 
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
@@ -244,8 +244,10 @@ pub fn data(xdg_data_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBu
 /// What the bindings file names: the store's table and the landing's,
 /// where it holds them, the host's signer, the
 /// other signers it trusts, each with no claim of its own to make, and
-/// the credentials a target's tool reads, and the host's definitions of
-/// adapters.
+/// the credentials a target's tool reads, the host's definitions of
+/// adapters, and the upstream of each ecosystem the pull-through cache
+/// serves, none for an ecosystem the file names no `[cache.<ecosystem>]`
+/// for (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bindings {
     pub file: PathBuf,
@@ -256,6 +258,67 @@ pub struct Bindings {
     pub trust: Vec<NamedSigner>,
     pub credentials: Credentials,
     pub adapters: Vec<Definition>,
+    pub upstreams: BTreeMap<Ecosystem, Upstream>,
+}
+
+/// The tables the file binds and defines, as its refusals name them.
+const TABLES: &str = "[store], [landing], [signing], [sigstore], [trust], [credentials] and \
+                      [cache.<ecosystem>], and defines [adapters]";
+
+/// The ecosystems the pull-through cache serves, each with the form its
+/// upstream takes: npm's an npm registry's address, Cargo's a sparse
+/// index's (timber-reads-public-packages-through-a-pull-through-cache).
+const CACHED: [&str; 2] = [
+    crate::profiles::projection::npm::ECOSYSTEM,
+    crate::profiles::projection::cargo::ECOSYSTEM,
+];
+
+/// The upstream `[cache.<ecosystem>]` names for `ecosystem`, `table` as
+/// written: `upstream` alone, in its ecosystem's form; the words that make
+/// the file unreadable otherwise, naming no value it holds, since a key
+/// beside `upstream` may be a credential (timber-keeps-no-credential).
+fn upstream_of(ecosystem: &str, table: &toml::Value) -> Result<Upstream, String> {
+    let at = format!("[cache.{ecosystem}]");
+    if !CACHED.contains(&ecosystem) {
+        return Err(format!(
+            "{at} names an ecosystem the pull-through cache does not serve: it serves npm and \
+             cargo; remove {at}"
+        ));
+    }
+    let Some(table) = table.as_table() else {
+        return Err(format!(
+            "{at} is no table, and [cache] is a table of tables, one for each ecosystem the \
+             pull-through cache serves, npm and cargo, each holding upstream"
+        ));
+    };
+    if let Some(other) = table.keys().find(|key| *key != "upstream") {
+        return Err(format!(
+            "{at} holds upstream alone, the address of its ecosystem's public registry or a \
+             mirror of it, and no credential; remove {other}"
+        ));
+    }
+    let upstream = match table.get("upstream") {
+        Some(toml::Value::String(upstream)) => upstream,
+        Some(_) => return Err(format!("{at} upstream is no string")),
+        None => return Err(format!("{at} names no upstream")),
+    };
+    let formed = if ecosystem == crate::profiles::projection::cargo::ECOSYSTEM {
+        (upstream.starts_with("sparse+https://") || upstream.starts_with("sparse+http://"))
+            && upstream.ends_with('/')
+    } else {
+        upstream.starts_with("https://") || upstream.starts_with("http://")
+    };
+    if !formed {
+        let form = if ecosystem == crate::profiles::projection::cargo::ECOSYSTEM {
+            "a sparse index's address, a sparse+https:// or sparse+http:// address ending in /, \
+             as sparse+https://index.crates.io/"
+        } else {
+            "an npm registry's address, beginning https:// or http://, as \
+             https://registry.npmjs.org"
+        };
+        return Err(format!("{at} upstream {upstream} is not {form}"));
+    }
+    Ok(Upstream::new(upstream.as_str()))
 }
 
 /// The credentials the bindings file's `[credentials]` names
@@ -435,6 +498,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
             paths: BTreeMap::new(),
         },
         adapters: Vec::new(),
+        upstreams: BTreeMap::new(),
     };
     for (name, value) in tables {
         let at = format!("[{name}]");
@@ -442,10 +506,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
             return Err(unreadable(
                 file,
                 Some(&name),
-                format!(
-                    "{name} is not a table; the file binds [store], [landing], [signing], \
-                     [sigstore], [trust] and [credentials], and defines [adapters]"
-                ),
+                format!("{name} is not a table; the file binds {TABLES}"),
             ));
         };
         match name.as_str() {
@@ -510,6 +571,16 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                     bindings.adapters.push(read);
                 }
             }
+            "cache" => {
+                for (ecosystem, value) in table {
+                    let upstream = upstream_of(ecosystem, value).map_err(|said| {
+                        unreadable(file, Some(&format!("[cache.{ecosystem}]")), said)
+                    })?;
+                    bindings
+                        .upstreams
+                        .insert(Ecosystem::new(ecosystem.as_str()), upstream);
+                }
+            }
             "build" | "projections" | "targets" | "installations" => {
                 return Err(unreadable(
                     file,
@@ -524,11 +595,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 return Err(unreadable(
                     file,
                     Some(&at),
-                    format!(
-                        "{at} is no table of the bindings file, which binds [store], \
-                         [landing], [signing], [sigstore], [trust] and [credentials], and \
-                         defines [adapters]"
-                    ),
+                    format!("{at} is no table of the bindings file, which binds {TABLES}"),
                 ))
             }
         }
@@ -1191,6 +1258,10 @@ pub fn bind_in(
         store: named,
         signer: signing.map(Signing::signer),
         trust,
+        upstreams: match command {
+            For::Sync => bindings.upstreams.clone(),
+            _ => BTreeMap::new(),
+        },
         shared: std::sync::Arc::new(timber_core::GitCommand),
     })
 }

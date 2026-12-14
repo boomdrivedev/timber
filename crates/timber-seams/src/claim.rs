@@ -9,7 +9,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{canonical, BuildId, Digest, Revision};
+use crate::{
+    canonical, BuildId, Checksum, Digest, Ecosystem, EcosystemName, Revision, Upstream, Version,
+};
 
 /// The payload type of an envelope holding an in-toto statement.
 pub const IN_TOTO: &str = "application/vnd.in-toto+json";
@@ -86,10 +88,16 @@ pub enum ClaimKind {
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it,
     /// timber-signs-under-the-public-catalogue-of-claim-kinds).
     PolicyChange,
+    /// The host fetched a public package from an upstream and kept it,
+    /// about the kept artifact's digest: where and when it came from, in
+    /// timber's own form since the public catalogue holds no kind for it
+    /// (timber-reads-public-packages-through-a-pull-through-cache,
+    /// timber-signs-under-the-public-catalogue-of-claim-kinds).
+    Fetch,
 }
 
 impl ClaimKind {
-    const ALL: [ClaimKind; 12] = [
+    const ALL: [ClaimKind; 13] = [
         ClaimKind::Provenance,
         ClaimKind::Verdict,
         ClaimKind::Test,
@@ -102,6 +110,7 @@ impl ClaimKind {
         ClaimKind::Report,
         ClaimKind::Link,
         ClaimKind::PolicyChange,
+        ClaimKind::Fetch,
     ];
 
     pub fn name(self) -> &'static str {
@@ -118,6 +127,7 @@ impl ClaimKind {
             ClaimKind::Report => "report",
             ClaimKind::Link => "link",
             ClaimKind::PolicyChange => "policy_change",
+            ClaimKind::Fetch => "fetch",
         }
     }
 
@@ -167,12 +177,25 @@ struct Subject {
     digest: BTreeMap<String, String>,
 }
 
+/// A claim's predicate: its revision, written as none where the claim
+/// names none, as a fetch's does, so every claim that names one keeps
+/// its bytes; its build where it has one; and its body.
 #[derive(Serialize, Deserialize)]
 struct Predicate {
+    #[serde(default = "no_revision", skip_serializing_if = "names_none")]
     revision: Revision,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     build: Option<BuildId>,
     body: Value,
+}
+
+/// The revision of a claim that names none.
+fn no_revision() -> Revision {
+    Revision::new("")
+}
+
+fn names_none(revision: &Revision) -> bool {
+    revision.as_str().is_empty()
 }
 
 impl Claim {
@@ -284,6 +307,49 @@ impl Link {
             revision: claim.revision.clone(),
             verdicts: body.landing.verdicts,
         })
+    }
+}
+
+/// A fetch's body: the public package fetched, by its ecosystem, name
+/// and version; the upstream as the host binds it; the address its bytes
+/// were read from; the checksum the upstream gave for them; and the
+/// moment of the fetch, the asker's clock in seconds since the Unix epoch
+/// (timber-reads-public-packages-through-a-pull-through-cache). Its claim
+/// is about the kept artifact's digest and names no revision and no build
+/// identity: nothing was built, and no landing made it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FetchBody {
+    pub ecosystem: Ecosystem,
+    pub name: EcosystemName,
+    pub version: Version,
+    pub upstream: Upstream,
+    pub address: String,
+    pub checksum: Checksum,
+    pub fetched_at: u64,
+}
+
+impl FetchBody {
+    /// The claim about `artifact`, the kept artifact's digest, of the kind
+    /// `fetch`, naming no revision and no build identity, whose body is
+    /// this one.
+    pub fn claim(&self, artifact: Digest) -> Claim {
+        Claim {
+            subject: artifact,
+            kind: ClaimKind::Fetch,
+            revision: no_revision(),
+            build: None,
+            body: serde_json::to_value(self).expect("a fetch is plain data"),
+        }
+    }
+
+    /// The body `claim` holds, or `None` for a claim of another kind, one
+    /// whose body is not a fetch's, or one naming a revision or a build.
+    pub fn of(claim: &Claim) -> Option<FetchBody> {
+        if claim.kind != ClaimKind::Fetch || claim.build.is_some() || !names_none(&claim.revision) {
+            return None;
+        }
+        serde_json::from_value(claim.body.clone()).ok()
     }
 }
 
@@ -698,6 +764,63 @@ mod tests {
             None
         );
         crate::round_trip(acme());
+    }
+
+    /// A fetch's claim is written under timber's predicate type for
+    /// `fetch`, about the kept artifact's digest, naming no revision and
+    /// no build identity, and reads back from its signed envelope as the
+    /// same claim with its body as made
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    #[test]
+    fn a_fetch_claim_round_trips_through_its_envelope() {
+        let artifact = Digest::of(b"left-pad-1.3.0.tgz");
+        let body = FetchBody {
+            ecosystem: Ecosystem::new("npm"),
+            name: EcosystemName::new("left-pad"),
+            version: Version::new("1.3.0"),
+            upstream: Upstream::new("https://registry.npmjs.org"),
+            address: "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz".into(),
+            checksum: Checksum::Sha512("ab".repeat(64)),
+            fetched_at: 1_765_700_000,
+        };
+        let made = body.claim(artifact.clone());
+        let statement: Value = serde_json::from_slice(&made.payload()).unwrap();
+        assert_eq!(
+            statement["predicateType"],
+            "https://agentplot.github.io/timber/claim/fetch/v1"
+        );
+        assert_eq!(
+            statement["subject"],
+            json!([{"digest": {"sha256": artifact.hex()}}])
+        );
+        assert!(statement["predicate"].get("revision").is_none());
+        assert!(statement["predicate"].get("build").is_none());
+        assert_eq!(
+            statement["predicate"]["body"]["checksum"],
+            json!({"sha512": "ab".repeat(64)})
+        );
+
+        let back = Claim::from_envelope(&sealed(&made, "box")).unwrap();
+        assert_eq!(back, made);
+        assert_eq!(back.kind, ClaimKind::Fetch);
+        assert_eq!(back.subject, artifact);
+        assert_eq!(back.build, None);
+        assert_eq!(FetchBody::of(&back), Some(body.clone()));
+        assert_eq!(
+            FetchBody::of(&Claim {
+                revision: Revision::new("4f2a9c1"),
+                ..back.clone()
+            }),
+            None
+        );
+        assert_eq!(
+            FetchBody::of(&Claim {
+                kind: ClaimKind::Provenance,
+                ..back
+            }),
+            None
+        );
+        crate::round_trip(body);
     }
 
     #[test]

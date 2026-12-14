@@ -1,0 +1,8 @@
+# [upstream] naming admit, which it does not hold: a public package is admitted by the claims it requires.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["fetch"]
+
+[upstream]
+require = [{ kind = "fetch", signers = ["ci"] }]
+admit = ["left-pad"]

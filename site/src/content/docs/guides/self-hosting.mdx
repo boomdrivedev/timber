@@ -96,6 +96,12 @@ key = "~/.config/timber/signing"
 
 [credentials]                     # each a file holding only that credential, 118
 dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
+
+[cache.npm]                       # the pull-through cache's npm upstream: an npm registry
+upstream = "https://registry.npmjs.org"
+
+[cache.cargo]                     # and Cargo's: a sparse index, ending in /
+upstream = "sparse+https://index.crates.io/"
 ```
 
 With no file, and for each table a file leaves out, the host is bound
@@ -127,6 +133,16 @@ to the given ones (118):
   command signs nothing, `timber promote` among them.
 - **The credentials**: none, so an installation whose target names a
   credential is unreadable, naming it and the file.
+- **The upstreams**: none. An ecosystem the file names no
+  `[cache.<ecosystem>]` for is fetched from nowhere: sync and the
+  serving process read a public package of it from the registry where
+  another host kept one, and answer it absent otherwise, so a host
+  reaches no public registry of its own accord. `[cache.npm]` and
+  `[cache.cargo]` are the two the pull-through cache serves, each
+  holding `upstream` alone and no credential. A fetch keeps the package
+  with a `fetch` claim signed by the signer `[signing]` names, and by no
+  other: on a host whose file names no `[signing]`, a pin it would fetch
+  is unreadable naming `[signing]`, and no given host key is made for it.
 
 A file that names a table binds exactly what it names, and leaves the
 rest given: `[store] registry` alone writes under that registry's root and keeps
@@ -235,7 +251,8 @@ the repository's own refs. An empty file is no file.
 
 ### A registry's repositories
 
-The root holds every repository of the store, in three spaces (C.1 as
+The root holds every repository of the store, in three spaces, and a
+fourth for the public packages the pull-through cache keeps (C.1 as
 amended at `boomdrivedev/blueprints` f412008; record 0040, ADR 0023):
 
 - **The repository's own**, `<root>/<owner>/<name>`, one for each
@@ -255,11 +272,19 @@ amended at `boomdrivedev/blueprints` f412008; record 0040, ADR 0023):
   repository's own, the version its tag. A consumer finds a pin by its
   ecosystem, name and version alone, and reads the version's claims
   beside its index there (138).
+- **The upstream space**, `<root>/upstream/<ecosystem>/<name>`, one
+  repository per public package's name for the whole store, under no
+  repository's own, the version its tag. It holds each package the host's
+  pull-through cache fetched from an upstream: one artifact of the
+  upstream's bytes, its blobs and the `fetch` claim beside it, so every
+  host sharing the registry reads a package another host kept, and fetches
+  nothing. A pin the artifact space names is read from there first, so a
+  public package never stands for an owner's of the same name.
 
 Each name's repository holds what its tag reaches and the claims on
 it, so a credential, or a package's visibility, can be scoped to each
-apart (135). An owner written `artifact` is refused, since its own
-repository would sit in the artifact space. A checkout whose landing
+apart (135). An owner written `artifact` or `upstream` is refused,
+naming that space, since its own repository would sit in it. A checkout whose landing
 names no remote, or whose remote's address ends in no owner and name,
 still syncs, reading the artifact space, and cannot publish: every write
 is absent naming the landing's remote, and nothing is written.
@@ -271,10 +296,11 @@ by a creation template, Amazon ECR among them, refuses a push into a
 repository nobody made, and timber answers that refusal in the
 registry's words, naming the repository it was for, and asks nothing
 again. Before the first publish to such a registry, make repository
-creation templates applying on push to `<root>/artifact/` and to each
+creation templates applying on push to `<root>/artifact/`, to
+`<root>/upstream/` where a host's pull-through cache fetches, and to each
 publishing repository's `<root>/<owner>/<name>/`, its own among them, or
-one template applying to `<root>/` that covers both, or each repository
-by hand.
+one template applying to `<root>/` that covers them all, or each
+repository by hand.
 
 A template that sets resource tags on the repositories it makes names a
 role that may tag them: on ECR, a template naming tags and no role makes
@@ -287,7 +313,9 @@ A credential needs to write only where its job writes:
 - a publishing host writes the repository's own, its components'
   repositories and `<root>/artifact/`;
 - a promotion writes the channel's component's repository, for the
-  channel's tag, and each repository holding the index, for its claim.
+  channel's tag, and each repository holding the index, for its claim;
+- a sync that fetches a public package writes the repository's own and
+  `<root>/upstream/`, and a sync that fetches nothing writes nothing.
 
 So a credential scoped to one component's repository makes that
 component's versions and moves its channels and no other component's.
@@ -491,7 +519,7 @@ kinds = ["provenance"]
 
 [signers.box]
 ssh = "ssh-ed25519 BBBB…"
-kinds = ["verdict"]
+kinds = ["verdict", "fetch"]
 checks = ["cli:test", "core:test"]       # by the landing's names (116)
 
 [signers.main]                   # main's CI job, by its workflow identity
@@ -514,6 +542,9 @@ require = [
 [layout]
 require = [{ kind = "provenance", signers = ["main", "laptop"] }]
 
+[upstream]                       # public packages, read through the pull-through cache
+require = [{ kind = "fetch", signers = ["box"] }]
+
 # A line under stable, which every component is given: a verdict of
 # core:test after the claims each version requires.
 [channels.stable]
@@ -532,6 +563,18 @@ carries what `[acceptance]` requires, so `acceptance` written in a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
 a checkout (65).
+
+`[upstream]` is the policy for public packages, the ones a layout reads
+through the host's pull-through cache rather than from the owner's own
+versions. It holds `require` alone, in `[layout]`'s form, each claim
+asked of the package's one artifact, and a public package is judged
+under it and never under `[layout]`. A file that writes no `[upstream]`
+is given one claim: a `fetch` by every signer whose `kinds` name
+`fetch`, and by none where none does, so a host reads the fetch through
+its own trusted signers and consumes what it fetched itself. A `fetch`
+is required under `[upstream]` alone: no version of the owner's carries
+one, so a `fetch` in `[acceptance]`, `[layout]` or a channel's table is
+unreadable naming its table.
 
 ### Roots and members
 

@@ -150,7 +150,11 @@ fn a_store_holding_other_bytes_under_a_digest_fails_naming_what_it_read() {
     let text = failed(
         &report,
         OTHER,
-        &["the same bytes put twice", "bytes read back"],
+        &[
+            "the same bytes put twice",
+            "bytes read back",
+            "an upstream name at an artifact",
+        ],
     );
     for words in [
         "- `the same bytes put twice` (clauses 1, 5, 66): ",

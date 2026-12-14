@@ -4,7 +4,10 @@
 //! (bytes-are-written-only-under-their-own-digest), and what must hold of
 //! timber that a store's operations keep, the listing and removal of
 //! cache entries among them
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed);
+//! and a name made at an artifact, with no index, as a kept public
+//! package's upstream name is
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::thread;
 use std::time::Duration;
@@ -13,9 +16,9 @@ use serde_json::json;
 use timber_core::{follow, Followed};
 use timber_fakes::FakeDriveStore;
 use timber_seams::{
-    cache_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest,
-    DriveStore, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Revision, Seam,
-    SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    cache_name, upstream_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
+    Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Revision,
+    Seam, SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::seams::unreadable;
@@ -154,6 +157,12 @@ pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
             plays: None,
             cites: &[145],
             run: a_removal_of_no_cache_entry,
+        },
+        Scenario {
+            name: "an upstream name at an artifact",
+            plays: None,
+            cites: &[3, 8],
+            run: an_upstream_name_at_an_artifact,
         },
     ]
 }
@@ -802,5 +811,67 @@ fn a_removal_of_no_cache_entry(rig: &dyn StoreRig) {
     assert!(
         is_absent(&answer),
         "a removal of no cache entry answered {answer:?}"
+    );
+}
+
+/// An artifact's bytes and manifest put, a claim attached to it, and
+/// `upstream/eco/site@1.0.0` made at it from nothing, with no index: the
+/// name resolves to the artifact, and the artifact, its bytes and the
+/// claim are read through it byte for byte
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn an_upstream_name_at_an_artifact(rig: &dyn StoreRig) {
+    let store = rig.store();
+    let bytes = ok(store.put_bytes(BYTES), "put-bytes").digest;
+    let meta = ArtifactMeta::new(
+        Ecosystem::new("eco"),
+        EcosystemName::new("site"),
+        Version::new("1.0.0"),
+    )
+    .expect("the metadata names all three");
+    let manifest = Manifest::Artifact {
+        meta: meta.clone(),
+        layers: vec![bytes.clone()],
+    };
+    let artifact = ok(store.put_artifact(&manifest), "put-artifact").digest;
+    let claim = attestation(&artifact, "it was fetched");
+    ok(store.attach(&artifact, &claim), "attach");
+    let name = upstream_name(meta.ecosystem(), meta.name(), meta.version());
+    assert_eq!(name.as_str(), "upstream/eco/site@1.0.0");
+    ok(store.name(&name, &artifact, None), "the make of the name");
+    let at = ok(
+        settled(
+            store,
+            rig.settles_within(),
+            &|wait| rig.pause(wait),
+            &name,
+            &artifact,
+            &[None],
+        ),
+        "resolve of the name",
+    );
+    assert_eq!(
+        at, artifact,
+        "the name resolves elsewhere than the artifact"
+    );
+    match ok(store.read(&at), "read of the artifact through the name") {
+        Held::Manifest(held) => assert_eq!(held, manifest, "the artifact read back otherwise"),
+        held => panic!("read of the artifact through the name answered {held:?}"),
+    }
+    match ok(store.read(&bytes), "read of the artifact's bytes") {
+        Held::Bytes(held) => assert!(
+            held == BYTES,
+            "the artifact's bytes read back as {:?}",
+            String::from_utf8_lossy(&held)
+        ),
+        held => panic!("read of the artifact's bytes answered {held:?}"),
+    }
+    let claims = ok(
+        store.claims_of(&at),
+        "claims-of the artifact through the name",
+    );
+    assert_eq!(
+        claims,
+        [claim],
+        "the claim read back otherwise than attached"
     );
 }

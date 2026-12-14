@@ -481,6 +481,8 @@ impl Consumer {
                 when: now(),
                 trusted: vec![],
                 repository: Ok(repository),
+                upstreams: Default::default(),
+                fetcher: None,
             },
         )
         .unwrap();
@@ -512,6 +514,7 @@ fn binding(seams: timber_seams::Seams) -> Binding {
         store: Source::new(Seam::Store, "fake"),
         signer: None,
         trust: vec![],
+        upstreams: Default::default(),
         shared: Arc::new(FakeSharedHistory),
     }
 }

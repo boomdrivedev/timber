@@ -839,6 +839,164 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
     );
 }
 
+// Requirement: `[upstream]` lists the claims a public package requires
+
+/// `ci` listed by its key, may claim `kinds`.
+fn ci_claiming(kinds: &[ClaimKind]) -> NamedSigner {
+    NamedSigner {
+        kinds: kinds.to_vec(),
+        ..ci()
+    }
+}
+
+/// `ci`'s table, may claim `kinds`, as the file writes it.
+fn ci_table_claiming(kinds: &[&str]) -> String {
+    let kinds: Vec<String> = kinds.iter().map(|k| format!("\"{k}\"")).collect();
+    format!(
+        "[signers.ci]\nssh = \"ssh-ed25519 CCCC\"\nkinds = [{}]\n\n",
+        kinds.join(", ")
+    )
+}
+
+/// A fetch asked of the package's artifact, by `signers`.
+fn a_fetch_by(signers: Vec<NamedSigner>) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Fetch,
+        check: None,
+        installation: None,
+        signers,
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// `[upstream]` requiring a fetch by `ci`, who may claim one, is answered
+/// as written, that fetch alone asked of the package's artifact, not
+/// marked as given
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn an_upstream_line_requires_a_fetch_by_ci() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[upstream]\nrequire = [{{ kind = \"fetch\", signers = [\"ci\"] }}]\n",
+        ci_table_claiming(&["fetch"]),
+    ));
+    let ci = ci_claiming(&[ClaimKind::Fetch]);
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![ci.clone()])],
+            given: false,
+            signers: vec![ci],
+        })
+    );
+}
+
+// Requirement: The given policy for upstream packages requires a fetch
+
+/// A file writing no `[upstream]` answers the given: one fetch by every
+/// signer it lets claim one, in the file's order, marked as given.
+#[test]
+fn no_upstream_line_gives_a_fetch_by_each_signer_that_may_claim_one() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[signers.relay]\nssh = \"ssh-ed25519 RRRR\"\nkinds = [\"fetch\"]\n",
+        ci_table_claiming(&["promotion", "fetch"]),
+        signers(),
+    ));
+    let ci = ci_claiming(&[ClaimKind::Promotion, ClaimKind::Fetch]);
+    let relay = NamedSigner {
+        id: SignerId::new("relay"),
+        verified_by: "ssh-ed25519 RRRR".into(),
+        kinds: vec![ClaimKind::Fetch],
+        checks: vec![],
+        root: None,
+    };
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![ci.clone(), relay.clone()])],
+            given: true,
+            signers: vec![ci, laptop(), the_box(), relay],
+        })
+    );
+}
+
+/// A file letting no signer claim a fetch, and writing no `[upstream]`,
+/// answers a fetch naming no signer, marked as given, never absent and
+/// never unreadable; a revision with no policy file answers absent naming
+/// the audience, as for a layout.
+#[test]
+fn no_upstream_line_and_no_fetching_signer_gives_a_fetch_naming_no_signer() {
+    let repo = Repo::new();
+    let at = repo.at(&ci_table_claiming(&["promotion"]));
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![])],
+            given: true,
+            signers: vec![ci()],
+        })
+    );
+    let empty = Repo::new();
+    let none = empty.commit();
+    absent(
+        empty.policy().policy_for(&none, &Audience::Upstream),
+        "upstream packages",
+    );
+}
+
+// Requirement: The policy for upstream packages carries the file's signers
+
+/// The policy for upstream packages, written or given, carries every
+/// signer `[signers]` names, in the file's order, each with its verifier
+/// and the kinds the file lets it claim.
+#[test]
+fn an_upstream_policy_carries_the_files_signers() {
+    let repo = Repo::new();
+    let tables = format!(
+        "{}[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n\n",
+        ci_table_claiming(&["fetch"]),
+    );
+    let upstream = "[upstream]\nrequire = [{ kind = \"fetch\", signers = [\"ci\"] }]\n";
+    for text in [tables.clone(), format!("{tables}{upstream}")] {
+        let at = repo.at(&text);
+        let answer = repo.policy().policy_for(&at, &Audience::Upstream).unwrap();
+        let Required::Upstream { signers, .. } = answer else {
+            panic!("the policy for upstream packages answered {answer:?}");
+        };
+        assert_eq!(
+            signers,
+            vec![ci_claiming(&[ClaimKind::Fetch]), laptop()],
+            "{text}"
+        );
+    }
+}
+
+// Requirement: fetch is a kind a signer may claim
+
+/// `[signers.box]` naming `kinds = ["fetch"]` lets `box` claim a fetch
+/// and nothing else, and a policy requiring a fetch names it as a signer
+/// that may claim one.
+#[test]
+fn a_signer_may_claim_a_fetch() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[signers.box]\nssh = \"ssh-ed25519 BBBB\"\nkinds = [\"fetch\"]\n\n\
+         [upstream]\nrequire = [{ kind = \"fetch\", signers = [\"box\"] }]\n",
+    );
+    let answer = repo.policy().policy_for(&at, &Audience::Upstream).unwrap();
+    let [fetch] = answer.claims() else {
+        panic!("the policy for upstream packages answered {answer:?}");
+    };
+    let [signer] = fetch.signers.as_slice() else {
+        panic!("the fetch names {:?}", fetch.signers);
+    };
+    assert_eq!(
+        (signer.id.as_str(), signer.kinds.as_slice()),
+        ("box", [ClaimKind::Fetch].as_slice())
+    );
+}
+
 /// A line under a given that writes how it moves replaces the
 /// fragment's key, keeping its other keys: `beta` taking prereleases, and
 /// `stable` rebound to a channel declared by hand, which is auto where its
@@ -1920,7 +2078,7 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
         )
     };
     let mut asked: Vec<(String, SeamResult<()>)> = Vec::new();
-    for audience in [Audience::Acceptance, Audience::Layout] {
+    for audience in [Audience::Acceptance, Audience::Layout, Audience::Upstream] {
         let answer = at().and_then(|at| at.policy_for(&audience)).map(drop);
         asked.push((audience_name(&audience), answer));
     }

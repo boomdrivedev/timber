@@ -178,6 +178,7 @@ fn over_the_file(host: &Host) -> Binding {
         store: store(),
         signer: None,
         trust: Vec::new(),
+        upstreams: Default::default(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }
 }

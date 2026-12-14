@@ -14,13 +14,16 @@ use crate::{
 /// check of a move asks first and which keep the name acceptance, though
 /// no act signs one (a-channel-move-is-signed-by-whoever-makes-it); a
 /// channel with its component (a-channel-is-its-component-and-its-name);
-/// or a consumer layout.
+/// a consumer layout; or the public packages a consumer reads through
+/// the pull-through cache
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
     Acceptance,
     Channel(ChannelId),
     Layout,
+    Upstream,
 }
 
 /// One claim a policy requires: its kind, the check it is for where it is
@@ -82,7 +85,11 @@ impl AskedOf {
 /// claim, so a consumer reads every claim through its file's signers
 /// alone where the file names one for it, and through its host's trusted
 /// signers only where the file names none
-/// (the-host-binds-its-seams-in-one-file).
+/// (the-host-binds-its-seams-in-one-file). The policy for upstream
+/// packages takes a layout's form: the claims a public package requires,
+/// each asked of its one artifact, whether it is the given, and the
+/// file's signers
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Required {
@@ -102,10 +109,41 @@ pub enum Required {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         signers: Vec<NamedSigner>,
     },
+    Upstream {
+        claims: Vec<RequiredClaim>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        given: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        signers: Vec<NamedSigner>,
+    },
 }
 
 fn is_false(given: &bool) -> bool {
     !given
+}
+
+/// The given policy for upstream packages, where a policy writes none:
+/// one fetch, asked of the package's artifact, by every one of `signers`
+/// that may claim a fetch, in their order, and by none where none may,
+/// so its reader reads the fetch through its host's trusted signers;
+/// marked as given, and carrying `signers`
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub fn given_upstream(signers: &[NamedSigner]) -> Required {
+    Required::Upstream {
+        claims: vec![RequiredClaim {
+            kind: ClaimKind::Fetch,
+            check: None,
+            installation: None,
+            signers: signers
+                .iter()
+                .filter(|s| s.kinds.contains(&ClaimKind::Fetch))
+                .cloned()
+                .collect(),
+            asked_of: AskedOf::Every,
+        }],
+        given: true,
+        signers: signers.to_vec(),
+    }
 }
 
 text! {
@@ -202,37 +240,46 @@ impl Required {
         match self {
             Required::Acceptance { claims }
             | Required::Channel { claims, .. }
-            | Required::Layout { claims, .. } => claims,
+            | Required::Layout { claims, .. }
+            | Required::Upstream { claims, .. } => claims,
         }
     }
 
     /// The channel of the same component this policy's channel is bound
-    /// to; never one for acceptance or a layout.
+    /// to; never one for acceptance, a layout or upstream packages.
     pub fn bound_to(&self) -> Option<&ChannelName> {
         match self {
             Required::Channel { bound_to, .. } => bound_to.as_ref(),
-            Required::Acceptance { .. } | Required::Layout { .. } => None,
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                None
+            }
         }
     }
 
     /// The channel's promoters, the signers that may sign the policy's
-    /// move of it, each with what it may claim; none for acceptance or a
-    /// layout, which nothing moves (offering-is-never-trusting).
+    /// move of it, each with what it may claim; none for acceptance, a
+    /// layout or upstream packages, which nothing moves
+    /// (offering-is-never-trusting).
     pub fn promoted_by(&self) -> &[NamedSigner] {
         match self {
             Required::Channel { promoted_by, .. } => promoted_by,
-            Required::Acceptance { .. } | Required::Layout { .. } => &[],
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                &[]
+            }
         }
     }
 
     /// Who may sign a person's move of this policy's channel, the
     /// approvers it names or, where it names none, each signer the policy
-    /// lets claim a promotion; none for acceptance or a layout, which
-    /// nothing moves (a-channel-move-is-signed-by-whoever-makes-it).
+    /// lets claim a promotion; none for acceptance, a layout or upstream
+    /// packages, which nothing moves
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
     pub fn approvers(&self) -> Option<&Approvers> {
         match self {
             Required::Channel { approvers, .. } => Some(approvers),
-            Required::Acceptance { .. } | Required::Layout { .. } => None,
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                None
+            }
         }
     }
 }
@@ -518,7 +565,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{arbitrary, round_trip, ComponentName};
+    use crate::{arbitrary, round_trip, ComponentName, SignerId};
 
     proptest! {
         /// Each answer of the policy a surface prints or a claim carries,
@@ -694,6 +741,50 @@ mod tests {
                 signers: vec![],
             }
         );
+    }
+
+    /// The policy for upstream packages reads back from its JSON still
+    /// marked as given, requiring a fetch asked of the package's
+    /// artifact, with the same signers
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    #[test]
+    fn an_upstream_policy_round_trips_through_json() {
+        let signer = |id: &str, kinds: Vec<ClaimKind>| NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("ssh-ed25519 {id}"),
+            kinds,
+            checks: vec![],
+            root: None,
+        };
+        let ci = signer("ci", vec![ClaimKind::Fetch]);
+        let laptop = signer("laptop", vec![ClaimKind::Provenance]);
+        let upstream = Required::Upstream {
+            claims: vec![RequiredClaim {
+                kind: ClaimKind::Fetch,
+                check: None,
+                installation: None,
+                signers: vec![ci.clone()],
+                asked_of: AskedOf::Every,
+            }],
+            given: true,
+            signers: vec![ci, laptop],
+        };
+        let json = serde_json::to_value(&upstream).unwrap();
+        assert_eq!(json["upstream"]["given"], json!(true), "{json}");
+        assert_eq!(
+            json["upstream"]["claims"][0]["kind"],
+            json!("fetch"),
+            "{json}"
+        );
+        assert!(
+            json["upstream"]["claims"][0].get("asked_of").is_none(),
+            "{json}"
+        );
+        assert_eq!(upstream.claims()[0].asked_of, AskedOf::Every);
+        assert_eq!(upstream.bound_to(), None);
+        assert!(upstream.promoted_by().is_empty());
+        assert_eq!(upstream.approvers(), None);
+        round_trip(upstream);
     }
 
     #[test]

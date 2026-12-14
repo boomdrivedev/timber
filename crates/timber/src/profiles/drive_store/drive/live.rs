@@ -575,10 +575,10 @@ impl<'a> LiveDriveStore<'a> {
                         return Ok(());
                     }
                 }
-                Event::V3Declared(declared(
-                    v3::Repository(self.keeping.bound().to_string()),
-                    policy,
-                ))
+                Event::V3Declared(
+                    declared(v3::Repository(self.keeping.bound().to_string()), policy)
+                        .map_err(|said| self.unreadable(&what, said))?,
+                )
             }
             Record::Refusal(refused) => Event::V3Refused(v3::Refused {
                 repository: v3::Repository(self.keeping.bound().to_string()),
@@ -838,8 +838,28 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
 /// there are none
 /// (a-stores-gate-records-use-the-gates-words,
 /// every-gate-names-its-approvers-as-members).
-fn declared(bound: v3::Repository, policy: &DeclaredPolicy) -> v3::Declared {
-    v3::Declared {
+fn declared(bound: v3::Repository, policy: &DeclaredPolicy) -> Result<v3::Declared, String> {
+    let mut channels = Vec::new();
+    for c in &policy.channels {
+        channels.push(v3::DeclaredChannelsItem {
+            component: v3::Component(c.component.to_string()),
+            channel: v3::Channel(c.channel.to_string()),
+            bound_to: c.bound_to.as_ref().map(ToString::to_string),
+            after: c
+                .after
+                .iter()
+                .map(|e| v3::Installation(e.to_string()))
+                .collect(),
+            policy: c.policy.map(promotion_policy_written),
+            require: c
+                .require
+                .iter()
+                .map(claim_written)
+                .collect::<Result<_, _>>()?,
+            approvers: c.approvers.iter().map(ToString::to_string).collect(),
+        });
+    }
+    Ok(v3::Declared {
         repository: bound,
         branch: policy.branch.to_string(),
         revision: v3::Revision(policy.revision.to_string()),
@@ -854,25 +874,9 @@ fn declared(bound: v3::Repository, policy: &DeclaredPolicy) -> v3::Declared {
                 address: e.address.as_ref().map(ToString::to_string),
             })
             .collect(),
-        channels: policy
-            .channels
-            .iter()
-            .map(|c| v3::DeclaredChannelsItem {
-                component: v3::Component(c.component.to_string()),
-                channel: v3::Channel(c.channel.to_string()),
-                bound_to: c.bound_to.as_ref().map(ToString::to_string),
-                after: c
-                    .after
-                    .iter()
-                    .map(|e| v3::Installation(e.to_string()))
-                    .collect(),
-                policy: c.policy.map(promotion_policy_written),
-                require: c.require.iter().map(claim_written).collect(),
-                approvers: c.approvers.iter().map(ToString::to_string).collect(),
-            })
-            .collect(),
+        channels,
         at: utc(now()),
-    }
+    })
 }
 
 /// A gate's promotion policy as the event writes it.
@@ -894,8 +898,12 @@ fn promotion_policy_read(written: &v3::DeclaredChannelsItemPolicy) -> PromotionP
 /// A claim a channel requires as the event writes it: its kind by
 /// timber's name for it, mapped with no wildcard so a kind timber adds
 /// fails to compile until the schema names it, its check and its
-/// installation where it names them, and its signers by name.
-fn claim_written(claim: &PolicyClaim) -> v3::DeclaredChannelsItemRequireItem {
+/// installation where it names them, and its signers by name. A fetch,
+/// which the schema names no kind for, is no claim a channel requires:
+/// the policy reads it under `[upstream]` alone
+/// (timber-reads-public-packages-through-a-pull-through-cache), so a
+/// channel requiring one is refused with words saying so, never written.
+fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireItem, String> {
     use v3::DeclaredChannelsItemRequireItemKind as Kind;
     let kind = match claim.kind {
         ClaimKind::Provenance => Kind::Provenance,
@@ -910,8 +918,14 @@ fn claim_written(claim: &PolicyClaim) -> v3::DeclaredChannelsItemRequireItem {
         ClaimKind::Report => Kind::Report,
         ClaimKind::Link => Kind::Link,
         ClaimKind::PolicyChange => Kind::PolicyChange,
+        ClaimKind::Fetch => {
+            return Err(
+                "a channel requires a fetch, which is required of public packages under [upstream] alone"
+                    .into(),
+            )
+        }
     };
-    v3::DeclaredChannelsItemRequireItem {
+    Ok(v3::DeclaredChannelsItemRequireItem {
         kind,
         check: claim.check.as_ref().map(ToString::to_string),
         installation: claim
@@ -919,7 +933,7 @@ fn claim_written(claim: &PolicyClaim) -> v3::DeclaredChannelsItemRequireItem {
             .as_ref()
             .map(|e| v3::Installation(e.to_string())),
         signers: claim.signers.iter().map(ToString::to_string).collect(),
-    }
+    })
 }
 
 /// A claim a channel requires, read back from the event.
@@ -1522,7 +1536,8 @@ mod tests {
                 ..both.installations[0].clone()
             });
             let event =
-                serde_json::to_value(declared(v3::Repository("acme/app".into()), &both)).unwrap();
+                serde_json::to_value(declared(v3::Repository("acme/app".into()), &both).unwrap())
+                    .unwrap();
             assert_eq!(
                 event["installations"][0]["address"], "https://staging.acme.example",
                 "{event}"
@@ -1664,7 +1679,8 @@ mod tests {
             let store = opened(&kit).await;
             let made = gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]);
             let event =
-                serde_json::to_value(declared(v3::Repository("acme/app".into()), &made)).unwrap();
+                serde_json::to_value(declared(v3::Repository("acme/app".into()), &made).unwrap())
+                    .unwrap();
             assert_eq!(event["channels"][0]["policy"], "auto", "{event}");
             assert_eq!(
                 event["channels"][0]["require"],
@@ -1719,7 +1735,7 @@ mod tests {
                 ..claim(kind, None, "host")
             })
             .collect();
-            let event = declared(v3::Repository("acme/app".into()), &made);
+            let event = declared(v3::Repository("acme/app".into()), &made).unwrap();
             Event::read("v3.Declared", serde_json::to_value(&event).unwrap())
                 .expect("version 3 refused a claim kind");
             recorded(&kit, &store, std::slice::from_ref(&made)).await;

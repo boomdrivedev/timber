@@ -492,6 +492,7 @@ mod tests {
                 store: Source::new(Seam::Store, "layout /srv/timber/layout"),
                 signer: Some(SignerId::new(HOST)),
                 trust: vec![],
+                upstreams: Default::default(),
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             }
         }

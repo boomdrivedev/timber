@@ -741,3 +741,228 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     consumer.build(&["--locked"]);
     assert_eq!(consumer.lockfile(), lockfile);
 }
+
+// Requirement: Cargo builds crates.io's crates through the host's serving
+// process (timber-reads-public-packages-through-a-pull-through-cache)
+
+/// A public crate the consumer's lockfile pins at crates.io, under a
+/// name crates.io holds none of, so no build reads it from anywhere but
+/// the host's serving process.
+const PUBLIC: &str = "timber-pull-through-probe";
+const PUBLIC_VERSION: &str = "0.1.0";
+
+/// The host's own signer, which signs each fetch.
+const BOX: &str = "box";
+
+/// The public crate packed by cargo in a directory of its own under
+/// `dir`, as crates.io would serve it: its bytes.
+fn public_crate(dir: &Path, cargo: &Path) -> Vec<u8> {
+    let at = dir.join("public");
+    fs::create_dir_all(at.join("src")).unwrap();
+    fs::write(
+        at.join("Cargo.toml"),
+        format!(
+            "[package]\nname = \"{PUBLIC}\"\nversion = \"{PUBLIC_VERSION}\"\nedition = \"2021\"\n\
+             license = \"MIT\"\ndescription = \"a public crate\"\n\n[workspace]\n"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        at.join("src/lib.rs"),
+        "pub fn probe() -> &'static str {\n    \"probe\"\n}\n",
+    )
+    .unwrap();
+    let target = dir.join("public-target");
+    let ran = Command::new(cargo)
+        .current_dir(&at)
+        .args([
+            "package",
+            "--no-verify",
+            "--offline",
+            "--allow-dirty",
+            "--exclude-lockfile",
+            "--target-dir",
+        ])
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "cargo package of the public crate failed: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    fs::read(target.join(format!("package/{PUBLIC}-{PUBLIC_VERSION}.crate"))).unwrap()
+}
+
+/// A host as [`host_in`] makes one, its file naming `[signing]` for
+/// [`BOX`] by a host key made under `dir`, its public half beside it, and
+/// `[cache.cargo]` at `upstream`.
+fn fetching_host_in(dir: &Path, layout: &Path, upstream: &str) -> Host {
+    let host = host_in(dir, layout);
+    let keys = dir.join("keys");
+    fs::create_dir_all(&keys).unwrap();
+    let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+    let path = keys.join("signing");
+    key.write_openssh_file(&path, LineEnding::LF).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(
+        keys.join("signing.pub"),
+        format!("{} {BOX}@host\n", key.public_key().to_openssh().unwrap()),
+    )
+    .unwrap();
+    let mut file = fs::read_to_string(&host.config).unwrap();
+    file.push_str(&format!(
+        "\n[signing]\nsigner = \"{BOX}\"\nkey = {:?}\n\n[cache.cargo]\nupstream = {upstream:?}\n",
+        path.display().to_string()
+    ));
+    fs::write(&host.config, file).unwrap();
+    host
+}
+
+#[test]
+fn cargo_builds_a_crates_io_crate_through_the_pull_through_cache() {
+    let scratch = Scratch::new();
+    let dir = scratch.path();
+    let cargo = sealed_cargo(&dir);
+    let layout_at = dir.join("layout");
+    Layout::create(&layout_at).unwrap();
+
+    // A sparse upstream on the loopback serving the public crate, which
+    // the test packs.
+    let bytes = public_crate(&dir, &cargo);
+    let cksum = checksum(&bytes);
+    let upstream = crate::upstream::Served::start();
+    let origin = upstream.address().to_string();
+    upstream.serve(
+        "/index/config.json",
+        serde_json::to_vec(&serde_json::json!({ "dl": format!("{origin}/api/v1/crates") }))
+            .unwrap(),
+    );
+    upstream.serve(
+        "/index/ti/mb/timber-pull-through-probe",
+        serde_json::json!({
+            "name": PUBLIC, "vers": PUBLIC_VERSION, "deps": [], "cksum": cksum,
+            "features": {}, "yanked": false,
+        })
+        .to_string(),
+    );
+    let download = format!("/api/v1/crates/{PUBLIC}/{PUBLIC_VERSION}/download");
+    upstream.serve(&download, bytes.clone());
+
+    let host = fetching_host_in(
+        &dir.join("host"),
+        &layout_at,
+        &format!("sparse+{origin}/index/"),
+    );
+    let address = free();
+    let process = host.clone();
+    thread::spawn(move || serve_on(address, &process, Duration::from_secs(60)));
+    find_or_start(address, || Ok(())).expect("the test's process answers");
+
+    // The consumer: its cargo configuration naming the registry timber and
+    // replacing crates-io with a source at the same served address, its
+    // Cargo.lock pinning the public crate at crates.io, and no policy
+    // file, so the crate is judged under the given for upstream packages.
+    let consumer = Scratch::new();
+    let repo = &consumer.repo;
+    repo.write(
+        "Cargo.toml",
+        &format!(
+            "[package]\nname = \"consumer\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+             [dependencies]\n{PUBLIC} = \"{PUBLIC_VERSION}\"\n"
+        ),
+    );
+    repo.write(
+        "src/lib.rs",
+        "pub fn probed() -> &'static str {\n    timber_pull_through_probe::probe()\n}\n",
+    );
+    let served = format!("sparse+http://{address}/agentplot/consumer/cargo/");
+    repo.write(
+        ".cargo/config.toml",
+        &format!(
+            "[registries.timber]\nindex = \"{served}\"\n\n\
+             [source.crates-io]\nreplace-with = \"timber-public\"\n\n\
+             [source.timber-public]\nregistry = \"{served}\"\n"
+        ),
+    );
+    let lock = format!(
+        "# This file is automatically @generated by Cargo.\n\
+         # It is not intended for manual editing.\n\
+         version = 4\n\n\
+         [[package]]\nname = \"consumer\"\nversion = \"0.1.0\"\ndependencies = [\n \"{PUBLIC}\",\n]\n\n\
+         [[package]]\nname = \"{PUBLIC}\"\nversion = \"{PUBLIC_VERSION}\"\n\
+         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+         checksum = \"{cksum}\"\n"
+    );
+    repo.write("Cargo.lock", &lock);
+    repo.write(".gitignore", "target/\n");
+    repo.commit("feat: a consumer of a crates.io crate");
+    repo.push();
+    let named = "https://example.com/agentplot/consumer.git";
+    repo.git(&["remote", "set-url", "origin", named]);
+    repo.git(&[
+        "config",
+        &format!("url.{}.insteadOf", consumer.remote.display()),
+        named,
+    ]);
+    let at = repo.path.clone();
+    name(
+        &host,
+        &RepositoryName {
+            owner: "agentplot".into(),
+            name: "consumer".into(),
+        },
+        &at,
+        &timber::profiles::drive_store::drive::open::local(),
+    )
+    .unwrap();
+
+    let args = SyncArgs {
+        revision: None,
+        branch: "main".into(),
+        json: true,
+    };
+    let mut out = Vec::new();
+    let code = run_on(
+        &args,
+        &host.bind_for(&at, For::Sync),
+        &at,
+        &mut out,
+        &Ok(host.clone()),
+        address,
+        || panic!("sync started a process of its own"),
+    );
+    let answer: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(code, 0, "{answer:#}");
+    let pins = &refreshed(&answer)["pins"];
+    assert_eq!(pins[0]["name"], PUBLIC, "{answer:#}");
+    assert_eq!(pins[0]["answer"], "ok", "{answer:#}");
+    assert_eq!(
+        pins[0]["fetched"],
+        format!("sparse+{origin}/index/"),
+        "{answer:#}"
+    );
+    let asked = upstream.asked();
+
+    // cargo build --locked, crates.io replaced by the served address and no
+    // other registry reachable, builds from the host's serving process,
+    // the Cargo.lock as it was, the crate's source still crates.io's with
+    // its checksum.
+    let ran = Command::new(&cargo)
+        .current_dir(&at)
+        .env("CARGO_TARGET_DIR", consumer.path().join("target"))
+        .args(["build", "--locked"])
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "cargo build --locked failed: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(fs::read_to_string(at.join("Cargo.lock")).unwrap(), lock);
+    assert_eq!(
+        upstream.asked(),
+        asked,
+        "cargo's build asked the upstream past the host's serving process"
+    );
+}

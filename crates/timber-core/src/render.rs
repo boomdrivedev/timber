@@ -87,20 +87,36 @@
 //! renders the layout holding what its record holds and it, and records it
 //! (a-layout-holds-only-versions-its-policy-satisfies). A version refused,
 //! absent or unreadable leaves the layout and its record as they were.
+//!
+//! A pin the owner's names do not hold is read through the host's
+//! pull-through cache, in one order for a sync and a miss alike
+//! ([`found`]): the owner's name first, so a public package never shadows
+//! an owner's of the same name; then its upstream name,
+//! `upstream/<ecosystem>/<name>@<version>`, at the package another sync
+//! kept; then, where the host binds an upstream for the ecosystem, a fetch
+//! through the projection, its bytes checked against the upstream's
+//! checksum before anything is kept, kept as one artifact, its `fetch`
+//! claim signed by the host's own signer and attached, and its upstream
+//! name made last, so no reader finds a kept package without its claim;
+//! else absent as before. A fetch alone writes before its version is
+//! judged, into the registry, since the claim it keeps is what the
+//! judgment reads
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_serving, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Check, Claim,
-    ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest,
-    NamedSigner, Pin, Pinned, Policy, Projection, Promotion, Request, Required, RequiredClaim,
-    Requirement, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version,
-    Why,
+    no_serving, upstream_name, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId,
+    Check, Claim, ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, FetchBody, Held,
+    Layout, Manifest, Name, NamedSigner, Pin, Pinned, Policy, Projection, Promotion, Request,
+    Required, RequiredClaim, Requirement, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Store, Upstream, Version, Why,
 };
 
 use crate::check::{self, channel_of};
@@ -187,6 +203,235 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
     }
 }
 
+/// A public package read through the pull-through cache: the upstream
+/// name it was read through, the kept artifact the name is at, and the
+/// upstream it was fetched from on this read, none where the registry held
+/// it already, kept by an earlier sync, another host or a fetch that won a
+/// race (timber-reads-public-packages-through-a-pull-through-cache).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Public {
+    pub name: Name,
+    pub artifact: Artifact,
+    pub fetched: Option<Upstream>,
+}
+
+/// Where a pin was read: the owner's package, through its index, or a
+/// public package, through its upstream name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PinRead {
+    Owner(Located),
+    Public(Public),
+}
+
+/// `pin` of `ask`'s ecosystem read through the core's one resolution, a
+/// sync's and a miss's alike
+/// (timber-reads-public-packages-through-a-pull-through-cache): the
+/// owner's name, `artifact/<ecosystem>/<name>@<version>`, located as
+/// [`locate`] locates it, the upstream asked nothing; else the upstream
+/// name, the kept artifact it is at, whether or not the host binds an
+/// upstream; else, where `ask` binds an upstream for the ecosystem, the
+/// version fetched from it ([`fetched`]); else the owner's name's absence,
+/// naming it, as before.
+pub fn found(seams: &Seams, ask: &RenderAsk, pin: &Pinned) -> Pinning<PinRead> {
+    let store = seams.store.as_ref();
+    let absent = match locate(store, &ask.ecosystem, pin)? {
+        Ok(located) => return Ok(Ok(PinRead::Owner(located))),
+        Err(absent @ SeamError::Absent(_)) => absent,
+        Err(not) => return Ok(Err(not)),
+    };
+    let name = upstream_name(&ask.ecosystem, &pin.name, &pin.version);
+    match kept_package(store, &ask.ecosystem, pin, &name)? {
+        Some(Ok(public)) => return Ok(Ok(PinRead::Public(public))),
+        Some(Err(not)) => return Ok(Err(not)),
+        None => {}
+    }
+    let Some(upstream) = ask.upstreams.get(&ask.ecosystem) else {
+        return Ok(Err(absent));
+    };
+    Ok(fetched(seams, ask, pin, &name, upstream)?.map(PinRead::Public))
+}
+
+/// The package kept under `name`, `pin`'s upstream name: none where the
+/// store holds no such name; the kept artifact where the name's digest
+/// holds an artifact of `ecosystem`, `pin`'s name and its version, and
+/// unreadable naming the name and the digest where it holds anything
+/// else, an index among it. A resolve or read its source answers
+/// unreadable or refused is the outer answer.
+fn kept_package(
+    store: &dyn Store,
+    ecosystem: &Ecosystem,
+    pin: &Pinned,
+    name: &Name,
+) -> SeamResult<Option<SeamResult<Public>>> {
+    let at = match store.resolve(name) {
+        Ok(at) => at,
+        Err(SeamError::Absent(_)) => return Ok(None),
+        Err(not) => return Err(not),
+    };
+    let not_kept = |said: String| {
+        SeamError::unreadable(
+            &Source::new(Seam::Store, BOUND),
+            format!("{name} at {at}"),
+            Some(said),
+        )
+    };
+    let meta = match store.read(&at) {
+        Ok(Held::Manifest(Manifest::Artifact { meta, .. })) => meta,
+        Ok(Held::Manifest(Manifest::Index(_))) => {
+            return Ok(Some(Err(not_kept(format!(
+                "{at} holds an index, and a kept package is one artifact"
+            )))))
+        }
+        Ok(Held::Bytes(_)) => return Ok(Some(Err(not_kept(format!("{at} holds no artifact"))))),
+        Err(SeamError::Absent(_)) => return Ok(Some(Err(not_kept(format!("{at} is not held"))))),
+        Err(not) => return Err(not),
+    };
+    if meta.ecosystem() != ecosystem || meta.name() != &pin.name || meta.version() != &pin.version {
+        return Ok(Some(Err(not_kept(format!(
+            "{at} holds {} {} {}, not {ecosystem} {} {}",
+            meta.ecosystem(),
+            meta.name(),
+            meta.version(),
+            pin.name,
+            pin.version
+        )))));
+    }
+    Ok(Some(Ok(Public {
+        name: name.clone(),
+        artifact: Artifact { digest: at, meta },
+        fetched: None,
+    })))
+}
+
+/// `pin` fetched once from `upstream` through `ask`'s projection, by its
+/// name and its version alone, and kept under `name`, its upstream name
+/// (timber-reads-public-packages-through-a-pull-through-cache): with no
+/// signer to sign the fetch, the host's file naming no `[signing]`,
+/// unreadable naming `[signing]`, the upstream asked nothing; a version
+/// the upstream lacks, the projection's absence; an upstream that cannot
+/// be read, the outer answer, nothing kept. Fetched, the bytes are
+/// checked against the upstream's checksum before anything is written,
+/// bytes of another checksum unreadable naming the upstream, the package
+/// and both checksums; then put, their artifact put, the `fetch` claim
+/// signed by the host's signer and attached, and the name made from
+/// nothing at the artifact last, so no reader finds a kept package
+/// without its claim. A write the store, or a signature the signer, does
+/// not make is the pin's answer, with its words, and no name is made. A
+/// make refused because the name is at another artifact is a race another
+/// fetch won: that package is read and answered, and this one left
+/// unnamed.
+fn fetched(
+    seams: &Seams,
+    ask: &RenderAsk,
+    pin: &Pinned,
+    name: &Name,
+    upstream: &Upstream,
+) -> Pinning<Public> {
+    let what = format!("the fetch of {} {} from {upstream}", pin.name, pin.version);
+    let Some(fetcher) = &ask.fetcher else {
+        return Ok(Err(SeamError::unreadable(
+            &Source::new(Seam::Host, BOUND),
+            what,
+            Some(
+                "the host's file names no [signing], and a kept package carries the claim of \
+                 the host that fetched it: name the host's signer under [signing]"
+                    .into(),
+            ),
+        )));
+    };
+    let projection = seams.projection(&ask.ecosystem).ok_or_else(|| {
+        SeamError::absent(
+            &Source::new(Seam::Host, BOUND),
+            format!("projection for {}", ask.ecosystem),
+        )
+    })?;
+    let got = match projection.fetch(upstream, pin) {
+        Ok(got) => got,
+        Err(absent @ SeamError::Absent(_)) => return Ok(Err(absent)),
+        Err(not) => return Err(not),
+    };
+    let wrong = |said: String| {
+        Ok(Err(SeamError::unreadable(
+            &Source::new(Seam::Projection, BOUND),
+            what.clone(),
+            Some(said),
+        )))
+    };
+    if got.meta.ecosystem() != &ask.ecosystem
+        || got.meta.name() != &pin.name
+        || got.meta.version() != &pin.version
+    {
+        return wrong(format!(
+            "the upstream answered {} {} {}",
+            got.meta.ecosystem(),
+            got.meta.name(),
+            got.meta.version()
+        ));
+    }
+    if !got.checksum.matches(&got.bytes) {
+        return wrong(format!(
+            "the upstream gives the checksum {} for {} {}, and the bytes read from {} are {}",
+            got.checksum,
+            pin.name,
+            pin.version,
+            got.address,
+            got.checksum.of_same_kind(&got.bytes)
+        ));
+    }
+    let store = seams.store.as_ref();
+    let bytes = match store.put_bytes(&got.bytes) {
+        Ok(put) => put.digest,
+        Err(not) => return Ok(Err(not)),
+    };
+    let artifact = match store.put_artifact(&Manifest::Artifact {
+        meta: got.meta.clone(),
+        layers: vec![bytes],
+    }) {
+        Ok(put) => put.digest,
+        Err(not) => return Ok(Err(not)),
+    };
+    let claim = FetchBody {
+        ecosystem: ask.ecosystem.clone(),
+        name: pin.name.clone(),
+        version: pin.version.clone(),
+        upstream: upstream.clone(),
+        address: got.address.clone(),
+        checksum: got.checksum.clone(),
+        fetched_at: ask.when,
+    }
+    .claim(artifact.clone());
+    let Some(signer) = seams.signers.first() else {
+        return Ok(Err(SeamError::absent(
+            &Source::new(Seam::Signer, BOUND),
+            "signer bound",
+        )));
+    };
+    let envelope = match signer.sign(&claim, fetcher) {
+        Ok(envelope) => envelope,
+        Err(not) => return Ok(Err(not)),
+    };
+    if let Err(not) = store.attach(&artifact, &envelope) {
+        return Ok(Err(not));
+    }
+    match store.name(name, &artifact, None) {
+        Ok(()) => Ok(Ok(Public {
+            name: name.clone(),
+            artifact: Artifact {
+                digest: artifact,
+                meta: got.meta,
+            },
+            fetched: Some(upstream.clone()),
+        })),
+        Err(SeamError::Refused(r)) if matches!(r.why, Why::NameAt { at: Some(_) }) => {
+            match kept_package(store, &ask.ecosystem, pin, name)? {
+                Some(read) => Ok(read),
+                None => Ok(Err(SeamError::Refused(r))),
+            }
+        }
+        Err(not) => Ok(Err(not)),
+    }
+}
+
 /// The consuming repository's own policy for layouts: the landed revision
 /// it was read at, the claims it requires in its order, whether it is the
 /// given its file answers where it writes no layout line, which lies
@@ -207,13 +452,31 @@ pub struct Own {
 /// publisher's at the revision the publisher's claim names, or the
 /// given, at the consumer's landed revision where its file gave it and
 /// at none where it has no policy file
-/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim);
+/// and for a public package read through the pull-through cache, the
+/// consumer's `[upstream]` line at the landed revision, or the given for
+/// upstream packages, at the landed revision where its file gave it and
+/// at none where it has no policy file
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PolicyOf {
     Own { revision: Revision },
     Publisher { revision: Revision },
     Given { revision: Option<Revision> },
+    UpstreamOwn { revision: Revision },
+    UpstreamGiven { revision: Option<Revision> },
+}
+
+impl PolicyOf {
+    /// Whether this is the policy for upstream packages, under which a
+    /// public package alone is judged.
+    pub fn is_upstream(&self) -> bool {
+        matches!(
+            self,
+            PolicyOf::UpstreamOwn { .. } | PolicyOf::UpstreamGiven { .. }
+        )
+    }
 }
 
 /// The consuming repository's policy for layouts at `landed`, its
@@ -242,6 +505,75 @@ pub fn own_policy(policy: &dyn Policy, landed: &Landed) -> SeamResult<Option<Own
         })),
         Err(SeamError::Absent(_)) => Ok(None),
         Err(not) => Err(not),
+    }
+}
+
+/// The consuming repository's policy for upstream packages at `landed`,
+/// its `[upstream]` line or its file's given, marked so, in [`Own`]'s
+/// form; none where the policy answers absent, a repository with no policy
+/// file; the policy's own answer where it cannot say
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub fn upstream_policy(policy: &dyn Policy, landed: &Landed) -> SeamResult<Option<Own>> {
+    match policy_at(policy, landed, &Audience::Upstream) {
+        Ok(Required::Upstream {
+            claims,
+            given,
+            signers,
+        }) => Ok(Some(Own {
+            revision: landed.revision().clone(),
+            claims,
+            given,
+            signers,
+        })),
+        Ok(required) => Ok(Some(Own {
+            revision: landed.revision().clone(),
+            claims: required.claims().to_vec(),
+            given: false,
+            signers: Vec::new(),
+        })),
+        Err(SeamError::Absent(_)) => Ok(None),
+        Err(not) => Err(not),
+    }
+}
+
+/// The consumer's policy for upstream packages as a sync, or a render on
+/// a miss, judges under it: read at its landed revision the first time a
+/// public package is judged, and once for every layout that shares it,
+/// so a sync that reads no public package asks the policy nothing more
+/// (timber-reads-public-packages-through-a-pull-through-cache); or as
+/// already read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublicPolicy {
+    landed: Option<Landed>,
+    read: Arc<OnceLock<SeamResult<Option<Own>>>>,
+}
+
+impl PublicPolicy {
+    /// The policy read at `landed` when a public package is first judged.
+    pub fn at(landed: &Landed) -> PublicPolicy {
+        PublicPolicy {
+            landed: Some(landed.clone()),
+            read: Arc::new(OnceLock::new()),
+        }
+    }
+
+    /// The policy as read already: `own`, or none for a consumer with no
+    /// policy file.
+    pub fn read(own: Option<Own>) -> PublicPolicy {
+        PublicPolicy {
+            landed: None,
+            read: Arc::new(OnceLock::from(Ok(own))),
+        }
+    }
+
+    /// The policy, read through `policy` where it was not read yet.
+    fn get(&self, policy: &dyn Policy) -> SeamResult<Option<Own>> {
+        self.read
+            .get_or_init(|| match &self.landed {
+                Some(landed) => upstream_policy(policy, landed),
+                None => Ok(None),
+            })
+            .clone()
     }
 }
 
@@ -744,9 +1076,13 @@ impl Under {
 /// the signers the host trusts, its own and those its bindings name,
 /// through whom the consumer reads every claim its file names no signer for,
 /// and every claim where it has no policy file
-/// (the-host-binds-its-seams-in-one-file); the checkout's working tree; and
+/// (the-host-binds-its-seams-in-one-file); the checkout's working tree;
 /// when, in seconds since the Unix epoch by the asker's clock, since the core
-/// reads none.
+/// reads none; and the upstream of each ecosystem the host's pull-through
+/// cache fetches from, with the signer that signs a fetch's claim, none
+/// where the host names no `[signing]`, and the consumer's policy for
+/// upstream packages, which judges each public package alone
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderAsk {
     pub ecosystem: Ecosystem,
@@ -756,28 +1092,40 @@ pub struct RenderAsk {
     pub trusted: Vec<NamedSigner>,
     pub tree: PathBuf,
     pub when: u64,
+    pub upstreams: BTreeMap<Ecosystem, Upstream>,
+    pub fetcher: Option<SignerId>,
+    pub public: PublicPolicy,
 }
 
 /// A pin held: the digests of the index and the artifact the layout
-/// holds (every-act-resolves-a-name-to-a-digest-first), and the expired
-/// signers whose claims counted
+/// holds (every-act-resolves-a-name-to-a-digest-first), no index for a
+/// public package, which has none, and its upstream name where it was
+/// read through the pull-through cache
+/// (timber-reads-public-packages-through-a-pull-through-cache); and the
+/// expired signers whose claims counted
 /// (a-lapsed-signers-signature-is-made-and-expired).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldPin {
-    pub index: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<Digest>,
     pub artifact: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<Name>,
     pub expired: Vec<SignerId>,
 }
 
 /// One pin's answer, held, absent, refused naming the claim found
-/// wanting, or unreadable, and the policy that judged it, none where it
+/// wanting, or unreadable, the policy that judged it, none where it
 /// was not judged (absent-refused-and-unreadable-are-three-answers,
-/// a-layout-holds-only-versions-its-policy-satisfies).
+/// a-layout-holds-only-versions-its-policy-satisfies), and the upstream
+/// it was fetched from on this answer, none where it was read from the
+/// store (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinAnswer {
     pub pin: Pinned,
     pub policy: Option<PolicyOf>,
     pub answer: SeamResult<HeldPin>,
+    pub fetched: Option<Upstream>,
 }
 
 impl Serialize for PinAnswer {
@@ -786,6 +1134,9 @@ impl Serialize for PinAnswer {
         value["name"] = json!(self.pin.name);
         value["version"] = json!(self.pin.version);
         value["policy"] = json!(self.policy);
+        if let Some(fetched) = &self.fetched {
+            value["fetched"] = json!(fetched);
+        }
         value.serialize(serializer)
     }
 }
@@ -852,26 +1203,38 @@ pub enum Refresh {
 }
 
 /// One version a layout holds, as the record keeps it: its name and
-/// version, its index's and its artifact's digests, and the policy that
-/// judged it.
+/// version, its index's and its artifact's digests, or a public
+/// package's artifact's digest and the upstream name it was read
+/// through, with no index
+/// (timber-reads-public-packages-through-a-pull-through-cache), and the
+/// policy that judged it. A record written before names every index and
+/// no upstream name, and reads as it was.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldEntry {
     pub name: EcosystemName,
     pub version: Version,
-    pub index: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<Digest>,
     pub artifact: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<Name>,
     pub policy: PolicyOf,
 }
 
 /// One version a layout's policy refused, as the record keeps it: its
-/// name and version, its index's digest, the claim found wanting, and the
-/// policy that refused it, none where none was found
-/// (a-layout-holds-only-versions-its-policy-satisfies).
+/// name and version, its index's digest, or a public package's upstream
+/// name with no index, the claim found wanting, and the policy that
+/// refused it, none where none was found
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefusedEntry {
     pub name: EcosystemName,
     pub version: Version,
-    pub index: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<Digest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<Name>,
     pub wanting: RequiredClaim,
     pub policy: Option<PolicyOf>,
 }
@@ -1033,12 +1396,14 @@ fn judged(
             pin: pin.clone(),
             policy,
             answer: Err(not),
+            fetched: None,
         };
         Ok((answer, None))
     };
     let store = seams.store.as_ref();
-    let located = match locate(store, &ask.ecosystem, pin)? {
-        Ok(located) => located,
+    let located = match found(seams, ask, pin)? {
+        Ok(PinRead::Owner(located)) => located,
+        Ok(PinRead::Public(public)) => return judged_public(seams, ask, pin, public),
         Err(not) => return answered(None, not),
     };
     let on_index = match claims_of(store, &located.index)? {
@@ -1065,16 +1430,103 @@ fn judged(
     )? {
         Ok(expired) => {
             let held = HeldPin {
-                index: located.index.clone(),
+                index: Some(located.index.clone()),
                 artifact: located.artifact.digest.clone(),
+                upstream: None,
                 expired,
             };
             let answer = PinAnswer {
                 pin: pin.clone(),
                 policy: Some(policy),
                 answer: Ok(held),
+                fetched: None,
             };
             Ok((answer, Some(located.artifact)))
+        }
+        Err(not) => answered(Some(policy), not),
+    }
+}
+
+/// `public`, a package read through the pull-through cache, judged under
+/// the consumer's policy for upstream packages alone, never its layout
+/// line, a publisher's or the layout's given, with its artifact's claims
+/// alone and itself as the one artifact
+/// (timber-reads-public-packages-through-a-pull-through-cache): its
+/// `[upstream]` line where its file writes one; else its file's given, a
+/// fetch by each signer it lets claim one; else, and for a claim naming
+/// no signer, through the signers the host trusts, so a host consumes
+/// what it fetched itself. A policy that cannot be read is the outer
+/// answer.
+fn judged_public(
+    seams: &Seams,
+    ask: &RenderAsk,
+    pin: &Pinned,
+    public: Public,
+) -> SeamResult<(PinAnswer, Option<Artifact>)> {
+    let Public {
+        name,
+        artifact,
+        fetched,
+    } = public;
+    let answered = |policy: Option<PolicyOf>, not: SeamError| {
+        let answer = PinAnswer {
+            pin: pin.clone(),
+            policy,
+            answer: Err(not),
+            fetched: fetched.clone(),
+        };
+        Ok((answer, None))
+    };
+    let on_artifact = match claims_of(seams.store.as_ref(), &artifact.digest)? {
+        Ok(envelopes) => envelopes,
+        Err(not) => return answered(None, not),
+    };
+    let own = ask.public.get(seams.policy.as_ref())?;
+    let (policy, claims) = match &own {
+        Some(own) if !own.given => (
+            PolicyOf::UpstreamOwn {
+                revision: own.revision.clone(),
+            },
+            own.claims.clone(),
+        ),
+        Some(own) => (
+            PolicyOf::UpstreamGiven {
+                revision: Some(own.revision.clone()),
+            },
+            own.claims.clone(),
+        ),
+        None => (
+            PolicyOf::UpstreamGiven { revision: None },
+            vec![RequiredClaim {
+                kind: ClaimKind::Fetch,
+                check: None,
+                installation: None,
+                signers: Vec::new(),
+                asked_of: AskedOf::Every,
+            }],
+        ),
+    };
+    let required = read_through(own.as_ref(), &ask.trusted, claims);
+    let located = Located {
+        index: artifact.digest.clone(),
+        artifact: artifact.clone(),
+        artifacts: vec![artifact.clone()],
+    };
+    match judge(seams, &ask.branch, &required, &located, &[], &on_artifact)? {
+        Ok(expired) => {
+            let held = HeldPin {
+                index: None,
+                artifact: artifact.digest.clone(),
+                upstream: Some(name),
+                expired,
+            };
+            let answer = PinAnswer {
+                pin: pin.clone(),
+                policy: Some(policy),
+                answer: Ok(held),
+                fetched: fetched.clone(),
+            };
+            Ok((answer, Some(artifact)))
         }
         Err(not) => answered(Some(policy), not),
     }
@@ -1180,7 +1632,9 @@ pub fn render(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> SeamResult<R
         rendered_at: ask.when,
         policy: policy.clone(),
         held: judged().filter_map(held_entry).collect(),
-        refused: judged().filter_map(refused_entry).collect(),
+        refused: judged()
+            .filter_map(|pin| refused_entry(&ask.ecosystem, pin))
+            .collect(),
     })?;
     Ok(Refreshed {
         at,
@@ -1325,21 +1779,26 @@ fn held_entry(pin: &PinAnswer) -> Option<HeldEntry> {
         version: pin.pin.version.clone(),
         index: held.index.clone(),
         artifact: held.artifact.clone(),
+        upstream: held.upstream.clone(),
         policy: pin.policy.clone()?,
     })
 }
 
-fn refused_entry(pin: &PinAnswer) -> Option<RefusedEntry> {
+/// `pin`'s refusal as the record keeps it, a public package's by its
+/// upstream name in `ecosystem` and no index.
+fn refused_entry(ecosystem: &Ecosystem, pin: &PinAnswer) -> Option<RefusedEntry> {
     let Err(SeamError::Refused(refusal)) = &pin.answer else {
         return None;
     };
     let Why::VersionWanting { index, wanting, .. } = &refusal.why else {
         return None;
     };
+    let public = pin.policy.as_ref().is_some_and(PolicyOf::is_upstream);
     Some(RefusedEntry {
         name: pin.pin.name.clone(),
         version: pin.pin.version.clone(),
-        index: index.clone(),
+        index: (!public).then(|| index.clone()),
+        upstream: public.then(|| upstream_name(ecosystem, &pin.pin.name, &pin.pin.version)),
         wanting: wanting.clone(),
         policy: pin.policy.clone(),
     })
@@ -1387,8 +1846,9 @@ pub fn refresh(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> SeamResult<
 /// with no argument takes in the checkout, the layout's ecosystem, the
 /// checkout's working tree, the one version its client asked for and the
 /// layout lacks, the signers the host trusts, its own and those its
-/// bindings name, and when, in seconds since the Unix epoch by the
-/// asker's clock, since the core reads none.
+/// bindings name, when, in seconds since the Unix epoch by the
+/// asker's clock, since the core reads none, and the upstreams and the
+/// signer of a fetch, as [`RenderAsk`] carries them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MissAsk {
     pub branch: Branch,
@@ -1398,6 +1858,8 @@ pub struct MissAsk {
     pub pin: Pinned,
     pub trusted: Vec<NamedSigner>,
     pub when: u64,
+    pub upstreams: BTreeMap<Ecosystem, Upstream>,
+    pub fetcher: Option<SignerId>,
 }
 
 /// The artifact a record's entry names, rebuilt from its name, version
@@ -1426,7 +1888,10 @@ fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> SeamR
 /// revision is checked landed, the consumer's own policy read at it, and
 /// the one pin resolved and judged exactly as [`render`] judges a pin, so
 /// it is judged under the consumer's layout line, else its publisher's,
-/// else the given. Held, the layout is closed over it by the loop
+/// else the given; and a public package read or fetched through the
+/// pull-through cache and judged under the consumer's policy for upstream
+/// packages, as a sync in the checkout would
+/// (timber-reads-public-packages-through-a-pull-through-cache). Held, the layout is closed over it by the loop
 /// [`render`] runs: what it requires, level by level, met by a version the
 /// layout holds or held at the newest admitted version within it, a name
 /// none of whose versions is admitted leaving the pin held and its refused
@@ -1458,6 +1923,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         return Ok(HeldPin {
             index: entry.index.clone(),
             artifact: entry.artifact.clone(),
+            upstream: entry.upstream.clone(),
             expired: Vec::new(),
         });
     }
@@ -1472,6 +1938,9 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         trusted: ask.trusted.clone(),
         tree: ask.tree.clone(),
         when: ask.when,
+        upstreams: ask.upstreams.clone(),
+        fetcher: ask.fetcher.clone(),
+        public: PublicPolicy::at(&landed),
     };
     let (answer, artifact) = judged(seams, &render_ask, &ask.pin)?;
     let held = answer.answer.clone()?;
@@ -1524,7 +1993,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         .into_iter()
         .filter(|r| !judged().any(|j| j.pin.name == r.name && j.pin.version == r.version))
         .collect();
-    refused.extend(judged().filter_map(refused_entry));
+    refused.extend(judged().filter_map(|pin| refused_entry(&ask.ecosystem, pin)));
     layouts.write(&LayoutRecord {
         ecosystem: ask.ecosystem.clone(),
         at,
@@ -1541,9 +2010,11 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
 /// landed it, the checkout's working tree, when, in seconds since the Unix
 /// epoch by the asker's clock, since the core reads none, the signers the
 /// host trusts, its own and those its bindings name
-/// (the-host-binds-its-seams-in-one-file), and the repository the checkout
+/// (the-host-binds-its-seams-in-one-file), the repository the checkout
 /// is of, by its landing's remote, or why the remote names none
-/// (one-serving-process-answers-a-host).
+/// (one-serving-process-answers-a-host), and the upstreams and the signer
+/// of a fetch, as [`RenderAsk`] carries them
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckoutAsk {
     pub branch: Branch,
@@ -1552,6 +2023,8 @@ pub struct CheckoutAsk {
     pub when: u64,
     pub trusted: Vec<NamedSigner>,
     pub repository: SeamResult<RepositoryName>,
+    pub upstreams: BTreeMap<Ecosystem, Upstream>,
+    pub fetcher: Option<SignerId>,
 }
 
 /// What sync answers of a checkout: the cache's entries as the cache
@@ -1644,6 +2117,7 @@ pub fn layouts(
     } else {
         Ok(None)
     };
+    let public = PublicPolicy::at(landed);
     pinned
         .into_iter()
         .map(|(ecosystem, pins)| {
@@ -1663,6 +2137,9 @@ pub fn layouts(
                         trusted: ask.trusted.clone(),
                         tree: ask.tree.clone(),
                         when: ask.when,
+                        upstreams: ask.upstreams.clone(),
+                        fetcher: ask.fetcher.clone(),
+                        public: public.clone(),
                     },
                 ),
             };
