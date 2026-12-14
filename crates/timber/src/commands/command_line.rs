@@ -2269,14 +2269,15 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
 
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
 /// own, bound to `bound_to` where it names a channel, promoted by
-/// `promoters`, and a person's move of it signed by `approvers`, each a
-/// member `mbr_<name>` under `acme`, or by no member where it names none.
+/// `promoters`, and a person's move of it signed by `members`, each a
+/// member `mbr_<name>` under `acme`, or by no member where it names none,
+/// the channel naming no approvers.
 fn channel_policy(
     host: &Host,
     channel: &str,
     bound_to: Option<&str>,
     promoters: &[&str],
-    approvers: &[&str],
+    members: &[&str],
 ) -> ChannelId {
     let id = ChannelId::new(None, ChannelName::new(channel));
     let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
@@ -2294,11 +2295,7 @@ fn channel_policy(
             claims: vec![],
             bound_to: bound_to.map(ChannelName::new),
             promoted_by: promoters.iter().map(promoting).collect(),
-            approvers: if approvers.is_empty() {
-                Approvers::NoneNamed(vec![])
-            } else {
-                Approvers::Named(approvers.iter().map(member).collect())
-            },
+            approvers: Approvers::NoneNamed(members.iter().map(member).collect()),
         },
     );
     id
@@ -2436,13 +2433,25 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
 }
 
 #[test]
-fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value() {
+fn policy_shows_alpha_taking_prereleases_and_stables_team_value_for_value() {
     let host = Host::new();
     let alpha = channel_policy(&host, "alpha", None, &["main", "desk"], &[]);
     host.fakes.policy.auto(&alpha, true);
     let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
     host.fakes.policy.auto(&beta, false);
-    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["chuck"]);
+    let stable = channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &[]);
+    host.fakes.policy.require(
+        Audience::Channel(stable),
+        Required::Channel {
+            claims: vec![],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: ["ci", "main"]
+                .iter()
+                .map(|p| signer(p, &[ClaimKind::Promotion], &[]))
+                .collect(),
+            approvers: Approvers::Named(vec![timber_seams::Team::new("@release")]),
+        },
+    );
 
     let (lines, json) = policy_lines(&host);
     let printed = lines.join("\n");
@@ -2467,7 +2476,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     );
     assert_eq!(
         lines[stable + 3],
-        "    signed for a person by chuck (member mbr_chuck under acme)",
+        "    signed for a person by a member of @release, and timber reads no team's members, so no one counts",
         "{printed}"
     );
 
@@ -2482,10 +2491,9 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .iter()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
-    let chuck = &stable["required"]["value"]["channel"]["approvers"]["named"][0];
     assert_eq!(
-        (&chuck["id"], &chuck["root"]["name"]),
-        (&"chuck".into(), &"acme".into())
+        stable["required"]["value"]["channel"]["approvers"]["named"],
+        serde_json::json!(["@release"])
     );
 }
 
@@ -3447,7 +3455,8 @@ fn alice() -> NamedSigner {
 
 /// `stable`, promoted by `main` and signed for a person by `chuck` at the
 /// host's head, the repository's first policy; then a commit, landed,
-/// adding `alice` to its approvers with no signed policy over it. The new
+/// letting `alice` claim a promotion too, so adding her to who signs a
+/// person's move, with no signed policy over it. The new
 /// head, and what a signature over it is about.
 fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
     let stable = channel_policy(host, "stable", None, &["main"], &["chuck"]);
@@ -3478,7 +3487,7 @@ fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
             claims,
             bound_to,
             promoted_by,
-            approvers: Approvers::Named(named.clone()),
+            approvers: Approvers::NoneNamed(named.clone()),
         },
     );
     let over = timber_seams::SignedOver {
@@ -3522,7 +3531,8 @@ fn policy_asks_the_store_nothing_signs_nothing_and_writes_nothing() {
 }
 
 /// The change adding `alice` waits: `stable` is signed for a person by
-/// `chuck`, its counted approver, and beneath the channels the change is
+/// each member that may claim a promotion, `chuck` alone as counted, and
+/// beneath the channels the change is
 /// shown at the head with the policy's digest, `alice` added and `chuck`
 /// as who may sign it; its JSON is the core's answer, the statement to
 /// sign among it.
@@ -3538,7 +3548,7 @@ fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
         .unwrap_or_else(|| panic!("no stable: {printed}"));
     assert_eq!(
         lines[stable + 3],
-        "    signed for a person by chuck (member mbr_chuck under acme)",
+        "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
     let waits = lines
@@ -3594,7 +3604,7 @@ fn policy_shows_the_signed_policies_as_last_read_and_exits_0() {
         .unwrap_or_else(|| panic!("the signed policies are not shown as last read: {printed}"));
     assert_eq!(lines[read + 1], "  the drive's sync is not connected");
     assert!(
-        lines.contains(&"    signed for a person by chuck (member mbr_chuck under acme)"),
+        lines.contains(&"    signed for a person by any member that may claim a promotion"),
         "{printed}"
     );
 }
@@ -3738,7 +3748,7 @@ fn promotable_while_alice_waits(host: &Host) -> Revision {
             claims,
             bound_to,
             promoted_by,
-            approvers: Approvers::Named(vec![chuck(), alice()]),
+            approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
         },
     );
     second

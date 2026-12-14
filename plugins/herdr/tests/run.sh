@@ -293,7 +293,7 @@ for line in \
   '  notes of 0.2.0 at 111111111111:' \
   '    - The gizmo turns' \
   'desk waiting on a person · follows repository desk' \
-  '  waits on ops for beta at 0.2.0 sha256:111111111111' \
+  '  waits on @ops for beta at 0.2.0 sha256:111111111111' \
   'db cannot be read · follows repository beta'; do
   grep -qxF -- "$line" "$t/out" || fail "not said: $line: $(cat "$t/out")"
 done

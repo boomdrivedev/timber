@@ -42,10 +42,10 @@ use serde_json::{Map, Value};
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
     Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope,
-    HeldReport, HeldReports, HeldSignedPolicies, InstallationAddress, InstallationName, MemberId,
-    NotesFrom, PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
+    HeldReport, HeldReports, HeldSignedPolicies, InstallationAddress, InstallationName, NotesFrom,
+    PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
     PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
-    SignerId, Source, StoreSync, SyncFailure, Version, Why,
+    SignerId, Source, StoreSync, SyncFailure, Team, Version, Why,
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -1017,7 +1017,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                     .collect(),
                 policy: c.policy.as_ref().map(promotion_policy_read),
                 require: c.require.iter().map(claim_read).collect(),
-                approvers: c.approvers.iter().map(MemberId::new).collect(),
+                approvers: c.approvers.iter().map(Team::new).collect(),
             })
             .collect(),
     })
@@ -1631,7 +1631,7 @@ mod tests {
     /// [`policy`] of `revision` with its gates: `beta` auto, requiring a
     /// verdict of `test` from `landing`, and `stable`, bound to `beta`,
     /// `stable_policy`, requiring that verdict and a review from `qa`, and
-    /// naming `approvers`.
+    /// naming the teams `approvers`.
     fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> DeclaredPolicy {
         let mut gated = policy(revision, "srv", None);
         let verdict = claim(ClaimKind::Verdict, Some("test"), "landing");
@@ -1644,7 +1644,7 @@ mod tests {
             after: vec![],
             policy: Some(stable_policy),
             require: vec![verdict, claim(ClaimKind::Review, None, "qa")],
-            approvers: approvers.iter().map(|a| MemberId::new(*a)).collect(),
+            approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
         });
         gated
     }
@@ -1653,7 +1653,7 @@ mod tests {
     fn gate_is_written_and_read_back() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
-            let made = gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]);
+            let made = gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]);
             let event =
                 serde_json::to_value(declared(v1::Repository("acme/app".into()), &made)).unwrap();
             assert_eq!(event["channels"][0]["policy"], "auto", "{event}");
@@ -1673,7 +1673,7 @@ mod tests {
             );
             assert_eq!(
                 event["channels"][1]["approvers"],
-                serde_json::json!(["mbr_7Q2"]),
+                serde_json::json!(["@release"]),
                 "{event}"
             );
             recorded(&kit, &store, std::slice::from_ref(&made)).await;
@@ -1723,7 +1723,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let made = [
-                gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]),
+                gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]),
                 gated("7b0e3d9", PromotionPolicy::Auto, &[]),
             ];
             recorded(&kit, &store, &made).await;
@@ -1737,8 +1737,8 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let made = [
-                gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]),
-                gated("7b0e3d9", PromotionPolicy::Manual, &["mbr_7Q2", "mbr_9K4"]),
+                gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]),
+                gated("7b0e3d9", PromotionPolicy::Manual, &["@release", "@ops"]),
             ];
             recorded(&kit, &store, &made).await;
             assert_eq!(held(&kit, &store), Ok(made.to_vec()));
@@ -1750,8 +1750,8 @@ mod tests {
     fn gate_kept_by_a_later_landing_writes_nothing() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
-            let first = gated("4f2a9c1", PromotionPolicy::Manual, &["mbr_7Q2"]);
-            let later = gated("7b0e3d9", PromotionPolicy::Manual, &["mbr_7Q2"]);
+            let first = gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]);
+            let later = gated("7b0e3d9", PromotionPolicy::Manual, &["@release"]);
             recorded(&kit, &store, &[first.clone(), later]).await;
             assert_eq!(held(&kit, &store), Ok(vec![first]));
             assert_eq!(rows(&store).len(), 1);
@@ -1804,7 +1804,7 @@ mod tests {
                 .commit(vec![Event::Declared(written_before()).input().unwrap()])
                 .await
                 .unwrap();
-            let made = gated("7b0e3d9", PromotionPolicy::Manual, &["mbr_7Q2"]);
+            let made = gated("7b0e3d9", PromotionPolicy::Manual, &["@release"]);
             recorded(&kit, &store, std::slice::from_ref(&made)).await;
             let policies = held(&kit, &store).unwrap();
             assert_eq!(policies.len(), 2, "{policies:?}");

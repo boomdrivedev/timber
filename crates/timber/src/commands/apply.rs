@@ -757,7 +757,7 @@ mod tests {
                 claims,
                 bound_to,
                 promoted_by,
-                approvers: Approvers::Named(listed),
+                approvers: Approvers::NoneNamed(listed),
             },
         );
         let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
