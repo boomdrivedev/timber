@@ -8,12 +8,21 @@
 //! the-first-asker-starts-the-hosts-serving-process,
 //! the-service-manager-starts-each-resident). It follows boom's own
 //! (boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers).
+//!
+//! In a GitHub Actions job, a command never asks or starts the serving
+//! process, which the runner would kill with the job before its events
+//! go: it holds its drive's store alone, with the job's sync, for its own
+//! length. It waits for the store to be read from its source before its
+//! first act, and for the store's object to take each write's events
+//! before the write answers, since the runner ends with the job
+//! (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
 
 use std::cell::RefCell;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -23,11 +32,13 @@ use timber_seams::{
     InstallationName, Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
     Source, StoreSync,
 };
+use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError};
 
 use super::alone::Alone;
+use super::job::{self, JobSync, Wait};
 use super::keeper::{Keeping, Reading};
-use super::open::{self, Accounts};
+use super::open::{self, Accounts, SyncBy};
 use super::protocol::{Answer, Ask, Asked, Hello, SOCKET};
 
 /// How long a command waits for a store another command holds alone.
@@ -76,16 +87,20 @@ pub fn detached(state: PathBuf) -> Starter {
 
 /// A command's keeper of one repository's records in one drive's store.
 /// Its siblings, [`Client::for_root`]'s and its clones, share its way to
-/// the store, so one command opens the store once.
+/// the store, so one command opens the store once, and in a job reaches
+/// it once.
 pub struct Client {
     state: PathBuf,
     drive: DriveId,
     repository: SeamResult<RepositoryName>,
     roots: RefCell<Vec<RepositoryName>>,
     synced: bool,
+    job: Option<JobSync>,
     start: Starter,
     wait: Duration,
+    syncing: Duration,
     way: Arc<Mutex<Option<Way>>>,
+    reached: Arc<AtomicBool>,
 }
 
 impl Clone for Client {
@@ -96,9 +111,12 @@ impl Clone for Client {
             repository: self.repository.clone(),
             roots: RefCell::new(self.roots.borrow().clone()),
             synced: self.synced,
+            job: self.job.clone(),
             start: self.start.clone(),
             wait: self.wait,
+            syncing: self.syncing,
             way: self.way.clone(),
+            reached: self.reached.clone(),
         }
     }
 }
@@ -118,18 +136,29 @@ struct Asking {
 
 impl Client {
     /// The keeper of `repository`'s records, read across `roots`, in
-    /// `drive`'s store of timber's state folder `state`; the store syncs
-    /// where a `host.toml` of the accounts folder `accounts` names the
-    /// drive, and `start` starts the serving process for a write to it.
+    /// `drive`'s store of timber's state folder `state`. In the job `job`,
+    /// the store syncs with the job's sync and is held alone, and no
+    /// `host.toml` is read; outside a job, it syncs where a `host.toml` of
+    /// the accounts folder `accounts` names the drive, and `start` starts
+    /// the serving process for a write to it.
     pub fn new(
         state: &Path,
         drive: &DriveId,
         repository: &RepositoryName,
         roots: &[RepositoryName],
         accounts: Option<&Path>,
+        job: Option<JobSync>,
         start: Starter,
     ) -> Client {
-        Client::of(state, drive, Ok(repository.clone()), roots, accounts, start)
+        Client::of(
+            state,
+            drive,
+            Ok(repository.clone()),
+            roots,
+            accounts,
+            job,
+            start,
+        )
     }
 
     /// [`Client::new`] for the repository a binding names, `repository`:
@@ -142,18 +171,23 @@ impl Client {
         repository: SeamResult<RepositoryName>,
         roots: &[RepositoryName],
         accounts: Option<&Path>,
+        job: Option<JobSync>,
         start: Starter,
     ) -> Client {
-        let synced = accounts.is_some_and(|folder| Accounts::at(folder).naming(drive).is_some());
+        let synced = job.is_none()
+            && accounts.is_some_and(|folder| Accounts::at(folder).naming(drive).is_some());
         Client {
             state: state.to_path_buf(),
             drive: drive.clone(),
             repository,
             roots: RefCell::new(roots.to_vec()),
             synced,
+            job,
             start,
             wait: WAIT,
+            syncing: job::WAIT,
             way: Arc::new(Mutex::new(None)),
+            reached: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -177,6 +211,22 @@ impl Client {
     pub fn waiting(mut self, wait: Duration) -> Client {
         self.wait = wait;
         self
+    }
+
+    /// The client waiting `wait` in a job for its store's source and for
+    /// each write's push, in place of [`job::WAIT`].
+    pub fn syncing(mut self, wait: Duration) -> Client {
+        self.syncing = wait;
+        self
+    }
+
+    /// The store reached: its way taken, and in a job the store held alone
+    /// with the job's sync and read from its source, waiting for it as a
+    /// first act does; unreadable naming the store where it is not. A
+    /// job's writing command reaches its store so in binding, before it
+    /// acts on anything else.
+    pub fn reach(&self) -> SeamResult<()> {
+        self.way(false).map(drop)
     }
 
     fn source(&self) -> Source {
@@ -216,24 +266,28 @@ impl Client {
         }
     }
 
-    /// The store opened alone with no backend, waiting up to the client's
-    /// wait while another holds it, or the serving process where it comes
-    /// to answer meanwhile; unreadable naming the store past the wait.
+    /// The store opened alone, waiting up to the client's wait while
+    /// another holds it: in a job, with the job's sync, read as synced;
+    /// otherwise with no backend, or the serving process where it comes to
+    /// answer meanwhile. Unreadable naming the store past the wait, and
+    /// where a job's sync does not read, opening nothing.
     fn alone(&self) -> SeamResult<Way> {
         let until = Instant::now() + self.wait;
         loop {
             let opened = Alone::open(
                 &self.state,
                 &self.drive,
-                None,
+                self.job.clone().map(SyncBy::Job),
                 self.keeping()?,
                 Reading::new(&self.state, &self.drive, self.synced),
             );
             match opened {
                 Ok(alone) => return Ok(Way::Alone(Box::new(alone))),
                 Err(OpenError::Held(_)) if Instant::now() < until => {
-                    if let Some(asking) = self.connect()? {
-                        return Ok(Way::Asking(asking));
+                    if self.job.is_none() {
+                        if let Some(asking) = self.connect()? {
+                            return Ok(Way::Asking(asking));
+                        }
                     }
                     std::thread::sleep(LOOK_EVERY);
                 }
@@ -281,13 +335,56 @@ impl Client {
         }
     }
 
-    /// The way to the store for an operation that `writes` or reads: the
-    /// one taken already, but that a write to a synced drive held alone
-    /// lets it go for the serving process; else the serving process where
-    /// it answers; else, for a write to a synced drive, the serving process
-    /// started; else the store alone.
+    /// `wait` on the sync of the store `alone` holds, looking every
+    /// [`job::LOOK_EVERY`] on the store's runtime, so its sync runs
+    /// meanwhile, until it is no longer waiting or the client's sync wait
+    /// runs out: unreadable naming `what` with its words where it ends so.
+    fn waited(
+        &self,
+        alone: &Alone,
+        wait: fn(&SyncHealth, &str, Duration, Duration) -> Wait,
+        what: &str,
+    ) -> SeamResult<()> {
+        let id = open::store_id(&self.drive);
+        let started = Instant::now();
+        alone.block_on(async {
+            loop {
+                match wait(&alone.health(), &id, started.elapsed(), self.syncing) {
+                    Wait::Done => return Ok(()),
+                    Wait::Ended(said) => {
+                        return Err(SeamError::unreadable(&self.source(), what, Some(said)))
+                    }
+                    Wait::Waiting => tokio::time::sleep(job::LOOK_EVERY).await,
+                }
+            }
+        })
+    }
+
+    /// The way to the store for an operation that `writes` or reads: in a
+    /// job, the store held alone with the job's sync, read from its source
+    /// once before the first act; else the one taken already, but that a
+    /// write to a synced drive held alone lets it go for the serving
+    /// process; else the serving process where it answers; else, for a
+    /// write to a synced drive, the serving process started; else the
+    /// store alone.
     fn way(&self, writes: bool) -> SeamResult<MutexGuard<'_, Option<Way>>> {
         let mut way = self.way.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.job.is_some() {
+            if way.is_none() {
+                *way = Some(self.alone()?);
+            }
+            if !self.reached.load(Ordering::SeqCst) {
+                if let Some(Way::Alone(alone)) = way.as_ref() {
+                    let what = format!(
+                        "the store {}, read from its source",
+                        open::store_id(&self.drive)
+                    );
+                    self.waited(alone, job::reached, &what)?;
+                }
+                self.reached.store(true, Ordering::SeqCst);
+            }
+            return Ok(way);
+        }
         let alone_synced = matches!(*way, Some(Way::Alone(_))) && writes && self.synced;
         if alone_synced {
             *way = None;
@@ -312,6 +409,13 @@ impl Client {
                 let answer = alone.with_keeping(&keeping, |keeper| {
                     alone.block_on(super::protocol::answer(keeper, ask))
                 })?;
+                if writes && self.job.is_some() {
+                    let what = format!(
+                        "the store {}, its object taking the write",
+                        open::store_id(&self.drive)
+                    );
+                    self.waited(alone, job::taken, &what)?;
+                }
                 Ok(serde_json::from_value(answer).expect("the keeper's answer reads back"))
             }
             Way::Asking(asking) => {
@@ -447,9 +551,15 @@ mod tests {
     };
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
 
+    use serde_json::json;
+
     use super::*;
     use crate::commands::serve::keeper::Leading;
+    use crate::profiles::ledger::drive::conformance::nth;
+    use crate::profiles::ledger::drive::job::stand_ins::{self, standing_in, token_endpoint};
     use crate::profiles::ledger::drive::open::{local, HOST_TOML};
+    use crate::profiles::loopback::Loopback;
+    use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
     fn app() -> RepositoryName {
         RepositoryName {
@@ -612,7 +722,7 @@ mod tests {
         let state = TempDir::new().unwrap();
         let leading = serving(state.path(), None);
         let (start, starts) = counting();
-        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
+        let client = Client::new(state.path(), &local(), &app(), &[], None, None, start);
         assert!(matches!(client.policies(), Err(SeamError::Absent(_))));
         client.record(&Record::Publish(linked("0.2.0"))).unwrap();
         client.record(&Record::Publish(publish("0.1.0"))).unwrap();
@@ -664,6 +774,7 @@ mod tests {
             &app(),
             &[],
             Some(&accounts),
+            None,
             start.clone(),
         );
         match client.chain(&beta()) {
@@ -675,7 +786,15 @@ mod tests {
         }
         assert!(client.holds_alone());
         assert!(matches!(client.sync(), Ok(StoreSync::NoBackend)));
-        let local = Client::new(state.path(), &local(), &app(), &[], Some(&accounts), start);
+        let local = Client::new(
+            state.path(),
+            &local(),
+            &app(),
+            &[],
+            Some(&accounts),
+            None,
+            start,
+        );
         assert!(matches!(local.chain(&beta()), Err(SeamError::Absent(_))));
         assert!(local.holds_alone());
         assert_eq!(
@@ -689,7 +808,7 @@ mod tests {
     fn a_write_where_none_answers_to_a_drive_no_host_toml_names_is_held_alone() {
         let state = TempDir::new().unwrap();
         let (start, starts) = counting();
-        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
+        let client = Client::new(state.path(), &local(), &app(), &[], None, None, start);
         client.record(&Record::Publish(linked("0.2.0"))).unwrap();
         client.record(&Record::Policy(policy())).unwrap();
         client.record(&Record::SignedPolicy(signed())).unwrap();
@@ -697,7 +816,7 @@ mod tests {
         assert_eq!(starts.load(Ordering::SeqCst), 0);
         drop(client);
         let (start, _) = counting();
-        let again = Client::new(state.path(), &local(), &app(), &[], None, start);
+        let again = Client::new(state.path(), &local(), &app(), &[], None, None, start);
         assert_eq!(again.published(None).unwrap(), [linked("0.2.0")]);
         assert_eq!(again.policies().unwrap(), [policy()]);
         assert_eq!(again.signed_policies().unwrap().signed, [signed()]);
@@ -719,7 +838,7 @@ mod tests {
             Ok(())
         });
         let d1 = DriveId::new("d1").unwrap();
-        let client = Client::new(state.path(), &d1, &app(), &[], Some(&accounts), start);
+        let client = Client::new(state.path(), &d1, &app(), &[], Some(&accounts), None, start);
         client.record(&Record::Publish(publish("0.2.0"))).unwrap();
         assert!(!client.holds_alone());
         let leading = led
@@ -746,7 +865,7 @@ mod tests {
         )
         .unwrap();
         let (start, _) = counting();
-        let client = Client::new(state.path(), &local(), &app(), &[], None, start)
+        let client = Client::new(state.path(), &local(), &app(), &[], None, None, start)
             .waiting(Duration::from_millis(100));
         match client.chain(&beta()) {
             Err(SeamError::Unreadable(u)) => {
@@ -757,5 +876,208 @@ mod tests {
         }
         drop(holder);
         assert!(matches!(client.chain(&beta()), Err(SeamError::Absent(_))));
+    }
+
+    // Requirement: A job's command holds its store alone
+
+    /// The cloud's words where it refuses a trade for a repository that no
+    /// drive of the owner's holds.
+    const NO_DRIVE: &str = "No drive of yours holds this repository.";
+
+    /// A stand-in cloud that refuses each trade so.
+    fn refusing() -> Loopback {
+        stand_ins::cloud(404, json!({ "refused": "store", "words": NO_DRIVE }))
+    }
+
+    fn d1() -> DriveId {
+        DriveId::new("d1").unwrap()
+    }
+
+    /// `client`'s answer to an act, unreadable, with what it names and
+    /// what it says.
+    fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
+        match answer {
+            Err(SeamError::Unreadable(u)) => (u.what, u.said.unwrap_or_default()),
+            other => panic!("the act answered {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_jobs_command_holds_its_store_alone_and_neither_asks_nor_starts_the_serving_process() {
+        let state = TempDir::new().unwrap();
+        let leading = serving(state.path(), None);
+        let (start, starts) = counting();
+        let (endpoint, cloud) = (token_endpoint(), refusing());
+        let job = standing_in(&endpoint, &cloud);
+        let client = Client::new(
+            state.path(),
+            &local(),
+            &app(),
+            &[],
+            None,
+            Some(job.clone()),
+            start.clone(),
+        );
+        let first = nth(&beta(), 1);
+        client.append(&beta(), &first, None).unwrap();
+        assert_eq!(
+            client.chain(&beta()).unwrap().claims,
+            std::slice::from_ref(&first)
+        );
+        assert!(
+            client.holds_alone(),
+            "the job's command asked the serving process"
+        );
+
+        let synced = Client::new(state.path(), &d1(), &app(), &[], None, Some(job), start);
+        let (what, said) = unreadable(synced.append(&beta(), &first, None));
+        assert!(what.contains("timber_d1"), "{what}");
+        assert!(said.contains(NO_DRIVE), "{said}");
+        assert!(synced.holds_alone());
+        assert_eq!(
+            leading.drives(),
+            Vec::<String>::new(),
+            "the serving process was asked"
+        );
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+        assert!(
+            !endpoint.asked_at("/token").is_empty(),
+            "the job's sync traded nothing"
+        );
+    }
+
+    // Requirement: A job that gives no identity token reaches no store
+
+    #[test]
+    fn a_job_that_gives_no_token_url_reads_nothing_naming_the_setting_and_opens_no_store() {
+        let state = TempDir::new().unwrap();
+        let (start, _) = counting();
+        let job = stand_ins::job(&[
+            (job::GITHUB_ACTIONS, "true"),
+            (job::GITHUB_REPOSITORY_ID, "7"),
+            (TOKEN_BEARER, "the job's bearer"),
+        ]);
+        let client = Client::new(state.path(), &d1(), &app(), &[], None, job, start);
+        let (what, said) = unreadable(client.chain(&beta()));
+        assert!(what.contains("timber_d1"), "{what}");
+        assert!(said.contains(TOKEN_URL), "{said}");
+        assert!(!open::folder(state.path(), &d1()).exists());
+        assert!(!client.holds_alone());
+    }
+
+    // Requirement: A job's command reaches its store before it acts
+
+    #[test]
+    fn the_clouds_refusal_of_the_trade_ends_the_first_act_at_once_with_its_words() {
+        let state = TempDir::new().unwrap();
+        let (start, _) = counting();
+        let (endpoint, cloud) = (token_endpoint(), refusing());
+        let job = standing_in(&endpoint, &cloud);
+        let client = Client::new(state.path(), &d1(), &app(), &[], None, Some(job), start);
+        let began = Instant::now();
+        let (what, said) = unreadable(client.published(None));
+        assert!(
+            began.elapsed() < job::WAIT / 2,
+            "the refusal ended the wait after {:?}",
+            began.elapsed()
+        );
+        assert!(what.contains("timber_d1"), "{what}");
+        assert!(said.contains(NO_DRIVE), "{said}");
+        assert_eq!(cloud.asked_at(job::TRADE).len(), 1);
+        assert!(
+            client.reach().is_err(),
+            "the store was reached after the refusal"
+        );
+    }
+
+    // Requirement: A drive's store syncs while an account's host.toml names it
+
+    #[test]
+    fn a_jobs_opening_passes_over_a_host_toml_that_names_its_drive() {
+        let state = TempDir::new().unwrap();
+        let accounts = attached(state.path());
+        std::fs::write(
+            accounts.join("acc-a").join(HOST_TOML),
+            "drives = [{ id = \"d1\" }]\nnot toml [",
+        )
+        .unwrap();
+        let (start, _) = counting();
+        let (endpoint, cloud) = (token_endpoint(), refusing());
+        let job = standing_in(&endpoint, &cloud);
+        let client = Client::new(
+            state.path(),
+            &d1(),
+            &app(),
+            &[],
+            Some(&accounts),
+            Some(job),
+            start,
+        );
+        let (_, said) = unreadable(client.chain(&beta()));
+        assert!(said.contains(NO_DRIVE), "{said}");
+        assert!(!said.contains(HOST_TOML), "{said}");
+        assert_eq!(cloud.asked_at(job::TRADE).len(), 1);
+    }
+
+    // Requirement: A job syncs its drive's store by its identity
+
+    #[test]
+    fn no_file_holds_a_jobs_tokens() {
+        const IDENTITY: &str = "the-jobs-identity-token-7f3a91";
+        const TOKEN: &str = "bdj1.the-clouds-sync-token-9c2e47";
+        let home = TempDir::new().unwrap();
+        let state = home.path().join(".local/state/timber");
+        std::fs::create_dir_all(&state).unwrap();
+        let endpoint =
+            Loopback::start(|_| (200, json!({ "count": 1, "value": IDENTITY }).to_string()));
+        let cloud = Loopback::start(|asked| {
+            match asked.path.as_str() {
+            job::TRADE => (
+                200,
+                json!({ "token": TOKEN, "store": "timber_d1", "expires_at": "2099-01-01T00:00:00Z" })
+                    .to_string(),
+            ),
+            _ => (404, json!({ "message": "no socket here" }).to_string()),
+        }
+        });
+        let job = standing_in(&endpoint, &cloud);
+        let (start, _) = counting();
+        let client = Client::new(&state, &d1(), &app(), &[], None, Some(job), start)
+            .syncing(Duration::from_secs(3));
+        let (what, _) = unreadable(client.chain(&beta()));
+        assert!(what.contains("timber_d1"), "{what}");
+        assert_eq!(
+            cloud.asked_at(job::TRADE).len(),
+            1,
+            "the store traded no token"
+        );
+        assert!(
+            cloud.asked().iter().any(|asked| asked.path == "/sync"
+                && asked.header("authorization") == Some(&format!("Bearer {TOKEN}"))),
+            "the sync carried no token: {:?}",
+            cloud.asked()
+        );
+        drop(client);
+        let mut folders = vec![home.path().to_path_buf()];
+        let mut files = 0;
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                files += 1;
+                let bytes = std::fs::read(&path).unwrap_or_default();
+                for secret in [IDENTITY, TOKEN] {
+                    assert!(
+                        !bytes.windows(secret.len()).any(|w| w == secret.as_bytes()),
+                        "{} holds {secret}",
+                        path.display()
+                    );
+                }
+            }
+        }
+        assert!(files > 0, "the store wrote no file");
     }
 }

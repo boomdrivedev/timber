@@ -132,26 +132,32 @@ toml_edit = "0.25"
 # to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),
 # and the check that the store's committed Rust is what weir's generator
 # writes from `schema/`, with no weir binary and no Node. Both at one
-# revision of weir's main, 76604699, the landing of
-# `bolt/a-host-downloads-a-drives-files-through-weir`, which boom takes
-# too.
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+# revision of weir's main, 966eb7f1, the landing of
+# `bolt/weir-builds-from-the-published-schemas`, which boom takes too, and
+# the first that timber takes whose weir-resident opens a store with a
+# sync of the tool's own (a-store-syncs-with-the-sync-its-tool-gives).
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
 # weir's one check of an event against the file of its version, which the
 # Rust that weir writes from `schema/` calls, at the revision of weir's
 # other crates (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
 # the drives whose stores sync, and the host's key the sync's tokens are
 # asked with, at the revision of weir's other crates
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
+# The halt that ends a store's ask of a sync token, which weir-resident
+# gives a tool's own source of tokens, at the revision of weir's other
+# crates (a-store-syncs-with-the-sync-its-tool-gives).
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
 # The tasks a store's opening runs on and their stop, at the version
 # weir-resident takes.
 tokio-util = { version = "0.7", features = ["rt"] }
 # The moments of a store's sync health, which a test of the read rule
-# builds, at the version weir takes.
-time = "0.3"
+# builds, and the end of a CI job's sync token, which the cloud's trade
+# answers in RFC 3339, at the version weir takes.
+time = { version = "0.3", features = ["parsing"] }
 # LiveStore's Rust client, its schema and its sync, at the source and
 # revision that weir's workspace names at the revision timber takes weir
 # at, afterthought's livestore-contrib at fc59ceea, so that a build holds

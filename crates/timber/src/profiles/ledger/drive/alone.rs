@@ -18,10 +18,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
-use weir_resident::sync::Attached;
 
 use super::keeper::{Keeper, Keeping, Reading};
-use super::open;
+use super::open::{self, SyncBy};
 
 /// A drive's store this process leads, with the records it keeps for one
 /// repository.
@@ -35,13 +34,13 @@ pub struct Alone {
 }
 
 impl Alone {
-    /// Opens `drive`'s store in timber's state folder `state`, attached
-    /// through `attached`, keeping `keeping`'s records, read as `reading`
-    /// says. Another leader holding it is [`OpenError::Held`].
+    /// Opens `drive`'s store in timber's state folder `state`, synced as
+    /// `sync` says ([`open::open`]), keeping `keeping`'s records, read as
+    /// `reading` says. Another leader holding it is [`OpenError::Held`].
     pub fn open(
         state: &Path,
         drive: &DriveId,
-        attached: Option<Attached>,
+        sync: Option<SyncBy>,
         keeping: Keeping,
         reading: Reading,
     ) -> Result<Alone, OpenError> {
@@ -54,13 +53,7 @@ impl Alone {
             })?;
         let tasks = TaskTracker::new();
         let stop = CancellationToken::new();
-        let store = runtime.block_on(open::open(
-            state,
-            drive,
-            attached,
-            &tasks,
-            stop.child_token(),
-        ))?;
+        let store = runtime.block_on(open::open(state, drive, sync, &tasks, stop.child_token()))?;
         Ok(Alone {
             runtime,
             tasks,
