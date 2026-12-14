@@ -740,3 +740,182 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
     }
     ended(process, &[&elsewhere.path]);
 }
+
+// Requirement: npm installs a public package through the host's serving
+// process (timber-reads-public-packages-through-a-pull-through-cache)
+
+/// The public package the consumer's lockfile pins, as npm's public
+/// registry resolved it.
+const LEFT_PAD: &str = "1.3.0";
+
+/// Where npm's public registry serves `left-pad` 1.3.0, as the lockfile
+/// records it.
+const PUBLIC_TARBALL: &str = "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz";
+
+/// The host's own signer, which signs each fetch.
+const BOX: &str = "box";
+
+/// A host as [`host_in`] makes one, its file naming `[signing]` for
+/// [`BOX`] by a host key made under `dir`, its public half beside it, and
+/// `[cache.npm]` at `upstream`.
+fn fetching_host_in(dir: &Path, layout: &Path, upstream: &str) -> Host {
+    let host = host_in(dir, layout);
+    let keys = dir.join("keys");
+    fs::create_dir_all(&keys).unwrap();
+    let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+    let path = keys.join("signing");
+    key.write_openssh_file(&path, LineEnding::LF).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(
+        keys.join("signing.pub"),
+        format!("{} {BOX}@host\n", key.public_key().to_openssh().unwrap()),
+    )
+    .unwrap();
+    let mut file = fs::read_to_string(&host.config).unwrap();
+    file.push_str(&format!(
+        "\n[signing]\nsigner = \"{BOX}\"\nkey = {:?}\n\n[cache.npm]\nupstream = {upstream:?}\n",
+        path.display().to_string()
+    ));
+    fs::write(&host.config, file).unwrap();
+    host
+}
+
+/// The consumer `agentplot/consumer`, its `package.json` depending on
+/// `left-pad` 1.3.0, its lockfile pinning it at npm's public registry with
+/// `integrity`, and its `.npmrc` sending `@family` and, by `registry=`,
+/// every other package to the core's served address; no policy file, so a
+/// public package is judged under the given for upstream packages.
+fn public_consumer(integrity: &str) -> Scratch {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    repo.write(
+        "package.json",
+        &serde_json::to_string_pretty(&json!({
+            "name": "consumer",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": { "left-pad": LEFT_PAD },
+        }))
+        .unwrap(),
+    );
+    repo.write(
+        "package-lock.json",
+        &serde_json::to_string_pretty(&json!({
+            "name": "consumer",
+            "version": "1.0.0",
+            "lockfileVersion": 3,
+            "requires": true,
+            "packages": {
+                "": {
+                    "name": "consumer",
+                    "version": "1.0.0",
+                    "dependencies": { "left-pad": LEFT_PAD },
+                },
+                "node_modules/left-pad": {
+                    "version": LEFT_PAD,
+                    "resolved": PUBLIC_TARBALL,
+                    "integrity": integrity,
+                },
+            },
+        }))
+        .unwrap(),
+    );
+    repo.write(
+        ".npmrc",
+        &format!(
+            "@family:registry={}{SERVED}/\nregistry={}{SERVED}/\n",
+            origin(),
+            origin()
+        ),
+    );
+    repo.write(".gitignore", "node_modules/\n");
+    repo.commit("feat: a consumer of a public package");
+    repo.push();
+    named(repo, &scratch.remote);
+    scratch
+}
+
+#[test]
+fn npm_installs_a_public_package_through_the_pull_through_cache() {
+    scratch::home();
+    let scratch = Scratch::new();
+    let dir = scratch.path();
+    let layout_at = dir.join("layout");
+    Layout::create(&layout_at).unwrap();
+
+    // An npm upstream on the loopback serving left-pad 1.3.0, a tarball
+    // the test packs, with its sha512 integrity.
+    let upstream = crate::upstream::Served::start();
+    let tarball = crate::npm::tarball(
+        &json!({ "name": "left-pad", "version": LEFT_PAD, "main": "index.js" }),
+    );
+    let integrity = format!("sha512-{}", STANDARD.encode(sha2::Sha512::digest(&tarball)));
+    let path = "/left-pad/-/left-pad-1.3.0.tgz";
+    upstream.serve(
+        "/left-pad",
+        serde_json::to_vec(&json!({
+            "name": "left-pad",
+            "versions": { LEFT_PAD: { "dist": {
+                "tarball": format!("{}{path}", upstream.address()),
+                "integrity": integrity,
+            } } },
+        }))
+        .unwrap(),
+    );
+    upstream.serve(path, tarball.clone());
+
+    let consumer = public_consumer(&integrity);
+    let at = consumer.repo.path.clone();
+    let lock = fs::read_to_string(at.join("package-lock.json")).unwrap();
+    let host = fetching_host_in(&dir.join("host"), &layout_at, upstream.address());
+    let address = free();
+    let mut process = None;
+    let (code, answer) = sync(&at, &host, address, || {
+        process = Some(started(&host, address));
+        Ok(())
+    });
+    let process = process.expect("sync started the host's process");
+    assert_eq!(code, 0, "{answer:#}");
+    let pins = &refreshed(&answer)["pins"];
+    assert_eq!(pins[0]["name"], "left-pad", "{answer:#}");
+    assert_eq!(pins[0]["answer"], "ok", "{answer:#}");
+    assert_eq!(pins[0]["fetched"], upstream.address(), "{answer:#}");
+    assert_eq!(
+        pins[0]["value"]["upstream"], "upstream/npm/left-pad@1.3.0",
+        "{answer:#}"
+    );
+    assert_eq!(
+        upstream.asked(),
+        ["/left-pad", path],
+        "the upstream was asked other than once for left-pad 1.3.0"
+    );
+
+    // npm ci installs left-pad from the host's serving process, every
+    // registry sent there and npm's public registry's host in the
+    // lockfile replaced by it, the tarball checked against the integrity
+    // the lockfile names, and the lockfile left as it was.
+    let npm = Npm::new(dir.join("host/npm"), address);
+    let ran = npm
+        .command("npm", &at)
+        .env("npm_config_registry", format!("{}/", base(address)))
+        .args(["ci"])
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "npm ci failed: {}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert!(at.join("node_modules/left-pad/package.json").is_file());
+    assert_eq!(
+        fs::read_to_string(at.join("package-lock.json")).unwrap(),
+        lock
+    );
+    assert_eq!(
+        upstream.asked().len(),
+        2,
+        "npm's install asked the upstream past the host's serving process"
+    );
+    ended(process, &[&at]);
+}
