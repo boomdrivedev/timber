@@ -825,6 +825,60 @@ fn status_carries_what_runs_each_installations_apply() {
     assert!(named("desk").get("applied_by").is_none(), "{json}");
 }
 
+/// Each channel carries the installations its followers see as the
+/// policy answers them, `stable` with `production` and `staging` and
+/// `beta` with none, and the installations part shows every installation,
+/// whichever a channel's followers see: status is the publisher's own
+/// read (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn each_channel_carries_the_installations_its_followers_see_and_every_installation_is_shown() {
+    let world = World::new();
+    declare(&world, &beta(), None);
+    declare(&world, &stable(), Some("beta"));
+    declares(&world, "production", &stable(), false, &[]);
+    declares(&world, "staging", &beta(), false, &[]);
+    declares(&world, "desk", &stable(), false, &[]);
+    let seen = [inst("production"), inst("staging")];
+    world.fakes.policy.followers_see_at(
+        &world.history().head(&world.main).unwrap(),
+        &stable(),
+        &seen,
+    );
+
+    let answer = asked(&world, &ask(&world));
+    let seen_by = |channel: ChannelId| {
+        channels_of(&answer)
+            .iter()
+            .find(|c| c.declared.channel == channel)
+            .map(|c| c.declared.followers_see.clone())
+    };
+    assert_eq!(seen_by(stable()), Some(seen.to_vec()));
+    assert_eq!(seen_by(beta()), Some(vec![]));
+    let shown: Vec<&str> = installations_of(&answer)
+        .installations
+        .iter()
+        .map(|e| e.installation.as_str())
+        .collect();
+    assert_eq!(shown, ["desk", "production", "staging"]);
+
+    let json = serde_json::to_value(&answer).unwrap();
+    let channel = |name: &str| {
+        json["channels"]["value"]["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["channel"]["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {json}"))
+            .clone()
+    };
+    assert_eq!(
+        channel("stable")["followers_see"],
+        serde_json::json!(["production", "staging"]),
+        "{json}"
+    );
+    assert!(channel("beta").get("followers_see").is_none(), "{json}");
+}
+
 #[test]
 fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_waiting() {
     let world = World::new();

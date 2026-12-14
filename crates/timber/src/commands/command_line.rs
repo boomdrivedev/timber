@@ -1657,6 +1657,58 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
     assert_eq!(printed["value"]["published"]["answer"], "ok");
 }
 
+/// The installations a channel's followers see print on its line after
+/// its policy, joined by `and`, and nothing of them on a channel whose
+/// followers see none; the JSON carries them as `followers_see` with the
+/// channel, and none for a channel that names none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn the_installations_a_channels_followers_see_print_on_its_line_and_in_its_json() {
+    let host = Host::new();
+    declared(&host.fakes, "beta");
+    declared(&host.fakes, "stable");
+    host.fakes.policy.followers_see_at(
+        &host.head,
+        &ChannelId::new(None, ChannelName::new("stable")),
+        &[
+            timber_seams::InstallationName::new("production"),
+            timber_seams::InstallationName::new("staging"),
+        ],
+    );
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let line = |starts: &str| {
+        printed
+            .lines()
+            .find(|l| l.starts_with(starts))
+            .unwrap_or_else(|| panic!("no line starts {starts:?}: {printed}"))
+    };
+    assert!(
+        line("  stable ").ends_with("empty, manual, followers see production and staging"),
+        "{printed}"
+    );
+    assert!(line("  beta ").ends_with("empty, manual"), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let channel = |name: &str| {
+        json["value"]["channels"]["value"]["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["channel"]["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {json}"))
+            .clone()
+    };
+    assert_eq!(
+        channel("stable")["followers_see"],
+        json!(["production", "staging"]),
+        "{json}"
+    );
+    assert!(channel("beta").get("followers_see").is_none(), "{json}");
+}
+
 #[test]
 fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apart() {
     let host = Host::new();
