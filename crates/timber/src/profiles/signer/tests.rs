@@ -53,6 +53,7 @@ fn binding_of(
         &KeeperPlace {
             state: dir.join("state/timber"),
             accounts: None,
+            job: None,
             start: std::sync::Arc::new(|| panic!("a signer's test started a serving process")),
         },
     )

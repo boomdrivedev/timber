@@ -122,6 +122,18 @@
 //! naming it, saying that each chain is kept in timber's store for the
 //! drive.
 //!
+//! In a GitHub Actions job, the keeper's store of a drive other than
+//! `local` syncs by the job's identity at `TIMBER_CLOUD`, else timber's
+//! cloud, and no `host.toml` is read; a `TIMBER_CLOUD` that weir does not
+//! take refuses every command naming it before anything is read. A job's
+//! writing command, publish, rebuild, promote, follow, apply or policy,
+//! reaches its store in binding, holding it alone and waiting for it to
+//! be read from its source, so a store it cannot reach fails the binding,
+//! naming the store with the sync's words, before the command asks the
+//! landing, pushes an artifact or makes a tag; every other command
+//! reaches it at its first operation
+//! (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
+//!
 //! A registry store is bound for the repository the checkout is of, by
 //! the owner and name the address of its landing's remote ends in, the
 //! landing as the file names it or as given, `push --left`'s among them,
@@ -197,6 +209,7 @@ use timber_seams::{
 };
 
 use crate::profiles::ledger::drive::client::{self, Client, Starter};
+use crate::profiles::ledger::drive::job::JobSync;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::{profiles, Binding};
@@ -923,22 +936,28 @@ pub fn bind(
 /// Where a binding's keeper keeps timber's store for its drive
 /// (timbers-records-are-events-of-its-store-for-each-drive): timber's
 /// state folder, flume's accounts folder, whose `host.toml` names the
-/// drives that sync, and what starts the serving process for a write to
-/// a synced drive (the-first-asker-starts-the-hosts-serving-process).
+/// drives that sync, the GitHub Actions job the command runs in, whose
+/// sync its store syncs with in place of `host.toml`
+/// (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity), and
+/// what starts the serving process for a write to a synced drive
+/// (the-first-asker-starts-the-hosts-serving-process).
 #[derive(Clone)]
 pub struct KeeperPlace {
     pub state: PathBuf,
     pub accounts: Option<PathBuf>,
+    pub job: Option<JobSync>,
     pub start: Starter,
 }
 
 impl KeeperPlace {
     /// The place for a host whose bindings file is `file`: timber's state
     /// folder under this process's `XDG_STATE_HOME`, or under `home`
-    /// where that is unset or empty; the accounts folder beside `file`'s
-    /// ([`accounts_beside`]); and this binary's `timber serve`, detached,
-    /// started in the state folder. Absent naming both variables where
-    /// neither places the state folder.
+    /// where that is unset or empty; the GitHub Actions job of this
+    /// process's settings ([`JobSync::process`]); the accounts folder
+    /// beside `file`'s ([`accounts_beside`]), and none in a job, whose
+    /// store reads no `host.toml`; and this binary's `timber serve`,
+    /// detached, started in the state folder. Absent naming both variables
+    /// where neither places the state folder.
     pub fn of(file: &Path, home: Option<&Path>) -> SeamResult<KeeperPlace> {
         let state = crate::commands::serve::host::state(
             std::env::var_os("XDG_STATE_HOME").as_deref(),
@@ -951,9 +970,11 @@ impl KeeperPlace {
                  timber's state folder",
             )
         })?;
+        let job = JobSync::process();
         Ok(KeeperPlace {
             start: client::detached(state.clone()),
-            accounts: accounts_beside(file),
+            accounts: accounts_beside(file).filter(|_| job.is_none()),
+            job,
             state,
         })
     }
@@ -970,6 +991,10 @@ pub fn accounts_beside(file: &Path) -> Option<PathBuf> {
 
 /// [`bind`] for the drive `drive`, whose store the keeper is, kept where
 /// `place` says (timber-takes-its-drive-from-drive-timber-drive-or-local).
+/// In a job, a drive other than `local` is refused where weir does not
+/// take `TIMBER_CLOUD`, before anything is read, and a writing command's
+/// binding reaches its store, failing where it cannot
+/// (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
 pub fn bind_in(
     file: &Path,
     home: Option<&Path>,
@@ -979,6 +1004,9 @@ pub fn bind_in(
     drive: &weir_resident::store::DriveId,
     place: &KeeperPlace,
 ) -> SeamResult<Binding> {
+    if let Some(job) = place.job.as_ref().filter(|_| !drive.is_local()) {
+        job.cloud()?;
+    }
     let bindings = read(file, home)?;
     // Promote binds no signer to sign: it asks a person's move and records
     // the one a member signed on their own device, so neither `[signing]`
@@ -1055,8 +1083,20 @@ pub fn bind_in(
         named_repository.clone(),
         &[],
         place.accounts.as_deref(),
+        place.job.clone(),
         place.start.clone(),
     );
+    // A job's writing command holds its store and reads it from its
+    // source before it acts on anything, so a store it cannot reach ends
+    // the command before it pushes, tags or moves anything; its runner
+    // ends with the job.
+    let writes = matches!(
+        command,
+        For::Publish | For::Rebuild | For::Promote | For::Follow | For::Apply | For::Policy
+    );
+    if place.job.is_some() && writes {
+        keeper.reach()?;
+    }
     let ledger = || -> SeamResult<Box<dyn Ledger>> { Ok(Box::new(keeper.clone())) };
     let (bound, ledger, projections, targets) = if command == For::Status {
         // Status asks the keeper for the chains, the record and the
@@ -1266,6 +1306,7 @@ pub fn keeper_alone(
         repository_named(repository, remote.as_deref()),
         &[],
         place.accounts.as_deref(),
+        place.job,
         place.start,
     ))
 }
