@@ -5649,6 +5649,7 @@ dependencies = [
  "ureq",
  "url",
  "weir-attach",
+ "weir-bounded",
  "weir-instance",
  "weir-resident",
  "weir-schema",

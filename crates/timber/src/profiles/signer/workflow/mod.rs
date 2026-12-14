@@ -46,7 +46,7 @@ const AUDIENCE: &str = "sigstore";
 
 /// How long one request to a service is waited on before the service is
 /// told as one that cannot be reached.
-const WITHIN: Duration = Duration::from_secs(5);
+pub const WITHIN: Duration = Duration::from_secs(5);
 
 /// A Sigstore instance: the trusted root a signature is told under,
 /// timber-verify's, and the signing configuration that names its

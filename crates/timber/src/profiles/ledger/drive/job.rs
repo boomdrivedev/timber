@@ -14,14 +14,31 @@
 //! job's identity token is asked as the workflow signer asks it, of the
 //! job's token URL, which a job gives only with the `id-token: write`
 //! permission.
+//!
+//! Each sync token is a trade: the job's identity token, asked with the
+//! cloud's origin as its audience, sent as the bearer of
+//! `POST <origin>/ci/v1/sync-token` with the store's id, and the cloud's
+//! token taken back, or its refusal with its words, which weir keeps as
+//! the store's token refusal
+//! (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
+//! weir asks a trade only where the token it holds is due, and each trade
+//! asks an identity token of its own, since the cloud takes each once.
 
 use std::fmt;
+use std::future::Future;
+use std::pin::{pin, Pin};
 use std::sync::Arc;
+use std::task::Poll;
 
+use serde::Deserialize;
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
-use weir_attach::Origin;
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+use weir_attach::{Call, CallError, Failure, Origin, SyncToken};
+use weir_bounded::Halt;
+use weir_resident::sync::Tokens;
 
-use crate::profiles::signer::workflow::{Job, Unasked};
+use crate::profiles::signer::workflow::{Job, Unasked, WITHIN};
 
 /// The setting GitHub Actions gives every step of a job, `true`.
 pub const GITHUB_ACTIONS: &str = "GITHUB_ACTIONS";
@@ -127,13 +144,178 @@ impl JobSync {
     pub fn gives_token(&self) -> Result<(), Unasked> {
         self.job.gives_token()
     }
+
+    /// The source of the store's sync tokens, each a trade of the job's
+    /// identity token at the cloud's origin; or the words that refuse
+    /// `TIMBER_CLOUD`.
+    pub fn tokens(&self) -> Result<JobTokens, String> {
+        Ok(JobTokens {
+            origin: self.cloud.clone()?,
+            job: self.job.clone(),
+        })
+    }
+}
+
+/// The path of the cloud's trade of a job's identity token for a sync
+/// token, under its origin.
+pub const TRADE: &str = "/ci/v1/sync-token";
+
+/// A job's source of sync tokens: each ask a trade, at the cloud's origin,
+/// of an identity token the job is asked for then.
+#[derive(Clone)]
+pub struct JobTokens {
+    origin: Origin,
+    job: Job,
+}
+
+impl fmt::Debug for JobTokens {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JobTokens")
+            .field("origin", &self.origin)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The cloud's answer to a trade it gives.
+#[derive(Deserialize)]
+struct Traded {
+    token: String,
+    store: String,
+    expires_at: String,
+}
+
+/// The cloud's refusal of a trade: the check that refused it and its
+/// words for a person.
+#[derive(Deserialize)]
+struct Refusal {
+    refused: String,
+    words: String,
+}
+
+impl JobTokens {
+    /// The failure of the trade, its one try, as `failure`.
+    fn failed(&self, failure: Failure) -> CallError {
+        CallError::Failed {
+            call: Call::SyncToken,
+            origin: self.origin.as_str().to_string(),
+            failure,
+            tries: 1,
+        }
+    }
+
+    /// One trade for the store `store`, blocking: the job's identity token
+    /// for the cloud's origin, sent as the bearer of the trade with the
+    /// body `{"store": store}` within [`WITHIN`], and the answer read. A
+    /// 200 is the cloud's token, its store and its end in RFC 3339; 429,
+    /// 502, 503 and 504 are busy, whatever their body; any other status
+    /// whose body is `{ refused, words }` is the cloud's refusal; no
+    /// connection is unreached; and any other answer is unreadable. No
+    /// failure's words hold a part of either token. An identity token not
+    /// had sends nothing, and fails the ask with the job's words.
+    fn trade(&self, store: &str) -> Result<SyncToken, CallError> {
+        let identity = self
+            .job
+            .identity_token(self.origin.as_str())
+            .map_err(|unasked| {
+                CallError::Given(format!(
+                    "the job's identity token for {}: {unasked}",
+                    self.origin.as_str()
+                ))
+            })?;
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(WITHIN))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let body = serde_json::json!({ "store": store }).to_string();
+        let mut response = agent
+            .post(&format!("{}{TRADE}", self.origin.as_str()))
+            .header("Authorization", format!("Bearer {identity}"))
+            .header("content-type", "application/json")
+            .send(body.as_str())
+            .map_err(|error| {
+                self.failed(match error {
+                    ureq::Error::Timeout(_) => Failure::Stopped { limit: WITHIN },
+                    other => Failure::Unreached(other.to_string()),
+                })
+            })?;
+        let status = response.status().as_u16();
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|error| self.failed(Failure::Unreached(error.to_string())))?;
+        match status {
+            200 => {
+                let unreadable = |why: String| self.failed(Failure::Unreadable(why));
+                let traded: Traded = serde_json::from_str(&text)
+                    .map_err(|error| unreadable(format!("its answer {status}: {error}")))?;
+                let ends =
+                    OffsetDateTime::parse(&traded.expires_at, &Rfc3339).map_err(|error| {
+                        unreadable(format!(
+                            "its answer's expires_at `{}` is no moment in RFC 3339: {error}",
+                            traded.expires_at
+                        ))
+                    })?;
+                Ok(SyncToken::new(&traded.token, &traded.store, ends))
+            }
+            429 | 502 | 503 | 504 => Err(self.failed(Failure::Busy { status, wait: None })),
+            _ => match serde_json::from_str::<Refusal>(&text) {
+                Ok(Refusal { refused, words }) => Err(self.failed(Failure::Refused {
+                    status,
+                    refused,
+                    words,
+                })),
+                Err(_) => Err(self.failed(Failure::Unreadable(format!(
+                    "it answered {status} with no refusal"
+                )))),
+            },
+        }
+    }
+}
+
+impl Tokens for JobTokens {
+    /// A trade for `store_id`, run on tokio's blocking pool, whatever
+    /// `held` is: weir asks only where the token it holds is due. `halt`
+    /// ends the ask at once, and a halt set already sends nothing.
+    fn token<'a>(
+        &'a self,
+        store_id: &'a str,
+        _held: Option<SyncToken>,
+        halt: &'a Halt,
+    ) -> Pin<Box<dyn Future<Output = Result<SyncToken, CallError>> + Send + 'a>> {
+        Box::pin(async move {
+            if halt.halted() {
+                return Err(self.failed(Failure::Halted));
+            }
+            let (tokens, store) = (self.clone(), store_id.to_string());
+            let mut traded = pin!(tokio::task::spawn_blocking(move || tokens.trade(&store)));
+            let mut halted = pin!(halt.wait());
+            std::future::poll_fn(|context| {
+                if halted.as_mut().poll(context).is_ready() {
+                    return Poll::Ready(Err(self.failed(Failure::Halted)));
+                }
+                traded.as_mut().poll(context).map(|joined| {
+                    joined.unwrap_or_else(|error| {
+                        Err(self.failed(Failure::Unreached(format!(
+                            "the trade's task ended: {error}"
+                        ))))
+                    })
+                })
+            })
+            .await
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use serde_json::{json, Value};
 
     use super::*;
+    use crate::profiles::loopback::Loopback;
     use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
     /// The job of `settings`, each a name and its value.
@@ -225,5 +407,144 @@ mod tests {
             not.to_string().contains("ACTIONS_ID_TOKEN_REQUEST_URL"),
             "{not}"
         );
+    }
+
+    /// A stand-in of the job's token endpoint, its n-th ask answered with
+    /// the identity token `id-<n>`.
+    fn token_endpoint() -> Loopback {
+        let asks = Arc::new(AtomicUsize::new(0));
+        Loopback::start(move |_| {
+            let n = asks.fetch_add(1, Ordering::SeqCst) + 1;
+            (
+                200,
+                json!({ "count": 1, "value": format!("id-{n}") }).to_string(),
+            )
+        })
+    }
+
+    /// A stand-in cloud answering each trade with `status` and `body`.
+    fn cloud(status: u16, body: Value) -> Loopback {
+        Loopback::start(move |_| (status, body.to_string()))
+    }
+
+    /// The job whose token URL is `endpoint`'s and whose cloud is
+    /// `cloud`'s, of the repository `7`.
+    fn standing_in(endpoint: &Loopback, cloud: &Loopback) -> JobSync {
+        let url = format!("{}/token?api-version=2.0", endpoint.address());
+        let address = cloud.address().to_string();
+        JobSync::reading(move |name| match name {
+            GITHUB_ACTIONS => Some("true".into()),
+            GITHUB_REPOSITORY_ID => Some("7".into()),
+            TIMBER_CLOUD => Some(address.clone()),
+            TOKEN_URL => Some(url.clone()),
+            TOKEN_BEARER => Some("the job's bearer".into()),
+            _ => None,
+        })
+        .expect("GITHUB_ACTIONS is true")
+    }
+
+    /// The source's answer to an ask for `store`, on a runtime of its own.
+    fn ask(tokens: &JobTokens, store: &str, halt: &Halt) -> Result<SyncToken, CallError> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(tokens.token(store, None, halt))
+    }
+
+    /// The moment a stand-in cloud's token ends.
+    const ENDS: &str = "2026-12-14T12:15:00Z";
+
+    fn given() -> Value {
+        json!({ "token": "bdj1.the-clouds-token", "store": "timber_d1", "expires_at": ENDS })
+    }
+
+    #[test]
+    fn a_trade_given_sends_the_jobs_identity_token_for_the_clouds_origin() {
+        let (endpoint, cloud) = (token_endpoint(), cloud(200, given()));
+        let tokens = standing_in(&endpoint, &cloud).tokens().unwrap();
+        let token = ask(&tokens, "timber_d1", &Halt::default()).unwrap();
+        assert_eq!(token.token(), "bdj1.the-clouds-token");
+        assert_eq!(token.store(), "timber_d1");
+        assert_eq!(token.ends(), OffsetDateTime::parse(ENDS, &Rfc3339).unwrap());
+
+        let asked = endpoint.asked_at("/token");
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert_eq!(asked[0].query("audience"), Some(cloud.address()));
+        let traded = cloud.asked_at(TRADE);
+        assert_eq!(traded.len(), 1, "{traded:?}");
+        assert_eq!(traded[0].method, "POST");
+        assert_eq!(traded[0].header("authorization"), Some("Bearer id-1"));
+        assert_eq!(traded[0].header("content-type"), Some("application/json"));
+        let body: Value = serde_json::from_slice(&traded[0].body).unwrap();
+        assert_eq!(body, json!({ "store": "timber_d1" }));
+        assert_eq!(cloud.asked().len(), 1, "the cloud was asked more");
+    }
+
+    #[test]
+    fn each_trade_asks_and_sends_an_identity_token_of_its_own() {
+        let (endpoint, cloud) = (token_endpoint(), cloud(200, given()));
+        let tokens = standing_in(&endpoint, &cloud).tokens().unwrap();
+        ask(&tokens, "timber_d1", &Halt::default()).unwrap();
+        ask(&tokens, "timber_d1", &Halt::default()).unwrap();
+        assert_eq!(endpoint.asked_at("/token").len(), 2);
+        let bearers: Vec<_> = cloud
+            .asked_at(TRADE)
+            .iter()
+            .map(|asked| asked.header("authorization").unwrap().to_string())
+            .collect();
+        assert_eq!(bearers, ["Bearer id-1", "Bearer id-2"]);
+    }
+
+    #[test]
+    fn the_clouds_refusal_of_a_trade_names_its_status_its_check_and_its_words() {
+        let words = "No drive of yours holds this repository.";
+        let (endpoint, cloud) = (
+            token_endpoint(),
+            cloud(404, json!({ "refused": "store", "words": words })),
+        );
+        let tokens = standing_in(&endpoint, &cloud).tokens().unwrap();
+        let refused = ask(&tokens, "timber_d1", &Halt::default()).expect_err("a token was given");
+        assert_eq!(
+            refused.failure(),
+            Some(&Failure::Refused {
+                status: 404,
+                refused: "store".into(),
+                words: words.into(),
+            })
+        );
+        let said = refused.to_string();
+        assert!(said.contains("404") && said.contains("`store`"), "{said}");
+        assert!(said.contains(words), "{said}");
+    }
+
+    #[test]
+    fn a_busy_cloud_is_no_refusal() {
+        let (endpoint, cloud) = (
+            token_endpoint(),
+            cloud(503, json!({ "refused": "busy", "words": "Try later." })),
+        );
+        let tokens = standing_in(&endpoint, &cloud).tokens().unwrap();
+        let busy = ask(&tokens, "timber_d1", &Halt::default()).expect_err("a token was given");
+        assert_eq!(
+            busy.failure(),
+            Some(&Failure::Busy {
+                status: 503,
+                wait: None
+            })
+        );
+        assert!(busy.to_string().contains("503"), "{busy}");
+    }
+
+    #[test]
+    fn a_halt_set_already_sends_nothing() {
+        let (endpoint, cloud) = (token_endpoint(), cloud(200, given()));
+        let tokens = standing_in(&endpoint, &cloud).tokens().unwrap();
+        let halt = Halt::default();
+        halt.halt();
+        let halted = ask(&tokens, "timber_d1", &halt).expect_err("a token was given");
+        assert_eq!(halted.failure(), Some(&Failure::Halted));
+        assert!(endpoint.asked().is_empty());
+        assert!(cloud.asked().is_empty());
     }
 }

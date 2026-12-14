@@ -147,12 +147,17 @@ weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14
 # asked with, at the revision of weir's other crates
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
 weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
+# The halt that ends a store's ask of a sync token, which weir-resident
+# gives a tool's own source of tokens, at the revision of weir's other
+# crates (a-store-syncs-with-the-sync-its-tool-gives).
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
 # The tasks a store's opening runs on and their stop, at the version
 # weir-resident takes.
 tokio-util = { version = "0.7", features = ["rt"] }
 # The moments of a store's sync health, which a test of the read rule
-# builds, at the version weir takes.
-time = "0.3"
+# builds, and the end of a CI job's sync token, which the cloud's trade
+# answers in RFC 3339, at the version weir takes.
+time = { version = "0.3", features = ["parsing"] }
 # LiveStore's Rust client, its schema and its sync, at the source and
 # revision that weir's workspace names at the revision timber takes weir
 # at, afterthought's livestore-contrib at fc59ceea, so that a build holds
