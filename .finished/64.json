@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 64,
+  "branch": "bolt/timber-records-where-each-version-runs",
+  "head": "0e09fad043518ebaf851ae6f2b6bb9af77224a07",
+  "from": {
+    "agent": "fix/timber-records-where-each-version-runs-1",
+    "worktree": "fix/timber-records-where-each-version-runs-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-records-where-each-version-runs-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T07:38:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9363120d2686c811a62f0f58b9107b72e8427b06",
+    "on": "edd89e8523e37d45c0e594f5a4388106e148aaa6",
+    "submissions": [
+      64
+    ]
+  },
+  "result": "passed",
+  "landed_as": "25c9c5a5a1c579d0ca412186366a31eecd673af1",
+  "drive": "local",
+  "under_test_ms": 188000,
+  "span": "00-56a3b3b164196b51a8b76ba3a521f48c-f4018ee24491393c-01"
+}

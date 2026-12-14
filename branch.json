@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-records-where-each-version-runs",
+  "log": "sluice/log@1",
+  "base": "bdcfba218b4ef93ca36afc93adcbd5565eb49786",
+  "verified": true,
+  "covered_by": {
+    "at": "bdcfba218b4ef93ca36afc93adcbd5565eb49786",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 19
+  },
+  "window": 2,
+  "next_place": 4,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "bdcfba218b4ef93ca36afc93adcbd5565eb49786",
+  "kept": "2026-12-14T16:04:01Z"
+}

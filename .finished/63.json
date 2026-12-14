@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 63,
+  "branch": "bolt/timber-records-where-each-version-runs",
+  "head": "5eafa50ac052a5b45da8a6c9fe81bb02d5c42a24",
+  "from": {
+    "agent": "change/a-channels-policy-marks-the-environments-its-followers-see",
+    "worktree": "change/a-channels-policy-marks-the-environments-its-followers-see",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-channels-policy-marks-the-environments-its-followers-see",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T07:17:04Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6c34f8750a049ce3b0f6dc80d53a7bb206eda4aa",
+    "on": "6bd0536e1c3c10ba961bdb9575b3938a9af36411",
+    "submissions": [
+      63
+    ]
+  },
+  "result": "passed",
+  "landed_as": "edd89e8523e37d45c0e594f5a4388106e148aaa6",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 103000,
+  "span": "00-9c50ae97935a31360aeb2c414e3d8f5f-3981ba2a3b4b413d-01"
+}
