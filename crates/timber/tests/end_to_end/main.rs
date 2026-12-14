@@ -34,6 +34,7 @@ mod build_moon;
 mod build_stamp;
 mod cargo_projection;
 mod cargo_served;
+mod ci_job;
 mod clan_push;
 mod cli;
 mod follow;
