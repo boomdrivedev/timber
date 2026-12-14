@@ -135,6 +135,7 @@ pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
         ClaimKind::Report,
         ClaimKind::Link,
         ClaimKind::PolicyChange,
+        ClaimKind::Fetch,
     ];
     for kind in every {
         match kind {
@@ -149,7 +150,8 @@ pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
             | ClaimKind::LayoutPolicy
             | ClaimKind::Report
             | ClaimKind::Link
-            | ClaimKind::PolicyChange => {}
+            | ClaimKind::PolicyChange
+            | ClaimKind::Fetch => {}
         }
     }
     prop::sample::select(every.to_vec())

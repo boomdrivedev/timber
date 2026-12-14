@@ -1994,7 +1994,9 @@ fn claims_of(
 /// whole, which a claim on the index satisfies, of every artifact; a
 /// build's claims, and a claim carried from one, of a built artifact
 /// alone, since a rendered artifact has no build
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); and a fetch,
+/// about a kept public package's one artifact, of every artifact
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 fn asked_of(kind: ClaimKind) -> AskedOf {
     match kind {
         ClaimKind::Provenance
@@ -2003,7 +2005,8 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::LayoutPolicy
         | ClaimKind::Report
         | ClaimKind::Link
-        | ClaimKind::PolicyChange => AskedOf::Every,
+        | ClaimKind::PolicyChange
+        | ClaimKind::Fetch => AskedOf::Every,
         ClaimKind::Verdict
         | ClaimKind::Test
         | ClaimKind::Review
