@@ -36,7 +36,7 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use weir_attach::{Call, CallError, Failure, Origin, SyncToken};
 use weir_bounded::Halt;
-use weir_resident::sync::Tokens;
+use weir_resident::sync::{Given, Tokens};
 
 use crate::profiles::signer::workflow::{Job, Unasked, WITHIN};
 
@@ -152,6 +152,22 @@ impl JobSync {
         Ok(JobTokens {
             origin: self.cloud.clone()?,
             job: self.job.clone(),
+        })
+    }
+
+    /// The sync weir-resident opens the store with, in place of
+    /// `host.toml`: the cloud's origin, the job's principal and its source
+    /// of tokens; or the words that refuse `TIMBER_CLOUD`, that name the
+    /// setting not set where the job gives no means to ask its identity
+    /// token, or that name `GITHUB_REPOSITORY_ID`. Nothing is reached.
+    pub fn given(&self) -> Result<Given, String> {
+        let tokens = self.tokens()?;
+        self.gives_token().map_err(|unasked| unasked.to_string())?;
+        let principal = self.principal()?.to_string();
+        Ok(Given {
+            origin: tokens.origin.clone(),
+            principal,
+            tokens: Arc::new(tokens),
         })
     }
 }
@@ -308,9 +324,13 @@ impl Tokens for JobTokens {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod stand_ins {
+    //! Stand-ins of a job for the library's unit tests: its settings, its
+    //! token endpoint and the cloud, each on the loopback.
+
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
 
     use serde_json::{json, Value};
 
@@ -319,13 +339,56 @@ mod tests {
     use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
     /// The job of `settings`, each a name and its value.
-    fn job(settings: &[(&str, &str)]) -> Option<JobSync> {
+    pub(crate) fn job(settings: &[(&str, &str)]) -> Option<JobSync> {
         let settings: BTreeMap<String, String> = settings
             .iter()
             .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect();
         JobSync::reading(move |name| settings.get(name).cloned())
     }
+
+    /// A stand-in of the job's token endpoint, its n-th ask answered with
+    /// the identity token `id-<n>`.
+    pub(crate) fn token_endpoint() -> Loopback {
+        let asks = Arc::new(AtomicUsize::new(0));
+        Loopback::start(move |_| {
+            let n = asks.fetch_add(1, Ordering::SeqCst) + 1;
+            (
+                200,
+                json!({ "count": 1, "value": format!("id-{n}") }).to_string(),
+            )
+        })
+    }
+
+    /// A stand-in cloud answering each trade with `status` and `body`.
+    pub(crate) fn cloud(status: u16, body: Value) -> Loopback {
+        Loopback::start(move |_| (status, body.to_string()))
+    }
+
+    /// The job whose token URL is `endpoint`'s and whose cloud is
+    /// `cloud`'s, of the repository `7`.
+    pub(crate) fn standing_in(endpoint: &Loopback, cloud: &Loopback) -> JobSync {
+        let url = format!("{}/token?api-version=2.0", endpoint.address());
+        let address = cloud.address().to_string();
+        JobSync::reading(move |name| match name {
+            GITHUB_ACTIONS => Some("true".into()),
+            GITHUB_REPOSITORY_ID => Some("7".into()),
+            TIMBER_CLOUD => Some(address.clone()),
+            TOKEN_URL => Some(url.clone()),
+            TOKEN_BEARER => Some("the job's bearer".into()),
+            _ => None,
+        })
+        .expect("GITHUB_ACTIONS is true")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::stand_ins::{cloud, job, standing_in, token_endpoint};
+    use super::*;
+    use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
     /// A job's settings: `GITHUB_ACTIONS`, its repository's id `7`, and
     /// the means to ask its identity token, with `more` after them.
@@ -407,40 +470,6 @@ mod tests {
             not.to_string().contains("ACTIONS_ID_TOKEN_REQUEST_URL"),
             "{not}"
         );
-    }
-
-    /// A stand-in of the job's token endpoint, its n-th ask answered with
-    /// the identity token `id-<n>`.
-    fn token_endpoint() -> Loopback {
-        let asks = Arc::new(AtomicUsize::new(0));
-        Loopback::start(move |_| {
-            let n = asks.fetch_add(1, Ordering::SeqCst) + 1;
-            (
-                200,
-                json!({ "count": 1, "value": format!("id-{n}") }).to_string(),
-            )
-        })
-    }
-
-    /// A stand-in cloud answering each trade with `status` and `body`.
-    fn cloud(status: u16, body: Value) -> Loopback {
-        Loopback::start(move |_| (status, body.to_string()))
-    }
-
-    /// The job whose token URL is `endpoint`'s and whose cloud is
-    /// `cloud`'s, of the repository `7`.
-    fn standing_in(endpoint: &Loopback, cloud: &Loopback) -> JobSync {
-        let url = format!("{}/token?api-version=2.0", endpoint.address());
-        let address = cloud.address().to_string();
-        JobSync::reading(move |name| match name {
-            GITHUB_ACTIONS => Some("true".into()),
-            GITHUB_REPOSITORY_ID => Some("7".into()),
-            TIMBER_CLOUD => Some(address.clone()),
-            TOKEN_URL => Some(url.clone()),
-            TOKEN_BEARER => Some("the job's bearer".into()),
-            _ => None,
-        })
-        .expect("GITHUB_ACTIONS is true")
     }
 
     /// The source's answer to an ask for `store`, on a runtime of its own.

@@ -28,7 +28,7 @@ use weir_resident::sync::{Attached, AttachedTokens};
 use super::alone::Alone;
 use super::events::{v1, Event};
 use super::keeper::{encoded, read_of, Keeping, Reading};
-use super::open::{HOST_TOML, LOCAL};
+use super::open::{SyncBy, HOST_TOML, LOCAL};
 use crate::clock::MOMENT;
 
 const GATE: &str = "gate";
@@ -245,7 +245,7 @@ impl LedgerRig for DriveRig {
         let alone = Alone::open(
             self.state.path(),
             &self.drive,
-            Some(attached),
+            Some(SyncBy::Host(attached)),
             Keeping::new(&acme("App"), &[]),
             Reading::new(self.state.path(), &self.drive, false),
         )
