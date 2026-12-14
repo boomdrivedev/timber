@@ -107,6 +107,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
@@ -504,6 +505,75 @@ pub fn own_policy(policy: &dyn Policy, landed: &Landed) -> SeamResult<Option<Own
         })),
         Err(SeamError::Absent(_)) => Ok(None),
         Err(not) => Err(not),
+    }
+}
+
+/// The consuming repository's policy for upstream packages at `landed`,
+/// its `[upstream]` line or its file's given, marked so, in [`Own`]'s
+/// form; none where the policy answers absent, a repository with no policy
+/// file; the policy's own answer where it cannot say
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub fn upstream_policy(policy: &dyn Policy, landed: &Landed) -> SeamResult<Option<Own>> {
+    match policy_at(policy, landed, &Audience::Upstream) {
+        Ok(Required::Upstream {
+            claims,
+            given,
+            signers,
+        }) => Ok(Some(Own {
+            revision: landed.revision().clone(),
+            claims,
+            given,
+            signers,
+        })),
+        Ok(required) => Ok(Some(Own {
+            revision: landed.revision().clone(),
+            claims: required.claims().to_vec(),
+            given: false,
+            signers: Vec::new(),
+        })),
+        Err(SeamError::Absent(_)) => Ok(None),
+        Err(not) => Err(not),
+    }
+}
+
+/// The consumer's policy for upstream packages as a sync, or a render on
+/// a miss, judges under it: read at its landed revision the first time a
+/// public package is judged, and once for every layout that shares it,
+/// so a sync that reads no public package asks the policy nothing more
+/// (timber-reads-public-packages-through-a-pull-through-cache); or as
+/// already read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublicPolicy {
+    landed: Option<Landed>,
+    read: Arc<OnceLock<SeamResult<Option<Own>>>>,
+}
+
+impl PublicPolicy {
+    /// The policy read at `landed` when a public package is first judged.
+    pub fn at(landed: &Landed) -> PublicPolicy {
+        PublicPolicy {
+            landed: Some(landed.clone()),
+            read: Arc::new(OnceLock::new()),
+        }
+    }
+
+    /// The policy as read already: `own`, or none for a consumer with no
+    /// policy file.
+    pub fn read(own: Option<Own>) -> PublicPolicy {
+        PublicPolicy {
+            landed: None,
+            read: Arc::new(OnceLock::from(Ok(own))),
+        }
+    }
+
+    /// The policy, read through `policy` where it was not read yet.
+    fn get(&self, policy: &dyn Policy) -> SeamResult<Option<Own>> {
+        self.read
+            .get_or_init(|| match &self.landed {
+                Some(landed) => upstream_policy(policy, landed),
+                None => Ok(None),
+            })
+            .clone()
     }
 }
 
@@ -1010,7 +1080,8 @@ impl Under {
 /// when, in seconds since the Unix epoch by the asker's clock, since the core
 /// reads none; and the upstream of each ecosystem the host's pull-through
 /// cache fetches from, with the signer that signs a fetch's claim, none
-/// where the host names no `[signing]`
+/// where the host names no `[signing]`, and the consumer's policy for
+/// upstream packages, which judges each public package alone
 /// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderAsk {
@@ -1023,6 +1094,7 @@ pub struct RenderAsk {
     pub when: u64,
     pub upstreams: BTreeMap<Ecosystem, Upstream>,
     pub fetcher: Option<SignerId>,
+    pub public: PublicPolicy,
 }
 
 /// A pin held: the digests of the index and the artifact the layout
@@ -1376,10 +1448,15 @@ fn judged(
 }
 
 /// `public`, a package read through the pull-through cache, judged under
-/// the policy for upstream packages alone, never a layout's, with its
-/// artifact's claims alone and itself as the one artifact
-/// (timber-reads-public-packages-through-a-pull-through-cache): the given,
-/// a fetch through the signers the host trusts.
+/// the consumer's policy for upstream packages alone, never its layout
+/// line, a publisher's or the layout's given, with its artifact's claims
+/// alone and itself as the one artifact
+/// (timber-reads-public-packages-through-a-pull-through-cache): its
+/// `[upstream]` line where its file writes one; else its file's given, a
+/// fetch by each signer it lets claim one; else, and for a claim naming
+/// no signer, through the signers the host trusts, so a host consumes
+/// what it fetched itself. A policy that cannot be read is the outer
+/// answer.
 fn judged_public(
     seams: &Seams,
     ask: &RenderAsk,
@@ -1404,14 +1481,32 @@ fn judged_public(
         Ok(envelopes) => envelopes,
         Err(not) => return answered(None, not),
     };
-    let policy = PolicyOf::UpstreamGiven { revision: None };
-    let required = vec![RequiredClaim {
-        kind: ClaimKind::Fetch,
-        check: None,
-        installation: None,
-        signers: readers(None, &ask.trusted, ClaimKind::Fetch, None),
-        asked_of: AskedOf::Every,
-    }];
+    let own = ask.public.get(seams.policy.as_ref())?;
+    let (policy, claims) = match &own {
+        Some(own) if !own.given => (
+            PolicyOf::UpstreamOwn {
+                revision: own.revision.clone(),
+            },
+            own.claims.clone(),
+        ),
+        Some(own) => (
+            PolicyOf::UpstreamGiven {
+                revision: Some(own.revision.clone()),
+            },
+            own.claims.clone(),
+        ),
+        None => (
+            PolicyOf::UpstreamGiven { revision: None },
+            vec![RequiredClaim {
+                kind: ClaimKind::Fetch,
+                check: None,
+                installation: None,
+                signers: Vec::new(),
+                asked_of: AskedOf::Every,
+            }],
+        ),
+    };
+    let required = read_through(own.as_ref(), &ask.trusted, claims);
     let located = Located {
         index: artifact.digest.clone(),
         artifact: artifact.clone(),
@@ -1842,6 +1937,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
         when: ask.when,
         upstreams: ask.upstreams.clone(),
         fetcher: ask.fetcher.clone(),
+        public: PublicPolicy::read(None),
     };
     let (answer, artifact) = judged(seams, &render_ask, &ask.pin)?;
     let held = answer.answer.clone()?;
@@ -2018,6 +2114,7 @@ pub fn layouts(
     } else {
         Ok(None)
     };
+    let public = PublicPolicy::at(landed);
     pinned
         .into_iter()
         .map(|(ecosystem, pins)| {
@@ -2039,6 +2136,7 @@ pub fn layouts(
                         when: ask.when,
                         upstreams: ask.upstreams.clone(),
                         fetcher: ask.fetcher.clone(),
+                        public: public.clone(),
                     },
                 ),
             };

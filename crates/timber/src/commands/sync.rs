@@ -577,6 +577,7 @@ mod tests {
                 when: 1_767_225_600,
                 upstreams: Default::default(),
                 fetcher: None,
+                public: timber_core::PublicPolicy::read(None),
             },
         )
         .unwrap();
