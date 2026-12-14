@@ -44,18 +44,6 @@ fn the_projection_group_over_npm_but_its_pack() {
                 "the projection packs no cache entries"
             ),
             ("no manifest, none", "the ecosystem has a manifest"),
-            (
-                "a version the upstream holds, fetched",
-                "the projection fetches from no upstream",
-            ),
-            (
-                "a version the upstream lacks, absent",
-                "the projection fetches from no upstream",
-            ),
-            (
-                "an upstream that answers an error, unreadable",
-                "the projection fetches from no upstream",
-            ),
         ],
         "{report}"
     );
