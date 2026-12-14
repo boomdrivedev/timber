@@ -297,9 +297,9 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
+    given_upstream, AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check,
+    ClaimKind, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest,
+    HeldChannel, InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
     SeamError, SeamResult, SignedOver, SignerId, Source, TargetProfile, TargetTable,
 };
@@ -399,6 +399,7 @@ struct File {
     roots: BTreeMap<String, toml::Table>,
     acceptance: Option<toml::Table>,
     layout: Option<toml::Table>,
+    upstream: Option<toml::Table>,
     cache: Option<toml::Table>,
     #[serde(default)]
     channels: toml::Table,
@@ -428,6 +429,20 @@ struct AudienceTable {
     require: Vec<Entry>,
     bound_to: Option<ChannelName>,
 }
+
+/// `[upstream]`: the claims a public package read through the
+/// pull-through cache requires, in order, and no other key, a channel's
+/// among them
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpstreamTable {
+    require: Vec<Entry>,
+}
+
+/// The table the policy for upstream packages is written in, and the one
+/// table a fetch is required in.
+const UPSTREAM: &str = "[upstream]";
 
 /// A channel's table in force: the claims it requires, in order, none
 /// where it names none, its promotion policy as written, the channel it
@@ -836,6 +851,7 @@ fn audience_name(audience: &Audience) -> String {
         Audience::Acceptance => "acceptance".into(),
         Audience::Layout => "layout".into(),
         Audience::Channel(channel) => format!("the channel {channel}"),
+        Audience::Upstream => "upstream packages".into(),
     }
 }
 
@@ -1968,6 +1984,13 @@ fn claims_of(
                 "{table} requires a report, and a report names its installation: it is required of the installations an after names, by the channel it makes (C.10)"
             ));
         }
+        // A fetch is a public package's, which no version of the owner's
+        // carries (timber-reads-public-packages-through-a-pull-through-cache).
+        if entry.kind == ClaimKind::Fetch && table != UPSTREAM {
+            return Err(format!(
+                "{table} requires a fetch, and a fetch is required under {UPSTREAM} alone: only a public package read through the pull-through cache carries one; remove it"
+            ));
+        }
         let mut named = Vec::new();
         for id in &entry.signers {
             let held = signers.get(id.as_str()).ok_or_else(|| {
@@ -1994,7 +2017,9 @@ fn claims_of(
 /// whole, which a claim on the index satisfies, of every artifact; a
 /// build's claims, and a claim carried from one, of a built artifact
 /// alone, since a rendered artifact has no build
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); and a fetch,
+/// about a kept public package's one artifact, of every artifact
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 fn asked_of(kind: ClaimKind) -> AskedOf {
     match kind {
         ClaimKind::Provenance
@@ -2003,7 +2028,8 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::LayoutPolicy
         | ClaimKind::Report
         | ClaimKind::Link
-        | ClaimKind::PolicyChange => AskedOf::Every,
+        | ClaimKind::PolicyChange
+        | ClaimKind::Fetch => AskedOf::Every,
         ClaimKind::Verdict
         | ClaimKind::Test
         | ClaimKind::Review
@@ -2016,6 +2042,28 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
 /// ecosystem's artifact and judges no artifact by how it was made.
 fn of_every(_: ClaimKind) -> AskedOf {
     AskedOf::Every
+}
+
+/// The policy for upstream packages the file writes: `[upstream]`'s
+/// claims, each signer as `[signers]` names it and each asked of the
+/// package's artifact; with no `[upstream]`, the given, a fetch by every
+/// signer `[signers]` lets claim one, in the file's order, by none where
+/// none may, marked so; either carrying the file's signers in its order.
+/// The words that make the file unreadable where `[upstream]` holds a key
+/// but `require`, or a claim outside its form
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn upstream_policy(file: &File, written: &[NamedSigner]) -> Result<Required, String> {
+    let Some(table) = &file.upstream else {
+        return Ok(given_upstream(written));
+    };
+    let table: UpstreamTable = toml::Value::Table(table.clone())
+        .try_into()
+        .map_err(|e: toml::de::Error| format!("{UPSTREAM}: {}", e.message()))?;
+    Ok(Required::Upstream {
+        claims: claims_of(UPSTREAM, &table.require, &by_name(written), of_every)?,
+        given: false,
+        signers: written.to_vec(),
+    })
 }
 
 /// `signers` by name.
@@ -2254,10 +2302,15 @@ impl AtRevision {
         else {
             return Err(absent());
         };
+        if *audience == Audience::Upstream {
+            return upstream_policy(file, written).map_err(unreadable);
+        }
         let (table, name) = match audience {
             Audience::Acceptance => (file.acceptance.as_ref(), "[acceptance]"),
             Audience::Layout => (file.layout.as_ref(), "[layout]"),
-            Audience::Channel(_) => unreachable!("a channel is answered above"),
+            Audience::Channel(_) | Audience::Upstream => {
+                unreachable!("a channel and upstream packages are answered above")
+            }
         };
         let table: Option<AudienceTable> = table
             .map(|table| {
@@ -2420,6 +2473,7 @@ impl File {
             roots: BTreeMap::new(),
             acceptance: None,
             layout: None,
+            upstream: None,
             cache: None,
             channels: toml::Table::new(),
             installations: toml::Table::new(),

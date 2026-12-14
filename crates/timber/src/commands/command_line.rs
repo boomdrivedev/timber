@@ -106,6 +106,7 @@ impl Host {
             store: store(),
             signer: Some(SignerId::new("host")),
             trust: Vec::new(),
+            upstreams: Default::default(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         }
     }
@@ -433,6 +434,8 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
                 owner: "agentplot".into(),
                 name: "timber".into(),
             }),
+            upstreams: Default::default(),
+            fetcher: None,
         },
     );
     assert_eq!(printed, answer_json(&core));
@@ -644,6 +647,8 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
                 owner: "agentplot".into(),
                 name: "timber".into(),
             }),
+            upstreams: Default::default(),
+            fetcher: None,
         },
     );
     assert_eq!(printed, answer_json(&core));

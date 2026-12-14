@@ -21,10 +21,10 @@ use timber_core::{
 use timber_fakes::{DriveStoreOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName,
-    Contents, Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Outcome, Output,
-    OutputName, PackAt, Packed, Pin, Projection, Range, Refusal, Rendered, Request, Required,
-    RequiredClaim, Requirement, Response, Revision, SeamError, SeamResult, SignerId, Store,
-    Verdict, Version, Why,
+    Contents, Digest, Ecosystem, Fetched, Held, Layout, Left, Miss, Name, NamedSigner, Outcome,
+    Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Refusal, Rendered, Request,
+    Required, RequiredClaim, Requirement, Response, Revision, SeamError, SeamResult, SignerId,
+    Store, Upstream, Verdict, Version, Why,
 };
 
 use crate::core::publish::{landed, one, passing, version_of};
@@ -317,6 +317,10 @@ impl Projection for Carrying {
 
     fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
+    }
+
+    fn fetch(&self, _: &Upstream, _: &Pinned) -> SeamResult<Fetched> {
+        unreachable!("a write fetches nothing")
     }
 }
 

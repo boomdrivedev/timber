@@ -204,6 +204,12 @@ pub struct Binding {
     pub store: Source,
     pub signer: Option<SignerId>,
     pub trust: Vec<NamedSigner>,
+    /// The upstream of each ecosystem the host's `[cache.<ecosystem>]`
+    /// binds, carried to sync, the serving process's miss among it, and
+    /// empty for every other command; a fetch through one is signed by
+    /// `signer` alone, none where the file names no `[signing]`
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub upstreams: std::collections::BTreeMap<timber_seams::Ecosystem, timber_seams::Upstream>,
     /// How a history reaches the shared history its remotes hold: with
     /// the git command, as [`bindings::bind`] binds it
     /// (timber-keeps-no-credential).

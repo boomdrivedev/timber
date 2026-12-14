@@ -225,6 +225,117 @@ fn the_modules_files_are_read_as_written() {
     );
 }
 
+// Requirement: The file names an upstream for each ecosystem the
+// pull-through cache serves
+
+/// `[cache.npm]` and `[cache.cargo]` are read as written, each upstream
+/// for its ecosystem
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn two_upstreams_are_read_as_written() {
+    let host = Host::new();
+    host.write(
+        "[cache.npm]\nupstream = \"https://registry.npmjs.org\"\n\n\
+         [cache.cargo]\nupstream = \"sparse+https://index.crates.io/\"\n",
+    );
+    assert_eq!(
+        host.read().unwrap().upstreams,
+        BTreeMap::from([
+            (
+                Ecosystem::new("cargo"),
+                Upstream::new("sparse+https://index.crates.io/")
+            ),
+            (
+                Ecosystem::new("npm"),
+                Upstream::new("https://registry.npmjs.org")
+            ),
+        ])
+    );
+}
+
+// Requirement: A `[cache]` the file leaves out binds no upstream
+
+/// A host with no file, and a file naming no `[cache]`, bind no
+/// upstream; one naming `[cache.npm]` alone binds none for Cargo.
+#[test]
+fn no_cache_table_binds_no_upstream() {
+    let host = Host::new();
+    assert_eq!(host.read().unwrap().upstreams, BTreeMap::new());
+    host.write("[store]\nlayout = \"/srv/timber/layout\"\n");
+    assert_eq!(host.read().unwrap().upstreams, BTreeMap::new());
+    host.write("[cache.npm]\nupstream = \"http://127.0.0.1:4873\"\n");
+    assert_eq!(
+        host.read().unwrap().upstreams,
+        BTreeMap::from([(
+            Ecosystem::new("npm"),
+            Upstream::new("http://127.0.0.1:4873")
+        )])
+    );
+}
+
+// Requirement: Sync and a served miss alone carry the upstreams and sign
+// a fetch
+
+/// A host whose file names `[signing]` for `box` and `[cache.npm]` binds
+/// sync with npm's upstream and `box` to sign a fetch, and verify and
+/// status with no upstream
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn upstreams_are_carried_to_sync_alone() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    own_public_half(&host);
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [signing]\nsigner = \"box\"\nkey = \"~/.config/timber/signing\"\n\n\
+         [cache.npm]\nupstream = \"https://registry.npmjs.org\"\n",
+        layout.display()
+    ));
+    let sync = host.bind(host.dir.path(), For::Sync).unwrap();
+    assert_eq!(
+        sync.upstreams,
+        BTreeMap::from([(
+            Ecosystem::new("npm"),
+            Upstream::new("https://registry.npmjs.org")
+        )])
+    );
+    assert_eq!(sync.signer, Some(SignerId::new("box")));
+    for command in [For::Verify, For::Status] {
+        let binding = host.bind(host.dir.path(), command).unwrap();
+        assert_eq!(binding.upstreams, BTreeMap::new(), "{command:?}");
+    }
+}
+
+/// A host whose file names `[cache.npm]` and no `[signing]` binds sync
+/// with npm's upstream and no signer that signs, and reads or makes no
+/// given host key for it.
+#[test]
+fn upstreams_and_no_signer_bind_no_key() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [cache.npm]\nupstream = \"https://registry.npmjs.org\"\n",
+        layout.display()
+    ));
+    let sync = host.bind(host.dir.path(), For::Sync).unwrap();
+    assert_eq!(
+        sync.upstreams,
+        BTreeMap::from([(
+            Ecosystem::new("npm"),
+            Upstream::new("https://registry.npmjs.org")
+        )])
+    );
+    assert_eq!(sync.signer, None);
+    assert!(
+        !host.data().join(profiles::signer::HOST_KEY).exists(),
+        "sync made the given host key"
+    );
+    assert!(!host.data().exists(), "sync wrote under the data directory");
+}
+
 // Requirement: The file names the credentials a target's tool reads
 
 #[test]

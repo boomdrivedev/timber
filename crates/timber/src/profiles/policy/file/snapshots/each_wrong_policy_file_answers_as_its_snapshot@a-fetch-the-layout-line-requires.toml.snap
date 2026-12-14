@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber/src/profiles/policy/file/wrong/a-fetch-the-layout-line-requires.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [layout] requires a fetch, and a fetch is required under [upstream] alone: only a public package read through the pull-through cache carries one; remove it
+upstream packages, channels, the channel beta, the channel stable, installations, cache, declarations: answered

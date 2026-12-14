@@ -24,7 +24,7 @@ use tempfile::TempDir;
 use timber_core::{
     artifact_name, judge, layout_policy_body, locate, miss, place, policy_for, readers, refresh,
     render, sync_checkout, Carried, CheckoutAsk, Layouts, Located, MissAsk, Own, PolicyOf,
-    Provenance, Refresh, RenderAsk, RepositoryName, Under, CACHE,
+    Provenance, PublicPolicy, Refresh, RenderAsk, RepositoryName, Under, CACHE,
 };
 use timber_fakes::{
     FakeProjection, FakeSigner, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp, Times,
@@ -1132,6 +1132,9 @@ impl Checkout {
             trusted: vec![],
             tree: self.tree.clone(),
             when,
+            upstreams: Default::default(),
+            fetcher: None,
+            public: PublicPolicy::read(None),
         }
     }
 
@@ -1302,6 +1305,8 @@ impl Checkout {
             when,
             trusted,
             repository: Ok(consumer()),
+            upstreams: Default::default(),
+            fetcher: None,
         }
     }
 
@@ -1592,6 +1597,8 @@ impl Checkout {
             pin,
             trusted,
             when,
+            upstreams: Default::default(),
+            fetcher: None,
         }
     }
 }
@@ -1636,6 +1643,8 @@ fn two_misses_at_once_on_two_threads_leave_both_held() {
                     pin: pin("pkg", version),
                     trusted: vec![],
                     when: 1,
+                    upstreams: Default::default(),
+                    fetcher: None,
                 };
                 together.wait();
                 miss(&fakes.seams(), &layouts, &ask).map(|_| ())
@@ -1735,6 +1744,939 @@ fn a_miss_that_requires_a_name_the_layout_lacks_holds_the_newest_admitted_within
             !given.contains("widget@1.4.0") && !given.contains("base@2.0.0"),
             "the store was asked about a version the miss needs not: {:?} {given}",
             call.op
+        );
+    }
+}
+
+// Requirement: The host keeps what each layout holds, a public package
+// among it (timber-reads-public-packages-through-a-pull-through-cache)
+
+/// A record as a sync wrote it before the pull-through cache, every
+/// version held and refused at its index and none naming an upstream,
+/// reads back with every index and no upstream name, and is written again
+/// in the same form.
+#[test]
+fn pull_through_a_record_written_before_reads_as_it_was() {
+    let dir = TempDir::new().unwrap();
+    let layouts = Layouts::open(dir.path().join("git/timber/layouts"));
+    let (index, artifact, refused) = (
+        Digest::of(b"the index of pkg 1.0.0"),
+        Digest::of(b"pkg 1.0.0"),
+        Digest::of(b"the index of pkg 2.0.0"),
+    );
+    let before = json!({
+        "ecosystem": ECO,
+        "at": ".timber/layouts/eco",
+        "rendered_at": 1,
+        "policy": "publisher",
+        "held": [{
+            "name": "pkg",
+            "version": "1.0.0",
+            "index": index,
+            "artifact": artifact,
+            "policy": { "given": { "revision": null } },
+        }],
+        "refused": [{
+            "name": "pkg",
+            "version": "2.0.0",
+            "index": refused,
+            "wanting": {
+                "kind": "promotion",
+                "check": null,
+                "signers": [],
+            },
+            "policy": { "given": { "revision": null } },
+        }],
+    });
+    fs::create_dir_all(layouts.dir()).unwrap();
+    fs::write(
+        layouts.path(&eco()),
+        serde_json::to_string(&before).unwrap(),
+    )
+    .unwrap();
+    let read = layouts.read(&eco()).unwrap();
+    let [held] = read.held.as_slice() else {
+        panic!("the record holds {:?}", read.held);
+    };
+    assert_eq!(
+        (held.index.as_ref(), &held.artifact, held.upstream.as_ref()),
+        (Some(&index), &artifact, None)
+    );
+    let [wanting] = read.refused.as_slice() else {
+        panic!("the record refuses {:?}", read.refused);
+    };
+    assert_eq!(
+        (wanting.index.as_ref(), wanting.upstream.as_ref()),
+        (Some(&refused), None)
+    );
+    layouts.write(&read).unwrap();
+    let again: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(layouts.path(&eco())).unwrap()).unwrap();
+    assert_eq!(again, before, "the record is written in another form");
+}
+
+/// The core's one resolution of a pin through the host's pull-through
+/// cache, over the fakes: the owner's name, then the upstream name, then a
+/// fetch from the upstream the host binds
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+mod pull_through {
+    use std::cell::Cell;
+    use std::collections::BTreeMap;
+
+    use timber_core::Refreshed;
+    use timber_seams::{upstream_name, Checksum, FetchBody, Held, Name, Put, Upstream};
+
+    use super::*;
+
+    /// The upstream the host binds for the ecosystem.
+    const UPSTREAM: &str = "https://upstream.test/registry";
+
+    /// The host's own signer, which signs a fetch and which it trusts.
+    const BOX: &str = "box";
+
+    /// The bytes the upstream serves for `left-pad` 1.3.0.
+    const LEFT_PAD: &[u8] = b"left-pad 1.3.0 as the upstream serves it";
+
+    fn upstream() -> Upstream {
+        Upstream::new(UPSTREAM)
+    }
+
+    fn left_pad() -> Pinned {
+        pin("left-pad", "1.3.0")
+    }
+
+    fn sha256(bytes: &[u8]) -> Checksum {
+        Checksum::Sha256(Digest::of(bytes).hex().to_string())
+    }
+
+    /// The address the upstream serves `pin`'s bytes at.
+    fn address(pin: &Pinned) -> String {
+        format!("{UPSTREAM}/{}/{}", pin.name, pin.version)
+    }
+
+    /// `pin`'s upstream name in the ecosystem.
+    fn kept_name(pin: &Pinned) -> Name {
+        upstream_name(&eco(), &pin.name, &pin.version)
+    }
+
+    /// A checkout whose host binds [`UPSTREAM`] for the ecosystem, signs
+    /// as [`BOX`] and trusts it, the upstream serving `left-pad` 1.3.0.
+    fn pulling() -> Checkout {
+        let checkout = Checkout::new();
+        checkout.fakes.signer.hold(&SignerId::new(BOX));
+        checkout.projection.upstream_serves(
+            &upstream(),
+            &left_pad(),
+            LEFT_PAD,
+            &address(&left_pad()),
+            sha256(LEFT_PAD),
+        );
+        checkout
+    }
+
+    impl Checkout {
+        /// The layout of `pins` asked on a host binding [`UPSTREAM`],
+        /// signing a fetch as [`BOX`] and trusting it, the owner's own
+        /// packages judged under a promotion by main's CI job, at `when`.
+        fn pulled(&self, pins: &[Pinned], when: u64) -> RenderAsk {
+            RenderAsk {
+                trusted: trusts(&[BOX]),
+                upstreams: BTreeMap::from([(eco(), upstream())]),
+                fetcher: Some(SignerId::new(BOX)),
+                ..self.ask(pins, vec![promotion()], when)
+            }
+        }
+
+        /// The layout `ask` names rendered.
+        fn rendered(&self, ask: &RenderAsk) -> Refreshed {
+            render(&self.fakes.seams(), &self.layouts, ask).unwrap()
+        }
+
+        /// The store's writes since its call `since`, in order.
+        fn writes_since(&self, since: usize) -> Vec<StoreOp> {
+            self.fakes.store.calls()[since..]
+                .iter()
+                .map(|c| c.op)
+                .filter(|op| {
+                    matches!(
+                        op,
+                        StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                    )
+                })
+                .collect()
+        }
+    }
+
+    /// The first pin's answer of `refreshed`.
+    fn first(refreshed: &Refreshed) -> &timber_core::PinAnswer {
+        &refreshed.pins[0]
+    }
+
+    /// That `answer` is unreadable and its words, `what` and `said`
+    /// together, hold each of `words`.
+    fn unreadable_naming<T: std::fmt::Debug>(answer: &SeamResult<T>, words: &[&str]) {
+        match answer {
+            Err(SeamError::Unreadable(u)) => {
+                let told = format!("{} {}", u.what, u.said.as_deref().unwrap_or_default());
+                for word in words {
+                    assert!(told.contains(word), "{u:?} names no {word}");
+                }
+            }
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+    }
+
+    /// That `answer` is absent and names each of `words`.
+    fn absent_naming<T: std::fmt::Debug>(answer: &SeamResult<T>, words: &[&str]) {
+        match answer {
+            Err(SeamError::Absent(a)) => {
+                for word in words {
+                    assert!(a.what.contains(word), "{a:?} names no {word}");
+                }
+            }
+            other => panic!("answered {other:?}, not absent"),
+        }
+    }
+
+    use timber_seams::SeamResult;
+
+    // Requirement: The owner's package is read before the pull-through cache
+
+    #[test]
+    fn pull_through_the_owners_name_is_read_first() {
+        let checkout = pulling();
+        let owners = pin("pkg", "1.1.0");
+        checkout.projection.upstream_serves(
+            &upstream(),
+            &owners,
+            b"a public pkg",
+            &address(&owners),
+            sha256(b"a public pkg"),
+        );
+        let since = checkout.fakes.store.calls().len();
+        let refreshed = checkout.rendered(&checkout.pulled(std::slice::from_ref(&owners), 1));
+        let held = first(&refreshed).answer.as_ref().unwrap();
+        assert_eq!(
+            (held.index.as_ref(), &held.artifact, held.upstream.as_ref()),
+            (
+                Some(&checkout.pkg.index),
+                &checkout.pkg.artifact.digest,
+                None
+            )
+        );
+        assert!(
+            !crate::world::resolved_since(&checkout.fakes.store, since)
+                .contains(&kept_name(&owners).to_string()),
+            "the upstream name of an owner's package was resolved"
+        );
+        assert_eq!(checkout.projection.fetches(), []);
+    }
+
+    // Requirement: A package the registry lacks is fetched from the host's
+    // upstream; A kept package is one artifact of the upstream's bytes; A
+    // fetch claim is attached before the upstream name is made
+
+    #[test]
+    fn pull_through_a_first_fetch_keeps_one_artifact_and_its_claim_before_the_name() {
+        let checkout = pulling();
+        let since = checkout.fakes.store.calls().len();
+        let refreshed = checkout.rendered(&checkout.pulled(&[left_pad()], 1_765_700_000));
+        let answer = first(&refreshed);
+        let held = answer.answer.as_ref().unwrap();
+        assert_eq!(answer.fetched, Some(upstream()));
+        assert_eq!(held.index, None);
+        assert_eq!(held.upstream, Some(kept_name(&left_pad())));
+        assert_eq!(
+            answer.policy,
+            Some(PolicyOf::UpstreamGiven { revision: None })
+        );
+        assert_eq!(
+            checkout.projection.fetches(),
+            [(upstream(), left_pad())],
+            "the upstream was not asked for left-pad 1.3.0 once alone"
+        );
+        assert_eq!(
+            checkout.writes_since(since),
+            [
+                StoreOp::PutBytes,
+                StoreOp::PutArtifact,
+                StoreOp::Attach,
+                StoreOp::Name
+            ],
+            "the fetch kept its package in another order"
+        );
+        let store = &checkout.fakes.store;
+        assert_eq!(
+            store.resolve(&kept_name(&left_pad())),
+            Ok(held.artifact.clone())
+        );
+        assert_eq!(
+            store.read(&held.artifact),
+            Ok(Held::Manifest(Manifest::Artifact {
+                meta: meta(ECO, "left-pad", "1.3.0"),
+                layers: vec![Digest::of(LEFT_PAD)],
+            }))
+        );
+        assert_eq!(
+            store.read(&Digest::of(LEFT_PAD)),
+            Ok(Held::Bytes(LEFT_PAD.to_vec()))
+        );
+        let [claim] = store.claims_of(&held.artifact).unwrap().try_into().unwrap();
+        assert_eq!(claim.sole().map(|s| s.signer.as_str()), Some(BOX));
+        let claim = Claim::from_envelope(&claim).unwrap();
+        assert_eq!(
+            FetchBody::of(&claim),
+            Some(FetchBody {
+                ecosystem: eco(),
+                name: EcosystemName::new("left-pad"),
+                version: Version::new("1.3.0"),
+                upstream: upstream(),
+                address: address(&left_pad()),
+                checksum: sha256(LEFT_PAD),
+                fetched_at: 1_765_700_000,
+            })
+        );
+        let held_by_layout = checkout.projection.renders().last().unwrap().1.clone();
+        assert_eq!(
+            held_by_layout.iter().map(|a| &a.digest).collect::<Vec<_>>(),
+            [&held.artifact]
+        );
+    }
+
+    // Requirement: A kept package is read from its upstream name
+
+    #[test]
+    fn pull_through_a_kept_package_is_read_and_nothing_fetched() {
+        let checkout = pulling();
+        let ask = checkout.pulled(&[left_pad()], 1);
+        let first_held = first(&checkout.rendered(&ask)).answer.clone().unwrap();
+        let since = checkout.fakes.store.calls().len();
+        let again = checkout.rendered(&ask);
+        let answer = first(&again);
+        assert_eq!(answer.fetched, None, "the second sync fetched again");
+        assert_eq!(answer.answer, Ok(first_held));
+        assert_eq!(checkout.projection.fetches().len(), 1);
+        assert_eq!(checkout.writes_since(since), []);
+    }
+
+    #[test]
+    fn pull_through_a_package_another_host_kept_is_read_with_no_upstream_bound() {
+        let checkout = pulling();
+        let kept = first(&checkout.rendered(&checkout.pulled(&[left_pad()], 1)))
+            .answer
+            .clone()
+            .unwrap();
+        let elsewhere = RenderAsk {
+            upstreams: BTreeMap::new(),
+            fetcher: None,
+            ..checkout.pulled(&[left_pad()], 2)
+        };
+        let answer = first(&checkout.rendered(&elsewhere)).clone();
+        assert_eq!(answer.answer, Ok(kept));
+        assert_eq!(answer.fetched, None);
+        assert_eq!(
+            checkout.projection.fetches().len(),
+            1,
+            "a host bound to no upstream fetched"
+        );
+    }
+
+    #[test]
+    fn pull_through_an_upstream_name_at_no_such_artifact_is_unreadable() {
+        let checkout = pulling();
+        let store = &checkout.fakes.store;
+        let other = published(store, "right-pad", "1.3.0");
+        for at in [other.index.clone(), other.artifact.digest.clone()] {
+            let name = kept_name(&left_pad());
+            let expected = store.resolve(&name).ok();
+            store.name(&name, &at, expected.as_ref()).unwrap();
+            let refreshed = checkout.rendered(&checkout.pulled(&[left_pad()], 1));
+            unreadable_naming(&first(&refreshed).answer, &[name.as_str(), at.as_str()]);
+        }
+        assert_eq!(checkout.projection.fetches(), []);
+    }
+
+    #[test]
+    fn pull_through_no_upstream_bound_is_absent() {
+        let checkout = pulling();
+        let ask = RenderAsk {
+            upstreams: BTreeMap::new(),
+            ..checkout.pulled(&[left_pad()], 1)
+        };
+        let refreshed = checkout.rendered(&ask);
+        absent_naming(&first(&refreshed).answer, &["left-pad@1.3.0"]);
+        assert_eq!(checkout.projection.fetches(), []);
+    }
+
+    // Requirement: A fetch keeps only bytes that match the upstream's
+    // checksum
+
+    #[test]
+    fn pull_through_bytes_of_another_checksum_keep_nothing() {
+        let checkout = pulling();
+        let given = sha256(b"the bytes the listing names");
+        checkout.projection.upstream_serves(
+            &upstream(),
+            &left_pad(),
+            LEFT_PAD,
+            &address(&left_pad()),
+            given.clone(),
+        );
+        let since = checkout.fakes.store.calls().len();
+        let refreshed = checkout.rendered(&checkout.pulled(&[left_pad()], 1));
+        unreadable_naming(
+            &first(&refreshed).answer,
+            &[
+                UPSTREAM,
+                "left-pad",
+                "1.3.0",
+                &given.to_string(),
+                &sha256(LEFT_PAD).to_string(),
+            ],
+        );
+        assert_eq!(
+            checkout.writes_since(since),
+            [],
+            "bytes of another checksum were kept"
+        );
+        assert!(checkout
+            .fakes
+            .store
+            .resolve(&kept_name(&left_pad()))
+            .is_err());
+    }
+
+    // Requirement: A fetch is signed by the signer `[signing]` names
+
+    #[test]
+    fn pull_through_no_signer_fetches_nothing() {
+        let checkout = pulling();
+        let ask = RenderAsk {
+            fetcher: None,
+            ..checkout.pulled(&[left_pad()], 1)
+        };
+        let since = checkout.fakes.store.calls().len();
+        let refreshed = checkout.rendered(&ask);
+        unreadable_naming(&first(&refreshed).answer, &["[signing]", "left-pad"]);
+        assert_eq!(checkout.projection.fetches(), [], "the upstream was asked");
+        assert_eq!(checkout.writes_since(since), []);
+    }
+
+    #[test]
+    fn pull_through_a_claim_the_store_does_not_take_makes_no_name() {
+        let checkout = pulling();
+        checkout.fakes.store.fault(
+            StoreOp::Attach,
+            Fault::Unreadable("the registry refused the referrer".into()),
+            Times::Once,
+        );
+        let since = checkout.fakes.store.calls().len();
+        let refreshed = checkout.rendered(&checkout.pulled(&[left_pad()], 1));
+        unreadable_naming(
+            &first(&refreshed).answer,
+            &["the registry refused the referrer"],
+        );
+        assert!(
+            !checkout.writes_since(since).contains(&StoreOp::Name),
+            "a name was made for a package whose claim was not attached"
+        );
+        assert!(checkout
+            .fakes
+            .store
+            .resolve(&kept_name(&left_pad()))
+            .is_err());
+    }
+
+    // Requirement: An upstream that holds no such version answers absent
+
+    #[test]
+    fn pull_through_a_version_the_upstream_lacks_is_absent() {
+        let checkout = pulling();
+        let never = pin("left-pad", "9.9.9");
+        let since = checkout.fakes.store.calls().len();
+        let refreshed = checkout.rendered(&checkout.pulled(std::slice::from_ref(&never), 1));
+        absent_naming(&first(&refreshed).answer, &["left-pad", "9.9.9", UPSTREAM]);
+        assert_eq!(
+            checkout.writes_since(since),
+            [],
+            "a version the upstream lacks kept something"
+        );
+        assert_eq!(checkout.projection.fetches(), [(upstream(), never)]);
+    }
+
+    // Requirement: An upstream that cannot be read answers unreadable
+
+    #[test]
+    fn pull_through_an_upstream_unreadable_leaves_the_layout() {
+        let checkout = pulling();
+        let owners = pin("pkg", "1.1.0");
+        checkout.rendered(&checkout.pulled(std::slice::from_ref(&owners), 1));
+        let record = checkout.layouts.read(&eco()).unwrap();
+        let renders = checkout.projection.renders().len();
+        checkout.projection.fault(
+            ProjectionOp::Fetch,
+            Fault::Unreadable("connection refused".into()),
+            Times::UntilHealed,
+        );
+        let since = checkout.fakes.store.calls().len();
+        let refresh = refresh(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.pulled(&[owners, left_pad()], 2),
+        )
+        .unwrap();
+        let Refresh::Kept(kept) = refresh else {
+            panic!("the layout was rendered: {refresh:?}");
+        };
+        unreadable_naming::<()>(&Err(kept.because), &["connection refused"]);
+        assert_eq!(
+            checkout.projection.renders().len(),
+            renders,
+            "the layout was rendered"
+        );
+        assert_eq!(checkout.layouts.read(&eco()), Ok(record));
+        assert_eq!(
+            checkout.writes_since(since),
+            [],
+            "an upstream unread kept something"
+        );
+    }
+
+    // Requirement: Two fetches of one package keep one
+
+    /// A store that, at the first make of `name` from nothing, makes it at
+    /// `first` itself, as another host's fetch winning the race would,
+    /// before it hands the make to the fake.
+    struct Racing {
+        inner: timber_fakes::FakeStore,
+        name: Name,
+        first: Digest,
+        raced: Cell<bool>,
+    }
+
+    impl Store for Racing {
+        fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
+            self.inner.put_bytes(bytes)
+        }
+        fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
+            self.inner.put_artifact(manifest)
+        }
+        fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
+            self.inner.attach(subject, attestation)
+        }
+        fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
+            self.inner.claims_of(digest)
+        }
+        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
+            if *name == self.name && expected.is_none() && !self.raced.replace(true) {
+                self.inner.name(name, &self.first, None)?;
+            }
+            self.inner.name(name, to, expected)
+        }
+        fn resolve(&self, name: &Name) -> SeamResult<Digest> {
+            self.inner.resolve(name)
+        }
+        fn read(&self, digest: &Digest) -> SeamResult<Held> {
+            self.inner.read(digest)
+        }
+        fn versions(
+            &self,
+            ecosystem: &Ecosystem,
+            name: &EcosystemName,
+        ) -> SeamResult<Vec<Version>> {
+            self.inner.versions(ecosystem, name)
+        }
+        fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<timber_seams::Pushed>)>> {
+            self.inner.cache_entries()
+        }
+        fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
+            self.inner.remove_cache_entry(build, at)
+        }
+    }
+
+    #[test]
+    fn pull_through_a_race_reads_the_package_the_name_is_at() {
+        let checkout = pulling();
+        let store = &checkout.fakes.store;
+        // The first host's fetch: the same version kept as its own artifact,
+        // under bytes it read, with its own fetch claim.
+        let theirs = b"left-pad 1.3.0 as the first host read it";
+        let bytes = store.put_bytes(theirs).unwrap().digest;
+        let first = store
+            .put_artifact(&Manifest::Artifact {
+                meta: meta(ECO, "left-pad", "1.3.0"),
+                layers: vec![bytes],
+            })
+            .unwrap()
+            .digest;
+        let claim = FetchBody {
+            ecosystem: eco(),
+            name: EcosystemName::new("left-pad"),
+            version: Version::new("1.3.0"),
+            upstream: upstream(),
+            address: address(&left_pad()),
+            checksum: sha256(theirs),
+            fetched_at: 1,
+        }
+        .claim(first.clone());
+        let envelope = checkout
+            .fakes
+            .signer
+            .sign(&claim, &SignerId::new(BOX))
+            .unwrap();
+        store.attach(&first, &envelope).unwrap();
+        let name = kept_name(&left_pad());
+        let mut seams = checkout.fakes.seams();
+        seams.store = Box::new(Racing {
+            inner: store.clone(),
+            name: name.clone(),
+            first: first.clone(),
+            raced: Cell::new(false),
+        });
+        let refreshed = render(
+            &seams,
+            &checkout.layouts,
+            &checkout.pulled(&[left_pad()], 2),
+        )
+        .unwrap();
+        let held = first_answer(&refreshed);
+        assert_eq!(
+            held.artifact, first,
+            "the fetch that lost the race answered its own"
+        );
+        assert_eq!(held.upstream, Some(name.clone()));
+        assert_eq!(store.resolve(&name), Ok(first));
+    }
+
+    fn first_answer(refreshed: &Refreshed) -> timber_core::HeldPin {
+        first(refreshed).answer.clone().unwrap()
+    }
+
+    // Requirement: A public package is judged under the policy for upstream
+    // packages
+
+    /// `left-pad` 1.3.0 kept under its upstream name as a host signing as
+    /// `signer` keeps it; its artifact's digest.
+    fn kept_as(checkout: &Checkout, signer: &str) -> Digest {
+        let store = &checkout.fakes.store;
+        let bytes = store.put_bytes(LEFT_PAD).unwrap().digest;
+        let artifact = store
+            .put_artifact(&Manifest::Artifact {
+                meta: meta(ECO, "left-pad", "1.3.0"),
+                layers: vec![bytes],
+            })
+            .unwrap()
+            .digest;
+        let claim = FetchBody {
+            ecosystem: eco(),
+            name: EcosystemName::new("left-pad"),
+            version: Version::new("1.3.0"),
+            upstream: upstream(),
+            address: address(&left_pad()),
+            checksum: sha256(LEFT_PAD),
+            fetched_at: 1,
+        }
+        .claim(artifact.clone());
+        let theirs = timber_fakes::FakeSigner::new();
+        theirs.hold(&SignerId::new(signer));
+        let envelope = theirs.sign(&claim, &SignerId::new(signer)).unwrap();
+        store.attach(&artifact, &envelope).unwrap();
+        store
+            .name(&kept_name(&left_pad()), &artifact, None)
+            .unwrap();
+        artifact
+    }
+
+    /// The consumer's `[upstream]` line at the landed revision, requiring
+    /// a fetch by `ci`, whom its file lets claim one.
+    fn a_fetch_by_ci() -> PublicPolicy {
+        let ci = named(CI, &[ClaimKind::Fetch], &[]);
+        PublicPolicy::read(Some(Own {
+            revision: Revision::new(LANDED),
+            claims: vec![RequiredClaim {
+                kind: ClaimKind::Fetch,
+                check: None,
+                installation: None,
+                signers: vec![ci.clone()],
+                asked_of: AskedOf::Every,
+            }],
+            given: false,
+            signers: vec![ci],
+        }))
+    }
+
+    #[test]
+    fn pull_through_a_public_package_is_held_under_the_given() {
+        let checkout = pulling();
+        checkout.landed(vec![promotion()], Some(&[left_pad()]));
+        let ask = CheckoutAsk {
+            upstreams: BTreeMap::from([(eco(), upstream())]),
+            fetcher: Some(SignerId::new(BOX)),
+            ..checkout.checkout_ask(1, trusts(&[BOX]))
+        };
+        let since = checkout.fakes.policy.calls().len();
+        let synced = sync_checkout(&checkout.fakes.seams(), &checkout.layouts, &ask).unwrap();
+        let [(_, Ok(Refresh::Refreshed(layout)))] = synced.layouts.as_slice() else {
+            panic!("the layout answered {:?}", synced.layouts);
+        };
+        let given = PolicyOf::UpstreamGiven {
+            revision: Some(Revision::new(LANDED)),
+        };
+        let answer = first(layout);
+        assert!(answer.answer.is_ok(), "{answer:?}");
+        assert_eq!(answer.policy, Some(given.clone()));
+        let record = checkout.layouts.read(&eco()).unwrap();
+        assert_eq!(
+            record.held.iter().map(|h| &h.policy).collect::<Vec<_>>(),
+            [&given]
+        );
+        let asked: Vec<_> = checkout.fakes.policy.calls()[since..]
+            .iter()
+            .map(|c| c.given["audience"].clone())
+            .collect();
+        assert_eq!(
+            asked,
+            [json!("layout"), json!("upstream")],
+            "the policy for upstream packages was not read once beside the layout's"
+        );
+    }
+
+    #[test]
+    fn pull_through_a_fetch_by_a_signer_the_consumer_does_not_read_is_refused() {
+        let checkout = pulling();
+        let artifact = kept_as(&checkout, "laptop");
+        let ask = RenderAsk {
+            public: a_fetch_by_ci(),
+            ..checkout.pulled(&[left_pad()], 1)
+        };
+        let refreshed = checkout.rendered(&ask);
+        let answer = first(&refreshed);
+        let Err(SeamError::Refused(refusal)) = &answer.answer else {
+            panic!("a fetch by laptop answered {answer:?}");
+        };
+        let Why::VersionWanting {
+            wanting, checked, ..
+        } = &refusal.why
+        else {
+            panic!("refused {:?}", refusal.why);
+        };
+        assert_eq!(wanting.kind, ClaimKind::Fetch);
+        assert_eq!(checked, &[SignerId::new(CI)]);
+        assert_eq!(
+            answer.policy,
+            Some(PolicyOf::UpstreamOwn {
+                revision: Revision::new(LANDED)
+            })
+        );
+        let (_, rendered) = checkout.projection.renders().last().unwrap().clone();
+        assert!(
+            rendered.iter().all(|a| a.digest != artifact),
+            "the layout holds a package its policy refused"
+        );
+        let record = checkout.layouts.read(&eco()).unwrap();
+        let [refused] = record.refused.as_slice() else {
+            panic!("the record refuses {:?}", record.refused);
+        };
+        assert_eq!(
+            (refused.index.as_ref(), refused.upstream.as_ref()),
+            (None, Some(&kept_name(&left_pad())))
+        );
+    }
+
+    #[test]
+    fn pull_through_the_layout_line_does_not_judge_a_public_package() {
+        let checkout = pulling();
+        kept_as(&checkout, BOX);
+        // The consumer's [layout] requires a promotion by ci, and its file
+        // writes no [upstream] and lets no signer claim a fetch.
+        let ask = RenderAsk {
+            public: PublicPolicy::read(Some(Own {
+                revision: Revision::new(LANDED),
+                claims: vec![RequiredClaim {
+                    kind: ClaimKind::Fetch,
+                    check: None,
+                    installation: None,
+                    signers: vec![],
+                    asked_of: AskedOf::Every,
+                }],
+                given: true,
+                signers: vec![named(CI, &[ClaimKind::Promotion], &[])],
+            })),
+            ..checkout.pulled(&[left_pad()], 1)
+        };
+        assert_eq!(ask.own.as_ref().unwrap().claims, [promotion()]);
+        let refreshed = checkout.rendered(&ask);
+        let answer = first(&refreshed);
+        assert!(
+            answer.answer.is_ok(),
+            "a public package was judged under the layout line: {answer:?}"
+        );
+        assert_eq!(
+            answer.policy,
+            Some(PolicyOf::UpstreamGiven {
+                revision: Some(Revision::new(LANDED))
+            })
+        );
+    }
+
+    // Requirement: Every version is judged before anything is written, and
+    // no manifest is read by the core
+
+    #[test]
+    fn pull_through_a_fetch_kept_before_a_refusal_stays_kept() {
+        let checkout = pulling();
+        let ask = RenderAsk {
+            public: a_fetch_by_ci(),
+            ..checkout.pulled(&[left_pad()], 1)
+        };
+        let refreshed = checkout.rendered(&ask);
+        assert!(
+            matches!(first(&refreshed).answer, Err(SeamError::Refused(_))),
+            "{:?}",
+            first(&refreshed)
+        );
+        let store = &checkout.fakes.store;
+        let artifact = store.resolve(&kept_name(&left_pad())).unwrap();
+        let claims = store.claims_of(&artifact).unwrap();
+        assert_eq!(
+            claims
+                .iter()
+                .filter_map(Claim::from_envelope)
+                .map(|c| c.kind)
+                .collect::<Vec<_>>(),
+            [ClaimKind::Fetch],
+            "the kept package lost its claim"
+        );
+        let (_, rendered) = checkout.projection.renders().last().unwrap().clone();
+        assert!(rendered.iter().all(|a| a.digest != artifact));
+        assert!(checkout.layouts.read(&eco()).unwrap().held.is_empty());
+    }
+
+    // Requirement: A served miss reads through the pull-through cache as a
+    // pin does
+
+    impl Checkout {
+        /// What a miss of `pin` asks on a host binding [`UPSTREAM`],
+        /// signing a fetch as [`BOX`] and trusting it, at `when`.
+        fn missed_through(&self, pin: Pinned, when: u64) -> MissAsk {
+            MissAsk {
+                upstreams: BTreeMap::from([(eco(), upstream())]),
+                fetcher: Some(SignerId::new(BOX)),
+                ..self.miss_ask(pin, when, trusts(&[BOX]))
+            }
+        }
+    }
+
+    #[test]
+    fn pull_through_a_served_miss_fetches_keeps_and_renders_a_public_package() {
+        let checkout = pulling();
+        checkout.landed(vec![promotion()], None);
+        let held = miss(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.missed_through(left_pad(), 1),
+        )
+        .unwrap();
+        assert_eq!(
+            (held.index.as_ref(), held.upstream.as_ref()),
+            (None, Some(&kept_name(&left_pad())))
+        );
+        assert_eq!(checkout.projection.fetches(), [(upstream(), left_pad())]);
+        assert_eq!(
+            checkout.fakes.store.resolve(&kept_name(&left_pad())),
+            Ok(held.artifact.clone())
+        );
+        let (_, rendered) = checkout.projection.renders().last().unwrap().clone();
+        assert_eq!(
+            rendered.iter().map(|a| &a.digest).collect::<Vec<_>>(),
+            [&held.artifact],
+            "the layout does not hold the package the miss kept"
+        );
+        let record = checkout.layouts.read(&eco()).unwrap();
+        let [entry] = record.held.as_slice() else {
+            panic!("the record holds {:?}", record.held);
+        };
+        assert_eq!(
+            (entry.upstream.as_ref(), &entry.policy),
+            (
+                Some(&kept_name(&left_pad())),
+                &PolicyOf::UpstreamGiven {
+                    revision: Some(Revision::new(LANDED))
+                }
+            )
+        );
+        let again = miss(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.missed_through(left_pad(), 2),
+        )
+        .unwrap();
+        assert_eq!(again.artifact, held.artifact);
+        assert_eq!(
+            checkout.projection.fetches().len(),
+            1,
+            "a held miss fetched again"
+        );
+    }
+
+    #[test]
+    fn pull_through_a_served_miss_the_upstream_lacks_leaves_the_layout() {
+        let checkout = pulling();
+        checkout.landed(vec![promotion()], None);
+        let owners = miss(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.missed_through(pin("pkg", "1.1.0"), 1),
+        );
+        assert!(owners.is_ok(), "{owners:?}");
+        let record = checkout.layouts.read(&eco()).unwrap();
+        let renders = checkout.projection.renders().len();
+        let since = checkout.fakes.store.calls().len();
+        let never = pin("left-pad", "9.9.9");
+        let answer = miss(
+            &checkout.fakes.seams(),
+            &checkout.layouts,
+            &checkout.missed_through(never, 2),
+        );
+        absent_naming(&answer, &["left-pad", "9.9.9", UPSTREAM]);
+        assert_eq!(checkout.layouts.read(&eco()), Ok(record));
+        assert_eq!(
+            checkout.projection.renders().len(),
+            renders,
+            "the layout was rendered"
+        );
+        assert_eq!(checkout.writes_since(since), []);
+    }
+
+    // Requirement: The host keeps what each layout holds
+
+    #[test]
+    fn pull_through_the_record_names_a_public_package_by_its_upstream_name() {
+        let checkout = pulling();
+        let owners = pin("pkg", "1.1.0");
+        let refreshed = checkout.rendered(&checkout.pulled(&[owners, left_pad()], 1));
+        let public = refreshed.pins[1].answer.clone().unwrap();
+        let record: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(checkout.layouts.path(&eco())).unwrap())
+                .unwrap();
+        assert_eq!(
+            record["held"],
+            json!([
+                {
+                    "name": "pkg",
+                    "version": "1.1.0",
+                    "index": checkout.pkg.index,
+                    "artifact": checkout.pkg.artifact.digest,
+                    "policy": { "own": { "revision": LANDED } },
+                },
+                {
+                    "name": "left-pad",
+                    "version": "1.3.0",
+                    "artifact": public.artifact,
+                    "upstream": kept_name(&left_pad()),
+                    "policy": { "upstream_given": { "revision": null } },
+                },
+            ])
         );
     }
 }

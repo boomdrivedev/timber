@@ -28,6 +28,8 @@ mod npm;
 mod ports;
 mod registry;
 mod scratch;
+#[path = "../upstream/mod.rs"]
+mod upstream;
 
 mod adapter;
 mod build_moon;

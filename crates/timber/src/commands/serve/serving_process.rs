@@ -182,6 +182,7 @@ impl World {
             store: Source::new(Seam::Store, "fake"),
             signer: None,
             trust: vec![],
+            upstreams: Default::default(),
             shared: std::sync::Arc::new(FakeSharedHistory),
         }
     }
@@ -1151,6 +1152,8 @@ impl Consumer {
                     owner: "agentplot".into(),
                     name: "consumer".into(),
                 }),
+                upstreams: Default::default(),
+                fetcher: None,
             },
         )
         .unwrap();
@@ -1261,6 +1264,73 @@ fn a_version_the_layout_lacks_is_rendered_into_it_by_the_core_on_the_request() {
         })
         .collect();
     assert_eq!(renders, [vec!["1.2.0"], vec!["1.2.0", "1.1.0"]]);
+}
+
+/// npm's client asks the host's serving process for a public package
+/// the served layout lacks and the store holds under neither name, on a
+/// host that binds an upstream for the ecosystem: the core fetches it
+/// from that upstream once, keeps it, judges it under the given for
+/// upstream packages through the host's own signer, and renders it into
+/// the layout, and the process answers it
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn a_public_package_missed_through_the_process_is_fetched_and_served() {
+    let consumer = Consumer::new();
+    let host = SignerId::new("host");
+    consumer.world.fakes.signer.hold(&host);
+    let upstream = timber_seams::Upstream::new("https://upstream.test/registry");
+    let left_pad = Pinned {
+        name: EcosystemName::new("left-pad"),
+        version: Version::new("1.3.0"),
+    };
+    let bytes = b"left-pad 1.3.0";
+    consumer.projection.upstream_serves(
+        &upstream,
+        &left_pad,
+        bytes,
+        "https://upstream.test/registry/left-pad/-/left-pad-1.3.0.tgz",
+        timber_seams::Checksum::Sha256(Digest::of(bytes).hex().to_string()),
+    );
+    let binding = || Binding {
+        signer: Some(host.clone()),
+        trust: vec![NamedSigner {
+            id: host.clone(),
+            verified_by: "host's key".into(),
+            kinds: vec![],
+            checks: vec![],
+            root: None,
+        }],
+        upstreams: [(eco(), upstream.clone())].into(),
+        ..consumer.world.binding()
+    };
+    let response = respond_with(
+        asked_at(),
+        &consumer.world.host,
+        &|checkout, command| {
+            assert_eq!(command, For::Sync, "a served layout bound for another");
+            assert_eq!(checkout, consumer.world.repo, "another checkout bound");
+            Ok(binding())
+        },
+        "GET",
+        "/agentplot/consumer/eco/left-pad/1.3.0",
+    );
+    assert_eq!(response.status, 200, "{}", text(&response));
+    let served: Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(
+        (&served["name"], &served["version"]),
+        (&Value::from("left-pad"), &Value::from("1.3.0")),
+        "{served}"
+    );
+    assert_eq!(
+        consumer.projection.misses(),
+        std::slice::from_ref(&left_pad)
+    );
+    assert_eq!(
+        consumer.projection.fetches(),
+        [(upstream, left_pad)],
+        "the upstream was not asked once for left-pad 1.3.0"
+    );
+    assert_eq!(consumer.held(), ["1.2.0", "1.3.0"]);
 }
 
 #[test]

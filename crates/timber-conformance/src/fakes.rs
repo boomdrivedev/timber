@@ -13,13 +13,13 @@ use timber_fakes::{
     FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
-    ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest,
-    DriveStore, Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName,
-    Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy,
-    PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report, Required, Requirement,
-    Revision, Root, RootFile, Seams, Signature, SignedOver, Signer, SignerId, Store, Target,
-    TargetProfile, Verdict, Verified, Version, IN_TOTO,
+    Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build, BuildId,
+    BuildTask, ChannelId, ChannelName, Checksum, Claim, ClaimKind, ComponentName, Declarations,
+    DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, HeldChannel,
+    Installation, InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output,
+    OutputName, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
+    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seams, Signature, SignedOver,
+    Signer, SignerId, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -28,7 +28,7 @@ use crate::seams::build::{BuildRig, Made};
 use crate::seams::drive_store::DriveStoreRig;
 use crate::seams::landing::{LandingRig, Recorded};
 use crate::seams::policy::{Declares, PolicyRig};
-use crate::seams::projection::ProjectionRig;
+use crate::seams::projection::{ProjectionRig, RigUpstream, UPSTREAM_DOWN};
 use crate::seams::signer::SignerRig;
 use crate::seams::store::{StoreRig, BYTES};
 use crate::seams::target::TargetRig;
@@ -650,6 +650,57 @@ impl PolicyRig for FakePolicyRig {
         self.policy.first_policy_from(&second, Some(second.clone()));
         (first, second)
     }
+
+    /// A new revision naming `ci`, which may claim a fetch, and `laptop`,
+    /// which may claim a provenance, set to require a fetch by `ci` of
+    /// upstream packages.
+    fn upstream_written(&self) -> (Revision, Vec<NamedSigner>) {
+        let at = revision(&self.revisions);
+        let signers = vec![
+            listed("ci", ClaimKind::Fetch),
+            listed("laptop", ClaimKind::Provenance),
+        ];
+        self.policy.signers_at(&at, &signers);
+        self.policy.require_at(
+            &at,
+            Audience::Upstream,
+            Required::Upstream {
+                claims: vec![RequiredClaim {
+                    kind: ClaimKind::Fetch,
+                    check: None,
+                    installation: None,
+                    signers: signers[..1].to_vec(),
+                    asked_of: AskedOf::Every,
+                }],
+                given: false,
+                signers: signers.clone(),
+            },
+        );
+        (at, signers)
+    }
+
+    /// A new revision naming `box`, which may claim a fetch, and `ci`,
+    /// which may claim a promotion, set no policy for upstream packages.
+    fn upstream_given(&self) -> (Revision, Vec<NamedSigner>) {
+        let at = revision(&self.revisions);
+        let signers = vec![
+            listed("box", ClaimKind::Fetch),
+            listed("ci", ClaimKind::Promotion),
+        ];
+        self.policy.signers_at(&at, &signers);
+        (at, signers)
+    }
+}
+
+/// `id` listed by its key, may claim `kind` alone.
+fn listed(id: &str, kind: ClaimKind) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        kinds: vec![kind],
+        checks: vec![],
+        root: None,
+    }
 }
 
 /// The fake projection of the ecosystem `file`, whose clients the group
@@ -662,6 +713,9 @@ pub struct FakeProjectionRig {
 impl FakeProjectionRig {
     /// The ecosystem the rig's projection packs in.
     pub const ECOSYSTEM: &'static str = "file";
+
+    /// The upstream the rig's projection fetches from.
+    pub const UPSTREAM: &'static str = "https://upstream.test/registry";
 
     pub fn new() -> Self {
         FakeProjectionRig {
@@ -803,8 +857,48 @@ impl ProjectionRig for FakeProjectionRig {
                 ProjectionOp::Pinned,
                 ProjectionOp::Requires,
                 ProjectionOp::Satisfying,
+                ProjectionOp::Fetch,
             ],
         )
+    }
+
+    fn fetches(&self) -> bool {
+        true
+    }
+
+    /// The upstream `https://upstream.test/registry`, set to serve
+    /// `left-pad` 1.3.0 with the sha256 of its bytes, and lacking 9.9.9.
+    fn upstream(&self) -> RigUpstream {
+        let upstream = Upstream::new(Self::UPSTREAM);
+        let held = Pinned {
+            name: EcosystemName::new("left-pad"),
+            version: Version::new("1.3.0"),
+        };
+        let bytes = b"left-pad 1.3.0 as the upstream served it".to_vec();
+        let checksum = Checksum::Sha256(Digest::of(&bytes).hex().to_string());
+        let address = format!("{}/left-pad/1.3.0", Self::UPSTREAM);
+        self.projection
+            .upstream_serves(&upstream, &held, &bytes, &address, checksum.clone());
+        RigUpstream {
+            upstream,
+            ecosystem: Ecosystem::new(Self::ECOSYSTEM),
+            held,
+            bytes,
+            address,
+            checksum,
+            lacked: Pinned {
+                name: EcosystemName::new("left-pad"),
+                version: Version::new("9.9.9"),
+            },
+        }
+    }
+
+    fn upstream_down(&self) {
+        self.projection.fault(
+            ProjectionOp::Fetch,
+            Fault::Unreadable(UPSTREAM_DOWN.into()),
+            Times::UntilHealed,
+        );
     }
 }
 

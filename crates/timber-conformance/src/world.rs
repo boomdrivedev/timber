@@ -4,6 +4,7 @@
 //! of their scenarios script what no real profile can be told to do.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -21,10 +22,10 @@ use timber_fakes::{
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
     Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Layout, Manifest,
-    Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection,
-    Range, Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams,
-    Signer, SignerId, Source, Store, TargetProfile, Verdict, Version,
+    EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName, Layout,
+    Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
+    Projection, Range, Rendered, Report, Request, Requirement, Response, Revision, Seam,
+    SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -1020,6 +1021,34 @@ impl FakeWorld {
         when: u64,
         trusted: &[NamedSigner],
     ) -> SeamResult<CheckoutSynced> {
+        self.sync_binding(revision, when, trusted, BTreeMap::new())
+    }
+
+    /// The clone synced as [`FakeWorld::sync_checkout`] syncs it, on a host
+    /// binding `upstream` for `ecosystem`'s pull-through cache and signing
+    /// a fetch as [`HOST`], the host's own signer
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub fn sync_pulling(
+        &self,
+        revision: &Revision,
+        when: u64,
+        trusted: &[NamedSigner],
+        ecosystem: &str,
+        upstream: &Upstream,
+    ) -> SeamResult<CheckoutSynced> {
+        let upstreams = BTreeMap::from([(Ecosystem::new(ecosystem), upstream.clone())]);
+        self.sync_binding(revision, when, trusted, upstreams)
+    }
+
+    /// The clone synced on a host binding `upstreams`, a fetch signed as
+    /// [`HOST`] where it binds one.
+    fn sync_binding(
+        &self,
+        revision: &Revision,
+        when: u64,
+        trusted: &[NamedSigner],
+        upstreams: BTreeMap<Ecosystem, Upstream>,
+    ) -> SeamResult<CheckoutSynced> {
         let ask = CheckoutAsk {
             branch: self.main.clone(),
             revision: revision.clone(),
@@ -1027,6 +1056,8 @@ impl FakeWorld {
             when,
             trusted: trusted.to_vec(),
             repository: Ok(self.repository()),
+            fetcher: (!upstreams.is_empty()).then(|| SignerId::new(HOST)),
+            upstreams,
         };
         sync_checkout(&self.seams(), &self.layouts(), &ask)
     }
@@ -1082,6 +1113,10 @@ impl Projection for Watched {
 
     fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.inner.satisfying(range, versions)
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        self.inner.fetch(upstream, pin)
     }
 }
 

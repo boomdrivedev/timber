@@ -40,8 +40,8 @@ use std::path::Path;
 use clap::Args;
 use timber_core::render::{Kept, Refreshed};
 use timber_core::{
-    answer_json, sync_checkout, CheckoutAsk, CheckoutSynced, History, Layouts, PinAnswer, PolicyOf,
-    RangeAnswer, Refresh, RepositoryName, Under, LOCAL,
+    answer_json, sync_checkout, CheckoutAsk, CheckoutSynced, HeldPin, History, Layouts, PinAnswer,
+    PolicyOf, RangeAnswer, Refresh, RepositoryName, Under, LOCAL,
 };
 use timber_seams::{Branch, Ecosystem, SeamError, SeamResult, Source};
 
@@ -187,6 +187,8 @@ fn synced(
         when: now(),
         trusted: binding.trust.clone(),
         repository: repository.clone(),
+        upstreams: binding.upstreams.clone(),
+        fetcher: binding.signer.clone(),
     };
     sync_checkout(&binding.seams, &Layouts::at(&history), &ask)
 }
@@ -284,7 +286,29 @@ fn judged_by(policy: &Option<PolicyOf>) -> String {
         Some(PolicyOf::Given { revision: None }) => {
             " under the given policy, through the signers the host trusts".into()
         }
+        Some(PolicyOf::UpstreamOwn { revision }) => {
+            format!(" under its policy for upstream packages at {revision}")
+        }
+        Some(PolicyOf::UpstreamGiven {
+            revision: Some(revision),
+        }) => format!(" under the given policy for upstream packages at {revision}"),
+        Some(PolicyOf::UpstreamGiven { revision: None }) => {
+            " under the given policy for upstream packages, through the signers the host trusts"
+                .into()
+        }
         _ => String::new(),
+    }
+}
+
+/// Where a held version came from, beside its digest: a public package
+/// fetched from its upstream on this sync, naming it, or read from the
+/// pull-through cache, where another sync or host kept it; nothing for
+/// an owner's version (timber-reads-public-packages-through-a-pull-through-cache).
+fn came_from(pin: &PinAnswer, held: &HeldPin) -> String {
+    match (&pin.fetched, &held.upstream) {
+        (Some(upstream), _) => format!(", fetched from {upstream}"),
+        (None, Some(_)) => ", read from the pull-through cache".into(),
+        (None, None) => String::new(),
     }
 }
 
@@ -301,8 +325,9 @@ fn refreshed(out: &mut dyn Write, ecosystem: &Ecosystem, layout: &Refreshed) -> 
         match &pin.answer {
             Ok(held) => writeln!(
                 out,
-                "  {name} {version} held, {}{}",
-                held.index,
+                "  {name} {version} held, {}{}{}",
+                held.index.as_ref().unwrap_or(&held.artifact),
+                came_from(pin, held),
                 judged_by(&pin.policy)
             )?,
             Err(SeamError::Absent(_)) => absent += 1,
@@ -354,7 +379,13 @@ fn kept(out: &mut dyn Write, ecosystem: &Ecosystem, layout: &Kept) -> io::Result
         )?,
     }
     for held in &layout.holds {
-        writeln!(out, "  {} {} held, {}", held.name, held.version, held.index)?;
+        writeln!(
+            out,
+            "  {} {} held, {}",
+            held.name,
+            held.version,
+            held.index.as_ref().unwrap_or(&held.artifact)
+        )?;
     }
     render::not(out, "  ", &layout.because)
 }
@@ -422,7 +453,7 @@ fn serving_text(
 mod tests {
     use serde_json::json;
     use tempfile::TempDir;
-    use timber_core::{artifact_name, Own, RenderAsk};
+    use timber_core::{artifact_name, Own, PublicPolicy, RenderAsk};
     use timber_fakes::{FakeSigner, Fakes};
     use timber_seams::{
         Artifact, ArtifactMeta, AskedOf, ClaimKind, ComponentName, EcosystemName, IndexMeta,
@@ -567,6 +598,9 @@ mod tests {
                 trusted: vec![],
                 tree: dir.path().join("checkout"),
                 when: 1_767_225_600,
+                upstreams: Default::default(),
+                fetcher: None,
+                public: timber_core::PublicPolicy::read(None),
             },
         )
         .unwrap();
@@ -631,5 +665,99 @@ mod tests {
             "{printed}"
         );
         assert_eq!(code, render::REFUSED, "{printed}");
+    }
+
+    /// `timber sync`'s answer over the fakes, twice, in a checkout whose
+    /// lockfile pins `left-pad` 1.3.0, on a host binding an upstream that
+    /// serves it: fetched from that upstream, then read from the
+    /// pull-through cache, in the text and the JSON, each exiting 0
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    #[test]
+    fn a_public_package_is_named_fetched_then_read_from_the_pull_through_cache() {
+        let mut fakes = Fakes::new();
+        let projection = fakes.projection(&eco());
+        let host = SignerId::new("box");
+        fakes.signer.hold(&host);
+        let upstream = timber_seams::Upstream::new("https://upstream.test/registry");
+        let left_pad = timber_seams::Pinned {
+            name: EcosystemName::new("left-pad"),
+            version: Version::new("1.3.0"),
+        };
+        let bytes = b"left-pad 1.3.0";
+        projection.upstream_serves(
+            &upstream,
+            &left_pad,
+            bytes,
+            "https://upstream.test/registry/left-pad/-/left-pad-1.3.0.tgz",
+            timber_seams::Checksum::Sha256(timber_seams::Digest::of(bytes).hex().to_string()),
+        );
+        let dir = TempDir::new().unwrap();
+        let layouts = Layouts::open(dir.path().join("record"));
+        let ask = RenderAsk {
+            ecosystem: eco(),
+            pins: vec![Pin::Version(left_pad.clone())],
+            branch: Branch::new("main"),
+            own: None,
+            trusted: vec![NamedSigner {
+                id: host.clone(),
+                verified_by: "box's key".into(),
+                kinds: vec![],
+                checks: vec![],
+                root: None,
+            }],
+            tree: dir.path().join("checkout"),
+            when: 1_767_225_600,
+            upstreams: [(eco(), upstream.clone())].into(),
+            fetcher: Some(host),
+            public: PublicPolicy::read(None),
+        };
+        let mut answered = Vec::new();
+        for _ in 0..2 {
+            let refreshed = timber_core::render::render(&fakes.seams(), &layouts, &ask).unwrap();
+            let answer = Ok(CheckoutSynced {
+                branch: Branch::new("main"),
+                revision: Revision::new(LANDED),
+                entries: vec![],
+                layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
+                served: Default::default(),
+            });
+            let mut printed = Vec::new();
+            text(&mut printed, &answer).unwrap();
+            let mut json = Vec::new();
+            render::json(&mut json, &answer).unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+            answered.push((
+                String::from_utf8(printed).unwrap(),
+                value["value"]["layouts"][0]["value"]["refreshed"]["pins"][0].clone(),
+                exit(&answer),
+            ));
+        }
+        let name = timber_seams::upstream_name(&eco(), &left_pad.name, &left_pad.version);
+        let [(first, first_json, first_code), (second, second_json, second_code)] =
+            answered.try_into().unwrap();
+        let held = |printed: &str| {
+            printed
+                .lines()
+                .find(|l| l.starts_with("  left-pad 1.3.0 held, "))
+                .map(str::to_string)
+                .unwrap_or_else(|| panic!("left-pad 1.3.0 is not held: {printed}"))
+        };
+        assert!(
+            held(&first).contains(", fetched from https://upstream.test/registry"),
+            "{first}"
+        );
+        assert!(
+            held(&second).contains(", read from the pull-through cache"),
+            "{second}"
+        );
+        assert_eq!(first_json["fetched"], json!(upstream), "{first_json}");
+        assert_eq!(first_json["value"]["upstream"], json!(name), "{first_json}");
+        assert!(second_json.get("fetched").is_none(), "{second_json}");
+        assert_eq!(
+            second_json["value"]["upstream"],
+            json!(name),
+            "{second_json}"
+        );
+        assert_eq!((first_code, second_code), (render::OK, render::OK));
     }
 }
