@@ -1822,9 +1822,20 @@ fn index_of(version: &str) -> Digest {
 /// recorded through the keeper and attached to the version's index, as an
 /// apply makes it.
 fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
-    let index = index_of(version);
+    reported_on(host, "srv", (version, index_of(version)), converged_at, at);
+}
+
+/// The fakes' report of `installation`, which follows `stable`, as
+/// [`reported`] makes one, running `version` at `index`.
+fn reported_on(
+    host: &Host,
+    installation: &str,
+    (version, index): (&str, Digest),
+    converged_at: &str,
+    at: u64,
+) {
     let report = Reported {
-        installation: InstallationName::new("srv"),
+        installation: InstallationName::new(installation),
         component: ComponentName::new("repository"),
         channel: ChannelName::new("stable"),
         version: Version::new(version),
@@ -1911,6 +1922,129 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
     );
     reported(host, "0.2.0", "2026-11-05T09:00:00Z", 1_793_000_100);
     (landed, [revisions[0].clone(), revisions[1].clone()])
+}
+
+/// Each installation that runs a version prints beneath the version's
+/// line and above its notes, `runs on <installation> since
+/// <converged_at>`, and the JSON carries the version's `runs` in the one
+/// answer form, value for value with the core's overview
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
+    let host = Host::new();
+    host.tag("v0.3.0", &host.head);
+    fs::write(host.repo.join("site/index.html"), "<p>hello, 0.4.0</p>").unwrap();
+    let landed = host.commit_all("feat: the site at 0.4.0");
+    host.fakes.landing.land(&Branch::new("main"), &landed);
+    host.fakes.build.made(
+        &landed,
+        &OutputName::new("site"),
+        Report {
+            build: timber_seams::BuildId::new("site-build-0.4.0"),
+            outcome: timber_seams::Outcome::Pass,
+            files: vec!["dist/site.tar".into()],
+        },
+    );
+    let (code, published) = host.run(&["publish", "HEAD", "--json"]);
+    assert_eq!(code, 0, "{published}");
+    let published: Value = serde_json::from_str(&published).unwrap();
+    let version = &published["value"]["components"][0]["value"];
+    assert_eq!(version["version"], "0.4.0", "{published}");
+    let index = Digest::parse(version["index"].as_str().expect("the index")).unwrap();
+
+    declared(&host.fakes, "stable");
+    chained(&host, "stable", &["0.4.0"]);
+    for name in ["production", "staging"] {
+        host.fakes.policy.declares_at(
+            &landed,
+            DeclaredInstallation {
+                name: InstallationName::new(name),
+                channel: stable(),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by: None,
+                address: None,
+            },
+        );
+    }
+    host.fakes.policy.require(
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![],
+            given: false,
+            signers: vec![NamedSigner {
+                id: SignerId::new("host"),
+                verified_by: "the host's key".into(),
+                kinds: vec![ClaimKind::Report],
+                checks: vec![],
+                root: None,
+            }],
+        },
+    );
+    reported_on(
+        &host,
+        "production",
+        ("0.4.0", index.clone()),
+        "2026-12-05T14:02:11Z",
+        1_796_480_531,
+    );
+    reported_on(
+        &host,
+        "staging",
+        ("0.4.0", index.clone()),
+        "2026-12-04T09:00:00Z",
+        1_796_374_800,
+    );
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("  repository 0.4.0 (v0.4.0) from "))
+        .expect(&printed);
+    assert_eq!(
+        lines[at + 1..at + 3],
+        [
+            "    runs on production since 2026-12-05T14:02:11Z",
+            "    runs on staging since 2026-12-04T09:00:00Z",
+        ],
+        "{printed}"
+    );
+    let notes = version["notes"]["text"].as_str().expect("the notes' text");
+    let first = format!("    {}", notes.lines().next().unwrap());
+    assert_eq!(lines[at + 3], first.trim_end(), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let part = &json["value"]["published"];
+    let shown = &part["value"]["components"][0]["versions"][0];
+    assert_eq!(shown["version"], "0.4.0", "{json}");
+    assert_eq!(
+        shown["runs"],
+        json!({ "answer": "ok", "value": [
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": 1_796_480_531 },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": 1_796_374_800 },
+        ] }),
+        "{json}"
+    );
+    let history = host.history();
+    let core = timber_core::overview(
+        &host.fakes.seams(),
+        &history,
+        &timber_core::OverviewAsk {
+            branch: Branch::new("main"),
+            component: None,
+            revision: None,
+            at: json["value"]["asked_at"].as_u64().unwrap(),
+        },
+    );
+    assert_eq!(
+        *part,
+        answer_json(&Ok::<_, timber_seams::SeamError>(core))["value"]["published"]
+    );
 }
 
 /// `srv`'s line among `lines`: where it is.

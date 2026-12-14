@@ -709,6 +709,12 @@ fn between(out: &mut dyn Write, indent: &str, answer: &SeamResult<Between>) -> i
     Ok(())
 }
 
+/// The versions published, each on its line; beneath it, one line for
+/// each installation that runs it, `runs on <installation> since
+/// <converged_at>`, nothing where none does or where it is not answered,
+/// since the installations part prints its own reason once
+/// (a-follow-carries-where-the-publisher-runs-each-version); then its
+/// notes.
 fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()> {
     let status = match answer {
         Ok(status) => status,
@@ -728,6 +734,15 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
                 entry.index,
                 entry.store
             )?;
+            if let Some(Ok(runs)) = &shown.runs {
+                for on in runs {
+                    writeln!(
+                        out,
+                        "    runs on {} since {}",
+                        on.installation, on.converged_at
+                    )?;
+                }
+            }
             match &shown.notes {
                 Some(Ok(notes)) => {
                     for line in notes.lines() {
