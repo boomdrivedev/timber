@@ -1080,10 +1080,11 @@ fn named_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<Option<&'r 
 }
 
 /// The store's word for a refusal's seam. Version 1 of the store's schema
-/// names the drive store's seam `ledger`, so the drive store's refusals are written
-/// with that word, as the store's events already hold it and the cloud
-/// checks each event against version 1; each other seam is written as
-/// its own.
+/// names the drive store's seam `ledger`, so the drive store's refusals
+/// are written with that word, as the store's events already hold it and
+/// the cloud checks each event against version 1; each other seam is
+/// written as its own
+/// (timbers-store-names-the-drive-stores-seam-ledger-in-version-1).
 fn source_seam(seam: Seam) -> v1::SourceSeam {
     match seam {
         Seam::Store => v1::SourceSeam::Store,
