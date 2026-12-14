@@ -95,6 +95,12 @@ key = "~/.config/timber/signing"
 
 [credentials]                     # each a file holding only that credential, 118
 dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
+
+[cache.npm]                       # the pull-through cache's npm upstream: an npm registry
+upstream = "https://registry.npmjs.org"
+
+[cache.cargo]                     # and Cargo's: a sparse index, ending in /
+upstream = "sparse+https://index.crates.io/"
 ```
 
 With no file, and for each table a file leaves out, the host is bound
@@ -126,6 +132,16 @@ to the given ones (118):
   command signs nothing, `timber promote` among them.
 - **The credentials**: none, so an installation whose target names a
   credential is unreadable, naming it and the file.
+- **The upstreams**: none. An ecosystem the file names no
+  `[cache.<ecosystem>]` for is fetched from nowhere: sync and the
+  serving process read a public package of it from the registry where
+  another host kept one, and answer it absent otherwise, so a host
+  reaches no public registry of its own accord. `[cache.npm]` and
+  `[cache.cargo]` are the two the pull-through cache serves, each
+  holding `upstream` alone and no credential. A fetch keeps the package
+  with a `fetch` claim signed by the signer `[signing]` names, and by no
+  other: on a host whose file names no `[signing]`, a pin it would fetch
+  is unreadable naming `[signing]`, and no given host key is made for it.
 
 A file that names a table binds exactly what it names, and leaves the
 rest given: `[store] registry` alone writes under that registry's root and keeps
