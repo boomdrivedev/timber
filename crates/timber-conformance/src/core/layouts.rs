@@ -16,7 +16,12 @@
 //! version a served layout lacks rendered into it on the request under
 //! the same policy, at the served address the core spells
 //! (one-serving-process-answers-a-host,
-//! an-address-a-client-records-names-no-host-and-no-owner).
+//! an-address-a-client-records-names-no-host-and-no-owner); and a pin
+//! neither name holds read through the host's pull-through cache, fetched
+//! once from the upstream it binds, kept as one artifact with its fetch
+//! claim before its upstream name, and judged under the policy for
+//! upstream packages
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::fs;
 use std::path::Path;
@@ -29,9 +34,9 @@ use timber_core::{
 };
 use timber_fakes::{Fault, StoreOp, Times};
 use timber_seams::{
-    Artifact, AskedOf, Asker, Audience, ClaimKind, Digest, Ecosystem, EcosystemName, NamedSigner,
-    Pinned, Range, Required, RequiredClaim, Requirement, Revision, SeamError, SeamResult, SignerId,
-    Store, Version, Why,
+    upstream_name, Artifact, AskedOf, Asker, Audience, Checksum, ClaimKind, Digest, Ecosystem,
+    EcosystemName, NamedSigner, Pinned, Range, Required, RequiredClaim, Requirement, Revision,
+    SeamError, SeamResult, SignerId, Store, Upstream, Version, Why,
 };
 
 use crate::world::{chuck, FakeWorld, CHUCK, FILE, HOST};
@@ -173,6 +178,30 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[47, 9],
             run: a_person_promotion_counted_as_its_move_over_the_fakes,
+        },
+        Scenario {
+            name: "a first fetch over the fakes",
+            plays: None,
+            cites: &[3, 4, 47],
+            run: a_first_fetch_over_the_fakes,
+        },
+        Scenario {
+            name: "a kept package over the fakes",
+            plays: None,
+            cites: &[3],
+            run: a_kept_package_over_the_fakes,
+        },
+        Scenario {
+            name: "the owner's name first over the fakes",
+            plays: None,
+            cites: &[51],
+            run: the_owners_name_first_over_the_fakes,
+        },
+        Scenario {
+            name: "no upstream bound over the fakes",
+            plays: None,
+            cites: &[51],
+            run: no_upstream_bound_over_the_fakes,
         },
     ]
 }
@@ -1393,5 +1422,185 @@ fn a_person_promotion_counted_as_its_move_over_the_fakes(world: &FakeWorld) {
         renders(world),
         [vec![held.digest]],
         "the render was given other than the version a member's yes moved"
+    );
+}
+
+/// The upstream the host binds for the file projection's ecosystem.
+const UPSTREAM: &str = "https://upstream.test/registry";
+
+/// `name` `version` set to be served by [`UPSTREAM`] as `bytes`, with their
+/// own checksum; the pin.
+fn served(world: &FakeWorld, name: &str, version: &str, bytes: &[u8]) -> Pinned {
+    let pinned = Pinned {
+        name: EcosystemName::new(name),
+        version: Version::new(version),
+    };
+    world.fakes.projections[&Ecosystem::new(FILE)].upstream_serves(
+        &Upstream::new(UPSTREAM),
+        &pinned,
+        bytes,
+        &format!("{UPSTREAM}/{name}/{version}"),
+        Checksum::Sha256(Digest::of(bytes).hex().to_string()),
+    );
+    pinned
+}
+
+/// Every fetch the file projection was asked, in order.
+fn fetches(world: &FakeWorld) -> Vec<(Upstream, Pinned)> {
+    world.fakes.projections[&Ecosystem::new(FILE)].fetches()
+}
+
+/// The clone synced for `revision` at `when` on a host binding
+/// [`UPSTREAM`] for the file projection's ecosystem and trusting its own
+/// signer.
+fn pulled(world: &FakeWorld, revision: &Revision, when: u64) -> CheckoutSynced {
+    ok(
+        world.sync_pulling(
+            revision,
+            when,
+            &trusts(&[HOST]),
+            FILE,
+            &Upstream::new(UPSTREAM),
+        ),
+        "the sync",
+    )
+}
+
+/// A host binding an upstream syncs a pin the store holds under neither
+/// name: the projection is asked to fetch it once, the store puts its
+/// bytes, its artifact and its fetch claim before the upstream name is
+/// made, and the pin is held under the given for upstream packages
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn a_first_fetch_over_the_fakes(world: &FakeWorld) {
+    let revision = landed(world, Some(vec![promotion()]));
+    let left_pad = served(world, "left-pad", "1.3.0", b"left-pad 1.3.0");
+    world.lockfile(FILE, &[("left-pad", "1.3.0")]);
+    let since = world.fakes.store.calls().len();
+    let synced = pulled(world, &revision, 1);
+    let layout = refreshed(&synced);
+    let answer = pin(layout, "1.3.0");
+    let held = answer
+        .answer
+        .as_ref()
+        .unwrap_or_else(|not| panic!("left-pad 1.3.0 answered {not:?}, not held"));
+    assert_eq!(
+        answer.policy,
+        Some(PolicyOf::UpstreamGiven {
+            revision: Some(revision.clone())
+        }),
+        "the public package was judged under another policy"
+    );
+    assert_eq!(answer.fetched, Some(Upstream::new(UPSTREAM)));
+    assert_eq!(
+        fetches(world),
+        [(Upstream::new(UPSTREAM), left_pad.clone())],
+        "the projection was not asked once to fetch left-pad 1.3.0"
+    );
+    let name = upstream_name(&Ecosystem::new(FILE), &left_pad.name, &left_pad.version);
+    let writes: Vec<(StoreOp, Value)> = world.fakes.store.calls()[since..]
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.op,
+                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+            )
+        })
+        .map(|c| (c.op, c.given["name"].clone()))
+        .collect();
+    assert_eq!(
+        writes,
+        [
+            (StoreOp::PutBytes, Value::Null),
+            (StoreOp::PutArtifact, Value::Null),
+            (StoreOp::Attach, Value::Null),
+            (StoreOp::Name, json!(name)),
+        ],
+        "the fetch kept its package in another order"
+    );
+    assert_eq!(
+        world.fakes.store.resolve(&name),
+        Ok(held.artifact.clone()),
+        "the upstream name is not at the kept artifact"
+    );
+    assert_eq!(held.upstream, Some(name));
+    assert_eq!(
+        held.index, None,
+        "a public package was held through an index"
+    );
+}
+
+/// The same checkout synced again reads the pin through its upstream
+/// name, and the projection is asked to fetch nothing
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn a_kept_package_over_the_fakes(world: &FakeWorld) {
+    let revision = landed(world, Some(vec![promotion()]));
+    served(world, "left-pad", "1.3.0", b"left-pad 1.3.0");
+    world.lockfile(FILE, &[("left-pad", "1.3.0")]);
+    let first = pulled(world, &revision, 1);
+    let kept = pin(refreshed(&first), "1.3.0").answer.clone();
+    let asked = fetches(world).len();
+    let again = pulled(world, &revision, 2);
+    let answer = pin(refreshed(&again), "1.3.0");
+    assert_eq!(answer.answer, kept, "the kept package was read otherwise");
+    assert_eq!(answer.fetched, None, "the second sync fetched");
+    assert_eq!(
+        fetches(world).len(),
+        asked,
+        "the projection was asked to fetch a kept package"
+    );
+}
+
+/// A pin the store holds under the owner's name is judged through its
+/// index, its upstream name unresolved and the projection asked to fetch
+/// nothing, though the host binds an upstream that serves it
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn the_owners_name_first_over_the_fakes(world: &FakeWorld) {
+    let revision = landed(world, Some(vec![promotion()]));
+    let (index, artifact) = site(world, "1.0.0", true);
+    let ours = served(world, "site", "1.0.0", b"a public site 1.0.0");
+    world.lockfile(FILE, &[("site", "1.0.0")]);
+    let since = world.fakes.store.calls().len();
+    let synced = pulled(world, &revision, 1);
+    let held = pin(refreshed(&synced), "1.0.0")
+        .answer
+        .clone()
+        .unwrap_or_else(|not| panic!("site 1.0.0 answered {not:?}, not held"));
+    assert_eq!(
+        (held.index.as_ref(), &held.artifact, held.upstream.as_ref()),
+        (Some(&index), &artifact.digest, None),
+        "the owner's package was not held through its index"
+    );
+    let name = upstream_name(&Ecosystem::new(FILE), &ours.name, &ours.version);
+    assert!(
+        !world.fakes.store.calls()[since..]
+            .iter()
+            .any(|c| c.op == StoreOp::Resolve && c.given["name"] == json!(name)),
+        "the upstream name of an owner's package was resolved"
+    );
+    assert_eq!(fetches(world), [], "the projection was asked to fetch");
+}
+
+/// A host binding no upstream syncs a pin the store holds under neither
+/// name: it is absent, the projection asked to fetch nothing, and the sync
+/// answers no refusal
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn no_upstream_bound_over_the_fakes(world: &FakeWorld) {
+    let revision = landed(world, Some(vec![promotion()]));
+    served(world, "left-pad", "1.3.0", b"left-pad 1.3.0");
+    world.lockfile(FILE, &[("left-pad", "1.3.0")]);
+    let synced = synced(world, &revision, 1, &trusts(&[HOST]));
+    let layout = refreshed(&synced);
+    assert!(
+        matches!(pin(layout, "1.3.0").answer, Err(SeamError::Absent(_))),
+        "left-pad 1.3.0 answered {:?}, not absent",
+        pin(layout, "1.3.0").answer
+    );
+    assert_eq!(fetches(world), [], "the projection was asked to fetch");
+    assert!(
+        !layout
+            .pins
+            .iter()
+            .any(|p| matches!(p.answer, Err(SeamError::Refused(_)))),
+        "a pin was refused: {layout:?}"
     );
 }
