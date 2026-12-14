@@ -19,7 +19,7 @@ use timber_seams::{
     Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
     HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
     PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId,
-    TargetProfile, TargetTable,
+    TargetProfile, TargetTable, Team,
 };
 
 use crate::seams::{absent, unreadable};
@@ -61,6 +61,18 @@ pub trait PolicyRig: Rig {
     /// them names that its profile does not give, moving by a promotion
     /// alone and requiring no claim.
     fn installations(&self, installations: &[Declares]) -> Revision;
+
+    /// A landed revision at which the repository, declaring no component,
+    /// declares each of `installations` as [`PolicyRig::installations`]
+    /// does, and names `seen` as the installations `channel`'s followers
+    /// see, in that order
+    /// (a-follow-carries-where-the-publisher-runs-each-version).
+    fn followed(
+        &self,
+        installations: &[Declares],
+        channel: &ChannelName,
+        seen: &[InstallationName],
+    ) -> Revision;
 
     /// A landed revision at which the repository declares `declarations`:
     /// its components, each output's build task, its version rule and its
@@ -109,7 +121,7 @@ pub trait PolicyRig: Rig {
 pub struct Declares {
     pub name: InstallationName,
     pub channel: ChannelName,
-    pub waits_on: Option<Vec<SignerId>>,
+    pub waits_on: Option<Vec<Team>>,
     pub target: Option<TargetTable>,
     pub applied_by: Option<AppliedBy>,
     pub address: Option<InstallationAddress>,
@@ -267,6 +279,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             cites: &[82, 116],
             run: no_upstream_policy_written,
         },
+        Scenario {
+            name: "a channel's followers see its installations",
+            plays: None,
+            cites: &[131, 136],
+            run: a_channels_followers_see_its_installations,
+        },
     ]
 }
 
@@ -413,6 +431,7 @@ fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> Dec
         bound_to: None,
         after: vec![],
         prereleases: false,
+        followers_see: vec![],
     }
 }
 
@@ -644,7 +663,7 @@ fn installations_declared(rig: &dyn PolicyRig) {
     let prod = Declares {
         name: InstallationName::new("prod"),
         channel: ChannelName::new("stable"),
-        waits_on: Some(vec![SignerId::new("box")]),
+        waits_on: Some(vec![Team::new("@release")]),
         target: target("pulled", json!({ "at": { "place": "another" } })),
         applied_by: None,
         address: None,
@@ -656,6 +675,45 @@ fn installations_declared(rig: &dyn PolicyRig) {
         answer,
         [cache.answered(), prod.answered()],
         "the policy answered other installations, channels, waits, approvers, targets, what runs each apply or addresses than it declares, or not by name"
+    );
+}
+
+/// A channel's followers see the installations the policy names for it,
+/// in the order named, whichever channel each follows, and a channel that
+/// names none is answered with none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+fn a_channels_followers_see_its_installations(rig: &dyn PolicyRig) {
+    let declares = |name: &str, channel: &str| Declares {
+        name: InstallationName::new(name),
+        channel: ChannelName::new(channel),
+        waits_on: None,
+        target: None,
+        applied_by: None,
+        address: None,
+    };
+    let seen = [
+        InstallationName::new("staging"),
+        InstallationName::new("production"),
+    ];
+    let at = rig.followed(
+        &[
+            declares("production", "stable"),
+            declares("staging", "beta"),
+        ],
+        &ChannelName::new("stable"),
+        &seen,
+    );
+    let listed = ok(rig.policy().channels(&at), "channels").in_force;
+    let seen_by = |name: &str| {
+        listed
+            .iter()
+            .find(|c| c.channel == ChannelId::new(None, ChannelName::new(name)))
+            .map(|c| c.followers_see.clone())
+    };
+    assert_eq!(
+        (seen_by("stable"), seen_by("beta")),
+        (Some(seen.to_vec()), Some(vec![])),
+        "the policy answered stable's and beta's followers other installations than it names, or not in its order: {listed:?}"
     );
 }
 
@@ -783,7 +841,7 @@ fn ids(signers: &[NamedSigner]) -> Vec<&str> {
 
 /// The policy for a channel declared by hand names its promoters, who
 /// may sign the policy's move of it, and who may sign a person's move:
-/// the approvers it names, each a member, or, where it names none, each
+/// the teams it names as its approvers, or, where it names none, each
 /// member the policy lets claim a promotion, which it answers as no
 /// approvers named; and no member is among the promoters
 /// (a-channel-move-is-signed-by-whoever-makes-it,
@@ -813,7 +871,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
                 claims: vec![promotion.clone()],
                 bound_to: None,
                 promoted_by: vec![main.clone()],
-                approvers: Approvers::Named(vec![desk.clone()]),
+                approvers: Approvers::Named(vec![Team::new("@release")]),
             },
         ),
         (
@@ -836,9 +894,9 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
         "rc's promoters are other signers than its policy names"
     );
     assert_eq!(
-        rc.approvers().and_then(Approvers::named).map(ids),
-        Some(vec!["desk"]),
-        "rc names desk as its one approver"
+        rc.approvers().and_then(Approvers::named),
+        Some(&[Team::new("@release")][..]),
+        "rc names the team @release as its one approver"
     );
     let edge = ok(
         rig.policy().policy_for(&at, &Audience::Channel(edge)),

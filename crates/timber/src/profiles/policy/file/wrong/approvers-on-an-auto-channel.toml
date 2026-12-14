@@ -1,16 +1,8 @@
 # Approvers written under beta, an auto channel, which waits for no
-# approval: the revision holds approvers-on-an-auto-channel.json beside
-# this case as acme's root.
-[roots.acme]
-trusted_root = ".config/timber/roots/acme.json"
-
+# approval.
 [signers.ci]
 ssh = "ssh-ed25519 CCCC"
 kinds = ["promotion"]
 
-[signers.chuck]
-passkey = "mbr_7Q2@acme"
-kinds = ["promotion"]
-
 [channels.beta]
-approvers = ["chuck"]
+approvers = ["@release"]

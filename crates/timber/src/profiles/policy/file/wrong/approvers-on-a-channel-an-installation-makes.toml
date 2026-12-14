@@ -1,15 +1,6 @@
-# Approvers written on the channel a manual installation makes: the
-# revision holds approvers-on-a-channel-an-installation-makes.json beside
-# this case as acme's root.
-[roots.acme]
-trusted_root = ".config/timber/roots/acme.json"
-
+# Approvers written on the channel a manual installation makes.
 [signers.ci]
 ssh = "ssh-ed25519 CCCC"
-kinds = ["promotion"]
-
-[signers.chuck]
-passkey = "mbr_7Q2@acme"
 kinds = ["promotion"]
 
 [installations.prod]
@@ -17,4 +8,4 @@ channel = "stable"
 policy = "manual"
 
 [channels.prod]
-approvers = ["chuck"]
+approvers = ["@release"]

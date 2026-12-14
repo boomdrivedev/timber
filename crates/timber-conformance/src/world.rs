@@ -1508,8 +1508,9 @@ impl FakeWorld {
     /// `channel`'s approvers changed by the head with no signed policy
     /// over it: the first policy `start`, whose policy for the channel is
     /// the one every revision answers, [`CHUCK`] alone signing for a
-    /// person; and at the head the same policy naming [`CHUCK`] and
-    /// [`ALICE`], a member the fake signer tells. A signature over the
+    /// person; and at the head the same policy naming no approvers and
+    /// letting [`CHUCK`] and [`ALICE`], a member the fake signer tells,
+    /// claim a promotion. A signature over the
     /// head is about its own digest and [`ACME`]'s file
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     pub fn approvers_change(&self, channel: &str) {
@@ -1539,7 +1540,7 @@ impl FakeWorld {
                 claims,
                 bound_to,
                 promoted_by,
-                approvers: Approvers::Named(vec![chuck(), alice()]),
+                approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
             },
         );
         let root = crate::fakes::root(ACME);

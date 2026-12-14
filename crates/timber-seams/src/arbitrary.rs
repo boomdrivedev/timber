@@ -461,6 +461,8 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         (of(cause()), of(signer()))
             .prop_map(|(cause, asked_by)| Why::PersonsMoveFilled { cause, asked_by }),
         channel().prop_map(|channel| Why::NoMember { channel }),
+        (channel(), prop::collection::vec(team(), 1..3))
+            .prop_map(|(channel, teams)| Why::NoTeamMember { channel, teams }),
         kind().prop_map(|kind| Why::NotAPolicyChange { kind }),
         (revision(), policy_digests(), policy_digests()).prop_map(|(revision, names, is)| {
             Why::SignedOther {
@@ -650,9 +652,9 @@ fn refusal() -> impl Strategy<Value = ActRefused> {
         )
 }
 
-/// A member id as a root's authority certifies one.
-pub(crate) fn member() -> impl Strategy<Value = MemberId> {
-    "mbr_[A-Za-z0-9]{1,6}".prop_map(MemberId::new)
+/// A team of the account as a file names it: `@` and a name.
+pub(crate) fn team() -> impl Strategy<Value = Team> {
+    "@[a-z][a-z0-9-]{0,8}".prop_map(Team::new)
 }
 
 /// A claim a declared policy's channel requires, as the drive store records
@@ -697,7 +699,7 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         prop::collection::vec(self::installation(), 0..2),
         of(promotion_policy()),
         prop::collection::vec(policy_claim(), 0..3),
-        prop::collection::vec(member(), 0..2),
+        prop::collection::vec(team(), 0..2),
     )
         .prop_map(
             |(component, channel, bound_to, after, policy, require, approvers)| PolicyChannel {
@@ -823,7 +825,7 @@ fn named_signers() -> impl Strategy<Value = Vec<NamedSigner>> {
 /// promoters and approvers, or a layout given or written.
 pub(crate) fn required() -> impl Strategy<Value = Required> {
     let approvers = prop_oneof![
-        named_signers().prop_map(Approvers::Named),
+        prop::collection::vec(team(), 1..3).prop_map(Approvers::Named),
         named_signers().prop_map(Approvers::NoneNamed),
     ];
     prop_oneof![
@@ -879,15 +881,22 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
             false
         )),
     ];
-    (channel(), shape).prop_map(|(channel, (policy, bound_to, after, prereleases))| {
-        DeclaredChannel {
+    // Zero to two installations its followers see, each once: of two,
+    // a repeat is the one neighbour `dedup` drops.
+    let followers_see = prop::collection::vec(installation(), 0..3).prop_map(|mut seen| {
+        seen.dedup();
+        seen
+    });
+    (channel(), shape, followers_see).prop_map(
+        |(channel, (policy, bound_to, after, prereleases), followers_see)| DeclaredChannel {
             channel,
             policy,
             bound_to,
             after,
             prereleases,
-        }
-    })
+            followers_see,
+        },
+    )
 }
 
 pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {

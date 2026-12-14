@@ -274,8 +274,8 @@ promoters and who may sign a person's move of it (C.10, 131, 82).
 
 #### Scenario: alpha and its approvers shown
 
-- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` naming `prereleases = true`, and `[channels.stable]` naming `approvers = ["chuck"]`, a member listed as `mbr_7Q2@acme`
-- **THEN** it shows `alpha` auto with prereleases, and `stable` manual with `chuck`, the member `mbr_7Q2` under `acme`, as who may ask
+- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` naming `prereleases = true`, and `[channels.stable]` naming `approvers = ["@release"]`
+- **THEN** it shows `alpha` auto with prereleases, and `stable` manual, signed for a person by a member of `@release`, saying timber reads no team's members, so no one counts, and with `--json` `stable`'s approvers name `@release`
 
 #### Scenario: A channel that names no approvers shown
 
@@ -748,17 +748,6 @@ be unreadable naming the path, and the core SHALL not be asked.
 - **WHEN** `timber promote --signed notes.txt` runs, and `notes.txt` holds no Sigstore bundle
 - **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
 
-### Requirement: Policy shows each approver as a member under its root
-
-`timber policy` SHALL show each member who may sign a person's move of a
-channel with its member id and the root it is listed under, and with
-`--json` each approver with its root's name (143).
-
-#### Scenario: A member shown under its root
-
-- **WHEN** `timber policy` runs at a head whose file lists `chuck` as `passkey = "mbr_7Q2@acme"` and names `approvers = ["chuck"]` under `[channels.stable]`
-- **THEN** it shows `stable` signed for a person by `chuck`, the member `mbr_7Q2` under `acme`, and with `--json` the approver `chuck` names the root `acme`
-
 ### Requirement: Apply converges one installation
 
 `timber apply <installation>` SHALL ask the core's apply for that
@@ -857,16 +846,17 @@ does not hold, and its JSON SHALL carry the core's answer whole (57).
 ### Requirement: Policy shows the counted approvers and each change that waits
 
 `timber policy` SHALL show who may sign a person's move of each channel
-as that channel's counted approvers. Beneath the table it SHALL show each
-change that waits: the head's revision and the policy's digest, and for
-each channel what the change adds, removes or changes and who may sign it.
-With `--json`, it SHALL print the core's answer, the statement to sign
-among it.
+as its counted approvers: a member of each team it names, saying timber
+reads no team's members, or any member that may claim a promotion.
+Beneath the table it SHALL show each change that waits: the head's
+revision and the policy's digest, and for each channel what it adds,
+removes or changes and who may sign it. With `--json`, it SHALL print
+the core's answer, the statement to sign among it.
 
 #### Scenario: A change that waits shown
 
-- **WHEN** `timber policy` runs at a head that adds `alice` to `stable`'s approvers, whose counted approver is `chuck`, with no signed policy over it
-- **THEN** it shows `stable` signed for a person by `chuck`, and beneath the table the head's revision and the policy's digest, `alice` added to `stable` and `chuck` as who may sign it
+- **WHEN** `timber policy` runs at a head that lets `alice` claim a promotion beside `chuck`, `stable` naming no approvers and its counted approver `chuck`, with no signed policy over it
+- **THEN** it shows `stable` signed for a person by any member that may claim a promotion, and beneath the table the head's revision and the policy's digest, `alice` added to `stable` and `chuck` as who may sign it
 
 #### Scenario: The statement in JSON
 

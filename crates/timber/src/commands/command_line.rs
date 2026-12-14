@@ -1662,6 +1662,58 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
     assert_eq!(printed["value"]["published"]["answer"], "ok");
 }
 
+/// The installations a channel's followers see print on its line after
+/// its policy, joined by `and`, and nothing of them on a channel whose
+/// followers see none; the JSON carries them as `followers_see` with the
+/// channel, and none for a channel that names none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn the_installations_a_channels_followers_see_print_on_its_line_and_in_its_json() {
+    let host = Host::new();
+    declared(&host.fakes, "beta");
+    declared(&host.fakes, "stable");
+    host.fakes.policy.followers_see_at(
+        &host.head,
+        &ChannelId::new(None, ChannelName::new("stable")),
+        &[
+            timber_seams::InstallationName::new("production"),
+            timber_seams::InstallationName::new("staging"),
+        ],
+    );
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let line = |starts: &str| {
+        printed
+            .lines()
+            .find(|l| l.starts_with(starts))
+            .unwrap_or_else(|| panic!("no line starts {starts:?}: {printed}"))
+    };
+    assert!(
+        line("  stable ").ends_with("empty, manual, followers see production and staging"),
+        "{printed}"
+    );
+    assert!(line("  beta ").ends_with("empty, manual"), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let channel = |name: &str| {
+        json["value"]["channels"]["value"]["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["channel"]["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {json}"))
+            .clone()
+    };
+    assert_eq!(
+        channel("stable")["followers_see"],
+        json!(["production", "staging"]),
+        "{json}"
+    );
+    assert!(channel("beta").get("followers_see").is_none(), "{json}");
+}
+
 #[test]
 fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apart() {
     let host = Host::new();
@@ -1775,9 +1827,20 @@ fn index_of(version: &str) -> Digest {
 /// recorded through the drive store and attached to the version's index, as an
 /// apply makes it.
 fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
-    let index = index_of(version);
+    reported_on(host, "srv", (version, index_of(version)), converged_at, at);
+}
+
+/// The fakes' report of `installation`, which follows `stable`, as
+/// [`reported`] makes one, running `version` at `index`.
+fn reported_on(
+    host: &Host,
+    installation: &str,
+    (version, index): (&str, Digest),
+    converged_at: &str,
+    at: u64,
+) {
     let report = Reported {
-        installation: InstallationName::new("srv"),
+        installation: InstallationName::new(installation),
         component: ComponentName::new("repository"),
         channel: ChannelName::new("stable"),
         version: Version::new(version),
@@ -1864,6 +1927,129 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
     );
     reported(host, "0.2.0", "2026-11-05T09:00:00Z", 1_793_000_100);
     (landed, [revisions[0].clone(), revisions[1].clone()])
+}
+
+/// Each installation that runs a version prints beneath the version's
+/// line and above its notes, `runs on <installation> since
+/// <converged_at>`, and the JSON carries the version's `runs` in the one
+/// answer form, value for value with the core's overview
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
+    let host = Host::new();
+    host.tag("v0.3.0", &host.head);
+    fs::write(host.repo.join("site/index.html"), "<p>hello, 0.4.0</p>").unwrap();
+    let landed = host.commit_all("feat: the site at 0.4.0");
+    host.fakes.landing.land(&Branch::new("main"), &landed);
+    host.fakes.build.made(
+        &landed,
+        &OutputName::new("site"),
+        Report {
+            build: timber_seams::BuildId::new("site-build-0.4.0"),
+            outcome: timber_seams::Outcome::Pass,
+            files: vec!["dist/site.tar".into()],
+        },
+    );
+    let (code, published) = host.run(&["publish", "HEAD", "--json"]);
+    assert_eq!(code, 0, "{published}");
+    let published: Value = serde_json::from_str(&published).unwrap();
+    let version = &published["value"]["components"][0]["value"];
+    assert_eq!(version["version"], "0.4.0", "{published}");
+    let index = Digest::parse(version["index"].as_str().expect("the index")).unwrap();
+
+    declared(&host.fakes, "stable");
+    chained(&host, "stable", &["0.4.0"]);
+    for name in ["production", "staging"] {
+        host.fakes.policy.declares_at(
+            &landed,
+            DeclaredInstallation {
+                name: InstallationName::new(name),
+                channel: stable(),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by: None,
+                address: None,
+            },
+        );
+    }
+    host.fakes.policy.require(
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![],
+            given: false,
+            signers: vec![NamedSigner {
+                id: SignerId::new("host"),
+                verified_by: "the host's key".into(),
+                kinds: vec![ClaimKind::Report],
+                checks: vec![],
+                root: None,
+            }],
+        },
+    );
+    reported_on(
+        &host,
+        "production",
+        ("0.4.0", index.clone()),
+        "2026-12-05T14:02:11Z",
+        1_796_480_531,
+    );
+    reported_on(
+        &host,
+        "staging",
+        ("0.4.0", index.clone()),
+        "2026-12-04T09:00:00Z",
+        1_796_374_800,
+    );
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("  repository 0.4.0 (v0.4.0) from "))
+        .expect(&printed);
+    assert_eq!(
+        lines[at + 1..at + 3],
+        [
+            "    runs on production since 2026-12-05T14:02:11Z",
+            "    runs on staging since 2026-12-04T09:00:00Z",
+        ],
+        "{printed}"
+    );
+    let notes = version["notes"]["text"].as_str().expect("the notes' text");
+    let first = format!("    {}", notes.lines().next().unwrap());
+    assert_eq!(lines[at + 3], first.trim_end(), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let part = &json["value"]["published"];
+    let shown = &part["value"]["components"][0]["versions"][0];
+    assert_eq!(shown["version"], "0.4.0", "{json}");
+    assert_eq!(
+        shown["runs"],
+        json!({ "answer": "ok", "value": [
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": 1_796_480_531 },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": 1_796_374_800 },
+        ] }),
+        "{json}"
+    );
+    let history = host.history();
+    let core = timber_core::overview(
+        &host.fakes.seams(),
+        &history,
+        &timber_core::OverviewAsk {
+            branch: Branch::new("main"),
+            component: None,
+            revision: None,
+            at: json["value"]["asked_at"].as_u64().unwrap(),
+        },
+    );
+    assert_eq!(
+        *part,
+        answer_json(&Ok::<_, timber_seams::SeamError>(core))["value"]["published"]
+    );
 }
 
 /// `srv`'s line among `lines`: where it is.
@@ -2274,14 +2460,15 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
 
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
 /// own, bound to `bound_to` where it names a channel, promoted by
-/// `promoters`, and a person's move of it signed by `approvers`, each a
-/// member `mbr_<name>` under `acme`, or by no member where it names none.
+/// `promoters`, and a person's move of it signed by `members`, each a
+/// member `mbr_<name>` under `acme`, or by no member where it names none,
+/// the channel naming no approvers.
 fn channel_policy(
     host: &Host,
     channel: &str,
     bound_to: Option<&str>,
     promoters: &[&str],
-    approvers: &[&str],
+    members: &[&str],
 ) -> ChannelId {
     let id = ChannelId::new(None, ChannelName::new(channel));
     let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
@@ -2299,11 +2486,7 @@ fn channel_policy(
             claims: vec![],
             bound_to: bound_to.map(ChannelName::new),
             promoted_by: promoters.iter().map(promoting).collect(),
-            approvers: if approvers.is_empty() {
-                Approvers::NoneNamed(vec![])
-            } else {
-                Approvers::Named(approvers.iter().map(member).collect())
-            },
+            approvers: Approvers::NoneNamed(members.iter().map(member).collect()),
         },
     );
     id
@@ -2386,6 +2569,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             bound_to: None,
             after: vec![],
             prereleases: true,
+            followers_see: vec![],
         },
         "[channels.canary]",
     );
@@ -2396,6 +2580,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             bound_to: Some(ChannelName::new("stable")),
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         },
         "[channels.extended]",
     );
@@ -2441,13 +2626,25 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
 }
 
 #[test]
-fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value() {
+fn policy_shows_alpha_taking_prereleases_and_stables_team_value_for_value() {
     let host = Host::new();
     let alpha = channel_policy(&host, "alpha", None, &["main", "desk"], &[]);
     host.fakes.policy.auto(&alpha, true);
     let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
     host.fakes.policy.auto(&beta, false);
-    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["chuck"]);
+    let stable = channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &[]);
+    host.fakes.policy.require(
+        Audience::Channel(stable),
+        Required::Channel {
+            claims: vec![],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: ["ci", "main"]
+                .iter()
+                .map(|p| signer(p, &[ClaimKind::Promotion], &[]))
+                .collect(),
+            approvers: Approvers::Named(vec![timber_seams::Team::new("@release")]),
+        },
+    );
 
     let (lines, json) = policy_lines(&host);
     let printed = lines.join("\n");
@@ -2472,7 +2669,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     );
     assert_eq!(
         lines[stable + 3],
-        "    signed for a person by chuck (member mbr_chuck under acme)",
+        "    signed for a person by a member of @release, and timber reads no team's members, so no one counts",
         "{printed}"
     );
 
@@ -2487,10 +2684,9 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .iter()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
-    let chuck = &stable["required"]["value"]["channel"]["approvers"]["named"][0];
     assert_eq!(
-        (&chuck["id"], &chuck["root"]["name"]),
-        (&"chuck".into(), &"acme".into())
+        stable["required"]["value"]["channel"]["approvers"]["named"],
+        serde_json::json!(["@release"])
     );
 }
 
@@ -2866,6 +3062,7 @@ fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_
             bound_to: None,
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         },
         "[channels.canary]",
     );
@@ -3452,7 +3649,8 @@ fn alice() -> NamedSigner {
 
 /// `stable`, promoted by `main` and signed for a person by `chuck` at the
 /// host's head, the repository's first policy; then a commit, landed,
-/// adding `alice` to its approvers with no signed policy over it. The new
+/// letting `alice` claim a promotion too, so adding her to who signs a
+/// person's move, with no signed policy over it. The new
 /// head, and what a signature over it is about.
 fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
     let stable = channel_policy(host, "stable", None, &["main"], &["chuck"]);
@@ -3483,7 +3681,7 @@ fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
             claims,
             bound_to,
             promoted_by,
-            approvers: Approvers::Named(named.clone()),
+            approvers: Approvers::NoneNamed(named.clone()),
         },
     );
     let over = timber_seams::SignedOver {
@@ -3527,7 +3725,8 @@ fn policy_asks_the_store_nothing_signs_nothing_and_writes_nothing() {
 }
 
 /// The change adding `alice` waits: `stable` is signed for a person by
-/// `chuck`, its counted approver, and beneath the channels the change is
+/// each member that may claim a promotion, `chuck` alone as counted, and
+/// beneath the channels the change is
 /// shown at the head with the policy's digest, `alice` added and `chuck`
 /// as who may sign it; its JSON is the core's answer, the statement to
 /// sign among it.
@@ -3543,7 +3742,7 @@ fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
         .unwrap_or_else(|| panic!("no stable: {printed}"));
     assert_eq!(
         lines[stable + 3],
-        "    signed for a person by chuck (member mbr_chuck under acme)",
+        "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
     let waits = lines
@@ -3599,7 +3798,7 @@ fn policy_shows_the_signed_policies_as_last_read_and_exits_0() {
         .unwrap_or_else(|| panic!("the signed policies are not shown as last read: {printed}"));
     assert_eq!(lines[read + 1], "  the drive's sync is not connected");
     assert!(
-        lines.contains(&"    signed for a person by chuck (member mbr_chuck under acme)"),
+        lines.contains(&"    signed for a person by any member that may claim a promotion"),
         "{printed}"
     );
 }
@@ -3743,7 +3942,7 @@ fn promotable_while_alice_waits(host: &Host) -> Revision {
             claims,
             bound_to,
             promoted_by,
-            approvers: Approvers::Named(vec![chuck(), alice()]),
+            approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
         },
     );
     second

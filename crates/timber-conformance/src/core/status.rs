@@ -38,7 +38,7 @@ use timber_seams::{
     channel_name, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name, NamedSigner,
     PromotionPolicy, Read, Required, Revision, Seam, SeamError, Signer, SignerId, Store,
-    TargetProfile, TargetTable, Version, Why,
+    TargetProfile, TargetTable, Team, Version, Why,
 };
 
 use crate::core::publish::{link_on, one, passing, TAG, VERSION};
@@ -827,8 +827,8 @@ const SRV: &str = "srv";
 const EU: &str = "eu";
 const DESK: &str = "desk";
 
-/// The one approver of [`DESK`]'s channel.
-const OPS: &str = "ops";
+/// The one team [`DESK`]'s installation names as its approvers.
+const OPS: &str = "@ops";
 
 /// The version a feature on the site after the head takes.
 const GROWN: &str = "0.3.0";
@@ -933,7 +933,8 @@ fn accepting(world: &FakeWorld, channels: &[&str], bound_to: Option<&str>) {
 }
 
 /// `name` declared at the branch's landed head, following `follows` on
-/// the fake target, waiting where `waits` on `approvers`.
+/// the fake target, waiting where `waits` on a member of the teams
+/// `approvers`.
 pub(crate) fn declares(
     world: &FakeWorld,
     name: &str,
@@ -948,7 +949,7 @@ pub(crate) fn declares(
             name: installation(name),
             channel: channel(follows),
             waits,
-            approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
+            approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
             target: Some(TargetTable {
                 profile: TargetProfile::new(TARGET),
                 settings: json!({}),
@@ -1227,7 +1228,7 @@ fn an_installation_waiting_on_a_person(world: &FakeWorld) {
     let desk = of(&answer, DESK);
     assert_eq!(
         (&desk.channel, desk.waits, &desk.approvers),
-        (&ChannelName::new(DESK), true, &vec![SignerId::new(OPS)]),
+        (&ChannelName::new(DESK), true, &vec![Team::new(OPS)]),
         "desk is named with another channel, or waits on someone else"
     );
     assert_eq!(
@@ -1587,8 +1588,20 @@ fn s12_the_installations_answered_again_from_the_drive_stores_reports(world: &Fa
         "the rebuild did not record each report the store holds"
     );
     let rebuilt = asked(world);
+    // Where each version runs is read as the installations answer it, and
+    // each following the empty stable runs none of them.
+    let mut was = before.published.clone();
+    if let Ok(was) = &mut was {
+        for shown in was
+            .components
+            .iter_mut()
+            .flat_map(|c| c.versions.iter_mut())
+        {
+            shown.runs = Some(Ok(vec![]));
+        }
+    }
     assert_eq!(
-        rebuilt.published, before.published,
+        rebuilt.published, was,
         "the record's part answered otherwise once rebuilt"
     );
     for name in [SRV, EU] {

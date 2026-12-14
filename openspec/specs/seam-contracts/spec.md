@@ -718,16 +718,21 @@ C.6).
 
 The policy for a channel SHALL name its promoters, who may sign the
 policy's move of it (a-channel-move-is-signed-by-whoever-makes-it), and
-its approvers, the members who may sign a person's move of it; where the
-channel names none, it SHALL say so and answer each member the policy
-lets claim a promotion as one that may sign a person's move (C.10). The
-policy for a channel bound to another SHALL name the channel it is bound
-to (83).
+its approvers, the teams of the account it names
+(`every-gate-names-its-approvers-as-members`); where the channel names
+none, it SHALL say so and answer each member the policy lets claim a
+promotion as one that may sign a person's move (C.10). The policy for a
+channel bound to another SHALL name the channel it is bound to (83).
 
 #### Scenario: A bound channel's policy
 
 - **WHEN** policy-for is asked for `stable`, bound to `beta`
 - **THEN** it names `beta` as the channel it is bound to, its promoters and its approvers
+
+#### Scenario: A channel that names a team
+
+- **WHEN** policy-for is asked for `rc`, whose policy names the team `@release` as its approvers
+- **THEN** it names `@release` as `rc`'s approvers, and no member as one that may sign a person's move of it
 
 #### Scenario: A channel that names no approvers
 
@@ -1640,7 +1645,7 @@ all the same as the newest's SHALL be answered held and written once
 
 The drive store SHALL record, with each channel of a policy it is given, the
 channel's promotion policy, the claims a move into it requires and the
-member ids of the approvers it names, and SHALL answer the policies it
+teams it names as its approvers, each `@<name>`, and SHALL answer the policies it
 holds with each channel's gate as recorded
 (`a-stores-gate-records-use-the-gates-words`, 65, 136). A policy
 recorded before the gate's words SHALL answer each of its channels with
@@ -1648,13 +1653,13 @@ no promotion policy, no claim and no approver.
 
 #### Scenario: A policy's gates recorded and read back
 
-- **WHEN** a policy of revision `4f2a9c1` on `main` declaring `beta` of `lib`, auto and requiring a verdict of `test` from `landing`, and `stable` of `lib`, manual, bound to `beta`, requiring that verdict and naming the approver `mbr_7Q2`, is recorded, and the policies are asked
+- **WHEN** a policy of revision `4f2a9c1` on `main` declaring `beta` of `lib`, auto and requiring a verdict of `test` from `landing`, and `stable` of `lib`, manual, bound to `beta`, requiring that verdict and naming the team `@release` as its approvers, is recorded, and the policies are asked
 - **THEN** the record answers held, and the drive store answers that policy as it was given, each channel with its promotion policy, its claims in order and its approvers
 
 #### Scenario: A declared policy's JSON
 
-- **WHEN** a declared policy whose `stable` is manual, requires a verdict of `test` from `landing` and names the approver `mbr_7Q2` is written as JSON and read back
-- **THEN** `stable` holds `"policy": "manual"`, `"require"` with that verdict's kind, check and signers, and `"approvers": ["mbr_7Q2"]`, and reads back the same
+- **WHEN** a declared policy whose `stable` is manual, requires a verdict of `test` from `landing` and names the team `@release` as its approvers is written as JSON and read back
+- **THEN** `stable` holds `"policy": "manual"`, `"require"` with that verdict's kind, check and signers, and `"approvers": ["@release"]`, and reads back the same
 
 #### Scenario: A channel recorded with no gate
 
@@ -1676,8 +1681,8 @@ whose gates are the newest's SHALL be answered held and written once
 
 #### Scenario: An approver added
 
-- **WHEN** a policy whose `stable` names the approver `mbr_7Q2` is recorded, and then the same policy whose `stable` names `mbr_7Q2` and `mbr_9K4`
-- **THEN** the drive store answers two policies, the second naming both approvers
+- **WHEN** a policy whose `stable` names the team `@release` is recorded, and then the same policy whose `stable` names `@release` and `@ops`
+- **THEN** the drive store answers two policies, the second naming both teams
 
 #### Scenario: A policy recorded before the gate's words
 
@@ -1686,7 +1691,7 @@ whose gates are the newest's SHALL be answered held and written once
 
 #### Scenario: The same gates declared by two landings
 
-- **WHEN** a policy whose `stable` is manual with the approver `mbr_7Q2` is recorded for revision `4f2a9c1` and then for revision `7b0e3d9`
+- **WHEN** a policy whose `stable` is manual with the team `@release` as its approvers is recorded for revision `4f2a9c1` and then for revision `7b0e3d9`
 - **THEN** both answer held, and the drive store answers one policy, naming `4f2a9c1`
 
 ### Requirement: A signed policy is a kind of claim
@@ -1796,6 +1801,43 @@ that names no such change SHALL be the refusal as it was before.
 
 - **WHEN** a refusal of a person's move recorded before this change is read back
 - **THEN** it names no change that waits, and is otherwise the same refusal
+
+### Requirement: The policy's channels carry the installations each one's followers see
+
+The policy's channels answer SHALL carry, for each channel, the
+installations of its component that its followers see, in the order the
+policy names them, each once, and none where it names none
+(`a-follow-carries-where-the-publisher-runs-each-version`). The policy
+SHALL carry them and act on none of them: no move, apply, check,
+publish or record of the drive's store reads them.
+
+#### Scenario: Stable's followers see production
+
+- **WHEN** the policy at a revision declares `production`, following `stable`, and `stable` names `production` as an installation its followers see
+- **THEN** channels answers `stable` with `production` as the installation its followers see, and `beta` with none
+
+#### Scenario: A move reads none of it
+
+- **WHEN** `stable`'s followers see `production`, and a person's move of `stable` to a version is asked at a fixed moment
+- **THEN** the move to sign is byte for byte the one asked where `stable` names no installation its followers see
+
+### Requirement: The installations a channel's followers see, written and read back
+
+A channel of the channels answer SHALL be written with `followers_see`,
+a list of installation names in the policy's order, where its followers
+see any, and with no `followers_see` key where they see none. A channel
+written with no `followers_see` key SHALL read as one whose followers
+see none, so an answer written before reads as written.
+
+#### Scenario: A channel whose followers see two installations
+
+- **WHEN** `stable`, whose followers see `production` and `staging`, is written and read back
+- **THEN** it is written with `"followers_see": ["production", "staging"]` and reads back the same
+
+#### Scenario: A channel written before
+
+- **WHEN** a channel written with no `followers_see` key is read
+- **THEN** it reads as a channel whose followers see no installation
 
 ### Requirement: The drive store's contract
 

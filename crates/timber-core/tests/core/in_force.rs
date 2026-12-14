@@ -80,6 +80,7 @@ fn gate(
         bound_to: bound_to.map(ChannelName::new),
         after: vec![],
         prereleases,
+        followers_see: vec![],
     }
 }
 
@@ -370,10 +371,7 @@ fn each_channel_shows_its_counted_approvers_and_the_change_that_waits() {
     );
     let waits = counted.waits.expect("stable's change waits");
     assert_eq!(waits.revision, world.head);
-    assert_eq!(
-        waits.adds,
-        [timber_seams::SignerId::new(crate::world::ALICE)]
-    );
+    assert_eq!(waits.adds, [crate::world::ALICE]);
     assert_eq!(
         waits.may_sign,
         [timber_seams::SignerId::new(crate::world::CHUCK)]

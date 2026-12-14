@@ -1,11 +1,13 @@
-//! timber's store for each drive: the events of its schema, `schema/` of
-//! the repository, as weir's generator writes them in Rust
-//! (timbers-records-are-events-of-its-store-for-each-drive,
-//! each-stores-events-have-one-schema-and-one-generator).
+//! timber's store for each drive: the events of its schema, `stores/timber`
+//! of the published schema set the shell pins, as weir's generator writes
+//! them in Rust (timbers-records-are-events-of-its-store-for-each-drive,
+//! each-stores-events-have-one-schema-and-one-generator,
+//! each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
 
-// The Rust that `weir schema gen schema --rust
-// crates/timber/src/profiles/drive_store/drive/events` writes. cli:schema-generated
-// checks it byte for byte, so neither rustfmt nor a person edits it.
+// The Rust that `weir schema gen "$TIMBER_PUBLISHED_SCHEMAS/stores/timber"
+// --rust crates/timber/src/profiles/drive_store/drive/events` writes.
+// cli:schema-generated checks it byte for byte, so neither rustfmt nor a
+// person edits it.
 #[rustfmt::skip]
 pub mod events;
 pub mod alone;
@@ -17,34 +19,27 @@ pub mod live;
 pub mod open;
 pub mod protocol;
 
-/// The versions of timber's store that the cloud speaks, each one of
-/// [`events::VERSIONS`], listed apart from the versions the schema holds:
-/// a version the tree holds is listed here only once the cloud's pin of the
-/// store marks it, so timber commits no event the cloud would refuse
-/// (a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it,
+/// The versions of timber's store that timber writes and the cloud speaks:
+/// each version of the published schema set the shell pins, a set the
+/// cloud publishes only once production runs it, so timber keeps no list
+/// of its own and commits no event the cloud would refuse
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-pub const SPOKEN: &[u32] = &[1];
+pub const SPOKEN: &[u32] = events::VERSIONS;
 
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it: none, since a host makes every event of timber's and no event
 /// names a member (an-event-that-names-its-maker-is-pushed-by-its-maker).
 pub const MAKERS: &[(&str, &str)] = &[];
 
-/// The spoken versions held to the generated ones, beside the events.
+/// The spoken versions are the generated ones, beside the events.
 #[cfg(test)]
 mod events_spoken {
     use super::*;
 
     #[test]
-    fn each_spoken_version_is_one_the_schema_holds() {
-        assert_eq!(SPOKEN, [1]);
-        for spoken in SPOKEN {
-            assert!(
-                events::VERSIONS.contains(spoken),
-                "version {spoken} is spoken but the schema holds {:?}",
-                events::VERSIONS
-            );
-        }
+    fn each_version_the_pinned_set_holds_is_spoken_and_no_event_names_its_maker() {
+        assert_eq!(SPOKEN, events::VERSIONS);
         assert!(MAKERS.is_empty());
     }
 }
@@ -76,8 +71,9 @@ mod events_generated {
         // A copy with one byte of the version's file changed is named, by
         // that file alone.
         let copy = tempfile::TempDir::new().unwrap();
-        for name in ["mod.rs", "v1.rs"] {
-            std::fs::copy(generated.join(name), copy.path().join(name)).unwrap();
+        for file in std::fs::read_dir(&generated).unwrap() {
+            let file = file.unwrap();
+            std::fs::copy(file.path(), copy.path().join(file.file_name())).unwrap();
         }
         let mut bytes = std::fs::read(copy.path().join("v1.rs")).unwrap();
         let last = bytes.len() - 1;

@@ -24,9 +24,9 @@ use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, SignerOp
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
-    InstallationName, MemberId, Moved, NamedSigner, Outcome, OutputName, Promotion, Read, Report,
-    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature, Signer,
-    SignerId, Store, Version, Why,
+    InstallationName, MemberId, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read,
+    Report, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
+    Signer, SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -612,6 +612,46 @@ fn stable_asked_twice_names_one_move_but_for_its_moment() {
         world.fakes.drive_store.chain(&stable()),
         Err(SeamError::Absent(_))
     ));
+}
+
+/// Two worlds alike but that one's policy answers `stable` with
+/// `production` as the installation its followers see, each asked a
+/// person's move of `stable` to 0.2.0 at the same moment, answer byte for
+/// byte the same move to sign: nothing of a move reads what a channel's
+/// followers see (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn a_channel_whose_followers_see_an_installation_asks_the_same_move() {
+    let plain = two();
+    let seen = two();
+    let production = [InstallationName::new("production")];
+    seen.world
+        .fakes
+        .policy
+        .followers_see_at(&seen.world.head, &stable(), &production);
+    let listed = seen
+        .world
+        .fakes
+        .policy
+        .channels(&seen.world.head)
+        .unwrap()
+        .in_force;
+    assert_eq!(
+        listed
+            .iter()
+            .find(|c| c.channel == stable())
+            .map(|c| c.followers_see.as_slice()),
+        Some(production.as_slice()),
+        "the policy does not answer stable's followers seeing production: {listed:?}"
+    );
+    let unseen = asked(&plain.world, &ask(to("0.2.0")));
+    let answered = asked(&seen.world, &ask(to("0.2.0")));
+    the_move(&answered);
+    assert_eq!(
+        serde_json::to_vec(&answered.clone().unwrap()).unwrap(),
+        serde_json::to_vec(&unseen.clone().unwrap()).unwrap(),
+        "the move asked differs where stable's followers see production"
+    );
+    assert_eq!(answered, unseen);
 }
 
 #[test]
@@ -1470,7 +1510,7 @@ fn an_attached_persons_move_a_key_signed_refuses_the_walk_as_no_members_and_appe
             claims: vec![],
             bound_to: None,
             promoted_by: vec![gate(), builder()],
-            approvers: Approvers::Named(vec![
+            approvers: Approvers::NoneNamed(vec![
                 world::chuck(),
                 NamedSigner {
                     verified_by: "ssh-ed25519 AAAA desk@laptop".into(),
@@ -2008,7 +2048,7 @@ fn a_persons_move_asked_while_a_change_waits_names_it() {
         panic!("the ask named no change that waits")
     };
     assert_eq!(waits.revision, world.head);
-    assert_eq!(waits.adds, [SignerId::new(world::ALICE)]);
+    assert_eq!(waits.adds, [world::ALICE]);
     assert_eq!(waits.may_sign, [SignerId::new(world::CHUCK)]);
     let json = serde_json::to_value(asked(&world, &ask(to("0.2.0"))).unwrap()).unwrap();
     assert_eq!(json["waits"]["revision"], world.head.as_str(), "{json}");

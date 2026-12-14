@@ -37,8 +37,8 @@ use timber_core::{
     MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, Promotion, Read, Seam,
-    SeamError, SeamResult, Source, StoreSync,
+    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName, Promotion,
+    Read, Seam, SeamError, SeamResult, Source, StoreSync,
 };
 
 use crate::commands::now;
@@ -375,8 +375,10 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
 }
 
 /// One channel's line, its version or empty and then its policy, its
-/// binding and its prereleases, as `stable  empty, manual, bound to beta`;
-/// then its chain newest first, each promotion with
+/// binding, its prereleases and the installations its followers see, as
+/// `stable  empty, manual, bound to beta, followers see production`
+/// (a-follow-carries-where-the-publisher-runs-each-version); then its
+/// chain newest first, each promotion with
 /// the notes of the version it moved to beneath it, or its own answer
 /// with the source's words on a line of their own
 /// (absent-refused-and-unreadable-are-three-answers,
@@ -393,6 +395,14 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
     }
     if declared.prereleases {
         bound.push_str(", prereleases too");
+    }
+    if !declared.followers_see.is_empty() {
+        let seen: Vec<&str> = declared
+            .followers_see
+            .iter()
+            .map(InstallationName::as_str)
+            .collect();
+        bound.push_str(&format!(", followers see {}", seen.join(" and ")));
     }
     match &channel.at {
         Ok(Channel::Empty { read }) => {
@@ -699,6 +709,12 @@ fn between(out: &mut dyn Write, indent: &str, answer: &SeamResult<Between>) -> i
     Ok(())
 }
 
+/// The versions published, each on its line; beneath it, one line for
+/// each installation that runs it, `runs on <installation> since
+/// <converged_at>`, nothing where none does or where it is not answered,
+/// since the installations part prints its own reason once
+/// (a-follow-carries-where-the-publisher-runs-each-version); then its
+/// notes.
 fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()> {
     let status = match answer {
         Ok(status) => status,
@@ -718,6 +734,15 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
                 entry.index,
                 entry.store
             )?;
+            if let Some(Ok(runs)) = &shown.runs {
+                for on in runs {
+                    writeln!(
+                        out,
+                        "    runs on {} since {}",
+                        on.installation, on.converged_at
+                    )?;
+                }
+            }
             match &shown.notes {
                 Some(Ok(notes)) => {
                     for line in notes.lines() {
