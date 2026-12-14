@@ -32,7 +32,7 @@
                   "answer": "refused",
                   "refused": {
                     "source": {
-                      "seam": "keeper",
+                      "seam": "drive_store",
                       "profile": "drive, timber_local"
                     },
                     "why": {
@@ -44,7 +44,7 @@
                         ]
                       }
                     },
-                    "said": "error: two claims name one predecessor\n\tsee the keeper's \u001b[31mlog\u001b[0m\n"
+                    "said": "error: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n"
                   }
                 }
               },
@@ -65,7 +65,7 @@
                   "answer": "absent",
                   "absent": {
                     "source": {
-                      "seam": "keeper",
+                      "seam": "drive_store",
                       "profile": "drive, timber_local"
                     },
                     "what": "chain of app/nightly"
@@ -79,7 +79,7 @@
                   "answer": "unreadable",
                   "unreadable": {
                     "source": {
-                      "seam": "keeper",
+                      "seam": "drive_store",
                       "profile": "drive, timber_local"
                     },
                     "what": "chain of app/canary",
