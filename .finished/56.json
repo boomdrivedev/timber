@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 56,
+  "branch": "bolt/timbers-ci-jobs-reach-the-drives-store",
+  "head": "84c84e0b9d0e39543612cc9c601025a6a2106dda",
+  "from": {
+    "agent": "change/timbers-ci-job-syncs-the-drives-store-by-its-forge-identity",
+    "worktree": "change/timbers-ci-job-syncs-the-drives-store-by-its-forge-identity",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-ci-job-syncs-the-drives-store-by-its-forge-identity",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T00:21:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f5688d6f08447bdb19bb2324911d87104d7ef585",
+    "on": "62d80a15b75bf54875a0678dd3859dc674680eb4",
+    "submissions": [
+      56
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0d7d1d53e8b694e027daa39bcd1bc6b94a0dc103",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 108000,
+  "span": "00-0ee6c8f0ec01d0b50508196260a7e4e6-ee16b5613c67ff76-01"
+}
