@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ChannelId, ChannelName, Check, ClaimKind, Declarations, Digest, InstallationName, NamedSigner,
-    PolicyDigests, Revision, RootFile, SeamResult, SignerId,
+    PolicyDigests, Revision, RootFile, SeamResult,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -108,37 +108,91 @@ fn is_false(given: &bool) -> bool {
     !given
 }
 
+text! {
+    /// A team of the account, as a policy file names it in `approvers`:
+    /// `@` and its name (team, every-gate-names-its-approvers-as-members).
+    Team
+}
+
+impl Team {
+    /// `text` as a team where it is one: `@` and one character or more,
+    /// none of them `@` or white space, the form a store's schema checks
+    /// (a-stores-gate-records-use-the-gates-words).
+    pub fn parse(text: &str) -> Option<Team> {
+        let name = text.strip_prefix('@')?;
+        (!name.is_empty() && !name.chars().any(|c| c == '@' || c.is_whitespace()))
+            .then(|| Team::new(text))
+    }
+}
+
 /// Who may sign a person's move of a channel
-/// (a-channel-move-is-signed-by-whoever-makes-it): the approvers the
-/// channel's policy names, members each, or, where it names none, each
-/// member the policy lets claim a promotion, which are no approvers it
-/// names, since a person's move counts only through a member's signature
-/// (only-the-gate-accepts-or-promotes). A line narrows them and never
-/// widens them
+/// (a-channel-move-is-signed-by-whoever-makes-it): the teams of the
+/// account the channel's policy names as its approvers, or, where it
+/// names none, each member the policy lets claim a promotion, since a
+/// person's move counts only through a member's signature
+/// (only-the-gate-accepts-or-promotes,
+/// every-gate-names-its-approvers-as-members). timber reads no team's
+/// members, so a channel that names teams counts no member's signature,
+/// and a person's move of it is refused naming its teams
+/// (a-gate-counts-an-approval-only-from-its-teams). A line narrows them
+/// and never widens them
 /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Approvers {
-    /// The approvers the channel's policy names.
-    Named(Vec<NamedSigner>),
+    /// The teams the channel's policy names as its approvers, in the
+    /// order it names them.
+    Named(Vec<Team>),
     /// The channel names no approvers: each member the policy lets claim a
     /// promotion may sign a person's move of it.
     NoneNamed(Vec<NamedSigner>),
 }
 
 impl Approvers {
-    /// Each signer that may sign a person's move of the channel.
+    /// Each member whose signature counts for a person's move of the
+    /// channel: none where it names teams, whose members timber does not
+    /// read (a-gate-counts-an-approval-only-from-its-teams).
     pub fn signers(&self) -> &[NamedSigner] {
         match self {
-            Approvers::Named(signers) | Approvers::NoneNamed(signers) => signers,
+            Approvers::Named(_) => &[],
+            Approvers::NoneNamed(signers) => signers,
         }
     }
 
-    /// The approvers the channel's policy names; none where it names none.
-    pub fn named(&self) -> Option<&[NamedSigner]> {
+    /// The teams the channel's policy names; none where it names none.
+    pub fn named(&self) -> Option<&[Team]> {
         match self {
-            Approvers::Named(signers) => Some(signers),
+            Approvers::Named(teams) => Some(teams),
             Approvers::NoneNamed(_) => None,
+        }
+    }
+
+    /// Whether two answers name the same approvers: the same teams in any
+    /// order, or, where neither names any, the same members in any order,
+    /// each with the same listing and the same root. The kinds and checks
+    /// each member may claim are not compared, since every one may claim a
+    /// promotion of the channel. A list of teams and a list of members are
+    /// never the same.
+    pub fn same(&self, other: &Approvers) -> bool {
+        use std::collections::BTreeSet;
+        let key = |s: &NamedSigner| {
+            (
+                s.id.clone(),
+                s.verified_by.clone(),
+                s.root
+                    .as_ref()
+                    .map(|root| (root.name.clone(), crate::Digest::of(&root.bytes))),
+            )
+        };
+        match (self, other) {
+            (Approvers::Named(a), Approvers::Named(b)) => {
+                a.iter().collect::<BTreeSet<_>>() == b.iter().collect::<BTreeSet<_>>()
+            }
+            (Approvers::NoneNamed(a), Approvers::NoneNamed(b)) => {
+                a.iter().map(key).collect::<BTreeSet<_>>()
+                    == b.iter().map(key).collect::<BTreeSet<_>>()
+            }
+            _ => false,
         }
     }
 }
@@ -344,7 +398,7 @@ pub struct DeclaredInstallation {
     pub name: InstallationName,
     pub channel: ChannelId,
     pub waits: bool,
-    pub approvers: Vec<SignerId>,
+    pub approvers: Vec<Team>,
     pub target: Option<TargetTable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,

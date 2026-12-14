@@ -57,7 +57,8 @@
     # them, which the crate's tests, bun's test of the module and the
     # binary's test compare byte for byte with each answer.
     "crates/timber-verify/tests/exports/**"
-    # timber's events as `weir schema gen` writes them from schema/, laid
+    # timber's events as `weir schema gen` writes them from the published
+    # schema set the shell pins, laid
     # out by weir's own printer: rustfmt would lay them out again, and
     # cli:schema-generated compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).

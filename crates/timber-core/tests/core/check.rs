@@ -12,7 +12,7 @@ use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, InstallationName,
     MemberId, Moved, NamedSigner, Outcome, Promotion, PromotionPolicy, Ran, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Unbuilt,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Team, Unbuilt,
     Version, Why,
 };
 
@@ -732,18 +732,20 @@ proptest! {
     /// A move counts only through the list its kind names: the policy's
     /// move through the channel's promoters, where its cause fits how the
     /// channel moves; a person's through its approvers, or each member
-    /// that may claim a promotion where it names none, and never for a
-    /// channel an `after` makes. Each refusal names the signer and who may
-    /// sign. A line's `require` adds no signer, and the approvers it names
-    /// narrow who signs a person's move
-    /// (a-moves-kind-names-the-list-its-signer-counts-through,
+    /// that may claim a promotion where it names none, none where it names
+    /// teams, whose members timber does not read, and never for a channel
+    /// an `after` makes. Each refusal names the signer and who may sign, or
+    /// the teams. A line's `require` adds no signer, and the approvers it
+    /// names narrow who signs a person's move
+    /// (a-gate-counts-an-approval-only-from-its-teams,
+    /// a-moves-kind-names-the-list-its-signer-counts-through,
     /// a-channels-line-narrows-who-asks-and-never-widens-who-signs).
     #[test]
     fn a_moves_signer_counts_only_through_the_list_its_kind_names(
         channel in moving(),
         promoters in 0..16u8,
         may_promote in 0..16u8,
-        approvers in prop::option::of(0..16u8),
+        approvers in prop::option::of(prop::collection::vec("@[a-z]{1,4}", 1..3)),
         require in require(),
         signer in prop::sample::select(MOVERS.to_vec()),
         asker in asker(),
@@ -756,8 +758,8 @@ proptest! {
             approvers,
         };
         let none_named = Approvers::NoneNamed(movers(may_promote));
-        let line = match approvers {
-            Some(mask) => Approvers::Named(movers(mask & may_promote)),
+        let line = match &approvers {
+            Some(teams) => Approvers::Named(teams.iter().map(Team::new).collect()),
             None => none_named.clone(),
         };
         let signer = SignerId::new(signer);
@@ -797,6 +799,10 @@ proptest! {
             Asker::Person if !after.is_empty() => Err(Why::MovesOnReports {
                 channel: channel.channel.clone(),
                 after,
+            }),
+            Asker::Person if approvers.is_some() => Err(Why::NoTeamMember {
+                channel: channel.channel.clone(),
+                teams: line.named().unwrap_or_default().to_vec(),
             }),
             Asker::Person => {
                 let approvers = ids(line.signers());

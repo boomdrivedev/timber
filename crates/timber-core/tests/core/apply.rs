@@ -1115,7 +1115,7 @@ fn a_counted_approvers_head_is_applied_naming_the_change_that_waits() {
         .clone()
         .expect("the answer names no change that waits");
     assert_eq!(waits.revision, world.head);
-    assert_eq!(waits.adds, [SignerId::new(crate::world::ALICE)]);
+    assert_eq!(waits.adds, [crate::world::ALICE]);
     assert_eq!(waits.may_sign, [SignerId::new(CHUCK)]);
     let json = answer_json(&Ok::<_, SeamError>(applied));
     assert_eq!(

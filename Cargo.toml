@@ -131,7 +131,8 @@ toml_edit = "0.25"
 # timber's store for each drive, opened through weir's one way for a tool
 # to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),
 # and the check that the store's committed Rust is what weir's generator
-# writes from `schema/`, with no weir binary and no Node. Both at one
+# writes from the published schema set the shell pins, with no weir binary
+# and no Node. Both at one
 # revision of weir's main, 966eb7f1, the landing of
 # `bolt/weir-builds-from-the-published-schemas`, which boom takes too, and
 # the first that timber takes whose weir-resident opens a store with a
@@ -139,7 +140,7 @@ toml_edit = "0.25"
 weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
 weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
 # weir's one check of an event against the file of its version, which the
-# Rust that weir writes from `schema/` calls, at the revision of weir's
+# Rust that weir writes from the published schema set calls, at the revision of weir's
 # other crates (weir-instance-holds-the-one-check-of-a-value-against-its-version).
 weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "966eb7f14525c12def9af3320b90912ef1aa7659" }
 # A host's attachment to the cloud: the accounts' host.toml, which names

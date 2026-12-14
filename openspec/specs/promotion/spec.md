@@ -194,20 +194,24 @@ it. Reading a channel SHALL ask the store nothing and write nothing
 - **WHEN** the drive store answers a channel's chain as last read, holding no claim, with the time of that read and its words
 - **THEN** the answer is that the channel is empty, with that time and those words, and status shows it `empty, as last read` at that time with the words
 
-### Requirement: Only an approver asks for a channel that names approvers
+### Requirement: A person's move of a channel that names teams is refused
 
-Where the channel's policy names approvers, a person's move of it SHALL
-be signed by one of them, a member under a root the policy names
-(`the-asker-of-a-promotion-is-a-signer-the-gate-verified`), or its
-record SHALL be refused naming the signer and the approvers, before
-anything is appended
-(`a-channels-line-narrows-who-asks-and-never-widens-who-signs`, C.10).
-Where the policy names none, any member it lets claim a promotion SHALL
-sign.
+Where the channel's policy names teams as its approvers, timber reads no
+team's members, so a person's move of it SHALL be refused, asked or
+recorded, naming the channel and the teams, before anything is appended
+(`a-gate-counts-an-approval-only-from-its-teams`, C.10). Where it names
+none, a member that may claim a promotion SHALL sign
+(`the-asker-of-a-promotion-is-a-signer-the-gate-verified`), and any
+other signer SHALL be refused naming who may sign.
+
+#### Scenario: A channel that names a team
+
+- **WHEN** the policy for `stable` names the team `@release` as its approvers, and `timber promote --signed` is given a move of `stable` that `chuck`, a member that may claim a promotion, signed
+- **THEN** the record is refused naming `stable` and `@release`, and nothing is appended
 
 #### Scenario: An asker the policy does not name
 
-- **WHEN** the policy for `stable` names `chuck` as the one approver, and `timber promote --signed` is given a move of `stable` that `dana`, a member that may claim a promotion, signed
+- **WHEN** the policy for `stable` names no approvers and lets `chuck` alone among members sign a person's move of it, and `timber promote --signed` is given a move of `stable` that `dana` signed
 - **THEN** the record is refused naming `dana` and `chuck`, and nothing is appended
 
 #### Scenario: A channel that names no approvers
@@ -316,7 +320,7 @@ move naming it.
 
 #### Scenario: An attached person's move by a promoter who is no approver
 
-- **WHEN** `stable` names `ops` as its one approver, and the walk meets an attached person's move of `stable` signed by `ci`, one of its promoters
+- **WHEN** `stable` names no approvers and lets `ops` alone among members sign a person's move of it, and the walk meets an attached person's move of `stable` signed by `ci`, one of its promoters
 - **THEN** the move is refused naming that claim and `ci`, and the drive store appends nothing
 
 #### Scenario: An attached claim that names no asker's kind

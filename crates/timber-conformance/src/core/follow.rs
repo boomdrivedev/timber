@@ -377,7 +377,7 @@ fn beta_promoted_by_ci(world: &FakeWorld) {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
-            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+            approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
     );
     world.fakes.policy.auto(&beta(), false);
@@ -610,7 +610,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
                 named(CI, &[ClaimKind::Promotion], &[]),
                 crate::world::builder(),
             ],
-            approvers: Approvers::Named(vec![crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
     );
     let (version, _) = version_of(&published);

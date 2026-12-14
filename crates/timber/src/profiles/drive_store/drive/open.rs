@@ -22,7 +22,7 @@ use weir_resident::check::Spoken;
 use weir_resident::store::{DriveId, OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens};
 
-use super::events::{self, v1};
+use super::events::{self, v1, v2, v3};
 use super::job::JobSync;
 use super::{MAKERS, SPOKEN};
 
@@ -299,17 +299,57 @@ fn seq(context: &MaterializeContext<'_>) -> Value {
 /// The store's LiveStore schema: its six tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
 /// read again leaves one row, and every event is a row
-/// (timbers-records-are-events-of-its-store-for-each-drive). A store
+/// (timbers-records-are-events-of-its-store-for-each-drive). A policy and
+/// a refusal of version 3 write the rows that their version 1 kin write,
+/// and a signed policy is version 3's
+/// (timbers-gate-and-signed-policy-are-version-3-of-its-store). A start
+/// of an apply, version 2's, which the cloud writes into the store, is no
+/// row of timber's: its materializer writes nothing. A store
 /// written under the first four takes the table `policies` at its next
 /// opening, one written before signed policies takes `signed_policies`,
 /// and one written before `publishes` kept links takes its
 /// columns `link_digest` and `link`, its rows written again from the
 /// events, each event before links with neither.
 pub fn schema() -> Arc<Schema> {
-    let signed = &*SIGNED_POLICIES;
+    let (signed, policies, refusals) = (&*SIGNED_POLICIES, &*POLICIES, &*REFUSALS);
     five_tables()
         .table(signed.clone())
-        .materialize::<v1::PolicySigned, _>(move |e, context| {
+        .materialize::<v3::Declared, _>(move |e, context| {
+            row(
+                policies,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("branch", json!(e.branch)),
+                    ("revision", json!(e.revision.0)),
+                    ("installations", json!(e.installations)),
+                    ("channels", json!(e.channels)),
+                    ("at", json!(e.at)),
+                ],
+            )
+        })
+        .materialize::<v3::Refused, _>(move |e, context| {
+            row(
+                refusals,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("act", json!(e.act)),
+                    ("branch", json!(e.branch)),
+                    ("revision", json!(e.revision)),
+                    ("component", json!(e.component)),
+                    ("version", json!(e.version)),
+                    ("channel", json!(e.channel)),
+                    ("installation", json!(e.installation)),
+                    ("index", json!(e.index)),
+                    ("source", json!(e.source)),
+                    ("words", json!(e.words)),
+                    ("at", json!(e.at)),
+                ],
+            )
+        })
+        .materialize::<v2::ApplyStarted, _>(|_, _| Ok(()))
+        .materialize::<v3::PolicySigned, _>(move |e, context| {
             row(
                 signed,
                 [
@@ -532,11 +572,16 @@ mod tests {
         .unwrap_or_else(|error| panic!("the store did not open: {error}"))
     }
 
-    fn published() -> v1::Published {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Published.schema.json");
+    /// Example `n` of `event` at `version` of timber's store in the
+    /// published schema set the shell pins.
+    fn example_of(version: u32, event: &str, n: usize) -> Value {
+        let path = super::super::check::schema().join(format!("v{version}/{event}.schema.json"));
         let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        serde_json::from_value(file["examples"][0].clone()).unwrap()
+        file["examples"][n].clone()
+    }
+
+    fn published() -> v1::Published {
+        serde_json::from_value(example_of(1, "Published", 0)).unwrap()
     }
 
     fn rows(store: &OpenStore, table: &str) -> Vec<Value> {
@@ -729,12 +774,7 @@ mod tests {
     fn the_tables_write_a_row_for_each_event_by_its_sequence() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit, &local(), None).await;
-            let example = |event: &str, n: usize| -> Value {
-                let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join(format!("../../schema/v1/{event}.schema.json"));
-                let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-                file["examples"][n].clone()
-            };
+            let example = |event: &str, n: usize| example_of(1, event, n);
             let events = [
                 ("v1.Published", example("Published", 0)),
                 ("v1.Promoted", example("Promoted", 0)),
@@ -743,8 +783,11 @@ mod tests {
                 ("v1.Refused", example("Refused", 0)),
                 ("v1.Refused", example("Refused", 1)),
                 ("v1.Declared", example("Declared", 0)),
-                ("v1.PolicySigned", example("PolicySigned", 0)),
-                ("v1.PolicySigned", example("PolicySigned", 1)),
+                ("v3.PolicySigned", example_of(3, "PolicySigned", 0)),
+                ("v3.PolicySigned", example_of(3, "PolicySigned", 1)),
+                ("v3.Declared", example_of(3, "Declared", 0)),
+                ("v3.Refused", example_of(3, "Refused", 2)),
+                ("v2.ApplyStarted", example_of(2, "ApplyStarted", 0)),
             ];
             let inputs = events
                 .iter()
@@ -755,14 +798,14 @@ mod tests {
                 ("publishes", 1),
                 ("promotions", 2),
                 ("reports", 1),
-                ("refusals", 2),
-                ("policies", 1),
+                ("refusals", 3),
+                ("policies", 2),
                 ("signed_policies", 2),
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
             }
             let signed = rows(&store, "signed_policies");
-            let first = example("PolicySigned", 0);
+            let first = example_of(3, "PolicySigned", 0);
             assert_eq!(signed[0]["seq"], 8);
             assert_eq!(signed[1]["seq"], 9);
             for column in [
@@ -793,6 +836,12 @@ mod tests {
                 declared["installations"]
             );
             assert_eq!(json_of(&policies[0]["channels"]), declared["channels"]);
+            let gated = example_of(3, "Declared", 0);
+            assert_eq!(policies[1]["seq"], 10);
+            assert_eq!(json_of(&policies[1]["channels"]), gated["channels"]);
+            let refusals = rows(&store, "refusals");
+            assert_eq!(refusals[2]["seq"], 11);
+            assert_eq!(refusals[2]["act"], "policy");
         });
     }
 
@@ -826,10 +875,7 @@ mod tests {
             assert_eq!(kept.len(), 1, "{kept:?}");
             assert_eq!(kept[0]["version"], "0.2.0");
             assert_eq!(rows(&again, "policies"), Vec::<Value>::new());
-            let path =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Declared.schema.json");
-            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-            let declared = Event::read("v1.Declared", file["examples"][0].clone()).unwrap();
+            let declared = Event::read("v3.Declared", example_of(3, "Declared", 0)).unwrap();
             again.commit(vec![declared.input().unwrap()]).await.unwrap();
             let policies = rows(&again, "policies");
             assert_eq!(policies.len(), 1, "{policies:?}");
@@ -861,10 +907,7 @@ mod tests {
             let again = opened(&kit, &local(), None).await;
             assert_eq!(rows(&again, "publishes").len(), 1);
             assert_eq!(rows(&again, "signed_policies"), Vec::<Value>::new());
-            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../schema/v1/PolicySigned.schema.json");
-            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-            let signed = Event::read("v1.PolicySigned", file["examples"][0].clone()).unwrap();
+            let signed = Event::read("v3.PolicySigned", example_of(3, "PolicySigned", 0)).unwrap();
             again.commit(vec![signed.input().unwrap()]).await.unwrap();
             let held = rows(&again, "signed_policies");
             assert_eq!(held.len(), 1, "{held:?}");
@@ -1002,11 +1045,8 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit, &local(), None).await;
             let good = Event::Published(published()).input().unwrap();
-            let path =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Refused.schema.json");
-            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
             let mut refused: v1::Refused =
-                serde_json::from_value(file["examples"][0].clone()).unwrap();
+                serde_json::from_value(example_of(1, "Refused", 0)).unwrap();
             refused.words = String::new();
             let bad = EventInput::from(refused);
             let answer = store.commit(vec![good, bad]).await;
@@ -1020,10 +1060,7 @@ mod tests {
 
     #[test]
     fn an_event_under_the_key_of_before_is_refused_by_version_1() {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Reported.schema.json");
-        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        let reported = file["examples"][0].clone();
+        let reported = example_of(1, "Reported", 0);
         assert!(Event::read("v1.Reported", reported.clone()).is_ok());
         let mut before = reported;
         let named = before
@@ -1040,10 +1077,7 @@ mod tests {
 
     #[test]
     fn address_over_http_is_refused_by_version_1() {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Declared.schema.json");
-        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        let declared = file["examples"][0].clone();
+        let declared = example_of(1, "Declared", 0);
         assert!(Event::read("v1.Declared", declared.clone()).is_ok());
         let mut over_http = declared;
         over_http["installations"][0]["address"] = json!("http://site.acme.example");
@@ -1065,13 +1099,15 @@ mod tests {
 
     // Requirement: A Declared channel's gate holds to limits both ends check
 
+    /// Version 3 refuses a gate outside its limits, and an approver that
+    /// is no team; version 1 holds no gate at all, so a channel's gate
+    /// written at version 1 is refused
+    /// (a-stores-gate-records-use-the-gates-words,
+    /// a-released-schema-version-never-changes).
     #[test]
-    fn gate_outside_version_1_is_refused() {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Declared.schema.json");
-        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        let declared = file["examples"][0].clone();
-        assert!(Event::read("v1.Declared", declared.clone()).is_ok());
+    fn gate_outside_version_3_is_refused() {
+        let declared = example_of(3, "Declared", 0);
+        assert!(Event::read("v3.Declared", declared.clone()).is_ok());
         let stable = |mut declared: Value, key: &str, value: Value| {
             declared["channels"][1][key] = value;
             declared
@@ -1084,23 +1120,30 @@ mod tests {
                 json!([{ "kind": "vibe", "signers": ["qa"] }]),
             ),
             stable(declared.clone(), "approvers", json!([""])),
+            stable(declared.clone(), "approvers", json!(["mbr_7Q2"])),
+            stable(declared.clone(), "approvers", json!(["@"])),
         ] {
-            match Event::read("v1.Declared", outside.clone()) {
+            match Event::read("v3.Declared", outside.clone()) {
                 Err(weir_instance::Refused::Failed { name, .. }) => {
-                    assert_eq!(name, "v1.Declared", "{outside}");
+                    assert_eq!(name, "v3.Declared", "{outside}");
                 }
-                other => panic!("version 1 answered {other:?} for {outside}"),
+                other => panic!("version 3 answered {other:?} for {outside}"),
             }
         }
+        let gated_at_1 = stable(example_of(1, "Declared", 0), "policy", json!("manual"));
+        assert!(
+            Event::read("v1.Declared", gated_at_1).is_err(),
+            "version 1 read a channel's gate"
+        );
 
-        let no_one = stable(declared, "approvers", json!([""]));
+        let no_team = stable(declared, "approvers", json!(["mbr_7Q2"]));
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit, &local(), None).await;
             let good = Event::Published(published()).input().unwrap();
-            let bad = EventInput::from(serde_json::from_value::<v1::Declared>(no_one).unwrap());
+            let bad = EventInput::from(serde_json::from_value::<v3::Declared>(no_team).unwrap());
             let answer = store.commit(vec![good, bad]).await;
             let words = answer.expect_err("the commit was taken").to_string();
-            assert!(words.contains("v1.Declared"), "{words}");
+            assert!(words.contains("v3.Declared"), "{words}");
             assert!(words.contains("approvers"), "{words}");
             assert_eq!(rows(&store, "publishes").len(), 0);
             assert_eq!(rows(&store, "policies").len(), 0);
