@@ -4,7 +4,8 @@
 //! of it, the approvers it names or, none named, the signers a test lets
 //! claim a promotion (a-channel-move-is-signed-by-whoever-makes-it);
 //! which channels are auto and which manual, which come after
-//! installations, the givens it holds off, and the installations each
+//! installations, the installations each channel's followers see at a
+//! revision, the givens it holds off, and the installations each
 //! revision declares, as a test scripts it
 //! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers). A channel carries its
 //! component (a-channel-is-its-component-and-its-name), and the fake
@@ -21,14 +22,18 @@
 //! sets: the digest of no bytes, no root, no member and no first policy
 //! where it sets none
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! The policy for upstream packages is what a test sets, and otherwise
+//! the given, a fetch by each signer the test set, for every revision or
+//! for one, that may claim one
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
-    DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
+    given_upstream, AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations,
+    DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner,
+    Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, SignedOver,
 };
 
@@ -55,7 +60,8 @@ pub enum PolicyOp {
 /// channels marked auto, each with its prereleases, at every revision and
 /// at one, the
 /// installations each bound channel comes after and the signers that may
-/// report them, the givens held off, each with how it would move and its
+/// report them, the installations each channel's followers see at a
+/// revision, the givens held off, each with how it would move and its
 /// line, the installations each revision declares, by component and
 /// then name, the days cache entries are kept, at every revision and at
 /// one, the declarations, at every revision and at one, what a signature
@@ -69,6 +75,7 @@ pub struct PolicyState {
     auto_at: BTreeMap<(Revision, ChannelId), bool>,
     after: BTreeMap<ChannelId, Vec<InstallationName>>,
     reporters: Vec<NamedSigner>,
+    followers_see: BTreeMap<(Revision, ChannelId), Vec<InstallationName>>,
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
     installations: BTreeMap<Revision, Declared>,
     keeps: Option<u32>,
@@ -78,6 +85,8 @@ pub struct PolicyState {
     over: BTreeMap<Revision, SignedOver>,
     first: Option<Revision>,
     first_from: BTreeMap<Revision, Option<Revision>>,
+    signers: Vec<NamedSigner>,
+    signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
 }
 
 /// The installations one revision declares, by component and then name.
@@ -97,6 +106,7 @@ fn of(audience: &Audience) -> String {
         Audience::Acceptance => "a policy for acceptance".into(),
         Audience::Channel(channel) => format!("a policy for channel {channel}"),
         Audience::Layout => "a policy for a layout".into(),
+        Audience::Upstream => "a policy for upstream packages".into(),
     }
 }
 
@@ -119,6 +129,22 @@ impl FakePolicy {
         self.state()
             .at
             .insert((revision.clone(), audience), required);
+    }
+
+    /// The policy names `signers` at every revision, each with what it may
+    /// claim, from which the given for upstream packages takes each that
+    /// may claim a fetch
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub fn signers(&self, signers: &[NamedSigner]) {
+        self.state().signers = signers.to_vec();
+    }
+
+    /// The policy names `signers` at `revision`, over those it names at
+    /// every revision.
+    pub fn signers_at(&self, revision: &Revision, signers: &[NamedSigner]) {
+        self.state()
+            .signers_at
+            .insert(revision.clone(), signers.to_vec());
     }
 
     /// `channel`, where a policy is held for it, is auto at every
@@ -177,6 +203,20 @@ impl FakePolicy {
         state
             .every
             .insert(Audience::Channel(channel.clone()), required);
+    }
+
+    /// `channel`'s followers see `installations` at `revision`, in the
+    /// order named, answered as scripted, never checked
+    /// (a-follow-carries-where-the-publisher-runs-each-version).
+    pub fn followers_see_at(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installations: &[InstallationName],
+    ) {
+        self.state()
+            .followers_see
+            .insert((revision.clone(), channel.clone()), installations.to_vec());
     }
 
     /// `held` held off at every revision, moving as it says once
@@ -282,6 +322,9 @@ impl Policy for FakePolicy {
                 (Audience::Layout, scripted) if !s.reporters.is_empty() => {
                     Ok(with_reporters(scripted, &s.reporters))
                 }
+                (Audience::Upstream, None) => Ok(given_upstream(
+                    s.signers_at.get(revision).unwrap_or(&s.signers),
+                )),
                 (_, scripted) => scripted.ok_or_else(|| SeamError::absent(source, of(audience))),
             }
         })
@@ -293,8 +336,10 @@ impl Policy for FakePolicy {
     /// (a-channel-is-its-component-and-its-name): bound where its policy
     /// names a binding, and then coming after the installations the test
     /// scripted it after; auto where the test marked it so or scripted its
-    /// `after`, and manual otherwise; taking prereleases as marked. Its
-    /// shape is answered as scripted, never checked. Apart from them,
+    /// `after`, and manual otherwise; taking prereleases as marked; its
+    /// followers seeing the installations scripted for it at `revision`,
+    /// none where none are. Its shape is answered as scripted, never
+    /// checked. Apart from them,
     /// each given scripted held off, by name and then component, with how
     /// it would move and its line; an empty list where none is.
     fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
@@ -333,6 +378,11 @@ impl Policy for FakePolicy {
                         bound_to: required.bound_to().cloned(),
                         after,
                         prereleases: auto.copied().unwrap_or(false),
+                        followers_see: s
+                            .followers_see
+                            .get(&(revision.clone(), channel.clone()))
+                            .cloned()
+                            .unwrap_or_default(),
                     }
                 })
                 .collect();

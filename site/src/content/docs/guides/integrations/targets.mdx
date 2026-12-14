@@ -492,7 +492,7 @@ components, `--branch` for a governed branch other than `main`, and
 branch's landed head and the channel's head from its chain, and checks
 the head's move before the target is asked anything: its signer is one
 the channel's policy names for its kind of move, the promoters for the
-policy's move and the approvers for a person's; the policy's move was
+policy's move and the counted approvers' members for a person's; the policy's move was
 made by main's workflow in a run on the governed branch, and a person's
 in no CI job's run; it moves from where the move before it left the
 channel; for the policy's move, main's workflow built each artifact of
@@ -691,7 +691,6 @@ projections = { box-1 = "file", box-2 = "file" }
 [installations.boxes.first]
 channel = "stable"
 policy = "manual"
-approvers = ["deployer"]
 target.clan = { machine = "box-1", closure = "box-1" }
 
 # second comes after first: its own channel, second, bound to first,

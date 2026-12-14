@@ -7,20 +7,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ChannelId, ChannelName, Check, ClaimKind, Declarations, Digest, InstallationName, NamedSigner,
-    PolicyDigests, Revision, RootFile, SeamResult, SignerId,
+    PolicyDigests, Revision, RootFile, SeamResult,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
 /// check of a move asks first and which keep the name acceptance, though
 /// no act signs one (a-channel-move-is-signed-by-whoever-makes-it); a
 /// channel with its component (a-channel-is-its-component-and-its-name);
-/// or a consumer layout.
+/// a consumer layout; or the public packages a consumer reads through
+/// the pull-through cache
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
     Acceptance,
     Channel(ChannelId),
     Layout,
+    Upstream,
 }
 
 /// One claim a policy requires: its kind, the check it is for where it is
@@ -82,7 +85,11 @@ impl AskedOf {
 /// claim, so a consumer reads every claim through its file's signers
 /// alone where the file names one for it, and through its host's trusted
 /// signers only where the file names none
-/// (the-host-binds-its-seams-in-one-file).
+/// (the-host-binds-its-seams-in-one-file). The policy for upstream
+/// packages takes a layout's form: the claims a public package requires,
+/// each asked of its one artifact, whether it is the given, and the
+/// file's signers
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Required {
@@ -102,43 +109,128 @@ pub enum Required {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         signers: Vec<NamedSigner>,
     },
+    Upstream {
+        claims: Vec<RequiredClaim>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        given: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        signers: Vec<NamedSigner>,
+    },
 }
 
 fn is_false(given: &bool) -> bool {
     !given
 }
 
+/// The given policy for upstream packages, where a policy writes none:
+/// one fetch, asked of the package's artifact, by every one of `signers`
+/// that may claim a fetch, in their order, and by none where none may,
+/// so its reader reads the fetch through its host's trusted signers;
+/// marked as given, and carrying `signers`
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub fn given_upstream(signers: &[NamedSigner]) -> Required {
+    Required::Upstream {
+        claims: vec![RequiredClaim {
+            kind: ClaimKind::Fetch,
+            check: None,
+            installation: None,
+            signers: signers
+                .iter()
+                .filter(|s| s.kinds.contains(&ClaimKind::Fetch))
+                .cloned()
+                .collect(),
+            asked_of: AskedOf::Every,
+        }],
+        given: true,
+        signers: signers.to_vec(),
+    }
+}
+
+text! {
+    /// A team of the account, as a policy file names it in `approvers`:
+    /// `@` and its name (team, every-gate-names-its-approvers-as-members).
+    Team
+}
+
+impl Team {
+    /// `text` as a team where it is one: `@` and one character or more,
+    /// none of them `@` or white space, the form a store's schema checks
+    /// (a-stores-gate-records-use-the-gates-words).
+    pub fn parse(text: &str) -> Option<Team> {
+        let name = text.strip_prefix('@')?;
+        (!name.is_empty() && !name.chars().any(|c| c == '@' || c.is_whitespace()))
+            .then(|| Team::new(text))
+    }
+}
+
 /// Who may sign a person's move of a channel
-/// (a-channel-move-is-signed-by-whoever-makes-it): the approvers the
-/// channel's policy names, members each, or, where it names none, each
-/// member the policy lets claim a promotion, which are no approvers it
-/// names, since a person's move counts only through a member's signature
-/// (only-the-gate-accepts-or-promotes). A line narrows them and never
-/// widens them
+/// (a-channel-move-is-signed-by-whoever-makes-it): the teams of the
+/// account the channel's policy names as its approvers, or, where it
+/// names none, each member the policy lets claim a promotion, since a
+/// person's move counts only through a member's signature
+/// (only-the-gate-accepts-or-promotes,
+/// every-gate-names-its-approvers-as-members). timber reads no team's
+/// members, so a channel that names teams counts no member's signature,
+/// and a person's move of it is refused naming its teams
+/// (a-gate-counts-an-approval-only-from-its-teams). A line narrows them
+/// and never widens them
 /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Approvers {
-    /// The approvers the channel's policy names.
-    Named(Vec<NamedSigner>),
+    /// The teams the channel's policy names as its approvers, in the
+    /// order it names them.
+    Named(Vec<Team>),
     /// The channel names no approvers: each member the policy lets claim a
     /// promotion may sign a person's move of it.
     NoneNamed(Vec<NamedSigner>),
 }
 
 impl Approvers {
-    /// Each signer that may sign a person's move of the channel.
+    /// Each member whose signature counts for a person's move of the
+    /// channel: none where it names teams, whose members timber does not
+    /// read (a-gate-counts-an-approval-only-from-its-teams).
     pub fn signers(&self) -> &[NamedSigner] {
         match self {
-            Approvers::Named(signers) | Approvers::NoneNamed(signers) => signers,
+            Approvers::Named(_) => &[],
+            Approvers::NoneNamed(signers) => signers,
         }
     }
 
-    /// The approvers the channel's policy names; none where it names none.
-    pub fn named(&self) -> Option<&[NamedSigner]> {
+    /// The teams the channel's policy names; none where it names none.
+    pub fn named(&self) -> Option<&[Team]> {
         match self {
-            Approvers::Named(signers) => Some(signers),
+            Approvers::Named(teams) => Some(teams),
             Approvers::NoneNamed(_) => None,
+        }
+    }
+
+    /// Whether two answers name the same approvers: the same teams in any
+    /// order, or, where neither names any, the same members in any order,
+    /// each with the same listing and the same root. The kinds and checks
+    /// each member may claim are not compared, since every one may claim a
+    /// promotion of the channel. A list of teams and a list of members are
+    /// never the same.
+    pub fn same(&self, other: &Approvers) -> bool {
+        use std::collections::BTreeSet;
+        let key = |s: &NamedSigner| {
+            (
+                s.id.clone(),
+                s.verified_by.clone(),
+                s.root
+                    .as_ref()
+                    .map(|root| (root.name.clone(), crate::Digest::of(&root.bytes))),
+            )
+        };
+        match (self, other) {
+            (Approvers::Named(a), Approvers::Named(b)) => {
+                a.iter().collect::<BTreeSet<_>>() == b.iter().collect::<BTreeSet<_>>()
+            }
+            (Approvers::NoneNamed(a), Approvers::NoneNamed(b)) => {
+                a.iter().map(key).collect::<BTreeSet<_>>()
+                    == b.iter().map(key).collect::<BTreeSet<_>>()
+            }
+            _ => false,
         }
     }
 }
@@ -148,37 +240,46 @@ impl Required {
         match self {
             Required::Acceptance { claims }
             | Required::Channel { claims, .. }
-            | Required::Layout { claims, .. } => claims,
+            | Required::Layout { claims, .. }
+            | Required::Upstream { claims, .. } => claims,
         }
     }
 
     /// The channel of the same component this policy's channel is bound
-    /// to; never one for acceptance or a layout.
+    /// to; never one for acceptance, a layout or upstream packages.
     pub fn bound_to(&self) -> Option<&ChannelName> {
         match self {
             Required::Channel { bound_to, .. } => bound_to.as_ref(),
-            Required::Acceptance { .. } | Required::Layout { .. } => None,
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                None
+            }
         }
     }
 
     /// The channel's promoters, the signers that may sign the policy's
-    /// move of it, each with what it may claim; none for acceptance or a
-    /// layout, which nothing moves (offering-is-never-trusting).
+    /// move of it, each with what it may claim; none for acceptance, a
+    /// layout or upstream packages, which nothing moves
+    /// (offering-is-never-trusting).
     pub fn promoted_by(&self) -> &[NamedSigner] {
         match self {
             Required::Channel { promoted_by, .. } => promoted_by,
-            Required::Acceptance { .. } | Required::Layout { .. } => &[],
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                &[]
+            }
         }
     }
 
     /// Who may sign a person's move of this policy's channel, the
     /// approvers it names or, where it names none, each signer the policy
-    /// lets claim a promotion; none for acceptance or a layout, which
-    /// nothing moves (a-channel-move-is-signed-by-whoever-makes-it).
+    /// lets claim a promotion; none for acceptance, a layout or upstream
+    /// packages, which nothing moves
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
     pub fn approvers(&self) -> Option<&Approvers> {
         match self {
             Required::Channel { approvers, .. } => Some(approvers),
-            Required::Acceptance { .. } | Required::Layout { .. } => None,
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                None
+            }
         }
     }
 }
@@ -226,6 +327,14 @@ pub struct DeclaredChannel {
     pub after: Vec<InstallationName>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub prereleases: bool,
+    /// The installations of the channel's component that the channel's
+    /// followers see, in the policy's order, each once, and none where
+    /// it names none
+    /// (a-follow-carries-where-the-publisher-runs-each-version). The
+    /// policy carries them and acts on none of them: no move, apply,
+    /// check, publish or record of the drive's store reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followers_see: Vec<InstallationName>,
 }
 
 impl DeclaredChannel {
@@ -336,7 +445,7 @@ pub struct DeclaredInstallation {
     pub name: InstallationName,
     pub channel: ChannelId,
     pub waits: bool,
-    pub approvers: Vec<SignerId>,
+    pub approvers: Vec<Team>,
     pub target: Option<TargetTable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
@@ -456,7 +565,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{arbitrary, round_trip, ComponentName};
+    use crate::{arbitrary, round_trip, ComponentName, SignerId};
 
     proptest! {
         /// Each answer of the policy a surface prints or a claim carries,
@@ -521,6 +630,7 @@ mod tests {
             bound_to: None,
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         };
         assert_eq!(
             serde_json::to_value(&beta).unwrap(),
@@ -549,6 +659,7 @@ mod tests {
             bound_to: Some(ChannelName::new("us")),
             after: vec![InstallationName::new("us")],
             prereleases: false,
+            followers_see: vec![],
         };
         assert!(!eu.moves_on_publish() && eu.moves_on_reports());
         let canary = DeclaredChannel {
@@ -563,6 +674,49 @@ mod tests {
         for declared in [beta, stable, eu, canary] {
             round_trip(declared);
         }
+    }
+
+    /// A channel's followers see the installations the policy names, in
+    /// its order, written as `followers_see` only where it names any; a
+    /// channel written before reads as one whose followers see none
+    /// (a-follow-carries-where-the-publisher-runs-each-version).
+    #[test]
+    fn the_installations_a_channels_followers_see_are_written_as_the_policy_names_them() {
+        let stable = DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("stable")),
+            policy: PromotionPolicy::Manual,
+            bound_to: Some(ChannelName::new("beta")),
+            after: vec![],
+            prereleases: false,
+            followers_see: vec![
+                InstallationName::new("production"),
+                InstallationName::new("staging"),
+            ],
+        };
+        let json = serde_json::to_value(&stable).unwrap();
+        assert_eq!(
+            json["followers_see"],
+            json!(["production", "staging"]),
+            "{json}"
+        );
+        round_trip(stable.clone());
+
+        let none = DeclaredChannel {
+            followers_see: vec![],
+            ..stable.clone()
+        };
+        let json = serde_json::to_value(&none).unwrap();
+        assert!(json.get("followers_see").is_none(), "{json}");
+        round_trip(none.clone());
+
+        let before: DeclaredChannel = serde_json::from_value(json!({
+            "channel": { "component": null, "name": "stable" },
+            "policy": "manual",
+            "bound_to": "beta",
+        }))
+        .unwrap();
+        assert_eq!(before, none);
+        assert!(before.followers_see.is_empty());
     }
 
     #[test]
@@ -587,6 +741,50 @@ mod tests {
                 signers: vec![],
             }
         );
+    }
+
+    /// The policy for upstream packages reads back from its JSON still
+    /// marked as given, requiring a fetch asked of the package's
+    /// artifact, with the same signers
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    #[test]
+    fn an_upstream_policy_round_trips_through_json() {
+        let signer = |id: &str, kinds: Vec<ClaimKind>| NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("ssh-ed25519 {id}"),
+            kinds,
+            checks: vec![],
+            root: None,
+        };
+        let ci = signer("ci", vec![ClaimKind::Fetch]);
+        let laptop = signer("laptop", vec![ClaimKind::Provenance]);
+        let upstream = Required::Upstream {
+            claims: vec![RequiredClaim {
+                kind: ClaimKind::Fetch,
+                check: None,
+                installation: None,
+                signers: vec![ci.clone()],
+                asked_of: AskedOf::Every,
+            }],
+            given: true,
+            signers: vec![ci, laptop],
+        };
+        let json = serde_json::to_value(&upstream).unwrap();
+        assert_eq!(json["upstream"]["given"], json!(true), "{json}");
+        assert_eq!(
+            json["upstream"]["claims"][0]["kind"],
+            json!("fetch"),
+            "{json}"
+        );
+        assert!(
+            json["upstream"]["claims"][0].get("asked_of").is_none(),
+            "{json}"
+        );
+        assert_eq!(upstream.claims()[0].asked_of, AskedOf::Every);
+        assert_eq!(upstream.bound_to(), None);
+        assert!(upstream.promoted_by().is_empty());
+        assert_eq!(upstream.approvers(), None);
+        round_trip(upstream);
     }
 
     #[test]

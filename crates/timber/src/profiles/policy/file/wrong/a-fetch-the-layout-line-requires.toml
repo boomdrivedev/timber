@@ -1,0 +1,7 @@
+# A fetch required by [layout]: a fetch is required under [upstream] alone, since no version of the owner's carries one.
+[signers.box]
+ssh = "ssh-ed25519 BBBB"
+kinds = ["fetch"]
+
+[layout]
+require = [{ kind = "fetch", signers = ["box"] }]

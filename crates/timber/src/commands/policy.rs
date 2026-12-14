@@ -18,8 +18,8 @@
 //! the channels each change of them that waits is shown with who may sign
 //! it, the statement to sign in its JSON
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
-//! It is bound as status is, to the landing, the policy and the keeper's
-//! signed policies, shown as last read where the keeper answers them so,
+//! It is bound as status is, to the landing, the policy and the drive store's
+//! signed policies, shown as last read where the drive store answers them so,
 //! every signer profile verify-only to tell them; it binds no store, signs
 //! nothing and writes nothing
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
@@ -27,7 +27,7 @@
 //! `timber policy --signed <path>` records a member's signed policy: the
 //! file a Sigstore bundle holding it as a DSSE envelope, read as `timber
 //! promote --signed` reads a signed move, and handed to the core, which
-//! holds it through the keeper only where it would count; a file that is
+//! holds it through the drive store only where it would count; a file that is
 //! no such bundle is unreadable naming it, and the core is not asked
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 //! It reads the asker's time from the clock and hands it to the core.
@@ -178,8 +178,8 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     waiting(out, &channels.in_force)
 }
 
-/// How the keeper's signed policies were read, where it is not from the
-/// source: as last read, saying when, with the keeper's words, or the
+/// How the drive store's signed policies were read, where it is not from the
+/// source: as last read, saying when, with the drive store's words, or the
 /// answer that was not one
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 fn signed_policies(out: &mut dyn Write, read: &SeamResult<Read>) -> io::Result<()> {
@@ -297,9 +297,11 @@ fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()
 /// One channel, spelled, and how it moves, its policy first; then the
 /// claims its policy
 /// requires, its promoters, who may sign the policy's move of it, and who
-/// may sign a person's move of it, its counted approvers, each a member
-/// under its root, any member that may claim a promotion where they name
-/// none (a-channel-move-is-signed-by-whoever-makes-it,
+/// may sign a person's move of it: a member of the teams its counted
+/// approvers name, which timber does not read, so no one counts
+/// (a-gate-counts-an-approval-only-from-its-teams), or any member that
+/// may claim a promotion where they name none
+/// (a-channel-move-is-signed-by-whoever-makes-it,
 /// only-the-gate-accepts-or-promotes,
 /// a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
 /// or its policy's or its counted policy's own answer
@@ -329,7 +331,10 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
             };
             let approvers = match counted.approvers.named() {
                 None | Some([]) => "any member that may claim a promotion".to_string(),
-                Some(approvers) => members(approvers),
+                Some(teams) => format!(
+                    "a member of {}, and timber reads no team's members, so no one counts",
+                    render::ids(teams)
+                ),
             };
             writeln!(out, "    signed for a person by {approvers}")
         }
@@ -355,25 +360,6 @@ fn claim(claim: &RequiredClaim) -> String {
         claim.kind.name(),
         signers(&claim.signers)
     )
-}
-
-/// Approvers by their names, each member with its member id and the root
-/// it is listed under, as `chuck (member mbr_7Q2 under acme)` (143).
-fn members(approvers: &[NamedSigner]) -> String {
-    approvers
-        .iter()
-        .map(|s| match &s.root {
-            Some(root) => {
-                let member = s
-                    .verified_by
-                    .strip_suffix(&format!("@{}", root.name))
-                    .unwrap_or(&s.verified_by);
-                format!("{} (member {member} under {})", s.id, root.name)
-            }
-            None => s.id.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// Signers by their names, or no signer.

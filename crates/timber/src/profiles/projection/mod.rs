@@ -10,6 +10,7 @@ pub mod file;
 pub mod image;
 pub mod moon_cache;
 pub mod npm;
+mod upstream;
 
 use std::collections::BTreeMap;
 use std::fs;

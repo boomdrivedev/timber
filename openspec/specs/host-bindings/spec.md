@@ -84,7 +84,7 @@ nothing: a file that is there is never guessed past.
 #### Scenario: No file
 
 - **WHEN** `timber verify <version>` runs on a host with no bindings file
-- **THEN** it is bound to the given layout, the landing the repository is set up for over the given landing remote, the git ref ledger on that remote and the host key verify-only, and no bindings file is written
+- **THEN** it is bound to the given layout, the landing the repository is set up for over the given landing remote, the drive store of the drive's store and the host key verify-only, and no bindings file is written
 
 #### Scenario: Two landings named
 
@@ -125,9 +125,10 @@ bound to the policy file at the landed revision (C.10).
 publish and push SHALL make the layout the host binds, the one the file
 names or the given one, when its path is missing or an empty directory,
 and write into it thereafter; push SHALL need no `[signing]`, since it
-signs nothing. verify, status, sync and rebuild SHALL never make or
-write a layout (60, core.32): verify over a layout that is not there
-SHALL answer unreadable with the operating system's words.
+signs nothing. verify, status, sync and rebuild SHALL never make a
+layout, and only sync's binding writes into one, what a fetch keeps (60,
+core.32): verify over a layout that is not there SHALL answer unreadable
+with the operating system's words.
 
 #### Scenario: The first publish on a laptop
 
@@ -158,6 +159,11 @@ SHALL answer unreadable with the operating system's words.
 
 - **WHEN** rebuild runs while the layout path the file names does not exist
 - **THEN** it exits 3 naming the layout, and no directory is made
+
+#### Scenario: A fetch into no layout
+
+- **WHEN** sync must fetch a public package on a host whose file names `[cache.npm]` and a layout path that does not exist
+- **THEN** the pin is answered unreadable naming the layout, and no directory is made
 
 ### Requirement: A laptop publishes a sluice landing from the installed binary
 
@@ -302,7 +308,7 @@ Where the host holds no bindings file, status SHALL be bound as 118
 binds such a host, of what status asks: the landing, sluice where the
 repository's own tree holds `.config/sluice.toml` and the plain branch
 otherwise, with the remote `origin` where the repository has one and no
-remote where it has none; the keeper to timber's store for the drive;
+remote where it has none; the drive store to timber's store for the drive;
 the policy from the repository; the given layout as the store; and the
 signer profiles verify-only, reaching no service (60, 92, 118, C.5,
 C.6).
@@ -310,7 +316,7 @@ C.6).
 #### Scenario: A clone with no bindings file
 
 - **WHEN** status is bound on a host with no bindings file, in a clone with a remote `origin`
-- **THEN** the landing is the plain branch read from `origin`, the keeper the drive's store, and no layout or key is made
+- **THEN** the landing is the plain branch read from `origin`, the drive store the drive's store, and no layout or key is made
 
 #### Scenario: A repository set up for sluice
 
@@ -326,7 +332,7 @@ C.6).
 
 Where the host's bindings file is there, status SHALL be bound to its
 `[landing]`, its `[store]` or the given layout, opened and never made,
-and the keeper of the drive's store; it SHALL need no `[signing]` (60,
+and the drive store of the drive's store; it SHALL need no `[signing]` (60,
 118).
 
 #### Scenario: A file naming a landing and no ledger
@@ -343,7 +349,7 @@ and the keeper of the drive's store; it SHALL need no `[signing]` (60,
 
 A host with no bindings file SHALL be bound, for every command that
 reads one, status among them, as if its file were empty: the store, the
-landing and the signer each bound to its given binding, the keeper to
+landing and the signer each bound to its given binding, the drive store to
 timber's store for the command's drive, and nothing answered absent for
 the file or any table of it (118). A host where neither
 `XDG_CONFIG_HOME` nor `HOME` is set SHALL still answer absent naming
@@ -410,7 +416,7 @@ directory (C.8).
 #### Scenario: A written landing with no remote
 
 - **WHEN** the file names `[landing] branch = {}` and no `[ledger]`, in a checkout whose remote is `origin`
-- **THEN** the landing reads the repository's own branches, `origin` is not read, and the keeper answers each operation unreadable naming the landing's remote, which names no repository
+- **THEN** the landing reads the repository's own branches, `origin` is not read, and the drive store answers each operation unreadable naming the landing's remote, which names no repository
 
 #### Scenario: A written landing's remote carries the given ledger
 
@@ -621,7 +627,7 @@ opening's words. Status SHALL write nothing to bind the given bindings
 #### Scenario: A clone with no remote and no layout
 
 - **WHEN** status is bound on a host with no bindings file and no given layout, in a clone with no remote
-- **THEN** the landing is the plain branch and the ledger the git ref, each with no remote, and no file or directory is made
+- **THEN** the landing is the plain branch with no remote, the drive store answers each operation unreadable naming the landing's remote, and no file or directory is made
 
 ### Requirement: The given store is the layout in the data directory
 
@@ -680,30 +686,30 @@ none, since a layout places no name by repository (C.1, C.2).
 - **WHEN** a host bound to a layout publishes
 - **THEN** the binding answers no root
 
-### Requirement: A root left is bound with the host's store and ledger
+### Requirement: A root left is bound with the host's store and drive store
 
 Asked for a root the repository left, a binding to a registry SHALL
 bind a registry store for it under the same registry and root, reading
-past a mark naming the bound repository, and the keeper of the drive's
+past a mark naming the bound repository, and the drive store of the drive's
 store for the root left's repository, whose chains are its own apart
 from the bound root's (61, 62).
 
 #### Scenario: A root left with the store ledger
 
 - **WHEN** a host binds the root left `acme/app` while bound to `acme/site`
-- **THEN** its store reads `<root>/acme/app`, and its keeper reads the chains of `acme/app` in the drive's store, leaving `acme/site`'s as they were
+- **THEN** its store reads `<root>/acme/app`, and its drive store reads the chains of `acme/app` in the drive's store, leaving `acme/site`'s as they were
 
 #### Scenario: A root left with the git ref ledger
 
 - **WHEN** a host whose file names no `[ledger]` binds the root left `acme/app`
-- **THEN** its keeper reads the chains of `acme/app` in the drive's store, and no ledger ref of the repository is read
+- **THEN** its drive store reads the chains of `acme/app` in the drive's store, and no ref under `refs/timber/ledger/` of the repository is read
 
 ### Requirement: Prune binds the landing, the policy and the store's cache alone
 
 The binding for prune SHALL hold the landing and the policy as the file
 names them or as given, and the store bound for the build profile's
 cache repository as a push's is, a layout opened and never made. The
-keeper, the signers, the projections and the targets SHALL each be
+drive store, the signers, the projections and the targets SHALL each be
 absent naming the binding, and no signer reached (145, 135).
 
 #### Scenario: A registry's binding for prune
@@ -769,7 +775,7 @@ a-channel-move-is-signed-by-whoever-makes-it).
 ### Requirement: `timber follow` binds the host's signer to sign each move
 
 `timber follow` SHALL be bound by the landing and the policy as the file
-names them or as given, the store opened and never made, the keeper of
+names them or as given, the store opened and never made, the drive store of
 the drive's store, and the host's signer to sign each move, the one
 `[signing]` names or else the given host key, every other signer
 profile verify-only (118, C.8,
@@ -963,7 +969,7 @@ host signs as one, and nothing SHALL be read or written
 `timber promote`, asked or recording a signed move, SHALL bind no
 signer to sign: every signer profile verify-only, `[signing]` and the
 given host key neither read nor made for it, beside the landing, the
-policy, the store opened and never made, and the keeper of the drive's
+policy, the store opened and never made, and the drive store of the drive's
 store (`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A host with no bindings file records a member's move
@@ -1029,3 +1035,75 @@ are read and each installation is answered from its copy (61).
 
 - **WHEN** status is bound by a file whose `[store]` names a layout that is not there, and the host's copy holds an installation's reports
 - **THEN** that installation is answered from the copy, and the channels are read
+
+### Requirement: The file names an upstream for each ecosystem the pull-through cache serves
+
+The file SHALL name the upstream of each ecosystem the pull-through
+cache serves in a table of its own, `[cache.npm]` and `[cache.cargo]`,
+each holding `upstream` alone: npm's an `https://` or `http://` address
+of an npm registry, Cargo's a `sparse+https://` or `sparse+http://`
+address of a sparse index ending in `/`
+(`timber-reads-public-packages-through-a-pull-through-cache`).
+
+#### Scenario: Two upstreams named
+
+- **WHEN** the file names `[cache.npm]` with `upstream = "https://registry.npmjs.org"` and `[cache.cargo]` with `upstream = "sparse+https://index.crates.io/"`
+- **THEN** sync's binding carries both upstreams, each for its ecosystem, as written
+
+### Requirement: A `[cache]` table outside its form is unreadable
+
+A `[cache]` that is no table of tables, a table under it naming an
+ecosystem other than `npm` or `cargo`, a key other than `upstream`, or an
+`upstream` outside its ecosystem's form SHALL make the file unreadable
+naming the file and the table, as a broken file is, binding no given in
+its place (58, 59, `a-bindings-table-left-out-is-bound-to-its-given`).
+
+#### Scenario: An ecosystem the pull-through cache does not serve
+
+- **WHEN** the file names `[cache.pypi]` with an upstream
+- **THEN** every command answers unreadable naming the file and `[cache.pypi]`, saying the pull-through cache serves `npm` and `cargo`, and nothing is read or written
+
+#### Scenario: A Cargo upstream that is no sparse index
+
+- **WHEN** the file's `[cache.cargo]` names `upstream = "https://github.com/rust-lang/crates.io-index"`
+- **THEN** every command answers unreadable naming the file and `[cache.cargo]`, saying its upstream is a `sparse+` address ending in `/`
+
+#### Scenario: A credential beside the upstream
+
+- **WHEN** the file's `[cache.npm]` names `token` beside `upstream`
+- **THEN** every command answers unreadable naming the file and `[cache.npm]`, and nothing is read or written
+
+### Requirement: A `[cache]` the file leaves out binds no upstream
+
+An ecosystem the file names no `[cache.<ecosystem>]` for, and every
+ecosystem on a host with no file, SHALL be bound to no upstream, so the
+host fetches nothing of it and reaches no registry of its own accord
+(118, `a-bindings-table-left-out-is-bound-to-its-given`).
+
+#### Scenario: No file
+
+- **WHEN** sync runs on a host with no bindings file, in a checkout whose lockfile pins a package the registry does not hold
+- **THEN** sync's binding carries no upstream, and nothing is fetched
+
+#### Scenario: One ecosystem named
+
+- **WHEN** the file names `[cache.npm]` alone
+- **THEN** sync's binding carries npm's upstream, and none for Cargo
+
+### Requirement: Sync and a served miss alone carry the upstreams and sign a fetch
+
+The binding SHALL carry the upstreams to sync, and to the host's serving
+process's render on a miss, alone, each with the signer `[signing]`
+names bound to sign a fetch claim; every other command SHALL read the
+`[cache]` tables only to answer the file unreadable where one is broken
+(118, 60).
+
+#### Scenario: Upstreams carried to sync alone
+
+- **WHEN** the file names `[signing]` for `box` and `[cache.npm]`, and verify, status and sync are bound
+- **THEN** sync's binding carries npm's upstream and `box` to sign a fetch, and verify's and status's carry no upstream
+
+#### Scenario: Upstreams and no signer
+
+- **WHEN** the file names `[cache.npm]` and no `[signing]`, and sync is bound
+- **THEN** the binding carries npm's upstream and no signer that signs, and no given host key is read or made

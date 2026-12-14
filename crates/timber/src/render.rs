@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use serde_json::Value;
 use timber_core::{answer_json, Told, Waits};
-use timber_seams::{SeamError, SeamResult, SignerId};
+use timber_seams::{SeamError, SeamResult};
 use weir_resident::store::DriveId;
 
 /// An answer.
@@ -115,7 +115,7 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()>
         if let Some(words) = &r.unrecorded {
             writeln!(
                 out,
-                "{indent}the keeper did not record the refusal: {words}"
+                "{indent}the drive store did not record the refusal: {words}"
             )?;
         }
     }
@@ -202,12 +202,12 @@ pub fn waits(
 }
 
 /// Signers by their ids, or no one.
-pub fn ids(ids: &[SignerId]) -> String {
+pub fn ids<T: std::fmt::Display>(ids: &[T]) -> String {
     if ids.is_empty() {
         return "no one".into();
     }
     ids.iter()
-        .map(SignerId::as_str)
+        .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(", ")
 }

@@ -9,15 +9,18 @@
 //! version, held or asked of the core
 //! (sync-renders-each-ecosystems-own-layout-under-the-policy,
 //! a-layout-holds-only-versions-its-policy-satisfies,
-//! an-address-a-client-records-names-no-host-and-no-owner).
+//! an-address-a-client-records-names-no-host-and-no-owner); and one
+//! version fetched from an upstream the rig serves in its ecosystem's form
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::cell::RefCell;
 
 use timber_core::paths_hold;
 use timber_seams::{
-    Artifact, ArtifactMeta, BuildId, CacheEntry, Component, ComponentName, Contents, Digest, Holds,
-    Layout, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Request, Requirement, Response,
-    Seam, SeamError, SeamResult, Source, Version, Why,
+    Artifact, ArtifactMeta, BuildId, CacheEntry, Checksum, Component, ComponentName, Contents,
+    Digest, Ecosystem, EcosystemName, Holds, Layout, Output, PackAt, Packed, Pin, Pinned,
+    Projection, Range, Request, Requirement, Response, Seam, SeamError, SeamResult, Source,
+    Upstream, Version, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -100,7 +103,47 @@ pub trait ProjectionRig: Rig {
     /// The projection made unreachable, every operation answering
     /// unreadable, and the words it answers with.
     fn unreachable(&self) -> String;
+
+    /// Whether the projection fetches from an upstream; one that fetches
+    /// from none answers absent naming fetching
+    /// (timber-reads-public-packages-through-a-pull-through-cache). None
+    /// by default.
+    fn fetches(&self) -> bool {
+        false
+    }
+
+    /// The upstream the rig serves in its ecosystem's form, holding one
+    /// version and lacking another; asked only where the projection
+    /// fetches.
+    fn upstream(&self) -> RigUpstream {
+        unreachable!("a rig whose projection fetches nothing serves no upstream")
+    }
+
+    /// The rig's upstream made to answer its listing with a server error
+    /// carrying [`UPSTREAM_DOWN`]; asked only where the projection
+    /// fetches.
+    fn upstream_down(&self) {
+        unreachable!("a rig whose projection fetches nothing serves no upstream")
+    }
 }
+
+/// An upstream a rig serves: its address as a host binds it, the
+/// ecosystem it serves, the one version it holds with that version's
+/// bytes as served, the address they are read from and the checksum the
+/// upstream gives for them, and a version of the same name it does not
+/// list (timber-reads-public-packages-through-a-pull-through-cache).
+pub struct RigUpstream {
+    pub upstream: Upstream,
+    pub ecosystem: Ecosystem,
+    pub held: Pinned,
+    pub bytes: Vec<u8>,
+    pub address: String,
+    pub checksum: Checksum,
+    pub lacked: Pinned,
+}
+
+/// The words a rig's upstream answers its listing with once it is down.
+pub const UPSTREAM_DOWN: &str = "upstream down";
 
 pub fn scenarios() -> Vec<Scenario<dyn ProjectionRig>> {
     vec![
@@ -200,6 +243,24 @@ pub fn scenarios() -> Vec<Scenario<dyn ProjectionRig>> {
             plays: None,
             cites: &[49],
             run: one_base_two_places,
+        },
+        Scenario {
+            name: "a version the upstream holds, fetched",
+            plays: None,
+            cites: &[84],
+            run: a_version_the_upstream_holds_fetched,
+        },
+        Scenario {
+            name: "a version the upstream lacks, absent",
+            plays: None,
+            cites: &[84, 58],
+            run: a_version_the_upstream_lacks_absent,
+        },
+        Scenario {
+            name: "an upstream that answers an error, unreadable",
+            plays: None,
+            cites: &[59],
+            run: an_upstream_that_answers_an_error_unreadable,
         },
     ]
 }
@@ -748,4 +809,96 @@ fn one_base_two_places(rig: &dyn ProjectionRig) {
         [],
         "serving what the layouts hold asked the core"
     );
+}
+
+/// Not applicable to a projection that fetches from no upstream, once it
+/// answers a fetch absent naming fetching
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn not_fetched(rig: &dyn ProjectionRig) {
+    if rig.fetches() {
+        return;
+    }
+    let pin = Pinned {
+        name: EcosystemName::new("left-pad"),
+        version: Version::new("1.3.0"),
+    };
+    absent(
+        rig.projection()
+            .fetch(&Upstream::new("http://127.0.0.1:9/"), &pin),
+        Seam::Projection,
+        "fetching",
+        "fetch of a projection that fetches from no upstream",
+    );
+    not_applicable("the projection fetches from no upstream");
+}
+
+fn a_version_the_upstream_holds_fetched(rig: &dyn ProjectionRig) {
+    not_fetched(rig);
+    let served = rig.upstream();
+    let fetched = ok(
+        rig.projection().fetch(&served.upstream, &served.held),
+        "the fetch of a version the upstream holds",
+    );
+    assert!(
+        fetched.bytes == served.bytes,
+        "the fetch answered {} bytes, not the {} the upstream served",
+        fetched.bytes.len(),
+        served.bytes.len()
+    );
+    assert_eq!(
+        fetched.address, served.address,
+        "the fetch named another address than the one it read"
+    );
+    assert_eq!(
+        fetched.checksum, served.checksum,
+        "the fetch answered another checksum than the upstream's"
+    );
+    assert_eq!(
+        (
+            fetched.meta.ecosystem(),
+            fetched.meta.name(),
+            fetched.meta.version()
+        ),
+        (&served.ecosystem, &served.held.name, &served.held.version),
+        "the fetch's metadata names another version"
+    );
+}
+
+fn a_version_the_upstream_lacks_absent(rig: &dyn ProjectionRig) {
+    not_fetched(rig);
+    let served = rig.upstream();
+    match rig.projection().fetch(&served.upstream, &served.lacked) {
+        Err(SeamError::Absent(a)) => {
+            assert_eq!(a.source.seam, Seam::Projection, "{a:?}");
+            for part in [
+                served.lacked.name.as_str(),
+                served.lacked.version.as_str(),
+                served.upstream.as_str().trim_end_matches('/'),
+            ] {
+                assert!(
+                    a.what.contains(part),
+                    "the absence of a version the upstream lacks names no {part}: {a:?}"
+                );
+            }
+        }
+        other => panic!("the fetch of a version the upstream lacks answered {other:?}, not absent"),
+    }
+}
+
+fn an_upstream_that_answers_an_error_unreadable(rig: &dyn ProjectionRig) {
+    not_fetched(rig);
+    let served = rig.upstream();
+    rig.upstream_down();
+    match rig.projection().fetch(&served.upstream, &served.held) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Projection, "{u:?}");
+            assert!(
+                u.said.as_deref().is_some_and(|said| said.contains(UPSTREAM_DOWN)),
+                "the fetch from an upstream that answered an error does not carry {UPSTREAM_DOWN:?} verbatim: {u:?}"
+            );
+        }
+        other => panic!(
+            "the fetch from an upstream that answered an error answered {other:?}, not unreadable"
+        ),
+    }
 }

@@ -21,7 +21,7 @@ person's move counts under it.
 
 #### Scenario: The first policy that lists a member
 
-- **WHEN** the branch's first policy lists `main`, a workflow, alone, a later revision lists `chuck` as a member that may claim a promotion and as `stable`'s approver, and `chuck` signs a move of `stable`
+- **WHEN** the branch's first policy lists `main`, a workflow, alone, a later revision lists `chuck` as a member that may claim a promotion, `stable` naming no approvers, and `chuck` signs a move of `stable`
 - **THEN** the later revision is the first policy, `chuck`'s move counts, and no signed policy is asked for
 
 #### Scenario: A line where no policy lists a member
@@ -32,11 +32,12 @@ person's move counts under it.
 ### Requirement: A later policy counts as it lands where its approvers are the counted ones
 
 A later policy SHALL count for a channel as it lands where its approvers
-of the channel are the counted approvers. Two lists of approvers are the
-same where they hold the same signers, in any order, each with the same
-listing, the same root name and the same digest of its root's file. Each
-part of the policy other than a channel's approvers SHALL count as it
-lands.
+of the channel are the counted approvers. Two lists are the same where
+they name the same teams in any order, or, both naming none, hold the
+same members in any order, each with the same listing, root name and
+digest of its root's file. A list of teams and one of members are never
+the same. Each part of the policy other than a channel's approvers SHALL
+count as it lands.
 
 #### Scenario: A claim required as it lands
 
@@ -45,17 +46,23 @@ lands.
 
 #### Scenario: The approvers written in another order
 
-- **WHEN** `stable`'s counted approvers are `chuck` and `dana`, and a revision lands naming `approvers = ["dana", "chuck"]` with each listing and root as before
+- **WHEN** `stable`'s counted approvers are the teams `@release` and `@ops`, and a revision lands naming `approvers = ["@ops", "@release"]`
+- **THEN** that revision's policy counts for `stable` as it lands, and no change waits
+
+#### Scenario: The members listed in another order
+
+- **WHEN** `stable` names no approvers, its counted approvers are the members `chuck` and `dana`, and a revision lands listing `dana` before `chuck`, each with its listing and root as before
 - **THEN** that revision's policy counts for `stable` as it lands, and no change waits
 
 ### Requirement: A change of a channel's approvers counts once a counted approver signs it
 
 A later policy whose approvers of a channel differ from the counted
-approvers SHALL count for that channel only once the keeper holds a signed
-policy over it. A member among the counted approvers must have signed it,
-and the signer seam must tell it under the counted policy's roots. Each of
-these is such a change: an approver added, an approver removed, an
-approver listed by another member, and a root file of an approver changed.
+approvers SHALL count for that channel only once the drive store holds a
+signed policy over it, signed by a member among the counted approvers
+and told under the counted policy's roots. Such a change is an approver
+added or removed, one listed by another member, or an approver's root
+file changed. Counted teams count no member, so no signed policy counts
+for them (`a-gate-counts-an-approval-only-from-its-teams`).
 
 #### Scenario: An approver added, unsigned
 
@@ -64,7 +71,7 @@ approver listed by another member, and a root file of an approver changed.
 
 #### Scenario: An approver added, signed by a counted approver
 
-- **WHEN** `stable`'s counted approver is `chuck`, a revision lands that adds `alice`, the keeper holds `chuck`'s signed policy over that revision, and `alice` signs a move of `stable`
+- **WHEN** `stable`'s counted approver is `chuck`, a revision lands that adds `alice`, the drive store holds `chuck`'s signed policy over that revision, and `alice` signs a move of `stable`
 - **THEN** the move counts, and no change waits for `stable`
 
 #### Scenario: An approver removed, unsigned
@@ -79,8 +86,13 @@ approver listed by another member, and a root file of an approver changed.
 
 #### Scenario: A signed policy by a signer who is no counted approver
 
-- **WHEN** `stable`'s counted approver is `chuck`, a revision lands that adds `alice`, and the keeper holds a signed policy over it that `alice` alone signed
+- **WHEN** `stable`'s counted approver is `chuck`, a revision lands that adds `alice`, and the drive store holds a signed policy over it that `alice` alone signed
 - **THEN** that signed policy counts for nothing, and `chuck` alone may sign a move of `stable`
+
+#### Scenario: A change of a channel that names a team
+
+- **WHEN** `stable`'s counted approvers are the team `@release`, a revision lands naming `@ops` in its place, and `chuck`, a member, signs a policy over it
+- **THEN** that signed policy counts for nothing, and the change waits with no member who may sign it
 
 ### Requirement: A channel that a policy does not declare has its members as approvers
 
@@ -91,7 +103,7 @@ later with approvers of its own is a change of them.
 
 #### Scenario: A channel declared later
 
-- **WHEN** the counted policy declares no `edge` and lets `chuck` alone among members claim a promotion, and a revision lands declaring `edge` with `approvers = ["alice"]`
+- **WHEN** the counted policy declares no `edge` and lets `chuck` alone among members claim a promotion, and a revision lands declaring `edge` with `approvers = ["@release"]`
 - **THEN** `edge`'s counted approver is `chuck`, its change waits for `chuck`'s signature, and a move of `edge` that `alice` signs is refused
 
 #### Scenario: A channel declared later with no approvers
@@ -99,9 +111,9 @@ later with approvers of its own is a change of them.
 - **WHEN** the counted policy declares no `edge` and lets `chuck` claim a promotion, and a revision lands declaring `edge` with no approvers and with the members as before
 - **THEN** `edge`'s approvers are the counted ones, and its policy counts as it lands
 
-### Requirement: Signed policies count in the order the keeper holds them
+### Requirement: Signed policies count in the order the drive store holds them
 
-Each check SHALL take the signed policies in the order the keeper recorded
+Each check SHALL take the signed policies in the order the drive store recorded
 them, each as of its record. A signed policy SHALL count for a channel
 only where its revision is landed, comes after the revision that the first
 policy and the signed policies before it leave counted on the head's line,
@@ -116,12 +128,12 @@ count SHALL be passed over.
 
 #### Scenario: A signed policy over a revision before the counted one
 
-- **WHEN** `stable`'s counted policy is at revision B through `chuck`'s signed policy over B, and the keeper then holds `chuck`'s signed policy over revision A, which B reaches
+- **WHEN** `stable`'s counted policy is at revision B through `chuck`'s signed policy over B, and the drive store then holds `chuck`'s signed policy over revision A, which B reaches
 - **THEN** the signed policy over A is passed over, and `stable`'s counted policy stays at B
 
 ### Requirement: A held signed policy counts as of its record
 
-A signed policy that counted as the keeper held it SHALL count still where
+A signed policy that counted as the drive store held it SHALL count still where
 a revision that lands after it names again the approvers it replaced. That
 revision is a change of the counted approvers, which waits.
 
@@ -136,7 +148,9 @@ Where the head's approvers of a channel differ from its counted approvers,
 the change SHALL wait. Each check of a person's move of that channel SHALL
 count the move through the counted approvers. Each check SHALL name the
 change: the head's revision, the policy's digest, each approver it adds,
-removes or changes, and the counted approvers who may sign it.
+removes or changes by the name the policy gives it, a team as
+`@<name>`, and the counted members who may sign it, none where the
+counted approvers are teams.
 
 #### Scenario: The ask names the change
 
@@ -167,14 +181,14 @@ statement.
 A signed policy that is given to be recorded SHALL be read as a claim of
 the kind `policy_change` at a landed revision. Its claim must name the
 digests of that revision's policy and roots. It SHALL be held through the
-keeper only where, once held, it would count for at least one channel that
+drive store only where, once held, it would count for at least one channel that
 is in force at the landed head. Otherwise it SHALL be refused, naming why,
 and nothing SHALL be recorded.
 
 #### Scenario: A counted approver's signed policy recorded
 
 - **WHEN** `stable`'s change adding `alice` waits, and `chuck`, its counted approver, signs the statement and it is recorded
-- **THEN** the keeper holds the signed policy as made, and the answer names `stable` as the channel it counts for
+- **THEN** the drive store holds the signed policy as made, and the answer names `stable` as the channel it counts for
 
 #### Scenario: A signed policy by a signer who is no counted approver
 
@@ -225,25 +239,25 @@ each check counts a held signed policy for every channel.
 - **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice`, revision B adds `dana`, and `chuck`'s signed policy over A is recorded with B as the head
 - **THEN** it is held, naming `stable`, the counted policy of `stable` is at A with `alice` and `chuck`, and B's change waits
 
-### Requirement: A check reads the signed policies from the keeper's source
+### Requirement: A check reads the signed policies from the drive store's source
 
 Each act that counts a person's move SHALL read the signed policies from
-the keeper. Where the keeper answers them as last read, the act SHALL be
-unreadable, naming the signed policies and the keeper's words, as it is
+the drive store. Where the drive store answers them as last read, the act SHALL be
+unreadable, naming the signed policies and the drive store's words, as it is
 for a chain read as last read. No act SHALL call a service to read them.
 
 #### Scenario: Signed policies read as last read at an apply
 
-- **WHEN** the keeper's source cannot be reached and it answers the signed policies as last read, and an installation on `stable` is applied
-- **THEN** the apply is unreadable, naming the signed policies and the keeper's words, and the target is asked nothing
+- **WHEN** the drive store's source cannot be reached and it answers the signed policies as last read, and an installation on `stable` is applied
+- **THEN** the apply is unreadable, naming the signed policies and the drive store's words, and the target is asked nothing
 
 ### Requirement: A refused record of a signed policy is recorded
 
-A refused record of a signed policy SHALL be recorded through the keeper
+A refused record of a signed policy SHALL be recorded through the drive store
 as a refusal of the act `policy`, naming the branch, and the revision that
 the signed policy names where it was read.
 
 #### Scenario: A refusal recorded
 
 - **WHEN** a signed policy by a signer who is no counted approver is refused
-- **THEN** the keeper holds a refusal of the act `policy` naming the branch and the revision, with the refusal's words
+- **THEN** the drive store holds a refusal of the act `policy` naming the branch and the revision, with the refusal's words

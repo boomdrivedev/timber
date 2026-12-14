@@ -3,7 +3,7 @@
 **Phase 1 is built: v0.6.0 holds its six bolts.** It publishes a
 landing as a signed version in a store you own, replays what the
 landing's checks built from the same store, moves each channel by a
-move whoever makes it signs, held in a signed ledger, serves npm and
+move whoever makes it signs, held in the channel's promotion chain, serves npm and
 Cargo from it under a policy, and pushes a version to a Nix fleet. The design is settled in
 [boomdrivedev/blueprints](https://github.com/boomdrivedev/blueprints); the
 [roadmap](https://timber.dev/roadmap/) says what each

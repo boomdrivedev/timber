@@ -62,7 +62,7 @@ a version to publish (21, core.13).
 ### Requirement: Status needs no seam
 
 `timber status` SHALL answer in any checkout of a repository, bound to
-the landing, the policy and the keeper alone, by the host's bindings
+the landing, the policy and the drive store alone, by the host's bindings
 file or, where the host has none, as 118 binds a host with no file, and
 SHALL ask no store, signer or target (60). It SHALL take `--branch` (by
 default `main`) for the channels, `--component` to narrow both parts,
@@ -86,7 +86,7 @@ default `main`) for the channels, `--component` to narrow both parts,
 ### Requirement: A host with no bindings file is bound to the defaults
 
 A host with no bindings file SHALL be bound as 118 binds it, to the
-given store, landing and its remote, and signer, and the keeper of the
+given store, landing and its remote, and signer, and the drive store of the
 drive's store (host-bindings), for `publish`, `verify`, `sync`, `push`,
 `rebuild`, `promote`, `follow` and `status` alike. Where the file is
 there, each command SHALL be bound to the seams it names and the given
@@ -274,8 +274,8 @@ promoters and who may sign a person's move of it (C.10, 131, 82).
 
 #### Scenario: alpha and its approvers shown
 
-- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` naming `prereleases = true`, and `[channels.stable]` naming `approvers = ["chuck"]`, a member listed as `mbr_7Q2@acme`
-- **THEN** it shows `alpha` auto with prereleases, and `stable` manual with `chuck`, the member `mbr_7Q2` under `acme`, as who may ask
+- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` naming `prereleases = true`, and `[channels.stable]` naming `approvers = ["@release"]`
+- **THEN** it shows `alpha` auto with prereleases, and `stable` manual, signed for a person by a member of `@release`, saying timber reads no team's members, so no one counts, and with `--json` `stable`'s approvers name `@release`
 
 #### Scenario: A channel that names no approvers shown
 
@@ -433,11 +433,11 @@ with the worst code among them (51, 54, 57, 99).
 - **WHEN** `timber sync` runs over the fakes for a revision whose verdicts name one build identity the store holds no entry for, in a checkout whose lockfile pins one version the store names nothing of
 - **THEN** it answers the entry and the pin absent, and exits 0
 
-### Requirement: Promote is bound by the host's ledger and signs nothing
+### Requirement: Promote is bound by the host's bindings and signs nothing
 
 `timber promote` SHALL be bound by the host's bindings file or the
 givens: the landing, the policy, the store opened and never made, the
-keeper of the drive's store, and every signer profile verify-only. It
+drive store of the drive's store, and every signer profile verify-only. It
 SHALL sign nothing, and SHALL read and make no host key (118,
 `only-the-gate-accepts-or-promotes`).
 
@@ -486,7 +486,7 @@ the channels and the givens held off (58).
 ### Requirement: Policy is bound as status is, writes nothing, and exits 0 when it answers
 
 `timber policy` SHALL be bound as status is, asking the landing, the
-policy and the keeper's signed policies. It SHALL also bind each signer
+policy and the drive store's signed policies. It SHALL also bind each signer
 profile to verify alone, which opens no connection for a member's
 listing. Without `--signed` it SHALL write nothing (60, core.32). It SHALL
 exit 0 whenever an answer is made, and with the answer's own code where
@@ -499,7 +499,7 @@ the branch's head cannot be resolved or has not landed.
 
 #### Scenario: A store that cannot be reached
 
-- **WHEN** `timber policy` runs while the keeper answers the signed policies as last read
+- **WHEN** `timber policy` runs while the drive store answers the signed policies as last read
 - **THEN** it shows each channel's counted approvers as read, saying when the signed policies were last read, and exits 0
 
 ### Requirement: A remote that names no owner and name is answered beside the layouts
@@ -559,7 +559,7 @@ verifier no signer profile the host binds reads, and SHALL exit 3
 
 `publish`, `promote`, `follow`, `apply`, `rebuild` and `status` SHALL
 each take their drive from `--drive`, else `TIMBER_DRIVE`, else `local`,
-and each other command that the keeper binds SHALL take its drive from
+and each other command that the drive store binds SHALL take its drive from
 `TIMBER_DRIVE`, else `local`. Each of the six SHALL answer which drive
 it read or recorded in where its binding was made: last in its text, and
 with `--json` as a member `drive` of its document.
@@ -681,12 +681,12 @@ after its report, and a channel an `after` makes moves only at
 - **WHEN** `timber apply srv` converges `srv`
 - **THEN** it prints the report claim's digest, and no `after:` line
 
-### Requirement: Publish prints the policy it handed the keeper
+### Requirement: Publish prints the policy it handed the drive store
 
 `timber publish` SHALL print, after the root's line and before the
 components, one line naming the landed revision and how many
 installations and channels its policy declares, or the policy's answer
-where it handed the keeper none; and with `--json`, the core's answer as
+where it handed the drive store none; and with `--json`, the core's answer as
 its member `policy` (57).
 
 #### Scenario: The policy's line
@@ -747,17 +747,6 @@ be unreadable naming the path, and the core SHALL not be asked.
 
 - **WHEN** `timber promote --signed notes.txt` runs, and `notes.txt` holds no Sigstore bundle
 - **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
-
-### Requirement: Policy shows each approver as a member under its root
-
-`timber policy` SHALL show each member who may sign a person's move of a
-channel with its member id and the root it is listed under, and with
-`--json` each approver with its root's name (143).
-
-#### Scenario: A member shown under its root
-
-- **WHEN** `timber policy` runs at a head whose file lists `chuck` as `passkey = "mbr_7Q2@acme"` and names `approvers = ["chuck"]` under `[channels.stable]`
-- **THEN** it shows `stable` signed for a person by `chuck`, the member `mbr_7Q2` under `acme`, and with `--json` the approver `chuck` names the root `acme`
 
 ### Requirement: Apply converges one installation
 
@@ -857,16 +846,17 @@ does not hold, and its JSON SHALL carry the core's answer whole (57).
 ### Requirement: Policy shows the counted approvers and each change that waits
 
 `timber policy` SHALL show who may sign a person's move of each channel
-as that channel's counted approvers. Beneath the table it SHALL show each
-change that waits: the head's revision and the policy's digest, and for
-each channel what the change adds, removes or changes and who may sign it.
-With `--json`, it SHALL print the core's answer, the statement to sign
-among it.
+as its counted approvers: a member of each team it names, saying timber
+reads no team's members, or any member that may claim a promotion.
+Beneath the table it SHALL show each change that waits: the head's
+revision and the policy's digest, and for each channel what it adds,
+removes or changes and who may sign it. With `--json`, it SHALL print
+the core's answer, the statement to sign among it.
 
 #### Scenario: A change that waits shown
 
-- **WHEN** `timber policy` runs at a head that adds `alice` to `stable`'s approvers, whose counted approver is `chuck`, with no signed policy over it
-- **THEN** it shows `stable` signed for a person by `chuck`, and beneath the table the head's revision and the policy's digest, `alice` added to `stable` and `chuck` as who may sign it
+- **WHEN** `timber policy` runs at a head that lets `alice` claim a promotion beside `chuck`, `stable` naming no approvers and its counted approver `chuck`, with no signed policy over it
+- **THEN** it shows `stable` signed for a person by any member that may claim a promotion, and beneath the table the head's revision and the policy's digest, `alice` added to `stable` and `chuck` as who may sign it
 
 #### Scenario: The statement in JSON
 
@@ -902,3 +892,15 @@ that the signed policy counts for.
 
 - **WHEN** `timber policy --signed notes.txt` runs, and `notes.txt` holds no Sigstore bundle
 - **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
+
+### Requirement: Sync names where each public package came from
+
+Sync's answer SHALL name each public package held as fetched from its
+upstream on this sync, naming the upstream, or read from the
+pull-through cache, beside every other pin's answer, in its text and
+its JSON alike (57, 99).
+
+#### Scenario: A public package fetched, then read from the pull-through cache
+
+- **WHEN** `timber sync --json` runs twice over the fakes in a checkout whose lockfile pins one public package, on a host that binds an upstream for its ecosystem
+- **THEN** the first answer names the package held and fetched from that upstream, the second names it held and read from the pull-through cache, and both exit 0

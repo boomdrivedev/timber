@@ -7,13 +7,13 @@
 use crate::world::{acme, build_of, chuck, version_of, World, CHUCK, MEMBER};
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
-use timber_fakes::{FakeTarget, Fault, LedgerOp, SignerOp, StoreOp, TargetOp, Times};
+use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp, Times};
 use timber_seams::{
     channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredInstallation, Digest, Envelope, Head, Installation, InstallationName,
-    Ledger, MemberId, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim, Root,
-    Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile,
-    TargetTable, Verified, Version, Why,
+    ComponentName, DeclaredInstallation, Digest, DriveStore, Envelope, Head, Installation,
+    InstallationName, MemberId, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim,
+    Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store, Target,
+    TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -462,14 +462,14 @@ fn desired_is_handed_the_chains_head_never_the_channels_name_in_the_store() {
 }
 
 #[test]
-fn a_chain_the_ledger_answers_as_last_read_is_unreadable_and_the_target_is_asked_nothing() {
+fn a_chain_the_drive_store_answers_as_last_read_is_unreadable_and_the_target_is_asked_nothing() {
     let Applying { world, target, .. } = applying();
-    world.fakes.ledger.unreachable(WORDS);
+    world.fakes.drive_store.unreachable(WORDS);
     let answer = applied(&world);
     let Err(SeamError::Unreadable(u)) = answer else {
         panic!("answered {answer:?}, not unreadable")
     };
-    assert_eq!(u.source.seam, Seam::Ledger);
+    assert_eq!(u.source.seam, Seam::DriveStore);
     assert!(u.what.contains("lib/stable"), "{}", u.what);
     assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
     assert!(target.calls().is_empty(), "the target was asked");
@@ -647,10 +647,10 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
 fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_index() {
     let Applying { world, second, .. } = applying();
     let held = world.fakes.store.contents();
-    let chain = world.fakes.ledger.chain(&stable()).unwrap();
-    let (store, ledger, signer) = (
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap();
+    let (store, drive_store, signer) = (
         world.fakes.store.calls().len(),
-        world.fakes.ledger.calls().len(),
+        world.fakes.drive_store.calls().len(),
         world.fakes.signer.calls().len(),
     );
     assert!(applied(&world).unwrap().applied);
@@ -672,17 +672,17 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         "bytes or a name were written"
     );
     assert!(
-        !world.fakes.ledger.calls()[ledger..]
+        !world.fakes.drive_store.calls()[drive_store..]
             .iter()
-            .any(|c| c.op == LedgerOp::Append),
-        "the ledger was appended"
+            .any(|c| c.op == DriveStoreOp::Append),
+        "the promotion chain was appended to"
     );
     let signs = world.fakes.signer.calls()[signer..]
         .iter()
         .filter(|c| c.op == SignerOp::Sign)
         .count();
     assert_eq!(signs, 1, "signed other than the one report");
-    assert_eq!(world.fakes.ledger.chain(&stable()).unwrap(), chain);
+    assert_eq!(world.fakes.drive_store.chain(&stable()).unwrap(), chain);
 }
 
 // Requirement: A report claim says what runs where, and when
@@ -806,19 +806,19 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
     assert_eq!(applied(&world).unwrap().report, Ok(report.digest()));
     assert_eq!(reports_on(&world, &second).len(), 1, "reported twice");
     assert_eq!(signed(&world).len(), 1, "a report was signed twice");
-    let kept = world.fakes.ledger.reports_recorded();
+    let kept = world.fakes.drive_store.reports_recorded();
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(
         kept[0].envelope, report,
-        "the attach is not the keeper's report"
+        "the attach is not the drive store's report"
     );
 }
 
 #[test]
-fn a_keeper_that_cannot_record_the_report_leaves_it_unattached_with_its_words() {
+fn a_drive_store_that_cannot_record_the_report_leaves_it_unattached_with_its_words() {
     let Applying { world, second, .. } = applying();
-    world.fakes.ledger.fault(
-        LedgerOp::Record,
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Record,
         Fault::Unreadable("disk full".into()),
         Times::UntilHealed,
     );
@@ -827,11 +827,11 @@ fn a_keeper_that_cannot_record_the_report_leaves_it_unattached_with_its_words() 
     let Err(SeamError::Unreadable(u)) = &answer.report else {
         panic!("the report answered {:?}, not unreadable", answer.report)
     };
-    assert_eq!(u.source.seam, Seam::Ledger);
+    assert_eq!(u.source.seam, Seam::DriveStore);
     assert_eq!(u.said.as_deref(), Some("disk full"));
     assert!(
         reports_on(&world, &second).is_empty(),
-        "a report the keeper does not hold was attached"
+        "a report the drive store does not hold was attached"
     );
 }
 
@@ -845,7 +845,7 @@ fn a_refused_apply_is_recorded_naming_the_installation_the_version_and_the_index
     let answer = applied(&world);
     let words = answer.as_ref().unwrap_err().to_string();
     refused(answer);
-    let refusals = world.fakes.ledger.refusals_recorded();
+    let refusals = world.fakes.drive_store.refusals_recorded();
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     let refusal = &refusals[0];
     assert_eq!(refusal.act, timber_seams::Act::Apply);
@@ -874,7 +874,7 @@ fn promote_to(world: &World, to: To, at: u64) {
 /// A move of `stable` appended at the head of its chain, signed by
 /// `signer` in a CI job's run on `run`, naming `asker` and `cause`, from
 /// `from` to `to`, each a version and its index, as a host holding the
-/// ledger's credential appends it, with no check of it.
+/// drive store's credential appends it, with no check of it.
 fn head_moved_in(
     world: &World,
     signer: &str,
@@ -886,7 +886,7 @@ fn head_moved_in(
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(signer));
     theirs.in_run(&SignerId::new(signer), Some(run));
-    let chain = world.fakes.ledger.chain(&stable()).unwrap().claims;
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
     let predecessor = chain.last().map(Envelope::digest);
     let moved = |(version, index): (&str, &Digest)| timber_seams::Moved {
         version: Version::new(version),
@@ -915,8 +915,8 @@ fn head_moved_in(
     let envelope = theirs
         .sign(&promotion.claim(revision), &SignerId::new(signer))
         .unwrap();
-    timber_seams::Ledger::append(
-        &world.fakes.ledger,
+    timber_seams::DriveStore::append(
+        &world.fakes.drive_store,
         &stable(),
         &envelope,
         predecessor.as_ref(),
@@ -1014,7 +1014,7 @@ fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
         }
     );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
-    let refusals = timber_seams::Ledger::refusals(&world.fakes.ledger).unwrap();
+    let refusals = timber_seams::DriveStore::refusals(&world.fakes.drive_store).unwrap();
     assert_eq!(
         refusals.last().map(|r| r.act),
         Some(timber_seams::Act::Apply),
@@ -1036,7 +1036,7 @@ fn alice_waits(world: &World) {
 fn person_head(world: &World, signer: &str, first: &Digest, second: &Digest) {
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(signer));
-    let chain = world.fakes.ledger.chain(&stable()).unwrap().claims;
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
     let predecessor = chain.last().map(Envelope::digest);
     let promotion = timber_seams::Promotion {
         channel: stable().name,
@@ -1065,8 +1065,8 @@ fn person_head(world: &World, signer: &str, first: &Digest, second: &Digest) {
             &SignerId::new(signer),
         )
         .unwrap();
-    Ledger::append(
-        &world.fakes.ledger,
+    DriveStore::append(
+        &world.fakes.drive_store,
         &stable(),
         &envelope,
         predecessor.as_ref(),
@@ -1115,7 +1115,7 @@ fn a_counted_approvers_head_is_applied_naming_the_change_that_waits() {
         .clone()
         .expect("the answer names no change that waits");
     assert_eq!(waits.revision, world.head);
-    assert_eq!(waits.adds, [SignerId::new(crate::world::ALICE)]);
+    assert_eq!(waits.adds, [crate::world::ALICE]);
     assert_eq!(waits.may_sign, [SignerId::new(CHUCK)]);
     let json = answer_json(&Ok::<_, SeamError>(applied));
     assert_eq!(
@@ -1173,13 +1173,13 @@ fn the_policys_head_while_a_change_waits_counts_through_the_promoters_and_names_
     );
 }
 
-/// The keeper, holding `stable`'s chain, answering its signed policies as
+/// The drive store, holding `stable`'s chain, answering its signed policies as
 /// last read.
-struct SignedKept(timber_fakes::FakeLedger);
+struct SignedKept(timber_fakes::FakeDriveStore);
 
 const KEPT: &str = "the drive's sync is not connected";
 
-impl Ledger for SignedKept {
+impl DriveStore for SignedKept {
     fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         self.0.append(c, p, d)
     }
@@ -1222,17 +1222,17 @@ impl Ledger for SignedKept {
     }
 }
 
-// Requirement: A check reads the signed policies from the keeper's source
+// Requirement: A check reads the signed policies from the drive store's source
 
-/// The keeper answers the signed policies as last read: the apply of a
+/// The drive store answers the signed policies as last read: the apply of a
 /// person's head is unreadable, naming the signed policies and the
-/// keeper's words, and the target is asked nothing.
+/// drive store's words, and the target is asked nothing.
 #[test]
 fn signed_policies_read_as_last_read_make_an_apply_unreadable() {
     let Applying { world, target, .. } = applying();
     alice_waits(&world);
     let mut seams = world.fakes.seams();
-    seams.ledger = Box::new(SignedKept(world.fakes.ledger.clone()));
+    seams.drive_store = Box::new(SignedKept(world.fakes.drive_store.clone()));
     match applied_over(&world, &seams, &ask()) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.what, "the signed policies");

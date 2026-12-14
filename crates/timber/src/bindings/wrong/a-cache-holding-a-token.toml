@@ -1,0 +1,4 @@
+# A credential beside npm's upstream, which the pull-through cache reads public upstreams alone without.
+[cache.npm]
+upstream = "https://registry.npmjs.org"
+token = "SECRET"

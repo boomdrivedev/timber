@@ -23,8 +23,10 @@ def pad($n): . + ((" " * ($n - length)) // "");
 
 def name_of: "\(.owner | clean)/\(.name | clean)";
 
-# The seam and the profile that answered, as the core names them.
-def source_words: "the \(.seam | clean) (\(.profile | clean))";
+# The seam and the profile that answered, as the core shows them: a
+# seam's JSON word with its underscore a space, `drive_store` the drive
+# store.
+def source_words: "the \(.seam | clean | gsub("_"; " ")) (\(.profile | clean))";
 
 # A value of a refusal's why: text as it is, a digest short, none for
 # nothing, a list joined, and an object's fields each named, a moment
@@ -258,7 +260,7 @@ def published_lines:
 def said_lines($indent): strings | rtrimstr("\n") | split("\n") | .[] | {text: "\($indent)\(clean)"};
 
 # The drive the document $d was read from and its store, then the
-# store's sync as the keeper gives it, as `timber status` says them: no
+# store's sync as the drive store gives it, as `timber status` says them: no
 # backend; or whether it is connected and how many events wait to go,
 # with its last failure, the cloud's refusal of its token and of a push,
 # each with when and its own words; or the sync's own answer

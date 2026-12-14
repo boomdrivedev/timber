@@ -15,10 +15,10 @@ use timber_core::{
 use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, Branch, BuildId, Check, Claim, ClaimKind, Component, ComponentName, Contents,
-    Declarations, Digest, Ecosystem, Envelope, Held, IndexMeta, Layout, Manifest, MemberId, Miss,
-    Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range,
-    Rendered, Report, Request, Requirement, Response, Revision, Root, Seam, SeamResult, Seams,
-    Signature, Signer, SignerId, Source, Store, Verdict, Version,
+    Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta, Layout, Manifest,
+    MemberId, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
+    Projection, Put, Range, Rendered, Report, Request, Requirement, Response, Revision, Root, Seam,
+    SeamResult, Seams, Signature, Signer, SignerId, Source, Store, Upstream, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -199,7 +199,7 @@ pub fn naming(
             claims: claims.clone(),
             bound_to: bound_to.clone(),
             promoted_by: promoted_by.clone(),
-            approvers: timber_seams::Approvers::Named(approvers),
+            approvers: timber_seams::Approvers::NoneNamed(approvers),
         },
         other => other.clone(),
     }
@@ -572,6 +572,10 @@ impl<T, F: Fn() -> T> Projection for Watched<T, F> {
     fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.inner.satisfying(range, versions)
     }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        self.inner.fetch(upstream, pin)
+    }
 }
 
 /// Every name `store` was asked to resolve since its call `since`, in
@@ -707,22 +711,22 @@ pub fn published_before_links(world: &World) -> Published {
 
 /// `world`'s `lib` published by a publisher before notes: its index names
 /// the two outputs' artifacts and no notes, and its publish recorded
-/// through the keeper names no notes' commits, as that publisher recorded
+/// through the drive store names no notes' commits, as that publisher recorded
 /// it.
 pub fn published_before_notes(world: &World) -> Published {
     let history = world.history();
     let mut seams = world.fakes.seams();
     seams.store = Box::new(BeforeNotes(world.fakes.store.clone()));
-    seams.ledger = Box::new(NoNotes(world.fakes.ledger.clone()));
+    seams.drive_store = Box::new(NoNotes(world.fakes.drive_store.clone()));
     let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
 
-/// The keeper of a publisher before notes: each publish recorded naming
+/// The drive store of a publisher before notes: each publish recorded naming
 /// no notes' commits.
-struct NoNotes(timber_fakes::FakeLedger);
+struct NoNotes(timber_fakes::FakeDriveStore);
 
-impl timber_seams::Ledger for NoNotes {
+impl timber_seams::DriveStore for NoNotes {
     fn append(
         &self,
         c: &timber_seams::ChannelId,

@@ -1,0 +1,3 @@
+# npm's upstream written as a string under [cache], not a table of its own.
+[cache]
+npm = "https://registry.npmjs.org"

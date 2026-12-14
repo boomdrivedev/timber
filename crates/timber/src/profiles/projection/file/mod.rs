@@ -21,9 +21,9 @@
 //! an empty list, and read nothing.
 
 use timber_seams::{
-    no_cache_entries, no_lockfile, no_serving, Artifact, BuildId, Contents, Layout, Miss, Output,
-    PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response, Seam,
-    SeamResult, Source, Version,
+    no_cache_entries, no_fetching, no_lockfile, no_serving, Artifact, BuildId, Contents, Fetched,
+    Layout, Miss, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
+    Requirement, Response, Seam, SeamResult, Source, Upstream, Version,
 };
 
 use super::{meta, not_built, one_file, read};
@@ -104,6 +104,12 @@ impl Projection for FileProjection {
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
+    }
+
+    /// A layout of files fetches from no upstream, and reaches nothing
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn fetch(&self, _: &Upstream, _: &Pinned) -> SeamResult<Fetched> {
+        Err(no_fetching(&FileProjection::source()))
     }
 }
 

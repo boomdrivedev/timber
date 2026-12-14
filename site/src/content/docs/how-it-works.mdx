@@ -77,7 +77,7 @@ The store is one registry with namespaces drawn along trust and retention,
 the direction being five: the cache, which any edge machine writes and
 which expires early; quarantine, where a push lands and from which nothing
 promotes itself; the artifacts, verified and immutable, which no edge
-machine writes; the releases, the channel ledger; and config, the policies
+machine writes; the releases, the promotion chains; and config, the policies
 and installation definitions packaged from git. A machine an agent runs on
 writes only to the cache and to quarantine. A poisoned upload sits in
 quarantine and goes nowhere.
@@ -226,12 +226,15 @@ of your account signs it with their passkey on their own device, a
 short-lived key certified to their member id. `timber promote --signed
 <bundle>` records the Sigstore bundle they signed, as they made it.
 Each apply verifies that signature under the trusted root the policy
-names for the member, one of the channel's approvers, and reaches no
-service to do so. The approvers are the channel's counted ones: the
-repository's first policy that lists a member counts as it lands, and a
-later commit that changes a channel's approvers or their roots counts
-only once a member the counted policy already lists signs the change,
-so a commit alone never widens who signs a person's move. Until then
+names for the member, a member the policy lets claim a promotion, and
+reaches no service to do so. A channel's `approvers` names teams of the
+account, each `@<name>`, never a person; timber reads no team's members,
+so a channel that names teams counts no member's signature, and a
+person's move of it is refused naming its teams. Who signs is counted:
+the repository's first policy that lists a member counts as it lands,
+and a later commit that changes who signs a person's move of a channel
+counts only once a member the counted policy already lists signs the
+change, so a commit alone never widens who signs a person's move. Until then
 each check names the change that waits. Every other part of the policy
 counts as it lands. No host key, no key service and no CI job stands for
 the person, and nothing countersigns the move. No gate accepts anything: each check of a move
@@ -247,11 +250,11 @@ with nothing appended. Every promotion is
 a signed record that names the
 one before it: the version and its digest, the channel, who moved it and
 the kind of move, the policy's with its cause or a person's, when, and
-the policy evidence. The chain
-is the ledger, ordered and tamper-evident, held as events of timber's
+the policy evidence. The promotion chain
+is ordered and tamper-evident, held as events of timber's
 store for the drive, made with weir as every tool's store is, and the
-same records sit in the registry beside the versions they moved; the ledger holds a move before
-the store does, and the store is rewritten from the ledger. The ledger
+same records sit in the registry beside the versions they moved; the promotion chain holds a move before
+the store does, and the store is rewritten from it. The promotion chain
 is the audit trail. `--from <version>` names where the asker expects the
 channel, and a channel that has moved since is refused naming where it
 is. A wrong move is undone by `timber promote --back --to stable`,
@@ -303,11 +306,11 @@ deploy's cause.
 soon as its channel's head moves. One that waits follows a channel of
 its own, bound to the one it waits on: `prod` follows `prod`, which
 takes versions only from `stable`, and a person's yes is the promotion
-of `prod`. Every approval is a promotion, so the ledger says who let
+of `prod`. Every approval is a promotion, so the promotion chain says who let
 production move and when.
 
 **Push or pull.** Whether an installation is pushed to or pulls is the
-target's own, and the ledger, the channel and the policy are the same
+target's own, and the promotion chain, the channel and the policy are the same
 either way. Where no good pull tool stands, timber brings a reconciler:
 a package registry such as CodeArtifact or npmjs is pushed the version's
 projection; a static site is synced by digest; a CloudFormation stack
@@ -354,7 +357,7 @@ Execution stays on the machines the agents run on.
 ## What timber keeps
 
 The family's tools keep their state in git, and timber's small things
-go there: manifests, signatures, attestations and the ledger. Large blobs
+go there: manifests, signatures, attestations and the promotion chains. Large blobs
 do not: the direction is a file-based OCI layout on disk, synced to object
 storage, that git only points at by digest. Policies and installation
 definitions are edited in git and, on landing, packaged as a signed

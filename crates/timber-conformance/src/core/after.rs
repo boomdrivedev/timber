@@ -106,12 +106,14 @@ fn reporter() -> NamedSigner {
 }
 
 /// A channel's policy: `claims`, bound to `bound_to`, promoted by
-/// `promoters` and asked by `approvers`.
+/// `promoters`, and naming no approvers, so a person's move of it is
+/// signed by `members`, the members that may claim a promotion, or by the
+/// promoters where none is given.
 fn bound(
     claims: Vec<RequiredClaim>,
     bound_to: &str,
     promoters: &[&str],
-    approvers: &[&str],
+    members: &[&str],
 ) -> Required {
     Required::Channel {
         claims,
@@ -120,30 +122,26 @@ fn bound(
             .iter()
             .map(|p| named(p, &[ClaimKind::Promotion]))
             .collect(),
-        approvers: if approvers.is_empty() {
-            Approvers::NoneNamed(
-                promoters
-                    .iter()
-                    .map(|p| named(p, &[ClaimKind::Promotion]))
-                    .collect(),
-            )
+        approvers: Approvers::NoneNamed(if members.is_empty() {
+            promoters
+                .iter()
+                .map(|p| named(p, &[ClaimKind::Promotion]))
+                .collect()
         } else {
-            Approvers::Named(
-                approvers
-                    .iter()
-                    .map(|a| match *a {
-                        CHUCK => crate::world::chuck(),
-                        a => named(a, &[]),
-                    })
-                    .collect(),
-            )
-        },
+            members
+                .iter()
+                .map(|a| match *a {
+                    CHUCK => crate::world::chuck(),
+                    a => named(a, &[]),
+                })
+                .collect()
+        }),
     }
 }
 
 /// How many moves `name`'s chain holds.
 fn chain_len(world: &FakeWorld, name: &str) -> usize {
-    match chain(&world.fakes.ledger, &channel(name)) {
+    match chain(&world.fakes.drive_store, &channel(name)) {
         Ok(Channel::At { chain, .. }) => chain.len(),
         _ => 0,
     }
@@ -157,20 +155,20 @@ fn target(world: &FakeWorld) -> FakeTarget {
 /// `name` declared at the head, following `channel` on the fake target,
 /// moving on its own.
 fn declares(world: &FakeWorld, name: &str, channel: ChannelId) {
-    declared(world, name, channel, false, &[]);
+    declared(world, name, channel, false);
 }
 
 /// `name` declared at the head, following `channel` on the fake target,
-/// waiting where `waits` on the promotion `approvers` ask for
-/// (an-environment-that-waits-converges-only-by-a-promotion).
-fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, approvers: &[&str]) {
+/// waiting where `waits` on a person's move of it, naming no team as its
+/// approvers (an-environment-that-waits-converges-only-by-a-promotion).
+fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool) {
     world.fakes.policy.declares_at(
         &world.head,
         DeclaredInstallation {
             name: installation(name),
             channel,
             waits,
-            approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
+            approvers: vec![],
             target: Some(TargetTable {
                 profile: TargetProfile::new(TARGET),
                 settings: json!({}),
@@ -248,7 +246,7 @@ fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<
 
 /// The index `name`'s chain has its head at, none where it is empty.
 fn head_of(world: &FakeWorld, name: &str) -> Option<Digest> {
-    match chain(&world.fakes.ledger, &channel(name)) {
+    match chain(&world.fakes.drive_store, &channel(name)) {
         Ok(Channel::Empty { .. }) => None,
         Ok(Channel::At { head, .. }) => Some(head.to.index),
         Err(not) => panic!("the chain of {name} answered {not:?}"),
@@ -417,8 +415,8 @@ pub(crate) fn never_ahead(world: &FakeWorld, step: &str) {
 }
 
 /// The world of an installation that comes after another: [`published`],
-/// `first` declared manual on `stable` with its own channel, which `desk`
-/// alone may ask to move, and `second` declared after `first` with its
+/// `first` declared manual on `stable` with its own channel, which
+/// `chuck` alone may sign a person's move of, and `second` declared after `first` with its
 /// own channel, bound to `first`'s, promoted by the host and requiring a
 /// report of `first` by it.
 fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
@@ -433,7 +431,7 @@ fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
         &[reporter()],
         bound(vec![], FIRST, &[HOST], &[]),
     );
-    declared(world, FIRST, channel(FIRST), true, &[CHUCK]);
+    declared(world, FIRST, channel(FIRST), true);
     declares(world, SECOND, channel(SECOND));
     indexes
 }
@@ -479,7 +477,7 @@ fn s16(world: &FakeWorld) {
     };
     assert_eq!(to.index, second, "step 2: second moved to another index");
     assert_eq!(head_of(world, SECOND), Some(second.clone()));
-    let promotion = chain(&world.fakes.ledger, &channel(SECOND));
+    let promotion = chain(&world.fakes.drive_store, &channel(SECOND));
     let Ok(Channel::At { head, .. }) = promotion else {
         panic!("step 2: second's chain answered {promotion:?}")
     };
@@ -531,7 +529,7 @@ fn s16(world: &FakeWorld) {
         "step 3: second moved from another index"
     );
     never_ahead(world, "step 3");
-    let moves = match chain(&world.fakes.ledger, &channel(SECOND)) {
+    let moves = match chain(&world.fakes.drive_store, &channel(SECOND)) {
         Ok(Channel::At { chain, .. }) => chain.len(),
         other => panic!("step 3: second's chain answered {other:?}"),
     };

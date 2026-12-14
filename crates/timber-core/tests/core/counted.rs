@@ -14,7 +14,7 @@ use timber_seams::{
     Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredChannel, Digest, Envelope, MemberId, Moved, NamedSigner, PolicyChange, PromotionPolicy,
     Record, Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult,
-    Seams, SignedOver, SignedPolicy, Signer, SignerId, Version, Waiting, Why,
+    Seams, SignedOver, SignedPolicy, Signer, SignerId, Team, Version, Waiting, Why,
 };
 
 const ALICE: &str = "alice";
@@ -59,13 +59,14 @@ fn replaced() -> Root {
     }
 }
 
-/// A channel's policy naming `approvers`, requiring `claims`.
-fn naming(approvers: &[NamedSigner], claims: Vec<RequiredClaim>) -> Required {
+/// A channel's policy naming no approvers and letting `members` alone
+/// sign a person's move, requiring `claims`.
+fn naming(members: &[NamedSigner], claims: Vec<RequiredClaim>) -> Required {
     Required::Channel {
         claims,
         bound_to: None,
         promoted_by: vec![],
-        approvers: Approvers::Named(approvers.to_vec()),
+        approvers: Approvers::NoneNamed(members.to_vec()),
     }
 }
 
@@ -122,6 +123,18 @@ impl Line {
         self.landing(&[(stable(), naming(approvers, vec![]))], approvers)
     }
 
+    /// A revision landed whose policy for `stable` names `teams` as its
+    /// approvers, letting `members` claim a promotion.
+    fn naming_teams(&self, teams: &[&str], members: &[NamedSigner]) -> Revision {
+        let required = Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![],
+            approvers: Approvers::Named(teams.iter().map(|t| Team::new(*t)).collect()),
+        };
+        self.landing(&[(stable(), required)], members)
+    }
+
     /// The first policy: a revision naming `approvers` of `stable`, set as
     /// the first policy reached from every revision.
     fn first(&self, approvers: &[NamedSigner]) -> Revision {
@@ -166,11 +179,11 @@ impl Line {
         device.sign(&claim, &SignerId::new(signer)).unwrap()
     }
 
-    /// `signer`'s signed policy over `at`, held by the keeper.
+    /// `signer`'s signed policy over `at`, held by the drive store.
     fn holds(&self, at: &Revision, signer: &str) {
         let over = self.seams.policy.signed_over(at).unwrap();
         self.seams
-            .ledger
+            .drive_store
             .record(&Record::SignedPolicy(SignedPolicy {
                 branch: self.world.main.clone(),
                 revision: at.clone(),
@@ -218,6 +231,7 @@ impl Line {
             bound_to: None,
             after: vec![],
             prereleases: false,
+            followers_see: vec![],
         };
         counted::signed(
             &self.seams,
@@ -238,8 +252,8 @@ fn ids(signers: &[NamedSigner]) -> Vec<&str> {
     ids
 }
 
-fn names(ids: &[SignerId]) -> Vec<&str> {
-    ids.iter().map(SignerId::as_str).collect()
+fn names<T: ToString>(names: &[T]) -> Vec<String> {
+    names.iter().map(ToString::to_string).collect()
 }
 
 /// That `answer` refused a person's move naming `signer` and `approvers`.
@@ -322,6 +336,7 @@ fn a_line_where_no_policy_lists_a_member_counts_the_head() {
         bound_to: None,
         after: vec![],
         prereleases: false,
+        followers_see: vec![],
     };
     let required = counted.required(&line.required(&head, &stable()));
     match timber_core::check::members_for(&listed, &required) {
@@ -357,10 +372,23 @@ fn a_claim_required_counts_as_it_lands() {
     assert_eq!(required.claims(), [review]);
 }
 
-/// Approvers written in another order, each listing and root as before,
+/// The teams a channel names as its approvers, written in another order,
 /// count as they land.
 #[test]
 fn the_approvers_written_in_another_order_count_as_they_land() {
+    let line = Line::new();
+    let first = line.naming_teams(&["@release", "@ops"], &[chuck()]);
+    line.world.fakes.policy.first_policy(&first);
+    let head = line.naming_teams(&["@ops", "@release"], &[chuck()]);
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, head);
+    assert_eq!(counted.waits, None);
+}
+
+/// The members of a channel that names no approvers, listed in another
+/// order, each listing and root as before, count as they land.
+#[test]
+fn the_members_listed_in_another_order_count_as_they_land() {
     let line = Line::new();
     line.first(&[chuck(), dana()]);
     let head = line.at(&[dana(), chuck()]);
@@ -407,7 +435,42 @@ fn an_approver_added_unsigned_waits() {
     line.moves(&stable(), &counted, &head, CHUCK).unwrap();
 }
 
-/// `alice` added, and the keeper holds `chuck`'s signed policy over it:
+/// `stable`'s counted approvers the team `@release`, a revision naming
+/// `@ops` in its place, and `chuck`'s signed policy over it held: no
+/// member of a team counts, since timber reads no team's members, so the
+/// signed policy counts for nothing, the change waits with no member who
+/// may sign it, and `chuck`'s move is refused naming the counted team
+/// (a-gate-counts-an-approval-only-from-its-teams).
+#[test]
+fn a_change_of_a_channel_that_names_a_team_counts_no_members_signed_policy() {
+    let line = Line::new();
+    let first = line.naming_teams(&["@release"], &[chuck()]);
+    line.world.fakes.policy.first_policy(&first);
+    let head = line.naming_teams(&["@ops"], &[chuck()]);
+    line.holds(&head, CHUCK);
+    let counted = line.counted(&head);
+    assert_eq!(counted.revision, first);
+    assert_eq!(
+        counted.approvers.named(),
+        Some(&[Team::new("@release")][..])
+    );
+    let waits = counted.waits.clone().expect("the change waits");
+    assert_eq!(names(&waits.adds), ["@ops"]);
+    assert_eq!(names(&waits.removes), ["@release"]);
+    assert!(waits.changes.is_empty() && waits.may_sign.is_empty());
+    match line.moves(&stable(), &counted, &head, CHUCK) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::NoTeamMember {
+                channel: stable(),
+                teams: vec![Team::new("@release")],
+            }
+        ),
+        other => panic!("chuck's move answered {other:?}"),
+    }
+}
+
+/// `alice` added, and the drive store holds `chuck`'s signed policy over it:
 /// `alice`'s move counts, and nothing waits.
 #[test]
 fn an_approver_added_signed_by_a_counted_approver_counts() {
@@ -527,7 +590,7 @@ fn a_channel_declared_later_with_no_approvers_counts_as_it_lands() {
     assert_eq!(counted.waits, None);
 }
 
-// Requirement: Signed policies count in the order the keeper holds them
+// Requirement: Signed policies count in the order the drive store holds them
 
 /// Revision A adds `alice` and `chuck` signs it; revision B removes
 /// `chuck` and `alice` signs it, recorded in that order: `alice` alone is
@@ -547,7 +610,7 @@ fn two_changes_each_signed_in_turn_count_in_order() {
     not_approver(line.moves(&stable(), &counted, &b, CHUCK), CHUCK, &[ALICE]);
 }
 
-/// `stable`'s counted policy is at B when the keeper then holds a signed
+/// `stable`'s counted policy is at B when the drive store then holds a signed
 /// policy over A, which B reaches: the one over A is passed over.
 #[test]
 fn a_signed_policy_over_a_revision_before_the_counted_one_is_passed_over() {
@@ -637,14 +700,14 @@ impl Line {
         )
     }
 
-    /// The signed policies the keeper holds.
+    /// The signed policies the drive store holds.
     fn held(&self) -> Vec<SignedPolicy> {
-        self.world.fakes.ledger.signed_recorded()
+        self.world.fakes.drive_store.signed_recorded()
     }
 }
 
 /// `stable`'s change adding `alice` waits, and `chuck`, its counted
-/// approver, signs the statement: the keeper holds it as made, and the
+/// approver, signs the statement: the drive store holds it as made, and the
 /// answer names `stable`.
 #[test]
 fn a_counted_approvers_signed_policy_is_recorded_naming_the_channels_it_counts_for() {
@@ -685,7 +748,7 @@ fn a_signed_policy_by_a_signer_who_is_no_counted_approver_is_refused_and_recorde
         other => panic!("alice's signed policy answered {other:?}"),
     }
     assert_eq!(line.held(), vec![]);
-    let refusals = line.world.fakes.ledger.refusals_recorded();
+    let refusals = line.world.fakes.drive_store.refusals_recorded();
     let [refusal] = refusals.as_slice() else {
         panic!("{refusals:?}")
     };
