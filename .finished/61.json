@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 61,
+  "branch": "bolt/timber-gates-and-chains-every-promotion",
+  "head": "f96c28972b2179ccba4e3d740ff548d90db8d155",
+  "from": {
+    "agent": "fix/timber-gates-and-chains-every-promotion-2",
+    "worktree": "fix/timber-gates-and-chains-every-promotion-2",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-gates-and-chains-every-promotion-2",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T02:56:32Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fa38f0ea44f816ef9e7348dbb689f1c2d106671f",
+    "on": "32d3909f9f8a1fbc907c385f71364c185a9100e6",
+    "submissions": [
+      61
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6f90fd97b6286d59ee7ed0962f1e9bb42ade984c",
+  "drive": "local",
+  "under_test_ms": 190000,
+  "span": "00-9423bf34b8580601d3eece84c521fa56-bd47a38be7de1125-01"
+}

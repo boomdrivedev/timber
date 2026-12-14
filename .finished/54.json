@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 54,
+  "branch": "bolt/timber-gates-and-chains-every-promotion",
+  "head": "9558b1b97da9b228e84e8e9cf9a8ac83b3c32a70",
+  "from": {
+    "agent": "change/timbers-promotion-chain-holds-each-signed-promotion",
+    "worktree": "change/timbers-promotion-chain-holds-each-signed-promotion",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-promotion-chain-holds-each-signed-promotion",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-13T22:09:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "df8ec0d0f518bfb75b4213ab3f53d32c14be3749",
+    "on": "1f22c59ecfd559fdb9cd031dc7367a0f7fe7659b",
+    "submissions": [
+      54
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0730ef79211786d721a6fb726650bf9dfe69a423",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 99000,
+  "span": "00-794ba0d5d5e7ee7e18da1e9c943de4ef-81d0bfb094413979-01"
+}

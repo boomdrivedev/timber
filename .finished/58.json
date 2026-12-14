@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 58,
+  "branch": "bolt/timber-gates-and-chains-every-promotion",
+  "head": "ccf2b79555b64d883af432c2eb2f43287f0017bf",
+  "from": {
+    "agent": "fix/timber-gates-and-chains-every-promotion--the-promotion-chain-is-named-as-the-user-rules",
+    "worktree": "fix/timber-gates-and-chains-every-promotion--the-promotion-chain-is-named-as-the-user-rules",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-gates-and-chains-every-promotion--the-promotion-chain-is-named-as-the-user-rules",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T01:19:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "dd4ee20fc47ae8e01f705f5d1d922475d61e05b4",
+    "on": "fcb4ecf199d7ce0f465b947eb17747e3a3d23e27",
+    "submissions": [
+      58
+    ]
+  },
+  "result": "passed",
+  "landed_as": "32d3909f9f8a1fbc907c385f71364c185a9100e6",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 219000,
+  "span": "00-0b4da1cf038e857701e7705c77de9d10-03730af6e80a8731-01"
+}
