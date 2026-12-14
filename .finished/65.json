@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 65,
+  "branch": "bolt/timbers-comments-name-the-drive-store",
+  "head": "e93cc27e1029f1bc112b1631fb4fa6d1bdc8f5e6",
+  "from": {
+    "agent": "chore/timbers-comments-cite-the-drive-store-rules",
+    "worktree": "chore/timbers-comments-cite-the-drive-store-rules",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timbers-comments-cite-the-drive-store-rules",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-14T12:03:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d468955248fb9969e9b19f8e73437d81a4c6fca9",
+    "on": "1fe3b6674824d8321522aae4ce8f6ac77f2c9185",
+    "submissions": [
+      65
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2d257a46aa583f0c534a91421fd70ea3578d3e09",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 99000,
+  "span": "00-10d948baa515f49d4414f1019e11b0e9-f6718ebd75bc2757-01"
+}

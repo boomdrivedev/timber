@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-comments-name-the-drive-store",
+  "log": "sluice/log@1",
+  "base": "2d257a46aa583f0c534a91421fd70ea3578d3e09",
+  "verified": true,
+  "covered_by": {
+    "at": "2d257a46aa583f0c534a91421fd70ea3578d3e09",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 19
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "2d257a46aa583f0c534a91421fd70ea3578d3e09",
+  "kept": "2026-12-14T12:05:34Z"
+}
