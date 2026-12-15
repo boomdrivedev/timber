@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 42,
+  "branch": "bolt/timber-is-released-by-its-own-publish",
+  "head": "2e5eaed13cd2132b52c413d3afc765268a1cb46a",
+  "from": {
+    "agent": "change/timbers-github-release-follows-its-stable",
+    "worktree": "change/timbers-github-release-follows-its-stable",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-github-release-follows-its-stable",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-13T01:04:53Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "86b1b6c26371bb29935631dfdff9fc961f4b60a0",
+    "on": "859ba1d150d18c39228fc69f053fff1ce6c264b6",
+    "submissions": [
+      42
+    ]
+  },
+  "result": "passed",
+  "landed_as": "af02eae80ec858a500d70df3f8f6fb61b43b40f9",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 97000,
+  "span": "00-e29c9dde0a1f461b01acbe789a8609fe-027f9d2dd28bb1b5-01"
+}

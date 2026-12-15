@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 40,
+  "branch": "bolt/timber-is-released-by-its-own-publish",
+  "head": "e2cc42496a1b45860842b831b717df40eee02aea",
+  "from": {
+    "agent": "fix/timber-is-released-by-its-own-publish-1",
+    "worktree": "fix/timber-is-released-by-its-own-publish-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-is-released-by-its-own-publish-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-13T00:14:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a303e7beaefe49051cd7f2102d218297d78023b4",
+    "on": "abe053af0965c86195939f84339f5699d6764a82",
+    "submissions": [
+      40
+    ]
+  },
+  "result": "passed",
+  "landed_as": "859ba1d150d18c39228fc69f053fff1ce6c264b6",
+  "drive": "local",
+  "under_test_ms": 224000,
+  "span": "00-a453b807544df943ed604da259c00941-d4ae351550ac51ea-01"
+}

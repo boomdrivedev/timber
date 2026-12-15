@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 82,
+  "branch": "bolt/timber-is-released-by-its-own-publish",
+  "head": "34707b88329741e475763385b05c0ad429c26b6c",
+  "from": {
+    "agent": "chore/timber-main-reaches-its-newest-release-tag",
+    "worktree": "chore/timber-main-reaches-its-newest-release-tag",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timber-main-reaches-its-newest-release-tag",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T20:04:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "landed",
+  "tested": {
+    "combination": "20255ec0aab3561ed305fe4868edc1e0a0ef5734",
+    "on": "af02eae80ec858a500d70df3f8f6fb61b43b40f9",
+    "submissions": [
+      82
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a2a412748226a7e7ab732edf99ed92d1b06df8a4",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 346000,
+  "span": "00-5a5f8cf8bb21ecf6d27b88b7f2d460bd-da385571c1a088b7-01"
+}

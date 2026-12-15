@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-is-released-by-its-own-publish",
+  "log": "sluice/log@1",
+  "base": "9df7a8c9ef3faa46ddf80dfc4628be3183ddcc48",
+  "verified": true,
+  "covered_by": {
+    "at": "9df7a8c9ef3faa46ddf80dfc4628be3183ddcc48",
+    "result": "passed",
+    "ran": 20,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 12,
+  "next_candidate": 12,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "9df7a8c9ef3faa46ddf80dfc4628be3183ddcc48",
+  "kept": "2026-12-15T20:29:58Z"
+}

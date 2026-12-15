@@ -1,0 +1,106 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 50,
+  "branch": "bolt/timber-is-released-by-its-own-publish",
+  "head": "c185fb221f174b6a9ac0aa2ee8eef9afe0f854ef",
+  "from": {
+    "agent": "fix/timber-is-released-by-its-own-publish--an-installed-timber-carries-its-version",
+    "worktree": "fix/timber-is-released-by-its-own-publish--an-installed-timber-carries-its-version",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-is-released-by-its-own-publish--an-installed-timber-carries-its-version",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-13T20:33:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "13da37ce905580c51a52c379ddd59d2a5222528b",
+    "on": "af02eae80ec858a500d70df3f8f6fb61b43b40f9",
+    "submissions": [
+      50
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "#check-static",
+      "unsigned_pass": "cli:lint: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; cli:typecheck: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; conformance:lint: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; conformance:typecheck: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; core:lint: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; core:typecheck: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; fakes:lint: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; fakes:typecheck: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; root:lint-actionlint: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; root:lint-biome: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; root:lint-cargo-deny: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; root:lint-shellcheck: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; seams:lint: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; seams:typecheck: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; verify:lint: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves; verify:typecheck: its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "cli:lint",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "cli:typecheck",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "conformance:lint",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "conformance:typecheck",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "core:lint",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "core:typecheck",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "fakes:lint",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "fakes:typecheck",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "root:lint-actionlint",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "root:lint-biome",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "root:lint-cargo-deny",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "root:lint-shellcheck",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "seams:lint",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "seams:typecheck",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "verify:lint",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    },
+    {
+      "task": "verify:typecheck",
+      "unsigned_pass": "its signed result on this combination is a replay that no pass a signer it trusts signed for its key proves"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-14T01:22:46Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 128000,
+  "span": "00-8bd55759c130022232a44903ea5da31c-958d055ba45299cc-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-13T20:35:31Z"
+  }
+}

@@ -1,0 +1,10 @@
+{"id":39,"state":"landed","worktree":"change/timber-is-versioned-by-timbers-publish"}
+{"id":40,"state":"landed","worktree":"fix/timber-is-released-by-its-own-publish-1"}
+{"id":42,"state":"landed","worktree":"change/timbers-github-release-follows-its-stable"}
+{"id":50,"state":"withdrawn","worktree":"fix/timber-is-released-by-its-own-publish--an-installed-timber-carries-its-version"}
+{"id":44,"state":"withdrawn","worktree":"chore/timber-main-reaches-its-newest-release-tag"}
+{"id":60,"state":"withdrawn","worktree":"chore/timber-main-reaches-its-newest-release-tag"}
+{"id":59,"state":"withdrawn","worktree":"fix/timber-is-released-by-its-own-publish--an-installed-timber-carries-its-version"}
+{"id":82,"state":"landed","worktree":"chore/timber-main-reaches-its-newest-release-tag"}
+{"id":83,"state":"landed","worktree":"fix/timber-is-released-by-its-own-publish--an-installed-timber-carries-its-version"}
+{"id":84,"state":"landed","worktree":"fix/timber-is-released-by-its-own-publish-2"}
