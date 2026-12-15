@@ -788,6 +788,10 @@ pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
         .prop_map(|(in_force, held)| PolicyChannels { in_force, held })
 }
 
+pub(crate) fn pinned_domain() -> impl Strategy<Value = PinnedDomain> {
+    (word(), digest()).prop_map(|(root, domain)| PinnedDomain { root, domain })
+}
+
 pub(crate) fn keeping() -> impl Strategy<Value = Keeping> {
     (any::<u32>(), any::<bool>()).prop_map(|(days, given)| Keeping { days, given })
 }

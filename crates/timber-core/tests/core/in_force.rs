@@ -229,6 +229,10 @@ impl Policy for OneUnreadable {
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
+
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
+        self.inner.domains(revision)
+    }
 }
 
 fn layout() -> Required {
