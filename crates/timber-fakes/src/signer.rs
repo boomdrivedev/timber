@@ -241,6 +241,11 @@ impl Signer for FakeSigner {
         .unwrap_or(false)
     }
 
+    /// The fake signs a note with a plain Ed25519 key, as a host key does.
+    fn key_kind(&self) -> String {
+        "ssh-ed25519".into()
+    }
+
     /// The plain key's line a test set, as the identity at hand alone:
     /// absent naming another identity, and refused naming the identity
     /// where the test set none.
