@@ -5,7 +5,8 @@
 //! from 1 with a leaf of its own form, the SHA-256 of the canonical JSON
 //! of its number and its event, the same on every read and different
 //! between entries; it takes an append only after its head, refusing one
-//! after another head naming its head, and records every call. A test
+//! after another head naming its head, a store's head as a key event,
+//! and records every call. A test
 //! makes `entries` unreadable with its words through [`Fake::fault`],
 //! holds an entry no call wrote with [`FakeDomainLedger::holds`], as a
 //! ledger's store holds what another writer wrote, and cuts an entry in

@@ -5,7 +5,10 @@
 //! first held and the second refused naming it; an empty ledger answering
 //! an empty list; and a ledger the rig makes unreachable answering
 //! unreadable with its words
-//! (each-principals-key-events-form-their-own-chain, 58, 59).
+//! (each-principals-key-events-form-their-own-chain, 58, 59); and a
+//! store's head appended after a machine's key event, held as a key event
+//! is and answered in order with its checkpoint as appended
+//! (each-store-writes-its-signed-head-into-the-ledger).
 //!
 //! The group writes its own key events, each of the published set's form,
 //! a key line and an armored signature made by a key made in software
@@ -14,7 +17,7 @@
 //! domain does.
 
 use timber_fakes::{SoftKey, SoftType};
-use timber_seams::domain::{Entry, Head, KeyEvent, Ledger, Principal, Sshsig};
+use timber_seams::domain::{Entry, Head, KeyEvent, Ledger, Principal, Root, Sshsig, StoreHead};
 use timber_seams::{Seam, SeamError, Why};
 
 use crate::seams::unreadable;
@@ -70,6 +73,12 @@ pub fn scenarios() -> Vec<Scenario<dyn DomainRig>> {
             run: a_ledger_that_cannot_be_reached,
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
+        Scenario {
+            name: "a store's head after a machine's key event",
+            plays: None,
+            cites: &[57],
+            run: a_stores_head_after_a_machines_key_event,
+        },
     ]
 }
 
@@ -241,5 +250,63 @@ fn a_ledger_that_cannot_be_reached(rig: &dyn DomainRig) {
         Seam::Domain,
         &words,
         "append",
+    );
+}
+
+/// The machine `deneb`'s first key, a plain key made in software,
+/// registered by the owner whose first entry is `first` after `head`.
+fn machine(first: &Entry, head: &Head) -> KeyEvent {
+    KeyEvent::MachineRegistered {
+        machine: "deneb".into(),
+        key: SoftKey::new(SoftType::Plain, 9).line(),
+        kms: None,
+        previous: None,
+        head: head.clone(),
+        by: first.leaf.clone(),
+        signature: signed(&key(1), &format!("deneb registered after {head}")),
+        at: "2026-12-13T10:00:00Z".into(),
+    }
+}
+
+/// The head of `timber_local` at size 3, its checkpoint a signed note of
+/// its origin, as a host writes one.
+fn store_head() -> KeyEvent {
+    let origin = "boomdrive.dev/timber/local/hst-21fe31dfa154a261626bf854046fd227";
+    let root = "8KC60fL2sp05/U+C5fErQgdgMwvlNyE+O/SIP4pd1lY=";
+    KeyEvent::Head(StoreHead {
+        store: "timber".into(),
+        drive: "local".into(),
+        host: "hst-21fe31dfa154a261626bf854046fd227".into(),
+        size: 3,
+        root: Root::new(root),
+        checkpoint: format!(
+            "{origin}\n3\n{root}\n\n\u{2014} {origin} W1/Q/kcZw59FIpJrpoik3X3sU+m40KRZWLnUvonK6mb4w71WLBiLcJK3C1K5oCTWpXtFZ14SF1TZokYCvfIkb/6mEyU=\n"
+        ),
+        at: "2026-12-15T10:00:00Z".into(),
+    })
+}
+
+fn a_stores_head_after_a_machines_key_event(rig: &dyn DomainRig) {
+    let ledger = rig.ledger();
+    let one = ok(ledger.append(None, &first(1)), "append of the first entry");
+    let deneb = ok(
+        ledger.append(Some(&one.head()), &machine(&one, &one.head())),
+        "append of deneb's key",
+    );
+    let head = ok(
+        ledger.append(Some(&deneb.head()), &store_head()),
+        "append of a store's head after deneb's key",
+    );
+    assert_eq!(head.number, 3, "the head is not held at the next number");
+    let read = ok(ledger.entries(), "entries");
+    assert_eq!(read, [one, deneb, head], "entries are not as appended");
+    let (KeyEvent::Head(read_head), KeyEvent::Head(appended)) = (&read[2].event, &store_head())
+    else {
+        panic!("the head read back as {:?}", read[2].event);
+    };
+    assert_eq!(
+        read_head.checkpoint.as_bytes(),
+        appended.checkpoint.as_bytes(),
+        "the head's checkpoint read back as another"
     );
 }
