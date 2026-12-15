@@ -1,6 +1,5 @@
 [package]
 name = "timber-core"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "What timber does with its seams: Part A of the statement, naming no tool (rule core.1)."

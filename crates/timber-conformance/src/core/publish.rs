@@ -46,9 +46,9 @@ use timber_core::{
 };
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
 use timber_seams::{
-    AppliedBy, Check, ComponentName, DeclaredInstallation, DeclaredPolicy, InstallationName,
-    PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, SignerId, Team,
-    REPOSITORY_COMPONENT,
+    AgentRules, AppliedBy, Check, ComponentName, DeclaredInstallation, DeclaredPolicy,
+    InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, SignerId,
+    Team, REPOSITORY_COMPONENT,
 };
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
@@ -1709,6 +1709,7 @@ fn srv() -> DeclaredInstallation {
         target: None,
         applied_by: Some(AppliedBy::Ci("github-actions".into())),
         address: None,
+        agents: AgentRules::default(),
     }
 }
 

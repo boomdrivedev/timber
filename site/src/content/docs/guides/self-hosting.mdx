@@ -482,6 +482,18 @@ services.timber = {
   file and nothing under the data directory, where timber makes its given
   layout and host key itself.
 
+The flake's package names no version: its binary names the revision it
+was built from. To install timber at the version of the tag that the
+flake's input takes, give the module the package's `withVersion` with
+that version. It gives the same binary with `timber.version` beside it,
+and builds nothing again:
+
+```nix
+# flake.nix: inputs.timber.url = "github:boomdrivedev/timber/v<version>";
+services.timber.package =
+  timber.packages.${pkgs.stdenv.hostPlatform.system}.default.withVersion "<version>";
+```
+
 ## The host's serving process
 
 One `timber serve` answers a host, at `http://127.0.0.1:7420` (114).
@@ -1238,7 +1250,11 @@ not a role assumed by OIDC.
 
 The release's Linux binary is linked static against musl. It loads no
 library and needs no Nix, so the step installs nothing else for it on
-the pool's runner.
+the pool's runner. The archive holds no version, so the step names the
+latest release by its tag, downloads that tag's archive, and writes the
+tag's version, with no `v`, to `timber.version` beside `timber`, as
+each install of timber from a release does. The publish and prune
+workflows below install timber the same way.
 
 ```yaml
 # In the run job's steps, after the one that runs `sluice job run`.
@@ -1252,8 +1268,10 @@ the pool's runner.
     AWS_REGION: us-east-1
     GH_TOKEN: ${{ github.token }}
   run: |
-    gh release download --repo boomdrivedev/timber \
+    tag=$(gh release view --repo boomdrivedev/timber --json tagName --jq .tagName)
+    gh release download "$tag" --repo boomdrivedev/timber \
       --pattern timber-x86_64-linux.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
+    printf '%s\n' "${tag#v}" > "$RUNNER_TEMP/timber.version"
     sudo apt-get install -y amazon-ecr-credential-helper
     mkdir -p ~/.docker ~/.config/timber
     echo '{"credHelpers":{"123456789012.dkr.ecr.us-east-1.amazonaws.com":"ecr-login"}}' \
@@ -1353,8 +1371,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo boomdrivedev/timber \
+          tag=$(gh release view --repo boomdrivedev/timber --json tagName --jq .tagName)
+          gh release download "$tag" --repo boomdrivedev/timber \
             --pattern timber-x86_64-linux.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
+          printf '%s\n' "${tag#v}" > "$RUNNER_TEMP/timber.version"
           sudo apt-get install -y amazon-ecr-credential-helper
           mkdir -p ~/.docker ~/.config/timber
           echo '{"credHelpers":{"123456789012.dkr.ecr.us-east-1.amazonaws.com":"ecr-login"}}' \
@@ -1465,8 +1485,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo boomdrivedev/timber \
+          tag=$(gh release view --repo boomdrivedev/timber --json tagName --jq .tagName)
+          gh release download "$tag" --repo boomdrivedev/timber \
             --pattern timber-x86_64-linux.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
+          printf '%s\n' "${tag#v}" > "$RUNNER_TEMP/timber.version"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           mkdir -p ~/.config/timber
           cat > ~/.config/timber/config.toml <<'EOF'

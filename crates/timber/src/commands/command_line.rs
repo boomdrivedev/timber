@@ -20,12 +20,12 @@ use timber_core::{
 };
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel, DeclaredInstallation,
-    Digest, DriveStore, Ecosystem, EcosystemName, Held, IndexMeta, InstallationName, Left,
-    Manifest, NamedSigner, Outcome, Output, OutputName, Pinned, Promotion, PromotionPolicy,
-    PushedRef, Report, Required, RequiredClaim, Revision, Seam, SharedHistory, Signer, SignerId,
-    Source, Store, TargetProfile, TargetTable, Verdict, Version,
+    AgentRules, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId,
+    ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel,
+    DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName, Held, IndexMeta,
+    InstallationName, Left, Manifest, NamedSigner, Outcome, Output, OutputName, Pinned, Promotion,
+    PromotionPolicy, PushedRef, Report, Required, RequiredClaim, Revision, Seam, SharedHistory,
+    Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
@@ -1258,6 +1258,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
                 }),
                 applied_by: None,
                 address: None,
+                agents: AgentRules::default(),
             },
         );
     }
@@ -1542,6 +1543,7 @@ fn stable_soaking_on_beta(host: &Host, soak_time: &str, ran: u64) -> (Digest, Di
             target: None,
             applied_by: None,
             address: None,
+            agents: AgentRules::default(),
         },
     );
     reported_on(
@@ -2108,6 +2110,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
             target: None,
             applied_by: None,
             address: None,
+            agents: AgentRules::default(),
         },
     );
     host.fakes.policy.require(
@@ -2169,6 +2172,7 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
                 target: None,
                 applied_by: None,
                 address: None,
+                agents: AgentRules::default(),
             },
         );
     }
@@ -2387,6 +2391,7 @@ fn what_runs_an_installations_apply_prints_on_its_line_and_in_its_json() {
                 target: None,
                 applied_by,
                 address: None,
+                agents: AgentRules::default(),
             },
         );
     }

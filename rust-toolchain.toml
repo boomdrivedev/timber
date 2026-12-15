@@ -7,8 +7,15 @@
 # client, which timber's store for each drive takes. The target
 # wasm32-unknown-unknown builds timber-verify as the WebAssembly module
 # that the page runs (the-page-checks-each-link-of-a-history-as-it-opens).
+# The two musl targets are the Linux archives', static, which main's gate
+# builds on timber's pool (crates/timber/dist.sh). check-toolchain.sh
+# holds the three.
 [toolchain]
 channel = "1.99.1"
 components = ["clippy", "rustfmt"]
-targets = ["wasm32-unknown-unknown"]
+targets = [
+  "wasm32-unknown-unknown",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+]
 profile = "minimal"

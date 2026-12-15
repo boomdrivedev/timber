@@ -4,14 +4,21 @@
 # (timbers-flake-gives-a-module-for-the-bindings-file,
 # the-flakes-module-writes-the-hosts-bindings-file-alone). The development
 # shell is devenv's (devenv.nix); everything else of the flake's is under nix/,
-# the moon project `nix`. Rust is the version .prototools names, so the release
-# is built by the compiler the checks ran with. The package's version is the
-# tree's, Cargo.toml's [workspace.package], and nothing else: 0.0.0 on main,
-# and the release's at a release's tag, which names the release commit that
-# wrote it (set-version.sh, release-commit.sh;
-# timbers-own-github-release-tags-a-release-commit). The binary says that
-# version beside the revision it was built from, which this gives it, and the
-# build that made it. timber-verify-wasm is timber's check of a drive's
+# the moon project `nix`. Rust is the version .prototools names, so the
+# package is built by the compiler the checks ran with. The packages name no
+# version, and the flake reads none from Cargo.toml: no file of the tree
+# carries timber's version, which timber's publish names and tags
+# (no-file-of-a-tree-carries-a-version). The binary names the revision it
+# was built from, which this gives it, and the build that made it, never a
+# version (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# A file package's bytes hold no version, so whatever installs timber writes
+# the version it installed beside the binary
+# (a-tool-reads-its-version-from-the-package-that-installed-it,
+# whatever-installs-timber-writes-timber-version-beside-its-binary): the
+# package's `withVersion "<x.y.z>"` gives the same files, copied, with
+# `bin/timber.version` beside the binary, for an installer that takes a
+# version's tag. It compiles nothing.
+# timber-verify-wasm is timber's check of a drive's
 # export as a WebAssembly module and its bindings for a JavaScript host,
 # built for size by its one recipe, crates/timber-verify/build-wasm.sh, for
 # the cloud's shell to build at the revision of its pin of timber
@@ -69,7 +76,6 @@
           )
         );
       rustVersion = (builtins.fromTOML (builtins.readFile ./.prototools)).rust;
-      workspace = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package;
       revision = self.rev or self.dirtyRev or "unknown";
       # The git crates, weir's and LiveStore's, which the package and the
       # WebAssembly module each vendor, by the hashes nix/git-crates.nix
@@ -87,10 +93,29 @@
           };
         in
         {
-          default = platform.buildRustPackage {
-            pname = "timber";
-            inherit (workspace) version;
+          # A name and no version: a `pname` needs a `version` beside it.
+          default = platform.buildRustPackage (finalAttrs: {
+            name = "timber";
             env.TIMBER_REVISION = revision;
+            # The package at `version`, three release numbers: its files
+            # copied whole, so bin/timber is the same bytes and no link
+            # into a package of no version, and bin/timber.version beside
+            # it. It compiles nothing.
+            passthru.withVersion =
+              version:
+              if builtins.match "[0-9]+\\.[0-9]+\\.[0-9]+" version == null then
+                throw "timber's withVersion takes three release numbers, and ${version} is not"
+              else
+                pkgs.stdenvNoCC.mkDerivation {
+                  pname = "timber";
+                  inherit version;
+                  inherit (finalAttrs) meta;
+                  buildCommand = ''
+                    cp -R ${finalAttrs.finalPackage}/. "$out"
+                    chmod -R u+w "$out"
+                    printf '%s\n' ${version} > "$out/bin/timber.version"
+                  '';
+                };
             src = self;
             cargoLock = {
               lockFile = ./Cargo.lock;
@@ -120,13 +145,12 @@
               ];
               mainProgram = "timber";
             };
-          };
+          });
           # The check of a drive's export as a WebAssembly module, built
           # with the Rust .prototools pins and its target
           # wasm32-unknown-unknown
           # (booms-flake-gives-booms-webassembly-judge-as-a-package).
           timber-verify-wasm = pkgs.callPackage ./nix/packages/timber-verify-wasm.nix {
-            inherit (workspace) version;
             inherit outputHashes;
             rust = pkgs.rust-bin.stable.${rustVersion}.minimal.override {
               targets = [ "wasm32-unknown-unknown" ];

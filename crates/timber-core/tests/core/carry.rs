@@ -13,11 +13,11 @@ use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarr
 use timber_core::{Landed, ROOT_REF};
 use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, RootsOp, StoreOp};
 use timber_seams::{
-    channel_name, moved_name, Approvers, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore, Ecosystem,
-    EcosystemName, Envelope, Held, IndexMeta, InstallationName, Manifest, Moved, MovedTo, Name,
-    Promotion, RepositoryName, Required, Revision, Satisfied, Seam, SeamError, SeamResult,
-    Signature, SignerId, Source, Store, Version, Why, IN_TOTO,
+    channel_name, moved_name, AgentRules, Approvers, Artifact, ArtifactMeta, Audience, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore,
+    Ecosystem, EcosystemName, Envelope, Held, IndexMeta, InstallationName, Manifest, Moved,
+    MovedTo, Name, Promotion, RepositoryName, Required, Revision, Satisfied, Seam, SeamError,
+    SeamResult, Signature, SignerId, Source, Store, Version, Why, IN_TOTO,
 };
 
 fn root(owner: &str, name: &str) -> RepositoryName {
@@ -644,6 +644,7 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
                 target: None,
                 applied_by: None,
                 address: None,
+                agents: AgentRules::default(),
             },
         );
     }

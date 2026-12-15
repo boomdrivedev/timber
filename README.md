@@ -110,8 +110,6 @@ neither of them knows timber exists.
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |
 | `site/` | the site, Astro with Starlight (`site/README.md`) |
 | `devenv.nix` | the shell: moon through proto, bun, and Playwright with its Chromium |
-| `set-version.sh` | writes a release's version into every file that carries timber's |
-| `release-commit.sh` | makes a release's commit, one id wherever it runs |
 | `LICENSE-MIT`, `LICENSE-APACHE` | timber's two licenses, of which each user takes one |
 | `deny.toml` | the licenses that a crate of timber's build may carry, which `root:lint-cargo-deny` reads each crate's license against with cargo-deny |
 | `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
@@ -121,12 +119,19 @@ devenv shell -- moon run site:build   # the site, with every internal link check
 devenv shell -- site-dev              # http://localhost:4321/
 ```
 
-CI releases each push to main that git-cliff finds a new version in.
-main's tree names `0.0.0`. A release's tag names a release commit, cut
-from the pushed commit, that writes the version into every file that
-carries timber's (`release-commit.sh`, `set-version.sh`), so a build of
-the tag says that version with nothing given (record 0031).
-`devenv shell -- release-preview` shows the next release.
+timber's publish names each version of timber from the Conventional
+Commits that main landed, under `cliff.toml`, and tags the commit main
+landed. timber's tree names no version, and its binary names the
+revision it was built from. Main's gate builds the two Linux archives,
+`timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`, each on
+its own system on timber's pool of GitHub runners. CI's `publish` job
+publishes each landing of `main` from those builds and follows the
+version, which moves `beta`. timber's GitHub release follows `stable`,
+with the two archives as its assets (`.config/timber.toml`). An archive
+holds no version, so an install from a release writes the tag's version
+to `timber.version` beside `timber`, as the flake's `withVersion
+"<version>"` does beside the package's binary.
+`devenv shell -- release-preview` shows the notes since the newest tag.
 
 ## License
 

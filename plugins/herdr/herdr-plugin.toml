@@ -1,6 +1,9 @@
 id = "agentplot.timber"
 name = "timber"
-version = "0.0.0"
+# herdr requires a version, and no file of the tree carries timber's, which
+# timber's publish names (no-file-of-a-tree-carries-a-version): a word that
+# names none.
+version = "unversioned"
 min_herdr_version = "0.9.3"
 description = "timber beside your agents: every repository this host knows, each channel's version and the installations, and one repository whole, read from the host's one serving process."
 platforms = ["linux", "macos"]

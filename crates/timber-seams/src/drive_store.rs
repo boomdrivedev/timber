@@ -664,8 +664,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        arbitrary, round_trip, AskedOf, DeclaredChannel, HeldChannel, NamedSigner, Root, SeamError,
-        Signature, IN_TOTO,
+        arbitrary, round_trip, AgentRules, AskedOf, DeclaredChannel, HeldChannel, NamedSigner,
+        Root, SeamError, Signature, IN_TOTO,
     };
 
     fn promotion() -> Promotion {
@@ -845,6 +845,7 @@ mod tests {
             target: None,
             applied_by,
             address: None,
+            agents: AgentRules::default(),
         }
     }
 

@@ -10,12 +10,11 @@ members = [
 ]
 
 [workspace.package]
-# main gives 0.0.0, the version no release has. A release's tag names the
-# release commit that writes the release's version here and in every file
-# that carries timber's (set-version.sh, release-commit.sh), so a build
-# takes its version from the tree alone and the binary says it
-# (timbers-own-github-release-tags-a-release-commit).
-version = "0.0.0"
+# No version, here or in a crate's [package]: no file of the tree carries
+# timber's version, which timber's publish names from the Conventional
+# Commits and tags (no-file-of-a-tree-carries-a-version). Cargo reads a
+# package with no version as 0.0.0, which Cargo.lock records and which
+# names no release.
 edition = "2021"
 # Each user takes timber under one of the two licenses, LICENSE-MIT or
 # LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).
