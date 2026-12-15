@@ -17,7 +17,9 @@
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 //! A first entry that counts for nothing leaves no domain, so the ledger
 //! reads as unreadable. [`check`] holds a signed entry to the same rules
-//! before an append.
+//! before an append, and [`init`] answers `timber init`: it makes the
+//! domain's first entry and registers the owner's second key, or answers
+//! the domain the host has.
 //!
 //! Each message is the one that the published event of the ledger's
 //! version 2 describes, its lines each ending in a newline: the first
@@ -25,7 +27,7 @@
 //! [`owner_registered`]; and the new key's own, [`holds`].
 
 use serde::Serialize;
-use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Principal, Sshsig};
+use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, BOUND};
 use weir_sign::PublicKey;
 
@@ -305,6 +307,300 @@ pub fn check(domain: Option<&Domain>, event: &KeyEvent) -> Result<(), String> {
         Some(domain) => {
             let held: Vec<KeyLine> = domain.keys.iter().map(|k| k.key.clone()).collect();
             later_counts(domain, &held, event, |head| *head == domain.head)
+        }
+    }
+}
+
+/// What `timber init` is asked: the file of the owner's key, `--key`, the
+/// file of the owner's second key, `--second-key`, each as weir-sign's
+/// signer takes it, its public half beside it, and the moment each entry
+/// it writes names, as the entry writes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InitAsk {
+    pub key: Option<weir_sign::Key>,
+    pub second_key: Option<weir_sign::Key>,
+    pub at: String,
+}
+
+/// What `timber init` answers: the domain as its ledger holds it once the
+/// run is over, each entry the run wrote, the warning while fewer than
+/// two keys sign as an owner, and the refusal that ended the run after it
+/// wrote an entry, which stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Initialized {
+    pub domain: Domain,
+    pub written: Vec<Entry>,
+    pub warning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<SeamError>,
+}
+
+/// The warning while fewer than two keys sign as an owner
+/// (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
+pub const ONE_OWNER_KEY: &str = "one key signs as an owner; a lost key leaves no owner who can sign; add a second security key: timber init --second-key <file> --key <file>";
+
+/// A refusal of `timber init`, in `said`'s words.
+fn refused(said: impl Into<String>) -> SeamError {
+    SeamError::refused(&source(), timber_seams::Why::Said, Some(said.into()))
+}
+
+/// A key named by its file, its signer and its public half's line.
+struct Named<'k> {
+    key: weir_sign::Key,
+    signer: Box<dyn weir_sign::Signer + 'k>,
+    line: KeyLine,
+}
+
+impl Named<'_> {
+    fn file(&self) -> String {
+        self.key.path.display().to_string()
+    }
+
+    /// The key's signature over `message`, told first what it signs; a
+    /// refusal naming the key and the signer's words where it gives none.
+    fn sign(&self, tell: &str, message: &[u8]) -> SeamResult<Sshsig> {
+        self.signer.tell(tell);
+        self.signer
+            .sign(NAMESPACE, message)
+            .map(Sshsig::new)
+            .map_err(|error| refused(format!("the key {} did not sign: {error}", self.file())))
+    }
+}
+
+/// The signer of `key`, named by `flag`, refused before any key signs
+/// where its public half cannot be read or is of no security key's type.
+fn named<'k>(
+    keys: &'k dyn weir_sign::Keys,
+    flag: &str,
+    key: &weir_sign::Key,
+) -> SeamResult<Named<'k>> {
+    let file = key.path.display();
+    let signer = keys.signer(key).map_err(|error| match &error {
+        weir_sign::SignError::KeyType { found } => refused(format!(
+            "{flag} {file} is a key of type {found}, and an owner's key is a security key, {} or {}",
+            weir_sign::TYPES[0],
+            weir_sign::TYPES[1]
+        )),
+        _ => refused(format!("{flag} {file}: {error}")),
+    })?;
+    let line = KeyLine::new(weir_sign::key_line(signer.public_key()));
+    Ok(Named {
+        key: key.clone(),
+        signer,
+        line,
+    })
+}
+
+/// The domain the ledger holds now, read from its entries.
+fn domain_now(ledger: &dyn Ledger) -> SeamResult<Option<Domain>> {
+    read(&ledger.entries()?)
+}
+
+/// The answer once the run is over: the domain the ledger holds, what the
+/// run wrote, and the warning while fewer than two keys sign as an owner.
+fn answered(
+    ledger: &dyn Ledger,
+    written: Vec<Entry>,
+    refusal: Option<SeamError>,
+) -> SeamResult<Initialized> {
+    let domain = domain_now(ledger)?.ok_or_else(|| refused("the ledger holds no domain"))?;
+    let warning = (domain.keys.len() < OWNER_KEYS).then(|| ONE_OWNER_KEY.to_string());
+    Ok(Initialized {
+        domain,
+        written,
+        warning,
+        refused: refusal,
+    })
+}
+
+/// Why `second` is refused as the owner's next key of `domain`, held by
+/// `holding`, before any key signs: a key the ledger holds or held, or one
+/// past the two that sign as an owner.
+fn second_refused(domain: &Domain, second: &Named) -> Option<SeamError> {
+    if domain.keys.iter().any(|k| k.key == second.line) {
+        return Some(refused(format!(
+            "--second-key {} is {}, a key the ledger holds already",
+            second.file(),
+            fingerprint(&second.line)
+        )));
+    }
+    (domain.keys.len() >= OWNER_KEYS).then(|| {
+        refused(format!(
+            "{OWNER_KEYS} keys sign as an owner already, so the domain takes no other owner key"
+        ))
+    })
+}
+
+/// The entry that registers `second` for the owner of `domain`, signed by
+/// `by`, a standing owner key, and by `second` itself, after the head the
+/// domain was read at, held to [`check`] and appended after that head.
+fn register(
+    ledger: &dyn Ledger,
+    domain: &Domain,
+    by: &Named,
+    second: &Named,
+    at: &str,
+) -> SeamResult<Entry> {
+    let head = domain.head.clone();
+    let previous = domain.last_key_event.clone();
+    let signature = by.sign(
+        "touch your security key to register the owner's second key\n",
+        &owner_registered(&domain.digest, &second.line, &previous, &head),
+    )?;
+    let possession = second.sign(
+        "touch your second security key to sign that the owner holds it\n",
+        &holds(&domain.digest, &second.line),
+    )?;
+    let event = KeyEvent::Later {
+        principal: Principal::Owner(domain.owner.clone()),
+        key: second.line.clone(),
+        previous,
+        head: head.clone(),
+        signature,
+        possession,
+        at: at.to_string(),
+    };
+    check(Some(domain), &event).map_err(|why| {
+        refused(format!(
+            "the second key's entry would count for nothing: {why}"
+        ))
+    })?;
+    ledger.append(Some(&head), &event)
+}
+
+/// `timber init` over the trust domain's ledger `ledger`, each key asked
+/// through `keys`, the second key asked of `ask` where the owner would
+/// hold one key and the request names none
+/// (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
+/// a-trust-domain-keeps-two-keys-that-sign-as-an-owner,
+/// no-one-adds-a-key-for-another-person).
+///
+/// It reads the domain first, and refuses every case that needs no
+/// signature before any key signs: no `--key` on a host with no domain; a
+/// key whose public half cannot be read or is of no security key's type;
+/// the same key twice; a third owner key; a second key with no `--key`,
+/// or a `--key` that is no standing owner key. Only then it asks for the
+/// second key, and then asks each key to sign, holds each signed entry to
+/// [`check`], and appends it after the head it read, so a ledger that
+/// moved meanwhile refuses it naming its head. A key that gives no
+/// signature writes no entry of its own, and an entry written before it
+/// stands, answered with the refusal.
+pub fn init(
+    ledger: &dyn Ledger,
+    keys: &dyn weir_sign::Keys,
+    ask: &mut dyn FnMut() -> Option<weir_sign::Key>,
+    request: &InitAsk,
+) -> SeamResult<Initialized> {
+    let domain = domain_now(ledger)?;
+    let key = request
+        .key
+        .as_ref()
+        .map(|key| named(keys, "--key", key))
+        .transpose()?;
+    let mut second = request
+        .second_key
+        .as_ref()
+        .map(|key| named(keys, "--second-key", key))
+        .transpose()?;
+    let same = |key: &Option<Named>, second: &Named| {
+        key.as_ref().is_some_and(|key| key.line == second.line)
+    };
+    match &domain {
+        None => {
+            let Some(owner) = &key else {
+                return Err(refused(
+                    "the host has no trust domain: name the owner's security key with --key <file>",
+                ));
+            };
+            if let Some(second) = second.as_ref().filter(|second| same(&key, second)) {
+                return Err(refused(format!(
+                    "--second-key {} is the key of --key, {}, which the ledger would hold already",
+                    second.file(),
+                    fingerprint(&second.line)
+                )));
+            }
+            if second.is_none() {
+                if let Some(asked) = ask() {
+                    let asked = named(keys, "the second key", &asked)?;
+                    if same(&key, &asked) {
+                        return Err(refused(format!(
+                            "the second key {} is the key of --key, which the ledger would hold already",
+                            asked.file()
+                        )));
+                    }
+                    second = Some(asked);
+                }
+            }
+            let signature = owner.sign(
+                "touch your security key to sign the domain's first entry\n",
+                &domain_made(&owner.line, &request.at),
+            )?;
+            let event = KeyEvent::First {
+                key: owner.line.clone(),
+                signature,
+                at: request.at.clone(),
+            };
+            check(None, &event).map_err(|why| {
+                refused(format!("the first entry would count for nothing: {why}"))
+            })?;
+            let first = ledger.append(None, &event)?;
+            let mut written = vec![first];
+            let Some(second) = &second else {
+                return answered(ledger, written, None);
+            };
+            let made = domain_now(ledger)?.ok_or_else(|| refused("the ledger holds no domain"))?;
+            match register(ledger, &made, owner, second, &request.at) {
+                Ok(entry) => {
+                    written.push(entry);
+                    answered(ledger, written, None)
+                }
+                Err(not) => answered(ledger, written, Some(not)),
+            }
+        }
+        Some(domain) => {
+            if let Some(key) = &key {
+                if domain.owner_key(&key.line).is_none() {
+                    return Err(refused(format!(
+                        "--key {} is {}, which is no standing owner key of the domain {}",
+                        key.file(),
+                        fingerprint(&key.line),
+                        domain.digest
+                    )));
+                }
+            }
+            if let Some(second) = &second {
+                if let Some(not) = second_refused(domain, second) {
+                    return Err(not);
+                }
+                if same(&key, second) {
+                    return Err(refused(format!(
+                        "--second-key {} is the key of --key, which the ledger holds already",
+                        second.file()
+                    )));
+                }
+                if key.is_none() {
+                    return Err(refused(
+                        "name the standing owner key that signs the second key with --key <file>",
+                    ));
+                }
+            }
+            let Some(owner) = &key else {
+                return answered(ledger, Vec::new(), None);
+            };
+            if second.is_none() && domain.keys.len() < OWNER_KEYS {
+                if let Some(asked) = ask() {
+                    let asked = named(keys, "the second key", &asked)?;
+                    if let Some(not) = second_refused(domain, &asked) {
+                        return Err(not);
+                    }
+                    second = Some(asked);
+                }
+            }
+            let Some(second) = &second else {
+                return answered(ledger, Vec::new(), None);
+            };
+            let entry = register(ledger, domain, owner, second, &request.at)?;
+            answered(ledger, vec![entry], None)
         }
     }
 }
