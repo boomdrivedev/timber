@@ -22,7 +22,9 @@
 //! the domain the host has.
 //!
 //! Each message is the one that the published event of the ledger's
-//! version 2 describes, its lines each ending in a newline: the first
+//! version 2 describes, over the event's fields and the head read
+//! (a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger),
+//! its lines each ending in a newline: the first
 //! entry's, [`domain_made`]; a later key's, signed by a standing owner key,
 //! [`owner_registered`]; and the new key's own, [`holds`].
 
