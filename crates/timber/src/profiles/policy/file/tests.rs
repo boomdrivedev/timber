@@ -2293,6 +2293,88 @@ task = "web:build"
     );
 }
 
+// Requirement (releases): timber is one component of timber's policy
+
+/// timber's own policy, `.config/timber.toml`, as the tree holds it: the
+/// file that the publish in main's CI job reads at each landing.
+const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
+
+/// timber's own policy reads whole: every question the seam is asked of
+/// it answers, and it declares the component `timber` with its two
+/// archives, each packed as `file` and made by its dist task, under the
+/// bump that keeps the major version, the installation `github` on
+/// `stable`, applied by GitHub Actions through the target
+/// `github_release`, and `beta` and `stable` as given
+/// (timbers-own-github-release-follows-its-stable). The publish runs a
+/// released timber, and this holds the tree's timber to the same file, so
+/// a key that timber refuses fails before it lands.
+#[test]
+fn timbers_own_policy_reads() {
+    let repo = Repo::new();
+    let at = repo.at(TIMBERS_OWN);
+    let policy = repo.policy();
+    for audience in [Audience::Acceptance, Audience::Layout] {
+        if let Err(e) = policy.policy_for(&at, &audience) {
+            panic!("{}: {e:?}", audience_name(&audience));
+        }
+    }
+    let channels = policy.listed(&at).unwrap();
+    assert_eq!(channels, sorted(givens(Some("timber"))));
+    for channel in &channels {
+        if let Err(e) = channel_policy(&policy, &at, &channel.channel) {
+            panic!("{}: {e:?}", channel.channel);
+        }
+    }
+    policy.cache_kept(&at).unwrap();
+
+    let declared = policy.declarations(&at).unwrap();
+    let archives = ["timber-x86_64-linux.tar.gz", "timber-aarch64-linux.tar.gz"];
+    let [timber] = declared.components.as_slice() else {
+        panic!("timber's policy declares {:?}", declared.components)
+    };
+    assert_eq!(timber.name, ComponentName::new("timber"));
+    assert_eq!(
+        timber.outputs,
+        archives.map(OutputName::new).to_vec(),
+        "timber's outputs"
+    );
+    assert_eq!(timber.prefix, "v");
+    assert!(declared.rule.features_always_bump_minor);
+    assert!(!declared.rule.breaking_always_bump_major);
+    for (archive, task) in archives
+        .iter()
+        .zip(["cli:dist-x86_64-linux", "cli:dist-aarch64-linux"])
+    {
+        let output = OutputName::new(*archive);
+        assert_eq!(
+            declared.task_of(&output).task,
+            Some(BuildTask::new(task)),
+            "{archive}'s task"
+        );
+        assert_eq!(
+            declared
+                .projection_of(&timber.name, &output)
+                .map(Ecosystem::as_str),
+            Some("file"),
+            "{archive}'s ecosystem"
+        );
+    }
+
+    let mut github = installation(
+        Some("timber"),
+        "github",
+        "stable",
+        false,
+        &[],
+        Some((
+            "github_release",
+            serde_json::json!({ "credential": "timber-releases", "assets": archives }),
+        )),
+    );
+    github.applied_by = Some(AppliedBy::Ci("github-actions".into()));
+    assert_eq!(policy.installations(&at), Ok(vec![github]));
+}
+
 // Requirement: A file that breaks the policy's form is unreadable,
 // naming the table; one that breaks a rule is refused in words
 

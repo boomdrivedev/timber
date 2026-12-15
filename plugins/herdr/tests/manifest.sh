@@ -60,6 +60,8 @@ BEGIN { table = ""; no = 0 }
   }
 }
 END {
+  # The keys herdr requires; the version is there and names no version
+  # (`unversioned`), which root:versions holds.
   split("id name version min_herdr_version", need, " ")
   for (i in need) if (!(need[i] in top)) { printf "%s: no %s\n", FILENAME, need[i]; bad = 1 }
   if (("id" in top) && top["id"] != "\"agentplot.timber\"") { printf "%s: the id is %s, not \"agentplot.timber\"\n", FILENAME, top["id"]; bad = 1 }

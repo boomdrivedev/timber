@@ -6,6 +6,11 @@
 #                 run no test and build nothing, the flake's evaluation
 #                 against no store among them: the one tag every branch
 #                 of every boomdrive kit requires (the user, 2026-12-03)
+# And main's gate requires the binary tier, which no bolt's does
+# (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier):
+#   check-binary  the release's archives, cli:dist-<system>, the archives
+#                 that main's gate builds, each on its own system on
+#                 timber's pool; no layer run by hand takes it
 # Each check is tagged with its layer too, which agents and people run by
 # hand and no gate requires:
 #   check-fast    format, lint, the site's build, the plugins' hooks and

@@ -1,0 +1,112 @@
+# timber's policy for timber, read by timber at a landed revision: timber
+# as one component, its two Linux archives, what accepts a version, and the
+# GitHub release that follows stable
+# (openspec/changes/timbers-github-release-follows-its-stable, design.md,
+# decisions 7 and 8), in the form of sluice's .config/timber.toml at
+# 88ee04c17. No file of the tree carries timber's version: timber's
+# publish names each and tags the commit main landed
+# (`no-file-of-a-tree-carries-a-version`,
+# `a-versions-tag-names-the-commit-that-main-landed`). check-release.sh,
+# root:release, holds this file to cli's tasks and to timber's sluice
+# policy, and the policy file profile's test timbers_own_policy_reads
+# holds the tree's timber to it.
+
+# timber: one version for its two archives, each `timber` alone for one
+# Linux system, packed in the `file` ecosystem as their own bytes, so an
+# installer writes the version beside them. They are the names and the
+# form of the Linux assets of every release up to v0.16.1, which
+# timber-action and the site's self-hosting guide download. Its paths are
+# the inputs of the tasks that build the archives: the crates, the schema,
+# the toolchain, the plugins and the flake, which the Boomdrive set takes
+# at a version's tag (`plugins-come-from-the-tools-flake`). So each
+# landing that changes what a version of timber is made from moves its
+# version, and no other landing makes one. The prefix `v` carries on from
+# timber's releases before timber's publish named them.
+[[component]]
+name = "timber"
+outputs = ["timber-x86_64-linux.tar.gz", "timber-aarch64-linux.tar.gz"]
+paths = [
+  "crates/**",
+  "schema/**",
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+  ".prototools",
+  "devenv.nix",
+  "devenv.lock",
+  "plugins/**",
+  ".claude-plugin/**",
+  "flake.nix",
+  "flake.lock",
+  "nix/**",
+]
+prefix = "v"
+projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar.gz" = "file" }
+
+# The bump that cliff.toml's [bump] gave before timber's publish named
+# each version: a feature bumps the minor version, and a breaking change
+# bumps the minor and never the major while the major is 0. timber's given
+# rule would make timber 1.0.0 at its next breaking change.
+[version]
+features_always_bump_minor = true
+breaking_always_bump_major = false
+
+# The moon task that makes each archive, which main's gate requires on the
+# archive's own system on timber's pool (.config/sluice.toml), so that each
+# landing's verdicts name its build, and a publish takes the cache entry
+# the pool pushed and builds nothing
+# (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`).
+[build.outputs."timber-x86_64-linux.tar.gz"]
+task = "cli:dist-x86_64-linux"
+
+[build.outputs."timber-aarch64-linux.tar.gz"]
+task = "cli:dist-aarch64-linux"
+
+# timber's Actions pool: the workflow identity of
+# .github/workflows/sluice.yml on main, as .config/sluice.toml's
+# [signers.forge] names it, claiming the verdicts of the archives' tasks
+# alone.
+[signers.forge]
+workflow = "https://github.com/boomdrivedev/timber/.github/workflows/sluice.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = ["cli:dist-x86_64-linux", "cli:dist-aarch64-linux"]
+
+# main's CI job, the workflow identity of .github/workflows/ci.yml on main,
+# whose publish job publishes each landing and follows it
+# (`mains-ci-job-runs-timber-follow-after-its-publish@5271b38ab406`,
+# `timber-signs-in-a-ci-job-by-its-workflow-identity`): the provenance of
+# each version and the promotion of beta. It claims no verdict, so no job
+# of it judges a build.
+[signers.main]
+workflow = "https://github.com/boomdrivedev/timber/.github/workflows/ci.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
+
+# A version is accepted only with the pool's verdict of each archive's
+# task: each archive was built, on its own system, by the build the
+# landing's verdicts name.
+[acceptance]
+require = [
+  { kind = "verdict", check = "cli:dist-x86_64-linux", signers = [
+    "forge",
+  ] },
+  { kind = "verdict", check = "cli:dist-aarch64-linux", signers = [
+    "forge",
+  ] },
+]
+
+# timber's GitHub release follows stable
+# (`timbers-own-github-release-follows-its-stable@2c147a9fe544`): GitHub's
+# latest release of timber is the tag of the landed commit that stable
+# holds, with the two archives that main's gate built as its assets,
+# applied by a GitHub Actions job. stable stays as timber gives it, bound
+# to beta and moved by a person's promotion, until a later change gives it
+# its policy (`beta-takes-each-landing-and-stable-waits-where-others-take-it`).
+# The credential is the operator's, by its name in the applying host's
+# bindings (`a-github-release-target-runs-gh-with-a-token-read-at-use`).
+[installations.timber.github]
+channel = "stable"
+runs = { ci = "github-actions" }
+target.github_release = { credential = "timber-releases", assets = [
+  "timber-x86_64-linux.tar.gz",
+  "timber-aarch64-linux.tar.gz",
+] }
