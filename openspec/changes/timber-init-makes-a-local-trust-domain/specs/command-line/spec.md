@@ -16,7 +16,7 @@ value with the core's answer
 #### Scenario: No domain pinned
 
 - **WHEN** `timber policy --json` runs at a head whose policy file pins no domain
-- **THEN** the document's `domains` is an empty list
+- **THEN** the document's `domains` answers `ok` with an empty list as its value, in the form of `cache` and `channels` beside it
 
 ### Requirement: Init takes no repository and no drive
 
