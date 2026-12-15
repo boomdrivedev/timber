@@ -10,18 +10,26 @@
 //! 1. The installation's reports the drive store holds, made by then, by
 //!    the moment its apply names, each counted through the signers the
 //!    required soak names, which the policy lets claim a report
-//!    (a-claim-counts-only-through-a-signer-the-policy-names). The
-//!    policy's move reads them from the drive store's source alone, and a
-//!    read as last read makes the soak unreadable naming the drive store
-//!    (nothing-acts-on-a-chain-read-as-last-read); any other check takes
-//!    them as last read, as it takes a bound channel's chain.
+//!    (a-claim-counts-only-through-a-signer-the-policy-names).
 //! 2. Its ends by then: each refusal of the act `apply` naming the
 //!    installation and its component whose refusing source's seam is the
 //!    target, a failed apply; and each promotion of the channel it
 //!    follows, its own where it has one, to a version older, by semantic
-//!    version, than the one it moves from, a move back. A refusal the check
-//!    gave, or a binding or the history, ends nothing, the installation
-//!    having run nothing wrong, and an unreadable apply records nothing.
+//!    version, than the one it moves from, a move back
+//!    ([`crate::check::back`]). A refusal the check gave, or a binding or
+//!    the history, ends nothing, the installation having run nothing
+//!    wrong, and an unreadable apply records nothing.
+//!
+//! The policy's move reads the reports, the refusals and the chain from
+//! the drive store's source alone: the reports and the chain by the read
+//! each answers, and the refusals, whose answer names no read, by the
+//! drive store's own read
+//! ([`DriveStore::read`](timber_seams::DriveStore::read)), as the record of a
+//! publish asks it. Any of them as last read makes the soak unreadable
+//! naming the drive store and what it answered so, since a copy behind
+//! may lack a report, a move back or a failed apply another host recorded
+//! (nothing-acts-on-a-chain-read-as-last-read). Any other check takes
+//! them as last read, as it takes a bound channel's chain.
 //! 3. Its start: the first counted report after the last end, by its
 //!    apply's moment, naming the version or a later one by semantic
 //!    version, timed by the `converged_at` its target told, read with
@@ -37,8 +45,8 @@
 
 use serde::Serialize;
 use timber_seams::{
-    Act, ChannelId, Claim, ClaimKind, ComponentName, Digest, InstallationName, NamedSigner,
-    Promotion, Seam, SeamError, SeamResult, Seams, SoakTime, Source, Version,
+    utc, Act, Chain, ChannelId, Claim, ClaimKind, ComponentName, Digest, InstallationName,
+    NamedSigner, Promotion, Read, Seam, SeamError, SeamResult, Seams, SoakTime, Source, Version,
 };
 
 use crate::{acted_reports, kept_reports, tell, ReportClaim, BOUND};
@@ -101,6 +109,11 @@ pub fn judged(seams: &Seams, soaking: &Soaking<'_>) -> SeamResult<Soak> {
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
+    if acted {
+        if let Read::Kept { at: read_at, said } = drive_store.read()? {
+            return Err(last_read("the refusals".into(), read_at, said));
+        }
+    }
     let failed = refusals
         .iter()
         .filter(|r| {
@@ -112,6 +125,12 @@ pub fn judged(seams: &Seams, soaking: &Soaking<'_>) -> SeamResult<Soak> {
         })
         .map(|r| r.at);
     let chain = match drive_store.chain(follows) {
+        Ok(Chain {
+            read: Read::Kept { at: read_at, said },
+            ..
+        }) if acted => {
+            return Err(last_read(format!("the chain of {follows}"), read_at, said));
+        }
         Ok(chain) => chain.claims,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
@@ -120,13 +139,7 @@ pub fn judged(seams: &Seams, soaking: &Soaking<'_>) -> SeamResult<Soak> {
         .iter()
         .filter_map(Claim::from_envelope)
         .filter_map(|claim| Promotion::of(&claim))
-        .filter(|p| {
-            p.at <= at
-                && p.from.as_ref().is_some_and(|from| {
-                    crate::status::by_version(&p.to.version, &from.version)
-                        == std::cmp::Ordering::Less
-                })
-        })
+        .filter(|p| p.at <= at && crate::check::back(p.from.as_ref(), &p.to))
         .map(|p| p.at)
         .collect();
     let ended = failed.chain(back).max();
@@ -169,6 +182,21 @@ pub fn judged(seams: &Seams, soaking: &Soaking<'_>) -> SeamResult<Soak> {
         });
     }
     Ok(Soak::Wanting { ran: None })
+}
+
+/// What the drive store answered as last read, at `read_at`, for `said`,
+/// which the policy's move does not judge a soak on: unreadable naming the
+/// drive store and `what`, with its words
+/// (nothing-acts-on-a-chain-read-as-last-read).
+fn last_read(what: String, read_at: u64, said: String) -> SeamError {
+    SeamError::unreadable(
+        &Source::new(Seam::DriveStore, BOUND),
+        format!(
+            "{what}, which the drive store answers as last read at {}",
+            utc(read_at)
+        ),
+        Some(said),
+    )
 }
 
 /// The moment `started`'s target says it converged, in seconds since the

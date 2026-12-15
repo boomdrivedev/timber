@@ -6,11 +6,13 @@
 
 use timber_core::soak::{judged, Soak, Soaking};
 use timber_core::Reported;
-use timber_fakes::{FakeSigner, Fakes};
+use timber_fakes::{FakeDriveStore, FakeSigner, Fakes};
 use timber_seams::{
-    Act, ActRefused, Asker, ChannelId, ChannelName, ClaimKind, ComponentName, Digest, DriveStore,
-    Envelope, InstallationName, InstallationReport, Moved, NamedSigner, Promotion, Record,
-    Revision, Satisfied, Seam, SeamError, Signer, SignerId, SoakTime, Source, Version,
+    Act, ActRefused, Asker, Chain, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredPolicy, Digest, DriveStore, Envelope, HeldReports, HeldSignedPolicies,
+    InstallationName, InstallationReport, Moved, NamedSigner, Promotion, Publish, Read, Record,
+    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Signer, SignerId, SoakTime, Source,
+    StoreSync, Version,
 };
 
 /// Monday 2026-11-30, 09:00 UTC.
@@ -181,11 +183,21 @@ fn soaked(
     at: u64,
     acted: bool,
 ) -> Result<Soak, SeamError> {
+    soaked_over(&fakes.seams(), version, soak_time, at, acted)
+}
+
+fn soaked_over(
+    seams: &Seams,
+    version: &str,
+    soak_time: &str,
+    at: u64,
+    acted: bool,
+) -> Result<Soak, SeamError> {
     let (installation, component, follows) = (staging(), lib(), beta());
     let (reporters, version) = (reporters(), Version::new(version));
     let soak_time = SoakTime::parse(soak_time).unwrap();
     judged(
-        &fakes.seams(),
+        seams,
         &Soaking {
             installation: &installation,
             component: &component,
@@ -352,5 +364,132 @@ fn the_policys_move_on_reports_as_last_read_is_unreadable_naming_the_drive_store
             assert!(u.what.contains("as last read"), "{}", u.what);
         }
         other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// What the drive store answers as last read, the rest from its source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kept {
+    /// The chain of each channel.
+    Chain,
+    /// Its own read, under which it answers the refusals.
+    Read,
+}
+
+/// The fake drive store, answering `kept` as last read.
+struct AsLastRead {
+    inner: FakeDriveStore,
+    kept: Kept,
+}
+
+impl AsLastRead {
+    fn kept() -> Read {
+        Read::Kept {
+            at: MONDAY,
+            said: "the source did not answer".into(),
+        }
+    }
+}
+
+impl DriveStore for AsLastRead {
+    fn append(
+        &self,
+        channel: &ChannelId,
+        promotion: &Envelope,
+        predecessor: Option<&Digest>,
+    ) -> SeamResult<Digest> {
+        self.inner.append(channel, promotion, predecessor)
+    }
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
+        let chain = match self.inner.chain(channel) {
+            Err(SeamError::Absent(_)) if self.kept == Kept::Chain => Chain {
+                claims: vec![],
+                read: Read::Source,
+            },
+            answer => answer?,
+        };
+        Ok(match self.kept {
+            Kept::Chain => Chain {
+                read: Self::kept(),
+                ..chain
+            },
+            Kept::Read => chain,
+        })
+    }
+    fn record(&self, record: &Record) -> SeamResult<()> {
+        self.inner.record(record)
+    }
+    fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
+        self.inner.published(component)
+    }
+    fn reports(
+        &self,
+        installation: &InstallationName,
+        component: &ComponentName,
+    ) -> SeamResult<HeldReports> {
+        self.inner.reports(installation, component)
+    }
+    fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
+        self.inner.refusals()
+    }
+    fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+        self.inner.policies()
+    }
+    fn signed_policies(&self) -> SeamResult<HeldSignedPolicies> {
+        self.inner.signed_policies()
+    }
+    fn sync(&self) -> SeamResult<StoreSync> {
+        self.inner.sync()
+    }
+    fn read(&self) -> SeamResult<Read> {
+        match self.kept {
+            Kept::Read => Ok(Self::kept()),
+            Kept::Chain => self.inner.read(),
+        }
+    }
+}
+
+/// The fakes' seams, their drive store answering `kept` as last read.
+fn as_last_read(fakes: &Fakes, kept: Kept) -> Seams {
+    let mut seams = fakes.seams();
+    seams.drive_store = Box::new(AsLastRead {
+        inner: fakes.drive_store.clone(),
+        kept,
+    });
+    seams
+}
+
+/// Where the drive store answers the chain of `beta`, which staging
+/// follows, as last read, or its own read, under which it answers the
+/// refusals, the policy's move answers the soak unreadable naming the
+/// drive store and what it answered so, since a copy behind may lack a
+/// move back or a failed apply; any other check judges it as before
+/// (nothing-acts-on-a-chain-read-as-last-read).
+#[test]
+fn the_policys_move_on_a_chain_or_refusals_as_last_read_is_unreadable_naming_them() {
+    let fakes = Fakes::new();
+    moved(&fakes, None, "1.4.1", MONDAY - DAY, None);
+    let first = reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    for (kept, what) in [
+        (Kept::Chain, format!("the chain of {}", beta())),
+        (Kept::Read, "the refusals".to_string()),
+    ] {
+        let seams = as_last_read(&fakes, kept);
+        match soaked_over(&seams, "1.4.1", "1h", MONDAY + DAY, true) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.source.seam, Seam::DriveStore, "{kept:?}");
+                assert!(u.what.starts_with(&what), "{kept:?}: {}", u.what);
+                assert!(u.what.contains("as last read"), "{kept:?}: {}", u.what);
+                assert_eq!(u.said.as_deref(), Some("the source did not answer"));
+            }
+            other => panic!("{kept:?} answered {other:?}, not unreadable"),
+        }
+        assert_eq!(
+            soaked_over(&seams, "1.4.1", "1h", MONDAY + DAY, false),
+            Ok(Soak::Holds {
+                report: first.clone()
+            }),
+            "{kept:?}"
+        );
     }
 }

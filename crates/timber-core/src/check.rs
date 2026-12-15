@@ -249,6 +249,16 @@ pub fn signers_for<'a>(
     }
 }
 
+/// A move from `from` to `to` is a move back: `from` names a version newer,
+/// by semantic version, than `to`'s. The one reading of a move back, which
+/// ends a soak ([`soak`]) and which a move on reports judges each soak on
+/// as a report ([`for_cause`]) (a-soak-counts-the-versions-after-it).
+pub fn back(from: Option<&Moved>, to: &Moved) -> bool {
+    from.is_some_and(|from| {
+        crate::status::by_version(&to.version, &from.version) == std::cmp::Ordering::Less
+    })
+}
+
 /// The policy a move naming `cause` is judged under: `required` itself,
 /// but for the policy's move on reports, under which each soak a channel
 /// an `after` makes requires is judged as a report of its installation,
