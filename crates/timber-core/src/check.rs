@@ -126,10 +126,15 @@ pub fn wanting_words(wanting: &RequiredClaim, why: &WhyWanting) -> String {
 }
 
 /// The refusal of a move whose version lacks `wanting` on `artifact`:
-/// [`Why::Wanting`] naming the claim and the signers that may make it,
-/// its words naming the artifact and why
-/// (absent-refused-and-unreadable-are-three-answers).
+/// [`Why::Wanting`] naming the claim, its suite, installation and soak
+/// time, the signers that may make it and, for a soak, the time it ran,
+/// as a wait names them, its words naming the artifact and why
+/// (absent-refused-and-unreadable-are-three-answers, 57).
 pub fn refused(artifact: &Digest, wanting: &RequiredClaim, why: &WhyWanting) -> SeamError {
+    let ran = match why {
+        WhyWanting::Soaking { ran } => *ran,
+        _ => None,
+    };
     SeamError::refused(
         &Source::new(Seam::Policy, BOUND),
         Why::Wanting {
@@ -137,6 +142,9 @@ pub fn refused(artifact: &Digest, wanting: &RequiredClaim, why: &WhyWanting) -> 
             check: wanting.check.clone(),
             installation: wanting.installation.clone(),
             signers: wanting.signers.iter().map(|s| s.id.clone()).collect(),
+            suite: wanting.suite.clone(),
+            soak_time: wanting.soak_time.clone(),
+            ran,
         },
         Some(format!(
             "the artifact {artifact} lacks {}",

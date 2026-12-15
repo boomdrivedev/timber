@@ -639,6 +639,9 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
         check: None,
         installation: None,
         signers: vec![SignerId::new(signer)],
+        suite: None,
+        soak_time: None,
+        ran: None,
     };
     // A claim each version requires wanting; a claim the channel requires
     // wanting; and a signer the policy does not let move the channel.

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use crate::{
     ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
     Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran,
-    RepositoryName, RequiredClaim, Revision, SignerId, Team,
+    RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -356,15 +356,27 @@ pub enum Why {
     /// question named none of them
     /// (a-version-belongs-to-a-declared-component).
     WhichComponent { declared: Vec<ComponentName> },
-    /// No attestation of `kind`, for a verdict of `check` and for a report
-    /// of `installation`, counts under the policy, which lets `signers`
-    /// make it (absent-refused-and-unreadable-are-three-answers).
+    /// No attestation of `kind`, for a verdict of `check`, for a test of
+    /// `suite` and for a test or a report of `installation`, counts under
+    /// the policy, which lets `signers` make it; for a soak, a report
+    /// naming `soak_time`, `ran` the seconds its installation has run the
+    /// version or a later one, none where no report started it, as a wait
+    /// names them (absent-refused-and-unreadable-are-three-answers, 57,
+    /// a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+    /// Each of `installation`, `suite`, `soak_time` and `ran` is left out
+    /// of its JSON where none.
     Wanting {
         kind: ClaimKind,
         check: Option<Check>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         installation: Option<InstallationName>,
         signers: Vec<SignerId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        suite: Option<Suite>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        soak_time: Option<SoakTime>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ran: Option<u64>,
     },
     /// `channel`, with its component
     /// (a-channel-is-its-component-and-its-name), is at `at`, its
@@ -813,13 +825,36 @@ impl fmt::Display for Why {
                 check,
                 installation,
                 signers,
+                suite,
+                soak_time,
+                ran,
             } => {
+                if let Some(soak_time) = soak_time {
+                    f.write_str("the soak")?;
+                    if let Some(installation) = installation {
+                        write!(f, " of {installation}")?;
+                    }
+                    write!(f, " for {soak_time} has not held")?;
+                    match ran {
+                        Some(ran) => write!(f, ", which ran {}", time_run(*ran))?,
+                        None => f.write_str(", which no report started")?,
+                    }
+                    return write!(
+                        f,
+                        "; the policy lets {} make its report",
+                        list(signers)
+                    );
+                }
                 write!(f, "no {kind}")?;
                 if let Some(check) = check {
                     write!(f, " of {check}")?;
                 }
+                if let Some(suite) = suite {
+                    write!(f, " of {suite}")?;
+                }
                 if let Some(installation) = installation {
-                    write!(f, " of {installation}")?;
+                    let word = if *kind == ClaimKind::Test { "on" } else { "of" };
+                    write!(f, " {word} {installation}")?;
                 }
                 write!(
                     f,
@@ -1142,8 +1177,17 @@ mod tests {
             }
             if let SeamError::Refused(r) = &not {
                 prop_assert_eq!(json["refused"].get("unrecorded").is_none(), r.unrecorded.is_none());
-                if let Why::Wanting { installation: None, .. } = r.why {
-                    prop_assert!(json["refused"]["why"]["wanting"].get("installation").is_none());
+                if let Why::Wanting { installation, suite, soak_time, ran, .. } = &r.why {
+                    let wanting = &json["refused"]["why"]["wanting"];
+                    prop_assert_eq!(wanting.get("installation").is_none(), installation.is_none());
+                    prop_assert_eq!(wanting.get("suite").is_none(), suite.is_none());
+                    prop_assert_eq!(wanting.get("soak_time").is_none(), soak_time.is_none());
+                    prop_assert_eq!(wanting.get("ran").is_none(), ran.is_none());
+                    if let Some(soak_time) = soak_time {
+                        prop_assert!(text.contains(&format!(" for {soak_time} has not held")), "{}", text);
+                        let run = ran.map_or_else(|| "which no report started".to_string(), |ran| format!("which ran {}", time_run(ran)));
+                        prop_assert!(text.contains(&run), "{}", text);
+                    }
                 }
             }
         }

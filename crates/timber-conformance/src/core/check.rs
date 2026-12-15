@@ -982,6 +982,9 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         check: None,
         installation: None,
         signers: vec![SignerId::new("reviewer")],
+        suite: None,
+        soak_time: None,
+        ran: None,
     };
     let signed = world.signs();
 

@@ -1682,6 +1682,123 @@ fn the_policys_move_on_reports_as_last_read_answers_the_soak_unreadable() {
     }
 }
 
+// Requirement: A soak found wanting says how long it ran
+
+/// A soak of `staging` for 48h by `deployer`.
+fn soak_of_staging_for_48h() -> RequiredClaim {
+    RequiredClaim {
+        soak_time: Some(SoakTime::parse("48h").unwrap()),
+        ..soak_of_staging()
+    }
+}
+
+/// A soak of `installation` for 1h by `deployer`, `installation` declared
+/// at the head following `lib`'s `beta` beside `staging`.
+fn soak_of_another(world: &World, installation: &str) -> RequiredClaim {
+    world.fakes.policy.declares_at(
+        &world.head,
+        DeclaredInstallation {
+            name: InstallationName::new(installation),
+            channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta")),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: None,
+            address: None,
+        },
+    );
+    RequiredClaim {
+        installation: Some(InstallationName::new(installation)),
+        ..soak_of_staging()
+    }
+}
+
+/// A soak found wanting where the check refuses, as an apply's check of a
+/// move judges as of the moment the move names, names its installation,
+/// its soak time and the time it ran in its refusal's machine-readable
+/// form as in its words (57): staging had run 0.2.0 for 20h of 48h, and a
+/// soak of qa-eu that no report started names none run.
+#[test]
+fn a_soak_refused_at_an_apply_names_its_soak_time_and_the_time_it_ran() {
+    let (world, published) = published(vec![]);
+    let (_, index) = version_of(&published);
+    staging_declared(&world);
+    staging_reported(&world, index, MONDAY);
+    let refusal = |required: RequiredClaim, at: u64| {
+        let (_, count) = judged_as_of(
+            &world,
+            &named_version("0.2.0"),
+            &channel(vec![required]),
+            &[],
+            at,
+            false,
+        )
+        .unwrap();
+        match count.counted() {
+            Err(SeamError::Refused(r)) => r,
+            other => panic!("answered {other:?}, not refused"),
+        }
+    };
+
+    let r = refusal(soak_of_staging_for_48h(), MONDAY + 20 * HOUR);
+    assert_eq!(
+        r.why,
+        Why::Wanting {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(InstallationName::new("staging")),
+            signers: vec![SignerId::new("deployer")],
+            suite: None,
+            soak_time: Some(SoakTime::parse("48h").unwrap()),
+            ran: Some(20 * HOUR),
+        }
+    );
+    let json = serde_json::to_value(SeamError::Refused(r.clone())).unwrap();
+    let wanting = &json["refused"]["why"]["wanting"];
+    assert_eq!(
+        (
+            &wanting["installation"],
+            &wanting["soak_time"],
+            &wanting["ran"]
+        ),
+        (&json!("staging"), &json!("48h"), &json!(20 * HOUR))
+    );
+    let words = SeamError::Refused(r).to_string();
+    assert!(
+        words.contains("the soak of staging for 48h has not held, which ran 20h"),
+        "{words}"
+    );
+
+    let r = refusal(soak_of_another(&world, "qa-eu"), MONDAY + 20 * HOUR);
+    let Why::Wanting {
+        installation,
+        soak_time,
+        ran,
+        ..
+    } = &r.why
+    else {
+        panic!("refused for {:?}", r.why)
+    };
+    assert_eq!(
+        (installation, soak_time, ran),
+        (
+            &Some(InstallationName::new("qa-eu")),
+            &Some(SoakTime::parse("1h").unwrap()),
+            &None
+        )
+    );
+    let json = serde_json::to_value(SeamError::Refused(r.clone())).unwrap();
+    assert!(
+        json["refused"]["why"]["wanting"].get("ran").is_none(),
+        "{json}"
+    );
+    let words = SeamError::Refused(r).to_string();
+    assert!(
+        words.contains("the soak of qa-eu for 1h has not held, which no report started"),
+        "{words}"
+    );
+}
+
 // Requirement: A move's signer is one the channel's policy names for its
 // kind
 

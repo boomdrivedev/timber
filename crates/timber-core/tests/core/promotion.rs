@@ -762,6 +762,9 @@ fn a_signed_move_is_judged_at_the_landed_head_when_it_is_recorded() {
             check: None,
             installation: None,
             signers: vec![SignerId::new("reviewer")],
+            suite: None,
+            soak_time: None,
+            ran: None,
         }
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
@@ -889,6 +892,9 @@ fn an_acceptance_attached_counts_for_no_claim_and_stays_attached() {
             check: None,
             installation: None,
             signers: vec![SignerId::new(GATE)],
+            suite: None,
+            soak_time: None,
+            ran: None,
         }
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
@@ -1368,6 +1374,9 @@ fn a_report_counts_only_of_the_installation_required_on_the_index_judged_by_a_li
                     check: None,
                     installation: Some(InstallationName::new("first")),
                     signers: reporters.iter().map(|s| s.id.clone()).collect(),
+                    suite: None,
+                    soak_time: None,
+                    ran: None,
                 }
             );
         } else {

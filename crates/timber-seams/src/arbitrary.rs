@@ -438,6 +438,31 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 check,
                 installation,
                 signers,
+                suite: None,
+                soak_time: None,
+                ran: None,
+            }
+        ),
+        (of(suite()), of(installation()), signers()).prop_map(|(suite, installation, signers)| {
+            Why::Wanting {
+                kind: ClaimKind::Test,
+                check: None,
+                installation,
+                signers,
+                suite,
+                soak_time: None,
+                ran: None,
+            }
+        }),
+        (installation(), soak_time(), signers(), of(any::<u64>())).prop_map(
+            |(installation, soak_time, signers, ran)| Why::Wanting {
+                kind: ClaimKind::Report,
+                check: None,
+                installation: Some(installation),
+                signers,
+                suite: None,
+                soak_time: Some(soak_time),
+                ran,
             }
         ),
         (channel(), of(moved())).prop_map(|(channel, at)| Why::ChannelAt { channel, at }),
