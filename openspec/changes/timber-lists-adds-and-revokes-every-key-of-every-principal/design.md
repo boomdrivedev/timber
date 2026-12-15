@@ -13,10 +13,11 @@ See proposal.md for why. The design rests on these claims:
 
 The statement's vocabulary (requirements.md, section 3) still defines "ledger" as a channel's chain of promotions. The accepted term `ledger` wins: here "ledger" is the trust domain's, and the promotion chain is the keeper's.
 
-What stands at the bolt's base, `e932f667`:
+What stands in the bolt at `ffe9c5fa`, the landing of `timber-init-makes-a-local-trust-domain`:
 
-- timber has no trust domain, no ledger of keys and no `timber keys`. The keeper's seam is `crates/timber-seams/src/ledger.rs`, with its profile in `crates/timber/src/profiles/ledger/drive/`; the change `timbers-promotion-chain-holds-each-signed-promotion` renames it to the keeper in a bolt of its own.
-- boomdrive-cloud defines the ledger's schema, `ledger` version 1, on its bolt `each-accounts-ledger-is-one-object`. `boomdrivedev/schemas` publishes no `ledger` yet. boomdrive-design queued the cloud's unit that adds a local domain's first entry, its owner, a machine's key that an owner's key signs, and their revocations.
+- `timber init` makes the host's local trust domain in the store `ledger_local` and registers the owner's second key. The core's `read` replays the ledger and counts the first entry and the owner's later keys, and `check` holds an entry to its rules before an append. The ledger takes no key past the domain's two owner keys, and no machine's key, and nothing revokes a key.
+- The shell pins `boomdrivedev/schemas` at `24b8acb5260d`, whose `stores/ledger/marks.json` marks versions 1 and 2 stable. Version 2 holds `LocalDomainMade`, `LocalOwnerKeyRegistered`, `LocalOwnerKeyRevoked`, `MachineKeyRegistered` and `MachineKeyRevoked` (`a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger`), and the generated events hold all five.
+- The keeper's seam is `crates/timber-seams/src/ledger.rs`, with its profile in `crates/timber/src/profiles/ledger/drive/`; the change `timbers-promotion-chain-holds-each-signed-promotion` renames it to the keeper in a bolt of its own.
 - The key service signer reads a KMS key's public half with the host's credentials (`crates/timber/src/profiles/signer/kms/`).
 
 ## Goals / Non-Goals
@@ -42,12 +43,13 @@ The unit `timber-init-makes-a-local-trust-domain-that-policies-pin` lands in the
 | Part | Where |
 |---|---|
 | The pinned published set, read through one variable of the shell | `devenv.yaml`, `devenv.lock`, `devenv.nix` |
-| The ledger's events, generated from the pinned `stores/ledger/`, and their check | `crates/timber/src/profiles/domain/events/` |
+| The ledger's events, generated from the pinned `stores/ledger/`, and their check | `crates/timber/src/profiles/domain/events/`, checked by `cli:ledger-generated` |
 | weir's crates at one revision that holds weir-sign | `Cargo.toml` |
 | The ledger's seam, `entries` and `append` after a head read, with `Entry`, `KeyEvent` and `Principal` | `crates/timber-seams/src/domain.rs` |
-| The fake ledger, the ledger's group, and a security key made in software | `crates/timber-fakes/src/domain.rs`, `crates/timber-conformance/src/seams/domain.rs` |
-| The store `ledger_local`, opened alone through weir-resident | `crates/timber/src/profiles/domain/` |
+| The fake ledger, its unchecked write `holds`, the ledger's group, and a security key made in software, `SoftKey` through `SoftKeys` | `crates/timber-fakes/src/domain.rs`, `crates/timber-conformance/src/seams/domain.rs` |
+| The store `ledger_local`, opened alone through weir-resident, as `LocalLedger` | `crates/timber/src/profiles/domain/` |
 | `timber init`, the domain's first entry and its digest | `crates/timber/src/commands/init.rs` |
+| The core's `read` and `check` of the first entry and the owner's later keys, their messages `domain_made`, `owner_registered` and `holds`, weir-sign in the core, and their tests | `crates/timber-core/src/domain.rs`, `crates/timber-core/Cargo.toml`, `crates/timber-core/tests/core/domain.rs` |
 
 The apply's first task takes the bolt in and checks each part. Where the init unit landed a part under another name, the apply builds on it as landed. Where a part is missing, the apply stops short with `flume needs`, naming it, and does not build it.
 
