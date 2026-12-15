@@ -57,20 +57,30 @@ The apply's first task takes the bolt in and checks each part. Where the init un
 
 ### 2. The published set holds this change's events
 
-The change writes these events, each with the domain's digest and its principal's previous key event in its signed message:
+The change writes four events of version 2 of the published `ledger`, which the pin at `24b8acb5260d` holds and marks stable (`a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger`). Each names its principal's previous key event and the head its signer read, `size` and `head`:
 
-| Event | Signed by |
+| Event | Published as, with | Signed by |
+|---|---|---|
+| A person's later key, with the new key's own signature | `v2.LocalOwnerKeyRegistered`: `key`, `previous`, `size`, `head`, `signature`, `possession`, `at` | a standing key of the owner, and the new key |
+| A person's key revoked | `v2.LocalOwnerKeyRevoked`: `key`, `previous`, `size`, `head`, `signature`, `at` | a standing key of the owner |
+| A machine's key registered: the machine's name, an `ssh-ed25519` key or an `ecdsa-sha2-nistp256` key with its KMS key ARN | `v2.MachineKeyRegistered`: `machine`, `key`, `kms` for a KMS key, `previous` but for the machine's first, `size`, `head`, `by`, `signature`, `at` | a standing key of the owner, whose id `by` names |
+| A machine's key revoked | `v2.MachineKeyRevoked`: `machine`, `key`, `previous`, `size`, `head`, `by`, `signature`, `at` | a standing key of the owner, whose id `by` names |
+
+A local domain holds one person, its owner (decision 5), so the revoker of a person's key is the owner, and the key that revoked it is the signing key that its `sshsig` names.
+
+Each signature is an `sshsig` in `timber-key` over lines that the published events give, each ending in a newline:
+
+| Message | Lines |
 |---|---|
-| A person's later key, with the new key's own signature | a standing key of the person, and the new key |
-| A person's key revoked, naming who revoked it | a standing key of the revoker, the person or an owner |
-| A machine's key registered: the machine's name, an `ssh-ed25519` key or an `ecdsa-sha2-nistp256` key with its KMS key ARN | a standing key of an owner |
-| A machine's key revoked | a standing key of an owner |
+| `owner-registered`, the init unit's | `timber-key/1`, `owner-registered`, the domain's digest, the key, `previous`, `size`, `head` |
+| `holds`, the init unit's | `timber-key/1`, `holds`, the domain's digest, the key |
+| `owner-revoked` | `timber-key/1`, `owner-revoked`, the domain's digest, the key, `previous`, `size`, `head` |
+| `machine-registered` | `timber-key/1`, `machine-registered`, the domain's digest, the machine, the key, `kms` or an empty line, `previous` or an empty line, `size`, `head`, `by` |
+| `machine-revoked` | `timber-key/1`, `machine-revoked`, the domain's digest, the machine, the key, `previous`, `size`, `head`, `by` |
 
-The person's events take the messages of `a-later-keys-entry-is-signed-by-a-standing-key-and-by-the-new-key`: lines of `timber-key/1`, `registered`, `revoked` or `holds`, the domain's digest, the principal, the key and the previous key event. The machine's events take what the published schema gives.
+The change keeps the init unit's pin and generates no event again. A machine's name is a lowercase letter and up to 62 lowercase letters, digits and hyphens, and a KMS key's ARN names the partition `aws`, a region, twelve digits and a key id that is a UUID or `mrk-` and 32 hexadecimal digits, as the published `shared.schema.json` gives them. The core refuses any other before a key signs, since the store's check would refuse it only after the touch.
 
-Where the init unit's pin holds them, the change keeps it. Where it does not, the apply moves the pin to the first commit of the `stable` branch whose `stores/ledger/` holds them, and generates the events again. Where no stable commit holds them, or one lacks a field that the specs ask for, the apply stops short and names the event and the field.
-
-- Not taken: pin `beta` on the bolt. The apply waits until a stable set holds the events, since a tool's main pins only stable (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+- Not taken: pin `beta` on the bolt. A tool's main pins only stable (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
 
 ### 3. The module `domain`, in each crate
 
@@ -109,7 +119,7 @@ A person's first key comes only at a sign-in, or with `timber init` for the doma
 ### 6. The command line
 
 ```console
-$ timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/k1 --key ~/.ssh/id_ed25519_sk
+$ timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab --key ~/.ssh/id_ed25519_sk
 registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 3
 $ timber keys
 domain local sha256:9be0c1…
@@ -117,7 +127,7 @@ owner sha256:9be0c1…
   sk-ssh-ed25519@openssh.com          SHA256:Ab1…  entry 1
   sk-ssh-ed25519@openssh.com          SHA256:Cd2…  entry 2
 machine deploy sha256:3c7d…
-  ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/k1  entry 3
+  ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab  entry 3
 $ timber keys revoke SHA256:Cd2… --key ~/.ssh/id_ed25519_sk
 revoked sk-ssh-ed25519@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 4
 warning: one key signs as an owner; a lost key leaves no owner who can sign

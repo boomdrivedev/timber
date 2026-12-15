@@ -194,7 +194,7 @@ key where its key spec is not `ECC_NIST_P256` for signing.
 
 #### Scenario: A KMS key
 
-- **WHEN** `timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/k1 --key owner` runs against a key of spec `ECC_NIST_P256` and usage `SIGN_VERIFY`
+- **WHEN** `timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab --key owner` runs against a key of spec `ECC_NIST_P256` and usage `SIGN_VERIFY`
 - **THEN** the ledger's next entry registers its public half as `ecdsa-sha2-nistp256` with the ARN, and `timber keys` lists it under `deploy`
 
 #### Scenario: A KMS key of another spec
