@@ -247,6 +247,26 @@ pub(crate) fn suite() -> impl Strategy<Value = Suite> {
     word().prop_map(Suite::new)
 }
 
+/// A test's body: any result, with or without its suite and its
+/// installation.
+pub(crate) fn test_result() -> impl Strategy<Value = TestResult> {
+    let result = prop_oneof![
+        Just(TestOutcome::Passed),
+        Just(TestOutcome::Warned),
+        Just(TestOutcome::Failed),
+    ];
+    (
+        result,
+        proptest::option::of(suite()),
+        proptest::option::of(installation()),
+    )
+        .prop_map(|(result, suite, installation)| TestResult {
+            result,
+            suite,
+            installation,
+        })
+}
+
 /// A required claim in a shape the policy profile answers: a suite on a
 /// test alone, an installation on a test or a report alone, and a soak
 /// time on a report naming an installation alone.
