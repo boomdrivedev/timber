@@ -1994,3 +1994,248 @@ fn a_head_signed_by_no_machines_key_or_of_another_origin_counts_for_nothing() {
     let why = head_for_nothing(&ledger);
     assert!(why.contains("boomdrive.dev/timber/d2"), "{why}");
 }
+
+// Each change of a key, with its entry, the time its entry writes and the
+// standing key whose signature made it count (principal-keys: A change's
+// signer is the standing key its signature counted by).
+
+use timber_core::domain::{KeyChange, KeyChangeKind};
+
+/// `event` written at `when`, which a later entry's signature does not
+/// cover.
+fn written(mut event: KeyEvent, when: &str) -> KeyEvent {
+    match &mut event {
+        KeyEvent::Later { at, .. }
+        | KeyEvent::Revoked { at, .. }
+        | KeyEvent::MachineRegistered { at, .. }
+        | KeyEvent::MachineRevoked { at, .. } => *at = when.into(),
+        KeyEvent::First { .. } | KeyEvent::Head(_) | KeyEvent::Unmapped { .. } => {
+            unreachable!("only a later key event is written at another time here")
+        }
+    }
+    event
+}
+
+/// The time `entry`'s key event writes.
+fn entry_at(entry: &Entry) -> &str {
+    match &entry.event {
+        KeyEvent::First { at, .. }
+        | KeyEvent::Later { at, .. }
+        | KeyEvent::Revoked { at, .. }
+        | KeyEvent::MachineRegistered { at, .. }
+        | KeyEvent::MachineRevoked { at, .. } => at,
+        KeyEvent::Head(head) => &head.at,
+        KeyEvent::Unmapped { .. } => "",
+    }
+}
+
+/// Each change of `key` in `domain`: which, its entry, its time and the
+/// fingerprint of its signer.
+fn changes_of(domain: &Domain, key: &KeyLine) -> Vec<(KeyChangeKind, u64, String, String)> {
+    let (_, held) = domain.held(key).expect("the ledger holds the key");
+    held.changes
+        .iter()
+        .map(
+            |KeyChange {
+                 change,
+                 entry,
+                 at,
+                 signed_by,
+             }| (*change, *entry, at.clone(), signed_by.clone()),
+        )
+        .collect()
+}
+
+fn print(key: &SoftKey) -> String {
+    domain::fingerprint(&key.line())
+}
+
+const SECOND_AT: &str = "2026-12-13T09:02:00Z";
+const THIRD_AT: &str = "2026-12-13T10:30:00Z";
+const FOURTH_AT: &str = "2026-12-13T11:00:00Z";
+
+#[test]
+fn the_first_entrys_key_names_its_own_fingerprint_and_the_first_entrys_at() {
+    let ledger = FakeDomainLedger::new();
+    ledger.holds(first(&ed(1)));
+    let domain = domain_of(&ledger);
+    assert_eq!(
+        changes_of(&domain, &ed(1).line()),
+        [(KeyChangeKind::Registered, 1, AT.to_string(), print(&ed(1)))]
+    );
+}
+
+#[test]
+fn a_persons_later_key_names_the_owner_key_that_signed_it_and_not_the_new_key() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    ledger.holds(written(later(&one, &ecdsa(2), &ed(1)), SECOND_AT));
+    let domain = domain_of(&ledger);
+    let changes = changes_of(&domain, &ecdsa(2).line());
+    assert_eq!(
+        changes,
+        [(
+            KeyChangeKind::Registered,
+            2,
+            SECOND_AT.to_string(),
+            print(&ed(1))
+        )]
+    );
+    assert_ne!(
+        changes[0].3,
+        print(&ecdsa(2)),
+        "the new key's own signature"
+    );
+}
+
+#[test]
+fn a_key_that_signs_its_own_revocation_names_itself() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(written(later(&one, &ecdsa(2), &ed(1)), SECOND_AT));
+    ledger.holds(written(
+        owner_gone(&one, &ecdsa(2).line(), &two.leaf, &two.head(), &ecdsa(2)),
+        THIRD_AT,
+    ));
+    let domain = domain_of(&ledger);
+    assert_eq!(domain.uncounted, []);
+    assert_eq!(
+        changes_of(&domain, &ecdsa(2).line()),
+        [
+            (
+                KeyChangeKind::Registered,
+                2,
+                SECOND_AT.to_string(),
+                print(&ed(1))
+            ),
+            (
+                KeyChangeKind::Revoked,
+                3,
+                THIRD_AT.to_string(),
+                print(&ecdsa(2))
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_machines_key_names_the_owner_key_that_signed_each_change() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(written(later(&one, &ecdsa(2), &ed(1)), SECOND_AT));
+    let three = ledger.holds(written(
+        machine_by(
+            &one,
+            "deneb",
+            &plain(5).line(),
+            None,
+            None,
+            &two.head(),
+            &ecdsa(2),
+        ),
+        THIRD_AT,
+    ));
+    ledger.holds(written(
+        machine_gone(
+            &one,
+            "deneb",
+            &plain(5).line(),
+            &three.leaf,
+            &three.head(),
+            &ed(1),
+        ),
+        FOURTH_AT,
+    ));
+    let domain = domain_of(&ledger);
+    assert_eq!(domain.uncounted, []);
+    assert_eq!(
+        changes_of(&domain, &plain(5).line()),
+        [
+            (
+                KeyChangeKind::Registered,
+                3,
+                THIRD_AT.to_string(),
+                print(&ecdsa(2))
+            ),
+            (
+                KeyChangeKind::Revoked,
+                4,
+                FOURTH_AT.to_string(),
+                print(&ed(1))
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_entry_signed_by_no_owner_key_leaves_no_key_with_a_change_at_its_number() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(machine_by(
+        &one,
+        "deneb",
+        &plain(5).line(),
+        None,
+        None,
+        &one.head(),
+        &ed(9),
+    ));
+    let domain = domain_of(&ledger);
+    assert_eq!(domain.uncounted.len(), 1, "{:?}", domain.uncounted);
+    assert_eq!(domain.uncounted[0].entry, two.number);
+    let at_two: Vec<_> = domain
+        .principals
+        .iter()
+        .flat_map(|principal| &principal.keys)
+        .flat_map(|held| &held.changes)
+        .filter(|change| change.entry == two.number)
+        .collect();
+    assert_eq!(at_two, Vec::<&KeyChange>::new());
+}
+
+#[test]
+fn each_changes_at_is_its_entrys_byte_for_byte() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(written(
+        later(&one, &ecdsa(2), &ed(1)),
+        "2026-12-13T09:01:00.250Z",
+    ));
+    let three = ledger.holds(written(
+        machine_by(
+            &one,
+            "deneb",
+            &plain(5).line(),
+            None,
+            None,
+            &two.head(),
+            &ed(1),
+        ),
+        "2026-12-13T10:30:00.000001Z",
+    ));
+    ledger.holds(written(
+        machine_gone(
+            &one,
+            "deneb",
+            &plain(5).line(),
+            &three.leaf,
+            &three.head(),
+            &ecdsa(2),
+        ),
+        "2026-12-13T11:00:00Z",
+    ));
+    let entries = ledger.entries().unwrap();
+    let domain = domain_of(&ledger);
+    let changes: Vec<_> = domain
+        .principals
+        .iter()
+        .flat_map(|principal| &principal.keys)
+        .flat_map(|held| &held.changes)
+        .collect();
+    assert_eq!(changes.len(), 4, "{changes:?}");
+    for change in changes {
+        let entry = &entries[usize::try_from(change.entry).unwrap() - 1];
+        assert_eq!(entry.number, change.entry);
+        assert_eq!(change.at, entry_at(entry), "entry {}", change.entry);
+    }
+}
