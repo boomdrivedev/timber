@@ -7,13 +7,14 @@ use timber_conformance::core::{
     verify, version,
 };
 use timber_conformance::fakes::{
-    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig,
-    FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
+    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDomainRig, FakeLandingRig,
+    FakeLedgerRig, FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig,
+    WORDS,
 };
 use timber_conformance::seams::ledger::LedgerRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    adapters, binding, build, landing, ledger, policy, projection, signer, target,
+    adapters, binding, build, domain, landing, ledger, policy, projection, signer, target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
@@ -508,4 +509,105 @@ fn the_fake_maker_keeps_the_adapters_contract() {
         Box::new(FakeAdaptersRig::new())
     })
     .assert();
+}
+
+#[test]
+fn the_fake_trust_domain_ledger_keeps_the_ledgers_contract() {
+    let report = run(domain::GROUP, &domain::scenarios(), &|| {
+        Box::new(FakeDomainRig::new())
+    });
+    assert_eq!(report.profile, "fake");
+    assert_eq!(report.not_applicable, [], "{report}");
+    report.assert();
+}
+
+/// The keys made in software sign as a security key signs, through
+/// weir-sign's signer of a person's act: a key made present gives a
+/// signature weir-sign's check takes, the same key made absent one it
+/// refuses for its user-presence flag, and a key made to give no
+/// signature refuses with the test's words and signs nothing (seam-fakes:
+/// The fakes make a security key in software).
+mod software_keys {
+    use std::path::Path;
+
+    use timber_fakes::{SoftKey, SoftKeys, SoftType};
+    use weir_sign::{verify, Key, Keys, Refusal, SignError, TYPES};
+
+    const NAMESPACE: &str = "timber-key";
+    const ACT: &[u8] = b"timber-key/1\ndomain-made\n";
+
+    #[test]
+    fn a_key_made_present_signs_and_one_made_absent_is_refused_for_its_flag() {
+        for (made, kind) in [
+            (SoftType::Ed25519Sk, TYPES[0]),
+            (SoftType::EcdsaSk, TYPES[1]),
+        ] {
+            let keys = SoftKeys::new();
+            let present = SoftKey::new(made, 7);
+            keys.add("present", present.clone());
+            keys.add("absent", present.clone().absent());
+            assert_eq!(present.line().as_str().split(' ').next(), Some(kind));
+
+            let signer = keys.signer(&Key::at("present")).unwrap();
+            assert_eq!(signer.public_key(), &present.public_key());
+            let signature = signer.sign(NAMESPACE, ACT).unwrap();
+            assert_eq!(
+                verify(NAMESPACE, &present.public_key(), ACT, &signature),
+                Ok(()),
+                "{kind}"
+            );
+            assert!(
+                matches!(
+                    verify("boom", &present.public_key(), ACT, &signature),
+                    Err(Refusal::Namespace { .. })
+                ),
+                "{kind}"
+            );
+
+            let absent = keys.signer(&Key::at("absent")).unwrap();
+            let signature = absent.sign(NAMESPACE, ACT).unwrap();
+            assert_eq!(
+                verify(NAMESPACE, &present.public_key(), ACT, &signature),
+                Err(Refusal::NotPresent),
+                "{kind}"
+            );
+            let asked: Vec<String> = keys
+                .asked()
+                .iter()
+                .map(|a| a.key.display().to_string())
+                .collect();
+            assert_eq!(asked, ["present", "absent"]);
+        }
+    }
+
+    #[test]
+    fn a_key_that_gives_no_signature_refuses_with_the_tests_words() {
+        let keys = SoftKeys::new();
+        keys.add(
+            "silent",
+            SoftKey::new(SoftType::Ed25519Sk, 9).silent("no touch came"),
+        );
+        let signer = keys.signer(&Key::at("silent")).unwrap();
+        match signer.sign(NAMESPACE, ACT) {
+            Err(SignError::NotSigned { why, .. }) => assert_eq!(why, "no touch came"),
+            other => panic!("the silent key answered {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_plain_key_and_a_key_with_no_public_half_are_refused_as_ssh_keygen_refuses_them() {
+        let keys = SoftKeys::new();
+        keys.add("plain", SoftKey::new(SoftType::Plain, 3));
+        match keys.signer(&Key::at("plain")) {
+            Err(SignError::KeyType { found }) => assert_eq!(found, "ssh-ed25519"),
+            Err(other) => panic!("the plain key was refused as {other:?}"),
+            Ok(_) => panic!("the plain key was given a signer"),
+        }
+        match keys.signer(&Key::at("nowhere")) {
+            Err(SignError::PublicKey { path, .. }) => assert_eq!(path, Path::new("nowhere.pub")),
+            Err(other) => panic!("a key with no public half was refused as {other:?}"),
+            Ok(_) => panic!("a key with no public half was given a signer"),
+        }
+        assert!(keys.asked().is_empty(), "a refused key was asked to sign");
+    }
 }
