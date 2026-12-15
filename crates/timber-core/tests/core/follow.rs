@@ -2414,6 +2414,60 @@ mod on_requirements {
         );
     }
 
+    /// `eu`, after `us` with no soak time, moves on `us`'s reports, but its
+    /// own soak of `us` for 2h is judged as a soak on a move forward: `eu`
+    /// waits naming 0.2.0 and the soak while `us` has run 0.2.0 ten
+    /// minutes, signing, appending and recording nothing; moves to 0.2.0
+    /// once `us` has run it three hours; and follows `us` back to 0.1.0 at
+    /// once, the soak judged as `us`'s report on a move back
+    /// (a-soak-counts-the-versions-after-it).
+    #[test]
+    fn a_canary_on_reports_waits_on_a_soak_of_its_own_and_follows_back_at_once() {
+        let (world, held) = grown(0);
+        declared_on(&world, "us", "stable");
+        world.fakes.policy.after(
+            &of("eu"),
+            &[inst("us")],
+            &[deployer()],
+            bound(vec![soak_of("us", "2h")], &[gate()], &[]),
+        );
+        moved_on(&world, "stable", &held[0], AT - 4 * HOUR);
+        moved_on(&world, "stable", &held[1], AT - HOUR);
+        ran(&world, "us", "stable", &held[1], AT);
+        let before = counts(&world);
+        let answer = the_one(followed(&world, AT + 600), "eu");
+        assert_eq!(
+            answer,
+            Ok(After::Waits(timber_seams::Waits {
+                version: Version::new("0.2.0"),
+                index: held[1].index.clone(),
+                wanting: soak_of("us", "2h"),
+                ran: Some(600),
+            }))
+        );
+        assert_eq!(written_since(&world, before), (0, 0));
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+        assert!(chain_of(&world, &of("eu")).is_empty());
+
+        let answer = the_one(followed(&world, AT + 3 * HOUR), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.2.0"), held[1].index.clone())
+        );
+
+        moved_on(&world, "stable", &held[0], AT + 4 * HOUR);
+        let back = ran(&world, "us", "stable", &held[0], AT + 4 * HOUR + 600);
+        let answer = the_one(followed(&world, AT + 4 * HOUR + 900), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.1.0"), held[0].index.clone())
+        );
+        assert_eq!(
+            cause_of(&world, "eu"),
+            Some(Cause::Reports(vec![back.claim]))
+        );
+    }
+
     /// `stable`'s move on a passed test of e2e on staging and a soak of
     /// staging names `ci` and as its cause `beta`'s promotion to the
     /// version, the test and the report that started the soak, in the

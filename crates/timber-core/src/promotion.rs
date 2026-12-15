@@ -874,7 +874,9 @@ fn prepare(
     // (a-claim-counts-only-through-a-signer-the-policy-names); one wanting
     // a claim answered so, for the caller to wait or refuse.
     let under = match &m.asked {
-        Asking::Policy { cause, .. } => check::for_cause(m.required, Some(cause)),
+        Asking::Policy { cause, .. } => {
+            check::for_cause(m.required, Some(cause), check::back(at.as_ref(), &to))
+        }
         Asking::Person { .. } => m.required.clone(),
     };
     let claims = match judging.judge(seams, &under)? {

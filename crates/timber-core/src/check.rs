@@ -259,16 +259,21 @@ pub fn back(from: Option<&Moved>, to: &Moved) -> bool {
     })
 }
 
-/// The policy a move naming `cause` is judged under: `required` itself,
-/// but for the policy's move on reports, under which each soak a channel
-/// an `after` makes requires is judged as a report of its installation,
-/// since a soak gates only a move forward and a channel that soaks still
-/// follows its installations back at once, as the move on reports moves
-/// it (a-soak-counts-the-versions-after-it). Every check of such a move,
-/// the policy's own and an apply's, judges under it alike.
-pub fn for_cause(required: &Required, cause: Option<&Cause>) -> Required {
+/// The policy a move naming `cause`, `back` where it moves back
+/// ([`back`]), is judged under: `required` itself, but for the policy's
+/// move back on reports, under which each soak a channel an `after` makes
+/// requires is judged as a report of its installation, since a soak gates
+/// only a move forward and a channel follows its installations back at
+/// once, as the move on reports moves it, whether or not its installation
+/// names a soak time (a-soak-counts-the-versions-after-it). A move forward
+/// on reports judges each soak as a soak, so a channel an `after` makes
+/// with no soak time whose policy requires one waits on it. Every check of
+/// such a move, the policy's own and an apply's, judges under it alike.
+pub fn for_cause(required: &Required, cause: Option<&Cause>, back: bool) -> Required {
     let mut under = required.clone();
-    if let (Some(Cause::Reports(_)), Required::Channel { claims, .. }) = (cause, &mut under) {
+    if let (true, Some(Cause::Reports(_)), Required::Channel { claims, .. }) =
+        (back, cause, &mut under)
+    {
         for claim in claims.iter_mut() {
             claim.soak_time = None;
         }

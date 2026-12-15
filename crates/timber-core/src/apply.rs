@@ -401,7 +401,11 @@ fn applying(
     judging
         .judge(
             seams,
-            &check::for_cause(&required, head_move.promotion.cause.as_ref()),
+            &check::for_cause(
+                &required,
+                head_move.promotion.cause.as_ref(),
+                check::back(head_move.promotion.from.as_ref(), &head_move.promotion.to),
+            ),
         )?
         .counted()?;
 

@@ -27,9 +27,11 @@
 //! only where every installation it comes after last reported one index,
 //! and then by the policy's move, `timber follow` with no version, the one
 //! move every move makes: the host's signer one of its promoters, its
-//! policy judged as every check judges, the claim naming `ci` and the
-//! reports it moved on, the drive store appended before the store is
-//! written (a-channel-move-is-signed-by-whoever-makes-it,
+//! policy judged as every check judges, each soak its policy requires as a
+//! soak on a move forward, on which it waits, and as a report of its
+//! installation on a move back ([`check::for_cause`]), the claim naming
+//! `ci` and the reports it moved on, the drive store appended before the
+//! store is written (a-channel-move-is-signed-by-whoever-makes-it,
 //! an-after-channel-moves-only-to-what-every-environment-last-reported,
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
