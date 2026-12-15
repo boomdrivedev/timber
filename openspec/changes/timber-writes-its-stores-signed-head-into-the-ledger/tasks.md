@@ -18,7 +18,7 @@ each task below names them so.
 
 ## 1. What the change builds on
 
-- [ ] 1.1 Check that the branch holds each part of design 1's table: the pinned set and `v1.HeadWritten` among the generated events, the seam `domain` with `entries`, `append` and `KeyEvent`, `LocalLedger` and its map, the core's `read`, the fake ledger of a trust domain, the drive store's seam and its profile with its protocol, the export check's `leaf` and fold, and the host key signer. Where a part landed under another name, write that name in design.md's table; where one is missing, stop short with `flume needs` naming it (design 1). Check: `devenv shell -- cargo test -p timber --lib profiles::domain` and `devenv shell -- cargo test -p timber-core --test core domain::`.
+- [x] 1.1 Check that the branch holds each part of design 1's table: the pinned set and `v1.HeadWritten` among the generated events, the seam `domain` with `entries`, `append` and `KeyEvent`, `LocalLedger` and its map, the core's `read`, the fake ledger of a trust domain, the drive store's seam and its profile with its protocol, the export check's `leaf` and fold, and the host key signer. Where a part landed under another name, write that name in design.md's table; where one is missing, stop short with `flume needs` naming it (design 1). Check: `devenv shell -- cargo test -p timber --lib profiles::domain` and `devenv shell -- cargo test -p timber-core --test core domain::`.
 
 ## 2. A store's tree
 
