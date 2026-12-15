@@ -144,7 +144,7 @@ A listing of a KMS key that names a machine carries the key's public half, the `
 
 ### 9. The binding holds the trust domain's ledger
 
-`Seams` gains `domain: Box<dyn timber_seams::domain::Ledger>`. The host binding binds `LocalLedger` at timber's state folder, which opens `ledger_local` at its first read, so no command opens it at the binding. Where no state folder can be placed, the binding binds a ledger that answers absent naming the state folder at each read. The fakes' `seams` binds their `FakeDomainLedger`, and the conformance world binds one of its own.
+`Seams` gains `domain: Box<dyn timber_seams::domain::Ledger>`. The host binding binds `LocalLedger` at the state folder of the binding's place, which opens `ledger_local` at its first read, so no command opens it at the binding. Every binding has a state folder: where none can be placed, `KeeperPlace::of` answers the binding absent naming `XDG_STATE_HOME` and `HOME`, before any seam is bound. The fakes' `seams` binds their `FakeDomainLedger`, and the conformance world and the fake binding rig, which make their `Seams` through it, bind it too.
 
 - Not taken: the domain's ledger passed to each count apart from the binding. The core reaches every seam through the one binding (`the-host-binds-its-seams-in-one-file`).
 - Not taken: a key of the host's bindings file that names the ledger. A host has one local ledger.

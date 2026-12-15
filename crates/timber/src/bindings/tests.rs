@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use tempfile::TempDir;
+use timber_seams::domain::Ledger as _;
 use timber_seams::{ChannelId, ChannelName, SignerId};
 
 use super::*;
@@ -72,6 +73,11 @@ impl Host {
     /// store in the host's own state folder, synced nowhere, and starting
     /// no serving process.
     fn bind(&self, repository: &Path, command: For) -> SeamResult<Binding> {
+        self.bind_at(repository, command, &self.state())
+    }
+
+    /// [`Host::bind`] with timber's state folder at `state`.
+    fn bind_at(&self, repository: &Path, command: For, state: &Path) -> SeamResult<Binding> {
         bind_in(
             &self.file(),
             Some(&self.home()),
@@ -80,7 +86,7 @@ impl Host {
             command,
             &crate::profiles::ledger::drive::open::local(),
             &KeeperPlace {
-                state: self.state(),
+                state: state.to_path_buf(),
                 accounts: None,
                 start: std::sync::Arc::new(|| panic!("a binding's test started a serving process")),
             },
@@ -406,6 +412,61 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
         .is_some());
     assert!(binding.seams.projections.is_empty());
     assert_eq!(files(&layout), before, "binding an apply wrote the layout");
+}
+
+// Requirement: The binding holds the host's trust domain's ledger
+
+/// A binding for status, made in a state folder whose `ledger_local`
+/// another opening holds, is made at once: the binding's trust domain's
+/// ledger is opened at its first read, and status reads none
+/// (seam-contracts: The binding holds the host's trust domain's ledger).
+#[test]
+fn a_binding_for_status_opens_no_ledger_another_process_holds() {
+    weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
+        let state = kit.state().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let host = Host::new();
+            let (repo, _) = with_remotes(&host, &["origin"]);
+            let holder = profiles::domain::LocalLedger::at(&state);
+            assert_eq!(holder.entries().unwrap(), [], "the holder opened no ledger");
+            let started = std::time::Instant::now();
+            let binding = host
+                .bind_at(&repo, For::Status, &state)
+                .unwrap_or_else(|not| panic!("status bound nothing: {not}"));
+            let took = started.elapsed();
+            assert!(
+                took < profiles::domain::WAIT / 10,
+                "the binding waited {took:?} for the held ledger_local"
+            );
+            drop(binding);
+            assert_eq!(holder.entries().unwrap(), [], "the held ledger was written");
+        })
+        .await
+        .expect("the test ran")
+    })
+}
+
+/// A binding for apply, made in a state folder that holds no
+/// `stores/ledger_local/`, makes none
+/// (seam-contracts: The binding holds the host's trust domain's ledger).
+#[test]
+fn a_binding_for_apply_makes_no_ledger_in_its_state_folder() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layouts").join("laptop");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    let folder = profiles::domain::LocalLedger::at(&host.state()).folder();
+    assert!(
+        !folder.exists(),
+        "the host held a ledger before its binding"
+    );
+    let binding = bound(&host, &layout, true, For::Apply)
+        .unwrap_or_else(|not| panic!("apply bound nothing: {not}"));
+    drop(binding);
+    assert!(
+        !folder.exists(),
+        "binding an apply made {}",
+        folder.display()
+    );
 }
 
 /// Who signs: status, policy and prune name no signer whatever
