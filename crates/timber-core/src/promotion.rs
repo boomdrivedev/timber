@@ -873,7 +873,11 @@ fn prepare(
     // it ([`check::judge`])
     // (a-claim-counts-only-through-a-signer-the-policy-names); one wanting
     // a claim answered so, for the caller to wait or refuse.
-    let claims = match judging.judge(seams, m.required)? {
+    let under = match &m.asked {
+        Asking::Policy { cause, .. } => check::for_cause(m.required, Some(cause)),
+        Asking::Person { .. } => m.required.clone(),
+    };
+    let claims = match judging.judge(seams, &under)? {
         Count::Counted { claims } => claims,
         Count::Wanting {
             artifact,

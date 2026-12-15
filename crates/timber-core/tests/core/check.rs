@@ -808,7 +808,7 @@ proptest! {
                     Some(Cause::Publish { .. }) => {
                         channel.policy == PromotionPolicy::Auto && after.is_empty()
                     }
-                    Some(Cause::Reports(_)) => !after.is_empty() && channel.soak_time.is_none(),
+                    Some(Cause::Reports(_)) => !after.is_empty(),
                     Some(Cause::Requirements(_)) => {
                         channel.policy == PromotionPolicy::Auto
                             && channel.bound_to.is_some()

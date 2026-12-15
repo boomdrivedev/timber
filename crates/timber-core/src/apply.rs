@@ -398,7 +398,12 @@ fn applying(
         },
     )?;
     judging.built_for(seams, &ask.branch, &listed, &required, asker)?;
-    judging.judge(seams, &required)?.counted()?;
+    judging
+        .judge(
+            seams,
+            &check::for_cause(&required, head_move.promotion.cause.as_ref()),
+        )?
+        .counted()?;
 
     // 5: what the target says the installation should run, handed the
     // head, which it must answer

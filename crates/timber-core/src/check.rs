@@ -183,8 +183,8 @@ pub fn channel_of(promotion: &Promotion) -> ChannelId {
 /// (a-channel-move-is-signed-by-whoever-makes-it): for the policy's move,
 /// `ci`, its promoters, where its cause fits how the channel moves, a
 /// publish an auto channel that comes after no installation, bound or
-/// not, reports one an `after` makes that names no soak time, and
-/// requirements an auto channel bound to another for which
+/// not, reports one an `after` makes, which a channel that soaks still
+/// follows back on, and requirements an auto channel bound to another for which
 /// [`DeclaredChannel::moves_on_requirements`] holds, a manual channel
 /// fitting none, since a person's move alone moves it, refused
 /// [`Why::CauseUnfit`] otherwise
@@ -210,7 +210,7 @@ pub fn signers_for<'a>(
         Asker::Ci => {
             let fits = match cause {
                 Some(Cause::Publish { .. }) => channel.moves_on_publish(),
-                Some(Cause::Reports(_)) => channel.moves_on_reports(),
+                Some(Cause::Reports(_)) => !channel.after.is_empty(),
                 Some(Cause::Requirements(_)) => channel.moves_on_requirements(),
                 None => false,
             };
@@ -239,6 +239,23 @@ pub fn signers_for<'a>(
         )),
         Asker::Person => person_signers(channel, required),
     }
+}
+
+/// The policy a move naming `cause` is judged under: `required` itself,
+/// but for the policy's move on reports, under which each soak a channel
+/// an `after` makes requires is judged as a report of its installation,
+/// since a soak gates only a move forward and a channel that soaks still
+/// follows its installations back at once, as the move on reports moves
+/// it (a-soak-counts-the-versions-after-it). Every check of such a move,
+/// the policy's own and an apply's, judges under it alike.
+pub fn for_cause(required: &Required, cause: Option<&Cause>) -> Required {
+    let mut under = required.clone();
+    if let (Some(Cause::Reports(_)), Required::Channel { claims, .. }) = (cause, &mut under) {
+        for claim in claims.iter_mut() {
+            claim.soak_time = None;
+        }
+    }
+    under
 }
 
 /// The members whose signature counts for a person's move of `channel`
@@ -749,8 +766,19 @@ impl Judging {
     /// judged once for the version's index, as of the moment judged, and
     /// its answer stands for every artifact ([`Judging::soaked`]).
     pub fn judge(&self, seams: &Seams, channel: &Required) -> SeamResult<Count> {
+        Ok(self.judge_own(seams, channel)?.0)
+    }
+
+    /// [`Judging::judge`], and beside it the claims that met each of
+    /// `channel`'s own requirements, in the policy's order, each once: a
+    /// soak by the report that started it. The policy's move on
+    /// requirements names them as its cause
+    /// (stable-moves-once-every-requirement-of-its-policy-holds).
+    pub fn judge_own(&self, seams: &Seams, channel: &Required) -> SeamResult<(Count, Vec<Digest>)> {
         let wanted: Vec<&RequiredClaim> =
             self.each_version.iter().chain(channel.claims()).collect();
+        let each_version = self.each_version.len();
+        let mut met_by_place: Vec<Option<Digest>> = vec![None; channel.claims().len()];
         let named = merged(&Required::Acceptance {
             claims: wanted.iter().map(|c| (*c).clone()).collect(),
         });
@@ -776,21 +804,36 @@ impl Judging {
                 };
                 match found {
                     Ok(envelope) => {
+                        if let Some(met) = place
+                            .checked_sub(each_version)
+                            .and_then(|at| met_by_place.get_mut(at))
+                        {
+                            met.get_or_insert_with(|| envelope.clone());
+                        }
                         if !claims.contains(&envelope) {
                             claims.push(envelope);
                         }
                     }
                     Err(why) => {
-                        return Ok(Count::Wanting {
-                            artifact: artifact.clone(),
-                            wanting: (*wanted).clone(),
-                            why,
-                        })
+                        return Ok((
+                            Count::Wanting {
+                                artifact: artifact.clone(),
+                                wanting: (*wanted).clone(),
+                                why,
+                            },
+                            Vec::new(),
+                        ))
                     }
                 }
             }
         }
-        Ok(Count::Counted { claims })
+        let mut met: Vec<Digest> = Vec::new();
+        for envelope in met_by_place.into_iter().flatten() {
+            if !met.contains(&envelope) {
+                met.push(envelope);
+            }
+        }
+        Ok((Count::Counted { claims }, met))
     }
 
     /// The soak `wanted` requires of the version, judged once through the
