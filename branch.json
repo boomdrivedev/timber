@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-holds-each-installations-rules-for-agents",
+  "log": "sluice/log@1",
+  "base": "24474e90da35f17fb45440870807bbc3a1b268fe",
+  "verified": true,
+  "covered_by": {
+    "at": "24474e90da35f17fb45440870807bbc3a1b268fe",
+    "result": "passed",
+    "ran": 2,
+    "replayed": 18
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "24474e90da35f17fb45440870807bbc3a1b268fe",
+  "kept": "2026-12-15T11:56:26Z"
+}

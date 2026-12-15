@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 78,
+  "branch": "bolt/timber-holds-each-installations-rules-for-agents",
+  "head": "5ff4c969ef6147aec6352c204bd34d95736e867d",
+  "from": {
+    "agent": "change/an-installation-holds-its-rules-for-agents-acts",
+    "worktree": "change/an-installation-holds-its-rules-for-agents-acts",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--an-installation-holds-its-rules-for-agents-acts",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T11:54:16Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c1558990b6ce71ee69039a3cd4f629f3168dfddb",
+    "on": "fe637b85aa8cdfb0670f4f626e7f4d4496eb4e69",
+    "submissions": [
+      78
+    ]
+  },
+  "result": "passed",
+  "landed_as": "24474e90da35f17fb45440870807bbc3a1b268fe",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 118000,
+  "span": "00-5d2d25b263c9a4984830e7016f66be73-3bedb02ea691c004-01"
+}
