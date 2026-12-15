@@ -20,7 +20,7 @@ message (design, Goals).
 
 ## 3. The change's decision in Boom
 
-- [ ] 3.1 Load the skill `boom:proposing-claims` and propose design 6's decision to Boom with `boom propose`, with its provenance (this change's design, decisions 2 and 3, and the brief's source `every-member-sees-every-public-key-and-each-change@dc58b156d026`) and its sources `every-member-sees-every-public-key-and-each-change@dc58b156d026`, `who-signed-is-read-from-the-key@8f5b7f6df2db` and `a-key-event-counts-only-with-its-domains-proof@6f92d06faf1e`; write its version id beside its name in design.md's decision 6. Check: `devenv shell -- boom show a-key-changes-signer-is-the-standing-key-its-signature-counted-by` answers the claim as proposed.
+- [x] 3.1 Load the skill `boom:proposing-claims` and propose design 6's decision to Boom with `boom propose`, with its provenance (this change's design, decisions 2 and 3, and the brief's source `every-member-sees-every-public-key-and-each-change@dc58b156d026`) and its sources `every-member-sees-every-public-key-and-each-change@dc58b156d026`, `who-signed-is-read-from-the-key@8f5b7f6df2db` and `a-key-event-counts-only-with-its-domains-proof@6f92d06faf1e`; write its version id beside its name in design.md's decision 6. Check: `devenv shell -- boom show a-key-changes-signer-is-the-standing-key-its-signature-counted-by` answers the claim as proposed.
 
 ## Workflow follow-up
 

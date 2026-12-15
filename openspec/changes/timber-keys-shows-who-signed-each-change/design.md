@@ -99,7 +99,7 @@ An entry that counts for nothing is listed after the principals as it is, and th
 
 The change proposes one decision, citing this design and the sources `every-member-sees-every-public-key-and-each-change@dc58b156d026`, `who-signed-is-read-from-the-key@8f5b7f6df2db` and `a-key-event-counts-only-with-its-domains-proof@6f92d06faf1e`:
 
-- `a-key-changes-signer-is-the-standing-key-its-signature-counted-by`: timber names the signer of each change of a key by the standing key whose signature made its entry count, the first entry's own key for its first, never a new key's own signature or the key that a signature carries; and its time as its entry writes it, which only the first entry's signature covers (decisions 2, 3).
+- `a-key-changes-signer-is-the-standing-key-its-signature-counted-by@6283b2e6f5e5`: timber names the signer of each change of a key by the standing key whose signature made its entry count, the first entry's own key for its first, never a new key's own signature or the key that a signature carries; and its time as its entry writes it, which only the first entry's signature covers (decisions 2, 3).
 
 ## Risks / Trade-offs
 
