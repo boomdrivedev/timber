@@ -253,7 +253,7 @@ pub fn chain_of(document: &Document) -> Chained {
     let mut roots = BTreeMap::new();
     let Some(first) = document.events.first() else {
         let answer = if document.before.is_empty() {
-            roots.insert(0, Edge::default().root());
+            roots.insert(0, tree_root(&[]));
             Answer::Holds
         } else {
             Answer::Fails("it holds subtrees before its events, and no event".into())
@@ -313,6 +313,26 @@ pub fn chain_of(document: &Document) -> Chained {
         answer: Answer::Holds,
     };
     Chained { chain, roots }
+}
+
+/// The RFC 9162 root of the tree over `leaves`, in order: the empty
+/// tree's hash where there is none. It folds the leaves by the right edge
+/// that [`chain_of`] folds a store's events by, so a store's writer and
+/// every reader of its export compute one root
+/// (each-stores-log-is-proved-by-a-hash-tree).
+pub fn tree_root(leaves: &[TreeHash]) -> TreeHash {
+    let mut edge = Edge::default();
+    for leaf in leaves {
+        edge.push(*leaf);
+    }
+    edge.root()
+}
+
+/// The text of a C2SP checkpoint of `origin` at `size` with `root`: its
+/// origin, its size in decimal and its root in base64 with its padding,
+/// each on a line, as [`read_head`] reads one once it is signed.
+pub fn checkpoint_text(origin: &str, size: u64, root: TreeHash) -> String {
+    format!("{origin}\n{size}\n{}\n", STANDARD.encode(root.0))
 }
 
 /// The right edge of a store's tree: the root of each perfect subtree of
@@ -1450,6 +1470,45 @@ mod tests {
     fn head(origin: &str, size: u64, root: TreeHash, seed: [u8; 32]) -> String {
         let root = STANDARD.encode(root.0);
         signed(&format!("{origin}\n{size}\n{root}\n"), seed, origin)
+    }
+
+    /// The root that `tree_root` folds over the first n leaves of a run is
+    /// the root that `chain_of` gives the run at n, for each n from 1 to 9
+    /// (store-heads: A store's head is its log's size and root).
+    #[test]
+    fn tree_root_over_the_first_leaves_is_the_chains_root_at_their_size() {
+        let events = run(1, 9);
+        let leaves: Vec<_> = events.iter().map(leaf).collect();
+        let chained = chain_of(&document(events, Vec::new()));
+        assert_eq!(chained.chain.answer, Answer::Holds);
+        for size in 1..=9 {
+            assert_eq!(
+                tree_root(&leaves[..size]),
+                chained.roots[&(size as u64)],
+                "{size}"
+            );
+            assert_eq!(tree_root(&leaves[..size]), mth(&leaves[..size]), "{size}");
+        }
+        assert_eq!(tree_root(&[]), chained.roots[&0]);
+    }
+
+    /// A checkpoint's text, once signed under its origin, reads back by
+    /// `read_head` to its size and root, signed by its key (store-heads: A
+    /// head's checkpoint is a signed note of its store's origin).
+    #[test]
+    fn checkpoint_text_signed_reads_back_to_its_size_and_root() {
+        let origin = "boomdrive.dev/timber/d1";
+        let root = tree_root(&run(1, 3).iter().map(leaf).collect::<Vec<_>>());
+        let text = checkpoint_text(origin, 3, root);
+        assert_eq!(text, format!("{origin}\n3\n{}\n", STANDARD.encode(root.0)));
+        let (key, _) = signer(STAGE, origin);
+        let read = read_head(&signed(&text, STAGE, origin), origin, &[key]);
+        assert_eq!(read.size, Some(3));
+        assert_eq!(read.root, Some(root));
+        assert_eq!(read.signed, Ok(()));
+        let unsigned = read_head(&signed(&text, OTHER, origin), origin, &[key]);
+        assert_eq!(unsigned.size, Some(3));
+        assert!(unsigned.signed.is_err(), "{unsigned:?}");
     }
 
     const TIMBER: &str = "boomdrive.dev/TimberStore/timber_d1";
