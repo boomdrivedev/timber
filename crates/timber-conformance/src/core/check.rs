@@ -164,6 +164,8 @@ pub(crate) fn provenance_from(signer: NamedSigner) -> RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     }
@@ -176,6 +178,8 @@ pub(crate) fn test_from_the_landing() -> RequiredClaim {
         kind: ClaimKind::Verdict,
         check: Some(Check::new("test")),
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![named(LANDING, &[ClaimKind::Verdict], &["test"])],
         asked_of: AskedOf::Built,
     }
@@ -188,6 +192,8 @@ pub(crate) fn review() -> RequiredClaim {
         kind: ClaimKind::Review,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![named("reviewer", &[ClaimKind::Review], &[])],
         asked_of: AskedOf::Built,
     }
@@ -519,6 +525,8 @@ fn the_claims_each_version_requires_come_before_the_channels(world: &FakeWorld) 
         kind: ClaimKind::Rebuild,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![named("verifier", &[ClaimKind::Rebuild], &[])],
         asked_of: AskedOf::Built,
     };
@@ -646,6 +654,8 @@ fn an_independent_rebuild(world: &FakeWorld) {
         kind: ClaimKind::Rebuild,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![
             named(HOST, &[ClaimKind::Provenance, ClaimKind::Rebuild], &[]),
             named("verifier", &[ClaimKind::Rebuild], &[]),
@@ -1642,6 +1652,8 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![ci.clone()],
         asked_of: AskedOf::Every,
     };
@@ -1715,6 +1727,8 @@ fn laid_out_by(world: &FakeWorld, published: &Published, moves: &Envelope) -> (W
                 kind: ClaimKind::Promotion,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![ci.clone()],
                 asked_of: AskedOf::Every,
             }],

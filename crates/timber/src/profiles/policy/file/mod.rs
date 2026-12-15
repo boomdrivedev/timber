@@ -2079,6 +2079,8 @@ fn claims_of(
             kind: entry.kind,
             check: entry.check.clone(),
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: named,
             asked_of: asked(entry.kind),
         });
@@ -2204,6 +2206,8 @@ fn channel_policy(
                             kind: ClaimKind::Report,
                             check: None,
                             installation: Some(installation.clone()),
+                            suite: None,
+                            soak_time: None,
                             signers: reporters.clone(),
                             asked_of: asked_of(ClaimKind::Report),
                         }),
@@ -2321,6 +2325,8 @@ fn given_layout(signers: &[NamedSigner]) -> Vec<RequiredClaim> {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: signers
             .iter()
             .filter(|s| s.kinds.contains(&ClaimKind::Promotion))

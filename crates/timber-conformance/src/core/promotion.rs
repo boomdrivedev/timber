@@ -391,6 +391,8 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
                 kind: ClaimKind::Rebuild,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![timber_seams::NamedSigner {
                     kinds: vec![ClaimKind::Rebuild],
                     ..named(crate::world::REBUILDER)
@@ -622,6 +624,8 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
         kind,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers,
         asked_of: timber_seams::AskedOf::Every,
     };
@@ -1197,6 +1201,8 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
         kind: ClaimKind::Rebuild,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![timber_seams::NamedSigner {
             kinds: vec![ClaimKind::Rebuild],
             ..named(REBUILDER)

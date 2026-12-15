@@ -852,6 +852,8 @@ mod tests {
             kind,
             check: check.map(Check::new),
             installation: installation.map(InstallationName::new),
+            suite: None,
+            soak_time: None,
             signers: vec![listed(by, "ssh-ed25519 AAAAC3Nza", &[kind], None)],
             asked_of: AskedOf::Every,
         }

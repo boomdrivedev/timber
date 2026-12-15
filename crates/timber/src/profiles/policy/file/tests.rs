@@ -542,6 +542,8 @@ impl Generated {
                 kind: *kind,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: signers.iter().map(|s| self.signer(s).named()).collect(),
                 asked_of: match kind {
                     ClaimKind::Rebuild | ClaimKind::Verdict => AskedOf::Built,
@@ -694,7 +696,7 @@ proptest! {
             prop_assert_eq!(answer.promoted_by(), before.promoted_by());
             prop_assert_eq!(answer.bound_to(), before.bound_to());
             if let Under::After = file.under {
-                claims.push(RequiredClaim {
+                claims.push(RequiredClaim { suite: None, soak_time: None,
                     kind: ClaimKind::Report,
                     check: None,
                     installation: Some(InstallationName::new("us")),
@@ -736,7 +738,7 @@ proptest! {
         prop_assert_eq!(
             repo.policy().policy_for(&at, &Audience::Layout),
             Ok(Required::Layout {
-                claims: vec![RequiredClaim {
+                claims: vec![RequiredClaim { suite: None, soak_time: None,
                     kind: ClaimKind::Promotion,
                     check: None,
                     installation: None,
@@ -822,6 +824,8 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
                     kind: ClaimKind::Provenance,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![laptop()],
                     asked_of: AskedOf::Every,
                 },
@@ -829,6 +833,8 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
                     kind: ClaimKind::Verdict,
                     check: Some(Check::new("cli:test")),
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![the_box()],
                     asked_of: AskedOf::Every,
                 },
@@ -864,6 +870,8 @@ fn a_fetch_by(signers: Vec<NamedSigner>) -> RequiredClaim {
         kind: ClaimKind::Fetch,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -1486,6 +1494,8 @@ fn a_line_under_a_made_channel_restates_its_policy_and_never_changes_it() {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("cli:test")),
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![the_box()],
             asked_of: AskedOf::Built,
         }])
@@ -1543,6 +1553,8 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
         kind: ClaimKind::Report,
         check: None,
         installation: Some(InstallationName::new(installation)),
+        suite: None,
+        soak_time: None,
         signers: vec![deployer.clone()],
         asked_of: AskedOf::Every,
     };

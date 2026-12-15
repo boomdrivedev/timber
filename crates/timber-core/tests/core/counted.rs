@@ -358,6 +358,8 @@ fn a_claim_required_counts_as_it_lands() {
         kind: ClaimKind::Review,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![],
         asked_of: AskedOf::Every,
     };

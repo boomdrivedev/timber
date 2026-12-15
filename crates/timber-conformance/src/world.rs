@@ -1262,6 +1262,8 @@ impl FakeWorld {
                 kind: ClaimKind::Rebuild,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![named(REBUILDER, &[ClaimKind::Rebuild])],
                 asked_of: timber_seams::AskedOf::Every,
             });

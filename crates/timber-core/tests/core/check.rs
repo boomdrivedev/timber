@@ -31,6 +31,8 @@ fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredCl
         kind,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![signer],
         asked_of,
     }
@@ -310,6 +312,8 @@ fn required_claim() -> impl Strategy<Value = RequiredClaim> {
             kind,
             check: (kind == ClaimKind::Verdict).then(|| Check::new(check)),
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: CLAIMANTS
                 .iter()
                 .zip(reach)
@@ -711,6 +715,8 @@ fn require() -> impl Strategy<Value = Vec<RequiredClaim>> {
             kind,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: movers(mask)
                 .into_iter()
                 .map(|s| named(s.id.as_str(), &[kind, ClaimKind::Promotion], &[]))

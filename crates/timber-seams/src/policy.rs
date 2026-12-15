@@ -27,21 +27,135 @@ pub enum Audience {
 }
 
 /// One claim a policy requires: its kind, the check it is for where it is
-/// a verdict, the installation it is a report of where it is a report, the
+/// a verdict, the installation it is a report of where it is a report, or
+/// a test ran on where it names one, the suite a test is of where it names
+/// one, the soak time of a soak, a report naming one
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir), the
 /// signers that may make it, each with what it may claim, and the
 /// artifacts it is asked of
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool), every
-/// artifact where it names none.
+/// artifact where it names none. A suite or a soak time it names none of
+/// is left out of its JSON, so a claim made before reads and writes as it
+/// did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequiredClaim {
     pub kind: ClaimKind,
     pub check: Option<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installation: Option<InstallationName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suite: Option<Suite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soak_time: Option<SoakTime>,
     pub signers: Vec<NamedSigner>,
     #[serde(default, skip_serializing_if = "AskedOf::is_every")]
     pub asked_of: AskedOf,
 }
+
+text! {
+    /// A suite of tests, by the name its runner gives it, which a required
+    /// test names where it asks for one suite
+    /// (stable-moves-once-every-requirement-of-its-policy-holds).
+    Suite
+}
+
+/// How long an installation runs a version, or a later one, before its
+/// soak holds, as the policy writes `soak_time`: a whole number from 1
+/// and `m`, `h` or `d`, a day 24 hours
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir). It
+/// is made only by [`SoakTime::parse`], read from JSON through the same
+/// parse, and written as it was given, so `48h` stays `48h` and is never
+/// `2d`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct SoakTime(String);
+
+impl SoakTime {
+    /// `text` as a soak time where it is one: a digit from 1 to 9, any
+    /// digits, then `m`, `h` or `d`, and nothing else. A number whose
+    /// seconds no 64-bit count holds is none either, since it answers no
+    /// seconds. Any other text is unreadable, naming it.
+    pub fn parse(text: &str) -> Result<SoakTime, BadSoakTime> {
+        let bad = || BadSoakTime {
+            text: text.to_string(),
+        };
+        let unit = match text.chars().last() {
+            Some('m') => 60,
+            Some('h') => 3600,
+            Some('d') => 86400,
+            _ => return Err(bad()),
+        };
+        // The unit is one ASCII byte, so the number is the text before it.
+        let number = &text[..text.len() - 1];
+        let mut digits = number.chars();
+        let form = digits.next().is_some_and(|c| matches!(c, '1'..='9'))
+            && digits.all(|c| c.is_ascii_digit());
+        if !form {
+            return Err(bad());
+        }
+        number
+            .parse::<u64>()
+            .ok()
+            .and_then(|n| n.checked_mul(unit))
+            .ok_or_else(bad)?;
+        Ok(SoakTime(text.to_string()))
+    }
+
+    /// The soak time in seconds: a minute 60, an hour 3600 and a day
+    /// 86400.
+    pub fn seconds(&self) -> u64 {
+        let (number, unit) = self.0.split_at(self.0.len() - 1);
+        let unit = match unit {
+            "m" => 60,
+            "h" => 3600,
+            _ => 86400,
+        };
+        number.parse::<u64>().expect("a soak time is made by parse") * unit
+    }
+
+    /// The soak time as it was written.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for SoakTime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl TryFrom<String> for SoakTime {
+    type Error = BadSoakTime;
+
+    fn try_from(text: String) -> Result<Self, BadSoakTime> {
+        SoakTime::parse(&text)
+    }
+}
+
+impl From<SoakTime> for String {
+    fn from(soak: SoakTime) -> String {
+        soak.0
+    }
+}
+
+/// A text read as a soak time that is not one, named as it was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BadSoakTime {
+    pub text: String,
+}
+
+impl std::fmt::Display for BadSoakTime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "`{}` is no soak time: a soak time is a whole number from 1 and `m`, `h` or `d`",
+            self.text
+        )
+    }
+}
+
+impl std::error::Error for BadSoakTime {}
 
 /// The artifacts a required claim is asked of: every artifact a version
 /// names, or a built artifact alone, which leaves a rendered artifact,
@@ -134,6 +248,8 @@ pub fn given_upstream(signers: &[NamedSigner]) -> Required {
             kind: ClaimKind::Fetch,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: signers
                 .iter()
                 .filter(|s| s.kinds.contains(&ClaimKind::Fetch))
@@ -600,6 +716,86 @@ mod tests {
             prop_assert_eq!(over.digests().policy, over.policy.clone());
             round_trip(over);
         }
+
+        /// Every text of a soak time's form, a whole number from 1 and
+        /// `m`, `h` or `d`, parses, answers its seconds, a day 24 hours,
+        /// and is written and read back from JSON as it was given
+        /// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+        #[test]
+        fn every_soak_time_of_the_form_answers_its_seconds_and_its_written_form(
+            number in 1u64..1_000_000,
+            unit in prop_oneof![Just(('m', 60u64)), Just(('h', 3600)), Just(('d', 86400))],
+        ) {
+            let text = format!("{number}{}", unit.0);
+            let soak = SoakTime::parse(&text).unwrap();
+            prop_assert_eq!(soak.seconds(), number * unit.1);
+            prop_assert_eq!(soak.as_str(), text.as_str());
+            prop_assert_eq!(soak.to_string(), text.clone());
+            prop_assert_eq!(serde_json::to_value(&soak).unwrap(), json!(text));
+            round_trip(soak);
+        }
+
+        /// No text outside a soak time's form makes one, from Rust or from
+        /// JSON, and the answer names the text.
+        #[test]
+        fn no_text_outside_the_form_makes_a_soak_time(text in "(?s:.{0,8})") {
+            let mut chars = text.chars();
+            let unit = chars.next_back();
+            let number: String = chars.collect();
+            let form = matches!(unit, Some('m' | 'h' | 'd'))
+                && number.chars().next().is_some_and(|c| matches!(c, '1'..='9'))
+                && number.chars().all(|c| c.is_ascii_digit());
+            if !form {
+                let bad = SoakTime::parse(&text).unwrap_err();
+                prop_assert_eq!(&bad.text, &text);
+                let named = format!("`{text}`");
+                prop_assert!(bad.to_string().contains(&named), "{}", bad);
+                prop_assert!(serde_json::from_value::<SoakTime>(json!(text)).is_err());
+            }
+        }
+    }
+
+    /// A week, no minutes, a fraction and a unit with no number are no
+    /// soak time, each named as given; and a soak's claim reads back from
+    /// its JSON naming its soak time, which a claim naming none leaves
+    /// out.
+    #[test]
+    fn a_soak_time_outside_its_form_makes_none() {
+        for text in [
+            "1w", "0m", "1.5h", "h", "", "48", "48H", " 48h", "48h ", "-1h",
+        ] {
+            assert_eq!(
+                SoakTime::parse(text),
+                Err(BadSoakTime { text: text.into() }),
+                "{text}"
+            );
+        }
+        assert_eq!(SoakTime::parse("48h").unwrap().seconds(), 172_800);
+        assert!(SoakTime::parse("99999999999999999999d").is_err());
+
+        let soak = RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(InstallationName::new("staging")),
+            suite: None,
+            soak_time: Some(SoakTime::parse("48h").unwrap()),
+            signers: vec![],
+            asked_of: AskedOf::Every,
+        };
+        let json = serde_json::to_value(&soak).unwrap();
+        assert_eq!(json["soak_time"], json!("48h"), "{json}");
+        assert!(json.get("suite").is_none(), "{json}");
+        round_trip(soak.clone());
+        let verdict = RequiredClaim {
+            kind: ClaimKind::Verdict,
+            check: Some(Check::new("test")),
+            installation: None,
+            soak_time: None,
+            ..soak
+        };
+        let json = serde_json::to_value(&verdict).unwrap();
+        assert!(json.get("soak_time").is_none(), "{json}");
+        assert!(json.get("suite").is_none(), "{json}");
     }
 
     /// A gate's promotion policy is spelled `auto` or `manual`, and reads
@@ -763,6 +959,8 @@ mod tests {
                 kind: ClaimKind::Fetch,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![ci.clone()],
                 asked_of: AskedOf::Every,
             }],

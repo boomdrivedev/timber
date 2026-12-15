@@ -237,22 +237,44 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
         })
 }
 
+/// A soak time in its form: a whole number from 1, kept to six digits so
+/// its seconds are held, and `m`, `h` or `d`.
+pub(crate) fn soak_time() -> impl Strategy<Value = SoakTime> {
+    "[1-9][0-9]{0,5}[mhd]".prop_map(|text| SoakTime::parse(&text).expect("a soak time's form"))
+}
+
+pub(crate) fn suite() -> impl Strategy<Value = Suite> {
+    word().prop_map(Suite::new)
+}
+
+/// A required claim in a shape the policy profile answers: a suite on a
+/// test alone, an installation on a test or a report alone, and a soak
+/// time on a report naming an installation alone.
 pub(crate) fn required_claim() -> impl Strategy<Value = RequiredClaim> {
     let asked_of = prop_oneof![Just(AskedOf::Every), Just(AskedOf::Built)];
     (
         kind(),
         proptest::option::of(check()),
         proptest::option::of(installation()),
+        proptest::option::of(suite()),
+        proptest::option::of(soak_time()),
         prop::collection::vec(named_signer(), 0..2),
         asked_of,
     )
         .prop_map(
-            |(kind, check, installation, signers, asked_of)| RequiredClaim {
-                kind,
-                check,
-                installation,
-                signers,
-                asked_of,
+            |(kind, check, installation, suite, soak_time, signers, asked_of)| {
+                let tested = kind == ClaimKind::Test;
+                let reported = kind == ClaimKind::Report;
+                let installation = installation.filter(|_| tested || reported);
+                RequiredClaim {
+                    kind,
+                    check,
+                    suite: suite.filter(|_| tested),
+                    soak_time: soak_time.filter(|_| reported && installation.is_some()),
+                    installation,
+                    signers,
+                    asked_of,
+                }
             },
         )
 }

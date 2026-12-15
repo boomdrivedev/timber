@@ -699,6 +699,8 @@ impl PolicyRig for FakePolicyRig {
                     kind: ClaimKind::Fetch,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: signers[..1].to_vec(),
                     asked_of: AskedOf::Every,
                 }],

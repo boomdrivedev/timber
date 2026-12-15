@@ -362,6 +362,8 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
         kind,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     };

@@ -189,6 +189,8 @@ impl FakePolicy {
                 kind: ClaimKind::Report,
                 check: None,
                 installation: Some(installation.clone()),
+                suite: None,
+                soak_time: None,
                 signers: reporters.to_vec(),
                 asked_of: AskedOf::Every,
             }));

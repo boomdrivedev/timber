@@ -27,6 +27,8 @@ fn acceptance() -> Required {
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![],
             asked_of: AskedOf::Every,
         }],

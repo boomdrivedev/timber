@@ -54,6 +54,8 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
         kind,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -1257,6 +1259,8 @@ fn after_first(reporters: Vec<NamedSigner>) -> Required {
                 kind: ClaimKind::Report,
                 check: None,
                 installation: Some(InstallationName::new("first")),
+                suite: None,
+                soak_time: None,
                 signers: reporters,
                 asked_of: AskedOf::Every,
             },
