@@ -6,6 +6,7 @@
 //! module outside (the-core-names-no-outside-system).
 
 pub mod build;
+pub mod domain;
 pub mod landing;
 pub mod ledger;
 pub mod policy;

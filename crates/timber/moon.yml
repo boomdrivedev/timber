@@ -70,9 +70,11 @@ tasks:
   # The crate's unit and seam tiers are `test`, the task every Rust
   # project inherits (.moon/tasks/rust.yml): the library's tests and the
   # profiles' program, `tests/profiles`. The drive profile's unit test
-  # reads schema/ and the example's check, so they are its inputs too.
+  # reads schema/ and the example's check, so they are its inputs too; the
+  # trust domain's ledger's reads the published set the shell pins, so
+  # devenv.lock's pin of it is.
   test:
-    inputs: ['/schema/**/*', 'examples/**/*']
+    inputs: ['/schema/**/*', 'examples/**/*', '/devenv.lock']
   #
   # `test-files`, which it inherits too, builds the binary, so it builds in
   # a target folder of its own (root:targets), which
