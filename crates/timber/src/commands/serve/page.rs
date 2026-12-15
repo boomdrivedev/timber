@@ -15,9 +15,7 @@ use timber_core::{
     InstallationStatus, Installations, Logged, MovesOn, Overview, Repositories, RepositoryName,
     Row, State, Status,
 };
-use timber_seams::{
-    ComponentName, Digest, Moves, Promotion, Read, SeamError, SeamResult, StoreSync,
-};
+use timber_seams::{ComponentName, Digest, Promotion, Read, SeamError, SeamResult, StoreSync};
 use weir_resident::store::DriveId;
 
 use crate::commands::status::satisfied;
@@ -210,7 +208,7 @@ fn overview_html(body: &mut String, overview: &Overview, drive: Option<&DriveId>
     published(body, &overview.published);
 }
 
-/// The drive status read, its store, and the store's sync as the keeper
+/// The drive status read, its store, and the store's sync as the drive store
 /// gives it, as the command line says them: no backend; or whether it is
 /// connected and how many events wait to go, with its last failure, the
 /// cloud's refusal of its token and of a push, each with when and its own
@@ -304,10 +302,12 @@ fn channels_html(body: &mut String, channels: &Channels) {
 }
 
 fn channel_html(body: &mut String, channel: &ChannelStatus) {
-    let bound = match &channel.declared.moves {
-        Moves::Bound { to, .. } => escape(to.as_str()),
-        Moves::EachPublish { .. } | Moves::Promotion => String::new(),
-    };
+    let bound = channel
+        .declared
+        .bound_to
+        .as_ref()
+        .map(|to| escape(to.as_str()))
+        .unwrap_or_default();
     let at = match &channel.at {
         Ok(Channel::Empty { .. }) => "empty".to_string(),
         Ok(Channel::At { head, chain, read }) => {

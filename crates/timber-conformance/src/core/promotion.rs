@@ -1,6 +1,6 @@
 //! Promotion's group: a race lost on a channel's name repaired from the
-//! ledger (a-store-profile-declares-whether-its-names-take-a-condition),
-//! and below the marker promotion, the ledger and bound channels, and a
+//! promotion chain (a-store-profile-declares-whether-its-names-take-a-condition),
+//! and below the marker promotion, the drive store and bound channels, and a
 //! version published before a move promoted after it
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
@@ -12,10 +12,10 @@ use serde_json::json;
 use timber_core::{
     channel, follow, mirror, Channel, Followed, Mirrored, PromoteAsk, Promoted, Published, To,
 };
-use timber_fakes::{FakeLedger, FakeStore, Fault, LedgerOp, StoreOp, Times};
+use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, Fault, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, IndexMeta, Ledger, Manifest, Moved, Name, Promotion, Read, SeamError,
+    Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Name, Promotion, Read, SeamError,
     SeamResult, Signature, Signer, SignerId, Store, Version, Why, IN_TOTO,
 };
 
@@ -72,16 +72,16 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_forked_chain_refuses_a_promotion,
         },
         Scenario {
-            name: "the store rewritten from the ledger",
+            name: "the store rewritten from the promotion chain",
             plays: None,
             cites: &[106, 109],
-            run: the_store_rewritten_from_the_ledger,
+            run: the_store_rewritten_from_the_promotion_chain,
         },
         Scenario {
-            name: "a channel read from the ledger alone",
+            name: "a channel read from its chain alone",
             plays: None,
             cites: &[60, 101],
-            run: a_channel_read_from_the_ledger_alone,
+            run: a_channel_read_from_its_chain_alone,
         },
         Scenario {
             name: "who may promote a given stable",
@@ -90,10 +90,16 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: stable_promoted_by_the_gates_signer,
         },
         Scenario {
-            name: "an asker the approvers do not name",
+            name: "an asker the policy does not let sign",
             plays: None,
             cites: &[32, 33],
-            run: an_asker_the_approvers_do_not_name,
+            run: an_asker_the_policy_does_not_let_sign,
+        },
+        Scenario {
+            name: "a person's move of a channel that names a team",
+            plays: None,
+            cites: &[32, 33],
+            run: a_persons_move_of_a_channel_that_names_a_team,
         },
         Scenario {
             name: "a version published before a move is promoted after it",
@@ -118,6 +124,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[35, 105],
             run: a_signed_move_recorded_after_another_move,
+        },
+        Scenario {
+            name: "a counted approver's move while a change waits",
+            plays: None,
+            cites: &[9, 143],
+            run: a_counted_approvers_move_while_a_change_waits,
+        },
+        Scenario {
+            name: "the change signed, then the move recorded",
+            plays: None,
+            cites: &[9, 143],
+            run: the_change_signed_then_the_move_recorded,
+        },
+        Scenario {
+            name: "a signed policy by an approver of the head alone",
+            plays: None,
+            cites: &[9, 143],
+            run: a_signed_policy_by_an_approver_of_the_head_alone,
         },
     ]
 }
@@ -156,7 +180,7 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     };
     let promotion = ok(world.fakes.signer.sign(&promotion, &world.host), "a sign");
     ok(
-        world.fakes.ledger.append(&channel, &promotion, None),
+        world.fakes.drive_store.append(&channel, &promotion, None),
         "the promotion's append",
     );
 
@@ -164,11 +188,11 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     let store: &dyn Store = &world.fakes.store;
     ok(store.name(&name, &other, None), "another writer's move");
     let written = world.writes().len();
-    let appended = world.fakes.ledger.calls().len();
+    let appended = world.fakes.drive_store.calls().len();
 
     let answer = ok(
-        follow(store, &world.fakes.ledger, &channel, &name, None),
-        "the move from the ledger",
+        follow(store, &world.fakes.drive_store, &channel, &name, None),
+        "the move from the promotion chain",
     );
     assert_eq!(
         answer,
@@ -181,7 +205,7 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     assert_eq!(
         ok(store.resolve(&name), "resolve"),
         index,
-        "the name is not where the ledger's head says"
+        "the name is not where the chain's head says"
     );
     let moves: Vec<Write> = world.writes().split_off(written);
     assert_eq!(
@@ -201,9 +225,9 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
         "the store was not asked the caller's move and one repair"
     );
     assert_eq!(
-        world.fakes.ledger.calls().len() - appended,
+        world.fakes.drive_store.calls().len() - appended,
         1,
-        "the ledger was asked more than its chain"
+        "the drive store was asked more than its chain"
     );
 }
 
@@ -262,15 +286,15 @@ fn refused<T: std::fmt::Debug>(answer: SeamResult<T>, asked: &str) -> Why {
     }
 }
 
-/// How many writes the store, appends the ledger and signatures every
+/// How many writes the store, appends the drive store and signatures every
 /// signer the world bound were asked ([`FakeWorld::signs`]).
 fn written(world: &FakeWorld) -> (usize, usize, usize) {
     (
         world.writes().len(),
         world
-            .ledger_calls()
+            .drive_store_calls()
             .iter()
-            .filter(|op| **op == LedgerOp::Append)
+            .filter(|op| **op == DriveStoreOp::Append)
             .count(),
         world.signs(),
     )
@@ -278,7 +302,7 @@ fn written(world: &FakeWorld) -> (usize, usize, usize) {
 
 /// The promotions of `channel`'s chain, in order.
 fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
-    ok(world.fakes.ledger.chain(channel), "the chain")
+    ok(world.fakes.drive_store.chain(channel), "the chain")
         .claims
         .iter()
         .map(|e| {
@@ -290,15 +314,15 @@ fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
         .collect()
 }
 
-/// A ledger that records, when it is asked to append, how many writes the
+/// A drive store that records, when it is asked to append, how many writes the
 /// store had been asked by then, the world's own among them.
 struct Watching {
-    inner: FakeLedger,
+    inner: FakeDriveStore,
     store: FakeStore,
     at: Rc<Cell<Option<usize>>>,
 }
 
-impl Ledger for Watching {
+impl DriveStore for Watching {
     fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         let writes = self
             .store
@@ -339,6 +363,9 @@ impl Ledger for Watching {
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
         self.inner.policies()
     }
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.inner.signed_policies()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
@@ -372,7 +399,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
             }],
             bound_to: None,
             promoted_by: vec![named(GATE), crate::world::builder()],
-            approvers: Approvers::Named(vec![crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
     );
     let asked = ok(
@@ -384,8 +411,8 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
     let signs = world.signs();
     let at = Rc::new(Cell::new(None));
     let mut seams = world.seams();
-    seams.ledger = Box::new(Watching {
-        inner: world.fakes.ledger.clone(),
+    seams.drive_store = Box::new(Watching {
+        inner: world.fakes.drive_store.clone(),
         store: world.fakes.store.clone(),
         at: at.clone(),
     });
@@ -407,11 +434,11 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
     else {
         panic!("an approver's promotion answered {answer:?}")
     };
-    let at = at.get().expect("the ledger was asked to append");
+    let at = at.get().expect("the drive store was asked to append");
     assert_eq!(
         at,
         before + world.seeded(),
-        "the store was written before the ledger held the move"
+        "the store was written before the drive store held the move"
     );
     let writes = world.writes().split_off(before);
     let Some(Write::Attach { subject, envelope }) = writes.first() else {
@@ -459,7 +486,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
             WHEN
         )
     );
-    let held = ok(world.fakes.ledger.chain(&stable()), "stable's chain").claims;
+    let held = ok(world.fakes.drive_store.chain(&stable()), "stable's chain").claims;
     assert_eq!(
         held.last(),
         Some(&signed),
@@ -519,7 +546,7 @@ fn s8_stable_moved_back(world: &FakeWorld) {
     assert_eq!(
         chain.iter().map(|p| &p.to.index).collect::<Vec<_>>(),
         [&first, &second, &first],
-        "the ledger does not hold both moves and the move back"
+        "the drive store does not hold both moves and the move back"
     );
     assert_eq!(
         chain[2].from.as_ref().map(|f| &f.version),
@@ -635,6 +662,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
                 channel: stable(),
                 asker: SignerId::new(CHUCK),
                 approvers: vec![SignerId::new("approver")],
+                waits: None,
             },
         ),
     ];
@@ -675,7 +703,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
     }
     // Each refusal is recorded naming the one component the promotion
     // resolved, though the ask names none, and the revision of the policy.
-    let refusals = world.fakes.ledger.refusals_recorded();
+    let refusals = world.fakes.drive_store.refusals_recorded();
     assert_eq!(refusals.len(), asked, "{refusals:?}");
     let head = world.history().head(&world.main).expect("main's head");
     for refusal in &refusals {
@@ -701,7 +729,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
         world.promote(&world.promote_ask(STABLE, to("0.1.0"))),
         "the first promotion",
     );
-    let root = ok(world.fakes.ledger.chain(&stable()), "the chain").claims[0].digest();
+    let root = ok(world.fakes.drive_store.chain(&stable()), "the chain").claims[0].digest();
     let sealed = |words: &[u8]| {
         Envelope::signed(
             IN_TOTO,
@@ -715,7 +743,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
         )
     };
     let (a, b) = (sealed(b"one side"), sealed(b"the other side"));
-    world.fakes.ledger.fork(&stable(), &a, &b);
+    world.fakes.drive_store.fork(&stable(), &a, &b);
     let before = written(world);
     assert_eq!(
         refused(
@@ -735,7 +763,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
     );
 }
 
-fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
+fn the_store_rewritten_from_the_promotion_chain(world: &FakeWorld) {
     let (first, second) = two_versions(world);
     world.fakes.store.fault(
         StoreOp::Attach,
@@ -769,12 +797,12 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
                 to: second.clone(),
             },
         }),
-        "the claim the store missed was not attached from the ledger"
+        "the claim the store missed was not attached from the promotion chain"
     );
     assert_eq!(
         written(world).1 - appends,
         1,
-        "the ledger was written but for the promotion"
+        "the drive store was written but for the promotion"
     );
     let on = |index: &Digest| {
         ok(world.fakes.store.claims_of(index), "claims-of")
@@ -805,7 +833,7 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
     let appends = written(world).1;
     assert_eq!(
         ok(
-            mirror(&world.fakes.store, &world.fakes.ledger, &stable()),
+            mirror(&world.fakes.store, &world.fakes.drive_store, &stable()),
             "the mirror"
         ),
         Mirrored {
@@ -815,7 +843,7 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
                 to: second.clone(),
             },
         },
-        "the store was not rewritten from the ledger"
+        "the store was not rewritten from the promotion chain"
     );
     assert_eq!(
         ok(
@@ -824,12 +852,19 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
         ),
         second
     );
-    assert_eq!(written(world).1, appends, "the mirror wrote to the ledger");
+    assert_eq!(
+        written(world).1,
+        appends,
+        "the mirror wrote to the drive store"
+    );
 }
 
-fn a_channel_read_from_the_ledger_alone(world: &FakeWorld) {
+fn a_channel_read_from_its_chain_alone(world: &FakeWorld) {
     assert_eq!(
-        ok(channel(&world.fakes.ledger, &stable()), "an empty channel"),
+        ok(
+            channel(&world.fakes.drive_store, &stable()),
+            "an empty channel"
+        ),
         Channel::Empty { read: Read::Source }
     );
     let (first, second) = two_versions(world);
@@ -842,7 +877,7 @@ fn a_channel_read_from_the_ledger_alone(world: &FakeWorld) {
         "the second",
     );
     let asked = world.store_calls().len();
-    let read = ok(channel(&world.fakes.ledger, &stable()), "stable");
+    let read = ok(channel(&world.fakes.drive_store, &stable()), "stable");
     let Channel::At { head, chain, read } = read else {
         panic!("stable read as {read:?}")
     };
@@ -919,6 +954,7 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
             channel: stable(),
             asker: SignerId::new("laptop"),
             approvers: vec![SignerId::new(CHUCK)],
+            waits: None,
         },
         "a signer the policy does not let claim a promotion moved stable"
     );
@@ -943,6 +979,7 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
                 channel: stable(),
                 asker: SignerId::new(signer),
                 approvers: vec![SignerId::new(CHUCK)],
+                waits: None,
             },
             "{signer} moved stable"
         );
@@ -950,18 +987,19 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     }
     assert!(
         matches!(
-            other.fakes.ledger.chain(&stable()),
+            other.fakes.drive_store.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
     );
 }
 
-/// Stable, given and promoted by the gate's signer, naming `approvers`
-/// as who may ask for it; the host's signer asks
+/// Stable, given and promoted by the gate's signer, naming no approvers
+/// and letting `members` alone sign a person's move of it, `chuck` where
+/// none is given; the host's signer asks
 /// (offering-is-never-trusting,
 /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
-fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
+fn stable_asked_by(world: &FakeWorld, members: &[&str]) {
     let named = |id: &str, kinds: Vec<ClaimKind>| timber_seams::NamedSigner {
         id: SignerId::new(id),
         verified_by: format!("{id}'s key"),
@@ -980,11 +1018,11 @@ fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
             claims: vec![],
             bound_to: Some(ChannelName::new(BETA)),
             promoted_by: vec![gate],
-            approvers: if approvers.is_empty() {
-                timber_seams::Approvers::NoneNamed(vec![crate::world::chuck()])
+            approvers: timber_seams::Approvers::NoneNamed(if members.is_empty() {
+                vec![crate::world::chuck()]
             } else {
-                timber_seams::Approvers::Named(approvers.iter().map(|a| member(a)).collect())
-            },
+                members.iter().map(|a| member(a)).collect()
+            }),
         },
     );
 }
@@ -1003,7 +1041,7 @@ fn dana_a_member(world: &FakeWorld, id: &str) -> timber_seams::NamedSigner {
     crate::fakes::member(&SignerId::new(id), &member, &root)
 }
 
-fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
+fn an_asker_the_policy_does_not_let_sign(world: &FakeWorld) {
     given_stable(world);
     stable_asked_by(world, &["dana"]);
     let before = written(world);
@@ -1016,13 +1054,14 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
             channel: stable(),
             asker: SignerId::new(CHUCK),
             approvers: vec![SignerId::new("dana")],
+            waits: None,
         },
-        "an asker the approvers do not name moved stable"
+        "an asker the policy does not let sign moved stable"
     );
     assert_eq!(written(world), before, "a refused asking wrote or signed");
     assert!(
         matches!(
-            world.fakes.ledger.chain(&stable()),
+            world.fakes.drive_store.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
@@ -1031,17 +1070,65 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
     stable_asked_by(world, &["dana", CHUCK]);
     claim_of(
         world.promote(&world.promote_ask(STABLE, to("0.2.0"))),
-        "stable to 0.2.0 asked by an approver",
+        "stable to 0.2.0 asked by a member the policy lets sign",
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
     assert_eq!(chain[0].asked_by, None);
 }
 
+/// A channel whose approvers are a team counts no member's signature,
+/// since timber reads no team's members: chuck's move of it is refused
+/// naming the team, and nothing is written
+/// (a-gate-counts-an-approval-only-from-its-teams).
+fn a_persons_move_of_a_channel_that_names_a_team(world: &FakeWorld) {
+    given_stable(world);
+    let release = timber_seams::Team::new("@release");
+    world.fakes.policy.require(
+        timber_seams::Audience::Channel(stable()),
+        timber_seams::Required::Channel {
+            claims: vec![],
+            bound_to: Some(ChannelName::new(BETA)),
+            promoted_by: vec![timber_seams::NamedSigner {
+                id: SignerId::new(GATE),
+                verified_by: format!("{GATE}'s key"),
+                kinds: vec![ClaimKind::Promotion],
+                checks: vec![],
+                root: None,
+            }],
+            approvers: timber_seams::Approvers::Named(vec![release.clone()]),
+        },
+    );
+    let before = written(world);
+    assert_eq!(
+        refused(
+            world.promote(&world.promote_ask(STABLE, to("0.2.0"))),
+            "stable to 0.2.0 signed by chuck"
+        ),
+        Why::NoTeamMember {
+            channel: stable(),
+            teams: vec![release],
+        },
+        "a member's move of a channel that names a team counted"
+    );
+    assert_eq!(written(world), before, "a refused move wrote or signed");
+    assert!(
+        matches!(
+            world.fakes.drive_store.chain(&stable()),
+            Err(SeamError::Absent(_))
+        ),
+        "stable's chain was appended to"
+    );
+}
+
 fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
     let carried = crate::core::publish::carried(world);
     let (moved, indexes) = (&carried.moved, &carried.indexes);
-    let left_chain = ok(moved.left_ledger.chain(&stable()), "the chain at acme/app").claims;
+    let left_chain = ok(
+        moved.left_drive_store.chain(&stable()),
+        "the chain at acme/app",
+    )
+    .claims;
 
     let answer = world.promote(&world.promote_ask(STABLE, to("0.2.0")));
     let Ok(Promoted::Moved {
@@ -1063,7 +1150,7 @@ fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
         Some(Version::new("0.1.0")),
         "stable did not move from where it was under acme/app"
     );
-    let chain = ok(moved.ledger.chain(&stable()), "the chain at acme/site").claims;
+    let chain = ok(moved.drive_store.chain(&stable()), "the chain at acme/site").claims;
     assert_eq!(
         chain.iter().map(Envelope::digest).collect::<Vec<_>>(),
         [carried.head_left.clone(), claim],
@@ -1085,7 +1172,11 @@ fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
         "stable moved at the root left"
     );
     assert_eq!(
-        ok(moved.left_ledger.chain(&stable()), "the chain at acme/app").claims,
+        ok(
+            moved.left_drive_store.chain(&stable()),
+            "the chain at acme/app"
+        )
+        .claims,
         left_chain,
         "the chain at the root left was appended to"
     );
@@ -1118,7 +1209,7 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
             claims: vec![rebuild],
             bound_to: None,
             promoted_by: vec![named(GATE), crate::world::builder()],
-            approvers: Approvers::Named(vec![named("desk")]),
+            approvers: Approvers::NoneNamed(vec![named("desk")]),
         },
     );
 }
@@ -1157,7 +1248,7 @@ fn a_keys_persons_move_recorded(world: &FakeWorld) {
     );
     assert!(
         matches!(
-            world.fakes.ledger.chain(&stable()),
+            world.fakes.drive_store.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "stable's chain was appended to"
@@ -1174,11 +1265,11 @@ fn a_persons_move_asked_signed_and_recorded(world: &FakeWorld) {
     assert_eq!(
         written(world),
         before,
-        "the ask wrote to the store, appended to the ledger or signed"
+        "the ask wrote to the store, appended to the drive store or signed"
     );
     assert!(
         matches!(
-            world.fakes.ledger.chain(&stable()),
+            world.fakes.drive_store.chain(&stable()),
             Err(SeamError::Absent(_))
         ),
         "the ask appended to stable's chain"
@@ -1191,7 +1282,7 @@ fn a_persons_move_asked_signed_and_recorded(world: &FakeWorld) {
         signed.digest(),
         "the claim is not the one chuck signed"
     );
-    let head = ok(world.fakes.ledger.chain(&stable()), "stable's chain").claims;
+    let head = ok(world.fakes.drive_store.chain(&stable()), "stable's chain").claims;
     assert_eq!(
         head,
         [signed],
@@ -1248,12 +1339,124 @@ fn a_signed_move_recorded_after_another_move(world: &FakeWorld) {
     let before = written(world);
     assert_eq!(
         refused(world.record_move(&chucks), "chuck's move after dana's"),
-        Why::NotHead { head: Some(first) },
-        "the move recorded second was not refused naming the first as the head"
+        Why::NotHead {
+            head: Some(first),
+            promotion: chucks.digest(),
+        },
+        "the move recorded second was not refused naming the first as the head and itself"
     );
     assert_eq!(
         written(world),
         before,
         "the move recorded second wrote or appended"
+    );
+}
+
+/// The change of `stable`'s approvers that waits, adding `alice` at the
+/// head, and the move to 0.2.0 asked under it; the ask's answer and the
+/// change it names.
+fn asked_while_alice_waits(world: &FakeWorld) -> (timber_core::Asked, timber_core::Waits) {
+    two_versions(world);
+    world.approvers_change(STABLE);
+    let asked = ok(
+        world.ask_move(&world.promote_ask(STABLE, to("0.2.0"))),
+        "the ask of stable to 0.2.0",
+    );
+    let timber_core::Asked::Move {
+        waits: Some(waits), ..
+    } = &asked
+    else {
+        panic!("the ask named no change that waits: {asked:?}")
+    };
+    let waits = waits.clone();
+    (asked, waits)
+}
+
+/// `chuck`, `stable`'s counted approver, moves it while `alice`'s addition
+/// waits: the move is recorded, and both the ask's answer and the
+/// record's name the change, `chuck` as who may sign it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn a_counted_approvers_move_while_a_change_waits(world: &FakeWorld) {
+    let (asked, waits) = asked_while_alice_waits(world);
+    assert_eq!(waits.revision, world.head, "the change is not the head's");
+    assert_eq!(
+        waits.may_sign,
+        [SignerId::new(CHUCK)],
+        "another than chuck may sign the change"
+    );
+    match world.record_move(&world.signed_as(&asked, CHUCK)) {
+        Ok(Promoted::Moved {
+            waits: Some(named), ..
+        }) => assert_eq!(
+            named.revision, world.head,
+            "the record named another change"
+        ),
+        other => panic!("chuck's move answered {other:?}"),
+    }
+}
+
+/// `chuck` signs the statement of the change that waits and it is
+/// recorded: the drive store holds it, and the move `alice` signed then moves
+/// `stable`, naming no change that waits
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn the_change_signed_then_the_move_recorded(world: &FakeWorld) {
+    let (_, waits) = asked_while_alice_waits(world);
+    let held = ok(
+        world.record_signed_policy(&world.sign_statement(&waits.statement, CHUCK)),
+        "chuck's signed policy",
+    );
+    assert_eq!(
+        held.channels,
+        [stable()],
+        "the signed policy counts for another channel"
+    );
+    assert_eq!(
+        world.fakes.drive_store.signed_recorded().len(),
+        1,
+        "the drive store does not hold the signed policy"
+    );
+    match world.moved_by(&world.promote_ask(STABLE, to("0.2.0")), crate::world::ALICE) {
+        Ok(Promoted::Moved { waits: None, .. }) => {}
+        other => panic!("alice's move answered {other:?}"),
+    }
+    assert_eq!(
+        chain_of(world, &stable()).len(),
+        1,
+        "stable's chain holds other than alice's move"
+    );
+}
+
+/// `alice`, an approver of the head alone, signs the statement and it is
+/// recorded: refused naming her and `chuck`, the fake drive store holds no
+/// signed policy, and it holds a refusal of the act `policy`
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn a_signed_policy_by_an_approver_of_the_head_alone(world: &FakeWorld) {
+    let (_, waits) = asked_while_alice_waits(world);
+    let signed = world.sign_statement(&waits.statement, crate::world::ALICE);
+    assert_eq!(
+        refused(world.record_signed_policy(&signed), "alice's signed policy"),
+        Why::CountsForNoChannel {
+            signer: SignerId::new(crate::world::ALICE),
+            waiting: vec![timber_seams::Waiting {
+                channel: stable(),
+                may_sign: vec![SignerId::new(CHUCK)],
+            }],
+        },
+        "alice's signed policy was refused for another reason"
+    );
+    assert_eq!(
+        world.fakes.drive_store.signed_recorded(),
+        vec![],
+        "the drive store holds alice's signed policy"
+    );
+    assert_eq!(
+        world
+            .fakes
+            .drive_store
+            .refusals_recorded()
+            .last()
+            .map(|r| r.act),
+        Some(timber_seams::Act::Policy),
+        "no refusal of the act policy was recorded"
     );
 }

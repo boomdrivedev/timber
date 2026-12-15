@@ -280,7 +280,7 @@ impl History {
         let landed = self.commit(landed.revision())?.id();
         let mut tags = Vec::new();
         for (name, version, oid) in found {
-            if self.reaches(landed, oid).map_err(unreadable)? {
+            if self.descends(landed, oid).map_err(unreadable)? {
                 tags.push(Tag {
                     name,
                     version,
@@ -291,9 +291,50 @@ impl History {
         Ok(tags)
     }
 
+    /// Whether `later` is `earlier` or a descendant of it, read from the
+    /// local history alone; absent naming a revision the history lacks
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn reaches(&self, later: &Revision, earlier: &Revision) -> SeamResult<bool> {
+        let (from, to) = (self.held(later)?.id(), self.held(earlier)?.id());
+        self.descends(from, to).map_err(|e| {
+            SeamError::unreadable(
+                &local(),
+                format!("whether {later} reaches {earlier}"),
+                words(&e),
+            )
+        })
+    }
+
+    /// The revisions on `later`'s first-parent line that reach `earlier`
+    /// and are not it, from `later` back, read from the local history
+    /// alone: none where `later` does not reach `earlier`, and a revision
+    /// of a branch merged into the line is not on it; absent naming a
+    /// revision the history lacks
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn line_after(&self, later: &Revision, earlier: &Revision) -> SeamResult<Vec<Revision>> {
+        let unreadable = |e: git2::Error| {
+            SeamError::unreadable(
+                &local(),
+                format!("the first-parent line from {later} to {earlier}"),
+                words(&e),
+            )
+        };
+        let to = self.held(earlier)?.id();
+        let mut at = Some(self.held(later)?);
+        let mut line = Vec::new();
+        while let Some(commit) = at {
+            if commit.id() == to || !self.descends(commit.id(), to).map_err(unreadable)? {
+                break;
+            }
+            line.push(Revision::new(commit.id().to_string()));
+            at = commit.parents().next();
+        }
+        Ok(line)
+    }
+
     /// Whether `from` is `to` or a descendant of it; a commit this
     /// repository does not hold is one no revision it holds reaches.
-    fn reaches(&self, from: Oid, to: Oid) -> Result<bool, git2::Error> {
+    fn descends(&self, from: Oid, to: Oid) -> Result<bool, git2::Error> {
         if from == to {
             return Ok(true);
         }
@@ -523,7 +564,7 @@ impl History {
         let unreadable = |e: git2::Error| SeamError::unreadable(&local(), ROOT_REF, words(&e));
         match copy {
             Some(copy) if copy == theirs => {}
-            Some(copy) if self.reaches(theirs, copy).map_err(unreadable)? => {
+            Some(copy) if self.descends(theirs, copy).map_err(unreadable)? => {
                 self.move_root(theirs, Some(copy)).map_err(unreadable)?
             }
             Some(copy) => return Err(self.lost(&remote, copy, Some(theirs))),

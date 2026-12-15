@@ -252,24 +252,28 @@ of a channel" says; and the channels, as "The policy's group holds the
 channels a policy declares" says.
 
 #### Scenario: The claims an audience requires
+
 - **WHEN** the policy for acceptance, the claims each version requires, is asked at a revision whose policy requires a provenance from one signer and a verdict for one check from another
 - **THEN** it answers both requirements, each with its signers and what each may claim
 
 #### Scenario: Acceptance names no channel
+
 - **WHEN** the policy for acceptance and for a channel bound to another are asked
 - **THEN** acceptance answers no channel, and the bound channel's answer names the channel it is bound to
 
 #### Scenario: No channel asks an acceptance
+
 - **WHEN** the policy for each channel the profile gives is asked at a revision that declares acceptance
 - **THEN** none of the claims it answers is of the kind acceptance
 
 #### Scenario: No policy for an audience
+
 - **WHEN** the policy for the channel `nightly` is asked where no policy declares it
 - **THEN** the answer is absent naming the audience, never refused
 
 #### Scenario: The channels a policy declares
 
-- **WHEN** the channels are asked at a revision declaring the components `lib` and `web`, `edge` of `lib` moving by promotion alone, `nightly` of `web` moving on each publish and `next` of `lib` bound to `edge`
+- **WHEN** the channels are asked at a revision declaring the components `lib` and `web`, `edge` of `lib` manual, `nightly` of `web` auto and `next` of `lib` manual and bound to `edge`
 - **THEN** the answer is those three channels and the ones the profile gives `lib` and `web`, once each by name and then component, each with its component and how it moves, and the policy for `next` names `edge` as the channel it is bound to
 
 #### Scenario: One component has every channel
@@ -284,8 +288,8 @@ channels a policy declares" says.
 
 #### Scenario: Each way a channel moves
 
-- **WHEN** the channels are asked at a revision declaring one channel of each way it moves, and a second channel moving on each publish with prereleases
-- **THEN** the answer says each as declared, prereleases of the second alone, and policy-for of each agrees on the channel it is bound to
+- **WHEN** the channels are asked at a revision declaring an auto channel bound to no other, a manual one bound to no other, a manual one bound to another, an auto one bound to another, and a second auto channel bound to no other with prereleases
+- **THEN** the answer says each as declared, its policy and its binding, prereleases of the second auto channel alone, and policy-for of each agrees on the channel it is bound to
 
 #### Scenario: The givens held off
 
@@ -340,15 +344,15 @@ bytes, since a request's form is the ecosystem's.
 - **WHEN** the projection group runs over the fake projection and over the fake projection scripted to pack no cache entries
 - **THEN** every scenario passes or is not applicable to that case, and each cache-entry scenario passes in one of the two runs
 
-### Requirement: The keeper's contract
+### Requirement: The drive store's contract
 
-The keeper's group SHALL hold a keeper to 120 to 122, and to 34, 35 and
-105 as a keeper keeps them: promotions only appended, each after the
-claim it names as predecessor, a stale predecessor refused naming the
-head, a fork reported and never chosen; to 125: two components'
-channels of one name kept as two chains; and to 60 and 61 as C.13 and
-C.14 keep them: a chain the keeper cannot reach answered as last read,
-saying when, an empty chain as any other, and never appended to.
+The drive store's group SHALL hold a drive store to 120 to 122, and to
+34, 35 and 105 as it keeps them: promotions only appended, each after
+the claim it names as predecessor, a stale predecessor refused naming
+the head and the promotion, a fork reported and never chosen; to 125:
+two components' channels of one name kept as two chains; and to 60 and
+61 as C.13 and C.14 keep them: a chain it cannot reach answered as last
+read, saying when, an empty chain as any other, and never appended to.
 
 #### Scenario: A chain appended in order
 
@@ -358,7 +362,7 @@ saying when, an empty chain as any other, and never appended to.
 #### Scenario: A stale predecessor
 
 - **WHEN** a promotion names as its predecessor a claim that is no longer the head
-- **THEN** the append is refused naming the claim at the head, and the chain is unchanged
+- **THEN** the append is refused naming the claim at the head and the promotion's digest, and the chain is unchanged
 
 #### Scenario: A fork
 
@@ -368,7 +372,7 @@ saying when, an empty chain as any other, and never appended to.
 #### Scenario: A channel with no promotion
 
 - **WHEN** the chain of a channel never appended to is read
-- **THEN** the keeper answers that none is held, not an error
+- **THEN** the drive store answers that none is held, not an error
 
 #### Scenario: Two components' channels of one name
 
@@ -377,12 +381,12 @@ saying when, an empty chain as any other, and never appended to.
 
 #### Scenario: A chain read as last read
 
-- **WHEN** a chain is appended and read, the keeper is made unreachable, and the chain is read again
+- **WHEN** a chain is appended and read, the drive store is made unreachable, and the chain is read again
 - **THEN** it answers the claims as read, a time no earlier than the first read, and the rig's words, and an append is unreadable with them
 
 #### Scenario: An empty chain read as last read
 
-- **WHEN** the chain of a channel never appended to is read, the keeper is made unreachable, and the chain is read again
+- **WHEN** the chain of a channel never appended to is read, the drive store is made unreachable, and the chain is read again
 - **THEN** it answers no claims, a time no earlier than the first read, and the rig's words, and not that none is held
 
 ### Requirement: The binding
@@ -393,7 +397,7 @@ its contract and finding it reported as failed.
 
 #### Scenario: One of each, and any number of projections and targets
 
-- **WHEN** one store, build, landing, policy and keeper, two signers, two projections and two targets are bound
+- **WHEN** one store, build, landing, policy and drive store, two signers, two projections and two targets are bound
 - **THEN** each projection is found by its ecosystem and each target by its profile
 
 #### Scenario: A broken profile fails the suite
@@ -410,7 +414,7 @@ verdict naming their build is published.
 #### Scenario: S1, a landed revision published
 
 - **WHEN** a revision landed with a verdict naming its build is published, its two outputs read from the build and packed
-- **THEN** both artifacts carry the version history derives, the index is put after both artifacts and their claims and names the revision, each artifact has one provenance in the host's identity naming the revision and build identity with the landing's verdict carried unchanged, each artifact's name by its ecosystem, name and version is made at the index before the version's name is, the answer names every digest and where each claim is attached, and nothing else moved: no other name, no keeper append and no target call
+- **THEN** both artifacts carry the version history derives, the index is put after both artifacts and their claims and names the revision, each artifact has one provenance in the host's identity naming the revision and build identity with the landing's verdict carried unchanged, each artifact's name by its ecosystem, name and version is made at the index before the version's name is, the answer names every digest and where each claim is attached, and nothing else moved: no other name, no drive store append and no target call
 
 ### Requirement: S2 over the fakes
 
@@ -562,7 +566,7 @@ version to 21 to 24, 65, 123 and 124.
 ### Requirement: Status over the fakes
 
 The status group SHALL hold status to 58, 60, 61 and 62: answered from
-what the host keeps and what the ledger and the store answer, with no
+what the host keeps and what the drive store and the store answer, with no
 signer or target asked, and nothing written but the host's copy.
 
 #### Scenario: Status after a publish
@@ -791,28 +795,28 @@ none scenario to one that has one.
 
 ### Requirement: Promotion over the fakes
 
-The ledger's group SHALL hold the core's promotion over the fakes: S6 as
-far as the ledger goes, a person's move of `stable` signed by a member
-the policy names as its approver to a version carrying the claims each
+The promotion group SHALL hold the core's promotion over the fakes: S6 as
+far as the drive store goes, a person's move of `stable` signed by the
+one member that may sign it, to a version carrying the claims each
 version requires and a rebuild by a second signer the policy for
-`stable` requires, the move in the ledger before the store, the claim
+`stable` requires, the move in the chain before the store, the claim
 attached to the index and `stable`'s name at it (33, 39, 101); S7 (35,
 105); and S8 (34, 38). Each scenario SHALL cite the clauses it exercises.
 
 #### Scenario: S6 over the fakes
 
-- **WHEN** `chuck`, a member and the one approver the policy for `stable` names, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
-- **THEN** the ledger's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person`, no cause and no one who asked, and is attached to the index, and `stable`'s name resolves to it
+- **WHEN** `chuck`, the one member the policy for `stable`, which names no approvers, lets sign a person's move of it, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
+- **THEN** the drive store's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person`, no cause and no one who asked, and is attached to the index, and `stable`'s name resolves to it
 
 #### Scenario: S7 over the fakes
 
 - **WHEN** a promotion names `stable` at a version it has left
-- **THEN** it is refused naming the version `stable` is at, and the ledger and the store are asked to write nothing
+- **THEN** it is refused naming the version `stable` is at, and the drive store and the store are asked to write nothing
 
 #### Scenario: S8 over the fakes
 
 - **WHEN** `stable` is moved back to the version before
-- **THEN** the ledger holds both moves, and the newer version's index and claims are still read by digest
+- **THEN** the chain holds both moves, and the newer version's index and claims are still read by digest
 
 #### Scenario: The register after this unit
 
@@ -907,9 +911,10 @@ cargos-registry's.
 
 ### Requirement: The Cargo projection runs the projection group
 The Cargo projection SHALL run the projection group whole: its render,
-serve, requires, satisfying and unreachable scenarios over crates a test
-makes, and its pack and pinned scenarios with the cargo the tree pins,
-in `check-tools` (93, core.33).
+serve, requires, satisfying, fetch and unreachable scenarios over crates
+a test makes, its fetch scenarios over a sparse upstream the rig serves
+on the loopback address, and its pack and pinned scenarios with the
+cargo the tree pins, in `check-tools` (93, core.33).
 
 #### Scenario: The group over Cargo
 - **WHEN** the conformance tests of the Cargo projection run
@@ -962,9 +967,10 @@ refusal the core answers is carried in the response in its own words
 
 ### Requirement: The npm projection runs the projection group
 The npm projection SHALL run the projection group whole: its render,
-serve, pinned and unreachable scenarios over tarballs a test makes, in
-`check-fast`, with no npm on the host, and its pack scenarios with the
-npm the tree pins, in `check-tools` (93, core.33).
+serve, pinned, fetch and unreachable scenarios over tarballs a test
+makes, its fetch scenarios over an npm upstream the rig serves on the
+loopback address, in `check-fast`, with no npm on the host, and its pack
+scenarios with the npm the tree pins, in `check-tools` (93, core.33).
 
 #### Scenario: The group over npm
 - **WHEN** the conformance tests of the npm projection run in both layers
@@ -1056,17 +1062,17 @@ core.29, core.33).
 #### Scenario: S9, a stolen build key's move stops the apply
 
 - **WHEN** the head of `beta`'s chain is a promotion asking `ci` signed by `box`, a build host's key the policy lets claim provenance alone
-- **THEN** the apply is refused naming `box` and `beta`'s promoters, the fake target is asked nothing, and the fake keeper records a refusal of the act `apply`
+- **THEN** the apply is refused naming `box` and `beta`'s promoters, the fake target is asked nothing, and the fake drive store records a refusal of the act `apply`
 
 #### Scenario: A head that moves from elsewhere stops the apply
 
 - **WHEN** the head of `beta`'s chain names an index it moves from other than the one its predecessor moved to
-- **THEN** the apply is refused naming the index the head should move from and the one it names, the fake target is asked nothing, and the fake keeper records a refusal of the act `apply`
+- **THEN** the apply is refused naming the index the head should move from and the one it names, the fake target is asked nothing, and the fake drive store records a refusal of the act `apply`
 
 #### Scenario: A head its bound channel never held stops the apply
 
 - **WHEN** an installation follows `stable`, bound to `beta`, and the head of `stable`'s chain, signed by a signer its kind names and moving from where its predecessor moved to, moves it to an index no promotion in `beta`'s chain moved to
-- **THEN** the apply is refused naming `stable` and `beta`, the fake target is asked nothing, and the fake keeper records a refusal of the act `apply`
+- **THEN** the apply is refused naming `stable` and `beta`, the fake target is asked nothing, and the fake drive store records a refusal of the act `apply`
 
 ### Requirement: The register after the Nix cache target
 
@@ -1100,12 +1106,12 @@ and the first SHALL also cite 11 (rule core.33).
 ### Requirement: S16 over the fakes
 
 The `after` group SHALL play S16 over the fakes, with `first` a manual
-installation on `stable` whose `approvers` name `desk`, and `second`
-after `first`. An asking by `desk` moves `first`'s channel and not
-`second`'s; `first` is applied and reports, moving no channel, and
-`timber follow` with no version moves `second`'s channel; `first` is
-moved back, applied and reports, and `timber follow` moves `second`'s
-channel back. It SHALL cite 37, 41, 43, 83, 91 and 97.
+installation on `stable` whose channel `chuck`, a member, alone may
+move, and `second` after `first`. An asking by `chuck` moves `first`'s
+channel and not `second`'s; `first` is applied and reports, moving no
+channel, and `timber follow` with no version moves `second`'s channel;
+`first` is moved back, applied and reports, and `timber follow` moves
+`second`'s channel back. It SHALL cite 37, 41, 43, 83, 91 and 97.
 
 #### Scenario: S16 passes over the fakes
 
@@ -1187,24 +1193,24 @@ after this change (rule core.33, ADR 0012).
 
 The status group SHALL hold status's channels to 31, 36, 58 to 61, 63,
 101 and 131 over the fakes, below its marker, each scenario asking the
-landing, the policy and the keeper, the store only for an installation's
+landing, the policy and the drive store, the store only for an installation's
 reports, and writing nothing but the host's copy: every channel at its
 version or empty; S10 for the channels; one chain unreadable and one
 forked beside a channel shown; and S12 for the channels.
 
 #### Scenario: Every channel at its version or empty
 
-- **WHEN** the fake policy declares `beta` and `stable` of the world's component and no installation, and the fake keeper holds two promotions of `stable`
+- **WHEN** the fake policy declares `beta` and `stable` of the world's component and no installation, and the fake drive store holds two promotions of `stable`
 - **THEN** status names `beta` empty and `stable` at its head's version with both promotions newest first, and the store, signer and targets record no call
 
 #### Scenario: S10 for status
 
-- **WHEN** the fake store faults every operation, the fake keeper is made unreachable after one answer, and status is asked
-- **THEN** each channel is shown as last read with its time and the keeper's words, no part is refused, and the store records no write
+- **WHEN** the fake store faults every operation, the fake drive store is made unreachable after one answer, and status is asked
+- **THEN** each channel is shown as last read with its time and the drive store's words, no part is refused, and the store records no write
 
 #### Scenario: One channel's answer beside another's
 
-- **WHEN** the fake keeper's chain is faulted unreadable once with the words `connection reset` and another channel is forked
+- **WHEN** the fake drive store's chain is faulted unreadable once with the words `connection reset` and another channel is forked
 - **THEN** the first channel asked is unreadable carrying `connection reset`, the forked one refused naming both claims, and every other channel shown
 
 #### Scenario: S12 for the channels
@@ -1240,16 +1246,17 @@ policy's (82).
 ### Requirement: The policy's group holds the channels a policy declares
 
 The policy's group SHALL hold the channels the policy declares, each
-with the one component it belongs to and how it moves, on each publish
-with releases alone or prereleases too, by promotion alone, or bound
-within its component, one component holding every channel where the
-repository declares one or none (125, 37), listed beside the channels
-the profile gives with nothing declared and like them (131).
+with the one component it belongs to and how it moves: its promotion
+policy, `auto` or `manual`; its binding within its component; and, for
+an auto channel bound to no other, releases alone or prereleases too.
+One component SHALL hold every channel where the repository declares one
+or none (125, 37), listed beside the channels the profile gives with
+nothing declared and like them (131).
 
 #### Scenario: A declared channel beside the given ones
 
-- **WHEN** the channels are asked at a revision declaring no component and the channel `edge` moving by promotion alone
-- **THEN** the answer lists `edge`, moving by promotion alone, beside the channels the profile gives, each of the one component
+- **WHEN** the channels are asked at a revision declaring no component and the channel `edge`, manual
+- **THEN** the answer lists `edge`, manual, beside the channels the profile gives, each of the one component
 
 ### Requirement: The policy's rig declares what its profile gives and holds off
 
@@ -1268,10 +1275,10 @@ that would switch it on (131, C.10).
 
 ### Requirement: The policy's group names no given channel
 
-The policy's group SHALL hold a profile to the three ways a channel
-moves and SHALL name no channel a profile gives, its declared channels
-bearing names no profile gives, so a profile whose givens bear other
-names passes alike (C.10).
+The policy's group SHALL hold a profile to a channel's promotion policy
+and its binding, and SHALL name no channel a profile gives, its declared
+channels bearing names no profile gives, so a profile whose givens bear
+other names passes alike (C.10).
 
 #### Scenario: A profile whose givens bear other names
 
@@ -1305,13 +1312,13 @@ applicable to the other.
 
 ### Requirement: Promotion's refusals, its store and its reading over the fakes
 
-The ledger's group SHALL also hold over the fakes a bound channel taking
+The promotion group SHALL also hold over the fakes a bound channel taking
 a version its bound channel held and since left, and refusing one it
 never held (37, 83); a version wanting a claim each version or the
 channel requires, and a signer the policy does not let move it, each
 refused naming it and writing nothing (9, 31, 32, 58); a forked chain
-refusing the promotion (105); the store rewritten from the ledger
-(106); and a channel read from the ledger alone, the store asked
+refusing the promotion (105); the store rewritten from the chain (106);
+and a channel read from its chain alone, the store asked
 nothing (101, 60).
 
 #### Scenario: A bound channel over the fakes
@@ -1322,20 +1329,23 @@ nothing (101, 60).
 #### Scenario: A claim each version requires wanting over the fakes
 
 - **WHEN** `stable` is promoted over the fakes to a version that carries every claim the policy for `stable` requires and lacks one claim each version requires
-- **THEN** the promotion is refused naming that claim, nothing is signed, appended or written, and the fake keeper records a refusal of the act `promote` naming `stable`
+- **THEN** the promotion is refused naming that claim, nothing is signed, appended or written, and the fake drive store records a refusal of the act `promote` naming `stable`
 
 #### Scenario: A forked chain over the fakes
 
-- **WHEN** the fake ledger answers `stable`'s chain with two claims naming one predecessor, and `stable` is promoted
+- **WHEN** the fake drive store answers `stable`'s chain with two claims naming one predecessor, and `stable` is promoted
 - **THEN** the promotion is refused naming both claims, with nothing appended
 
 ### Requirement: Who may promote a given channel, over the fakes
 
-The ledger's group SHALL hold a person's move of a given channel that
+The promotion group SHALL hold a person's move of a given channel that
 names no approvers counted only where its signer is a member the policy
-lets claim a promotion, refusing any other signer (32, 9), and a
-person's move signed by a member the channel's approvers do not name
-refused (32, 33). Each scenario SHALL cite the clauses it exercises.
+lets claim a promotion, refusing any other signer (32, 9), a person's
+move signed by a member the policy does not let sign refused, and a
+person's move of a channel that names a team refused naming the team,
+with nothing written (32, 33,
+`a-gate-counts-an-approval-only-from-its-teams`). Each scenario SHALL
+cite the clauses it exercises.
 
 #### Scenario: A host that is not the promoter
 
@@ -1346,6 +1356,16 @@ refused (32, 33). Each scenario SHALL cite the clauses it exercises.
 
 - **WHEN** the policy for `stable` names no approvers and lets `chuck`, a member, alone claim its promotion, and `dana`, a member the fake signer tells, signs a move of `stable` to a version `beta` held, which is recorded
 - **THEN** the record is refused naming `dana` and `chuck`, with nothing appended
+
+#### Scenario: An asker the policy does not let sign
+
+- **WHEN** the policy for `stable` names no approvers and lets `dana`, a member, alone sign a person's move of it, and `chuck` signs a move of `stable` to a version `beta` held
+- **THEN** the move is refused naming `chuck` and `dana`, with nothing written or signed and `stable`'s chain unwritten
+
+#### Scenario: A person's move of a channel that names a team
+
+- **WHEN** the policy for `stable` names the team `@release` as its approvers, and `chuck`, a member, signs a move of `stable` to a version `beta` held
+- **THEN** the move is refused naming `stable` and `@release`, with nothing written or signed and `stable`'s chain unwritten
 
 ### Requirement: Serve is not applicable where the clients read files
 
@@ -1434,9 +1454,9 @@ whole after its entries are removed.
 - **WHEN** the core's cache group runs over the fakes
 - **THEN** every prune scenario passes, and none cites a clause outside Parts A and B
 
-### Requirement: The keeper's group holds the records
+### Requirement: The drive store's group holds the records
 
-The keeper's group SHALL hold a keeper to its records: a publish, a
+The drive store's group SHALL hold a drive store to its records: a publish, a
 report, a refusal and a policy each answered held and read back as
 given, a record given twice held once, a policy held once only where
 the newest declares the same, the publishes of one component answered
@@ -1465,32 +1485,13 @@ indexes and envelopes as signed.
 
 #### Scenario: A first policy that declares nothing
 
-- **WHEN** a keeper holding no policy records one declaring no installation and no channel
+- **WHEN** a drive store holding no policy records one declaring no installation and no channel
 - **THEN** the record answers held, and the policies are absent
 
 #### Scenario: A policy recorded as last read
 
-- **WHEN** a policy is recorded and read back, the keeper is made unreachable, and the same policy is recorded again
-- **THEN** the record answers held, and the keeper holds the policy twice once it is read again
-
-### Requirement: timber's store for a drive runs the keeper's group
-
-The keeper's group SHALL run over timber's store for a drive, opened
-with no backend in a temporary state folder, and every scenario SHALL
-pass; its scenarios of a keeper that cannot be reached SHALL run over a
-synced drive's store whose sync fails before any connection is made, its
-account's key store keeping no key, so the store answers as last read
-with the key store's words.
-
-#### Scenario: The drive store's group
-
-- **WHEN** the keeper's group runs over the store `timber_local` in a temporary state folder
-- **THEN** every scenario passes, each of a keeper that cannot be reached answered not applicable
-
-#### Scenario: A keeper that cannot be reached
-
-- **WHEN** the keeper's group's scenarios of a keeper that cannot be reached run over the store `timber_d1`, attached through a `host.toml` whose account keeps no key
-- **THEN** each passes, a chain read before answered as last read with the words of the store's sync
+- **WHEN** a policy is recorded and read back, the drive store is made unreachable, and the same policy is recorded again
+- **THEN** the record answers held, and the drive store holds the policy twice once it is read again
 
 ### Requirement: The policy's move on a publish over the fakes
 
@@ -1504,17 +1505,17 @@ requires, which moves nothing and is recorded, playing S5 (9, 28)
 #### Scenario: Nothing moves before the policy's move
 
 - **WHEN** the suite publishes a version over the fakes and runs no `timber follow`
-- **THEN** the fake keeper and the fake store record no promotion, no acceptance and no append, and `beta` is empty (`the-core-starts-nothing-after-an-offer-or-a-landing`)
+- **THEN** the fake drive store and the fake store record no promotion, no acceptance and no append, and `beta` is empty (`the-core-starts-nothing-after-an-offer-or-a-landing`)
 
 #### Scenario: S3, a version a publish offered moves beta
 
 - **WHEN** the suite publishes a version whose index carries every claim each version requires and every claim the policy for `beta` requires, each artifact's provenance made by `ci` in a run on the governed branch at the version's revision, then runs `timber follow` of it on a host signing as `ci`, one of `beta`'s promoters, in a run on that branch
-- **THEN** the ledger's append comes before every store write, `beta`'s chain holds one promotion signed by `ci`, naming its asker `ci` and its cause the publish, the version's revision and the index its name resolved to, the claim is attached to that index and `beta`'s name resolves to it, every digest is as the publish answered, and no acceptance is attached anywhere
+- **THEN** the drive store's append comes before every store write, `beta`'s chain holds one promotion signed by `ci`, naming its asker `ci` and its cause the publish, the version's revision and the index its name resolved to, the claim is attached to that index and `beta`'s name resolves to it, every digest is as the publish answered, and no acceptance is attached anywhere
 
 #### Scenario: S5, a version wanting a claim each version requires
 
 - **WHEN** a version whose carried verdict was signed by a signer the policy does not name is published, and `timber follow` of it is run by one of `beta`'s promoters
-- **THEN** `beta` does not move, the answer refuses `beta` naming the required verdict and the first artifact, the fake keeper records a refusal of the act `promote` naming `beta`, nothing is signed, appended or attached, and the version reads back by digest as it was offered
+- **THEN** `beta` does not move, the answer refuses `beta` naming the required verdict and the first artifact, the fake drive store records a refusal of the act `promote` naming `beta`, nothing is signed, appended or attached, and the version reads back by digest as it was offered
 
 ### Requirement: S9 over the fakes
 
@@ -1528,16 +1529,16 @@ its part at an apply.
 #### Scenario: A publish alone
 
 - **WHEN** a build host publishes a version over the fakes
-- **THEN** the answer offers the version, names no gate and moves no channel, and the fake keeper records no append
+- **THEN** the answer offers the version, names no gate and moves no channel, and the fake drive store records no append
 
 #### Scenario: A build host's key runs the policy's move
 
 - **WHEN** a host signing as `box`, the build host's key and none of `beta`'s promoters, runs `timber follow` of a version it offered
-- **THEN** `beta` is refused naming `box` and `beta`'s promoters, nothing is signed, appended or attached, and the fake keeper records a refusal of the act `promote` naming `beta`
+- **THEN** `beta` is refused naming `box` and `beta`'s promoters, nothing is signed, appended or attached, and the fake drive store records a refusal of the act `promote` naming `beta`
 
 #### Scenario: A build host's key asks a person's move
 
-- **WHEN** a host signing as `box` promotes `stable`, whose policy names `desk` as its one approver, to the version `box` offered
+- **WHEN** a host signing as `box` promotes `stable`, whose policy names no approvers and lets `desk` alone sign a person's move of it, to the version `box` offered
 - **THEN** the promotion is refused naming `box` and `desk`, nothing is signed or appended, and the version reads back by digest as `box` offered it
 
 ### Requirement: The one judgment over the fakes
@@ -1597,13 +1598,18 @@ predecessor moved to (9, 32, 35, 105,
 
 #### Scenario: Each kind counted through its own list
 
-- **WHEN** the policy for `beta`, which follows each publish, names `ci` as its promoter and `desk` as its approver, and five heads of `beta` are each checked: signed by `ci` asking `ci` for a publish, by `desk` asking `person`, by `ci` naming no asker, by `ci` asking `person`, and by `desk` asking `ci` for a publish
+- **WHEN** the policy for `beta`, which follows each publish, names `ci` as its promoter and `desk` as the one member that may sign a person's move of it, and five heads of `beta` are each checked: signed by `ci` asking `ci` for a publish, by `desk` asking `person`, by `ci` naming no asker, by `ci` asking `person`, and by `desk` asking `ci` for a publish
 - **THEN** the first two count, the third is refused naming its claim, `ci` and that it names no asker's kind, and the last two are each refused naming the signer and the list its kind names
 
 #### Scenario: A move that does not fit how the channel moves
 
 - **WHEN** a head of `beta`, which follows each publish, is signed by `ci` asking `ci` for the reports, and a head of `second`, which an `after` makes, is signed by one of its promoters asking `person`
 - **THEN** the first is refused naming its cause and how `beta` moves, and the second naming its signer and `second`
+
+#### Scenario: The policy's move of a manual channel
+
+- **WHEN** a head of `stable`, manual, is signed by one of its promoters asking `ci` for a publish
+- **THEN** it is refused naming its cause and that `stable` is manual
 
 #### Scenario: Where a move moves from
 
@@ -1628,7 +1634,7 @@ in the commit that takes the gate's group away, and 28, 29, 30, 107 and
 
 The suite SHALL hold its scenarios in groups: one per seam of Part B,
 one for the binding, and one per part of the core (version, publish,
-verify, status, surfaces, follow, check, ledger, cache, record,
+verify, status, surfaces, follow, check, promotion, cache, record,
 layouts). Each group SHALL end at a marker, and a later unit SHALL add
 its scenarios below its group's marker and change no scenario above it.
 A group with nothing yet SHALL exist with its marker.
@@ -1641,22 +1647,27 @@ A group with nothing yet SHALL exist with its marker.
 #### Scenario: Every seam has a group
 
 - **WHEN** the suite's groups are listed
-- **THEN** there is one for each of the store, the build, the landing, the signer, the policy, a projection, a target and the keeper
+- **THEN** there is one for each of the store, the build, the landing, the signer, the policy, a projection, a target and the drive store
 
 ### Requirement: The channels the policy gives and makes, over the fakes
 
-The policy's move's and the ledger's groups SHALL hold the core to the
-channels the policy gives and makes: `timber follow` moving every
-channel the channels answer says moves on each publish, of the
-component published and no other, and no channel it reads from the
-policy file (125, 131), a prerelease moving only those that take
-prereleases (131); and a person's move counted through the approvers,
-or with none named the signers that may claim a promotion (32, 33).
+The policy's move's and the promotion groups SHALL hold the core to the
+channels the policy gives and makes: `timber follow` moving each auto
+channel of the published component alone, one bound to another only to
+what its bound channel held and after it, reading no channel from the
+policy file, a prerelease moving only those that take prereleases (125,
+131); and a person's move counted through the members that may claim a
+promotion, none where the channel names teams (32, 33).
 
 #### Scenario: beta of one component
 
-- **WHEN** the fake policy lists `beta` of `lib` and of `web`, both moving on each publish, and `timber follow` is run for a version of `lib` a publish offered
-- **THEN** `beta` of `lib` moves and `beta` of `web` does not, and the ledger holds one chain
+- **WHEN** the fake policy lists `beta` of `lib` and of `web`, both auto, and `timber follow` is run for a version of `lib` a publish offered
+- **THEN** `beta` of `lib` moves and `beta` of `web` does not, and the drive store holds one chain
+
+#### Scenario: An auto channel bound to another
+
+- **WHEN** the fake policy lists `beta` auto, `next` auto and bound to `beta`, and `stable` manual and bound to `beta`, and `timber follow` is run for a version a publish offered
+- **THEN** `beta` moves, then `next` moves to the same index, and `stable` does not move and is not answered
 
 #### Scenario: stable promoted by a signer the policy lets claim a promotion
 
@@ -1665,12 +1676,12 @@ or with none named the signers that may claim a promotion (32, 33).
 
 #### Scenario: A prerelease and the channels that follow
 
-- **WHEN** the fake policy lists `edge` moving on each publish with prereleases and `nightly` moving on each publish with releases alone, and `timber follow` is run for a prerelease a publish offered
+- **WHEN** the fake policy lists `edge` auto with prereleases and `nightly` auto with releases alone, and `timber follow` is run for a prerelease a publish offered
 - **THEN** `edge` moves and `nightly` does not, and no acceptance is attached to the version
 
 #### Scenario: An asker the approvers do not name
 
-- **WHEN** the policy for `next` names `ci` as its promoter and `desk` as its one approver, and a host signing as `ci` promotes a version
+- **WHEN** the policy for `next` names `ci` as its promoter and no approvers, letting `desk` alone sign a person's move of it, and a host signing as `ci` promotes a version
 - **THEN** the promotion is refused naming `ci` as the signer and `desk`, with nothing signed or appended
 
 ### Requirement: A move's run and the version's build record over the fakes
@@ -1699,13 +1710,13 @@ told before it is appended, nothing appended for one refused (9, 13,
 
 #### Scenario: A member's person's move made in a run
 
-- **WHEN** the fake signer scripts `chuck`, `stable`'s approver, as a member signing in a run on the governed branch, and a `person` head of `stable` signed by `chuck` is checked
+- **WHEN** the fake signer scripts `chuck`, who may sign a person's move of `stable`, as a member signing in a run on the governed branch, and a `person` head of `stable` signed by `chuck` is checked
 - **THEN** it is refused naming `chuck` and the run
 
 #### Scenario: Told before it is appended
 
 - **WHEN** a host signing as `ci` runs `timber follow`, and the fake signer tells the move's own signature as made in a run on `dev`
-- **THEN** `beta` is refused once the move is signed, the fake keeper records no append and a refusal of the act `promote`, and the store's name `beta` is not moved
+- **THEN** `beta` is refused once the move is signed, the fake drive store records no append and a refusal of the act `promote`, and the store's name `beta` is not moved
 
 ### Requirement: The register after the workflow identity
 
@@ -1731,7 +1742,7 @@ store, and a layout's admission of the version it moved to (9, 32, 47,
 
 #### Scenario: A promotion that names no kind, met by every check
 
-- **WHEN** a promotion of `stable` and one of `beta`, which follows each publish, each name no asker's kind and are each signed by one of the channel's promoters, and each world meets one of them: as the head of the keeper's chain of `stable` that an apply checks; attached in the store where the keeper holds none of `stable`, as `timber promote` moves `stable`; attached in the store where the keeper holds none of `beta`, as `timber follow` moves `beta`; and as the one promotion on the index by which a consumer's given admits a version
+- **WHEN** a promotion of `stable` and one of `beta`, which follows each publish, each name no asker's kind and are each signed by one of the channel's promoters, and each world meets one of them: as the head of the drive store's chain of `stable` that an apply checks; attached in the store where the drive store holds none of `stable`, as `timber promote` moves `stable`; attached in the store where the drive store holds none of `beta`, as `timber follow` moves `beta`; and as the one promotion on the index by which a consumer's given admits a version
 - **THEN** the apply, the promote and the follow are each refused naming the claim, its signer and that it names no asker's kind, the layout is refused naming the promotion as the claim found wanting, and nothing is signed, appended, applied or held
 
 ### Requirement: The layouts' group holds a promotion that names no kind to admit nothing
@@ -1746,40 +1757,6 @@ that a promotion naming its kind by the same signer does (47, 9).
 - **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and three pinned versions' indexes carry a promotion by `ci` naming `ci` as its asker's kind, one by `ci` naming no kind, and a claim of the promotion's kind by `ci` whose body is not a promotion's
 - **THEN** the first is held under the consumer's given, and the other two are each refused naming the promotion as the claim found wanting
 
-### Requirement: The publish group holds the policy a landing declares
-
-The publish group SHALL hold publish, over the fakes and below its
-marker, citing 57, 58, 61, 65, 131 and 136, to recording the policy the
-landed revision declares before any component is published, held once
-where the newest declares the same, and to answering it apart: a
-policy that cannot be read or recorded stops no component, and a
-revision not landed records none.
-
-#### Scenario: A landing's policy recorded
-
-- **WHEN** a world's policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }`, and the landed revision is published
-- **THEN** the fake keeper records the policy before the version's publish, naming the revision, `srv`, `beta` and what runs its apply, and the publish's answer names that policy
-
-#### Scenario: A landing that touched no component
-
-- **WHEN** a revision that touched no component since its last release is published, and its policy declares an installation
-- **THEN** the answer names every component unchanged and the policy, and the fake keeper holds the policy
-
-#### Scenario: A policy that cannot be read
-
-- **WHEN** the fake policy answers the installations unreadable with the words `bad table`, and the landed revision is published
-- **THEN** the version is published, the publish's policy answers unreadable with `bad table`, and the fake keeper holds no policy
-
-#### Scenario: A policy the keeper cannot hold
-
-- **WHEN** the fake keeper's record of a policy is scripted unreadable with the words `disk full`, and the landed revision is published
-- **THEN** the version is published and its publish recorded, and the publish's policy answers unreadable with `disk full`
-
-#### Scenario: A revision not landed records no policy
-
-- **WHEN** a revision the branch has not landed is published
-- **THEN** the fake policy is asked nothing, and the fake keeper records the publish's refusal and no policy
-
 ### Requirement: The publish group holds the publish's link
 
 The publish group SHALL hold publish, over the fakes and below its
@@ -1792,7 +1769,7 @@ signer's repeat.
 #### Scenario: A version's link
 
 - **WHEN** a world's landing records two verdicts for the landed revision, and it is published as `0.2.0`
-- **THEN** `0.2.0`'s index carries one link by the publishing host, naming the revision and both verdicts' digests, attached before the first artifact's name; the fake keeper's publish of `0.2.0` holds that link byte for byte; and the answer names it
+- **THEN** `0.2.0`'s index carries one link by the publishing host, naming the revision and both verdicts' digests, attached before the first artifact's name; the fake drive store's publish of `0.2.0` holds that link byte for byte; and the answer names it
 
 #### Scenario: A landing with no verdict
 
@@ -1804,9 +1781,9 @@ signer's repeat.
 - **WHEN** a revision is published twice by one host
 - **THEN** the fake signer signs no link for the second, the index carries one link, and both answers name it
 
-### Requirement: The keeper's group holds each publish's link
+### Requirement: The drive store's group holds each publish's link
 
-The keeper's group SHALL hold a keeper, citing 60, 61 and 63, to
+The drive store's group SHALL hold a drive store, citing 60, 61 and 63, to
 answering a publish recorded with its link with that link byte for byte,
 and one recorded with none with none, and to holding a publish once by
 its component and version whatever link a later record of it carries.
@@ -1826,17 +1803,17 @@ its component and version whatever link a later record of it carries.
 The record's group SHALL hold a rebuild, citing 63 and 144, to recording
 each publish with the first link the store holds beside its index made
 for the tag's revision, none where it holds none, and to answering held
-a publish the keeper holds with no link.
+a publish the drive store holds with no link.
 
 #### Scenario: A link rebuilt
 
-- **WHEN** a version is published, the keeper's record is deleted, and the record is rebuilt
-- **THEN** the keeper holds the version's publish with its link byte for byte as before the deletion
+- **WHEN** a version is published, the drive store's record is deleted, and the record is rebuilt
+- **THEN** the drive store holds the version's publish with its link byte for byte as before the deletion
 
 #### Scenario: A publish held with no link
 
-- **WHEN** the keeper holds a version's publish with no link, its index carries one, and the record is rebuilt
-- **THEN** the publish is answered held, and the keeper's publish still holds no link
+- **WHEN** the drive store holds a version's publish with no link, its index carries one, and the record is rebuilt
+- **THEN** the publish is answered held, and the drive store's publish still holds no link
 
 ### Requirement: 144 leaves the register
 
@@ -1853,7 +1830,7 @@ their catalogued types.
 
 ### Requirement: A person's move asked and recorded over the fakes
 
-The ledger's group SHALL hold over the fakes a person's move asked,
+The promotion group SHALL hold over the fakes a person's move asked,
 which signs, appends and attaches nothing, then signed by a member the
 fake signer scripts and recorded, the envelope appended as made before
 the store is written (33, 39, 101); and a signed move whose predecessor
@@ -1863,7 +1840,7 @@ is no longer the head, refused naming the head with nothing appended
 #### Scenario: Asked, signed and recorded
 
 - **WHEN** a move of `stable` is asked over the fakes, the fake signer signs the answered move as `chuck`, scripted as a member, and the signed move is recorded
-- **THEN** the ask asked the ledger and the store to write nothing; the record's append comes before every store write, and the chain's head is the envelope `chuck` signed, unchanged
+- **THEN** the ask asked the drive store and the store to write nothing; the record's append comes before every store write, and the chain's head is the envelope `chuck` signed, unchanged
 
 #### Scenario: Recorded after another move
 
@@ -1872,7 +1849,7 @@ is no longer the head, refused naming the head with nothing appended
 
 ### Requirement: A person's move signed by no member over the fakes
 
-The ledger's and apply's groups SHALL hold over the fakes a person's
+The promotion and apply groups SHALL hold over the fakes a person's
 move signed by an identity the fake signer tells as no member, refused
 at its record and at an apply of an installation on its channel, naming
 the signer, with nothing appended and the target asked nothing (9, 32,
@@ -1880,12 +1857,12 @@ the signer, with nothing appended and the target asked nothing (9, 32,
 
 #### Scenario: A key's person's move recorded
 
-- **WHEN** a move of `stable` is asked over the fakes, signed by `desk`, an approver the fake signer tells as no member, and recorded
-- **THEN** the record is refused naming `desk`, saying a person's move is signed by a member, and the ledger is asked to append nothing
+- **WHEN** a move of `stable` is asked over the fakes, signed by `desk`, whom the policy lets sign a person's move of `stable` and the fake signer tells as no member, and recorded
+- **THEN** the record is refused naming `desk`, saying a person's move is signed by a member, and the drive store is asked to append nothing
 
 #### Scenario: A key's person's move at an apply
 
-- **WHEN** the fake ledger answers `stable`'s chain with a person's move `desk` signed at its head, and an installation on `stable` is applied
+- **WHEN** the fake drive store answers `stable`'s chain with a person's move `desk` signed at its head, and an installation on `stable` is applied
 - **THEN** the apply is refused naming `desk`, and the fake target is asked nothing
 
 ### Requirement: The signer group tells a signature under a root as it stood
@@ -2032,12 +2009,12 @@ over the policy file; its scenario SHALL cite 136.
 - **WHEN** the rig declares `cache`, following `beta` at `https://cache.acme.example`, and `prod`, manual and following `stable`, with no address, at a landed revision
 - **THEN** installations answers `cache` at `https://cache.acme.example` and `prod` with no address
 
-### Requirement: The keeper's group holds each installation's address
+### Requirement: The drive store's group holds each installation's address
 
-The keeper's group SHALL hold a keeper to recording each installation's
+The drive store's group SHALL hold a drive store to recording each installation's
 address with its policy and answering it as recorded, and to writing a
 policy again where only an installation's address moved, over the fake
-keeper and over timber's store for a drive. Its scenarios SHALL cite 61
+drive store and over timber's store for a drive. Its scenarios SHALL cite 61
 and 63, and the one that reads a policy back 60 too.
 
 #### Scenario: A policy's addresses recorded and read back
@@ -2049,3 +2026,283 @@ and 63, and the one that reads a policy back 60 too.
 
 - **WHEN** a policy declaring `srv` at `https://srv.acme.example` is recorded, and then the same policy for a later revision with `srv` at `https://srv2.acme.example`
 - **THEN** the policies answer both, in that order, each with its own address
+
+### Requirement: The drive store's group holds each channel's gate
+
+The drive store's group SHALL hold a drive store to recording each channel's
+promotion policy, claims and approvers with its policy and answering
+them as recorded, and to writing a policy again where only a channel's
+gate changed, over the fake drive store and over timber's store for a drive.
+Its scenarios SHALL cite 61 and 63, and the one that reads a policy back
+60 too.
+
+#### Scenario: A policy's gates recorded and read back
+
+- **WHEN** a policy declaring `beta`, auto and requiring a verdict of `test` from `landing`, and `stable`, manual, bound to `beta`, requiring that verdict and naming the team `@release` as its approvers, is recorded, and the policies are asked
+- **THEN** one policy is answered, each channel with its promotion policy, its claims in order and its approvers, as given
+
+#### Scenario: A gate changed by a later landing
+
+- **WHEN** a policy whose `stable` is manual with the team `@release` as its approvers is recorded, and then the same policy for a later revision with `stable` auto and no approver
+- **THEN** the policies answer both, in that order, each with its own gate for `stable`
+
+### Requirement: The publish group holds each channel's gate
+
+The publish group SHALL hold publish, over the fakes and below its
+marker, citing 61, 65 and 136, to handing the drive store each channel in
+force with its promotion policy, the claims each version requires
+followed by its own, and the teams it names as its approvers, and to answering a
+channel's policy that cannot be read as the publish's policy while every
+component is published.
+
+#### Scenario: A landing's gates recorded
+
+- **WHEN** a world's acceptance requires a verdict of `test` from `landing`, its `stable` is manual, requires a review from `qa` and names the team `@release` as its approvers, and the landed revision is published
+- **THEN** the fake drive store records the policy before the version's publish, `beta` auto requiring the verdict, and `stable` manual requiring the verdict and then the review, naming `@release`
+
+#### Scenario: A gate's policy that cannot be read
+
+- **WHEN** the fake policy answers the next policy for an audience it is asked unreadable with the words `bad table`, and the landed revision is published
+- **THEN** the version is published, the publish's policy answers unreadable with `bad table`, and the fake drive store holds no policy
+
+### Requirement: The drive store's group holds signed policies
+
+The drive store's group SHALL hold a drive store to its signed policies. A signed
+policy recorded SHALL be answered held and read back with its envelope
+byte for byte. One given twice SHALL be held once. Two SHALL be answered
+in the order recorded. Once the drive store cannot reach its source, they SHALL
+be answered as last read. Each scenario SHALL cite the clauses it
+exercises (60, 61, 63).
+
+#### Scenario: A signed policy recorded twice
+
+- **WHEN** a signed policy is recorded, then recorded again, and the signed policies are asked
+- **THEN** one signed policy is answered, with its revision, its policy digest and its envelope byte for byte
+
+#### Scenario: Two signed policies in order
+
+- **WHEN** signed policies over revisions A and B are recorded in that order
+- **THEN** the signed policies answer A, then B
+
+#### Scenario: Signed policies as last read
+
+- **WHEN** a signed policy is recorded and read back, and the drive store is made unreachable
+- **THEN** the signed policies answer it as last read, saying when
+
+### Requirement: The counted policy over the fakes
+
+The ledger's and apply's groups SHALL hold over the fakes a change of
+`stable`'s approvers that waits. A move that `chuck`, its counted
+approver, signs SHALL count, and the answer SHALL name the change. A move
+that `alice`, an approver at the head alone, signs SHALL be refused. Once
+`chuck`'s signed policy is recorded, `alice`'s move SHALL count. Each
+scenario SHALL cite the clauses it exercises (9, 143,
+`a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it`).
+
+#### Scenario: A change that waits at an apply
+
+- **WHEN** the fake policy sets `chuck` as `stable`'s approver at the first policy and adds `alice` at the head, the fake drive store holds no signed policy, and an installation on `stable` whose head `alice` signed is applied
+- **THEN** the apply is refused naming `alice`, `chuck` and the head's revision, and the fake target is asked nothing
+
+#### Scenario: A counted approver's move while a change waits
+
+- **WHEN** the same change waits, and a move of `stable` that `chuck` signed is asked and recorded
+- **THEN** `stable` moves, and both the ask's answer and the record's answer name the change that waits
+
+#### Scenario: The change signed, then the move recorded
+
+- **WHEN** `chuck` signs the statement of the change that waits, the signed policy is recorded, and a move of `stable` that `alice` signed is recorded
+- **THEN** the drive store holds the signed policy, `stable` moves to the move `alice` signed, and no change waits
+
+#### Scenario: A signed policy by an approver of the head alone
+
+- **WHEN** `alice` signs the statement of the change that waits, and the signed policy is recorded
+- **THEN** it is refused naming `alice` and `chuck`, the fake drive store holds no signed policy, and it holds a refusal of the act `policy`
+
+### Requirement: The policy group holds the digests and the first policy
+
+The policy group SHALL hold a policy profile to what a signature of the
+policy is over at a revision: the policy's digest, each root with its path
+and digest, and the members that may claim a promotion. It SHALL also hold
+the profile to the first policy reached from a revision. The group SHALL
+run over the fake policy and over the policy file. Each scenario SHALL
+cite the clauses it exercises (65, 143).
+
+#### Scenario: What a signature is over
+
+- **WHEN** a rig's policy at a revision names the root `acme` and lists `desk` as a member that may claim a promotion
+- **THEN** the profile answers the digest of the policy, `acme` with its path and the digest of its file, and `desk` among the members
+
+#### Scenario: The first policy
+
+- **WHEN** a rig's line holds a first revision that lists no member and a second that lists `desk` as a member that may claim a promotion
+- **THEN** the profile answers the second revision as the first policy reached from the head
+
+### Requirement: The policy's group holds the installations each channel's followers see
+
+The policy's group SHALL hold a policy to carrying the installations
+each channel's followers see as declared, its rig declaring at a landed
+revision two installations of one component and a channel whose
+followers see both, over the fake policy and over the policy file; its
+scenario SHALL cite 131 and 136.
+
+#### Scenario: Stable's followers see two installations
+
+- **WHEN** the rig declares `production`, following `stable`, and `staging`, following `beta`, with `stable`'s followers seeing `staging` and then `production`, at a landed revision
+- **THEN** channels answers `stable` with `staging` and `production`, in that order, as the installations its followers see, and `beta` with none
+
+### Requirement: timber's store for a drive runs the drive store's group
+
+The drive store's group SHALL run over timber's store for a drive, opened
+with no backend in a temporary state folder, and every scenario SHALL
+pass; its scenarios of a drive store that cannot be reached SHALL run over a
+synced drive's store whose sync fails before any connection is made, its
+account's key store keeping no key, so the store answers as last read
+with the key store's words.
+
+#### Scenario: The drive store's group
+
+- **WHEN** the drive store's group runs over the store `timber_local` in a temporary state folder
+- **THEN** every scenario passes, each of a drive store that cannot be reached answered not applicable
+
+#### Scenario: A drive store that cannot be reached
+
+- **WHEN** the drive store's group's scenarios of a drive store that cannot be reached run over the store `timber_d1`, attached through a `host.toml` whose account keeps no key
+- **THEN** each passes, a chain read before answered as last read with the words of the store's sync
+
+### Requirement: The publish group holds each policy a landing declares
+
+The publish group SHALL hold publish, over the fakes and below its
+marker, citing 57, 58, 61, 65, 131 and 136, to recording the policy the
+landed revision declares before any component is published, held once
+where the newest declares the same, and to answering it apart: a
+policy that cannot be read or recorded stops no component, and a
+revision not landed records none.
+
+#### Scenario: A landing's policy recorded
+
+- **WHEN** a world's policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }`, and the landed revision is published
+- **THEN** the fake drive store records the policy before the version's publish, naming the revision, `srv`, `beta` and what runs its apply, and the publish's answer names that policy
+
+#### Scenario: A landing that touched no component
+
+- **WHEN** a revision that touched no component since its last release is published, and its policy declares an installation
+- **THEN** the answer names every component unchanged and the policy, and the fake drive store holds the policy
+
+#### Scenario: A policy that cannot be read
+
+- **WHEN** the fake policy answers the installations unreadable with the words `bad table`, and the landed revision is published
+- **THEN** the version is published, the publish's policy answers unreadable with `bad table`, and the fake drive store holds no policy
+
+#### Scenario: A policy the drive store cannot hold
+
+- **WHEN** the fake drive store's record of a policy is scripted unreadable with the words `disk full`, and the landed revision is published
+- **THEN** the version is published and its publish recorded, and the publish's policy answers unreadable with `disk full`
+
+#### Scenario: A revision not landed records no policy
+
+- **WHEN** a revision the branch has not landed is published
+- **THEN** the fake policy is asked nothing, and the fake drive store records the publish's refusal and no policy
+
+### Requirement: The projection's group holds fetch
+
+The projection's group SHALL hold a projection to fetch, below its
+marker, over the rig's own upstream, which the rig serves in its
+ecosystem's form: a version the upstream holds is answered with its
+bytes, the address read, the upstream's checksum and its metadata; one
+it lacks is absent; an upstream that answers an error is unreadable with
+its words (84, 58, 59).
+
+#### Scenario: A version the upstream holds
+
+- **WHEN** a projection that fetches is asked to fetch a version the rig's upstream serves
+- **THEN** the answer's bytes are the ones served, its checksum the one the upstream gives, and its metadata names the ecosystem, the name and the version
+
+#### Scenario: A version the upstream lacks
+
+- **WHEN** a projection that fetches is asked to fetch a version the rig's upstream does not list
+- **THEN** the answer is absent naming the name, the version and the upstream
+
+#### Scenario: An upstream that answers an error
+
+- **WHEN** the rig's upstream answers the listing with a server error carrying the words `upstream down`
+- **THEN** the answer is unreadable carrying `upstream down` verbatim
+
+#### Scenario: Every projection runs it
+
+- **WHEN** the projection group runs over the fake projection, the npm and Cargo projections, and the file, image and moon cache profiles
+- **THEN** the fetch scenarios pass over the fake, npm and Cargo, and are not applicable to the three profiles, each of which answers absent naming fetching
+
+### Requirement: The store's group holds a name at an artifact
+
+The store's group SHALL hold a store, below its marker, to a name made
+from nothing at an artifact's digest, with no index: the name resolves
+to the artifact, and a store reading through it answers the artifact,
+its bytes and each claim attached to it, byte for byte (3, 8).
+
+#### Scenario: An upstream name at an artifact
+
+- **WHEN** a store puts an artifact's bytes and manifest, attaches a claim to the artifact, and makes `upstream/eco/site@1.0.0` at it from nothing
+- **THEN** the name resolves to the artifact, and a read through it answers the artifact, its bytes and the claim as attached
+
+### Requirement: The pull-through cache over the fakes
+
+The layouts' group SHALL hold the core to the pull-through cache over
+the fakes, below its marker: the owner's name read first; a pin neither
+name holds fetched once from the bound upstream, kept as one artifact,
+its fetch claim attached before its upstream name is made, and judged
+under the policy for upstream packages; no upstream bound, absent (3,
+4, 47, 51).
+
+#### Scenario: A first fetch over the fakes
+
+- **WHEN** a host that binds an upstream for the fake projection's ecosystem syncs a pin the fake store holds under neither name, the fake projection set to serve it there
+- **THEN** the projection was asked to fetch it once, the store's record shows the bytes, the artifact and the fetch claim put before the upstream name was made, and the pin is held under the given for upstream packages
+
+#### Scenario: A kept package over the fakes
+
+- **WHEN** the same checkout is synced again
+- **THEN** the pin is read through its upstream name, and the projection was asked to fetch nothing
+
+#### Scenario: The owner's name first over the fakes
+
+- **WHEN** the fake store holds the owner's name of a pin and the host binds an upstream
+- **THEN** the pin is judged through its index, and neither its upstream name nor the projection's fetch was asked
+
+#### Scenario: No upstream bound over the fakes
+
+- **WHEN** a host that binds no upstream syncs a pin the fake store holds under neither name
+- **THEN** the pin is answered absent, the projection was asked to fetch nothing, and the sync answers no refusal
+
+### Requirement: The policy's group holds the policy for upstream packages
+
+The policy's group SHALL hold a policy, below its marker, to the policy
+for upstream packages: where the revision's policy writes one, its
+claims in order, each asked of the package's artifact, not marked as
+given; where it writes none, the given fetch by the signers it lets
+claim one, marked as given; each carrying the policy's signers (82,
+116, C.10).
+
+#### Scenario: An upstream policy written
+
+- **WHEN** the policy for upstream packages is asked at a revision whose policy requires a fetch by `ci`
+- **THEN** it answers that fetch by `ci`, asked of the package's artifact, not marked as given, carrying the policy's signers
+
+#### Scenario: No upstream policy written
+
+- **WHEN** the policy for upstream packages is asked at a revision whose policy lets `box` claim a fetch and writes no policy for upstream packages
+- **THEN** it answers a fetch by `box`, marked as given
+
+### Requirement: The policy's group holds each installation's rules for agents' acts
+
+The policy's group SHALL hold a policy to carrying each installation's
+rules for agents' acts, its rig declaring at a landed revision one
+installation whose acts go at once, one whose acts wait on approvers
+and an access of their own, and a manual installation that writes no
+rules, over the fake policy and over the policy file; its scenario SHALL
+cite 136.
+
+#### Scenario: Three installations' rules for agents' acts
+
+- **WHEN** the rig declares `cache`, following `beta`, its agents' acts `auto`; `stage`, following `beta`, its agents' acts `manual`, waiting on `@ops`, with the access `30m`; and `prod`, manual and following `stable`, approved by `@release`, writing no rules for agents' acts, at a landed revision
+- **THEN** installations answers `cache` with its agents' acts `auto`, naming no approver and no access; `stage` with its agents' acts `manual`, waiting on `@ops`, with the access `30m`; and `prod` with its agents' acts `manual`, waiting on `@release`, with no access

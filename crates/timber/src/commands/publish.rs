@@ -18,7 +18,7 @@
 //!
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
-//! core's answer carries it; then the policy it handed the keeper, by its
+//! core's answer carries it; then the policy it handed the drive store, by its
 //! revision and how many installations and channels it declares, or why
 //! it handed none (timbers-records-are-events-of-its-store-for-each-drive).
 //! The exit is the worst of the components' answers and the policy's.
@@ -388,6 +388,9 @@ mod tests {
             channel: ChannelName::new(name),
             bound_to: None,
             after: vec![],
+            policy: None,
+            require: vec![],
+            approvers: vec![],
         };
         let policy = DeclaredPolicy {
             installations: vec![installation("srv"), installation("web")],

@@ -6,21 +6,24 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, Check, ClaimKind, Declarations, InstallationName, NamedSigner,
-    Revision, SeamResult, SignerId,
+    ChannelId, ChannelName, Check, ClaimKind, Declarations, Digest, InstallationName, NamedSigner,
+    PolicyDigests, Revision, RootFile, SeamResult,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
 /// check of a move asks first and which keep the name acceptance, though
 /// no act signs one (a-channel-move-is-signed-by-whoever-makes-it); a
 /// channel with its component (a-channel-is-its-component-and-its-name);
-/// or a consumer layout.
+/// a consumer layout; or the public packages a consumer reads through
+/// the pull-through cache
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
     Acceptance,
     Channel(ChannelId),
     Layout,
+    Upstream,
 }
 
 /// One claim a policy requires: its kind, the check it is for where it is
@@ -82,7 +85,11 @@ impl AskedOf {
 /// claim, so a consumer reads every claim through its file's signers
 /// alone where the file names one for it, and through its host's trusted
 /// signers only where the file names none
-/// (the-host-binds-its-seams-in-one-file).
+/// (the-host-binds-its-seams-in-one-file). The policy for upstream
+/// packages takes a layout's form: the claims a public package requires,
+/// each asked of its one artifact, whether it is the given, and the
+/// file's signers
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Required {
@@ -102,43 +109,128 @@ pub enum Required {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         signers: Vec<NamedSigner>,
     },
+    Upstream {
+        claims: Vec<RequiredClaim>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        given: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        signers: Vec<NamedSigner>,
+    },
 }
 
 fn is_false(given: &bool) -> bool {
     !given
 }
 
+/// The given policy for upstream packages, where a policy writes none:
+/// one fetch, asked of the package's artifact, by every one of `signers`
+/// that may claim a fetch, in their order, and by none where none may,
+/// so its reader reads the fetch through its host's trusted signers;
+/// marked as given, and carrying `signers`
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub fn given_upstream(signers: &[NamedSigner]) -> Required {
+    Required::Upstream {
+        claims: vec![RequiredClaim {
+            kind: ClaimKind::Fetch,
+            check: None,
+            installation: None,
+            signers: signers
+                .iter()
+                .filter(|s| s.kinds.contains(&ClaimKind::Fetch))
+                .cloned()
+                .collect(),
+            asked_of: AskedOf::Every,
+        }],
+        given: true,
+        signers: signers.to_vec(),
+    }
+}
+
+text! {
+    /// A team of the account, as a policy file names it in `approvers`:
+    /// `@` and its name (team, every-gate-names-its-approvers-as-members).
+    Team
+}
+
+impl Team {
+    /// `text` as a team where it is one: `@` and one character or more,
+    /// none of them `@` or white space, the form a store's schema checks
+    /// (a-stores-gate-records-use-the-gates-words).
+    pub fn parse(text: &str) -> Option<Team> {
+        let name = text.strip_prefix('@')?;
+        (!name.is_empty() && !name.chars().any(|c| c == '@' || c.is_whitespace()))
+            .then(|| Team::new(text))
+    }
+}
+
 /// Who may sign a person's move of a channel
-/// (a-channel-move-is-signed-by-whoever-makes-it): the approvers the
-/// channel's policy names, members each, or, where it names none, each
-/// member the policy lets claim a promotion, which are no approvers it
-/// names, since a person's move counts only through a member's signature
-/// (only-the-gate-accepts-or-promotes). A line narrows them and never
-/// widens them
+/// (a-channel-move-is-signed-by-whoever-makes-it): the teams of the
+/// account the channel's policy names as its approvers, or, where it
+/// names none, each member the policy lets claim a promotion, since a
+/// person's move counts only through a member's signature
+/// (only-the-gate-accepts-or-promotes,
+/// every-gate-names-its-approvers-as-members). timber reads no team's
+/// members, so a channel that names teams counts no member's signature,
+/// and a person's move of it is refused naming its teams
+/// (a-gate-counts-an-approval-only-from-its-teams). A line narrows them
+/// and never widens them
 /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Approvers {
-    /// The approvers the channel's policy names.
-    Named(Vec<NamedSigner>),
+    /// The teams the channel's policy names as its approvers, in the
+    /// order it names them.
+    Named(Vec<Team>),
     /// The channel names no approvers: each member the policy lets claim a
     /// promotion may sign a person's move of it.
     NoneNamed(Vec<NamedSigner>),
 }
 
 impl Approvers {
-    /// Each signer that may sign a person's move of the channel.
+    /// Each member whose signature counts for a person's move of the
+    /// channel: none where it names teams, whose members timber does not
+    /// read (a-gate-counts-an-approval-only-from-its-teams).
     pub fn signers(&self) -> &[NamedSigner] {
         match self {
-            Approvers::Named(signers) | Approvers::NoneNamed(signers) => signers,
+            Approvers::Named(_) => &[],
+            Approvers::NoneNamed(signers) => signers,
         }
     }
 
-    /// The approvers the channel's policy names; none where it names none.
-    pub fn named(&self) -> Option<&[NamedSigner]> {
+    /// The teams the channel's policy names; none where it names none.
+    pub fn named(&self) -> Option<&[Team]> {
         match self {
-            Approvers::Named(signers) => Some(signers),
+            Approvers::Named(teams) => Some(teams),
             Approvers::NoneNamed(_) => None,
+        }
+    }
+
+    /// Whether two answers name the same approvers: the same teams in any
+    /// order, or, where neither names any, the same members in any order,
+    /// each with the same listing and the same root. The kinds and checks
+    /// each member may claim are not compared, since every one may claim a
+    /// promotion of the channel. A list of teams and a list of members are
+    /// never the same.
+    pub fn same(&self, other: &Approvers) -> bool {
+        use std::collections::BTreeSet;
+        let key = |s: &NamedSigner| {
+            (
+                s.id.clone(),
+                s.verified_by.clone(),
+                s.root
+                    .as_ref()
+                    .map(|root| (root.name.clone(), crate::Digest::of(&root.bytes))),
+            )
+        };
+        match (self, other) {
+            (Approvers::Named(a), Approvers::Named(b)) => {
+                a.iter().collect::<BTreeSet<_>>() == b.iter().collect::<BTreeSet<_>>()
+            }
+            (Approvers::NoneNamed(a), Approvers::NoneNamed(b)) => {
+                a.iter().map(key).collect::<BTreeSet<_>>()
+                    == b.iter().map(key).collect::<BTreeSet<_>>()
+            }
+            _ => false,
         }
     }
 }
@@ -148,85 +240,124 @@ impl Required {
         match self {
             Required::Acceptance { claims }
             | Required::Channel { claims, .. }
-            | Required::Layout { claims, .. } => claims,
+            | Required::Layout { claims, .. }
+            | Required::Upstream { claims, .. } => claims,
         }
     }
 
     /// The channel of the same component this policy's channel is bound
-    /// to; never one for acceptance or a layout.
+    /// to; never one for acceptance, a layout or upstream packages.
     pub fn bound_to(&self) -> Option<&ChannelName> {
         match self {
             Required::Channel { bound_to, .. } => bound_to.as_ref(),
-            Required::Acceptance { .. } | Required::Layout { .. } => None,
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                None
+            }
         }
     }
 
     /// The channel's promoters, the signers that may sign the policy's
-    /// move of it, each with what it may claim; none for acceptance or a
-    /// layout, which nothing moves (offering-is-never-trusting).
+    /// move of it, each with what it may claim; none for acceptance, a
+    /// layout or upstream packages, which nothing moves
+    /// (offering-is-never-trusting).
     pub fn promoted_by(&self) -> &[NamedSigner] {
         match self {
             Required::Channel { promoted_by, .. } => promoted_by,
-            Required::Acceptance { .. } | Required::Layout { .. } => &[],
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                &[]
+            }
         }
     }
 
     /// Who may sign a person's move of this policy's channel, the
     /// approvers it names or, where it names none, each signer the policy
-    /// lets claim a promotion; none for acceptance or a layout, which
-    /// nothing moves (a-channel-move-is-signed-by-whoever-makes-it).
+    /// lets claim a promotion; none for acceptance, a layout or upstream
+    /// packages, which nothing moves
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
     pub fn approvers(&self) -> Option<&Approvers> {
         match self {
             Required::Channel { approvers, .. } => Some(approvers),
-            Required::Acceptance { .. } | Required::Layout { .. } => None,
+            Required::Acceptance { .. } | Required::Layout { .. } | Required::Upstream { .. } => {
+                None
+            }
         }
     }
 }
 
-/// How a channel moves: on each publish that carries the claims each
-/// version requires, by the policy's move
-/// (a-channel-move-is-signed-by-whoever-makes-it), taking the releases
-/// the version rule makes and prereleases too only where `prereleases`
-/// says so; by a promotion alone; or bound to a
-/// channel of its own component, taking only what that channel held
-/// (a-channel-is-its-component-and-its-name), and where an installation's
-/// `after` makes it, coming after the installations `after` names, each
-/// by its name within the channel's component, in `after`'s order
-/// (an-environment-that-waits-converges-only-by-a-promotion). One of the
-/// three, so no channel both follows each publish and is bound.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "by", rename_all = "snake_case")]
-pub enum Moves {
-    EachPublish {
-        prereleases: bool,
-    },
-    Promotion,
-    Bound {
-        to: ChannelName,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        after: Vec<InstallationName>,
-    },
+/// A gate's promotion policy
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers):
+/// `auto`, a channel that the policy's move moves once the claims it
+/// requires are there, signed by one of its promoters
+/// (a-channel-move-is-signed-by-whoever-makes-it); or `manual`, one that
+/// waits for a person's move, signed by one of its approvers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromotionPolicy {
+    Auto,
+    Manual,
 }
 
-/// A channel the policy lists, with its component, and how it moves
-/// (a-channel-is-its-component-and-its-name).
+impl std::fmt::Display for PromotionPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            PromotionPolicy::Auto => "auto",
+            PromotionPolicy::Manual => "manual",
+        })
+    }
+}
+
+/// A channel the policy lists, with its component, and how it moves in
+/// the gate's words (a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers):
+/// its promotion policy; the channel of its own component it is bound
+/// to, taking only what that channel held, where it is bound; the
+/// installations it comes after, each by its name within the channel's
+/// component in `after`'s order, where an installation's `after` makes
+/// it (an-environment-that-waits-converges-only-by-a-promotion); and,
+/// for an auto channel bound to no other, whether it takes the
+/// prereleases a publish names as well as the releases the version rule
+/// makes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredChannel {
     pub channel: ChannelId,
-    pub moves: Moves,
+    pub policy: PromotionPolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_to: Option<ChannelName>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<InstallationName>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prereleases: bool,
+    /// The installations of the channel's component that the channel's
+    /// followers see, in the policy's order, each once, and none where
+    /// it names none
+    /// (a-follow-carries-where-the-publisher-runs-each-version). The
+    /// policy carries them and acts on none of them: no move, apply,
+    /// check, publish or record of the drive's store reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followers_see: Vec<InstallationName>,
 }
 
 impl DeclaredChannel {
     /// The channel this one is bound to, of the same component; none
-    /// where it moves on each publish or by a promotion alone
+    /// where it is bound to none
     /// (a-channel-is-its-component-and-its-name).
-    pub fn bound_to(&self) -> Option<ChannelId> {
-        match &self.moves {
-            Moves::Bound { to, .. } => {
-                Some(ChannelId::new(self.channel.component.clone(), to.clone()))
-            }
-            Moves::EachPublish { .. } | Moves::Promotion => None,
-        }
+    pub fn bound_channel(&self) -> Option<ChannelId> {
+        self.bound_to
+            .as_ref()
+            .map(|to| ChannelId::new(self.channel.component.clone(), to.clone()))
+    }
+
+    /// Whether the policy's move moves this channel on a publish: an
+    /// auto channel that comes after no installation.
+    pub fn moves_on_publish(&self) -> bool {
+        self.policy == PromotionPolicy::Auto && self.after.is_empty()
+    }
+
+    /// Whether the policy's move moves this channel on the reports of
+    /// the installations it comes after: one an `after` makes
+    /// (an-after-channel-moves-only-to-what-every-environment-last-reported).
+    pub fn moves_on_reports(&self) -> bool {
+        !self.after.is_empty()
     }
 }
 
@@ -298,28 +429,120 @@ text! {
     InstallationAddress
 }
 
+text! {
+    /// The longest temporary access that an approver's yes may grant for
+    /// an installation, as the policy writes `access`: a whole number from
+    /// 1 with no leading zero, then `m` or `h`, at most one hour, the text
+    /// as written and never another form of it
+    /// (an-agents-act-passes-its-installations-rules,
+    /// a-yes-grants-temporary-access-for-one-task).
+    AccessTime
+}
+
+/// Why a text is no access time: it is outside the form, a whole number
+/// from 1 and `m` or `h`; or it is in the form and names more than one
+/// hour, the most that a yes grants
+/// (a-yes-grants-temporary-access-for-one-task).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessRefusal {
+    Form,
+    PastTheHour,
+}
+
+impl AccessTime {
+    /// `text` as an access time where it is one: in the form
+    /// `^[1-9][0-9]*[mh]$`, and sixty minutes or fewer.
+    pub fn parse(text: &str) -> Result<AccessTime, AccessRefusal> {
+        AccessTime::read(text).map(|_| AccessTime::new(text))
+    }
+
+    /// The minutes the access names. A text made other than by `parse`
+    /// that is outside the form or past the hour reads as sixty minutes,
+    /// as an unwritten access does, so it never names more than a yes
+    /// grants.
+    pub fn minutes(&self) -> u32 {
+        AccessTime::read(&self.0).unwrap_or(60)
+    }
+
+    fn read(text: &str) -> Result<u32, AccessRefusal> {
+        let (number, per) = match (text.strip_suffix('m'), text.strip_suffix('h')) {
+            (Some(number), _) => (number, 1),
+            (_, Some(number)) => (number, 60),
+            _ => return Err(AccessRefusal::Form),
+        };
+        if number.is_empty()
+            || number.starts_with('0')
+            || !number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(AccessRefusal::Form);
+        }
+        match number.parse::<u32>().ok().and_then(|n| n.checked_mul(per)) {
+            Some(minutes) if minutes <= 60 => Ok(minutes),
+            _ => Err(AccessRefusal::PastTheHour),
+        }
+    }
+}
+
+/// An installation's rules for an agent's act through a connection that
+/// names it, in the gate's words
+/// (an-agents-act-passes-its-installations-rules): its policy, `auto` for
+/// acts that go at once or `manual` for acts that wait for an approver's
+/// yes; the teams whose members may say yes, none where none is named;
+/// and the longest temporary access a yes may grant, none where it is
+/// unwritten, which reads as one hour
+/// (a-yes-grants-temporary-access-for-one-task). An answer with no access
+/// writes no `access` key. Its default, `manual` with no approver and no
+/// access, is what an answer written before the rules reads as, so an
+/// answer from before never reads as letting an act through.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRules {
+    pub policy: PromotionPolicy,
+    pub approvers: Vec<Team>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<AccessTime>,
+}
+
+impl Default for AgentRules {
+    fn default() -> Self {
+        AgentRules {
+            policy: PromotionPolicy::Manual,
+            approvers: vec![],
+            access: None,
+        }
+    }
+}
+
 /// An installation the policy declares: the channel it follows, with its
 /// component (a-channel-is-its-component-and-its-name), the one made for
 /// it where it waits or comes after another
 /// (an-environment-that-waits-converges-only-by-a-promotion); whether it
 /// waits, and whom it waits on where it does; its target where it names
 /// one; what runs its apply where it names one
-/// (an-apply-runs-wherever-the-operator-binds-it); and its address
-/// where it names one (an-installations-address-is-declared-in-its-policy).
-/// The policy carries what runs its apply and its address, and acts on
-/// neither. An answer with no address writes no `address` key, and one
-/// written with none reads as none.
+/// (an-apply-runs-wherever-the-operator-binds-it); its address where it
+/// names one (an-installations-address-is-declared-in-its-policy); and
+/// its rules for agents' acts. The policy carries what runs its apply,
+/// its address and its rules for agents' acts, and acts on none of them.
+/// An answer with no address writes no `address` key, and one written
+/// with none reads as none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredInstallation {
     pub name: InstallationName,
     pub channel: ChannelId,
     pub waits: bool,
-    pub approvers: Vec<SignerId>,
+    pub approvers: Vec<Team>,
     pub target: Option<TargetTable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
+    /// The installation's rules for an agent's act through a connection
+    /// that names it, as the policy answers them, written or not; `manual`
+    /// with no approver and no access where an answer written before them
+    /// carries none (an-agents-act-passes-its-installations-rules). The
+    /// policy carries them and acts on none of them: no apply, publish,
+    /// check or move reads them.
+    #[serde(default)]
+    pub agents: AgentRules,
 }
 
 /// How long a repository keeps its cache entries from their push, in
@@ -331,6 +554,40 @@ pub struct Keeping {
     pub days: u32,
     /// The givens' time, where the file writes none.
     pub given: bool,
+}
+
+/// What a member's signature over the policy at a landed revision is
+/// about: the digest of the policy file's bytes, of no bytes where the
+/// revision holds none; each root the policy names, by its name and path,
+/// with the digest of its file's bytes, in order by name; and beside them
+/// each member the policy lets claim a promotion, who are the approvers of
+/// a channel that names none
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedOver {
+    pub policy: Digest,
+    pub roots: Vec<RootFile>,
+    pub members: Vec<NamedSigner>,
+}
+
+impl SignedOver {
+    /// What a signature over a revision that holds no policy file is
+    /// about: the digest of no bytes, no root and no member.
+    pub fn nothing() -> SignedOver {
+        SignedOver {
+            policy: Digest::of(b""),
+            roots: vec![],
+            members: vec![],
+        }
+    }
+
+    /// The digests a signature is about: the policy's and its roots'.
+    pub fn digests(&self) -> PolicyDigests {
+        PolicyDigests {
+            policy: self.policy.clone(),
+            roots: self.roots.clone(),
+        }
+    }
 }
 
 pub trait Policy {
@@ -355,9 +612,9 @@ pub trait Policy {
 
     /// Every installation the policy at `revision` declares, ordered by
     /// component and then name, each with the channel it follows,
-    /// whether it waits, whom it waits on and its target with its own
-    /// settings as written; an empty list, never absent, where it
-    /// declares none.
+    /// whether it waits, whom it waits on, its target with its own
+    /// settings as written and its rules for agents' acts in force; an
+    /// empty list, never absent, where it declares none.
     fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>>;
 
     /// How long the repository at `revision` keeps its cache entries
@@ -376,6 +633,22 @@ pub trait Policy {
     /// reads them
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations>;
+
+    /// What a member's signature over the policy at `revision`, a landed
+    /// revision, is about: the policy file's digest, each root it names
+    /// with its path and its file's digest, and each member it lets claim
+    /// a promotion, read from the revision's tree and never from a
+    /// checkout; unreadable where the policy is
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver>;
+
+    /// The repository's first policy reached from `revision`, a landed
+    /// revision: the oldest revision on its first-parent line, `revision`
+    /// among them, whose policy lets a member claim a promotion; none,
+    /// never absent, where no revision on the line does. A revision whose
+    /// policy cannot be read lets no member claim one
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>>;
 }
 
 #[cfg(test)]
@@ -384,7 +657,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{arbitrary, round_trip, ComponentName};
+    use crate::{arbitrary, round_trip, ComponentName, SignerId};
 
     proptest! {
         /// Each answer of the policy a surface prints or a claim carries,
@@ -392,7 +665,7 @@ mod tests {
         /// channels in force and the givens held off with how each moves,
         /// how long cache entries are kept and what runs an apply, reads
         /// back from its JSON; and a channel is bound only to a channel of
-        /// its own component, and only where it moves bound
+        /// its own component, the one its `bound_to` names
         /// (a-channel-is-its-component-and-its-name,
         /// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
         #[test]
@@ -402,10 +675,11 @@ mod tests {
             channels in arbitrary::policy_channels(),
             keeping in arbitrary::keeping(),
             applied_by in arbitrary::applied_by(),
+            over in arbitrary::signed_over(),
         ) {
             for declared in channels.in_force.iter().chain(channels.held.iter().map(|h| &h.channel)) {
-                let bound = declared.bound_to();
-                prop_assert_eq!(bound.is_some(), matches!(declared.moves, Moves::Bound { .. }));
+                let bound = declared.bound_channel();
+                prop_assert_eq!(bound.as_ref().map(|to| &to.name), declared.bound_to.as_ref());
                 if let Some(to) = bound {
                     prop_assert_eq!(&to.component, &declared.channel.component);
                 }
@@ -415,7 +689,126 @@ mod tests {
             round_trip(channels);
             round_trip(keeping);
             round_trip(applied_by);
+            prop_assert_eq!(over.digests().policy, over.policy.clone());
+            round_trip(over);
         }
+    }
+
+    /// A gate's promotion policy is spelled `auto` or `manual`, and reads
+    /// back as the same policy
+    /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+    #[test]
+    fn a_promotion_policy_is_spelled_auto_or_manual() {
+        for (policy, word) in [
+            (PromotionPolicy::Auto, "auto"),
+            (PromotionPolicy::Manual, "manual"),
+        ] {
+            assert_eq!(serde_json::to_value(policy).unwrap(), json!(word));
+            assert_eq!(policy.to_string(), word);
+            round_trip(policy);
+        }
+    }
+
+    /// A declared channel names its policy, and its binding, the
+    /// installations it comes after and its prereleases only where it
+    /// has them, in the gate's words.
+    #[test]
+    fn a_declared_channel_is_written_in_the_gates_words() {
+        let lib =
+            |name: &str| ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name));
+        let beta = DeclaredChannel {
+            channel: lib("beta"),
+            policy: PromotionPolicy::Auto,
+            bound_to: None,
+            after: vec![],
+            prereleases: false,
+            followers_see: vec![],
+        };
+        assert_eq!(
+            serde_json::to_value(&beta).unwrap(),
+            json!({ "channel": { "component": "lib", "name": "beta" }, "policy": "auto" })
+        );
+        let stable = DeclaredChannel {
+            channel: lib("stable"),
+            policy: PromotionPolicy::Manual,
+            bound_to: Some(ChannelName::new("beta")),
+            ..beta.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&stable).unwrap(),
+            json!({
+                "channel": { "component": "lib", "name": "stable" },
+                "policy": "manual",
+                "bound_to": "beta",
+            })
+        );
+        assert_eq!(stable.bound_channel(), Some(lib("beta")));
+        assert!(beta.moves_on_publish() && !beta.moves_on_reports());
+        assert!(!stable.moves_on_publish() && !stable.moves_on_reports());
+        let eu = DeclaredChannel {
+            channel: lib("eu"),
+            policy: PromotionPolicy::Auto,
+            bound_to: Some(ChannelName::new("us")),
+            after: vec![InstallationName::new("us")],
+            prereleases: false,
+            followers_see: vec![],
+        };
+        assert!(!eu.moves_on_publish() && eu.moves_on_reports());
+        let canary = DeclaredChannel {
+            channel: lib("canary"),
+            prereleases: true,
+            ..beta.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&canary).unwrap()["prereleases"],
+            json!(true)
+        );
+        for declared in [beta, stable, eu, canary] {
+            round_trip(declared);
+        }
+    }
+
+    /// A channel's followers see the installations the policy names, in
+    /// its order, written as `followers_see` only where it names any; a
+    /// channel written before reads as one whose followers see none
+    /// (a-follow-carries-where-the-publisher-runs-each-version).
+    #[test]
+    fn the_installations_a_channels_followers_see_are_written_as_the_policy_names_them() {
+        let stable = DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new("stable")),
+            policy: PromotionPolicy::Manual,
+            bound_to: Some(ChannelName::new("beta")),
+            after: vec![],
+            prereleases: false,
+            followers_see: vec![
+                InstallationName::new("production"),
+                InstallationName::new("staging"),
+            ],
+        };
+        let json = serde_json::to_value(&stable).unwrap();
+        assert_eq!(
+            json["followers_see"],
+            json!(["production", "staging"]),
+            "{json}"
+        );
+        round_trip(stable.clone());
+
+        let none = DeclaredChannel {
+            followers_see: vec![],
+            ..stable.clone()
+        };
+        let json = serde_json::to_value(&none).unwrap();
+        assert!(json.get("followers_see").is_none(), "{json}");
+        round_trip(none.clone());
+
+        let before: DeclaredChannel = serde_json::from_value(json!({
+            "channel": { "component": null, "name": "stable" },
+            "policy": "manual",
+            "bound_to": "beta",
+        }))
+        .unwrap();
+        assert_eq!(before, none);
+        assert!(before.followers_see.is_empty());
     }
 
     #[test]
@@ -442,6 +835,50 @@ mod tests {
         );
     }
 
+    /// The policy for upstream packages reads back from its JSON still
+    /// marked as given, requiring a fetch asked of the package's
+    /// artifact, with the same signers
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    #[test]
+    fn an_upstream_policy_round_trips_through_json() {
+        let signer = |id: &str, kinds: Vec<ClaimKind>| NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("ssh-ed25519 {id}"),
+            kinds,
+            checks: vec![],
+            root: None,
+        };
+        let ci = signer("ci", vec![ClaimKind::Fetch]);
+        let laptop = signer("laptop", vec![ClaimKind::Provenance]);
+        let upstream = Required::Upstream {
+            claims: vec![RequiredClaim {
+                kind: ClaimKind::Fetch,
+                check: None,
+                installation: None,
+                signers: vec![ci.clone()],
+                asked_of: AskedOf::Every,
+            }],
+            given: true,
+            signers: vec![ci, laptop],
+        };
+        let json = serde_json::to_value(&upstream).unwrap();
+        assert_eq!(json["upstream"]["given"], json!(true), "{json}");
+        assert_eq!(
+            json["upstream"]["claims"][0]["kind"],
+            json!("fetch"),
+            "{json}"
+        );
+        assert!(
+            json["upstream"]["claims"][0].get("asked_of").is_none(),
+            "{json}"
+        );
+        assert_eq!(upstream.claims()[0].asked_of, AskedOf::Every);
+        assert_eq!(upstream.bound_to(), None);
+        assert!(upstream.promoted_by().is_empty());
+        assert_eq!(upstream.approvers(), None);
+        round_trip(upstream);
+    }
+
     #[test]
     fn an_installations_address_is_written_as_the_file_writes_it() {
         let staging = DeclaredInstallation {
@@ -452,6 +889,7 @@ mod tests {
             target: None,
             applied_by: None,
             address: Some(InstallationAddress::new("https://staging.acme.example")),
+            agents: AgentRules::default(),
         };
         let json = serde_json::to_value(&staging).unwrap();
         assert_eq!(
@@ -482,5 +920,103 @@ mod tests {
             .unwrap()
             .get("address")
             .is_none());
+    }
+
+    /// An installation's rules for agents' acts are written under
+    /// `agents`, `access` only where there is one, and read back the
+    /// same; an installation written before them reads as `manual`,
+    /// naming no approver and no access
+    /// (an-agents-act-passes-its-installations-rules).
+    #[test]
+    fn agents_rules_are_written_and_read_back() {
+        let cp = |name: &str| {
+            ChannelId::new(
+                Some(ComponentName::new("control-plane")),
+                ChannelName::new(name),
+            )
+        };
+        let production = DeclaredInstallation {
+            name: InstallationName::new("production"),
+            channel: cp("stable"),
+            waits: true,
+            approvers: vec![Team::new("@release")],
+            target: None,
+            applied_by: None,
+            address: None,
+            agents: AgentRules {
+                policy: PromotionPolicy::Manual,
+                approvers: vec![Team::new("@ops")],
+                access: Some(AccessTime::parse("1h").unwrap()),
+            },
+        };
+        let json = serde_json::to_value(&production).unwrap();
+        assert_eq!(
+            json["agents"],
+            json!({ "policy": "manual", "approvers": ["@ops"], "access": "1h" }),
+            "{json}"
+        );
+        round_trip(production.clone());
+
+        let staging = DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: cp("beta"),
+            waits: false,
+            approvers: vec![],
+            agents: AgentRules {
+                policy: PromotionPolicy::Auto,
+                approvers: vec![],
+                access: None,
+            },
+            ..production.clone()
+        };
+        let json = serde_json::to_value(&staging).unwrap();
+        assert_eq!(
+            json["agents"],
+            json!({ "policy": "auto", "approvers": [] }),
+            "{json}"
+        );
+        assert!(json["agents"].get("access").is_none(), "{json}");
+        round_trip(staging);
+
+        let before: DeclaredInstallation = serde_json::from_value(json!({
+            "name": "production",
+            "channel": { "component": "control-plane", "name": "stable" },
+            "waits": true,
+            "approvers": ["@release"],
+            "target": null,
+        }))
+        .unwrap();
+        assert_eq!(before.agents, AgentRules::default());
+        assert_eq!(before.agents.policy, PromotionPolicy::Manual);
+        assert_eq!(
+            serde_json::to_value(&before).unwrap()["agents"],
+            json!({ "policy": "manual", "approvers": [] })
+        );
+    }
+
+    /// An access is a whole number from 1 and `m` or `h`, at most one
+    /// hour, and gives its minutes
+    /// (a-yes-grants-temporary-access-for-one-task).
+    #[test]
+    fn agents_access_reads_its_form() {
+        for (text, minutes) in [("30m", 30), ("60m", 60), ("1h", 60)] {
+            let access = AccessTime::parse(text).unwrap();
+            assert_eq!(access.as_str(), text);
+            assert_eq!(access.minutes(), minutes, "{text}");
+        }
+        for text in ["2h", "61m", "99999999999m"] {
+            assert_eq!(
+                AccessTime::parse(text),
+                Err(AccessRefusal::PastTheHour),
+                "{text}"
+            );
+        }
+        for text in ["1d", "0m", "01m", "1 h", "h", ""] {
+            assert_eq!(
+                AccessTime::parse(text),
+                Err(AccessRefusal::Form),
+                "{text:?}"
+            );
+        }
     }
 }

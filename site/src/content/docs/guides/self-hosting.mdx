@@ -36,8 +36,9 @@ names the profiles a host binds.
   moving `beta` signed by main's workflow identity, which the policy
   names among its promoters, only for a version main's workflow built;
   and a member of your account signs the move of `stable` that
-  `timber promote` asks with their passkey, one its approvers name under
-  the root the policy names, and `timber promote --signed` records it.
+  `timber promote` asks with their passkey, a member the policy lets
+  claim a promotion under the root it names, and `timber promote
+  --signed` records it.
   No key on a host stands for a person.
   Every apply checks the move it runs. A machine an agent runs on writes
   the cache and quarantine, and moves no channel.
@@ -95,6 +96,12 @@ key = "~/.config/timber/signing"
 
 [credentials]                     # each a file holding only that credential, 118
 dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
+
+[cache.npm]                       # the pull-through cache's npm upstream: an npm registry
+upstream = "https://registry.npmjs.org"
+
+[cache.cargo]                     # and Cargo's: a sparse index, ending in /
+upstream = "sparse+https://index.crates.io/"
 ```
 
 With no file, and for each table a file leaves out, the host is bound
@@ -110,7 +117,7 @@ to the given ones (118):
   own refs then read. A checkout with several remotes and none of them
   `origin` answers every command unreadable, naming each remote and
   `[landing] remote`, the one line that picks one.
-- **The keeper**, which no table binds: timber's store for the
+- **The drive store**, which no table binds: timber's store for the
   command's drive, `--drive`, else `TIMBER_DRIVE`, else `local`, in
   `stores/timber_<drive>/` of timber's state folder,
   `~/.local/state/timber` or under `$XDG_STATE_HOME`, so a second
@@ -126,6 +133,16 @@ to the given ones (118):
   command signs nothing, `timber promote` among them.
 - **The credentials**: none, so an installation whose target names a
   credential is unreadable, naming it and the file.
+- **The upstreams**: none. An ecosystem the file names no
+  `[cache.<ecosystem>]` for is fetched from nowhere: sync and the
+  serving process read a public package of it from the registry where
+  another host kept one, and answer it absent otherwise, so a host
+  reaches no public registry of its own accord. `[cache.npm]` and
+  `[cache.cargo]` are the two the pull-through cache serves, each
+  holding `upstream` alone and no credential. A fetch keeps the package
+  with a `fetch` claim signed by the signer `[signing]` names, and by no
+  other: on a host whose file names no `[signing]`, a pin it would fetch
+  is unreadable naming `[signing]`, and no given host key is made for it.
 
 A file that names a table binds exactly what it names, and leaves the
 rest given: `[store] registry` alone writes under that registry's root and keeps
@@ -234,7 +251,8 @@ the repository's own refs. An empty file is no file.
 
 ### A registry's repositories
 
-The root holds every repository of the store, in three spaces (C.1 as
+The root holds every repository of the store, in three spaces, and a
+fourth for the public packages the pull-through cache keeps (C.1 as
 amended at `boomdrivedev/blueprints` f412008; record 0040, ADR 0023):
 
 - **The repository's own**, `<root>/<owner>/<name>`, one for each
@@ -254,11 +272,19 @@ amended at `boomdrivedev/blueprints` f412008; record 0040, ADR 0023):
   repository's own, the version its tag. A consumer finds a pin by its
   ecosystem, name and version alone, and reads the version's claims
   beside its index there (138).
+- **The upstream space**, `<root>/upstream/<ecosystem>/<name>`, one
+  repository per public package's name for the whole store, under no
+  repository's own, the version its tag. It holds each package the host's
+  pull-through cache fetched from an upstream: one artifact of the
+  upstream's bytes, its blobs and the `fetch` claim beside it, so every
+  host sharing the registry reads a package another host kept, and fetches
+  nothing. A pin the artifact space names is read from there first, so a
+  public package never stands for an owner's of the same name.
 
 Each name's repository holds what its tag reaches and the claims on
 it, so a credential, or a package's visibility, can be scoped to each
-apart (135). An owner written `artifact` is refused, since its own
-repository would sit in the artifact space. A checkout whose landing
+apart (135). An owner written `artifact` or `upstream` is refused,
+naming that space, since its own repository would sit in it. A checkout whose landing
 names no remote, or whose remote's address ends in no owner and name,
 still syncs, reading the artifact space, and cannot publish: every write
 is absent naming the landing's remote, and nothing is written.
@@ -270,10 +296,11 @@ by a creation template, Amazon ECR among them, refuses a push into a
 repository nobody made, and timber answers that refusal in the
 registry's words, naming the repository it was for, and asks nothing
 again. Before the first publish to such a registry, make repository
-creation templates applying on push to `<root>/artifact/` and to each
+creation templates applying on push to `<root>/artifact/`, to
+`<root>/upstream/` where a host's pull-through cache fetches, and to each
 publishing repository's `<root>/<owner>/<name>/`, its own among them, or
-one template applying to `<root>/` that covers both, or each repository
-by hand.
+one template applying to `<root>/` that covers them all, or each
+repository by hand.
 
 A template that sets resource tags on the repositories it makes names a
 role that may tag them: on ECR, a template naming tags and no role makes
@@ -286,7 +313,9 @@ A credential needs to write only where its job writes:
 - a publishing host writes the repository's own, its components'
   repositories and `<root>/artifact/`;
 - a promotion writes the channel's component's repository, for the
-  channel's tag, and each repository holding the index, for its claim.
+  channel's tag, and each repository holding the index, for its claim;
+- a sync that fetches a public package writes the repository's own and
+  `<root>/upstream/`, and a sync that fetches nothing writes nothing.
 
 So a credential scoped to one component's repository makes that
 component's versions and moves its channels and no other component's.
@@ -502,7 +531,7 @@ kinds = ["provenance"]
 
 [signers.box]
 ssh = "ssh-ed25519 BBBB…"
-kinds = ["verdict"]
+kinds = ["verdict", "fetch"]
 checks = ["cli:test", "core:test"]       # by the landing's names (116)
 
 [signers.main]                   # main's CI job, by its workflow identity
@@ -525,6 +554,9 @@ require = [
 [layout]
 require = [{ kind = "provenance", signers = ["main", "laptop"] }]
 
+[upstream]                       # public packages, read through the pull-through cache
+require = [{ kind = "fetch", signers = ["box"] }]
+
 # A line under stable, which every component is given: a verdict of
 # core:test after the claims each version requires.
 [channels.stable]
@@ -544,6 +576,18 @@ name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
 a checkout (65).
 
+`[upstream]` is the policy for public packages, the ones a layout reads
+through the host's pull-through cache rather than from the owner's own
+versions. It holds `require` alone, in `[layout]`'s form, each claim
+asked of the package's one artifact, and a public package is judged
+under it and never under `[layout]`. A file that writes no `[upstream]`
+is given one claim: a `fetch` by every signer whose `kinds` name
+`fetch`, and by none where none does, so a host reads the fetch through
+its own trusted signers and consumes what it fetched itself. A `fetch`
+is required under `[upstream]` alone: no version of the owner's carries
+one, so a `fetch` in `[acceptance]`, `[layout]` or a channel's table is
+unreadable naming its table.
+
 ### Roots and members
 
 A person is a member of an account, and signs with a passkey on their
@@ -558,9 +602,6 @@ trusted_root = ".config/timber/roots/acme.json"
 [signers.chuck]
 passkey = "mbr_7Q2@acme"
 kinds = ["promotion"]
-
-[channels.stable]
-approvers = ["chuck"]
 ```
 
 `[roots.<name>]` names one trusted root by `trusted_root`, the path,
@@ -587,8 +628,8 @@ was signed (143).
 
 A member signs a person's move alone. A member is never a promoter, so
 no member signs the policy's move of any channel, whatever its line
-names; and only a member signs a person's move, so `approvers` names
-members. timber never signs as a
+names; and only a member signs a person's move. A channel's `approvers`
+names teams of the account, never a member. timber never signs as a
 member: a member's yes is their own passkey's signature over the move.
 
 ### The channels
@@ -597,11 +638,12 @@ The given channels are a policy fragment shipped with timber, written
 in the policy file's own form and laid beneath your file (C.10):
 
 ```toml
-[channels.beta]             # moves on each release, at timber follow
-on_each_publish = true
+[channels.beta]             # auto: moves on each release, at timber follow
+policy = "auto"
 
-[channels.stable]           # takes only a version beta has held
-bound_to = "beta"
+[channels.stable]           # manual: a person's move,
+policy = "manual"
+bound_to = "beta"           # to a version beta has held
 ```
 
 So every component has `beta` and `stable` with no line written,
@@ -628,7 +670,7 @@ require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 
 ```toml
 [channels.edge]             # a channel of your own, below
-on_each_publish = true
+policy = "auto"
 
 [channels.stable]           # the same line rebinds stable to edge
 bound_to = "edge"
@@ -637,64 +679,84 @@ bound_to = "edge"
 prereleases = true
 ```
 
-`on_each_publish` and `bound_to` say together how a channel moves, so
-writing either replaces both, and the fragment's `prereleases` with them
-unless you write your own (37). A channel that follows each publish
-takes the releases the version rule makes, and prereleases too only
-where its line says `prereleases = true`; `prereleases` under a channel
-that does not follow each publish is unreadable naming it. A line never
+```toml
+[channels.stable]           # stable follows beta on its own
+policy = "auto"
+```
+
+A channel's table spells its gate with `require`, `policy` and
+`approvers`, beside `bound_to` and `prereleases`, the words every tool
+of the family spells a gate with. `policy` is `auto` or `manual`, and
+`auto` where the table in force writes none, as an installation's is:
+an auto channel moves at `timber follow` once the claims it requires
+are there, and a manual one waits for a person's move. Any other word
+is unreadable naming the table and the word. Each key you write
+replaces the fragment's alone, so `policy = "auto"` under `stable` keeps
+it bound to `beta`, and it moves at each `timber follow` that moves
+`beta`; the fragment's `prereleases` is left out where your line makes
+the channel manual or binds it and writes no `prereleases` of its own.
+An auto channel bound to no other takes the releases the version rule
+makes, and prereleases too only where its line says
+`prereleases = true`; `prereleases` under a manual channel, or under one
+bound to another, is unreadable naming the table and the key, since
+such a channel takes no version from a publish of its own choosing (37).
+`on_each_publish`, the key of before, is unreadable naming the table and
+saying that `policy` takes its place: write `policy = "auto"` for a
+channel that took each publish, and `policy = "manual"` for one that
+waited for a person. A line never
 widens who signs a given channel's move: a signer it names for a
 promotion is a claim the version must carry, and the promoters stay the
 signers but members `[signers]` lets claim one. Bindings that come round to where they began are unreadable
 naming a table, since no version could reach the channel.
 
-`approvers` under a channel names who may sign a person's move of it,
-members `[signers]` lists by `passkey` that may claim a `promotion`;
-with none named, any member that may claim one may (129). An approver
-that may not claim a promotion is unreadable naming the table and the
-name, and so is one that is no member, a host key's or a key service's,
-since a person's move counts only through a member's signature. You
-write it on the channel you mean, or on a manual installation for the
-channel that installation makes, never under a channel an installation
-makes. It narrows who signs a person's move and never widens it, and an
-empty list is unreadable, since it would read as naming no one:
+`approvers` under a manual channel names the teams of the account whose
+members alone may sign a person's move of it, each written `@<name>`;
+with none named, any member `[signers]` lets claim a `promotion` may
+(129). A file names a team and never a person, so an approver that is
+no team, a `[signers]` name or a member id, is unreadable naming the
+table and the name. timber reads no team's members, so a channel that
+names teams counts no member's signature, and a person's move of it is
+refused naming its teams. `approvers` under an auto channel is
+unreadable naming the table and the key, since only a manual channel
+waits for an approval: any member that may claim a promotion signs a
+person's move of an auto channel, the way a wrong move is undone (34).
+You write it on the channel you mean, or on a manual installation for
+the channel that installation makes, never under a channel an
+installation makes. It narrows who signs a person's move and never
+widens it, and an empty list is unreadable, since it would read as
+naming no one:
 
 ```toml
-[signers.chuck]
-passkey = "mbr_7Q2@acme"
-kinds = ["promotion"]
-
-[signers.dana]
-passkey = "mbr_9D4@acme"
-kinds = ["promotion"]
-
-[channels.stable]           # only chuck may move stable by hand
-approvers = ["chuck"]
+[channels.stable]           # only a member of @release may move stable by hand
+approvers = ["@release"]
 ```
 
 A channel of your own is a table under a name the fragment does not
-hold, and moves as it says:
+hold, naming its `policy`, and moves as it says:
 
 ```toml
 [channels.edge]
-on_each_publish = true      # moves on each release, at timber follow
+policy = "auto"             # moves on each release, at timber follow
 
 [channels.next]
-bound_to = "beta"           # takes only what beta has held
+policy = "manual"           # a person's move,
+bound_to = "beta"           # to a version beta has held
 
-[channels.rc]               # moves by a person's move alone
+[channels.rc]               # a person's move, to any version
+policy = "manual"
 require = [{ kind = "promotion", signers = ["main"] }]
 
 [channels.nightly]
-on_each_publish = true      # moves on each version,
+policy = "auto"             # moves on each version,
 prereleases = true          # prereleases too
 ```
 
 A channel declared by hand is promoted by the signers but members its
-`require` names that may claim `promotion`, as `main` may above. A
-table naming
-both `on_each_publish` and `bound_to` is unreadable, since a bound
-channel takes no version from a publish (37).
+`require` names that may claim `promotion`, as `main` may above. A table
+that names no `policy` is auto, so a channel that waits for a person
+names `policy = "manual"`. A table naming both `bound_to` and
+`prereleases` is unreadable, since a bound channel takes no version
+from a publish of its own choosing (37).
 
 Each channel belongs to one component and names only its versions
 (125). Where the repository declares no component, a channel is
@@ -708,7 +770,7 @@ has its own `beta` and `stable`, and a channel is
 require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 
 [channels.web.nightly]
-on_each_publish = true
+policy = "auto"
 ```
 
 A channel is bound only to another of its own component in force (37).
@@ -716,29 +778,32 @@ A table of the other form, one under a component the file does not
 declare, or one naming a component with `component = "<name>"`, is
 unreadable naming the table and the form to use.
 
-An installation's words make channels too. `policy = "manual"` gives the
-installation a channel of its own, named for it and bound to the channel
-it names, so it waits on a promotion (41, 97); `after` gives it one bound
-to the channel the installations it names follow:
+An installation's words make channels too, each taking its
+installation's policy. `policy = "manual"` gives the installation a
+channel of its own, named for it, manual and bound to the channel it
+names, so it waits on a promotion (41, 97); `after` gives it one, auto
+and bound to the channel the installations it names follow:
 
 ```toml
 [installations.us]
 channel = "stable"
-policy = "manual"           # makes us, bound to stable
-approvers = ["chuck"]       # only chuck may say yes to us
+policy = "manual"           # makes us, manual and bound to stable
+approvers = ["@release"]    # only a member of @release may say yes to us
 
 [installations.eu]
 channel = "stable"
-after = ["us"]              # makes eu, bound to us
+after = ["us"]              # makes eu, auto and bound to us
 ```
 
 These are listed like a channel of your own and are promoted by the
 signers but members `[signers]` lets claim a promotion, as a given
 channel is. Who
 may say yes to a manual installation is its own `approvers`, which the
-channel it makes takes as who may sign a person's move of it. A line under a made channel adds claims; one that
-changes how it moves, or names `approvers`, is unreadable naming its
-table, since the installation's words say both.
+channel it makes takes as who may sign a person's move of it. A line
+under a made channel adds claims and may restate its `policy` and its
+`bound_to`; one that names another policy or binding, `prereleases`, or
+`approvers` is unreadable naming its table, since the installation's
+words say how it moves and who may say yes.
 
 An installation's table holds `channel`, `policy`, `after`, `target`,
 and `approvers` where the installation is manual, and no other key: a
@@ -756,18 +821,112 @@ to the version the installations it names last reported they run, never
 at an apply, as [the targets page](/guides/integrations/targets/#an-installation-after-another)
 says.
 
-The policy lists a repository's channels, each with its component and
-how it moves, read the same way as the policy for one channel, so the
-two never disagree (131).
+Another drive may follow a repository's channel, and a follow names one
+channel. Each version a follow carries names where the publisher runs
+it, and since when, on the installations that channel lists in
+`followers_see` alone: a public repository's followers see no other
+installation, and the named drives that follow a private repository see
+every installation, whatever the list says.
+
+```toml
+[installations.production]
+channel = "stable"
+
+[installations.staging]
+channel = "beta"
+
+[channels.stable]           # stable's followers see both, in this order
+followers_see = ["production", "staging"]
+```
+
+A follower of `stable` here sees `staging`, which follows `beta`, run a
+version before `stable` takes it; a follower of `beta`, whose table
+names no `followers_see`, sees none. `followers_see` is a list of
+installations of the channel's component, each by its name, kept in the
+order written, each once. You may write it on a given, on a channel of
+your own or on a line under a channel an installation makes, and a
+table naming it alone is a channel's. A value that is no list, or a
+list holding anything but a name, is unreadable naming the table and
+`followers_see`; a name that is no installation of the channel's
+component the file declares is unreadable naming the table,
+`followers_see` and the name (C.10). It moves no channel, judges no
+claim and applies nothing: a move, a check, an apply and a publish read
+none of it. The givens name none, since a fragment knows no
+repository's installations, and a fragment's table naming it is
+unreadable. `timber status` is the publisher's own read, and shows
+every installation, listed or not.
+
+The drive's store records the list with each channel of a landing's
+policy once timber writes version 3 of its store. Until then the store
+holds no list, so no follower sees one.
+
+The policy lists a repository's channels, each with its component, its
+policy, its binding and the installations its followers see, read the
+same way as the policy for one channel, so the two never disagree
+(131).
+
+### A change of who signs
+
+A commit that lands changes the policy, and every part of it counts as
+it lands but one: who signs a person's move of a channel. timber counts
+a person's move through the channel's counted approvers, those of the
+policy it counts for that channel, never simply the landed head's, so a
+commit alone never widens who signs.
+
+The counted policy starts at the repository's first policy: the oldest
+revision on the branch's first-parent line whose policy lets a member
+claim a promotion. Its approvers count as it lands; before it, no
+person's move of any channel counts. A side branch's commit counts only
+through the merge that brings it onto the line.
+
+A later policy counts for a channel as it lands where its approvers of
+that channel are the counted ones: the same teams in any order, or,
+where the channel names none, the same members in any order, each
+listed by the same member id under a root of the same name whose file
+holds the same bytes. Otherwise the change waits until a member among
+the counted approvers signs it. A member added or removed, one listed
+by another member id, a root file of a member replaced, and a team
+added or removed are each such a change. A channel that names no
+approvers has the members the policy lets claim a promotion as its
+approvers, and so does a channel a policy does not declare, so a
+channel declared later with teams of its own is a change too. Counted
+approvers that are teams hold no member timber reads, so no signed
+change moves them. With `stable` naming no approvers and `chuck` its
+one member:
+
+```toml
+[signers.alice]             # a commit lets alice claim a promotion,
+passkey = "mbr_4K8@acme"    # counted once chuck signs the change
+kinds = ["promotion"]
+```
+
+While the change waits, each check counts a person's move of `stable`
+through `chuck` alone and names the change: the ask and the record of
+`timber promote`, and each apply. A move `alice` signs is refused,
+naming the change that waits and who may sign it; a move `chuck` signs
+counts. `timber policy` shows each channel's counted approvers as who
+signs for a person, and beneath the channels each change that waits:
+the head's revision, the policy's digest, who it adds, removes or
+changes, and who may sign it. A member signs the change as they sign a
+move, with their passkey, and `timber policy --signed` records it (see
+the signers' page). Signed changes count in the order timber's store
+for the drive holds them, each over a landed revision after the counted
+one; each check reads them from the store and calls no service.
+
+Every other part of the policy counts as it lands: a claim a channel
+requires, a binding, a promoter, an installation and the channel it
+follows.
 
 ### What is in force
 
 `timber policy` shows the one table in force at the branch's landed
 head, the givens beside your own lines: what acceptance and a layout
-require, then every channel in force, with how it moves, whether it
-takes prereleases, the claims its versions must carry, its promoters
-and who may sign a person's move of it, each member with its member id
-and its root. Beneath them, under `held off`, it shows each
+require, then every channel in force, with its policy, `auto` or
+`manual`, the channel it is bound to, whether it takes prereleases, the
+claims its versions must carry, its promoters
+and who may sign a person's move of it: the teams it names, whose
+members timber does not read, so none counts, or, where it names none,
+any member that may claim a promotion. Beneath them, under `held off`, it shows each
 given you have not switched on, with how it would move and the line that
 switches it on, so a channel left off is seen one line away (C.10). The
 fragment timber ships holds none off, so it shows no `held off` part. The
@@ -787,14 +946,14 @@ layout
   the policy (policy file) holds no policy for layout in .config/timber.toml
 
 channels
-  beta, each publish
+  beta, auto
     requires no claim
     promoted by main
     signed for a person by any member that may claim a promotion
-  stable, bound to beta
+  stable, manual, bound to beta
     requires verdict of core:test by box, of built artifacts alone
     promoted by main
-    signed for a person by chuck (member mbr_7Q2 under acme)
+    signed for a person by a member of @release, and timber reads no team's members, so no one counts
 ```
 
 `--branch` names another governed branch, and `--json` prints the
@@ -806,12 +965,22 @@ both, before the policy is read.
 
 There is no gate. Main's CI job runs `timber follow <version>` as a step
 of its own after `timber publish`, and that is the policy's move: it
-moves `beta`, and every channel of yours with `on_each_publish = true`,
-of the version's component and of no other, a prerelease only those
+moves `beta`, and every auto channel of yours, of the version's
+component and of no other, a prerelease only those
 that take prereleases, each signed by the host's signer, main's CI
 job's workflow identity, which the channel's policy must name among its
 promoters (125, C.9, C.10). A publish moves no channel and tells
 nothing to move one.
+
+An auto channel bound to another moves in the same run, after the
+channel it is bound to, to the version where that channel's chain holds
+it, prerelease or not: an auto `stable` bound to `beta` moves to each
+version `beta` takes, once the claims `stable` requires are there.
+Where the bound channel's chain never held the version, as a manual
+`stable` no person has moved to it, the channel is left unanswered and
+nothing is recorded of it; a later `timber follow` of that version moves
+it once the bound channel holds it. A manual channel never moves at
+`timber follow`.
 
 The policy's move counts only where main's workflow made it and built
 the version. Its own signature must be made in a run on the governed
@@ -850,7 +1019,7 @@ The move's claim names `ci` as its asker's kind and the publish as its
 cause, the version's revision and the index its name resolved to. Once
 signed, the move is told as every apply tells it, its signature through
 the promoters and the run it was made in, and only then held in the
-ledger, before the channel's name moves; a move no apply would count,
+promotion chain, before the channel's name moves; a move no apply would count,
 as one a host signs as a name whose identity it does not hold, is
 refused, and nothing is appended. A channel the host's signer may not
 promote is refused naming the signer and the promoters, before
@@ -912,13 +1081,14 @@ appends nothing, and asked again it answers the same move but for its
 moment.
 
 A member signs the statement with their passkey on their own device,
-one of the channel's approvers, or, where it names none, a member the
-policy lets claim a promotion, under the root the policy names (see
-Roots and members above). Their signature is a Sigstore bundle.
+a member the policy lets claim a promotion, under the root the policy
+names (see Roots and members above); a channel whose approvers are
+teams counts no member's signature, and its ask is refused naming its
+teams. Their signature is a Sigstore bundle.
 
 `timber promote --signed yes.sigstore.json` records it. It checks the
 signed move as each apply would, its signature through the channel's
-approvers under the root at the landed head, a member's alone, made in
+counted approvers under the root at the landed head, a member's alone, made in
 no CI job's run, and judges the version at the landed head, so a policy
 that landed after the ask binds it; a move a key signed for a person is
 refused naming the signer, saying a person's move is signed by a member
@@ -1092,12 +1262,14 @@ concurrency:
 
 permissions:
   contents: write # the version's tag (22)
-  id-token: write # the store's role, and each signature's certificate, by OIDC
+  id-token: write # the store's role, the drive's sync token, and each signature's certificate, by OIDC
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     environment: timber
+    env:
+      TIMBER_DRIVE: ${{ vars.TIMBER_DRIVE }} # the drive whose store the job's records sync with
     steps:
       - uses: actions/checkout@v5
         with:
@@ -1134,7 +1306,7 @@ jobs:
           EOF
           "$RUNNER_TEMP/timber" publish "$GITHUB_SHA" --json | tee "$RUNNER_TEMP/publish.json"
       # The policy's move, a step of its own: each version the publish
-      # offered moves the channels that follow each publish.
+      # offered moves the auto channels.
       - name: Follow the publish
         run: |
           jq -r '.value.components[]
@@ -1194,7 +1366,7 @@ keep_days = 14
 `timber prune` removes each entry pushed longer ago than that, read
 from the policy at the branch's landed head, and nothing else: no
 version, claim or channel's name, no tag of the repository and no
-ledger (54, 22, 34). timber starts nothing, so a scheduled workflow of
+promotion chain (54, 22, 34). timber starts nothing, so a scheduled workflow of
 the repository's own runs it, with a full checkout of the branch and the
 landing's records, as the publish workflow has. On GitHub's registry
 the job's own token removes the entries:
@@ -1285,9 +1457,9 @@ fills the cache again (54, 135).
 A team needs a registry its hosts share and a signer bound to each
 identity rather than a file that travels. There is no gate to host:
 main's CI job holds the key the policy names among the promoters of
-`beta`, and runs `timber follow` after its publish; a person holds a key
-the policy names among `stable`'s approvers, and moves it with `timber
-promote`. Each developer's laptop and each agent host pushes to
+`beta`, and runs `timber follow` after its publish; a person holds a
+passkey the policy lists as a member that may claim a promotion, and
+moves `stable` with `timber promote`. Each developer's laptop and each agent host pushes to
 quarantine with a signer the policy admits for that, and none of them
 moves a channel. Installations subscribe to the channels and converge
 through the [targets](/guides/integrations/targets/) the
@@ -1299,8 +1471,8 @@ repository binds, each apply checking the move it runs.
   no copy.
 - Every signature: made by a signer you hold, bound to an identity you
   issued.
-- Every ledger entry: promotions are signed records in your store, and a
-  rollback is one more.
+- Every promotion chain: promotions are signed records in your store,
+  and a rollback is one more.
 - Every policy: a file in your repository, at the revision that landed.
 - Nothing hosted: no account with anyone, no service in the path from a
   landing to an installation.

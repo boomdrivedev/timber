@@ -1,0 +1,5 @@
+# Prereleases on a manual channel bound to none, which takes no version
+# from a publish.
+[channels.edge]
+policy = "manual"
+prereleases = true

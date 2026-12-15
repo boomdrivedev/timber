@@ -43,6 +43,6 @@ pub const PARTS: &[(&str, &[u16])] = &[
     ("B.5 The policy", &[82, 83, 131, 136]),
     ("B.6 A projection", &[84, 85, 86, 87, 137, 140]),
     ("B.7 A target", &[88, 89, 90, 91, 126]),
-    ("B.8 The ledger", &[120, 121, 122]),
+    ("B.8 The ledger", &[120, 121, 122]), // The statement's own heading.
     ("B.9 Binding the contracts", &[92, 118, 130, 93]),
 ];

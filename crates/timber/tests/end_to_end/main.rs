@@ -28,12 +28,15 @@ mod npm;
 mod ports;
 mod registry;
 mod scratch;
+#[path = "../upstream/mod.rs"]
+mod upstream;
 
 mod adapter;
 mod build_moon;
 mod build_stamp;
 mod cargo_projection;
 mod cargo_served;
+mod ci_job;
 mod clan_push;
 mod cli;
 mod follow;
@@ -46,6 +49,7 @@ mod nix_cache;
 mod npm_projection;
 mod npm_served;
 mod policy_file;
+mod policy_signed;
 mod pool_run_publish;
 mod promote;
 mod prune;

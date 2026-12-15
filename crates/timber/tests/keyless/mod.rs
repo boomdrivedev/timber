@@ -1,5 +1,6 @@
 //! A Sigstore instance in the test's own process, on a loopback port: a
-//! GitHub Actions job's token endpoint, a certificate authority that
+//! GitHub Actions job's token endpoint, whose tokens name the audience
+//! they are asked for, a certificate authority that
 //! issues for the token's claims with the run's extensions and an
 //! embedded certificate timestamp, and a log that answers each entry with
 //! its inclusion proof, a signed checkpoint and a signed entry timestamp,
@@ -746,9 +747,15 @@ fn token(target: &str, headers: &BTreeMap<String, String>, state: &Mutex<State>)
     if headers.get("authorization").map(String::as_str) != Some(&format!("bearer {BEARER}")) {
         return (401, json!({ "message": "not the job's bearer" }));
     }
-    if !target.contains("audience=sigstore") {
+    // The audience the job asks for: Sigstore's for a signature, the
+    // cloud's origin for the trade of a store's sync token.
+    let query = target.split_once('?').map_or("", |(_, query)| query);
+    let Some(audience) = url::form_urlencoded::parse(query.as_bytes())
+        .find(|(name, _)| name == "audience")
+        .map(|(_, value)| value.into_owned())
+    else {
         return (400, json!({ "message": "no audience asked" }));
-    }
+    };
     let mut s = state.lock().unwrap();
     s.tokens += 1;
     let at = now().saturating_sub(s.ago).as_secs();
@@ -756,7 +763,7 @@ fn token(target: &str, headers: &BTreeMap<String, String>, state: &Mutex<State>)
     let claims = json!({
         "iss": s.issuer,
         "sub": format!("repo:{REPOSITORY}:ref:{}", run.reference),
-        "aud": "sigstore",
+        "aud": audience,
         "exp": now().as_secs() + 300,
         "iat": at,
         "job_workflow_ref": format!("{WORKFLOW}@{}", run.reference),

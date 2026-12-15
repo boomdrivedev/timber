@@ -1,0 +1,10 @@
+[channels.beta]
+policy = "auto"
+
+[channels.stable]
+policy = "manual"
+bound_to = "beta"
+followers_see = ["production"]
+
+[cache]
+keep_days = 30

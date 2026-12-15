@@ -1,6 +1,6 @@
-//! An installation's newest report read from the reports the keeper holds,
+//! An installation's newest report read from the reports the drive store holds,
 //! over the fakes: one property over every record of reports, and the
-//! keeper's reports as last read never acted on
+//! drive store's reports as last read never acted on
 //! (a-pushed-machines-report-is-a-claim-beside-its-version). The newest
 //! report across a rollback is the conformance suite's scenario.
 
@@ -11,9 +11,9 @@ use proptest::prelude::*;
 use timber_core::{newest, Newest, Reported};
 use timber_fakes::{FakeSigner, Fakes};
 use timber_seams::{
-    ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, InstallationName,
-    InstallationReport, Ledger, Made, NamedSigner, Record, Revision, Seam, SeamError, SeamResult,
-    Signer, SignerId, Source, Version, Why,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, InstallationName,
+    InstallationReport, Made, NamedSigner, Record, Revision, Seam, SeamError, SeamResult, Signer,
+    SignerId, Source, Version, Why,
 };
 
 /// The signer the policy lets claim a report.
@@ -73,7 +73,7 @@ enum By {
     Kms,
 }
 
-/// One report an apply made and the keeper recorded.
+/// One report an apply made and the drive store recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Applied {
     by: By,
@@ -110,7 +110,7 @@ fn made() -> impl Strategy<Value = Applied> {
 }
 
 /// `made`'s report, signed as its signer signs, recorded through the
-/// keeper as an apply records it; the report and its envelope's digest.
+/// drive store as an apply records it; the report and its envelope's digest.
 fn kept(fakes: &Fakes, made: &Applied) -> Newest {
     let version = if made.second { "0.2.0" } else { "0.1.0" };
     let report = Reported {
@@ -141,7 +141,7 @@ fn kept(fakes: &Fakes, made: &Applied) -> Newest {
         }
     }
     fakes
-        .ledger
+        .drive_store
         .record(&Record::Report(InstallationReport {
             installation: report.installation.clone(),
             component: report.component.clone(),
@@ -196,7 +196,7 @@ impl Signer for KeyService {
 }
 
 proptest! {
-    /// Whatever reports the keeper holds, an installation's newest is told
+    /// Whatever reports the drive store holds, an installation's newest is told
     /// from its own reports alone, of its installation and component, the
     /// latest by the moment its apply names, never by the machine's clock,
     /// the later recorded where two name one moment; each told in that
@@ -290,7 +290,7 @@ proptest! {
 }
 
 #[test]
-fn reports_the_keeper_answers_as_last_read_are_unreadable_naming_the_store_in_its_words() {
+fn reports_the_drive_store_answers_as_last_read_are_unreadable_naming_the_store_in_its_words() {
     let fakes = Fakes::new();
     kept(
         &fakes,
@@ -305,10 +305,10 @@ fn reports_the_keeper_answers_as_last_read_are_unreadable_naming_the_store_in_it
     );
     let reporters = [named(DEPLOYER, &[ClaimKind::Report])];
     assert!(newest(&fakes.seams(), &srv(), &lib(), &reporters).is_ok());
-    fakes.ledger.unreachable(WORDS);
+    fakes.drive_store.unreachable(WORDS);
     match newest(&fakes.seams(), &srv(), &lib(), &reporters) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger);
+            assert_eq!(u.source.seam, Seam::DriveStore);
             assert!(u.what.contains("as last read"), "{}", u.what);
             assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
         }

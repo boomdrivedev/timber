@@ -281,13 +281,12 @@ for no claim and no check.
 ### Requirement: A move's signer is one the channel's policy names for its kind
 
 Each check SHALL count a move only where its signer is on the list the
-channel's policy names for the move's kind, and otherwise SHALL refuse
-it naming the signer and that list (9,
-`a-channel-move-is-signed-by-whoever-makes-it`): for `ci`, the
-promoters, with a cause that fits how the channel moves; for `person`,
-the approvers, or each member the policy lets claim a promotion where it
-names none, never of a channel an `after` makes. A move that names no
-asker's kind SHALL count through no list.
+channel's policy names for its kind, else refuse it naming the signer
+and the list (9, `a-channel-move-is-signed-by-whoever-makes-it`): for
+`ci`, an auto channel's promoters, its cause a publish, or reports where
+an `after` makes the channel; for `person`, the members that may claim a
+promotion, none where the channel names teams, and never of a channel
+an `after` makes. A move naming no asker's kind counts through none.
 
 #### Scenario: The policy's move by a signer that is no promoter
 
@@ -296,22 +295,27 @@ asker's kind SHALL count through no list.
 
 #### Scenario: A cause that does not fit how the channel moves
 
-- **WHEN** `stable` moves by a promotion alone, and the head of its chain is a move naming `ci` with a publish as its cause, signed by one of `stable`'s promoters
-- **THEN** an apply of an installation on `stable` is refused naming the cause and that `stable` follows no publish, and the target is asked to apply nothing
+- **WHEN** `stable` is manual, and the head of its chain is a move naming `ci` with a publish as its cause, signed by one of `stable`'s promoters
+- **THEN** an apply of an installation on `stable` is refused naming the cause and that `stable` is manual, and the target is asked to apply nothing
+
+#### Scenario: The policy's move of an auto channel bound to another
+
+- **WHEN** `stable` is auto and bound to `beta`, and the head of its chain is a move naming `ci` with a publish as its cause, signed by one of `stable`'s promoters
+- **THEN** the check of the move's signer counts it, and the check goes on to where it moves from
 
 #### Scenario: A person's move by an approver
 
-- **WHEN** `[channels.stable]` names `approvers = ["chuck"]`, a member under `acme`, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `chuck` signed
-- **THEN** `stable` moves, its claim the one `chuck` signed, naming `person` as its asker's kind
+- **WHEN** `[channels.stable]` names `approvers = ["@release"]`, `chuck`, a member under `acme` that may claim a promotion, is a member of `@release` in the account, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `chuck` signed
+- **THEN** the promotion is refused naming `stable` and the team `@release`, and nothing is appended
 
 #### Scenario: A person's move by a promoter who is no approver
 
-- **WHEN** `[channels.stable]` names `approvers = ["chuck"]`, and `timber promote --signed` is given a move of `stable` that `main`, one of `stable`'s promoters, signed
+- **WHEN** `stable` names no approvers, `chuck` is the one member that may claim a promotion, and `timber promote --signed` is given a move of `stable` that `main`, one of `stable`'s promoters, signed
 - **THEN** the promotion is refused naming `main` and `chuck`, and nothing is appended
 
 #### Scenario: A person's move by a member who is no approver
 
-- **WHEN** `[channels.stable]` names `approvers = ["chuck"]`, and `timber promote --signed` is given a move of `stable` that `dana`, another member under `acme`, signed
+- **WHEN** `stable` names no approvers, `chuck` is the one member that may claim a promotion, and `timber promote --signed` is given a move of `stable` that `dana`, another member under `acme` that may claim none, signed
 - **THEN** the promotion is refused naming `dana` and `chuck`, and nothing is appended
 
 #### Scenario: A person's move where the channel names no approvers
@@ -336,7 +340,7 @@ asker's kind SHALL count through no list.
 
 #### Scenario: A promoter's move that names no kind, of a channel that waits on a person
 
-- **WHEN** `stable` names `desk` as its one approver and `main` as its promoter, and the head of its chain names no asker's kind and is signed by `main` in a run on the governed branch
+- **WHEN** `stable` is manual, names no approvers, lets `desk` alone among members sign a person's move of it and `main` as its promoter, and the head of its chain names no asker's kind and is signed by `main` in a run on the governed branch
 - **THEN** an apply of an installation on `stable` is refused naming the head's claim, `main` and that it names no asker's kind, and the target is asked to apply nothing
 
 ### Requirement: A move's claim names its asker's kind
@@ -481,7 +485,7 @@ move naming it and why (13, 28).
 
 #### Scenario: A person's move asks no build record
 
-- **WHEN** `stable` is bound to `beta`, and a person's move of `stable` by its approver `chuck`, a member, names a version `beta` has held, whose artifacts carry `main`'s provenance
+- **WHEN** `stable` is bound to `beta`, and a person's move of `stable` by `chuck`, a member that may sign it, names a version `beta` has held, whose artifacts carry `main`'s provenance
 - **THEN** the check asks no run of the version's provenance, and judges the version against the claims the policy requires
 
 ### Requirement: A person's move is made in no CI job's run
@@ -501,12 +505,12 @@ before its run is asked (`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A member's signature told as made in a run
 
-- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, `stable`'s approver and a member, signed, and the signer seam tells it as made in a run on `main`
+- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, a member that may sign a person's move of `stable`, signed, and the signer seam tells it as made in a run on `main`
 - **THEN** an apply of an installation on `stable` is refused naming `chuck` and the run, and the target is asked nothing
 
 #### Scenario: A person's key
 
-- **WHEN** a policy declared by hand names `desk`, listed by a host key, as `stable`'s approver, and the head of `stable`'s chain is a `person` move `desk` signed
+- **WHEN** a policy declared by hand lets `desk`, listed by a host key, sign a person's move of `stable`, which names no approvers, and the head of `stable`'s chain is a `person` move `desk` signed
 - **THEN** the check refuses it naming `desk` and `stable`, saying a person's move is signed by a member
 
 ### Requirement: A move is told before it is appended
@@ -514,7 +518,7 @@ before its run is asked (`only-the-gate-accepts-or-promotes`).
 `timber follow` SHALL tell each move it signs, and `timber promote
 --signed` the move a member signed that it is given, through the signer
 seam, through the list its kind names, with its run where its kind is
-`ci`, before the ledger is asked to append it. A move that would not
+`ci`, before the drive store is asked to append it. A move that would not
 count SHALL be refused as a check of it at an apply would be, and
 nothing SHALL be appended, attached or moved for it (35, core.6).
 
@@ -531,7 +535,7 @@ nothing SHALL be appended, attached or moved for it (35, core.6).
 #### Scenario: A member's move recorded
 
 - **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, `stable`'s approver and a member, signed
-- **THEN** the move is told through `stable`'s approvers before the ledger is asked to append it
+- **THEN** the move is told through `stable`'s approvers before the drive store is asked to append it
 
 ### Requirement: A bound channel's move is to a version its bound channel held
 
@@ -568,7 +572,7 @@ as last read SHALL serve, since a chain only grows.
 Each check of a move SHALL refuse a promotion whose body names no
 asker's kind, naming the claim, the signer its envelope names and that
 it names no kind, before it tells the signature: an apply of a
-channel's head, the walk of a chain the keeper lacks by `timber follow`
+channel's head, the walk of a chain the drive store lacks by `timber follow`
 or `timber promote`, and a layout's admission of a version by a
 promotion (`offering-is-never-trusting`,
 `a-channel-move-is-signed-by-whoever-makes-it`). No check SHALL read it
@@ -576,7 +580,7 @@ as a host's move.
 
 #### Scenario: One refusal for every check
 
-- **WHEN** a promotion of `stable` names no asker's kind, signed by `gate`, which the policy lets claim a promotion, and it is met in turn as the head of the keeper's chain of `stable` that an apply checks, as the claim attached in the store that `timber promote` walks where the keeper holds none of `stable`, and as the one promotion on the index by which a layout admits its version
+- **WHEN** a promotion of `stable` names no asker's kind, signed by `gate`, which the policy lets claim a promotion, and it is met in turn as the head of the drive store's chain of `stable` that an apply checks, as the claim attached in the store that `timber promote` walks where the drive store holds none of `stable`, and as the one promotion on the index by which a layout admits its version
 - **THEN** the apply and the move are each refused naming that claim, `gate` and that it names no asker's kind, the layout refuses the version naming the promotion as the claim found wanting with words naming that claim, and nothing is signed, appended, applied or held
 
 #### Scenario: A kindless move refused before its signature is told
@@ -595,7 +599,7 @@ is on (`only-the-gate-accepts-or-promotes`,
 
 #### Scenario: A member's move of stable
 
-- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, `stable`'s approver listed as a member under `acme`, signed, and every other check counts
+- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, a member under `acme` that may sign a person's move of `stable`, signed, and every other check counts
 - **THEN** an apply of an installation on `stable` hands the target the head's version, and names `chuck` and the member `mbr_7Q2` as who asked
 
 #### Scenario: A person's move a host key signed before
@@ -659,3 +663,27 @@ words, alike at an apply and at a layout
 
 - **WHEN** `0.2.0`'s notes carry `laptop`'s provenance alone, `timber follow 0.2.0` runs in a run of main's workflow on `main`, and a promotion of `beta` to `0.2.0` by `main`, made in a run on `main`, is the one by which a consumer's layout synced for `main` admits it
 - **THEN** `beta` is refused naming the notes, the branch `main` and `0.2.0`'s revision, and the layout refuses the version naming the promotion as the claim found wanting, its words naming the notes, the branch `main` and the same revision
+
+### Requirement: A person's move counts through the counted approvers
+
+Each check SHALL take the approvers of a person's move from the channel's
+counted policy. It SHALL take every other list and claim, the promoters
+among them, from the policy at the landed head. So a change of the
+approvers that waits for a signature widens no list
+(`a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it`,
+`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
+
+#### Scenario: A person's move by an approver of the head alone
+
+- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `alice` signed
+- **THEN** an apply of an installation on `stable` is refused, naming `alice`, `chuck` as who may sign and the head's revision as the change that waits, and the target is asked nothing
+
+#### Scenario: A person's move by a counted approver while a change waits
+
+- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `chuck` signed that every other check counts
+- **THEN** an apply of an installation on `stable` hands the target the head's version, and its answer names the change that waits
+
+#### Scenario: The policy's move while a change waits
+
+- **WHEN** `stable`'s change of approvers waits, and `beta`'s head is the policy's move `main` signed, one of the promoters at the landed head
+- **THEN** `beta`'s move is counted through the promoters at the landed head, and no change that waits is named for it

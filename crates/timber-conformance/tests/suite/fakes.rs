@@ -7,17 +7,17 @@ use timber_conformance::core::{
     verify, version,
 };
 use timber_conformance::fakes::{
-    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig,
+    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDriveStoreRig, FakeLandingRig,
     FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
 };
-use timber_conformance::seams::ledger::LedgerRig;
+use timber_conformance::seams::drive_store::DriveStoreRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    adapters, binding, build, landing, ledger, policy, projection, signer, target,
+    adapters, binding, build, drive_store, landing, policy, projection, signer, target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
-use timber_seams::{ChannelId, Digest, Envelope, Ledger, SeamError};
+use timber_seams::{ChannelId, Digest, DriveStore, Envelope, SeamError};
 
 #[test]
 fn the_fake_shared_history_answers_as_the_git_command() {
@@ -257,20 +257,20 @@ fn a_target_that_reads_a_key_not_its_own_fails_the_target_group() {
     );
 }
 
-/// The fake ledger, made unreachable as one whose source is gone
+/// The fake drive store, made unreachable as one whose source is gone
 /// is: a chain it answered before answered as last read, and every other
 /// operation unreadable with the words.
-struct KeptLedgerRig(FakeLedgerRig);
+struct KeptDriveStoreRig(FakeDriveStoreRig);
 
-impl Rig for KeptLedgerRig {
+impl Rig for KeptDriveStoreRig {
     fn profile(&self) -> String {
         self.0.profile()
     }
 }
 
-impl LedgerRig for KeptLedgerRig {
-    fn ledger(&self) -> &dyn Ledger {
-        self.0.ledger()
+impl DriveStoreRig for KeptDriveStoreRig {
+    fn drive_store(&self) -> &dyn DriveStore {
+        self.0.drive_store()
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -282,7 +282,7 @@ impl LedgerRig for KeptLedgerRig {
     }
 
     fn unreachable(&self) -> String {
-        self.0.ledger.unreachable(WORDS);
+        self.0.drive_store.unreachable(WORDS);
         WORDS.into()
     }
 
@@ -292,9 +292,9 @@ impl LedgerRig for KeptLedgerRig {
 }
 
 #[test]
-fn the_fake_ledger_keeps_the_ledgers_contract() {
-    let report = run(ledger::GROUP, &ledger::scenarios(), &|| {
-        Box::new(KeptLedgerRig(FakeLedgerRig::new()))
+fn the_fake_drive_store_keeps_the_drive_stores_contract() {
+    let report = run(drive_store::GROUP, &drive_store::scenarios(), &|| {
+        Box::new(KeptDriveStoreRig(FakeDriveStoreRig::new()))
     });
     assert!(report.not_applicable.is_empty(), "{report:?}");
     report.assert();
@@ -357,7 +357,7 @@ fn the_core_checks_each_move_over_the_fakes() {
 }
 
 #[test]
-fn the_core_follows_the_ledger_over_the_fakes() {
+fn the_core_promotes_over_the_fakes() {
     run(promotion::GROUP, &promotion::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })

@@ -15,7 +15,12 @@
 //! the versions the range matches and orders them newest first by
 //! Semantic Versioning, so a test can list versions out of order and get
 //! the newest that fits
-//! (the-core-closes-a-layout-through-the-projection-and-the-store).
+//! (the-core-closes-a-layout-through-the-projection-and-the-store). fetch
+//! answers, for an upstream and a pin, the bytes, the address and the
+//! checksum a test set for that upstream's version, as set even where
+//! they disagree, reaching nothing outside the process, and absent naming
+//! the name, the version and the upstream for a version set none
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
@@ -23,9 +28,9 @@ use std::slice;
 use serde_json::json;
 use timber_seams::{
     canonical, no_cache_entries, no_lockfile, no_serving, Artifact, ArtifactMeta, BuildId,
-    Component, ComponentName, Contents, Digest, Ecosystem, EcosystemName, Holds, Layout, Miss,
-    Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
-    Requirement, Response, Seam, SeamError, SeamResult, Version, Why,
+    Checksum, Component, ComponentName, Contents, Digest, Ecosystem, EcosystemName, Fetched, Holds,
+    Layout, Miss, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered,
+    Request, Requirement, Response, Seam, SeamError, SeamResult, Upstream, Version, Why,
 };
 
 use crate::Fake;
@@ -39,6 +44,7 @@ pub enum ProjectionOp {
     Pinned,
     Requires,
     Satisfying,
+    Fetch,
 }
 
 /// The projection's ecosystem, the names outputs take in it, whether its
@@ -65,6 +71,17 @@ pub struct ProjectionState {
     renders: Vec<(String, Vec<Artifact>)>,
     requests: Vec<Request>,
     misses: Vec<Pinned>,
+    upstreams: BTreeMap<(Upstream, Pinned), Upstreamed>,
+    fetches: Vec<(Upstream, Pinned)>,
+}
+
+/// What a test set an upstream to serve for one version: its bytes, the
+/// address they are read from and the checksum the upstream gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Upstreamed {
+    bytes: Vec<u8>,
+    address: String,
+    checksum: Checksum,
 }
 
 impl ProjectionState {
@@ -126,8 +143,37 @@ impl FakeProjection {
                 renders: Vec::new(),
                 requests: Vec::new(),
                 misses: Vec::new(),
+                upstreams: BTreeMap::new(),
+                fetches: Vec::new(),
             },
         )
+    }
+
+    /// `upstream` serves `pin`'s version as `bytes`, read from `address`,
+    /// and gives `checksum` for them, as set even where the checksum is
+    /// not the bytes', so the core can refuse naming both
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub fn upstream_serves(
+        &self,
+        upstream: &Upstream,
+        pin: &Pinned,
+        bytes: &[u8],
+        address: &str,
+        checksum: Checksum,
+    ) {
+        self.state().upstreams.insert(
+            (upstream.clone(), pin.clone()),
+            Upstreamed {
+                bytes: bytes.to_vec(),
+                address: address.to_string(),
+                checksum,
+            },
+        );
+    }
+
+    /// Each fetch asked, in order: the upstream and the pin it was given.
+    pub fn fetches(&self) -> Vec<(Upstream, Pinned)> {
+        self.state().fetches.clone()
     }
 
     /// `output` takes `name` in the ecosystem.
@@ -485,6 +531,37 @@ impl Projection for FakeProjection {
                     .collect();
                 kept.sort_by(|(a, _), (b, _)| b.cmp_precedence(a));
                 Ok(kept.into_iter().map(|(_, v)| v.clone()).collect())
+            },
+        )
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        let given = json!({ "upstream": upstream, "pin": pin });
+        self.state().fetches.push((upstream.clone(), pin.clone()));
+        self.ask(
+            ProjectionOp::Fetch,
+            given,
+            format!("{}@{} from {upstream}", pin.name, pin.version),
+            |s, source| {
+                let served = s
+                    .upstreams
+                    .get(&(upstream.clone(), pin.clone()))
+                    .cloned()
+                    .ok_or_else(|| {
+                        SeamError::absent(
+                            source,
+                            format!("{}@{} at the upstream {upstream}", pin.name, pin.version),
+                        )
+                    })?;
+                let meta =
+                    ArtifactMeta::new(s.ecosystem.clone(), pin.name.clone(), pin.version.clone())
+                        .map_err(|e| SeamError::refused(source, Why::Said, Some(e.to_string())))?;
+                Ok(Fetched {
+                    bytes: served.bytes,
+                    address: served.address,
+                    checksum: served.checksum,
+                    meta,
+                })
             },
         )
     }

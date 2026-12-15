@@ -1,0 +1,7 @@
+# An approver written as a team with no name.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[channels.stable]
+approvers = ["@"]

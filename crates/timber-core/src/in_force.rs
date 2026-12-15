@@ -5,9 +5,14 @@
 //! every channel the channels answer lists, the givens beside the
 //! repository's own, each with how it moves and its own policy, and apart
 //! from them the givens held off, each with the line that switches it on,
-//! from the same one answer (a-channel-is-its-component-and-its-name).
+//! from the same one answer (a-channel-is-its-component-and-its-name);
+//! and each channel's counted approvers, who sign a person's move of it,
+//! with the change of them that waits and its statement to sign
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 //!
-//! It asks the landing and the policy alone, and writes nothing
+//! It asks the landing, the policy, the drive store's signed policies, as last
+//! read where the drive store answers them so, and the signer seam to tell
+//! them, which signs nothing; it writes nothing
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Each
 //! part, and each channel's policy, carries its own answer, so an absent
 //! layout, one channel whose policy cannot be read, or a channels answer
@@ -18,9 +23,11 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, Required, Revision, SeamResult, Seams,
+    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, Read, Required, Revision, SeamResult,
+    Seams,
 };
 
+use crate::counted::{self, Counted};
 use crate::{answer_json, policy_at, policy_channels_at, History, Landed};
 
 /// What the policy in force is asked: the branch whose landed head holds
@@ -47,6 +54,12 @@ pub struct InForce {
     pub cache: SeamResult<Keeping>,
     #[serde(serialize_with = "one_answer")]
     pub channels: SeamResult<ChannelsInForce>,
+    /// How the drive store's signed policies were read, which each channel's
+    /// counted approvers are worked out from: from the source, or as last
+    /// read, saying when
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+    #[serde(serialize_with = "one_answer")]
+    pub signed_policies: SeamResult<Read>,
 }
 
 /// The one channels answer, each channel in force given its policy, and
@@ -59,17 +72,25 @@ pub struct ChannelsInForce {
 }
 
 /// One channel as the channels answer lists it, with its component and
-/// how it moves, and its policy, its own answer
-/// (absent-refused-and-unreadable-are-three-answers): the claims it
-/// requires, the channel it is bound to and its promoters
-/// (offering-is-never-trusting,
-/// a-channel-is-its-component-and-its-name).
+/// how it moves in the gate's words, its promotion policy under
+/// `policy`, and what the policy for it requires, under `required`, its
+/// own answer (absent-refused-and-unreadable-are-three-answers): the
+/// claims it requires, the channel it is bound to, its promoters and the
+/// approvers its policy names (offering-is-never-trusting,
+/// a-channel-is-its-component-and-its-name,
+/// every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
+/// and its counted policy, under `counted`, its own answer: who signs a
+/// person's move of it, and the change of them that waits, with the
+/// statement to sign
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ChannelInForce {
     #[serde(flatten)]
     pub channel: DeclaredChannel,
     #[serde(serialize_with = "one_answer")]
-    pub policy: SeamResult<Required>,
+    pub required: SeamResult<Required>,
+    #[serde(serialize_with = "one_answer")]
+    pub counted: SeamResult<Counted>,
 }
 
 /// An inner answer in the one form every surface renders.
@@ -89,18 +110,36 @@ fn one_answer<T: Serialize, S: Serializer>(
 /// a-channel-is-its-component-and-its-name). Acceptance, a layout, the
 /// keeping time of cache entries, the channels with the givens held off,
 /// and each channel's policy are each asked of the policy seam at the
-/// landed revision and answered as it answers them.
+/// landed revision and answered as it answers them; each channel's counted
+/// policy is worked out from them and the drive store's signed policies, read
+/// once and as last read where the drive store answers them so.
 pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResult<InForce> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let policy = seams.policy.as_ref();
+    let signed = counted::signed_policies(seams);
     let channels = policy_channels_at(policy, &landed).map(|answer| ChannelsInForce {
         in_force: answer
             .in_force
             .into_iter()
-            .map(|channel| ChannelInForce {
-                policy: policy_at(policy, &landed, &Audience::Channel(channel.channel.clone())),
-                channel,
+            .map(|channel| {
+                let required =
+                    policy_at(policy, &landed, &Audience::Channel(channel.channel.clone()));
+                let counted = required.clone().and_then(|required| {
+                    counted::counted_from(
+                        seams,
+                        history,
+                        &landed,
+                        &channel.channel,
+                        &required,
+                        &|| signed.clone().map(|held| held.signed),
+                    )
+                });
+                ChannelInForce {
+                    required,
+                    counted,
+                    channel,
+                }
             })
             .collect(),
         held: answer.held,
@@ -112,5 +151,6 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
         layout: policy_at(policy, &landed, &Audience::Layout),
         cache: policy.cache_kept(landed.revision()),
         channels,
+        signed_policies: signed.map(|held| held.read),
     })
 }

@@ -11,13 +11,13 @@ use proptest::prelude::*;
 use serde_json::json;
 use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarried};
 use timber_core::{Landed, ROOT_REF};
-use timber_fakes::{FakeLedger, FakeStore, LedgerOp, RootsOp, StoreOp};
+use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, RootsOp, StoreOp};
 use timber_seams::{
-    channel_name, moved_name, Approvers, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, IndexMeta, InstallationName, Ledger, Manifest, Moved, MovedTo, Name, Promotion,
-    RepositoryName, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
-    SignerId, Source, Store, Version, Why, IN_TOTO,
+    channel_name, moved_name, AgentRules, Approvers, Artifact, ArtifactMeta, Audience, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore,
+    Ecosystem, EcosystemName, Envelope, Held, IndexMeta, InstallationName, Manifest, Moved,
+    MovedTo, Name, Promotion, RepositoryName, Required, Revision, Satisfied, Seam, SeamError,
+    SeamResult, Signature, SignerId, Source, Store, Version, Why, IN_TOTO,
 };
 
 fn root(owner: &str, name: &str) -> RepositoryName {
@@ -115,17 +115,17 @@ fn name(version: &str) -> Name {
     Name::new(format!("v{version}"))
 }
 
-/// `channel` promoted to `version` at `index` in `ledger` after its head,
+/// `channel` promoted to `version` at `index` in `drive_store` after its head,
 /// the promotion attached beside the index in `store` and the channel's
 /// name moved there; the promotion's envelope.
 fn promoted(
     store: &FakeStore,
-    ledger: &FakeLedger,
+    drive_store: &FakeDriveStore,
     channel: &ChannelId,
     version: &str,
     index: &Digest,
 ) -> Envelope {
-    let before = ledger.chain(channel).ok().map(|c| c.claims);
+    let before = drive_store.chain(channel).ok().map(|c| c.claims);
     let predecessor = before.as_ref().and_then(|c| c.last()).map(Envelope::digest);
     let from = before
         .as_ref()
@@ -152,7 +152,7 @@ fn promoted(
         at: 1_793_000_000,
     };
     let envelope = sealed(&promotion.claim(Revision::new("4f2a9c1")));
-    ledger
+    drive_store
         .append(channel, &envelope, predecessor.as_ref())
         .unwrap();
     store.attach(index, &envelope).unwrap();
@@ -168,27 +168,27 @@ fn promoted(
 
 /// Two roots: `acme/app`, left, holding `v1.1.0` and `v1.2.0`, `beta` at
 /// `v1.2.0` and `stable` at `v1.1.0`, and `acme/site`, bound, holding
-/// nothing; one ledger over both, as the drive's store reads a moved
+/// nothing; one drive store over both, as the drive's store reads a moved
 /// repository's chains across its roots.
 struct Moving {
     left: FakeStore,
     bound: FakeStore,
-    ledger: FakeLedger,
+    drive_store: FakeDriveStore,
     heads: (Envelope, Envelope),
     sources: (Source, Source),
 }
 
 impl Moving {
     fn new() -> Self {
-        let (left, ledger) = (FakeStore::new(), FakeLedger::new());
+        let (left, drive_store) = (FakeStore::new(), FakeDriveStore::new());
         let one = published(&left, "1.1.0");
         let two = published(&left, "1.2.0");
-        let beta_head = promoted(&left, &ledger, &beta(), "1.2.0", &two);
-        let stable_head = promoted(&left, &ledger, &stable(), "1.1.0", &one);
+        let beta_head = promoted(&left, &drive_store, &beta(), "1.2.0", &two);
+        let stable_head = promoted(&left, &drive_store, &stable(), "1.1.0", &one);
         Moving {
             left,
             bound: FakeStore::new(),
-            ledger,
+            drive_store,
             heads: (beta_head, stable_head),
             sources: (
                 Source::new(Seam::Store, "fake acme/app"),
@@ -199,7 +199,7 @@ impl Moving {
 
     fn carry_with(
         &self,
-        bound_ledger: &dyn Ledger,
+        bound_drive_store: &dyn DriveStore,
         versions: &[&str],
     ) -> SeamResult<carry::Carried> {
         let (app, site) = (app(), site());
@@ -209,13 +209,13 @@ impl Moving {
                 repository: &app,
                 store: &self.left,
                 source: &self.sources.0,
-                ledger: &self.ledger,
+                drive_store: &self.drive_store,
             },
             Root {
                 repository: &site,
                 store: &self.bound,
                 source: &self.sources.1,
-                ledger: bound_ledger,
+                drive_store: bound_drive_store,
             },
             &[app.clone(), site.clone()],
             &names,
@@ -224,7 +224,7 @@ impl Moving {
     }
 
     fn carry(&self) -> SeamResult<carry::Carried> {
-        self.carry_with(&self.ledger, &["1.1.0", "1.2.0"])
+        self.carry_with(&self.drive_store, &["1.1.0", "1.2.0"])
     }
 }
 
@@ -257,7 +257,7 @@ proptest! {
     /// each channel's name in the bound root at its chain's head's index
     /// and passes over a channel with no chain, writes nothing else into
     /// the bound root, reads nothing of the cache, appends nothing to the
-    /// ledger, and, carried again, writes nothing
+    /// drive store, and, carried again, writes nothing
     /// (each-repository-keeps-its-own-root-in-the-store,
     /// a-root-left-refuses-every-write-of-history,
     /// a-promotion-is-appended-only-after-its-predecessor-is-the-head,
@@ -267,7 +267,7 @@ proptest! {
         held in prop::collection::vec(any::<bool>(), 1..4),
         chains in prop::collection::vec(prop::collection::vec(any::<usize>(), 0..3), 0..3),
     ) {
-        let (left, ledger, bound) = (FakeStore::new(), FakeLedger::new(), FakeStore::new());
+        let (left, drive_store, bound) = (FakeStore::new(), FakeDriveStore::new(), FakeStore::new());
         let versions: Vec<(Name, Option<Digest>)> = held
             .iter()
             .enumerate()
@@ -290,7 +290,7 @@ proptest! {
             if !at_left.is_empty() {
                 for pick in picks {
                     let (version, index) = &at_left[pick % at_left.len()];
-                    let envelope = promoted(&left, &ledger, &channel, version, index);
+                    let envelope = promoted(&left, &drive_store, &channel, version, index);
                     head = Some((envelope.digest(), index.clone()));
                 }
             }
@@ -308,14 +308,14 @@ proptest! {
         let names: Vec<Name> = versions.iter().map(|(name, _)| name.clone()).collect();
         let carry = || {
             carry::history(
-                Root { repository: &app, store: &left, source: &sources.0, ledger: &ledger },
-                Root { repository: &site, store: &bound, source: &sources.1, ledger: &ledger },
+                Root { repository: &app, store: &left, source: &sources.0, drive_store: &drive_store },
+                Root { repository: &site, store: &bound, source: &sources.1, drive_store: &drive_store },
                 &[app.clone(), site.clone()],
                 &names,
                 &channels,
             )
         };
-        let (asked_left, appended) = (left.calls().len(), ledger.calls().len());
+        let (asked_left, appended) = (left.calls().len(), drive_store.calls().len());
         let carried = carry().unwrap_or_else(|not| panic!("the carry answered {not:?}"));
         let mut asked = left.calls().split_off(asked_left);
         asked.extend(bound.calls());
@@ -385,8 +385,8 @@ proptest! {
             );
         }
         prop_assert!(
-            ledger.calls()[appended..].iter().all(|c| c.op != LedgerOp::Append),
-            "the carry appended to the ledger"
+            drive_store.calls()[appended..].iter().all(|c| c.op != DriveStoreOp::Append),
+            "the carry appended to the drive store"
         );
 
         let (at_left, at_bound) = (left.contents(), bound.contents());
@@ -407,11 +407,11 @@ proptest! {
 #[test]
 fn a_carry_of_a_chain_as_last_read_is_unreadable() {
     let moving = Moving::new();
-    moving.ledger.chain(&beta()).unwrap();
-    moving.ledger.unreachable("ref unreadable");
+    moving.drive_store.chain(&beta()).unwrap();
+    moving.drive_store.unreachable("ref unreadable");
     match moving.carry() {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Ledger);
+            assert_eq!(u.source.seam, Seam::DriveStore);
             assert_eq!(u.what, "the chain of beta");
             assert_eq!(u.said.as_deref(), Some("ref unreadable"));
         }
@@ -429,13 +429,13 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
     let moving = Moving::new();
     moving.carry().unwrap();
     let three = published(&moving.bound, "1.3.0");
-    let on = promoted(&moving.bound, &moving.ledger, &beta(), "1.3.0", &three);
+    let on = promoted(&moving.bound, &moving.drive_store, &beta(), "1.3.0", &three);
 
-    // The root left's chain, read through a ledger of its own, still has
+    // The root left's chain, read through a drive store of its own, still has
     // its head where the carry found it.
-    let left_ledger = FakeLedger::new();
+    let left_drive_store = FakeDriveStore::new();
     for (channel, head) in [(beta(), &moving.heads.0), (stable(), &moving.heads.1)] {
-        left_ledger.append(&channel, head, None).unwrap();
+        left_drive_store.append(&channel, head, None).unwrap();
     }
     let (app, site) = (app(), site());
     let again = carry::history(
@@ -443,13 +443,13 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
             repository: &app,
             store: &moving.left,
             source: &moving.sources.0,
-            ledger: &left_ledger,
+            drive_store: &left_drive_store,
         },
         Root {
             repository: &site,
             store: &moving.bound,
             source: &moving.sources.1,
-            ledger: &moving.ledger,
+            drive_store: &moving.drive_store,
         },
         &[app.clone(), site.clone()],
         &[name("1.1.0"), name("1.2.0")],
@@ -463,7 +463,7 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
         Some(&three)
     );
     assert_eq!(
-        moving.ledger.chain(&beta()).unwrap().claims.last(),
+        moving.drive_store.chain(&beta()).unwrap().claims.last(),
         Some(&on)
     );
 }
@@ -471,9 +471,15 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
 #[test]
 fn a_carry_finding_two_heads_is_refused_as_a_fork() {
     let moving = Moving::new();
-    let (bound_ledger, elsewhere) = (FakeLedger::new(), published(&moving.bound, "1.3.0"));
-    let theirs = promoted(&moving.bound, &bound_ledger, &beta(), "1.3.0", &elsewhere);
-    match moving.carry_with(&bound_ledger, &["1.1.0", "1.2.0"]) {
+    let (bound_drive_store, elsewhere) = (FakeDriveStore::new(), published(&moving.bound, "1.3.0"));
+    let theirs = promoted(
+        &moving.bound,
+        &bound_drive_store,
+        &beta(),
+        "1.3.0",
+        &elsewhere,
+    );
+    match moving.carry_with(&bound_drive_store, &["1.1.0", "1.2.0"]) {
         Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, moving.sources.1);
             assert_eq!(
@@ -534,24 +540,24 @@ fn in_force(world: &World, channel: &ChannelId) {
 /// The world moved from `acme/app` to `acme/site`: the record naming
 /// `acme/app`, the roots bound to `acme/site`, and `acme/app` bound with
 /// a store holding the world's two tagged versions, `lib/beta` promoted
-/// to `lib`'s, and a ledger of its own; the root left's store and ledger.
-/// The bound keeper answers `lib/beta`'s chain as the root left's does,
-/// as a keeper handed both roots reads it across them.
-fn moved(world: &World) -> (FakeStore, FakeLedger) {
+/// to `lib`'s, and a drive store of its own; the root left's store and drive store.
+/// The bound drive store answers `lib/beta`'s chain as the root left's does,
+/// as a drive store handed both roots reads it across them.
+fn moved(world: &World) -> (FakeStore, FakeDriveStore) {
     recorded(world, &app());
     world.fakes.roots.bind(&site());
-    let (left, ledger) = (FakeStore::new(), FakeLedger::new());
+    let (left, drive_store) = (FakeStore::new(), FakeDriveStore::new());
     let lib_index = published_as(&left, &Name::new("lib:lib-v0.1.0"), "0.1.0");
     published_as(&left, &Name::new("web:web-v0.1.0"), "0.1.0");
-    let head = promoted(&left, &ledger, &lib("beta"), "0.1.0", &lib_index);
+    let head = promoted(&left, &drive_store, &lib("beta"), "0.1.0", &lib_index);
     world
         .fakes
-        .ledger
+        .drive_store
         .append(&lib("beta"), &head, None)
         .unwrap();
-    world.fakes.roots.leave(&app(), &left, &ledger);
+    world.fakes.roots.leave(&app(), &left, &drive_store);
     in_force(world, &lib("beta"));
-    (left, ledger)
+    (left, drive_store)
 }
 
 fn roots_ops(world: &World) -> Vec<RootsOp> {
@@ -564,8 +570,8 @@ fn no_root_bound_reads_nothing_and_writes_nothing() {
     assert_eq!(rooted(&world), Ok(None));
     assert!(world.fakes.store.calls().is_empty(), "the store was asked");
     assert!(
-        world.fakes.ledger.calls().is_empty(),
-        "the ledger was asked"
+        world.fakes.drive_store.calls().is_empty(),
+        "the drive store was asked"
     );
     assert_eq!(roots_ops(&world), [RootsOp::Bound]);
     assert_eq!(
@@ -623,7 +629,7 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
     let world = World::new();
     world.repo.tag("lib-v0.9.0", &world.start);
     world.repo.tag("lib-v0.10.0", &world.head);
-    let (_, ledger) = moved(&world);
+    let (_, drive_store) = moved(&world);
     for channel in [lib("stable"), web("beta")] {
         in_force(&world, &channel);
     }
@@ -638,10 +644,11 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
                 target: None,
                 applied_by: None,
                 address: None,
+                agents: AgentRules::default(),
             },
         );
     }
-    let asked = ledger.calls().len();
+    let asked = drive_store.calls().len();
     let answer = rooted(&world);
     let Ok(Some(Rooted::Carried(carried))) = answer else {
         panic!("the move was not carried: {answer:?}")
@@ -659,9 +666,9 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
             "web:web-v0.1.0"
         ]
     );
-    let asked_of: Vec<String> = ledger.calls()[asked..]
+    let asked_of: Vec<String> = drive_store.calls()[asked..]
         .iter()
-        .filter(|c| c.op == LedgerOp::Chain)
+        .filter(|c| c.op == DriveStoreOp::Chain)
         .map(|c| c.given["channel"].to_string())
         .collect();
     let mut once = asked_of.clone();
@@ -671,35 +678,37 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
 }
 
 #[test]
-fn a_moved_repositorys_keeper_is_handed_its_roots_and_the_carry_appends_nothing() {
+fn a_moved_repositorys_drive_store_is_handed_its_roots_and_the_carry_appends_nothing() {
     let world = World::new();
     moved(&world);
-    let before = world.fakes.ledger.calls().len();
+    let before = world.fakes.drive_store.calls().len();
     let answer = rooted(&world);
     assert!(
         matches!(answer, Ok(Some(Rooted::Carried(_)))),
         "the move was not carried: {answer:?}"
     );
-    let asked = world.fakes.ledger.calls()[before..].to_vec();
+    let asked = world.fakes.drive_store.calls()[before..].to_vec();
     assert!(
-        asked.iter().all(|c| c.op != timber_fakes::LedgerOp::Append),
-        "the carry appended to the ledger: {asked:?}"
+        asked
+            .iter()
+            .all(|c| c.op != timber_fakes::DriveStoreOp::Append),
+        "the carry appended to the drive store: {asked:?}"
     );
     let handed_at = asked
         .iter()
-        .position(|c| c.op == timber_fakes::LedgerOp::Across)
-        .expect("the keeper was handed no roots");
+        .position(|c| c.op == timber_fakes::DriveStoreOp::Across)
+        .expect("the drive store was handed no roots");
     assert!(
         asked[..handed_at]
             .iter()
-            .all(|c| c.op != timber_fakes::LedgerOp::Chain),
-        "a chain was read before the keeper was handed its roots: {asked:?}"
+            .all(|c| c.op != timber_fakes::DriveStoreOp::Chain),
+        "a chain was read before the drive store was handed its roots: {asked:?}"
     );
     let handed = asked
         .iter()
         .rev()
-        .find(|c| c.op == timber_fakes::LedgerOp::Across)
-        .expect("the keeper was handed no roots");
+        .find(|c| c.op == timber_fakes::DriveStoreOp::Across)
+        .expect("the drive store was handed no roots");
     assert_eq!(
         handed.given["roots"],
         serde_json::json!([
@@ -712,11 +721,11 @@ fn a_moved_repositorys_keeper_is_handed_its_roots_and_the_carry_appends_nothing(
     assert_eq!(rooted(&world), Ok(None));
     let again = world
         .fakes
-        .ledger
+        .drive_store
         .calls()
         .into_iter()
         .rev()
-        .find(|c| c.op == timber_fakes::LedgerOp::Across)
+        .find(|c| c.op == timber_fakes::DriveStoreOp::Across)
         .unwrap();
     assert_eq!(again.given["roots"], handed.given["roots"]);
 }

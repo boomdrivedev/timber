@@ -153,7 +153,10 @@ layer the envelope, the statement's predicate type in its
 `in-toto.io/predicate-type` annotation. claims-of lists the subject's
 referrers of that type by the referrers API, or, where a registry has
 none, by the referrers tag the distribution specification defines in its
-place. A name is a tag, escaped into one where it holds a character a
+place. The referrers tag is a list that each writer adds to, so attach
+lists a referrer by a merge that keeps every entry it reads; where
+another writer's put drops the entry before the read back, attach reads
+the tag again and merges again, for up to 30 seconds. A name is a tag, escaped into one where it holds a character a
 tag cannot, `1.0.0+build.1` written `1.0.0_2bbuild.1` and read back as
 written. No registry refuses a
 tag put by the digest it is expected to be at, so name reads the tag
@@ -162,7 +165,7 @@ and reads it back after the put, again while the registry still answers
 the former place, for up to 30 seconds: a tag found at another digest is
 a lost race, refused naming that digest and never retried (70, 109). A
 read can lag a put, as ECR's do, so nothing rests on the check: a
-channel's name found elsewhere is repaired from the ledger (109). A tag names only a manifest, so a
+channel's name found elsewhere is repaired from the promotion chain (109). A tag names only a manifest, so a
 cache entry's bytes are named through a cache manifest whose one layer
 is the bytes, held in the cache repository, and resolve answers the
 bytes' digest (100); the manifest is annotated with the name it was made
@@ -226,7 +229,7 @@ revision; `timber policy` shows the time in force (145). `timber prune`
 lists the store's cache entries and removes each one pushed longer ago,
 at the digest it was listed at, and keeps every other; it removes
 nothing but cache entries, and no version a move reached (54), the
-record of claimed versions (22) or the ledger (34). timber never starts
+record of claimed versions (22) or the promotion chains (34). timber never starts
 it: a scheduled workflow of the repository's own runs it (see
 [self-hosting](/guides/self-hosting/)). A build whose entry is
 gone builds again (54).

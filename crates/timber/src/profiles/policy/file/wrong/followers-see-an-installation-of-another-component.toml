@@ -1,0 +1,18 @@
+# A channel of one component whose followers see an installation of another.
+[[component]]
+name = "lib"
+outputs = []
+paths = ["lib/**"]
+prefix = "lib-v"
+
+[[component]]
+name = "web"
+outputs = []
+paths = ["web/**"]
+prefix = "web-v"
+
+[installations.web.site]
+channel = "stable"
+
+[channels.lib.stable]
+followers_see = ["site"]

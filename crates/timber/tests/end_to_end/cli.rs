@@ -173,11 +173,12 @@ fn over_the_file(host: &Host) -> Binding {
     let mut seams = host.fakes.seams();
     seams.policy = Box::new(PolicyFile::new(&host.repo));
     Binding {
-        drive: timber::profiles::ledger::drive::open::local(),
+        drive: timber::profiles::drive_store::drive::open::local(),
         seams,
         store: store(),
         signer: None,
         trust: Vec::new(),
+        upstreams: Default::default(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }
 }
@@ -219,16 +220,20 @@ fn policy_through_the_command_line_prints_the_givens_beside_a_line_value_for_val
         .expect("the channels");
     let beta = &channels[0];
     assert_eq!(
-        (&beta["channel"]["name"], &beta["moves"]["by"]),
-        (&Value::from("beta"), &Value::from("each_publish"))
+        (
+            &beta["channel"]["name"],
+            &beta["policy"],
+            beta.get("bound_to")
+        ),
+        (&Value::from("beta"), &Value::from("auto"), None)
     );
     let stable = &channels[1];
     assert_eq!(stable["channel"]["name"], "stable");
     assert_eq!(
-        stable["moves"],
-        serde_json::json!({ "by": "bound", "to": "beta" })
+        (&stable["policy"], &stable["bound_to"]),
+        (&Value::from("manual"), &Value::from("beta"))
     );
-    let policy = &stable["policy"]["value"]["channel"];
+    let policy = &stable["required"]["value"]["channel"];
     assert_eq!(policy["bound_to"], "beta");
     // A given channel is promoted by every signer the file lets claim a
     // promotion, and its line's claims are its policy's alone.
