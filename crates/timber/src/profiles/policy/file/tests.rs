@@ -442,6 +442,8 @@ struct Generated {
     under: Under,
     require: Vec<(ClaimKind, Vec<String>)>,
     approvers: Option<Vec<String>>,
+    /// The soak time `eu`'s installation names, under an `after` alone.
+    soak: Option<&'static str>,
 }
 
 fn generated() -> impl Strategy<Value = Generated> {
@@ -470,12 +472,14 @@ fn generated() -> impl Strategy<Value = Generated> {
                     ],
                     1..=3,
                 )),
+                prop::option::of(prop::sample::select(vec!["45m", "1h", "2d"])),
             )
         })
         .prop_map(
-            |(signers, components, under, require, approvers)| Generated {
+            |(signers, components, under, require, approvers, soak)| Generated {
                 approvers: approvers
                     .filter(|_| !matches!(under, Under::After | Under::Given("beta"))),
+                soak: soak.filter(|_| matches!(under, Under::After)),
                 signers,
                 components,
                 under,
@@ -579,10 +583,16 @@ impl Generated {
             Under::Manual => text.push_str(&format!(
                 "[installations.{scope}prod]\nchannel = \"stable\"\npolicy = \"manual\"\n{approvers}\n"
             )),
-            Under::After => text.push_str(&format!(
-                "[installations.{scope}us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-                 [installations.{scope}eu]\nchannel = \"stable\"\nafter = [\"us\"]\n\n"
-            )),
+            Under::After => {
+                let soak = self
+                    .soak
+                    .map(|time| format!("soak_time = \"{time}\"\n"))
+                    .unwrap_or_default();
+                text.push_str(&format!(
+                    "[installations.{scope}us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+                     [installations.{scope}eu]\nchannel = \"stable\"\nafter = [\"us\"]\n{soak}\n"
+                ));
+            }
             Under::Given(_) | Under::Declared => {}
         }
         if line {
@@ -632,7 +642,8 @@ proptest! {
     /// a person (every-gate-names-its-approvers-as-members), and a member
     /// promotes nothing (only-the-gate-accepts-or-promotes); the
     /// line's claims are the channel's, beside a report of each
-    /// installation an `after` names, by every signer that may claim one
+    /// installation an `after` names, a soak for its soak time where its
+    /// installation names one, by every signer that may claim one
     /// (a-claim-counts-only-through-a-signer-the-policy-names); and no
     /// channel moves otherwise, nor is any other channel's policy
     /// changed, the line being its channel's alone.
@@ -697,7 +708,8 @@ proptest! {
             prop_assert_eq!(answer.promoted_by(), before.promoted_by());
             prop_assert_eq!(answer.bound_to(), before.bound_to());
             if let Under::After = file.under {
-                claims.push(RequiredClaim { suite: None, soak_time: None,
+                claims.push(RequiredClaim { suite: None,
+                    soak_time: file.soak.map(|time| SoakTime::parse(time).unwrap()),
                     kind: ClaimKind::Report,
                     check: None,
                     installation: Some(InstallationName::new("us")),
@@ -708,6 +720,11 @@ proptest! {
             prop_assert_eq!(answer.claims(), claims.as_slice());
         }
         let listed = policy.listed(&with).unwrap();
+        if let Under::After = file.under {
+            let eu = listed.iter().find(|c| c.channel == channel).unwrap();
+            prop_assert_eq!(eu.soak_time.as_ref().map(SoakTime::as_str), file.soak);
+            prop_assert_eq!(eu.moves_on_requirements(), file.soak.is_some());
+        }
         let mut before = policy.listed(&without).unwrap();
         if let Under::Declared = file.under {
             before = sorted([before, vec![manual(channel.clone())]].concat());
@@ -1562,6 +1579,51 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
     assert_eq!(
         channel_policy(&repo.policy(), &at, &id(None, "eu")).map(|r| r.claims().to_vec()),
         Ok(vec![report("us"), report("ca")])
+    );
+}
+
+/// eu, after us naming `soak_time = "1h"`, requires a soak of us for 1h by
+/// the signers that may claim a report, and is promoted by the signers
+/// `[signers]` lets claim a promotion, as eu naming no soak time is
+/// (channel-movement: The policy of a channel an after makes that soaks).
+#[test]
+fn the_policy_of_a_channel_an_after_makes_that_soaks() {
+    let repo = Repo::new();
+    let text = |words: &str| {
+        format!(
+            "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
+             [installations.us]\nchannel = \"stable\"\n\n\
+             [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n{words}",
+            ci_table()
+        )
+    };
+    let soaking = repo.at(&text("soak_time = \"1h\"\n"));
+    let plain = repo.at(&text(""));
+    let eu = channel_policy(&repo.policy(), &soaking, &id(None, "eu")).unwrap();
+    assert_eq!(
+        eu.claims(),
+        [RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(InstallationName::new("us")),
+            suite: None,
+            soak_time: Some(SoakTime::parse("1h").unwrap()),
+            signers: vec![NamedSigner {
+                id: SignerId::new("deployer"),
+                verified_by: "ssh-ed25519 DDDD".into(),
+                kinds: vec![ClaimKind::Report],
+                checks: vec![],
+                root: None,
+            }],
+            asked_of: AskedOf::Every,
+        }]
+    );
+    assert_eq!(eu.promoted_by(), [ci()]);
+    assert_eq!(
+        channel_policy(&repo.policy(), &plain, &id(None, "eu"))
+            .unwrap()
+            .promoted_by(),
+        eu.promoted_by()
     );
 }
 
