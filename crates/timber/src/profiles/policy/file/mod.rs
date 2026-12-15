@@ -477,8 +477,12 @@ struct ChannelTable {
 /// channel it names, its policy, the installations it comes after, its
 /// target, as written until [`target_of`] reads its one key, what runs its
 /// apply, as written until [`applied_by_of`] reads it, its address, as
-/// written until [`address_of`] reads it, and, where it is manual, who may
-/// say yes to it; any other key is kept to be refused.
+/// written until [`address_of`] reads it, where it is manual, who may say
+/// yes to it, where it makes a channel, the claims that channel requires
+/// first, and where it names `after`, the soak time of each installation
+/// it comes after, as written until [`resolve`] reads it
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak); any
+/// other key is kept to be refused.
 #[derive(Deserialize)]
 struct InstallationTable {
     channel: Option<ChannelName>,
@@ -489,6 +493,8 @@ struct InstallationTable {
     runs: Option<toml::Value>,
     address: Option<toml::Value>,
     approvers: Option<Vec<String>>,
+    require: Option<Vec<Entry>>,
+    soak_time: Option<String>,
     #[serde(flatten)]
     other: BTreeMap<String, toml::Value>,
 }
@@ -571,7 +577,8 @@ enum Origin {
 
 /// How a channel moves, in the gate's words: its promotion policy, the
 /// channel of its component it is bound to, the installations it comes
-/// after, and whether it takes prereleases
+/// after, the soak time its installation names for each of them, and
+/// whether it takes prereleases
 /// (a-channel-is-its-component-and-its-name,
 /// every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
 #[derive(Clone)]
@@ -579,6 +586,7 @@ struct Movement {
     policy: PromotionPolicy,
     bound_to: Option<ChannelName>,
     after: Vec<InstallationName>,
+    soak_time: Option<SoakTime>,
     prereleases: bool,
 }
 
@@ -590,7 +598,7 @@ impl Movement {
             policy: self.policy,
             bound_to: self.bound_to,
             after: self.after,
-            soak_time: None,
+            soak_time: self.soak_time,
             prereleases: self.prereleases,
             followers_see: vec![],
         }
@@ -624,14 +632,19 @@ impl Resolved {
 
 /// A channel an installation's words make: the installation's table, the
 /// channel it is bound to, who may ask for it, the installation's
-/// approvers, and the installations it comes after, in `after`'s order,
-/// none where a manual installation makes it
-/// (an-environment-that-waits-converges-only-by-a-promotion).
+/// approvers, the installations it comes after, in `after`'s order, none
+/// where a manual installation makes it
+/// (an-environment-that-waits-converges-only-by-a-promotion), the claims
+/// its installation's `require` names, and the soak time its installation
+/// names for each installation it comes after
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
 struct Made {
     table: String,
     to: ChannelName,
     approvers: Vec<Team>,
     after: Vec<InstallationName>,
+    require: Vec<Entry>,
+    soak_time: Option<SoakTime>,
 }
 
 impl Made {
@@ -1320,6 +1333,7 @@ fn gate_of(full: &str, keys: &ChannelTable) -> Result<Movement, String> {
         policy,
         bound_to: keys.bound_to.clone(),
         after: vec![],
+        soak_time: None,
         prereleases: keys.prereleases == Some(true),
     })
 }
@@ -1436,6 +1450,8 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             "runs",
             "address",
             "approvers",
+            "require",
+            "soak_time",
         ],
         &components,
     )?;
@@ -1451,7 +1467,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         for (name, (inst_table, inst)) in &of {
             if let Some(key) = inst.other.keys().next() {
                 return Err(format!(
-                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
+                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address, approvers where it is manual, require where it makes a channel and soak_time where it names after: a target's own settings sit in the target's table (C.10)"
                 ));
             }
             let channel = inst
@@ -1484,6 +1500,24 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             } else {
                 None
             };
+            if bound.is_none() && inst.require.is_some() {
+                return Err(format!(
+                    "{inst_table} names require, and {name} makes no channel: the channel it follows, {channel}, names what a move into it requires (C.10)"
+                ));
+            }
+            let soak_time = match &inst.soak_time {
+                Some(_) if inst.after.is_empty() => {
+                    return Err(format!(
+                        "{inst_table} names soak_time, and names no after: a soak time is how long each installation an after names runs a version before {name}'s channel moves to it (C.10)"
+                    ))
+                }
+                Some(written) => Some(SoakTime::parse(written).map_err(|_| {
+                    format!(
+                        "{inst_table} names the soak_time {written:?}, and a soak time is a whole number from 1 and m, h or d, such as 30m, 48h or 2d"
+                    )
+                })?),
+                None => None,
+            };
             let followed = match bound {
                 None => ChannelId::new(scope.clone(), channel),
                 Some(bound) => {
@@ -1500,6 +1534,8 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                             to: bound,
                             approvers: approvers.clone(),
                             after: inst.after.iter().map(InstallationName::new).collect(),
+                            require: inst.require.clone().unwrap_or_default(),
+                            soak_time,
                         },
                     );
                     own
@@ -1599,12 +1635,17 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             to,
             approvers,
             after,
+            require: own,
+            soak_time,
         } = made;
-        let (table, require, followers_see) = match lines.remove(&id) {
-            Some((line, require, followers_see)) => {
-                (line.clone(), vec![(line, require)], followers_see)
+        // Its installation's claims first, then its line's.
+        let mut require = vec![(inst_table.clone(), own)];
+        let (table, followers_see) = match lines.remove(&id) {
+            Some((line, written, followers_see)) => {
+                require.push((line.clone(), written));
+                (line, followers_see)
             }
-            None => (inst_table, Vec::new(), Vec::new()),
+            None => (inst_table, Vec::new()),
         };
         resolved.insert(
             id,
@@ -1613,6 +1654,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     policy,
                     bound_to: Some(to),
                     after,
+                    soak_time,
                     prereleases: false,
                 },
                 followers_see,
@@ -2325,11 +2367,13 @@ fn may_claim<'a>(
 }
 
 /// The policy for the channel `resolved`: for one given or made, its
-/// line's claims, promoted by every signer but a member that may claim a
-/// promotion, and for one an `after` makes, then a report of each
-/// installation it comes after, in `after`'s order, by every signer that
-/// may claim a report, none where none may
-/// (a-claim-counts-only-through-a-signer-the-policy-names); for one
+/// installation's claims where it is made, then its line's, promoted by
+/// every signer but a member that may claim a promotion, and for one an
+/// `after` makes, then a report of each installation it comes after, a
+/// soak for the soak time its installation names where it names one, in
+/// `after`'s order, by every signer that may claim a report, none where
+/// none may (a-claim-counts-only-through-a-signer-the-policy-names,
+/// a-canary-waits-for-the-first-installations-smoke-check-and-soak); for one
 /// declared by hand, its table's claims, promoted by the signers but
 /// members they name that may claim a promotion; and for any, the
 /// teams its table names as approvers, or for one made its
@@ -2366,7 +2410,7 @@ fn channel_policy(
                             check: None,
                             installation: Some(installation.clone()),
                             suite: None,
-                            soak_time: None,
+                            soak_time: resolved.moves.soak_time.clone(),
                             signers: reporters.clone(),
                             asked_of: asked_of(ClaimKind::Report),
                         }),

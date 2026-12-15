@@ -2627,3 +2627,125 @@ fn a_check_is_named_on_a_verdict_alone() {
         "[channels.stable] requires a review naming check, and check is named on a verdict alone: a check is the landing's name of a verdict"
     );
 }
+
+// Requirement: An installation's require is its channel's own claims; an
+// after installation's soak time makes each of its reports a soak
+
+/// `us` following `stable`, and `eu` after it with `words`.
+fn eu_after_us(words: &str) -> String {
+    with_staging(&format!(
+        "[installations.us]\nchannel = \"stable\"\n\n[installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n{words}"
+    ))
+}
+
+/// A report of `us` by `deployer`, a soak where it names a soak time.
+fn report_of_us(soak_time: Option<&str>) -> RequiredClaim {
+    RequiredClaim {
+        soak_time: soak_time.map(|t| SoakTime::parse(t).unwrap()),
+        ..soak_of("us", "1h")
+    }
+}
+
+/// A canary's second installation names `soak_time` and `require`, and the
+/// channels answer lists `eu` auto, bound to `stable`, coming after `us`
+/// and naming the soak time, so it moves on its requirements
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+#[test]
+fn a_canarys_second_installation_is_read() {
+    let repo = Repo::new();
+    let at = repo.at(&eu_after_us(
+        "soak_time = \"1h\"\n\
+         require = [{ kind = \"test\", suite = \"smoke\", installation = \"us\", signers = [\"deployer\"] }]\n",
+    ));
+    let eu = DeclaredChannel {
+        after: vec![InstallationName::new("us")],
+        soak_time: Some(SoakTime::parse("1h").unwrap()),
+        ..bound(auto(id(None, "eu")), "stable")
+    };
+    let mut in_force = givens(None);
+    in_force.push(eu.clone());
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+    assert!(eu.moves_on_requirements() && !eu.moves_on_reports());
+}
+
+/// eu, after us, requires the smoke check on us its `require` names, then
+/// a report of us; naming `soak_time`, a soak of us for that time in the
+/// report's place, by the signers that may claim a report.
+#[test]
+fn eu_waits_for_the_smoke_check_on_us_and_soaks_on_us() {
+    let smoke = RequiredClaim {
+        signers: vec![deployer()],
+        ..test_of(Some("smoke"), Some("us"))
+    };
+    let require = "require = [{ kind = \"test\", suite = \"smoke\", installation = \"us\", signers = [\"deployer\"] }]\n";
+    assert_eq!(
+        required_by(&eu_after_us(require), "eu"),
+        Ok(vec![smoke.clone(), report_of_us(None)])
+    );
+    assert_eq!(
+        required_by(&eu_after_us("soak_time = \"1h\"\n"), "eu"),
+        Ok(vec![report_of_us(Some("1h"))])
+    );
+    assert_eq!(
+        required_by(
+            &eu_after_us(&format!("soak_time = \"1h\"\n{require}")),
+            "eu"
+        ),
+        Ok(vec![smoke, report_of_us(Some("1h"))])
+    );
+}
+
+/// The manual installation `prod`'s `require` comes first among its
+/// channel's claims, then its line's.
+#[test]
+fn an_installations_require_comes_before_its_lines() {
+    let text = with_staging(
+        "[signers.box]\nssh = \"ssh-ed25519 BBBB\"\nkinds = [\"rebuild\"]\n\n\
+         [installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         require = [{ kind = \"review\", signers = [\"qa\"] }]\n\n\
+         [channels.prod]\nrequire = [{ kind = \"rebuild\", signers = [\"box\"] }]\n",
+    );
+    let claims = required_by(&text, "prod").unwrap();
+    assert_eq!(
+        claims
+            .iter()
+            .map(|c| (c.kind, c.signers[0].id.to_string()))
+            .collect::<Vec<_>>(),
+        vec![
+            (ClaimKind::Review, "qa".to_string()),
+            (ClaimKind::Rebuild, "box".to_string()),
+        ]
+    );
+}
+
+/// `require` on an installation that makes no channel is unreadable naming
+/// the table and the key, the channel it follows naming what a move into
+/// it requires; so is `soak_time` on one naming no `after`, and a soak time
+/// outside its form.
+#[test]
+fn an_installations_words_outside_c10_are_unreadable() {
+    let (channels, policy) = unreadable_with(
+        "[installations.site]\nchannel = \"stable\"\nrequire = [{ kind = \"review\", signers = [\"qa\"] }]\n",
+        "stable",
+    );
+    assert_eq!(
+        channels,
+        "[installations.site] names require, and site makes no channel: the channel it follows, stable, names what a move into it requires (C.10)"
+    );
+    assert_eq!(policy, channels);
+    let (channels, _) = unreadable_with(
+        "[installations.site]\nchannel = \"stable\"\nsoak_time = \"1h\"\n",
+        "stable",
+    );
+    assert!(
+        channels.starts_with("[installations.site] names soak_time, and names no after"),
+        "{channels}"
+    );
+    let repo = Repo::new();
+    let at = repo.at(&eu_after_us("soak_time = \"1w\"\n"));
+    let words = said(repo.policy().channels(&at));
+    assert!(
+        words.starts_with("[installations.eu] names the soak_time \"1w\""),
+        "{words}"
+    );
+}
