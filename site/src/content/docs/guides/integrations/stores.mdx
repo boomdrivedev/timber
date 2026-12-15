@@ -153,7 +153,10 @@ layer the envelope, the statement's predicate type in its
 `in-toto.io/predicate-type` annotation. claims-of lists the subject's
 referrers of that type by the referrers API, or, where a registry has
 none, by the referrers tag the distribution specification defines in its
-place. A name is a tag, escaped into one where it holds a character a
+place. The referrers tag is a list that each writer adds to, so attach
+lists a referrer by a merge that keeps every entry it reads; where
+another writer's put drops the entry before the read back, attach reads
+the tag again and merges again, for up to 30 seconds. A name is a tag, escaped into one where it holds a character a
 tag cannot, `1.0.0+build.1` written `1.0.0_2bbuild.1` and read back as
 written. No registry refuses a
 tag put by the digest it is expected to be at, so name reads the tag
