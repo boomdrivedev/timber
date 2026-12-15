@@ -164,6 +164,18 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[9, 43, 91],
             run: an_applys_check_as_of_the_moves_moment,
         },
+        Scenario {
+            name: "a test of another suite or on another installation",
+            plays: None,
+            cites: &[9, 43, 91],
+            run: a_test_of_another_suite_or_on_another_installation,
+        },
+        Scenario {
+            name: "a move back ends a soak",
+            plays: None,
+            cites: &[9, 43, 91],
+            run: a_move_back_ends_a_soak,
+        },
     ]
 }
 
@@ -2175,4 +2187,132 @@ fn an_applys_check_as_of_the_moves_moment(world: &FakeWorld) {
         "the apply's check did not count the soak as of the move's moment: {answer:?}"
     );
     assert!(asked, "the target was asked nothing");
+}
+
+/// The version's index carries a passed test of `smoke` on `staging` and
+/// a passed test of `e2e` on `qa-eu`, and `beta` requires a test of `e2e`
+/// on `staging`: neither counts, and the check refuses the move naming the
+/// required test (stable-moves-once-every-requirement-of-its-policy-holds).
+fn a_test_of_another_suite_or_on_another_installation(world: &FakeWorld) {
+    let published = offered_under(world, each_version());
+    let (_, index) = version_of(&published);
+    for (suite, installation) in [("smoke", "staging"), ("e2e", "qa-eu")] {
+        let qa = SignerId::new("qa");
+        let theirs = FakeSigner::new();
+        theirs.hold(&qa);
+        let claim = timber_seams::TestResult {
+            result: timber_seams::TestOutcome::Passed,
+            suite: Some(timber_seams::Suite::new(suite)),
+            installation: Some(InstallationName::new(installation)),
+        }
+        .claim(index.clone(), revision_of(&published), None);
+        let envelope = ok(theirs.sign(&claim, &qa), "the test's sign");
+        ok(
+            world.fakes.store.attach(index, &envelope),
+            "the test's attach",
+        );
+    }
+    let required = beta_requiring(vec![e2e_on_staging()]);
+    let (_, wanting, why) = wanting(checked(world, &required));
+    assert_eq!(
+        (wanting, why),
+        (e2e_on_staging(), WhyWanting::Missing),
+        "a test of another suite or on another installation counted for the required test of e2e on staging"
+    );
+    let refused = checked(world, &required).map(|(_, count)| count.counted());
+    let words = match refused {
+        Ok(Err(SeamError::Refused(r))) => r.said.unwrap_or_default(),
+        other => panic!("the move on another suite's or installation's test answered {other:?}"),
+    };
+    assert!(
+        words.contains("test of e2e on staging"),
+        "the refusal names another claim: {words}"
+    );
+}
+
+/// `beta` moved from `from`, or from nothing, to `to` at `at`, appended to
+/// its chain after `predecessor`, as a host holding the drive store's
+/// credential appends it; its envelope.
+fn beta_moved(
+    world: &FakeWorld,
+    from: Option<Moved>,
+    to: Moved,
+    at: u64,
+    predecessor: Option<&Envelope>,
+) -> Envelope {
+    let revision = world.start.clone();
+    let promotion = Promotion {
+        channel: ChannelName::new(BETA),
+        component: timber_seams::ComponentName::new("repository"),
+        to,
+        from,
+        predecessor: predecessor.map(Envelope::digest),
+        asked_by: Some(SignerId::new(HOST)),
+        asker: Some(Asker::Ci),
+        cause: None,
+        policy: Satisfied {
+            revision: revision.clone(),
+            claims: vec![],
+        },
+        at,
+    };
+    let envelope = ok(
+        world
+            .fakes
+            .signer
+            .sign(&promotion.claim(revision), &SignerId::new(HOST)),
+        "the move's sign",
+    );
+    ok(
+        timber_seams::DriveStore::append(
+            &world.fakes.drive_store,
+            &beta(),
+            &envelope,
+            predecessor.map(Envelope::digest).as_ref(),
+        ),
+        "the move's append",
+    );
+    envelope
+}
+
+/// `staging` follows `beta` and reported a later version, `beta` was then
+/// moved back to the version, and `staging` reported the version after
+/// that: the version's soak runs from the report after the move back
+/// (a-soak-counts-the-versions-after-it).
+fn a_move_back_ends_a_soak(world: &FakeWorld) {
+    let published = offered_under(world, each_version());
+    let (_, index) = version_of(&published);
+    staging_on_beta(world);
+    let start = crate::world::WHEN;
+    let version = Moved {
+        version: Version::new(VERSION),
+        index: index.clone(),
+    };
+    let later = Moved {
+        version: Version::new("0.2.1"),
+        index: Digest::of(b"0.2.1's index"),
+    };
+    let first = beta_moved(world, None, version.clone(), start - DAY, None);
+    let on = beta_moved(
+        world,
+        Some(version.clone()),
+        later.clone(),
+        start - HOUR,
+        Some(&first),
+    );
+    staging_reported(world, "0.2.1", &later.index, start);
+    beta_moved(world, Some(later), version, start + DAY, Some(&on));
+    staging_reported(world, VERSION, index, start + DAY + HOUR);
+    assert_eq!(
+        soak_of(world, VERSION, "48h", start + 2 * DAY),
+        timber_core::Soak::Wanting {
+            ran: Some(DAY - HOUR)
+        },
+        "the soak did not run from the report after the move back"
+    );
+    assert_eq!(
+        soak_of(world, VERSION, "48h", start + DAY - 1),
+        timber_core::Soak::Wanting { ran: Some(DAY - 1) },
+        "the later version's report did not start the version's soak before the move back"
+    );
 }
