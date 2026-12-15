@@ -4,7 +4,9 @@
 //! of it, the approvers it names or, none named, the signers a test lets
 //! claim a promotion (a-channel-move-is-signed-by-whoever-makes-it);
 //! which channels are auto and which manual, which come after
-//! installations, the installations each channel's followers see at a
+//! installations and the soak time each names, each required claim with
+//! its suite and soak time as scripted, the installations each channel's
+//! followers see at a
 //! revision, the givens it holds off, and the installations each
 //! revision declares, as a test scripts it
 //! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers). A channel carries its
@@ -34,7 +36,7 @@ use timber_seams::{
     given_upstream, AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations,
     DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner,
     Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, SignedOver,
+    SeamResult, SignedOver, SoakTime,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -74,6 +76,7 @@ pub struct PolicyState {
     auto: BTreeMap<ChannelId, bool>,
     auto_at: BTreeMap<(Revision, ChannelId), bool>,
     after: BTreeMap<ChannelId, Vec<InstallationName>>,
+    soaks: BTreeMap<ChannelId, SoakTime>,
     reporters: Vec<NamedSigner>,
     followers_see: BTreeMap<(Revision, ChannelId), Vec<InstallationName>>,
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
@@ -182,6 +185,39 @@ impl FakePolicy {
         channel: &ChannelId,
         installations: &[InstallationName],
         reporters: &[NamedSigner],
+        required: Required,
+    ) {
+        self.made_after(channel, installations, None, reporters, required);
+    }
+
+    /// `channel` comes after `installations` as [`FakePolicy::after`]
+    /// scripts it, its installation naming `soak_time`: each report its
+    /// policy requires is a soak for that time, and the channels answer
+    /// names the soak time on it, so it moves on its requirements
+    /// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+    pub fn after_soaking(
+        &self,
+        channel: &ChannelId,
+        installations: &[InstallationName],
+        soak_time: &SoakTime,
+        reporters: &[NamedSigner],
+        required: Required,
+    ) {
+        self.made_after(
+            channel,
+            installations,
+            Some(soak_time.clone()),
+            reporters,
+            required,
+        );
+    }
+
+    fn made_after(
+        &self,
+        channel: &ChannelId,
+        installations: &[InstallationName],
+        soak_time: Option<SoakTime>,
+        reporters: &[NamedSigner],
         mut required: Required,
     ) {
         if let Required::Channel { claims, .. } = &mut required {
@@ -190,13 +226,17 @@ impl FakePolicy {
                 check: None,
                 installation: Some(installation.clone()),
                 suite: None,
-                soak_time: None,
+                soak_time: soak_time.clone(),
                 signers: reporters.to_vec(),
                 asked_of: AskedOf::Every,
             }));
         }
         let mut state = self.state();
         state.after.insert(channel.clone(), installations.to_vec());
+        match soak_time {
+            Some(soak_time) => state.soaks.insert(channel.clone(), soak_time),
+            None => state.soaks.remove(channel),
+        };
         for reporter in reporters {
             if !state.reporters.iter().any(|r| r.id == reporter.id) {
                 state.reporters.push(reporter.clone());
@@ -337,7 +377,8 @@ impl Policy for FakePolicy {
     /// then component, each in the component its identity carries
     /// (a-channel-is-its-component-and-its-name): bound where its policy
     /// names a binding, and then coming after the installations the test
-    /// scripted it after; auto where the test marked it so or scripted its
+    /// scripted it after, with the soak time scripted for them; auto where
+    /// the test marked it so or scripted its
     /// `after`, and manual otherwise; taking prereleases as marked; its
     /// followers seeing the installations scripted for it at `revision`,
     /// none where none are. Its shape is answered as scripted, never
@@ -378,8 +419,8 @@ impl Policy for FakePolicy {
                         channel: channel.clone(),
                         policy,
                         bound_to: required.bound_to().cloned(),
+                        soak_time: s.soaks.get(channel).filter(|_| !after.is_empty()).cloned(),
                         after,
-                        soak_time: None,
                         prereleases: auto.copied().unwrap_or(false),
                         followers_see: s
                             .followers_see

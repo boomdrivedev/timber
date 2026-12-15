@@ -19,7 +19,8 @@ use timber_seams::{
     Installation, InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output,
     OutputName, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
     Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seams, Signature, SignedOver,
-    Signer, SignerId, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version, IN_TOTO,
+    Signer, SignerId, SoakTime, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version,
+    IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -721,6 +722,44 @@ impl PolicyRig for FakePolicyRig {
         ];
         self.policy.signers_at(&at, &signers);
         (at, signers)
+    }
+
+    /// `second`'s channel scripted coming after `first`, bound to
+    /// `stable` and soaking for `soak_time`, its soaks by `reporters`; and
+    /// `stable` held, requiring nothing. The fake keeps them for every
+    /// revision, the rig being new for each scenario.
+    fn soaking(
+        &self,
+        first: &InstallationName,
+        second: &InstallationName,
+        soak_time: &SoakTime,
+        reporters: &[NamedSigner],
+    ) -> Revision {
+        let at = revision(&self.revisions);
+        let stable = ChannelName::new("stable");
+        self.policy.require_at(
+            &at,
+            Audience::Channel(ChannelId::new(None, stable.clone())),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        );
+        self.policy.after_soaking(
+            &ChannelId::new(None, ChannelName::new(second.as_str())),
+            std::slice::from_ref(first),
+            soak_time,
+            reporters,
+            Required::Channel {
+                claims: vec![],
+                bound_to: Some(stable),
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        );
+        at
     }
 }
 
