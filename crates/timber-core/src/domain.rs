@@ -399,6 +399,10 @@ fn first_counts(event: &KeyEvent) -> Result<(), String> {
         | KeyEvent::MachineRevoked { .. } => {
             Err("it is a later key event, and a domain begins with its first entry".into())
         }
+        KeyEvent::Head(head) => Err(format!(
+            "it is the head of {}_{}, and a domain begins with its first entry",
+            head.store, head.drive
+        )),
         KeyEvent::Unmapped { name } => Err(format!(
             "it is the event {name}, and a domain begins with its first entry"
         )),
@@ -706,6 +710,10 @@ fn counts(
         KeyEvent::First { .. } => {
             Err("it is a first entry, and the domain has its first already".into())
         }
+        KeyEvent::Head(head) => Err(format!(
+            "it is the head of {}_{}, which the core counts for nothing",
+            head.store, head.drive
+        )),
         KeyEvent::Unmapped { name } => Err(format!(
             "it is the event {name}, which the core counts for nothing"
         )),
@@ -886,7 +894,7 @@ impl Ask {
             KeyEvent::First {
                 signature: signed, ..
             } => *signed = signature,
-            KeyEvent::Unmapped { .. } => {}
+            KeyEvent::Head(_) | KeyEvent::Unmapped { .. } => {}
         }
         event
     }

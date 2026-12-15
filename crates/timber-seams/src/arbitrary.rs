@@ -922,8 +922,39 @@ pub(crate) fn key_event() -> impl Strategy<Value = domain::KeyEvent> {
                     at,
                 }
             }),
+        store_head().prop_map(domain::KeyEvent::Head),
         word().prop_map(|name| domain::KeyEvent::Unmapped { name }),
     ]
+}
+
+pub(crate) fn store_head() -> impl Strategy<Value = domain::StoreHead> {
+    (
+        (word(), word(), word()),
+        1..1_000_000u64,
+        words(),
+        words(),
+        words(),
+    )
+        .prop_map(
+            |((store, drive, host), size, root, checkpoint, at)| domain::StoreHead {
+                store,
+                drive,
+                host,
+                size,
+                root: domain::Root::new(root),
+                checkpoint,
+                at,
+            },
+        )
+}
+
+pub(crate) fn tree() -> impl Strategy<Value = domain::Tree> {
+    (word(), word(), 1..1_000_000u64, words()).prop_map(|(store, drive, size, root)| domain::Tree {
+        store,
+        drive,
+        size,
+        root: domain::Root::new(root),
+    })
 }
 
 pub(crate) fn domain_entry() -> impl Strategy<Value = domain::Entry> {

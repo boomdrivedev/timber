@@ -242,6 +242,10 @@ pub fn published(event: &KeyEvent, domain: Option<&Digest>) -> Result<Event, Str
                 size,
             }))
         }
+        KeyEvent::Head(head) => Err(format!(
+            "the head of {}_{} is an event the profile does not map, and it writes none",
+            head.store, head.drive
+        )),
         KeyEvent::Unmapped { name } => Err(format!(
             "{name} is an event the profile does not map, and it writes none"
         )),
