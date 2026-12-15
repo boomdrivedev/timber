@@ -301,11 +301,12 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
-    given_upstream, AgentRules, AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName,
-    Check, ClaimKind, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest,
-    HeldChannel, InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
-    SeamError, SeamResult, SignedOver, SignerId, Source, TargetProfile, TargetTable, Team,
+    given_upstream, AccessRefusal, AccessTime, AgentRules, AppliedBy, Approvers, AskedOf, Audience,
+    ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, DeclaredChannel,
+    DeclaredInstallation, Digest, HeldChannel, InstallationAddress, InstallationName, Keeping,
+    NamedSigner, OutputName, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim,
+    Revision, Root, RootFile, Seam, SeamError, SeamResult, SignedOver, SignerId, Source,
+    TargetProfile, TargetTable, Team,
 };
 use toml::Spanned;
 
@@ -476,8 +477,9 @@ struct ChannelTable {
 /// channel it names, its policy, the installations it comes after, its
 /// target, as written until [`target_of`] reads its one key, what runs its
 /// apply, as written until [`applied_by_of`] reads it, its address, as
-/// written until [`address_of`] reads it, and, where it is manual, who may
-/// say yes to it; any other key is kept to be refused.
+/// written until [`address_of`] reads it, its rules for agents' acts, as
+/// written until [`agents_of`] reads them, and, where it is manual, who
+/// may say yes to it; any other key is kept to be refused.
 #[derive(Deserialize)]
 struct InstallationTable {
     channel: Option<ChannelName>,
@@ -487,6 +489,7 @@ struct InstallationTable {
     target: Option<toml::Value>,
     runs: Option<toml::Value>,
     address: Option<toml::Value>,
+    agents: Option<toml::Value>,
     approvers: Option<Vec<String>>,
     #[serde(flatten)]
     other: BTreeMap<String, toml::Value>,
@@ -1400,6 +1403,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             "target",
             "runs",
             "address",
+            "agents",
             "approvers",
         ],
         &components,
@@ -1416,7 +1420,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         for (name, (inst_table, inst)) in &of {
             if let Some(key) = inst.other.keys().next() {
                 return Err(format!(
-                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
+                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address, agents and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
                 ));
             }
             let channel = inst
@@ -1442,6 +1446,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             let address = address_of(inst_table, &inst.address)?;
             follows.push(((*inst_table).clone(), scope.clone(), channel.clone()));
             let approvers = approvers_of(inst_table, &inst.approvers)?;
+            let agents = agents_of(inst_table, &inst.agents, &approvers)?;
             let bound = if !inst.after.is_empty() {
                 Some(after(&of, name, inst_table, inst, scope)?)
             } else if manual {
@@ -1478,7 +1483,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 target,
                 applied_by,
                 address,
-                agents: AgentRules::default(),
+                agents,
             });
         }
     }
@@ -1893,6 +1898,135 @@ fn address_of(
         return Err(refused("names a user or a password"));
     }
     Ok(Some(InstallationAddress::new(text)))
+}
+
+/// What an installation's `agents` holds, as an answer that refuses one
+/// says it (an-agents-act-passes-its-installations-rules).
+const AGENTS_FORM: &str = "the rules for agents' acts are a table of policy, approvers and access";
+
+/// The form an installation's `access` takes, as an answer that refuses
+/// one outside it says it (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+const ACCESS_FORM: &str =
+    "an access is a whole number from 1 and m or h, at most one hour, such as 30m or 1h";
+
+/// The rules for agents' acts of the installation whose table `table`
+/// names `agents`, the installation's `approvers` being `own`
+/// (an-agents-act-passes-its-installations-rules). They are read in
+/// order, the first that fails answering: a table; each key `policy`,
+/// `approvers` or `access`, `require` refused since an act carries no
+/// artifact that a claim could be required of; `policy`, `auto` or
+/// `manual`, and `manual` where it is unwritten, as where `agents` is,
+/// since an act that no rule lets through waits for a person;
+/// `approvers` and `access` under `manual` alone, since no one says yes
+/// to an act that goes at once; `approvers`, teams of the account
+/// (every-gate-names-its-approvers-as-members), `own` where unwritten, so
+/// one set of approvers serves the installation's promotions and its
+/// agents' acts; and `access`, at most one hour
+/// (a-yes-grants-temporary-access-for-one-task), carried as written and
+/// none where unwritten, which reads as one hour. Each refusal is the
+/// words that make the file unreadable, naming the `agents` table and the
+/// key or the word.
+fn agents_of(
+    table: &str,
+    agents: &Option<toml::Value>,
+    own: &[Team],
+) -> Result<AgentRules, String> {
+    let Some(agents) = agents else {
+        return Ok(AgentRules {
+            policy: PromotionPolicy::Manual,
+            approvers: own.to_vec(),
+            access: None,
+        });
+    };
+    let full = format!("{}.agents]", table.strip_suffix(']').unwrap_or(table));
+    let keys = agents
+        .as_table()
+        .ok_or_else(|| format!("{full} is no table: {AGENTS_FORM}"))?;
+    for key in keys.keys() {
+        match key.as_str() {
+            "policy" | "approvers" | "access" => {}
+            "require" => {
+                return Err(format!(
+                    "{full} names require, and an agent's act carries no artifact that a claim is required of: {AGENTS_FORM}"
+                ))
+            }
+            other => {
+                return Err(format!(
+                    "{full} names {other}, and {AGENTS_FORM}"
+                ))
+            }
+        }
+    }
+    let policy = match keys.get("policy") {
+        None => PromotionPolicy::Manual,
+        Some(policy) => match policy.as_str() {
+            Some("auto") => PromotionPolicy::Auto,
+            Some("manual") => PromotionPolicy::Manual,
+            Some(other) => {
+                return Err(format!(
+                    "{full} names the policy {other}, and the policy of agents' acts is auto or manual"
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "{full} names the policy {policy}, and the policy of agents' acts is auto or manual"
+                ))
+            }
+        },
+    };
+    if policy == PromotionPolicy::Auto {
+        if let Some(key) = ["approvers", "access"]
+            .into_iter()
+            .find(|key| keys.contains_key(*key))
+        {
+            return Err(format!(
+                "{full} names {key}, and only a manual act waits for a yes: no one says yes to an act whose policy is auto"
+            ));
+        }
+    }
+    let approvers = match keys.get("approvers") {
+        None => own.to_vec(),
+        Some(approvers) => {
+            let written = approvers
+                .as_array()
+                .and_then(|items| {
+                    items
+                        .iter()
+                        .map(|item| item.as_str().map(str::to_string))
+                        .collect::<Option<Vec<String>>>()
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "{full} names approvers, which is no list of teams: approvers names teams of the account, each as @<name>"
+                    )
+                })?;
+            if written.is_empty() {
+                return Err(format!(
+                    "{full} names no approver, and an empty approvers would read as naming no one; leave it out for the installation's own approvers"
+                ));
+            }
+            approvers_of(&full, &Some(written))?
+        }
+    };
+    let access = match keys.get("access") {
+        None => None,
+        Some(access) => {
+            let text = access
+                .as_str()
+                .ok_or_else(|| format!("{full} names access = {access}, and {ACCESS_FORM}"))?;
+            Some(AccessTime::parse(text).map_err(|refusal| match refusal {
+                AccessRefusal::Form => format!("{full} names access = {access}, and {ACCESS_FORM}"),
+                AccessRefusal::PastTheHour => format!(
+                    "{full} names access = {access}, and a yes grants temporary access for at most one hour: an access is 60m or 1h at most"
+                ),
+            })?)
+        }
+    };
+    Ok(AgentRules {
+        policy,
+        approvers,
+        access,
+    })
 }
 
 /// The form a channel's `followers_see` takes, as an answer that refuses
