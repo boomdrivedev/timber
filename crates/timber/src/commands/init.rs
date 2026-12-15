@@ -321,6 +321,11 @@ mod tests {
         let (_, printed) = ran(&ledger, &keys, &args(Some("a"), Some("b"), true), None);
         let printed: Value = serde_json::from_str(&printed).unwrap();
         let (again, same_keys) = (FakeDomainLedger::new(), soft_keys());
+        // The command signs at `utc(now())`, which the library's clock
+        // reads as MOMENT in a unit test: the core's run signs at that
+        // same moment, so the two first entries are one.
+        let at = utc(crate::commands::MOMENT);
+        assert_eq!(at, utc(now()));
         let core = init(
             &again,
             &same_keys,
@@ -328,7 +333,7 @@ mod tests {
             &InitAsk {
                 key: Some(Key::at("a")),
                 second_key: Some(Key::at("b")),
-                at: utc(now()),
+                at,
             },
         );
         assert_eq!(printed, answer_json(&core));
