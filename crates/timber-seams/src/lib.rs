@@ -12,6 +12,11 @@
 //! | a target | [`Target`] | |
 //! | the ledger | [`Ledger`] | |
 //!
+//! Beside them, the trust domain's ledger is one interface of its own,
+//! [`domain::Ledger`], holding `entries` and `append`, declared as the
+//! module [`domain`] and not re-exported here
+//! (each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
+//!
 //! The core is handed them as one [`Seams`]
 //! (the-host-binds-its-seams-in-one-file). A profile implements one of
 //! these traits and nothing of the core, and the core reaches every seam
@@ -60,6 +65,7 @@ pub mod build;
 pub mod claim;
 pub mod declarations;
 pub mod digest;
+pub mod domain;
 pub mod error;
 pub mod landing;
 pub mod ledger;
