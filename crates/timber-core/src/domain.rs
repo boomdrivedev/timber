@@ -1382,6 +1382,34 @@ pub fn keys(ledger: &dyn Ledger) -> SeamResult<Listed> {
     Ok(Listed { domain, warning })
 }
 
+/// What `timber ledger stores` answers: the domain's digest, each store
+/// and drive's newest counted head, in the order of its first, and each
+/// head that counts for nothing with why
+/// (each-store-writes-its-signed-head-into-the-ledger).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Stores {
+    pub domain: Digest,
+    pub stores: Vec<CountedHead>,
+    pub uncounted: Vec<Uncounted>,
+}
+
+/// Each store's newest head the ledger holds and counts, and each head
+/// that counts for nothing; absent naming `timber init` where the ledger
+/// holds no domain.
+pub fn stores(ledger: &dyn Ledger) -> SeamResult<Stores> {
+    let domain = domain_now(ledger)?.ok_or_else(|| {
+        SeamError::absent(
+            &source(),
+            "a trust domain: the host has none; make one with timber init --key <file>",
+        )
+    })?;
+    Ok(Stores {
+        domain: domain.digest,
+        stores: domain.heads,
+        uncounted: domain.uncounted_heads,
+    })
+}
+
 /// What a change of a key answers: the entry it wrote, none for a key
 /// revoked already; the principal whose key it is, with its id; the key,
 /// with its registration and its revocation; the domain as the ledger

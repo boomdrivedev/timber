@@ -136,6 +136,10 @@ pub enum Command {
     /// and any that revoked it, and the warning while fewer than two keys
     /// sign as an owner.
     Keys(commands::keys::KeysArgs),
+    /// The host's trust domain's ledger: `stores`, each store whose signed
+    /// head it holds and counts, with its newest head, and each head that
+    /// counts for nothing with why.
+    Ledger(commands::ledger::LedgerArgs),
     /// The host's one serving process: every repository a checkout named,
     /// each as a page and as JSON, at the core's address, until idle.
     Serve(commands::serve::ServeArgs),
@@ -163,48 +167,57 @@ impl Command {
     pub fn binding(&self, at: &Path) -> SeamResult<Binding> {
         use bindings::For;
         let drive = self.drive();
-        let command =
-            match self {
-                // An export is checked under what the command is given
-                // alone, so it binds nothing and reads no bindings file
-                // (a-bundle-is-verified-under-a-given-root-with-no-service).
-                Command::Verify(args) if args.export.is_some() => {
-                    return Err(SeamError::absent(
-                        &Source::new(Seam::Host, "bindings"),
-                        "binding, since verify of an export binds nothing it is not given",
-                    ))
-                }
-                Command::Publish(_) => For::Publish,
-                Command::Verify(_) => For::Verify,
-                Command::Sync(_) => For::Sync,
-                Command::Push(args) if args.left => For::Left,
-                Command::Push(_) => For::Push,
-                Command::Rebuild(_) => For::Rebuild,
-                Command::Promote(_) => For::Promote,
-                Command::Follow(_) => For::Follow,
-                Command::Apply(_) => For::Apply,
-                Command::Status(_) => For::Status,
-                Command::Policy(_) => For::Policy,
-                Command::Prune(_) => For::Prune,
-                Command::Serve(_) => {
-                    return Err(SeamError::absent(
-                        &Source::new(Seam::Host, "bindings"),
-                        "binding, since serve binds each request's checkout itself",
-                    ))
-                }
-                // Init reads no repository and takes no drive: it binds the
-                // trust domain's ledger, ledger_local, itself.
-                Command::Init(_) => return Err(SeamError::absent(
+        let command = match self {
+            // An export is checked under what the command is given
+            // alone, so it binds nothing and reads no bindings file
+            // (a-bundle-is-verified-under-a-given-root-with-no-service).
+            Command::Verify(args) if args.export.is_some() => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since verify of an export binds nothing it is not given",
+                ))
+            }
+            Command::Publish(_) => For::Publish,
+            Command::Verify(_) => For::Verify,
+            Command::Sync(_) => For::Sync,
+            Command::Push(args) if args.left => For::Left,
+            Command::Push(_) => For::Push,
+            Command::Rebuild(_) => For::Rebuild,
+            Command::Promote(_) => For::Promote,
+            Command::Follow(_) => For::Follow,
+            Command::Apply(_) => For::Apply,
+            Command::Status(_) => For::Status,
+            Command::Policy(_) => For::Policy,
+            Command::Prune(_) => For::Prune,
+            Command::Serve(_) => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since serve binds each request's checkout itself",
+                ))
+            }
+            // Init reads no repository and takes no drive: it binds the
+            // trust domain's ledger, ledger_local, itself.
+            Command::Init(_) => {
+                return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
                     "binding, since init binds the trust domain's ledger itself and no repository",
-                )),
-                // Keys reads no repository and takes no drive, as init: it
-                // binds the trust domain's ledger, ledger_local, itself.
-                Command::Keys(_) => return Err(SeamError::absent(
+                ))
+            }
+            // Keys reads no repository and takes no drive, as init: it
+            // binds the trust domain's ledger, ledger_local, itself.
+            Command::Keys(_) => {
+                return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
                     "binding, since keys binds the trust domain's ledger itself and no repository",
-                )),
-            };
+                ))
+            }
+            // Ledger reads no repository, takes no drive and writes
+            // nothing: it opens the trust domain's ledger itself.
+            Command::Ledger(_) => return Err(SeamError::absent(
+                &Source::new(Seam::Host, "bindings"),
+                "binding, since ledger reads the trust domain's ledger itself and no repository",
+            )),
+        };
         bindings::load(at, command, drive)
     }
 }
@@ -276,6 +289,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Serve(args) => commands::serve::run(args, out),
         Command::Init(args) => commands::init::run(args, out),
         Command::Keys(args) => commands::keys::run(args, out),
+        Command::Ledger(args) => commands::ledger::run(args, out),
     }
 }
 
