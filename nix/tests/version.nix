@@ -5,7 +5,11 @@
 # No file of the tree carries timber's version, which timber's publish
 # names and tags (no-file-of-a-tree-carries-a-version). The tests' `self`
 # is the tree by its path, with no `rev` and no `dirtyRev`, so its
-# revision is `unknown`.
+# revision is `unknown`. And `withVersion` gives the package at a version,
+# its files copied and the version written beside the binary, compiling
+# nothing, and refuses what is not three release numbers
+# (a-tool-reads-its-version-from-the-package-that-installed-it,
+# whatever-installs-timber-writes-timber-version-beside-its-binary).
 t:
 let
   inherit (t) lib outputs systems;
@@ -36,5 +40,33 @@ in
         "packages.${system}.timber-verify-wasm gives the version ${
           packages.timber-verify-wasm.version or ""
         }"
+  ) given;
+
+  "withVersion writes the version beside the binary" = lib.concatMap (
+    system:
+    let
+      timber = outputs.packages.${system}.default;
+      name = "packages.${system}.default.withVersion";
+      versioned = timber.withVersion "98.76.54";
+      # Its build and the package's path as words, read with no store path
+      # they refer to.
+      inherit (builtins) unsafeDiscardStringContext;
+      build = unsafeDiscardStringContext (versioned.buildCommand or "");
+      package = unsafeDiscardStringContext timber.outPath;
+      refused = builtins.tryEval (timber.withVersion "0.88");
+    in
+    t.expect (versioned.pname == "timber") "${name}'s pname is ${versioned.pname}, not timber"
+    ++ t.expect (
+      versioned.version == "98.76.54"
+    ) "${name} \"98.76.54\" gives the version ${versioned.version}"
+    ++ t.expect (lib.hasInfix "cp -R ${package}/. \"$out\"" build) "${name} copies no file of the package: ${build}"
+    ++ t.expect (lib.hasInfix "printf '%s\\n' 98.76.54 > \"$out/bin/timber.version\"" build) "${name} writes no bin/timber.version of 98.76.54: ${build}"
+    ++ t.expect (
+      (versioned.nativeBuildInputs or [ ]) == [ ]
+      && (versioned.buildInputs or [ ]) == [ ]
+      && !(versioned.drvAttrs ? cargoDeps)
+      && !(lib.hasInfix "cargo" build)
+    ) "${name} builds timber again: ${build}"
+    ++ t.expect (!refused.success) "${name} \"0.88\" evaluates"
   ) given;
 }

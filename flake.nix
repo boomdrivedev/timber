@@ -11,6 +11,13 @@
 # (no-file-of-a-tree-carries-a-version). The binary names the revision it
 # was built from, which this gives it, and the build that made it, never a
 # version (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# A file package's bytes hold no version, so whatever installs timber writes
+# the version it installed beside the binary
+# (a-tool-reads-its-version-from-the-package-that-installed-it,
+# whatever-installs-timber-writes-timber-version-beside-its-binary): the
+# package's `withVersion "<x.y.z>"` gives the same files, copied, with
+# `bin/timber.version` beside the binary, for an installer that takes a
+# version's tag. It compiles nothing.
 # timber-verify-wasm is timber's check of a drive's
 # export as a WebAssembly module and its bindings for a JavaScript host,
 # built for size by its one recipe, crates/timber-verify/build-wasm.sh, for
@@ -87,9 +94,28 @@
         in
         {
           # A name and no version: a `pname` needs a `version` beside it.
-          default = platform.buildRustPackage {
+          default = platform.buildRustPackage (finalAttrs: {
             name = "timber";
             env.TIMBER_REVISION = revision;
+            # The package at `version`, three release numbers: its files
+            # copied whole, so bin/timber is the same bytes and no link
+            # into a package of no version, and bin/timber.version beside
+            # it. It compiles nothing.
+            passthru.withVersion =
+              version:
+              if builtins.match "[0-9]+\\.[0-9]+\\.[0-9]+" version == null then
+                throw "timber's withVersion takes three release numbers, and ${version} is not"
+              else
+                pkgs.stdenvNoCC.mkDerivation {
+                  pname = "timber";
+                  inherit version;
+                  inherit (finalAttrs) meta;
+                  buildCommand = ''
+                    cp -R ${finalAttrs.finalPackage}/. "$out"
+                    chmod -R u+w "$out"
+                    printf '%s\n' ${version} > "$out/bin/timber.version"
+                  '';
+                };
             src = self;
             cargoLock = {
               lockFile = ./Cargo.lock;
@@ -119,7 +145,7 @@
               ];
               mainProgram = "timber";
             };
-          };
+          });
           # The check of a drive's export as a WebAssembly module, built
           # with the Rust .prototools pins and its target
           # wasm32-unknown-unknown
