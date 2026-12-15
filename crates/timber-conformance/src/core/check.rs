@@ -350,6 +350,8 @@ fn checked_over(
             component: &component,
             subject: &Subject::Named(Version::new(VERSION)),
             counted: &[],
+            at: timber_fakes::NOW,
+            acted: false,
         },
         required,
     )

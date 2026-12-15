@@ -1304,6 +1304,8 @@ fn judged_at(
             component: &component,
             subject: &subject,
             counted: &[],
+            at: timber_fakes::NOW,
+            acted: false,
         },
         required,
     )?

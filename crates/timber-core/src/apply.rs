@@ -393,6 +393,8 @@ fn applying(
             component,
             subject: &Subject::At(moved),
             counted: &head_move.promotion.policy.claims,
+            at: head_move.promotion.at,
+            acted: false,
         },
     )?;
     judging.built_for(seams, &ask.branch, &listed, &required, asker)?;

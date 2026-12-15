@@ -194,6 +194,8 @@ fn publish_followed(
             component,
             subject: &Subject::Named(ask.version.clone()),
             counted: &[],
+            at: ask.at,
+            acted: true,
         },
     )?;
     refusing.index = Some(judging.index.clone());

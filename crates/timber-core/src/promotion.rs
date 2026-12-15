@@ -560,6 +560,8 @@ fn recording(
             component: &found.component,
             subject: &Subject::At(promotion.to.clone()),
             counted: &[],
+            at: promotion.at,
+            acted: false,
         },
     )?;
     judging.built_for(
@@ -757,6 +759,8 @@ fn prepare(
             component,
             subject: &subject,
             counted: &[],
+            at: m.at,
+            acted: matches!(m.asked, Asking::Policy { .. }),
         },
     )?;
     let revision = judging.revision.clone();
