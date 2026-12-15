@@ -243,6 +243,7 @@ impl Host {
             kinds: vec![],
             checks: vec![],
             root: None,
+            machines: None,
         };
         assert!(
             binding.seams.signers[0].reads(&listing),

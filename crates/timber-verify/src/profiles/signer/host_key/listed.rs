@@ -162,6 +162,7 @@ mod tests {
             kinds: vec![],
             checks: vec![],
             root: None,
+            machines: None,
         }
     }
 

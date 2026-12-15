@@ -595,6 +595,7 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
         kinds: Vec::new(),
         checks: Vec::new(),
         root: None,
+        machines: None,
     })
 }
 

@@ -130,6 +130,7 @@ impl HostRig for BindingsRig {
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
             root: None,
+            machines: None,
         }
     }
 }

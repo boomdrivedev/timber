@@ -160,6 +160,7 @@ fn laptop() -> NamedSigner {
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
         root: None,
+        machines: None,
     }
 }
 
@@ -179,6 +180,7 @@ fn the_box() -> NamedSigner {
         kinds: vec![ClaimKind::Verdict],
         checks: vec![Check::new("cli:test"), Check::new("core:test")],
         root: None,
+        machines: None,
     }
 }
 
@@ -212,6 +214,7 @@ fn ci() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        machines: None,
     }
 }
 
@@ -344,6 +347,7 @@ impl GeneratedSigner {
                 name: "acme".into(),
                 bytes: trusted_root(),
             }),
+            machines: None,
         }
     }
 
@@ -1349,6 +1353,7 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
         kinds: vec![ClaimKind::Report],
         checks: vec![],
         root: None,
+        machines: None,
     };
     let report = |installation: &str| RequiredClaim {
         kind: ClaimKind::Report,
@@ -1833,6 +1838,7 @@ fn chuck(root: Vec<u8>) -> NamedSigner {
             name: "acme".into(),
             bytes: root,
         }),
+        machines: None,
     }
 }
 

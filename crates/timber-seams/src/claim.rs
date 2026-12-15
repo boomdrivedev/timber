@@ -9,6 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::domain::KeyLine;
 use crate::{canonical, BuildId, Digest, Revision};
 
 /// The payload type of an envelope holding an in-toto statement.
@@ -352,8 +353,14 @@ impl Envelope {
 /// (a-claim-counts-only-through-a-signer-the-policy-names), and, for a
 /// member, the root the member is certified under (143).
 ///
-/// A listing with no root writes no `root`, so a key's or a workflow
-/// identity's listing keeps the bytes it had before.
+/// A signer of every machine of a pinned trust domain carries the
+/// machines it names, and the core's listing of one machine's key carries
+/// that machine too
+/// (a-policy-signer-names-every-machine-of-its-domain-for-reports).
+///
+/// A listing with no root writes no `root`, and one with no machines
+/// writes no `machines`, so a key's or a workflow identity's listing
+/// keeps the bytes it had before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedSigner {
     pub id: SignerId,
@@ -362,6 +369,30 @@ pub struct NamedSigner {
     pub checks: Vec<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<Root>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machines: Option<Machines>,
+}
+
+/// Every machine of a pinned domain, as a policy's signer names them for
+/// reports alone: the `[roots]` table's name and the digest of the domain
+/// it pins (a-policy-pins-its-trust-domain-by-its-first-entry); with
+/// `machine`, one machine's key, as the core lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Machines {
+    pub root: String,
+    pub domain: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<ListedMachine>,
+}
+
+/// One machine of the domain and one of its standing keys: the machine's
+/// name, its id, the leaf of its first key event (`principal`), and the
+/// key's public half as the ledger holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedMachine {
+    pub name: String,
+    pub id: Digest,
+    pub key: KeyLine,
 }
 
 /// A trusted root a policy names, by the name the policy gives it and its
@@ -530,15 +561,84 @@ mod tests {
 
         /// A listing reads back with its root byte for byte, and one with
         /// no root, a key's or a workflow identity's, writes no `root`, so
-        /// it keeps the bytes it had before members were listed (143).
+        /// it keeps the bytes it had before members were listed (143); one
+        /// with no machines writes no `machines`.
         #[test]
         fn a_listing_reads_back_and_one_with_no_root_writes_none(
             listing in arbitrary::named_signer(),
         ) {
             let written = serde_json::to_value(&listing).unwrap();
             prop_assert_eq!(written.get("root").is_none(), listing.root.is_none());
+            prop_assert_eq!(written.get("machines").is_none(), listing.machines.is_none());
             crate::round_trip(listing);
         }
+    }
+
+    /// A signer of every machine of the root `local`, in a policy for a
+    /// layout, and the core's listing of the machine `mac-1`'s key, each
+    /// read back as the value written, its root, digest, machine's name,
+    /// id and key among them.
+    #[test]
+    fn a_signer_of_every_machine_reads_back_as_written() {
+        let domain = Digest::of(b"first entry");
+        let every = NamedSigner {
+            id: SignerId::new("machines"),
+            verified_by: "local".into(),
+            kinds: vec![ClaimKind::Report],
+            checks: vec![],
+            root: None,
+            machines: Some(Machines {
+                root: "local".into(),
+                domain: domain.clone(),
+                machine: None,
+            }),
+        };
+        let listing = NamedSigner {
+            verified_by: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMac1".into(),
+            machines: Some(Machines {
+                machine: Some(ListedMachine {
+                    name: "mac-1".into(),
+                    id: Digest::of(b"mac-1's first key event"),
+                    key: KeyLine::new("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMac1"),
+                }),
+                ..every.machines.clone().unwrap()
+            }),
+            ..every.clone()
+        };
+        let layout = crate::Required::Layout {
+            claims: vec![],
+            given: false,
+            signers: vec![every.clone()],
+        };
+        let written = serde_json::to_value(&listing).unwrap();
+        assert_eq!(written["machines"]["root"], "local");
+        assert_eq!(written["machines"]["domain"], json!(domain));
+        assert_eq!(written["machines"]["machine"]["name"], "mac-1");
+        assert_eq!(
+            serde_json::to_value(&every).unwrap()["machines"].get("machine"),
+            None
+        );
+        crate::round_trip(every);
+        crate::round_trip(listing);
+        crate::round_trip(layout);
+    }
+
+    /// A signer listed by a host key writes no `machines`, and its bytes
+    /// are those it wrote before a signer could name every machine.
+    #[test]
+    fn a_keys_listing_writes_no_machines() {
+        let listing = NamedSigner {
+            id: SignerId::new("host"),
+            verified_by: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHost".into(),
+            kinds: vec![ClaimKind::Report, ClaimKind::Provenance],
+            checks: vec![Check::new("cli:test")],
+            root: None,
+            machines: None,
+        };
+        assert_eq!(
+            String::from_utf8(canonical(&listing)).unwrap(),
+            r#"{"id":"host","verified_by":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHost","kinds":["report","provenance"],"checks":["cli:test"]}"#
+        );
     }
 
     #[test]

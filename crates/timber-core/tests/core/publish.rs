@@ -561,6 +561,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
             kinds: vec![kind],
             checks: vec![],
             root: None,
+            machines: None,
         }],
         asked_of: AskedOf::Every,
     }
