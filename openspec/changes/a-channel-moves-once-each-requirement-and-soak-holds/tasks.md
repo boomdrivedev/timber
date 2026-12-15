@@ -43,7 +43,7 @@ schema set (design 11).
 
 ## 5. timber policy words each requirement
 
-- [ ] 5.1 In `crates/timber/src/commands/policy.rs`, word a test `test of <suite> on <installation>`, each part where it names it, a report `report of <installation>`, and a soak `soak of <installation> for <soak time>`, each by its signers and with the built artifacts' suffix as today; in the test module of `commands/command_line.rs`, add tests for stable's suite and soak and eu's report of us, and bring the self-hosting guide's example of `timber policy`'s lines to them (command-line delta: Policy words each requirement in its kind's words; design 12). Check: `devenv shell -- cargo test -p timber --lib commands::command_line` and `devenv shell -- treefmt --fail-on-change site/src/content/docs/guides/self-hosting.mdx`.
+- [x] 5.1 In `crates/timber/src/commands/policy.rs`, word a test `test of <suite> on <installation>`, each part where it names it, a report `report of <installation>`, and a soak `soak of <installation> for <soak time>`, each by its signers and with the built artifacts' suffix as today; in the test module of `commands/command_line.rs`, add tests for stable's suite and soak and eu's report of us, and bring the self-hosting guide's example of `timber policy`'s lines to them (command-line delta: Policy words each requirement in its kind's words; design 12). Check: `devenv shell -- cargo test -p timber --lib commands::command_line` and `devenv shell -- treefmt --fail-on-change site/src/content/docs/guides/self-hosting.mdx`.
 
 ## 6. Boom
 

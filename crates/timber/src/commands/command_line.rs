@@ -3241,6 +3241,108 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     );
 }
 
+/// The line of `channel`'s claims `timber policy` prints.
+fn requires_line(printed: &str, channel: &str) -> String {
+    let lines: Vec<&str> = printed.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with(&format!("  {channel},")))
+        .unwrap_or_else(|| panic!("no line of {channel}: {printed}"));
+    lines[at + 1].to_string()
+}
+
+/// `stable`'s lines show a test of `e2e` on `staging` by `qa`, asked of
+/// built artifacts alone, then a soak of `staging` for 48h by `deployer`,
+/// each in its kind's words, and the JSON carries each suite,
+/// installation and soak time.
+#[test]
+fn policy_words_stables_suite_and_soak() {
+    let host = Host::new();
+    let qa = NamedSigner {
+        id: SignerId::new("qa"),
+        kinds: vec![ClaimKind::Test],
+        ..host_signer()
+    };
+    let deployer = NamedSigner {
+        id: SignerId::new("deployer"),
+        kinds: vec![ClaimKind::Report],
+        ..host_signer()
+    };
+    host.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: vec![
+                RequiredClaim {
+                    kind: ClaimKind::Test,
+                    check: None,
+                    installation: Some(InstallationName::new("staging")),
+                    suite: Some(timber_seams::Suite::new("e2e")),
+                    soak_time: None,
+                    signers: vec![qa],
+                    asked_of: AskedOf::Built,
+                },
+                RequiredClaim {
+                    kind: ClaimKind::Report,
+                    check: None,
+                    installation: Some(InstallationName::new("staging")),
+                    suite: None,
+                    soak_time: Some(timber_seams::SoakTime::parse("48h").unwrap()),
+                    signers: vec![deployer],
+                    asked_of: AskedOf::Every,
+                },
+            ],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![host_signer()],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    );
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        requires_line(&printed, "stable"),
+        "    requires test of e2e on staging by qa, of built artifacts alone, then soak of staging for 48h by deployer",
+        "{printed}"
+    );
+    let (code, json) = host.run(&["policy", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let claims = json["value"]["channels"]["value"]["in_force"]
+        .as_array()
+        .and_then(|channels| {
+            channels
+                .iter()
+                .find(|c| c["channel"]["name"] == "stable")
+                .map(|c| c["required"]["value"]["channel"]["claims"].clone())
+        })
+        .unwrap_or_else(|| panic!("no stable in {json}"));
+    assert_eq!(claims[0]["suite"], "e2e", "{json}");
+    assert_eq!(claims[0]["installation"], "staging", "{json}");
+    assert_eq!(claims[1]["soak_time"], "48h", "{json}");
+}
+
+/// `eu`, coming after `us` with no soak time, shows a report of `us` by
+/// the signers that may claim a report.
+#[test]
+fn policy_words_eus_report_of_us() {
+    let host = Host::new();
+    host.fakes
+        .policy
+        .require(Audience::Channel(stable()), by_the_host(None));
+    host.fakes.policy.after(
+        &ChannelId::new(None, ChannelName::new("eu")),
+        &[InstallationName::new("us")],
+        &[host_signer()],
+        moved_by_the_host(Some("stable")),
+    );
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        requires_line(&printed, "eu"),
+        "    requires report of us by host",
+        "{printed}"
+    );
+}
+
 #[test]
 fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_held_part() {
     let host = Host::new();
