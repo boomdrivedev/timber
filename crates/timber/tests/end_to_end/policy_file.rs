@@ -1,8 +1,11 @@
 //! The conformance suite's policy group over the policy file, each policy
 //! the group asks for written as a commit of a scratch repository of its
-//! own, and the file read with git at the revision asked alone. Runs git,
-//! so it is in the binary tier; the profile's judgment of the text is its
-//! unit tests'.
+//! own, and the file read with git at the revision asked alone; and
+//! `timber policy` as the built binary at a landed head, showing the
+//! trust domain its file pins or that it pins none
+//! (a-policy-pins-its-trust-domain-by-its-first-entry). Runs git, so it
+//! is in the binary tier; the profile's judgment of the text is its unit
+//! tests'.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -568,4 +571,84 @@ fn the_file_is_read_with_git_at_the_revision_alone() {
     assert_eq!(policy.installations(&missing), Err(absent.clone()));
     assert_eq!(policy.cache_kept(&missing), Err(absent));
     assert_eq!(repo.git(&["status", "--porcelain"]), "");
+}
+
+// Requirement: Policy shows the trust domains it pins
+
+/// A domain's digest, `sha256:` and 64 lowercase hex digits.
+const LOCAL: &str = "sha256:9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee";
+
+/// The built binary run with `args` in the scratch repository, whose
+/// landing is its own `main`: its home, configuration, state, cache and
+/// data in the scratch directory's `host/`, the host's file binding that
+/// landing alone, and no drive named.
+fn timber(scratch: &Scratch, args: &[&str]) -> (i32, String) {
+    let host = scratch.path().join("host");
+    let config = host.join("config/timber/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "[landing]\nbranch = {}\n").unwrap();
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_timber"));
+    command
+        .args(args)
+        .current_dir(&scratch.repo.path)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("TIMBER_DRIVE");
+    for (name, dir) in crate::scratch::HOME_ENV {
+        let dir = host.join(dir);
+        fs::create_dir_all(&dir).unwrap();
+        command.env(name, dir);
+    }
+    let out = command.output().expect("the binary runs");
+    let printed = String::from_utf8(out.stdout).unwrap();
+    let code = out.status.code().expect("the binary exits");
+    assert!(
+        code == 0,
+        "timber {args:?} exited {code}: {printed}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (code, printed)
+}
+
+/// `text` committed as the policy file on the scratch repository's
+/// `main`, its landing.
+fn landed(scratch: &Scratch, text: &str) {
+    scratch.repo.write(POLICY_FILE, text);
+    scratch.repo.commit("chore: the policy");
+}
+
+#[test]
+fn policy_through_the_binary_shows_the_domain_its_file_pins() {
+    let scratch = Scratch::new();
+    landed(&scratch, &format!("[roots.local]\ndomain = \"{LOCAL}\"\n"));
+
+    let (code, printed) = timber(&scratch, &["policy", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        printed["value"]["domains"],
+        serde_json::json!({ "answer": "ok", "value": [{ "root": "local", "domain": LOCAL }] }),
+        "{printed}"
+    );
+
+    let (code, text) = timber(&scratch, &["policy"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains(&format!("trust domains\n  local pins {LOCAL}\n")),
+        "{text}"
+    );
+}
+
+#[test]
+fn policy_through_the_binary_answers_no_domain_where_its_file_pins_none() {
+    let scratch = Scratch::new();
+    landed(&scratch, "[cache]\nkeep_days = 7\n");
+    let (code, printed) = timber(&scratch, &["policy", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        printed["value"]["domains"],
+        serde_json::json!({ "answer": "ok", "value": [] }),
+        "{printed}"
+    );
 }
