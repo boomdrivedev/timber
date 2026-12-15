@@ -1815,3 +1815,182 @@ fn the_entries_of_a_new_domain_hold_public_keys_and_signatures_alone() {
         [PathBuf::from("a"), PathBuf::from("a"), PathBuf::from("b")]
     );
 }
+
+// Each store's head in the ledger, counted only by its checkpoint and its
+// signer (store-heads: A head counts only by its checkpoint and its
+// signer).
+
+use base64::Engine as _;
+use timber_core::domain::CountedHead;
+use timber_seams::domain::{Root, StoreHead};
+use timber_verify::export::{checkpoint_text, TreeHash};
+
+/// The host every head of these tests names.
+const HOST: &str = "hst-21fe31dfa154a261626bf854046fd227";
+
+/// The head of `timber_<drive>` at `size` with the root `root`, its
+/// checkpoint of `checkpoint_root` signed by `by` under its origin.
+fn head_of(
+    drive: &str,
+    size: u64,
+    root: TreeHash,
+    checkpoint_root: TreeHash,
+    by: &SoftKey,
+) -> KeyEvent {
+    let origin = domain::origin("timber", drive, HOST);
+    let text = checkpoint_text(&origin, size, checkpoint_root);
+    KeyEvent::Head(StoreHead {
+        store: "timber".into(),
+        drive: drive.into(),
+        host: HOST.into(),
+        size,
+        root: Root::new(base64::engine::general_purpose::STANDARD.encode(root.0)),
+        checkpoint: by.sign_note(&text).expect("a plain key signs a note"),
+        at: "2026-12-15T10:00:00Z".into(),
+    })
+}
+
+/// A ledger of the owner `ed(1)` and the machine `deneb` of `plain(5)`.
+fn with_deneb() -> (FakeDomainLedger, Entry, Entry) {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(machine_by(
+        &one,
+        "deneb",
+        &plain(5).line(),
+        None,
+        None,
+        &one.head(),
+        &ed(1),
+    ));
+    (ledger, one, two)
+}
+
+#[test]
+fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
+    let (ledger, _, _) = with_deneb();
+    let before = domain_of(&ledger);
+    let root = TreeHash([3; 32]);
+    let three = ledger.holds(head_of("local", 3, root, root, &plain(5)));
+    let newer = TreeHash([4; 32]);
+    let four = ledger.holds(head_of("local", 4, newer, newer, &plain(5)));
+    let five = ledger.holds(head_of("d1", 2, root, root, &plain(5)));
+    let domain = domain_of(&ledger);
+    assert_eq!(domain.uncounted, []);
+    assert_eq!(domain.uncounted_heads, []);
+    let encoded =
+        |root: TreeHash| Root::new(base64::engine::general_purpose::STANDARD.encode(root.0));
+    assert_eq!(
+        domain.heads,
+        [
+            CountedHead {
+                store: "timber".into(),
+                drive: "local".into(),
+                size: 4,
+                root: encoded(newer),
+                entry: four.number,
+                at: "2026-12-15T10:00:00Z".into(),
+                host: HOST.into(),
+                machine: "deneb".into(),
+            },
+            CountedHead {
+                store: "timber".into(),
+                drive: "d1".into(),
+                size: 2,
+                root: encoded(root),
+                entry: five.number,
+                at: "2026-12-15T10:00:00Z".into(),
+                host: HOST.into(),
+                machine: "deneb".into(),
+            },
+        ]
+    );
+    assert_eq!(
+        domain.newest_head("timber", "local").map(|h| h.entry),
+        Some(four.number)
+    );
+    assert!(three.number < four.number);
+    assert_eq!(
+        domain.principals, before.principals,
+        "a head changed a principal"
+    );
+    assert_eq!(domain.keys, before.keys);
+    assert_eq!(domain.last_key_event, before.last_key_event);
+    assert_eq!(
+        domain.head,
+        five.head(),
+        "the ledger's head is not its last entry"
+    );
+    assert_eq!(
+        domain
+            .machine_standing(&plain(5).line())
+            .and_then(|m| m.name.clone()),
+        Some("deneb".into())
+    );
+}
+
+/// The why of the one head of `ledger` that counts for nothing.
+fn head_for_nothing(ledger: &FakeDomainLedger) -> String {
+    let domain = domain_of(ledger);
+    assert_eq!(domain.heads, [], "a head counted");
+    assert_eq!(
+        domain.uncounted,
+        [],
+        "a head is listed among the key entries"
+    );
+    let [uncounted] = domain.uncounted_heads.as_slice() else {
+        panic!("{:?}", domain.uncounted_heads);
+    };
+    uncounted.why.clone()
+}
+
+#[test]
+fn a_head_whose_checkpoint_is_of_another_root_counts_for_nothing_naming_it() {
+    let (ledger, _, _) = with_deneb();
+    let other = TreeHash([9; 32]);
+    ledger.holds(head_of("local", 3, TreeHash([3; 32]), other, &plain(5)));
+    let why = head_for_nothing(&ledger);
+    let named = base64::engine::general_purpose::STANDARD.encode(other.0);
+    assert!(why.contains(&named), "{why}");
+    assert!(why.contains("root"), "{why}");
+}
+
+#[test]
+fn a_head_signed_by_a_key_revoked_before_it_counts_for_nothing_naming_the_revocation() {
+    let (ledger, one, two) = with_deneb();
+    let three = ledger.holds(machine_gone(
+        &one,
+        "deneb",
+        &plain(5).line(),
+        &two.leaf,
+        &two.head(),
+        &ed(1),
+    ));
+    let root = TreeHash([3; 32]);
+    ledger.holds(head_of("local", 3, root, root, &plain(5)));
+    let why = head_for_nothing(&ledger);
+    assert!(
+        why.contains(&format!("entry {} revoked", three.number)),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_head_signed_by_no_machines_key_or_of_another_origin_counts_for_nothing() {
+    let (ledger, _, _) = with_deneb();
+    let root = TreeHash([3; 32]);
+    ledger.holds(head_of("local", 3, root, root, &plain(7)));
+    assert!(
+        head_for_nothing(&ledger).contains("no machine's standing key"),
+        "a head signed by no machine counted"
+    );
+
+    let (ledger, _, _) = with_deneb();
+    let KeyEvent::Head(mut head) = head_of("d1", 3, root, root, &plain(5)) else {
+        unreachable!()
+    };
+    head.drive = "d2".into();
+    ledger.holds(KeyEvent::Head(head));
+    let why = head_for_nothing(&ledger);
+    assert!(why.contains("boomdrive.dev/timber/d2"), "{why}");
+}

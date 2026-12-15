@@ -8,6 +8,8 @@ description = "What timber does with its seams: Part A of the statement, naming 
 [dependencies]
 timber-seams = { path = "../timber-seams" }
 timber-verify = { path = "../timber-verify" }
+# A store's head's root, written in base64 as its checkpoint writes it.
+base64.workspace = true
 anyhow.workspace = true
 git-cliff-core.workspace = true
 git2.workspace = true

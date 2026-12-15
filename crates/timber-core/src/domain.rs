@@ -41,13 +41,28 @@
 //! held, for any principal, is never registered again, and no rule
 //! refuses a revocation for the owner keys it leaves
 //! (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
+//!
+//! Beside the key events the ledger holds each store's head. [`read`]
+//! counts a head where its checkpoint reads, by the check of a drive's
+//! export, as a signed note of its store's [`origin`] whose size and root
+//! are the entry's, signed under an `ssh-ed25519` key that stands for a
+//! machine of the domain at the entry's place; it keeps each store and
+//! drive's newest counted head, and each other head with why, apart from
+//! the key entries, and a head changes no principal's key events
+//! (each-store-writes-its-signed-head-into-the-ledger,
+//! only-an-owner-adds-or-revokes-a-machines-key).
 
 use std::sync::LazyLock;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use regex::Regex;
 use serde::Serialize;
-use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
+use timber_seams::domain::{
+    Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Root, Sshsig, StoreHead,
+};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, BOUND};
+use timber_verify::export::{read_head, HeadKey};
 use weir_sign::PublicKey;
 
 /// The namespace every signature of a key event is made in.
@@ -251,13 +266,31 @@ impl PrincipalKeys {
     }
 }
 
+/// A store's head that counts: its store, its drive, its tree's size and
+/// root, the number of the entry that holds it, when it was written, the
+/// host it names, and the machine whose standing key signed it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CountedHead {
+    pub store: String,
+    pub drive: String,
+    pub size: u64,
+    pub root: Root,
+    pub entry: u64,
+    pub at: String,
+    pub host: String,
+    pub machine: String,
+}
+
 /// The domain as its ledger's entries give it: its digest, the owner's
 /// id, each standing owner key with its entry, the owner's last key
-/// event, the ledger's head, each entry that counts for nothing with why,
-/// and each principal with every key it holds or held, the owner first
-/// and each machine after it in the order of its first key event
+/// event, the ledger's head, each key entry that counts for nothing with
+/// why, and each principal with every key it holds or held, the owner
+/// first and each machine after it in the order of its first key event
 /// (timber-manages-every-key-of-every-principal,
-/// every-member-sees-every-public-key-and-each-change).
+/// every-member-sees-every-public-key-and-each-change); and apart from
+/// them, each store and drive's newest counted head, in the order of its
+/// first, and each head that counts for nothing with why, which no answer
+/// of `timber keys` writes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Domain {
     pub digest: Digest,
@@ -267,6 +300,10 @@ pub struct Domain {
     pub head: Head,
     pub uncounted: Vec<Uncounted>,
     pub principals: Vec<PrincipalKeys>,
+    #[serde(skip)]
+    pub heads: Vec<CountedHead>,
+    #[serde(skip)]
+    pub uncounted_heads: Vec<Uncounted>,
 }
 
 impl Domain {
@@ -291,6 +328,20 @@ impl Domain {
                 .iter()
                 .find(|held| held.fingerprint == fingerprint)
                 .map(|held| (principal, held))
+        })
+    }
+
+    /// The newest counted head of `store` in `drive`, if one counts.
+    pub fn newest_head(&self, store: &str, drive: &str) -> Option<&CountedHead> {
+        self.heads
+            .iter()
+            .find(|head| head.store == store && head.drive == drive)
+    }
+
+    /// The machine whose standing key is `key`, if one is.
+    pub fn machine_standing(&self, key: &KeyLine) -> Option<&PrincipalKeys> {
+        self.principals.iter().find(|principal| {
+            principal.kind == Kind::Machine && principal.key(key).is_some_and(|held| held.stands())
         })
     }
 
@@ -406,6 +457,105 @@ fn first_counts(event: &KeyEvent) -> Result<(), String> {
         KeyEvent::Unmapped { name } => Err(format!(
             "it is the event {name}, and a domain begins with its first entry"
         )),
+    }
+}
+
+/// The origin of the head of `store` in `drive`, written by the host
+/// `host`: `boomdrive.dev/<store>/<drive>`, and
+/// `boomdrive.dev/<store>/local/<host>` for the drive `local`, which every
+/// host has; the key name its checkpoint is signed under.
+pub fn origin(store: &str, drive: &str, host: &str) -> String {
+    if drive == LOCAL {
+        format!("boomdrive.dev/{store}/{LOCAL}/{host}")
+    } else {
+        format!("boomdrive.dev/{store}/{drive}")
+    }
+}
+
+/// The drive every host has, whose store never syncs.
+pub const LOCAL: &str = "local";
+
+/// The machine of `domain` whose standing `ssh-ed25519` key signed
+/// `head`'s checkpoint as a signed note of its store's origin, its size
+/// and root the entry's; the words why the head counts for nothing
+/// otherwise: a checkpoint that is no signed note of the origin, one of
+/// another size or root, naming it, one signed by a machine's key revoked
+/// before it, naming the revocation's entry, or one no machine's standing
+/// key signed.
+fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
+    let origin = origin(&head.store, &head.drive, &head.host);
+    let read = read_head(&head.checkpoint, &origin, &[]);
+    let (Some(size), Some(root)) = (read.size, read.root) else {
+        return Err(format!(
+            "its checkpoint is no signed note of {origin}: {}",
+            read.signed.err().unwrap_or_default()
+        ));
+    };
+    let named = head.checkpoint.lines().next().unwrap_or_default();
+    if named != origin {
+        return Err(format!(
+            "its checkpoint's origin is {named}, and its store's is {origin}"
+        ));
+    }
+    if size != head.size {
+        return Err(format!(
+            "its checkpoint's size is {size}, and the entry's is {}",
+            head.size
+        ));
+    }
+    let root = STANDARD.encode(root.0);
+    if root != head.root.as_str() {
+        return Err(format!(
+            "its checkpoint's root is {root}, and the entry's is {}",
+            head.root
+        ));
+    }
+    let signed_by = |held: &HeldKey| {
+        HeadKey::from_openssh(held.key.as_str())
+            .is_ok_and(|key| read_head(&head.checkpoint, &origin, &[key]).signed.is_ok())
+    };
+    let machines = domain
+        .principals
+        .iter()
+        .filter(|principal| principal.kind == Kind::Machine);
+    let mut revoked = None;
+    for principal in machines {
+        for held in principal.keys.iter().filter(|held| signed_by(held)) {
+            let name = principal.name.clone().unwrap_or_default();
+            match held.revoked {
+                None => return Ok(name),
+                Some(at) => revoked = Some((name, held.fingerprint.clone(), at)),
+            }
+        }
+    }
+    Err(match revoked {
+        Some((name, fingerprint, at)) => format!(
+            "its checkpoint is signed by the machine {name}'s key {fingerprint}, which entry {at} revoked"
+        ),
+        None => "its checkpoint is signed by no machine's standing key".into(),
+    })
+}
+
+/// `domain` once the head at `entry`, signed by the machine `machine`,
+/// counts: the newest of its store and drive.
+fn count_head(domain: &mut Domain, entry: &Entry, head: &StoreHead, machine: String) {
+    let counted = CountedHead {
+        store: head.store.clone(),
+        drive: head.drive.clone(),
+        size: head.size,
+        root: head.root.clone(),
+        entry: entry.number,
+        at: head.at.clone(),
+        host: head.host.clone(),
+        machine,
+    };
+    match domain
+        .heads
+        .iter_mut()
+        .find(|held| held.store == head.store && held.drive == head.drive)
+    {
+        Some(held) => *held = counted,
+        None => domain.heads.push(counted),
     }
 }
 
@@ -822,8 +972,21 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
             last_key_event: first.leaf.clone(),
             keys: vec![registered(key, None, first.number)],
         }],
+        heads: Vec::new(),
+        uncounted_heads: Vec::new(),
     };
     for (at, entry) in entries.iter().enumerate().skip(1) {
+        if let KeyEvent::Head(head) = &entry.event {
+            match head_counts(&domain, head) {
+                Ok(machine) => count_head(&mut domain, entry, head, machine),
+                Err(why) => domain.uncounted_heads.push(Uncounted {
+                    entry: entry.number,
+                    why,
+                }),
+            }
+            domain.head = entry.head();
+            continue;
+        }
         let earlier = &entries[..at];
         let head_held = |head: &Head| {
             earlier
