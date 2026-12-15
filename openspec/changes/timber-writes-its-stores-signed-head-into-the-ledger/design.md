@@ -101,7 +101,7 @@ A head's `host` is `hst-` and the first 32 lowercase hexadecimal digits of the S
 
 ### 7. The core writes the head after each write
 
-A new core module, `crates/timber-core/src/heads.rs`, holds `write(seams, identity, at)`, and `after(seams)`, which each write of the drive store calls once after it commits: in `publish.rs` (the policy and the publish), `apply.rs` (the report), `ledger.rs` (each append, the signed move's and the walked chain's), `refused.rs` and `record.rs` (rebuild's records). `write` answers the head written, nothing, or a warning. The binding's `heads` (`timber_seams::domain::Heads`) give `after` the identity the host's signer signs a head as, none where the binding binds no signer for one, and the binding's clock, which stamps each head, since the core reads no clock; they keep each warning of the act's writes once, in order, so a write deep in an act, a refusal's record among them, needs no answer of its own to carry it. The act's command renders them beside its answer, `warning: the head of timber_<drive> is not in the ledger: <why>`, and no exit changes.
+A new core module, `crates/timber-core/src/heads.rs`, holds `write(seams, identity, at)`, and `after(seams)`, which each write of the drive store calls once after it commits: in `publish.rs` (the policy and the publish), `apply.rs` (the report), `ledger.rs` (each append, the signed move's and the walked chain's), `refused.rs` and `record.rs` (rebuild's records). `write` answers the head written, nothing, or a warning. The binding's `heads` (`timber_seams::domain::Heads`) give `after` the host's signer of a head, held apart from the signers a claim is signed by, and the identity it signs as, none where the binding binds no signer for one, and the binding's clock, which stamps each head, since the core reads no clock; they keep each warning of the act's writes once, in order, so a write deep in an act, a refusal's record among them, needs no answer of its own to carry it. The act's command renders them beside its answer, `warning: the head of timber_<drive> is not in the ledger: <why>`, and no exit changes.
 
 The order of its steps puts each cheap check before a key is read:
 
@@ -144,7 +144,7 @@ The word `ledger` here is the trust domain's, as the term gives it.
 
 ### 11. The bindings
 
-publish, apply and follow bind the host's signer already. promote and rebuild bind it too, `[signing]`'s or the given host key, for their store's head alone: promote's core signs no claim. The given host key is made only by a claim's sign, as before.
+publish, apply and follow bind the host's signer already. promote and rebuild bind it too, `[signing]`'s or the given host key, for their store's head alone: promote's core signs no claim. The binding's heads hold that signer apart from the signers a claim is signed by, so promote's and rebuild's signers stay verify-only, and a given host key whose name cannot be read binds no signer of a head, leaving the act as it is. The given host key is made only by a claim's sign, as before. Each act's binding holds the trust domain's ledger as `LocalLedger::each_call` holds it (decision 8).
 
 ### 12. Claims for Boom
 
