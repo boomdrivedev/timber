@@ -11,6 +11,15 @@ inputs:
     inputs:
       nixpkgs:
         follows: nixpkgs
+  # The schema sets boomdrive-cloud publishes, at the head of main, the set
+  # production speaks, whose stores/ledger/marks.json marks the ledger's
+  # versions 1 and 2 stable; read only in the Nix store, through
+  # TIMBER_PUBLISHED_SCHEMAS (devenv.nix). The pin moves to the stable
+  # branch once the cloud publishes one
+  # (each-tool-offers-only-schema-versions-the-cloud-speaks).
+  schemas:
+    url: github:boomdrivedev/schemas/24b8acb5260d2cf1b58c520474f6976efd4f6529
+    flake: false
   # Dash0's CLI, which the Dash0 target's proof by hand runs (devenv.nix),
   # with its own inputs as its lock pins them.
   dash0-cli:
