@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::{
-    BuildOp, FakeAdapters, FakeLedger, FakePolicy, FakeProjection, FakeSigner, FakeTarget, Fakes,
-    Fault, LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
+    BuildOp, DomainOp, FakeAdapters, FakeDomainLedger, FakeLedger, FakePolicy, FakeProjection,
+    FakeSigner, FakeTarget, Fakes, Fault, LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp,
+    Times, PROFILE,
 };
 use timber_seams::{
     Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
@@ -24,6 +25,7 @@ use timber_seams::{
 use crate::seams::adapters::AdaptersRig;
 use crate::seams::binding::BindingRig;
 use crate::seams::build::{BuildRig, Made};
+use crate::seams::domain::DomainRig;
 use crate::seams::landing::{LandingRig, Recorded};
 use crate::seams::ledger::LedgerRig;
 use crate::seams::policy::{Declares, PolicyRig};
@@ -872,6 +874,38 @@ impl TargetRig for FakeTargetRig {
 }
 
 /// The fake ledger, its promotions signed by a fake signer as the gate.
+/// The fake trust domain's ledger.
+#[derive(Default)]
+pub struct FakeDomainRig {
+    pub ledger: FakeDomainLedger,
+}
+
+impl FakeDomainRig {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl Rig for FakeDomainRig {
+    fn profile(&self) -> String {
+        PROFILE.into()
+    }
+}
+
+impl DomainRig for FakeDomainRig {
+    fn ledger(&self) -> &dyn timber_seams::domain::Ledger {
+        &self.ledger
+    }
+
+    fn unreachable(&self) -> String {
+        let ledger = &self.ledger;
+        unreachable(
+            |op, f, t| ledger.fault(op, f, t),
+            &[DomainOp::Entries, DomainOp::Append],
+        )
+    }
+}
+
 pub struct FakeLedgerRig {
     pub ledger: FakeLedger,
     gate: FakeSigner,

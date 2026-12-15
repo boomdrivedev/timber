@@ -62,6 +62,11 @@
     # cli:schema-generated compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).
     "crates/timber/src/profiles/ledger/drive/events/**"
+    # The trust domain's ledger's events, as `weir schema gen` writes them
+    # from the published set's stores/ledger/, which cli:ledger-generated
+    # compares byte for byte with what weir writes
+    # (each-stores-events-have-one-schema-and-one-generator).
+    "crates/timber/src/profiles/domain/events/**"
   ];
 
   programs.rustfmt.enable = true;

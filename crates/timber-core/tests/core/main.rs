@@ -11,6 +11,7 @@ mod cache;
 mod carry;
 mod check;
 mod claim;
+mod domain;
 mod follow;
 mod history;
 mod in_force;

@@ -238,6 +238,10 @@ pub enum Seam {
     Projection,
     Target,
     Ledger,
+    /// The trust domain's ledger, beside the eight, which the core reaches
+    /// through [`crate::domain::Ledger`]
+    /// (each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
+    Domain,
     /// No seam: the repository's history, local or shared, whose files,
     /// commits and tags the core reads at a landed revision and where it
     /// claims a version's name
@@ -518,6 +522,10 @@ pub enum Why {
     /// no approver and lets no member claim a promotion
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
     NoMember { channel: ChannelId },
+    /// The head an append of the trust domain's ledger was given is not
+    /// the ledger's head; `head` is its head, `None` where it holds no
+    /// entry (each-principals-key-events-form-their-own-chain).
+    NotLedgersHead { head: Option<crate::domain::Head> },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -566,6 +574,7 @@ impl fmt::Display for Seam {
             Seam::Projection => "projection",
             Seam::Target => "target",
             Seam::Ledger => "ledger",
+            Seam::Domain => "trust domain's ledger",
             Seam::History => "history",
             Seam::Host => "host",
         })
@@ -900,6 +909,14 @@ impl fmt::Display for Why {
             Why::NoMember { channel } => write!(
                 f,
                 "no member may sign a person's move of {channel}; its policy names no member as an approver or as a signer that may claim a promotion"
+            ),
+            Why::NotLedgersHead { head: None } => write!(
+                f,
+                "the head read is not the ledger's: the ledger holds no entry"
+            ),
+            Why::NotLedgersHead { head: Some(head) } => write!(
+                f,
+                "the head read is not the ledger's head, which is {head}"
             ),
             Why::Said => write!(f, "it refused"),
         }

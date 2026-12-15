@@ -348,6 +348,10 @@ impl Policy for Watched {
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
+
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
+        self.inner.domains(revision)
+    }
 }
 
 fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {

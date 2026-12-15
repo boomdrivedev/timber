@@ -15,6 +15,12 @@ git2.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 
+[dev-dependencies]
+# The suite's test of the software keys holds each signature to weir-sign's
+# check of a person's act
+# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign.workspace = true
+
 [lib]
 doctest = false
 

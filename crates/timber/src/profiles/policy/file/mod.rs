@@ -118,16 +118,32 @@
 //! `require` keeps its order, which fixes the first claim found wanting
 //! (absent-refused-and-unreadable-are-three-answers).
 //!
-//! A `[roots.<name>]` table names one trusted root by `trusted_root`, the
-//! path from the repository's top of a file in Sigstore's trusted root
-//! form, which the profile takes with git from the same tree as the
-//! policy file, never from a checkout, and checks names a certificate
-//! authority and a log; the signer profile that verifies under it reads
-//! the rest (143, the-policy-is-read-from-a-landed-revision,
-//! another-systems-root-counts-only-where-the-policy-names-it). A table
-//! naming no `trusted_root`, another key, a path that leaves the
+//! A `[roots.<name>]` table names one of two, by its one key: a trusted
+//! root by `trusted_root`, the path from the repository's top of a file
+//! in Sigstore's trusted root form, which the profile takes with git from
+//! the same tree as the policy file, never from a checkout, and checks
+//! names a certificate authority and a log, the signer profile that
+//! verifies under it reading the rest (143,
+//! the-policy-is-read-from-a-landed-revision,
+//! another-systems-root-counts-only-where-the-policy-names-it); or a
+//! trust domain it pins by `domain`, the domain's digest, `sha256:` and
+//! the lowercase hex of its first entry's leaf, answered among the
+//! domains the policy pins, in order by the root's name
+//! (a-policy-pins-its-trust-domain-by-its-first-entry,
+//! a-policy-root-names-a-trusted-roots-file-or-pins-a-trust-domain):
+//!
+//! ```toml
+//! [roots.local]
+//! domain = "sha256:9be0c1…"
+//! ```
+//!
+//! A table naming neither, both, another key, a path that leaves the
 //! repository, a file the tree does not hold or one that is no such
-//! trusted root makes the file unreadable naming the table.
+//! trusted root, or a `domain` of no digest's form, makes the file
+//! unreadable naming the table. A member is listed by `passkey` under a
+//! trusted root's file alone, so one listed under a root that pins a
+//! domain makes the file unreadable naming the signer's table and the
+//! root (143).
 //!
 //! Each claim `[acceptance]` or a channel requires is answered with the
 //! artifacts it is asked of, read from its kind alone
@@ -293,8 +309,8 @@ use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
+    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
+    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, PinnedDomain, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SeamError,
     SeamResult, SignerId, Source, TargetProfile, TargetTable,
 };
@@ -311,9 +327,21 @@ mod tests;
 /// The policy file, at the root of the revision's tree.
 pub const POLICY_FILE: &str = ".config/timber.toml";
 
-/// The one key of a `[roots.<name>]` table: the path, in the repository,
-/// of the trusted root it names (143).
+/// The key of a `[roots.<name>]` table that names a trusted root: the
+/// path, in the repository, of its file (143).
 const TRUSTED_ROOT: &str = "trusted_root";
+
+/// The key of a `[roots.<name>]` table that pins a trust domain: the
+/// domain's digest, the leaf of its first entry
+/// (a-policy-pins-its-trust-domain-by-its-first-entry).
+const DOMAIN: &str = "domain";
+
+/// What a `[roots.<name>]` table names: a trusted root's file, read, or
+/// the trust domain it pins.
+enum RootTable {
+    Trusted(Root),
+    Domain(Digest),
+}
 
 /// A file the revision read holds, by its path in the repository, as git
 /// answers it: `None` where the revision holds none.
@@ -464,11 +492,13 @@ struct InstallationTable {
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
-/// and as written in the file's order, each member with its root.
+/// and as written in the file's order, each member with its root, and
+/// the trust domains its roots pin, in order by the root's name.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
+    domains: Vec<PinnedDomain>,
 }
 
 /// One claim an audience requires, its signers by their names in
@@ -719,12 +749,21 @@ impl AtRevision {
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.before = top.remove(TABLE_OF_BEFORE);
         let mut roots = BTreeMap::new();
+        let mut domains = Vec::new();
         for (name, table) in &file.roots {
-            let read = root(name, table, blob)?.map_err(unreadable)?;
-            roots.insert(name.clone(), read);
+            match root(name, table, blob)?.map_err(unreadable)? {
+                RootTable::Trusted(read) => {
+                    roots.insert(name.clone(), read);
+                }
+                RootTable::Domain(domain) => domains.push(PinnedDomain {
+                    root: name.clone(),
+                    domain,
+                }),
+            }
         }
         let mut written = Vec::new();
         for (name, table) in &file.signers {
+            no_member_under_a_domain(name.as_ref(), table, &domains).map_err(unreadable)?;
             let named =
                 timber_verify::trust::signer(name.as_ref(), table, &roots).map_err(unreadable)?;
             written.push((name.span().start, named));
@@ -736,6 +775,7 @@ impl AtRevision {
             file,
             signers,
             written,
+            domains,
         });
         Ok(at)
     }
@@ -2032,25 +2072,61 @@ fn channel_policy(
     })
 }
 
-/// `[roots.<name>]` read as the root a policy names: the file its one
-/// key, `trusted_root`, names by its path in the repository, as `blob`
-/// answers it at the revision read, which parses as Sigstore's trusted
-/// root naming a certificate authority and a log (143,
-/// another-systems-root-counts-only-where-the-policy-names-it); git's
-/// answer where it cannot read the tree, and the words why the table
-/// cannot be read otherwise.
-fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<Root, String>> {
+/// The `[roots.<name>]` table `table`: the trusted root's file its key
+/// `trusted_root` names by its path in the repository, as `blob` answers
+/// it at the revision read, which parses as Sigstore's trusted root
+/// naming a certificate authority and a log (143,
+/// another-systems-root-counts-only-where-the-policy-names-it), or the
+/// trust domain its key `domain` pins by its digest
+/// (a-policy-pins-its-trust-domain-by-its-first-entry), one of the two;
+/// git's answer where it cannot read the tree, and the words why the
+/// table cannot be read otherwise.
+fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<RootTable, String>> {
     let header = format!("[roots.{name}]");
-    if let Some(key) = table.keys().find(|key| key.as_str() != TRUSTED_ROOT) {
+    if let Some(key) = table
+        .keys()
+        .find(|key| !matches!(key.as_str(), TRUSTED_ROOT | DOMAIN))
+    {
         return Ok(Err(format!(
-            "{header} names {key}, and a root's table names {TRUSTED_ROOT} alone"
+            "{header} names {key}, and a root's table names {TRUSTED_ROOT} or {DOMAIN} alone"
         )));
     }
-    let Some(value) = table.get(TRUSTED_ROOT) else {
-        return Ok(Err(format!(
-            "{header} names no {TRUSTED_ROOT}, the path in the repository of the trusted root it names"
-        )));
+    match (table.get(TRUSTED_ROOT), table.get(DOMAIN)) {
+        (Some(_), Some(_)) => Ok(Err(format!(
+            "{header} names both {TRUSTED_ROOT} and {DOMAIN}, and a root names one of the two: a trusted root's file or the trust domain it pins"
+        ))),
+        (None, None) => Ok(Err(format!(
+            "{header} names neither {TRUSTED_ROOT} nor {DOMAIN}, and a root names one of the two: {TRUSTED_ROOT}, the path in the repository of the trusted root it names, or {DOMAIN}, the digest of the trust domain it pins"
+        ))),
+        (None, Some(value)) => Ok(domain(&header, value).map(RootTable::Domain)),
+        (Some(value), None) => {
+            Ok(trusted_root(name, &header, value, blob)?.map(RootTable::Trusted))
+        }
+    }
+}
+
+/// The trust domain `value`, a root's `domain`, pins: `sha256:` and 64
+/// lowercase hexadecimal digits, or the words why `header` cannot be
+/// read (a-policy-pins-its-trust-domain-by-its-first-entry).
+fn domain(header: &str, value: &toml::Value) -> Result<Digest, String> {
+    let form =
+        "a domain is `sha256:` and 64 lowercase hexadecimal digits, the leaf of its first entry";
+    let Some(written) = value.as_str() else {
+        return Err(format!("{header} {DOMAIN} is not a string; {form}"));
     };
+    Digest::parse(written)
+        .map_err(|bad| format!("{header} names {DOMAIN} = {written:?}: {bad}; {form}"))
+}
+
+/// The trusted root `value`, a root's `trusted_root`, names by its path
+/// in the repository, read through `blob`; git's answer where it cannot
+/// read the tree, and the words why `header` cannot be read otherwise.
+fn trusted_root(
+    name: &str,
+    header: &str,
+    value: &toml::Value,
+    blob: Blob,
+) -> SeamResult<Result<Root, String>> {
     let Some(written) = value.as_str() else {
         return Ok(Err(format!(
             "{header} {TRUSTED_ROOT} is not a path, the path in the repository of the trusted root it names"
@@ -2072,6 +2148,29 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<Root, 
             bytes,
         })
         .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
+}
+
+/// Why `[signers.<name>]`, `table`, cannot be read where it lists a
+/// member by `passkey` under a root of `domains`, one that pins a trust
+/// domain: a member is certified under a trusted root's file (143).
+fn no_member_under_a_domain(
+    name: &str,
+    table: &toml::Table,
+    domains: &[PinnedDomain],
+) -> Result<(), String> {
+    let Some((member, root)) = table
+        .get(PASSKEY)
+        .and_then(toml::Value::as_str)
+        .and_then(|listed| listed.split_once('@'))
+    else {
+        return Ok(());
+    };
+    match domains.iter().find(|pinned| pinned.root == root) {
+        Some(_) => Err(format!(
+            "[signers.{name}] lists {member} under the root {root}, which pins a trust domain; a member listed by {PASSKEY} is certified under a trusted root's file, [roots.<name>] {TRUSTED_ROOT}"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// `written`, a path in the repository from its top, as git names it,
@@ -2288,6 +2387,19 @@ impl AtRevision {
     }
 }
 
+impl AtRevision {
+    /// Each trust domain the file pins, in order by the root's name; none
+    /// where the revision holds no file
+    /// (a-policy-pins-its-trust-domain-by-its-first-entry).
+    fn domains(&self) -> SeamResult<Vec<PinnedDomain>> {
+        Ok(self
+            .read
+            .as_ref()
+            .map(|read| read.domains.clone())
+            .unwrap_or_default())
+    }
+}
+
 impl Policy for PolicyFile {
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         self.at(revision)?.policy_for(audience)
@@ -2307,6 +2419,10 @@ impl Policy for PolicyFile {
 
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
         self.at(revision)?.declarations()
+    }
+
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
+        self.at(revision)?.domains()
     }
 }
 

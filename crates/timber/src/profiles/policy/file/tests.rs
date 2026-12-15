@@ -147,6 +147,10 @@ impl Policy for Judged<'_> {
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
         self.at(revision)?.declarations()
     }
+
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
+        self.at(revision)?.domains()
+    }
 }
 
 fn laptop() -> NamedSigner {
@@ -1726,7 +1730,8 @@ const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 /// given, as every other file the revision holds, and its answer:
 /// acceptance, a layout, the channels and the policy of each channel in
 /// force, or of the given beta where the channels cannot be read, the
-/// installations, the keeping time and the declarations.
+/// installations, the keeping time, the declarations and the pinned
+/// domains.
 fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let profile = PolicyFile::with_givens("/nowhere", givens);
     let revision = Revision::new(JUDGED_AT);
@@ -1771,6 +1776,7 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
         "declarations".into(),
         at().and_then(|at| at.declarations()).map(drop),
     ));
+    asked.push(("domains".into(), at().and_then(|at| at.domains()).map(drop)));
     crate::wrong::answers(asked)
 }
 
@@ -1847,4 +1853,164 @@ fn a_root_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
     repo.put(ACME, b"{ \"hello\": \"world\" }");
     let read = repo.policy().at(&at).unwrap().read.unwrap();
     assert_eq!(read.signers["chuck"].root, chuck(trusted_root()).root);
+}
+
+// Requirement: A root may pin a trust domain by its first entry
+
+/// A digest of a domain's form: `sha256:` and 64 lowercase hex digits.
+const LOCAL: &str = "sha256:9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee";
+
+/// `[roots.local]` pinning `domain`.
+fn local_pinned(domain: &str) -> String {
+    format!("[roots.local]\ndomain = \"{domain}\"\n\n")
+}
+
+#[test]
+fn a_root_pins_a_local_domain_by_its_digest() {
+    let repo = Repo::new();
+    let at = repo.at(&local_pinned(LOCAL));
+    assert_eq!(
+        repo.policy().domains(&at),
+        Ok(vec![PinnedDomain {
+            root: "local".into(),
+            domain: Digest::parse(LOCAL).unwrap(),
+        }])
+    );
+}
+
+#[test]
+fn a_pin_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
+    let repo = Repo::new();
+    let at = repo.at(&local_pinned(LOCAL));
+    let other = Digest::of(b"another domain's first entry");
+    repo.write(&local_pinned(other.as_str()));
+    let pinned = repo.policy().domains(&at).unwrap();
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(pinned[0].domain.as_str(), LOCAL);
+}
+
+/// The policy answers the domains its roots pin, in order by the root's
+/// name, and nothing of a root that names a trusted root's file; an
+/// empty list where it pins none, or where the revision holds no file
+/// (seam-contracts: The policy answers the trust domains it pins).
+#[test]
+fn the_policy_answers_each_domain_it_pins_and_no_trusted_root() {
+    let repo = Repo::new();
+    let home = Digest::of(b"home's first entry");
+    let at = repo.at(&format!(
+        "{}[roots.acme]\ntrusted_root = \"{ACME}\"\n\n[roots.home]\ndomain = \"{home}\"\n\n",
+        local_pinned(LOCAL)
+    ));
+    assert_eq!(
+        repo.policy().domains(&at),
+        Ok(vec![
+            PinnedDomain {
+                root: "home".into(),
+                domain: home,
+            },
+            PinnedDomain {
+                root: "local".into(),
+                domain: Digest::parse(LOCAL).unwrap(),
+            },
+        ])
+    );
+    let none = repo.at(&chuck_under_acme());
+    assert_eq!(repo.policy().domains(&none), Ok(vec![]));
+    let read = repo.policy().at(&none).unwrap().read.unwrap();
+    assert_eq!(read.signers["chuck"], chuck(trusted_root()));
+    *repo.written.borrow_mut() = None;
+    let no_file = repo.commit();
+    assert_eq!(repo.policy().domains(&no_file), Ok(vec![]));
+}
+
+// Requirement: A member is never listed under a pinned domain, and
+// Requirement: A root table that cannot be read is unreadable: the cases
+// of `wrong/` a-member-under-a-pinned-domain, a-root-naming-both,
+// a-root-naming-neither, a-domain-of-no-digests-form,
+// a-root-the-revision-lacks and a-root-outside-the-repository, and here
+// the words each says.
+
+/// What the policy at a revision whose file is `text` answers unreadable,
+/// the words it said.
+fn refused(text: &str) -> String {
+    let repo = Repo::new();
+    let at = repo.at(text);
+    let refused = repo.policy().domains(&at).unwrap_err();
+    let SeamError::Unreadable(unreadable) = &refused else {
+        panic!("the file is refused as unreadable: {refused:?}");
+    };
+    assert!(
+        unreadable.what.contains(POLICY_FILE) && unreadable.what.contains(at.as_str()),
+        "{unreadable:?}"
+    );
+    unreadable.said.clone().unwrap_or_default()
+}
+
+#[test]
+fn a_member_under_a_pinned_domain_is_unreadable_naming_its_table_and_the_root() {
+    let said = refused(&format!(
+        "{}[signers.chuck]\npasskey = \"mbr_7Q2@local\"\nkinds = [\"promotion\"]\n",
+        local_pinned(LOCAL)
+    ));
+    assert!(
+        said.starts_with(
+            "[signers.chuck] lists mbr_7Q2 under the root local, which pins a trust domain"
+        ),
+        "{said}"
+    );
+    assert!(
+        said.contains("certified under a trusted root's file"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_domain_of_no_digests_form_is_unreadable_naming_the_table_and_domain() {
+    for written in ["sha256:9BE0", "9be0", &LOCAL.to_uppercase()] {
+        let said = refused(&local_pinned(written));
+        assert!(said.starts_with("[roots.local] names domain = "), "{said}");
+        assert!(
+            said.ends_with("a domain is `sha256:` and 64 lowercase hexadecimal digits, the leaf of its first entry"),
+            "{said}"
+        );
+    }
+    let said = refused("[roots.local]\ndomain = 7\n");
+    assert!(
+        said.starts_with("[roots.local] domain is not a string"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_root_naming_both_or_neither_is_unreadable_saying_it_names_one_of_the_two() {
+    let both = refused(&format!(
+        "[roots.local]\ntrusted_root = \"{ACME}\"\ndomain = \"{LOCAL}\"\n"
+    ));
+    assert!(
+        both.starts_with("[roots.local] names both trusted_root and domain"),
+        "{both}"
+    );
+    assert!(both.contains("a root names one of the two"), "{both}");
+    let neither = refused("[roots.local]\n");
+    assert!(
+        neither.starts_with("[roots.local] names neither trusted_root nor domain"),
+        "{neither}"
+    );
+    assert!(neither.contains("a root names one of the two"), "{neither}");
+}
+
+#[test]
+fn a_root_file_the_revision_lacks_or_outside_the_repository_is_unreadable() {
+    let lacks = refused("[roots.acme]\ntrusted_root = \".config/timber/roots/none.json\"\n");
+    assert!(
+        lacks.starts_with("[roots.acme] names trusted_root = \".config/timber/roots/none.json\", and the revision holds no file .config/timber/roots/none.json"),
+        "{lacks}"
+    );
+    let outside = refused("[roots.acme]\ntrusted_root = \"../acme.json\"\n");
+    assert!(
+        outside.starts_with(
+            "[roots.acme] names trusted_root = \"../acme.json\", a path that leaves the repository"
+        ),
+        "{outside}"
+    );
 }

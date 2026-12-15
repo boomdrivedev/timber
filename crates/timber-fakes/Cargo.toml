@@ -11,6 +11,20 @@ git2.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The software keys sign through weir-sign's signer of a person's act, as
+# a security key signs, so the core's check of each entry's proof runs
+# over the same signatures `ssh-keygen` writes
+# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign.workspace = true
+# A software key's public half and its armored sshsig, written byte by
+# byte: an sk-ssh-ed25519 key through ed25519-dalek, an
+# sk-ecdsa-sha2-nistp256 key through p256, each over SHA-256 hashes, at
+# the versions the workspace and weir-sign take.
+ssh-key = { workspace = true, features = ["p256"] }
+ed25519-dalek.workspace = true
+p256.workspace = true
+sha2.workspace = true
+base64.workspace = true
 
 [lib]
 doctest = false

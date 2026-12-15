@@ -106,6 +106,7 @@ pub(crate) fn source() -> impl Strategy<Value = Source> {
         Seam::Projection,
         Seam::Target,
         Seam::Ledger,
+        Seam::Domain,
         Seam::History,
         Seam::Host,
     ]);
@@ -364,6 +365,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             .prop_map(|declared| Why::WhichComponent { declared }),
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
+        proptest::option::of(domain_head()).prop_map(|head| Why::NotLedgersHead { head }),
         Just(Why::Said),
     ]
     .boxed();
@@ -786,6 +788,69 @@ pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
         prop::collection::vec(held, 0..2),
     )
         .prop_map(|(in_force, held)| PolicyChannels { in_force, held })
+}
+
+pub(crate) fn pinned_domain() -> impl Strategy<Value = PinnedDomain> {
+    (word(), digest()).prop_map(|(root, domain)| PinnedDomain { root, domain })
+}
+
+pub(crate) fn domain_head() -> impl Strategy<Value = domain::Head> {
+    (1..1_000u64, digest()).prop_map(|(number, leaf)| domain::Head { number, leaf })
+}
+
+pub(crate) fn principal() -> impl Strategy<Value = domain::Principal> {
+    digest().prop_map(domain::Principal::Owner)
+}
+
+/// A key line, a signature and a moment as the ledger holds them, of any
+/// text.
+fn key_line() -> impl Strategy<Value = domain::KeyLine> {
+    words().prop_map(domain::KeyLine::new)
+}
+
+fn sshsig() -> impl Strategy<Value = domain::Sshsig> {
+    words().prop_map(domain::Sshsig::new)
+}
+
+pub(crate) fn key_event() -> impl Strategy<Value = domain::KeyEvent> {
+    prop_oneof![
+        (key_line(), sshsig(), words()).prop_map(|(key, signature, at)| domain::KeyEvent::First {
+            key,
+            signature,
+            at
+        }),
+        (
+            principal(),
+            key_line(),
+            digest(),
+            domain_head(),
+            sshsig(),
+            sshsig(),
+            words()
+        )
+            .prop_map(
+                |(principal, key, previous, head, signature, possession, at)| {
+                    domain::KeyEvent::Later {
+                        principal,
+                        key,
+                        previous,
+                        head,
+                        signature,
+                        possession,
+                        at,
+                    }
+                }
+            ),
+        word().prop_map(|name| domain::KeyEvent::Unmapped { name }),
+    ]
+}
+
+pub(crate) fn domain_entry() -> impl Strategy<Value = domain::Entry> {
+    (1..1_000u64, digest(), key_event()).prop_map(|(number, leaf, event)| domain::Entry {
+        number,
+        leaf,
+        event,
+    })
 }
 
 pub(crate) fn keeping() -> impl Strategy<Value = Keeping> {
