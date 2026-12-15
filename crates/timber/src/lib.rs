@@ -238,6 +238,13 @@ impl Binding {
     pub fn history(&self, at: &Path) -> SeamResult<History> {
         History::reaching(at, self.shared.clone())
     }
+
+    /// The words of each store's head the binding's act left out of the
+    /// trust domain's ledger, in order
+    /// (each-store-writes-its-signed-head-into-the-ledger).
+    pub fn head_warnings(&self) -> Vec<String> {
+        self.seams.heads.warnings()
+    }
 }
 
 /// The history of the repository at `at`, its remotes reached as

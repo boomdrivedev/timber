@@ -62,12 +62,32 @@ pub fn run(
 ) -> i32 {
     let answer = ask(args, binding, at);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
-    let _ = if args.json {
-        json(out, &answer, drive)
-    } else {
-        text(out, &answer).and_then(|()| render::drive_line(out, drive))
-    };
+    let _ = rendered(
+        out,
+        args.json,
+        &answer,
+        drive,
+        &render::warnings_of(binding),
+    );
     exit(&answer)
+}
+
+/// The answer as text or as one JSON document, with the words of each
+/// store's head its writes left out of the ledger.
+fn rendered(
+    out: &mut dyn Write,
+    json_wanted: bool,
+    answer: &SeamResult<Publish>,
+    drive: Option<&weir_resident::store::DriveId>,
+    warnings: &[String],
+) -> io::Result<()> {
+    if json_wanted {
+        json(out, answer, drive, warnings)
+    } else {
+        text(out, answer)
+            .and_then(|()| render::warning_lines(out, warnings))
+            .and_then(|()| render::drive_line(out, drive))
+    }
 }
 
 /// The exit of a publish: the worst of its components' answers and its
@@ -116,9 +136,11 @@ fn json(
     out: &mut dyn Write,
     answer: &SeamResult<Publish>,
     drive: Option<&weir_resident::store::DriveId>,
+    warnings: &[String],
 ) -> io::Result<()> {
     let mut value = answer_json(answer);
     render::in_drive(&mut value, drive);
+    render::with_warnings(&mut value, warnings);
     render::document(out, &value)
 }
 
@@ -302,6 +324,48 @@ mod tests {
                 last: Some("lib-v0.1.0".into()),
             }),
         )
+    }
+
+    /// A publish whose head was left out of the ledger warns of it after
+    /// its answer and before its drive's line as text, and as JSON names
+    /// it among the document's `warnings`; one whose writes left none out
+    /// names no warning in either (store-heads: The host's machine key
+    /// signs each head).
+    #[test]
+    fn a_heads_warning_is_written_after_the_answer_as_text_and_as_json() {
+        let publish = Publish {
+            rooted: None,
+            policy: Ok(nothing()),
+            components: vec![unchanged()],
+        };
+        let warning = "the head of timber_local is not in the ledger: the host's key SHA256:abc stands for no machine of the domain; an owner adds it with timber keys add --machine <name> --ssh-key <public half> --key <owner key>";
+        let drive = weir_resident::store::DriveId::new("local").unwrap();
+        let shown = |json_wanted: bool, warnings: &[String]| {
+            let mut out = Vec::new();
+            rendered(
+                &mut out,
+                json_wanted,
+                &Ok(publish.clone()),
+                Some(&drive),
+                warnings,
+            )
+            .unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let warned = [warning.to_string()];
+        let text = shown(false, &warned);
+        assert!(
+            text.ends_with(&format!("warning: {warning}\ndrive local\n")),
+            "{text}"
+        );
+        assert!(text.starts_with(&written(publish.clone())), "{text}");
+        let value: serde_json::Value = serde_json::from_str(&shown(true, &warned)).unwrap();
+        assert_eq!(value["warnings"], serde_json::json!([warning]));
+        assert_eq!(value["drive"], "local");
+
+        assert!(!shown(false, &[]).contains("warning:"));
+        let quiet: serde_json::Value = serde_json::from_str(&shown(true, &[])).unwrap();
+        assert_eq!(quiet.get("warnings"), None, "{quiet}");
     }
 
     #[test]
