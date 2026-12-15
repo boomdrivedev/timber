@@ -305,7 +305,8 @@ use timber_seams::{
     ClaimKind, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest,
     HeldChannel, InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
-    SeamError, SeamResult, SignedOver, SignerId, Source, TargetProfile, TargetTable, Team,
+    SeamError, SeamResult, SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile,
+    TargetTable, Team,
 };
 use toml::Spanned;
 
@@ -503,13 +504,46 @@ struct Read {
 }
 
 /// One claim an audience requires, its signers by their names in
-/// `[signers]`.
+/// `[signers]`: its kind; the check a verdict is for; the installation a
+/// test ran on or a soak ran on; the suite a test is of; and the soak
+/// time of a soak, a report naming its installation and a soak time, as
+/// written until [`claims_of`] reads it
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     kind: ClaimKind,
     check: Option<Check>,
+    installation: Option<InstallationName>,
+    suite: Option<String>,
+    soak_time: Option<String>,
     signers: Vec<SignerId>,
+}
+
+impl Entry {
+    /// What this entry asks of an installation, in its kind's words, where
+    /// it asks anything: a test naming the installation it ran on, or a
+    /// soak, a report naming its installation and a soak time; none for
+    /// every other entry.
+    fn of_installation(&self) -> Option<String> {
+        let installation = self.installation.as_ref()?;
+        match self.kind {
+            ClaimKind::Test => Some(format!("a test on {installation}")),
+            ClaimKind::Report if self.soak_time.is_some() => {
+                Some(format!("a soak of {installation}"))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Where a `require` is written: an audience's table, `[acceptance]`,
+/// `[layout]` or `[upstream]`, whose claims are judged before any
+/// installation runs a version, or a channel's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Within {
+    Audience,
+    Channel,
 }
 
 /// The table in force, the repository's file as written with the
@@ -566,14 +600,14 @@ impl Movement {
 /// A channel as the table in force resolves it: how it moves, the
 /// installations its followers see, which change nothing of how it moves,
 /// where it comes from, the table that says so, the claims written for it,
-/// by its own table or a line under it, and who may ask for it, none where
-/// any asker may.
+/// each with the table that writes it, in order, and who may ask for it,
+/// none where any asker may.
 struct Resolved {
     moves: Movement,
     followers_see: Vec<InstallationName>,
     origin: Origin,
     table: String,
-    require: Vec<Entry>,
+    require: Vec<(String, Vec<Entry>)>,
     approvers: Vec<Team>,
 }
 
@@ -1553,8 +1587,8 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 followers_see,
                 origin,
                 approvers: approvers_of(&full, &keys.approvers)?,
+                require: vec![(full.clone(), keys.require)],
                 table: full,
-                require: keys.require,
             },
         );
     }
@@ -1566,10 +1600,12 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             approvers,
             after,
         } = made;
-        let (table, require, followers_see) =
-            lines
-                .remove(&id)
-                .unwrap_or((inst_table, Vec::new(), Vec::new()));
+        let (table, require, followers_see) = match lines.remove(&id) {
+            Some((line, require, followers_see)) => {
+                (line.clone(), vec![(line, require)], followers_see)
+            }
+            None => (inst_table, Vec::new(), Vec::new()),
+        };
         resolved.insert(
             id,
             Resolved {
@@ -1610,6 +1646,41 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                         entry.table
                     ),
                 });
+            }
+        }
+    }
+    // A test on an installation, or a soak, is required of an installation
+    // the file declares in the channel's component, whichever channel it
+    // follows, and never by an auto channel bound to no other, which
+    // takes each publish at once, before any installation runs the
+    // version (C.10, stable-moves-once-every-requirement-of-its-policy-holds).
+    for (id, entry) in &resolved {
+        for (table, entries) in &entry.require {
+            for required in entries {
+                let (Some(asked), Some(installation)) =
+                    (required.of_installation(), &required.installation)
+                else {
+                    continue;
+                };
+                if entry.moves.policy == PromotionPolicy::Auto && entry.moves.bound_to.is_none() {
+                    return Err(format!(
+                        "{table} requires {asked}, and {} is auto and bound to no channel: it takes each publish at once, before any installation runs the version, so it requires nothing of an installation (C.10)",
+                        id.name
+                    ));
+                }
+                let declares = declared
+                    .iter()
+                    .any(|d| d.name == *installation && d.channel.component == id.component);
+                if !declares {
+                    return Err(match &id.component {
+                        None => format!(
+                            "{table} requires {asked}, and [installations] does not declare {installation}"
+                        ),
+                        Some(c) => format!(
+                            "{table} requires {asked}, and {installation} is no installation of {c}"
+                        ),
+                    });
+                }
             }
         }
     }
@@ -2029,13 +2100,22 @@ fn after(
     Ok(first)
 }
 
-/// The claims `entries` require, each signer as `[signers]` names it and
-/// each asked of the artifacts `asked` answers for its kind, for `table`;
-/// the words that make the file unreadable where one names a signer it
-/// does not hold, or is a report, which names its installation and is
-/// required by an `after` alone.
+/// The claims `entries` require, written `within` `table`, each signer as
+/// `[signers]` names it and each asked of the artifacts `asked` answers
+/// for its kind: in a channel's table, a test with its suite and the
+/// installation it ran on where it names them, and a report naming its
+/// installation and a soak time as a soak
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir). The
+/// words that make the file unreadable where one names a signer it does
+/// not hold; names a suite, an installation or a soak time in an
+/// audience's table, judged before any installation runs a version; names
+/// `check` on a kind but a verdict, a suite on a kind but a test or of no
+/// characters, an installation on a kind but a test or a report, or a
+/// soak time on a kind but a report; or is a report naming no soak time,
+/// or no installation, or a soak time outside its form.
 fn claims_of(
     table: &str,
+    within: Within,
     entries: &[Entry],
     signers: &BTreeMap<String, NamedSigner>,
     asked: fn(ClaimKind) -> AskedOf,
@@ -2055,11 +2135,74 @@ fn claims_of(
                 "{table} requires a policy_change, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
             ));
         }
-        if entry.kind == ClaimKind::Report {
+        if within == Within::Audience {
+            let written = [
+                ("installation", entry.installation.is_some()),
+                ("suite", entry.suite.is_some()),
+                ("soak_time", entry.soak_time.is_some()),
+            ];
+            if let Some((key, _)) = written.iter().find(|(_, named)| *named) {
+                return Err(format!(
+                    "{table} requires a {} naming {key}, and a suite, an installation and a soak time are named in a channel's require alone: no installation has run a version {table} judges (C.10)",
+                    entry.kind
+                ));
+            }
+        }
+        let kind = entry.kind;
+        let on = [
+            (
+                "check",
+                entry.check.is_some(),
+                kind == ClaimKind::Verdict,
+                "a verdict alone: a check is the landing's name of a verdict",
+            ),
+            (
+                "suite",
+                entry.suite.is_some(),
+                kind == ClaimKind::Test,
+                "a test alone, the suite it is of",
+            ),
+            (
+                "installation",
+                entry.installation.is_some(),
+                matches!(kind, ClaimKind::Test | ClaimKind::Report),
+                "a test or a report alone, the installation a test ran on or a soak's",
+            ),
+            (
+                "soak_time",
+                entry.soak_time.is_some(),
+                kind == ClaimKind::Report,
+                "a report alone, a soak's",
+            ),
+        ];
+        if let Some((key, _, _, alone)) = on.iter().find(|(_, named, fits, _)| *named && !fits) {
             return Err(format!(
-                "{table} requires a report, and a report names its installation: it is required of the installations an after names, by the channel it makes (C.10)"
+                "{table} requires a {kind} naming {key}, and {key} is named on {alone}"
             ));
         }
+        if entry.suite.as_deref() == Some("") {
+            return Err(format!(
+                "{table} requires a test naming a suite of no characters: suite is the name the suite's runner gives it"
+            ));
+        }
+        if kind == ClaimKind::Report && entry.soak_time.is_none() {
+            return Err(format!(
+                "{table} requires a report naming no soak_time: a report is required of an installation as a soak, naming the installation and its soak_time, or by the channel an after makes, of the installations it names (C.10)"
+            ));
+        }
+        if kind == ClaimKind::Report && entry.installation.is_none() {
+            return Err(format!(
+                "{table} requires a report naming a soak_time and no installation: a soak names the installation that ran the version"
+            ));
+        }
+        let soak_time = match &entry.soak_time {
+            Some(written) => Some(SoakTime::parse(written).map_err(|_| {
+                format!(
+                    "{table} names the soak_time {written:?}, and a soak time is a whole number from 1 and m, h or d, such as 30m, 48h or 2d"
+                )
+            })?),
+            None => None,
+        };
         // A fetch is a public package's, which no version of the owner's
         // carries (timber-reads-public-packages-through-a-pull-through-cache).
         if entry.kind == ClaimKind::Fetch && table != UPSTREAM {
@@ -2079,9 +2222,9 @@ fn claims_of(
         claims.push(RequiredClaim {
             kind: entry.kind,
             check: entry.check.clone(),
-            installation: None,
-            suite: None,
-            soak_time: None,
+            installation: entry.installation.clone(),
+            suite: entry.suite.as_deref().map(Suite::new),
+            soak_time,
             signers: named,
             asked_of: asked(entry.kind),
         });
@@ -2138,7 +2281,13 @@ fn upstream_policy(file: &File, written: &[NamedSigner]) -> Result<Required, Str
         .try_into()
         .map_err(|e: toml::de::Error| format!("{UPSTREAM}: {}", e.message()))?;
     Ok(Required::Upstream {
-        claims: claims_of(UPSTREAM, &table.require, &by_name(written), of_every)?,
+        claims: claims_of(
+            UPSTREAM,
+            Within::Audience,
+            &table.require,
+            &by_name(written),
+            of_every,
+        )?,
         given: false,
         signers: written.to_vec(),
     })
@@ -2191,7 +2340,16 @@ fn channel_policy(
     resolved: &Resolved,
     signers: &BTreeMap<String, NamedSigner>,
 ) -> Result<Required, String> {
-    let claims = claims_of(&resolved.table, &resolved.require, signers, asked_of)?;
+    let mut claims = Vec::new();
+    for (table, entries) in &resolved.require {
+        claims.extend(claims_of(
+            table,
+            Within::Channel,
+            entries,
+            signers,
+            asked_of,
+        )?);
+    }
     let (claims, promoted_by) = match resolved.origin {
         Origin::Given | Origin::Made => {
             let promoters = may_claim(no_members(signers.values()), ClaimKind::Promotion);
@@ -2399,11 +2557,19 @@ impl AtRevision {
             }
             // A layout's claims name its signers as written.
             Some(table) if *audience == Audience::Layout => Some(
-                claims_of(name, &table.require, &by_name(written), of_every).map_err(unreadable)?,
+                claims_of(
+                    name,
+                    Within::Audience,
+                    &table.require,
+                    &by_name(written),
+                    of_every,
+                )
+                .map_err(unreadable)?,
             ),
-            Some(table) => {
-                Some(claims_of(name, &table.require, signers, asked_of).map_err(unreadable)?)
-            }
+            Some(table) => Some(
+                claims_of(name, Within::Audience, &table.require, signers, asked_of)
+                    .map_err(unreadable)?,
+            ),
             None => None,
         };
         Ok(match (audience, claims) {

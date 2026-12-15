@@ -2364,3 +2364,266 @@ fn a_member_added_on_a_merged_branch_counts_from_the_merge_commit() {
         "the side branch's commit was read: {calls:?}"
     );
 }
+
+// Requirement: A require names a report only as a soak; a test names its
+// suite and its installation; a soak its installation and its soak time
+
+/// `ci`, which may claim a promotion; `qa`, which may claim a test and a
+/// review; `deployer`, which may claim a report; and `staging`, an
+/// installation following `beta`; then `line`.
+fn with_staging(line: &str) -> String {
+    format!(
+        "{}[signers.qa]\nssh = \"ssh-ed25519 QQQQ\"\nkinds = [\"test\", \"review\"]\n\n\
+         [signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
+         [installations.staging]\nchannel = \"beta\"\n\n{line}",
+        ci_table()
+    )
+}
+
+fn qa() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("qa"),
+        verified_by: "ssh-ed25519 QQQQ".into(),
+        kinds: vec![ClaimKind::Test, ClaimKind::Review],
+        checks: vec![],
+        root: None,
+    }
+}
+
+fn deployer() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("deployer"),
+        verified_by: "ssh-ed25519 DDDD".into(),
+        kinds: vec![ClaimKind::Report],
+        checks: vec![],
+        root: None,
+    }
+}
+
+/// A test of `suite` on `installation` by `qa`, each where it names it.
+fn test_of(suite: Option<&str>, installation: Option<&str>) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Test,
+        check: None,
+        installation: installation.map(InstallationName::new),
+        suite: suite.map(Suite::new),
+        soak_time: None,
+        signers: vec![qa()],
+        asked_of: AskedOf::Built,
+    }
+}
+
+/// A soak of `installation` for `soak_time` by `deployer`.
+fn soak_of(installation: &str, soak_time: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Report,
+        check: None,
+        installation: Some(InstallationName::new(installation)),
+        suite: None,
+        soak_time: Some(SoakTime::parse(soak_time).unwrap()),
+        signers: vec![deployer()],
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// The claims the policy for `channel` requires in the file `text`.
+fn required_by(text: &str, channel: &str) -> SeamResult<Vec<RequiredClaim>> {
+    let repo = Repo::new();
+    let at = repo.at(text);
+    channel_policy(&repo.policy(), &at, &id(None, channel)).map(|r| r.claims().to_vec())
+}
+
+/// The words `answer` is unreadable with.
+fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+    match answer {
+        Err(SeamError::Unreadable(u)) => u.said.unwrap_or_default(),
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// A report a `require` names, with no installation or with one and no
+/// soak time, is unreadable naming its table, the report and `soak_time`:
+/// a report is required of an installation as a soak, or by the channel
+/// an `after` makes
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+#[test]
+fn a_require_names_a_report_only_as_a_soak() {
+    let by_name = said(required_by(
+        &with_staging(
+            "[channels.us]\nrequire = [{ kind = \"report\", signers = [\"deployer\"] }]\n",
+        ),
+        "us",
+    ));
+    assert!(
+        by_name.starts_with("[channels.us] requires a report naming no soak_time"),
+        "{by_name}"
+    );
+    let of_staging = said(required_by(
+        &with_staging(
+            "[channels.stable]\nrequire = [{ kind = \"report\", installation = \"staging\", signers = [\"deployer\"] }]\n",
+        ),
+        "stable",
+    ));
+    assert!(
+        of_staging.starts_with("[channels.stable] requires a report naming no soak_time"),
+        "{of_staging}"
+    );
+}
+
+/// A test in a channel's `require` names its suite and the installation
+/// it passed on, and the policy answers both; a suite of no characters is
+/// unreadable naming the table and `suite`, and so is a suite in
+/// `[acceptance]` (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn a_test_in_a_channels_require_names_its_suite_and_its_installation() {
+    assert_eq!(
+        required_by(
+            &with_staging(
+                "[channels.stable]\nrequire = [{ kind = \"test\", suite = \"e2e\", installation = \"staging\", signers = [\"qa\"] }]\n",
+            ),
+            "stable",
+        ),
+        Ok(vec![test_of(Some("e2e"), Some("staging"))])
+    );
+    let empty = said(required_by(
+        &with_staging(
+            "[channels.stable]\nrequire = [{ kind = \"test\", suite = \"\", signers = [\"qa\"] }]\n",
+        ),
+        "stable",
+    ));
+    assert!(
+        empty.starts_with("[channels.stable] requires a test naming a suite of no characters"),
+        "{empty}"
+    );
+    let repo = Repo::new();
+    let at = repo.at(&with_staging(
+        "[acceptance]\nrequire = [{ kind = \"test\", suite = \"e2e\", signers = [\"qa\"] }]\n",
+    ));
+    let acceptance = said(repo.policy().policy_for(&at, &Audience::Acceptance));
+    assert!(
+        acceptance.starts_with("[acceptance] requires a test naming suite,"),
+        "{acceptance}"
+    );
+}
+
+/// A report naming its installation and a soak time is a soak, answered
+/// as a required report of that installation with that soak time by the
+/// signers it names; in `[acceptance]` it is unreadable naming the table
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+#[test]
+fn a_soak_in_a_channels_require_names_its_installation_and_its_soak_time() {
+    let soak = "{ kind = \"report\", installation = \"staging\", soak_time = \"48h\", signers = [\"deployer\"] }";
+    assert_eq!(
+        required_by(
+            &with_staging(&format!("[channels.stable]\nrequire = [{soak}]\n")),
+            "stable"
+        ),
+        Ok(vec![soak_of("staging", "48h")])
+    );
+    let repo = Repo::new();
+    let at = repo.at(&with_staging(&format!(
+        "[acceptance]\nrequire = [{soak}]\n"
+    )));
+    let acceptance = said(repo.policy().policy_for(&at, &Audience::Acceptance));
+    assert!(
+        acceptance.starts_with("[acceptance] requires a report naming installation,"),
+        "{acceptance}"
+    );
+}
+
+/// A soak time is a whole number from 1 and `m`, `h` or `d`, answered as
+/// written; `48` and `0h` are unreadable naming the table and the value.
+#[test]
+fn a_soak_time_is_a_whole_number_of_minutes_hours_or_days() {
+    let soaking = |time: &str| {
+        required_by(
+            &with_staging(&format!(
+                "[channels.stable]\nrequire = [{{ kind = \"report\", installation = \"staging\", soak_time = \"{time}\", signers = [\"deployer\"] }}]\n"
+            )),
+            "stable",
+        )
+    };
+    let two_days = soaking("2d").unwrap();
+    assert_eq!(two_days, vec![soak_of("staging", "2d")]);
+    let time = two_days[0].soak_time.as_ref().unwrap();
+    assert_eq!((time.as_str(), time.seconds()), ("2d", 172_800));
+    for wrong in ["48", "0h"] {
+        let words = said(soaking(wrong));
+        assert!(
+            words.starts_with(&format!(
+                "[channels.stable] names the soak_time \"{wrong}\""
+            )),
+            "{words}"
+        );
+    }
+}
+
+/// A soak's installation is one the file declares in the channel's
+/// component; another makes the channels and the policy for the channel
+/// unreadable naming the table and the installation.
+#[test]
+fn a_soaks_installation_is_one_of_the_channels_component() {
+    let text = with_staging(
+        "[channels.stable]\nrequire = [{ kind = \"report\", installation = \"qa\", soak_time = \"48h\", signers = [\"deployer\"] }]\n",
+    );
+    let repo = Repo::new();
+    let at = repo.at(&text);
+    let channels = said(repo.policy().channels(&at));
+    assert_eq!(
+        channels,
+        "[channels.stable] requires a soak of qa, and [installations] does not declare qa"
+    );
+    assert_eq!(said(required_by(&text, "stable")), channels);
+}
+
+/// beta, auto and bound to no channel, takes each publish at once, so a
+/// soak in its table is unreadable naming it; a manual stable bound to
+/// beta may require one.
+#[test]
+fn a_channel_that_takes_each_publish_requires_nothing_of_an_installation() {
+    let soak = "{ kind = \"report\", installation = \"staging\", soak_time = \"1h\", signers = [\"deployer\"] }";
+    let repo = Repo::new();
+    let at = repo.at(&with_staging(&format!(
+        "[channels.beta]\nrequire = [{soak}]\n"
+    )));
+    let beta = said(repo.policy().channels(&at));
+    assert!(
+        beta.starts_with(
+            "[channels.beta] requires a soak of staging, and beta is auto and bound to no channel"
+        ),
+        "{beta}"
+    );
+    let test = said(required_by(
+        &with_staging(
+            "[channels.beta]\nrequire = [{ kind = \"test\", installation = \"staging\", signers = [\"qa\"] }]\n",
+        ),
+        "beta",
+    ));
+    assert!(
+        test.starts_with("[channels.beta] requires a test on staging,"),
+        "{test}"
+    );
+    assert_eq!(
+        required_by(
+            &with_staging(&format!("[channels.stable]\nrequire = [{soak}]\n")),
+            "stable"
+        ),
+        Ok(vec![soak_of("staging", "1h")])
+    );
+}
+
+/// A check is named on a verdict alone: a review naming one is unreadable
+/// naming the table, the kind and `check`.
+#[test]
+fn a_check_is_named_on_a_verdict_alone() {
+    let words = said(required_by(
+        &with_staging(
+            "[channels.stable]\nrequire = [{ kind = \"review\", check = \"cli:test\", signers = [\"qa\"] }]\n",
+        ),
+        "stable",
+    ));
+    assert_eq!(
+        words,
+        "[channels.stable] requires a review naming check, and check is named on a verdict alone: a check is the landing's name of a verdict"
+    );
+}
