@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-keeps-each-accounts-ledger-of-keys",
+  "log": "sluice/log@1",
+  "base": "ae1cd922405e569e54f30a3ca6c01f06b6a229c9",
+  "verified": true,
+  "covered_by": {
+    "at": "ae1cd922405e569e54f30a3ca6c01f06b6a229c9",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 7
+  },
+  "window": 2,
+  "next_place": 6,
+  "next_candidate": 6,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ae1cd922405e569e54f30a3ca6c01f06b6a229c9",
+  "kept": "2026-12-15T18:39:23Z"
+}

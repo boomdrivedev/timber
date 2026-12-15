@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 77,
+  "branch": "bolt/timber-keeps-each-accounts-ledger-of-keys",
+  "head": "2e753bd09fd62d561f1bbcb9673ac69817da439e",
+  "from": {
+    "agent": "change/timber-writes-its-stores-signed-head-into-the-ledger",
+    "worktree": "change/timber-writes-its-stores-signed-head-into-the-ledger",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-writes-its-stores-signed-head-into-the-ledger",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T10:58:06Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0860caa0add63e56baad23dadb1739cf61073f88",
+    "on": "db13ffbe7749dec6b1779c6a5e2a85f4acb11eb9",
+    "submissions": [
+      77
+    ]
+  },
+  "result": "passed",
+  "landed_as": "fd2194080326f032805e6757aae17b6a948558ce",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 125000,
+  "span": "00-ae147eb8e7c186268bdc858dceec546d-9d6247dce862d23b-01"
+}

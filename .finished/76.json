@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 76,
+  "branch": "bolt/timber-keeps-each-accounts-ledger-of-keys",
+  "head": "642bcb78b9908f96eb22bb6a59cd7b6021df55c1",
+  "from": {
+    "agent": "change/a-report-counts-through-a-machine-of-the-pinned-domain",
+    "worktree": "change/a-report-counts-through-a-machine-of-the-pinned-domain",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-report-counts-through-a-machine-of-the-pinned-domain",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T08:07:10Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "26d69b58dec400f664330d08974e5b308c12192c",
+    "on": "bf3940f8a52833dfd6ccd7c0a7e0f2e4e9c5aa85",
+    "submissions": [
+      76
+    ]
+  },
+  "result": "passed",
+  "landed_as": "db13ffbe7749dec6b1779c6a5e2a85f4acb11eb9",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 133000,
+  "span": "00-a539876df41be2147ded63b5adaa8de9-5da40dea1510dea7-01"
+}

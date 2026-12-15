@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 75,
+  "branch": "bolt/timber-keeps-each-accounts-ledger-of-keys",
+  "head": "b41ffdb622c526db7fb68b059be69aaed810dd9a",
+  "from": {
+    "agent": "change/timber-lists-adds-and-revokes-every-key-of-every-principal",
+    "worktree": "change/timber-lists-adds-and-revokes-every-key-of-every-principal",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-lists-adds-and-revokes-every-key-of-every-principal",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T07:17:16Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c0a4aa99735b40ac8126ed903175b7bc4752ea7c",
+    "on": "ffe9c5fa9ccf25840c0e639abd3997e6f1c0c846",
+    "submissions": [
+      75
+    ]
+  },
+  "result": "passed",
+  "landed_as": "bf3940f8a52833dfd6ccd7c0a7e0f2e4e9c5aa85",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 22000,
+  "span": "00-f257eb388e2c642f3ca046a2cf0bbdf5-f22af2b2d48799fc-01"
+}
