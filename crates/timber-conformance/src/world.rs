@@ -1120,6 +1120,7 @@ pub fn builder() -> timber_seams::NamedSigner {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        machines: None,
     }
 }
 
@@ -1219,6 +1220,7 @@ impl FakeWorld {
             kinds: kinds.to_vec(),
             checks: vec![],
             root: None,
+            machines: None,
         };
         let gate = named(GATE, &[ClaimKind::Promotion]);
         let mut claims = Vec::new();

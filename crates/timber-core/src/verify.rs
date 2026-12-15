@@ -316,8 +316,12 @@ pub(crate) fn chosen<'d>(
 /// acceptance never counts, timber signing none
 /// (timber-signs-under-the-public-catalogue-of-claim-kinds); an expired
 /// maker is reported beside and still counts
-/// (a-lapsed-signers-signature-is-made-and-expired). Every check of a move
-/// tells by it too.
+/// (a-lapsed-signers-signature-is-made-and-expired). A signer of every
+/// machine that names no machine is set aside before any profile is
+/// asked, so every check tells by the policy's other signers as before;
+/// the count of a machine's report lists that machine's keys in its
+/// place (a-policy-signer-names-every-machine-of-its-domain-for-reports).
+/// Every check of a move tells by it too.
 pub(crate) fn tell(
     seams: &Seams,
     signers: &[NamedSigner],
@@ -328,6 +332,15 @@ pub(crate) fn tell(
     carried_in: Option<Digest>,
 ) -> SeamResult<Told> {
     Ok(tell_run(seams, signers, on, envelope, kind, check, carried_in)?.0)
+}
+
+/// Whether `listing` is a signer of every machine of a pinned domain, as
+/// the policy names it, naming no one machine's key.
+pub(crate) fn every_machine(listing: &NamedSigner) -> bool {
+    listing
+        .machines
+        .as_ref()
+        .is_some_and(|machines| machines.machine.is_none())
 }
 
 /// What [`tell`] tells, with what the signer seam told of the envelope's
@@ -345,6 +358,12 @@ pub(crate) fn tell_run(
     check: Option<Check>,
     carried_in: Option<Digest>,
 ) -> SeamResult<(Told, Option<Made>)> {
+    let signers: Vec<NamedSigner> = signers
+        .iter()
+        .filter(|listing| !every_machine(listing))
+        .cloned()
+        .collect();
+    let signers = signers.as_slice();
     if let Some(unread) = signers
         .iter()
         .find(|listing| !seams.signers.iter().any(|s| s.reads(listing)))

@@ -156,6 +156,7 @@ pub(crate) fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSign
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        machines: None,
     }
 }
 

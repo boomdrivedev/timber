@@ -13,8 +13,9 @@
 //! was not one
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
 //! beneath that each trust domain the policy pins, by the root that pins
-//! it, or that it pins none
-//! (a-policy-pins-its-trust-domain-by-its-first-entry). A
+//! it, with each signer of every machine of it beneath, or that it pins
+//! none (a-policy-pins-its-trust-domain-by-its-first-entry,
+//! a-policy-signer-names-every-machine-of-its-domain-for-reports). A
 //! claim asked of built artifacts alone is shown so
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool). It is
 //! bound as status is, to the landing and the policy, binds no store and
@@ -82,7 +83,7 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     writeln!(out, "layout")?;
     required(out, &in_force.layout)?;
     cache(out, &in_force.cache)?;
-    domains(out, &in_force.domains)?;
+    domains(out, &in_force.domains, &in_force.layout)?;
     writeln!(out)?;
     writeln!(out, "channels")?;
     match &in_force.channels {
@@ -124,15 +125,36 @@ fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
 }
 
 /// Each trust domain the policy pins, by the root that pins it, as
-/// `local pins sha256:9be0…`, or that it pins none; or the answer that
-/// was not one (a-policy-pins-its-trust-domain-by-its-first-entry).
-fn domains(out: &mut dyn Write, answer: &SeamResult<Vec<PinnedDomain>>) -> io::Result<()> {
+/// `local pins sha256:9be0…`, and beneath it each signer of `layout`'s
+/// answer that names every machine of it, as `every machine of it reports
+/// through machines`, since the layout's text names its signers by their
+/// names alone; or that it pins none; or the answer that was not one
+/// (a-policy-pins-its-trust-domain-by-its-first-entry,
+/// a-policy-signer-names-every-machine-of-its-domain-for-reports).
+fn domains(
+    out: &mut dyn Write,
+    answer: &SeamResult<Vec<PinnedDomain>>,
+    layout: &SeamResult<Required>,
+) -> io::Result<()> {
+    let signers = match layout {
+        Ok(Required::Layout { signers, .. }) => signers.as_slice(),
+        _ => &[],
+    };
     match answer {
         Ok(pinned) if pinned.is_empty() => writeln!(out, "pins no trust domain"),
         Ok(pinned) => {
             writeln!(out, "trust domains")?;
             for pin in pinned {
                 writeln!(out, "  {} pins {}", pin.root, pin.domain)?;
+                let every = signers.iter().filter(|signer| {
+                    signer
+                        .machines
+                        .as_ref()
+                        .is_some_and(|machines| machines.root == pin.root)
+                });
+                for signer in every {
+                    writeln!(out, "    every machine of it reports through {}", signer.id)?;
+                }
             }
             Ok(())
         }
@@ -287,6 +309,19 @@ mod tests {
         text_of(&in_force(cache, domains))
     }
 
+    /// The policy in force pinning `domains`, its layout carrying
+    /// `signers`.
+    fn laid_out(domains: Vec<PinnedDomain>, signers: Vec<NamedSigner>) -> InForce {
+        InForce {
+            layout: Ok(Required::Layout {
+                claims: vec![],
+                given: true,
+                signers,
+            }),
+            ..in_force(kept(), Ok(domains))
+        }
+    }
+
     fn text_of(in_force: &InForce) -> String {
         let mut out = Vec::new();
         text(&mut out, in_force).unwrap();
@@ -420,6 +455,81 @@ mod tests {
         assert!(
             unread.contains(&format!("trust domains\n{words}")),
             "{unread}"
+        );
+    }
+
+    /// The signer of every machine of the root `local`.
+    fn every_machine() -> NamedSigner {
+        NamedSigner {
+            id: timber_seams::SignerId::new("machines"),
+            verified_by: "local".into(),
+            kinds: vec![timber_seams::ClaimKind::Report],
+            checks: vec![],
+            root: None,
+            machines: Some(timber_seams::Machines {
+                root: "local".into(),
+                domain: timber_seams::Digest::parse(LOCAL).unwrap(),
+                machine: None,
+            }),
+        }
+    }
+
+    /// A host key's listing that may report.
+    fn deployer() -> NamedSigner {
+        NamedSigner {
+            id: timber_seams::SignerId::new("deployer"),
+            verified_by: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDep deployer@box".into(),
+            kinds: vec![timber_seams::ClaimKind::Report],
+            checks: vec![],
+            root: None,
+            machines: None,
+        }
+    }
+
+    /// Beneath the root `local`, every machine of its domain reporting
+    /// through `machines`, and the JSON's layout signer `machines` naming
+    /// the root and the digest, the core's answer value for value
+    /// (command-line: Policy shows each signer of every machine under its
+    /// root).
+    #[test]
+    fn policy_shows_every_machine_of_a_root_beneath_it() {
+        let home = PinnedDomain {
+            root: "home".into(),
+            domain: timber_seams::Digest::of(b"home's first entry"),
+        };
+        let answer = laid_out(
+            vec![home.clone(), local()],
+            vec![deployer(), every_machine()],
+        );
+        let shown = text_of(&answer);
+        assert!(
+            shown.contains(&format!(
+                "trust domains\n  home pins {}\n  local pins {LOCAL}\n    every machine of it reports through machines\n\n",
+                home.domain
+            )),
+            "{shown}"
+        );
+        let json = timber_core::answer_json(&Ok::<_, SeamError>(answer));
+        let signers = &json["value"]["layout"]["value"]["layout"]["signers"];
+        assert_eq!(
+            signers[1]["machines"],
+            serde_json::json!({ "root": "local", "domain": LOCAL }),
+            "{json}"
+        );
+        assert_eq!(signers[0].get("machines"), None, "{json}");
+    }
+
+    /// A root that no signer of every machine names shows nothing beneath
+    /// it, as before (command-line: Policy shows each signer of every
+    /// machine under its root).
+    #[test]
+    fn policy_shows_nothing_beneath_a_root_no_signer_of_every_machine_names() {
+        let shown = text_of(&laid_out(vec![local()], vec![deployer()]));
+        assert!(
+            shown.contains(&format!(
+                "trust domains\n  local pins {LOCAL}\n\nchannels\n"
+            )),
+            "{shown}"
         );
     }
 }

@@ -356,6 +356,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        machines: None,
     };
     world.fakes.policy.require(
         timber_seams::Audience::Channel(stable()),
@@ -590,6 +591,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        machines: None,
     };
     let required = |kind, signers| timber_seams::RequiredClaim {
         kind,
@@ -880,6 +882,7 @@ fn given_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        machines: None,
     };
     world.fakes.policy.require(
         timber_seams::Audience::Channel(stable()),
@@ -968,6 +971,7 @@ fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
         kinds,
         checks: vec![],
         root: None,
+        machines: None,
     };
     let member = |id: &str| match id {
         CHUCK => crate::world::chuck(),
@@ -1101,6 +1105,7 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        machines: None,
     };
     let rebuild = timber_seams::RequiredClaim {
         kind: ClaimKind::Rebuild,

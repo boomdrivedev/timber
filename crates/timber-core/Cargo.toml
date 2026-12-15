@@ -26,6 +26,10 @@ weir-sign.workspace = true
 timber-fakes = { path = "../timber-fakes" }
 tempfile.workspace = true
 proptest.workspace = true
+# Keys made in the tests of a machine's report: an ssh-ed25519 key and a
+# P-256 key, as a machine's SSH key and its key in KMS sign.
+ssh-key.workspace = true
+p256.workspace = true
 
 [lib]
 doctest = false

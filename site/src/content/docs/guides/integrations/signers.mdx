@@ -483,6 +483,53 @@ never registered again, and while two keys sign as an owner a third is
 refused. Each change is refused before any key signs where its rule
 does not hold, and is appended only after the head its signer read.
 
+### Every machine of a trust domain
+
+One signer can name every machine of a domain the policy pins, so a
+machine that joins the domain reports with no `[signers]` line of its
+own. Name the root that pins the domain by `machines`, in place of a
+key:
+
+```toml
+[roots.local]
+domain = "sha256:9be0c1…"
+
+[signers.machines]
+machines = "local"         # every machine principal of local's domain
+kinds    = ["report"]
+```
+
+The signer claims a report and nothing else, since a machine's key
+signs only for its machine. The policy is unreadable, naming the table,
+where `kinds` holds any other kind, where the table names `checks`,
+where the root is named by no `[roots]` table or names a
+`trusted_root` file, and where a `require` of `[acceptance]`,
+`[layout]` or a channel names the signer. Every other check passes over
+it and judges each claim by the policy's other signers, as with no
+`machines`. `timber policy` shows the signer beneath the root it names:
+
+```console
+trust domains
+  local pins sha256:9be0c1…
+    every machine of it reports through machines
+```
+
+A report counts through the signer only by a key that stands in the
+host's copy of the domain's ledger for the one machine that the roster
+gives the installation, and only for that installation. A report signed
+by another machine's key, an owner's key, a key whose entry counts for
+nothing, or a key that an owner has revoked counts for nothing, and it
+stays attached. A machine's key in KMS is told by the public half the
+ledger holds, so no key service is reached. A host whose copy of the
+ledger holds no entry, or is of another domain, answers such a count
+unreadable, naming the signer, the root and the domain.
+
+No target of timber answers a roster yet, so no installation is any
+machine's instance, and no report counts through the signer until a
+target answers one. Until then, an installation whose only reporters are
+signers of every machine has no newest report, saying that no roster
+gives it a machine, and its host reads no ledger.
+
 ## Adding one
 
 A signer profile implements the one signer interface and nothing of the

@@ -454,6 +454,7 @@ impl Consumer {
                         kinds: vec![ClaimKind::Promotion],
                         checks: vec![],
                         root: None,
+                        machines: None,
                     }],
                     asked_of: AskedOf::Every,
                 }],

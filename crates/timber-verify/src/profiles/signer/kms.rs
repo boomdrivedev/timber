@@ -2,18 +2,27 @@
 //! its key ARN, which is the signer's name
 //! (the-key-service-signer-takes-a-p-256-key-by-its-arn), the reading of
 //! a listing as a key ARN, of an envelope's signatures as ECDSA P-256,
-//! and the answer of a profile that reaches no service. A key's public
-//! half is read from KMS until the policy carries it, so this half, which
-//! reaches nothing, answers a signature that a listed key could tell
-//! unreadable, naming the key
+//! and the answer of a profile that reaches no service. A listing of a
+//! machine's key carries the key's public half, the line the trust
+//! domain's ledger holds, and is told by it on this machine, reaching no
+//! service, before any listing whose half would be read from KMS
+//! ([`told_by_carried`]). Any other key's public half is read from KMS,
+//! so this half, which reaches nothing, answers a signature that such a
+//! key could tell unreadable, naming the key
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). The
 //! binary's key service profile signs and reaches KMS, and calls this half
 //! for what it reads before it reaches and where it reaches no service.
 
+use p256::ecdsa::signature::Verifier;
+use p256::ecdsa::VerifyingKey;
+use ssh_key::public::{EcdsaPublicKey, KeyData};
+use timber_seams::domain::KeyLine;
 use timber_seams::{
     Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
     Source, Why,
 };
+
+use super::host_key::pae;
 
 mod arn;
 #[cfg(test)]
@@ -81,6 +90,67 @@ pub fn listed<'a>(attestation: &Envelope, signers: &'a [NamedSigner]) -> SeamRes
     Ok(Listed { keys, sigs })
 }
 
+/// The public half that `named`, a listing of a machine's key, carries:
+/// the `ecdsa-sha2-nistp256` line the trust domain's ledger holds for a
+/// KMS key; none for any other listing.
+pub fn carried(named: &NamedSigner) -> Option<&KeyLine> {
+    named
+        .machines
+        .as_ref()?
+        .machine
+        .as_ref()
+        .map(|machine| &machine.key)
+}
+
+/// `line` read as a P-256 key, or the words why it is none.
+fn p256_of(line: &KeyLine) -> Result<VerifyingKey, String> {
+    let key = ssh_key::PublicKey::from_openssh(line.as_str())
+        .map_err(|e| format!("the public half it carries is no OpenSSH public key: {e}"))?;
+    match key.key_data() {
+        KeyData::Ecdsa(EcdsaPublicKey::NistP256(point)) => {
+            VerifyingKey::from_sec1_bytes(point.as_bytes())
+                .map_err(|e| format!("the public half it carries is no P-256 point: {e}"))
+        }
+        _ => Err(format!(
+            "the public half it carries is of type {}, and a KMS key's is ecdsa-sha2-nistp256, \
+             a P-256 key",
+            key.algorithm()
+        )),
+    }
+}
+
+/// The first listing of `listed` that carries its key's public half
+/// ([`carried`]) whose half verifies one of the envelope's signatures
+/// over its pre-authentication encoding, as a half read from KMS is
+/// checked, with no service reached; none where no carried half does.
+/// Unreadable naming the listing's signer and its key where the half it
+/// carries is no P-256 key
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// a-listed-signer-that-cannot-be-read-is-unreadable).
+pub fn told_by_carried(attestation: &Envelope, listed: &Listed) -> SeamResult<Option<Made>> {
+    let signed = pae(&attestation.payload_type, &attestation.payload);
+    for (named, key) in &listed.keys {
+        let Some(line) = carried(named) else {
+            continue;
+        };
+        let verifying = p256_of(line).map_err(|words| unreadable(named, key, words))?;
+        if listed
+            .sigs
+            .iter()
+            .flatten()
+            .any(|sig| verifying.verify(&signed, sig).is_ok())
+        {
+            return Ok(Some(Made {
+                signer: named.id.clone(),
+                expired: false,
+                ran: None,
+                member: None,
+            }));
+        }
+    }
+    Ok(None)
+}
+
 /// The key `key` that the policy lists for `named`, unreadable in `words`.
 pub fn unreadable(named: &NamedSigner, key: &KeyArn, words: String) -> SeamError {
     SeamError::unreadable(
@@ -113,13 +183,25 @@ impl Signer for Kms {
         ))
     }
 
-    /// What [`listed`] reads, and then the first key listed unreadable,
-    /// saying that this profile reaches no key service, where its public
-    /// half would be read (a-listed-signer-that-cannot-be-read-is-unreadable).
+    /// What [`listed`] reads, then the signer whose carried public half
+    /// made the envelope ([`told_by_carried`]); and then the first key
+    /// listed with no half carried unreadable, saying that this profile
+    /// reaches no key service, where its public half would be read, or
+    /// refused where every key listed carries its half and none made it
+    /// (a-listed-signer-that-cannot-be-read-is-unreadable).
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        let Listed { keys, .. } = listed(attestation, signers)?;
-        let (first, key) = &keys[0];
-        Err(unreadable(first, key, NO_SERVICE.into()))
+        let listed = listed(attestation, signers)?;
+        if let Some(made) = told_by_carried(attestation, &listed)? {
+            return Ok(made);
+        }
+        match listed
+            .keys
+            .iter()
+            .find(|(named, _)| carried(named).is_none())
+        {
+            Some((first, key)) => Err(unreadable(first, key, NO_SERVICE.into())),
+            None => Err(refused(signers, not_made(attestation, &listed.sigs))),
+        }
     }
 
     /// Whether `listing` is a KMS key's: its verifier begins `arn:` and

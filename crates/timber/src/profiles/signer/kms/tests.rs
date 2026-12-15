@@ -50,6 +50,7 @@ fn listed(id: &str, verified_by: &str) -> NamedSigner {
         kinds: Vec::new(),
         checks: Vec::new(),
         root: None,
+        machines: None,
     }
 }
 
@@ -287,4 +288,57 @@ fn kms_out_of_reach_is_unreadable_with_the_sdks_words() {
         matches!(&answer, Err(SeamError::Unreadable(_))),
         "{answer:?}"
     );
+}
+
+// Requirement (key-service-signer): A listing that carries its key's
+// public half is told by it
+
+/// The signer `machines`'s listing of the machine `mac-1`'s key `ARN`,
+/// carrying the public half of the P-256 key made from `seed`, as the
+/// trust domain's ledger holds it.
+fn carrying(seed: u8) -> NamedSigner {
+    let point = SigningKey::from_slice(&[seed; 32])
+        .unwrap()
+        .verifying_key()
+        .to_encoded_point(false);
+    let line = ssh_key::PublicKey::new(
+        ssh_key::public::KeyData::Ecdsa(ssh_key::public::EcdsaPublicKey::NistP256(point)),
+        "",
+    )
+    .to_openssh()
+    .unwrap();
+    NamedSigner {
+        machines: Some(timber_seams::Machines {
+            root: "local".into(),
+            domain: Digest::of(b"the local domain's first entry"),
+            machine: Some(timber_seams::ListedMachine {
+                name: "mac-1".into(),
+                id: Digest::of(b"mac-1's first key event"),
+                key: timber_seams::domain::KeyLine::new(line),
+            }),
+        }),
+        ..listed("machines", ARN)
+    }
+}
+
+/// The signing, the verify-only and the unreaching profile each tell an
+/// envelope by the public half a listing carries, before the key listed
+/// ahead of it whose half KMS would give, and the stand-in for KMS is
+/// sent no request.
+#[test]
+fn a_carried_public_half_reaches_no_kms() {
+    let (reach, count) = counting();
+    let signers = [listed("fleet", ARN), carrying(7)];
+    for profile in every_kind(|| reach.clone()) {
+        assert_eq!(
+            profile.verify(&p256_signed(&report()), &signers),
+            Ok(Made {
+                signer: SignerId::new("machines"),
+                expired: false,
+                ran: None,
+                member: None,
+            })
+        );
+    }
+    assert_eq!(sent(&count), 0, "a request reached the stand-in");
 }

@@ -247,6 +247,7 @@ mod tests {
             kinds: kinds.to_vec(),
             checks: vec![],
             root: None,
+            machines: None,
         }
     }
 

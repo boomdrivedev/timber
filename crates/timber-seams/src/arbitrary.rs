@@ -216,7 +216,24 @@ pub(crate) fn root() -> impl Strategy<Value = Root> {
         .prop_map(|(name, bytes)| Root { name, bytes })
 }
 
-/// A listing of a key, a workflow identity or a member under a root.
+/// One machine of a domain and one of its keys.
+pub(crate) fn listed_machine() -> impl Strategy<Value = ListedMachine> {
+    (word(), digest(), key_line()).prop_map(|(name, id, key)| ListedMachine { name, id, key })
+}
+
+/// Every machine of a pinned domain, with or without one machine's key.
+pub(crate) fn machines() -> impl Strategy<Value = Machines> {
+    (word(), digest(), proptest::option::of(listed_machine())).prop_map(
+        |(root, domain, machine)| Machines {
+            root,
+            domain,
+            machine,
+        },
+    )
+}
+
+/// A listing of a key, a workflow identity, a member under a root, or
+/// every machine of a pinned domain or one machine's key.
 pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
     (
         signer(),
@@ -224,14 +241,18 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
         prop::collection::vec(kind(), 0..3),
         prop::collection::vec(check(), 0..2),
         proptest::option::of(root()),
+        proptest::option::of(machines()),
     )
-        .prop_map(|(id, verified_by, kinds, checks, root)| NamedSigner {
-            id,
-            verified_by,
-            kinds,
-            checks,
-            root,
-        })
+        .prop_map(
+            |(id, verified_by, kinds, checks, root, machines)| NamedSigner {
+                id,
+                verified_by,
+                kinds,
+                checks,
+                root,
+                machines,
+            },
+        )
 }
 
 pub(crate) fn required_claim() -> impl Strategy<Value = RequiredClaim> {

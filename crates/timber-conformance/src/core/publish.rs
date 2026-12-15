@@ -331,6 +331,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
             root: None,
+            machines: None,
         }],
         asked_of: AskedOf::Every,
     }];

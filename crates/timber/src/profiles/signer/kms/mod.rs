@@ -9,7 +9,10 @@
 //! (a-lapsed-signers-signature-is-made-and-expired). Bound for status,
 //! it reaches no service, and a claim only the key's public half could
 //! tell is unreadable naming the key until the policy carries that half
-//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). A
+//! listing of a machine's key carries its half, the line the trust
+//! domain's ledger holds, and is told by it with no request, whether the
+//! profile signs, only verifies or reaches no service.
 //!
 //! What verify reads before it reaches KMS, and its answer where it
 //! reaches no service, are timber-verify's half, which the page runs too.
@@ -311,13 +314,26 @@ impl Signer for Kms {
     /// unreadable where its public half would be read, saying status
     /// reaches no key service
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
-    /// a-listed-signer-that-cannot-be-read-is-unreadable).
+    /// a-listed-signer-that-cannot-be-read-is-unreadable). A listing of a
+    /// machine's key that carries its public half is told by that half
+    /// before any key is read from KMS, by each profile alike, reaching no
+    /// service for it.
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
         if matches!(self.reach, Reach::None) {
             return half::Kms.verify(attestation, signers);
         }
-        let Listed { keys, sigs } = half::listed(attestation, signers)?;
-        let (first, key) = &keys[0];
+        let listed = half::listed(attestation, signers)?;
+        if let Some(made) = half::told_by_carried(attestation, &listed)? {
+            return Ok(made);
+        }
+        let Listed { keys, sigs } = listed;
+        let keys: Vec<_> = keys
+            .into_iter()
+            .filter(|(named, _)| half::carried(named).is_none())
+            .collect();
+        let Some((first, key)) = keys.first() else {
+            return Err(half::refused(signers, half::not_made(attestation, &sigs)));
+        };
         let session = self
             .reach
             .open(key.region())

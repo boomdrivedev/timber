@@ -595,6 +595,7 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
         kinds: Vec::new(),
         checks: Vec::new(),
         root: None,
+        machines: None,
     })
 }
 
@@ -1129,6 +1130,10 @@ pub fn bind_in(
             landing,
             policy: profiles::policy::bind(repository),
             ledger,
+            // The host's trust domain's ledger, `ledger_local` of the
+            // state folder, opened at its first read and never here, so a
+            // command that reads no machine's key opens no ledger.
+            domain: Box::new(profiles::domain::LocalLedger::at(&place.state)),
             signers: match command {
                 For::Status | For::Prune => profiles::signer::unreaching(&instance),
                 _ => profiles::signer::bind(signing, &instance),

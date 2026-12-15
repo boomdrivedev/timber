@@ -593,6 +593,7 @@ fn pinning_one_of_each_served(host: &Host) {
                     kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
                     root: None,
+                    machines: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1030,6 +1031,7 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
                     kinds: vec![ClaimKind::Report],
                     checks: vec![],
                     root: None,
+                    machines: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1080,6 +1082,7 @@ fn host_signer() -> NamedSigner {
         ],
         checks: vec![],
         root: None,
+        machines: None,
     }
 }
 
@@ -1105,6 +1108,7 @@ fn chuck() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        machines: None,
     }
 }
 
@@ -1854,6 +1858,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                machines: None,
             }],
         },
     );
@@ -2262,6 +2267,7 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        machines: None,
     }
 }
 
@@ -2554,6 +2560,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        machines: None,
     };
     fakes.policy.require(
         Audience::Channel(stable()),

@@ -405,6 +405,7 @@ pub fn member(id: &SignerId, member: &MemberId, root: &Root) -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(root.clone()),
+        machines: None,
     }
 }
 
@@ -437,6 +438,7 @@ pub fn named(id: &SignerId) -> NamedSigner {
         ],
         checks: vec![],
         root: None,
+        machines: None,
     }
 }
 

@@ -488,7 +488,9 @@ fn reported(
     if c.already {
         let reporters = reporters(seams, c.at_head)?;
         let reports = acted_reports(seams.ledger.as_ref(), installation, &c.component.name)?;
-        match newest_of(seams, &reporters, &reports) {
+        // No target answers a roster, so the installation is no
+        // machine's instance (126).
+        match newest_of(seams, &reporters, &reports, None) {
             Ok(counted) if counted.newest.report.index == *c.index => {
                 let kept = reports
                     .attached
