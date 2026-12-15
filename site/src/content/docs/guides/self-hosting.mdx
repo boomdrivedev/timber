@@ -1016,6 +1016,43 @@ nothing is recorded of it; a later `timber follow` of that version moves
 it once the bound channel holds it. A manual channel never moves at
 `timber follow`.
 
+`timber follow` with no version is the policy's move on the reports and
+the requirements, which main's CI job, or a schedule of the
+repository's, runs whenever a requirement may have come to hold. Beside
+each channel an `after` makes, it moves each auto channel bound to
+another to the newest version its bound channel held whose every
+requirement holds: the versions the bound channel's chain moved to that
+are newer than the channel's head are judged newest first, as of the
+moment it runs, and the first that counts is moved to, never one older
+than the channel's head. Its promotion names `ci` and as its cause the
+requirements: the bound channel's promotion to the version, then each
+claim that met a requirement of the channel's own, in the policy's
+order, a soak by the report that started it. An auto `stable` bound to
+`beta` that requires a soak of `staging` for `48h`, on a repository that
+lands each day, so moves one soak behind `beta`:
+
+```text
+the reports:
+  stable moved from 1.4.0 (sha256:…) to 1.4.1 (sha256:…): claim sha256:… after sha256:…; the store followed
+drive local
+```
+
+Where no version counts, the channel waits: its line names the newest
+version and the first requirement it wants, a soak with the time it ran
+or that no report started it, and nothing is signed, appended or
+recorded until a version's requirements hold:
+
+```text
+the reports:
+  stable waits for 1.4.3 (sha256:…): soak of staging for 48h, which ran 20h
+drive local
+```
+
+On a publish, a version wanting a test naming an installation, or a
+soak, waits the same way, since the installation may yet run it; one
+wanting any other claim is refused and recorded. `timber follow` exits 0
+where every channel moved, was there already, was held or waits.
+
 The policy's move counts only where main's workflow made it and built
 the version. Its own signature must be made in a run on the governed
 branch, and each artifact of the version must carry a provenance of the
