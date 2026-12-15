@@ -939,6 +939,7 @@ mod tests {
             policy,
             bound_to: bound_to.map(ChannelName::new),
             after: vec![],
+            soak_time: None,
             prereleases: false,
             followers_see: vec![],
         }

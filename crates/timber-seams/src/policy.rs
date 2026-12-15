@@ -462,7 +462,10 @@ impl std::fmt::Display for PromotionPolicy {
 /// it (an-environment-that-waits-converges-only-by-a-promotion); and,
 /// for an auto channel bound to no other, whether it takes the
 /// prereleases a publish names as well as the releases the version rule
-/// makes.
+/// makes; and, for a channel an `after` makes, the soak time its
+/// installation names, where it names one, none otherwise and left out
+/// of its JSON then
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredChannel {
     pub channel: ChannelId,
@@ -471,6 +474,8 @@ pub struct DeclaredChannel {
     pub bound_to: Option<ChannelName>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<InstallationName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soak_time: Option<SoakTime>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub prereleases: bool,
     /// The installations of the channel's component that the channel's
@@ -500,10 +505,24 @@ impl DeclaredChannel {
     }
 
     /// Whether the policy's move moves this channel on the reports of
-    /// the installations it comes after: one an `after` makes
+    /// the installations it comes after: one an `after` makes whose
+    /// installation names no soak time
     /// (an-after-channel-moves-only-to-what-every-environment-last-reported).
     pub fn moves_on_reports(&self) -> bool {
-        !self.after.is_empty()
+        !self.after.is_empty() && self.soak_time.is_none()
+    }
+
+    /// Whether the policy's move moves this channel on its requirements,
+    /// to the newest version its bound channel held whose requirements
+    /// hold: an auto channel bound to another that comes after no
+    /// installation, or one an `after` makes whose installation names a
+    /// soak time, which moves on its installations' soaks
+    /// (stable-moves-once-every-requirement-of-its-policy-holds,
+    /// a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+    pub fn moves_on_requirements(&self) -> bool {
+        self.policy == PromotionPolicy::Auto
+            && self.bound_to.is_some()
+            && (self.after.is_empty() || self.soak_time.is_some())
     }
 }
 
@@ -747,6 +766,34 @@ mod tests {
             round_trip(over);
         }
 
+        /// How a channel moves is read from the channels answer alone: on
+        /// a publish where it is auto and comes after no installation; on
+        /// reports where an `after` makes it and its installation names no
+        /// soak time; and on its requirements where it is auto and bound to
+        /// another, and comes after no installation or names a soak time.
+        /// Only a channel an `after` makes names a soak time, and none
+        /// moves on reports and on requirements both
+        /// (the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy).
+        #[test]
+        fn how_a_channel_moves_is_read_from_its_policy_binding_after_and_soak_time(
+            declared in arbitrary::declared_channel(),
+        ) {
+            let auto = declared.policy == PromotionPolicy::Auto;
+            let after = !declared.after.is_empty();
+            let soaks = declared.soak_time.is_some();
+            prop_assert!(!soaks || after);
+            prop_assert_eq!(declared.moves_on_publish(), auto && !after);
+            prop_assert_eq!(declared.moves_on_reports(), after && !soaks);
+            prop_assert_eq!(
+                declared.moves_on_requirements(),
+                auto && declared.bound_to.is_some() && (!after || soaks)
+            );
+            prop_assert!(!(declared.moves_on_reports() && declared.moves_on_requirements()));
+            let json = serde_json::to_value(&declared).unwrap();
+            prop_assert_eq!(json.get("soak_time").is_none(), !soaks);
+            round_trip(declared);
+        }
+
         /// Every text of a soak time's form, a whole number from 1 and
         /// `m`, `h` or `d`, parses, answers its seconds, a day 24 hours,
         /// and is written and read back from JSON as it was given
@@ -855,6 +902,7 @@ mod tests {
             policy: PromotionPolicy::Auto,
             bound_to: None,
             after: vec![],
+            soak_time: None,
             prereleases: false,
             followers_see: vec![],
         };
@@ -884,10 +932,28 @@ mod tests {
             policy: PromotionPolicy::Auto,
             bound_to: Some(ChannelName::new("us")),
             after: vec![InstallationName::new("us")],
+            soak_time: None,
             prereleases: false,
             followers_see: vec![],
         };
         assert!(!eu.moves_on_publish() && eu.moves_on_reports());
+        assert!(!eu.moves_on_requirements());
+        let auto_stable = DeclaredChannel {
+            policy: PromotionPolicy::Auto,
+            ..stable.clone()
+        };
+        assert!(auto_stable.moves_on_requirements() && auto_stable.moves_on_publish());
+        assert!(!stable.moves_on_requirements() && !beta.moves_on_requirements());
+        let soaking = DeclaredChannel {
+            soak_time: Some(SoakTime::parse("1h").unwrap()),
+            ..eu.clone()
+        };
+        assert!(soaking.moves_on_requirements() && !soaking.moves_on_reports());
+        assert_eq!(
+            serde_json::to_value(&soaking).unwrap()["soak_time"],
+            json!("1h")
+        );
+        round_trip(soaking);
         let canary = DeclaredChannel {
             channel: lib("canary"),
             prereleases: true,
@@ -913,6 +979,7 @@ mod tests {
             policy: PromotionPolicy::Manual,
             bound_to: Some(ChannelName::new("beta")),
             after: vec![],
+            soak_time: None,
             prereleases: false,
             followers_see: vec![
                 InstallationName::new("production"),

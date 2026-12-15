@@ -695,6 +695,7 @@ fn beta_of_ci_and_desk() -> (DeclaredChannel, Required) {
             policy: PromotionPolicy::Auto,
             bound_to: None,
             after: vec![],
+            soak_time: None,
             prereleases: false,
             followers_see: vec![],
         },
@@ -838,6 +839,7 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
         policy: PromotionPolicy::Auto,
         bound_to: Some(ChannelName::new("first")),
         after: vec![InstallationName::new("first")],
+        soak_time: None,
         prereleases: false,
         followers_see: vec![],
     };

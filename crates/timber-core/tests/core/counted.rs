@@ -230,6 +230,7 @@ impl Line {
             policy: PromotionPolicy::Manual,
             bound_to: None,
             after: vec![],
+            soak_time: None,
             prereleases: false,
             followers_see: vec![],
         };
@@ -335,6 +336,7 @@ fn a_line_where_no_policy_lists_a_member_counts_the_head() {
         policy: PromotionPolicy::Manual,
         bound_to: None,
         after: vec![],
+        soak_time: None,
         prereleases: false,
         followers_see: vec![],
     };

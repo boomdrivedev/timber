@@ -556,6 +556,7 @@ impl Movement {
             policy: self.policy,
             bound_to: self.bound_to,
             after: self.after,
+            soak_time: None,
             prereleases: self.prereleases,
             followers_see: vec![],
         }

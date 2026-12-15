@@ -81,6 +81,7 @@ fn gate(
         policy,
         bound_to: bound_to.map(ChannelName::new),
         after: vec![],
+        soak_time: None,
         prereleases,
         followers_see: vec![],
     }

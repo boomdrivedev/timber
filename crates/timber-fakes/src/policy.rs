@@ -379,6 +379,7 @@ impl Policy for FakePolicy {
                         policy,
                         bound_to: required.bound_to().cloned(),
                         after,
+                        soak_time: None,
                         prereleases: auto.copied().unwrap_or(false),
                         followers_see: s
                             .followers_see

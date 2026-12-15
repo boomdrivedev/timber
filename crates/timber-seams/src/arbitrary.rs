@@ -922,24 +922,38 @@ pub(crate) fn required() -> impl Strategy<Value = Required> {
 }
 
 /// A declared channel in a shape the policy profile answers:
-/// `prereleases` only on an auto channel bound to none, and `after` only
-/// on an auto channel bound to another.
+/// `prereleases` only on an auto channel bound to none, `after` only on
+/// an auto channel bound to another, and a soak time only on a channel an
+/// `after` makes.
 pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
     let shape = prop_oneof![
-        any::<bool>().prop_map(|prereleases| (PromotionPolicy::Auto, None, vec![], prereleases)),
-        Just((PromotionPolicy::Manual, None, vec![], false)),
+        any::<bool>().prop_map(|prereleases| (
+            PromotionPolicy::Auto,
+            None,
+            vec![],
+            None,
+            prereleases
+        )),
+        Just((PromotionPolicy::Manual, None, vec![], None, false)),
         (promotion_policy(), channel_name()).prop_map(|(policy, to)| (
             policy,
             Some(to),
             vec![],
+            None,
             false
         )),
-        (channel_name(), prop::collection::vec(installation(), 1..3)).prop_map(|(to, after)| (
-            PromotionPolicy::Auto,
-            Some(to),
-            after,
-            false
-        )),
+        (
+            channel_name(),
+            prop::collection::vec(installation(), 1..3),
+            proptest::option::of(soak_time())
+        )
+            .prop_map(|(to, after, soak_time)| (
+                PromotionPolicy::Auto,
+                Some(to),
+                after,
+                soak_time,
+                false
+            )),
     ];
     // Zero to two installations its followers see, each once: of two,
     // a repeat is the one neighbour `dedup` drops.
@@ -948,13 +962,16 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
         seen
     });
     (channel(), shape, followers_see).prop_map(
-        |(channel, (policy, bound_to, after, prereleases), followers_see)| DeclaredChannel {
-            channel,
-            policy,
-            bound_to,
-            after,
-            prereleases,
-            followers_see,
+        |(channel, (policy, bound_to, after, soak_time, prereleases), followers_see)| {
+            DeclaredChannel {
+                channel,
+                policy,
+                bound_to,
+                after,
+                soak_time,
+                prereleases,
+                followers_see,
+            }
         },
     )
 }

@@ -311,6 +311,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
                     policy,
                     bound_to: bound_to.clone(),
                     after: vec![],
+                    soak_time: None,
                     prereleases,
                     followers_see: vec![],
                 },

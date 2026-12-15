@@ -637,6 +637,7 @@ fn declared(name: &str, policy: PromotionPolicy, bound_to: Option<&str>) -> Decl
         policy,
         bound_to: bound_to.map(ChannelName::new),
         after: vec![],
+        soak_time: None,
         prereleases: false,
         followers_see: vec![],
     }
