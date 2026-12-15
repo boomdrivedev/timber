@@ -55,12 +55,11 @@ builds on this domain and its ledger.
   profile, the store `ledger_local`. A security key made in software
   signs in every test.
 
-The apply waits for one thing: a commit of the `stable` or the `beta`
-branch of `boomdrivedev/schemas` whose `stores/ledger/` holds the two
-events of a local domain that this change writes, its first entry and
-a person's later key. boomdrive-cloud adds them; its version 1 of
-`ledger` holds neither for a local domain. The apply stops short,
-naming the event and the field, where no commit holds them.
+The shell pins the head of `main` of `boomdrivedev/schemas`, the set
+that production speaks, whose `stores/ledger/marks.json` marks version 2
+of `ledger` stable: it holds the two events of a local domain that this
+change writes, `LocalDomainMade` and `LocalOwnerKeyRegistered`. The pin
+moves to the `stable` branch once the cloud publishes it there.
 
 Out of scope:
 

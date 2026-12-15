@@ -9,10 +9,9 @@ a task that changes a trait or a signature brings every implementer and
 caller to compile in its own commit.
 
 The apply builds first what needs no event of the published set (groups
-1 to 3). Task 4.1 stops short with `flume needs` where no commit of
-`boomdrivedev/schemas` holds a local domain's events, naming each event
-and field that is missing, and every later task waits on it (design 2,
-4).
+1 to 3). Task 4.1 pins the head of `main` of `boomdrivedev/schemas`,
+whose marks mark the ledger's version 2 stable, and every later task
+builds on that pin (design 2, 4).
 
 No task changes a file under `crates/timber-seams/src/ledger.rs` or
 `crates/timber/src/profiles/ledger/` but 1.1's fix of a call that
@@ -37,7 +36,7 @@ weir's move breaks (design 3).
 
 ## 4. The ledger's published schema and its events
 
-- [ ] 4.1 Find the head of the `stable` branch of `boomdrivedev/schemas` whose `stores/ledger/` holds a local domain's first entry and a person's later key with each field of design 4's table, else the head of `beta` that holds them; where none does, stop short with `flume needs` naming each event and field missing (design 2, 4). Pin the commit found as the input `schemas` of `devenv.yaml`, `flake: false`, run `devenv update schemas`, and name its folder in `devenv.nix` as `env.TIMBER_PUBLISHED_SCHEMAS = "${inputs.schemas}"`, with a comment citing `each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published`. Check: `devenv shell -- sh -c 'ls "$TIMBER_PUBLISHED_SCHEMAS/stores/ledger"'`.
+- [ ] 4.1 Take the head of `main` of `boomdrivedev/schemas`, `24b8acb5`, whose `stores/ledger/marks.json` marks version 2 stable and whose `stores/ledger/v2/` holds a local domain's first entry and a person's later key with each field of design 4's table (design 2, 4). Pin that commit as the input `schemas` of `devenv.yaml`, `flake: false`, run `devenv update schemas`, and name its folder in `devenv.nix` as `env.TIMBER_PUBLISHED_SCHEMAS = "${inputs.schemas}"`, with a comment citing `each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published`. Check: `devenv shell -- sh -c 'ls "$TIMBER_PUBLISHED_SCHEMAS/stores/ledger"'`.
 - [ ] 4.2 Write `crates/timber/src/profiles/domain/events/` with weir's generator at the revision the workspace takes weir at, from `$TIMBER_PUBLISHED_SCHEMAS/stores/ledger`; add `crates/timber/examples/ledger-generated.rs` and its check module, which holds the folder to what weir-schema's `check` gives, failing naming each file that differs and naming `TIMBER_PUBLISHED_SCHEMAS` where it is unset; add the task `ledger-generated` to `crates/timber/moon.yml`, tagged `check-fast` and `check-static`, its inputs the folder, the example, `Cargo.toml`, `Cargo.lock`, `devenv.yaml`, `devenv.lock`, `devenv.nix`, `.prototools` and `rust-toolchain.toml`, in a target folder of its own; leave the folder out of formatting in `treefmt.nix`, as the drive store's events are (domain-ledger: The ledger's schema is the cloud's published one; The ledger's committed Rust is what weir writes from the pinned schema; design 2). Check: `devenv shell -- moon run cli:ledger-generated`.
 
 ## 5. The store ledger_local
