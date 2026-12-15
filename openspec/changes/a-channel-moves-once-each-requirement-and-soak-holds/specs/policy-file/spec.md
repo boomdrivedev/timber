@@ -255,8 +255,8 @@ bound to another, MAY require either.
 
 A `require` entry naming `check` SHALL be of kind `verdict`; one of any
 other kind naming `check` SHALL be unreadable naming the table, the
-kind and `check`, since a check is the landing's name of a verdict, and
-version 4 of timber's store holds a check on a verdict alone.
+kind and `check`, since a check is the landing's name of a verdict and
+no check of a move reads one on another kind.
 
 #### Scenario: A review naming a check
 

@@ -71,16 +71,3 @@ moved on its installations' soaks (32, 33, 37, 39).
 
 - **WHEN** the fake policy lists `eu` made by an `after` of `us` that names a soak time of `1h`, `us` has run a version for two hours, and `timber follow` is run with no version
 - **THEN** `eu` moves to that version, its cause naming `us`'s report that started the soak
-
-### Requirement: The drive store's group holds a suite and a soak
-
-The drive store's group SHALL record a policy whose channel requires a
-test of a suite on an installation and a soak of an installation for a
-soak time, and SHALL answer it with each claim's suite, installation and
-soak time as given, and a later landing changing only a soak time SHALL
-be written as another policy (65, 136).
-
-#### Scenario: A suite and a soak recorded and read back
-
-- **WHEN** the group records a policy whose `stable` requires a test of `e2e` on `staging` and a soak of `staging` for `48h`, and asks the policies
-- **THEN** the drive store answers that policy as it was given
