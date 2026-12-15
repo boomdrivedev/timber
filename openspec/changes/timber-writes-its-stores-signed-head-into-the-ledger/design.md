@@ -150,8 +150,8 @@ publish, apply and follow bind the host's signer already. promote and rebuild bi
 
 The change proposes two decisions, each citing this design:
 
-- `timber-writes-its-stores-head-into-the-hosts-ledger-after-each-write`: while its store stays on its host and the host has not attached, timber writes the store's head into the host's local domain's ledger as `v1.HeadWritten` after each write, signed by the host's machine key under `boomdrive.dev/timber/<drive>`, so no hourly head falls due (decisions 2, 4, 5).
-- `a-head-written-before-a-hosts-first-attach-names-the-host-by-its-signing-key`: a head written before the host's first attach names the host as `hst-` and the first 32 hexadecimal digits of the SHA-256 of its signing key's public half (decision 6).
+- `timber-writes-its-stores-head-into-the-hosts-ledger-after-each-write@bb6253ae7163`: while its store stays on its host and the host has not attached, timber writes the store's head into the host's local domain's ledger as `v1.HeadWritten` after each write, signed by the host's machine key under `boomdrive.dev/timber/<drive>`, so no hourly head falls due (decisions 2, 4, 5).
+- `a-head-written-before-a-hosts-first-attach-names-the-host-by-its-signing-key@f8de26c97eb3`: a head written before the host's first attach names the host as `hst-` and the first 32 hexadecimal digits of the SHA-256 of its signing key's public half (decision 6).
 
 ## Risks / Trade-offs
 

@@ -57,7 +57,7 @@ each task below names them so.
 
 ## 8. The change's decisions in Boom
 
-- [ ] 8.1 Load the skill `boom:proposing-claims` and propose design 12's two decisions to Boom with `boom propose`, each with its provenance (this change's design, decisions 2, 4, 5 and 6, and the planner's answer of 2026-12-15) and its sources `each-store-writes-its-signed-head-into-the-ledger@60e1bff1b9eb` and `a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen@140ba14943e6`; write each one's version id beside its name in design.md's decision 12. Check: `devenv shell -- boom show timber-writes-its-stores-head-into-the-hosts-ledger-after-each-write` and `devenv shell -- boom show a-head-written-before-a-hosts-first-attach-names-the-host-by-its-signing-key` each answer the claim as proposed.
+- [x] 8.1 Load the skill `boom:proposing-claims` and propose design 12's two decisions to Boom with `boom propose`, each with its provenance (this change's design, decisions 2, 4, 5 and 6, and the planner's answer of 2026-12-15) and its sources `each-store-writes-its-signed-head-into-the-ledger@60e1bff1b9eb` and `a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen@140ba14943e6`; write each one's version id beside its name in design.md's decision 12. Check: `devenv shell -- boom show timber-writes-its-stores-head-into-the-hosts-ledger-after-each-write` and `devenv shell -- boom show a-head-written-before-a-hosts-first-attach-names-the-host-by-its-signing-key` each answer the claim as proposed.
 
 ## Workflow follow-up
 
