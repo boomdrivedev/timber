@@ -279,6 +279,8 @@ mod tests {
                     kind: *kind,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![named(signer, &[*kind])],
                     asked_of: AskedOf::Every,
                 })

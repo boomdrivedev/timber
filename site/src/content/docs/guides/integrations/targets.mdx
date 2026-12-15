@@ -705,8 +705,47 @@ The policy for `second` requires, after the claims each version
 requires and any claim its line adds, a report of `first` by every
 signer that may claim one, and by no signer where none may, so `second` never moves on a
 report nobody may make. A `require` entry of kind `report` is unreadable
-naming its table, since an entry has no key to name the installation a
-report is of.
+naming its table, the report and `soak_time` unless it names a soak
+time, since an installation's report is required as a soak, or by the
+channel an `after` makes.
+
+An installation that makes a channel, manual or naming `after`, may
+name `require`, entries in a channel's form, which its channel requires
+before any line under it. One naming `after` may also name
+`soak_time`, and its channel then requires, in place of each report, a
+soak of each installation it comes after: that installation has run the
+version, or a later one, for the soak time, with no failed apply and no
+move back. A canary is one installation that takes each version first,
+and the rest after it, once its smoke check passes and, where a soak
+time is set, once its soak holds:
+
+```toml
+[installations.us]
+channel = "stable"
+
+# eu takes a version once us has passed its smoke check on it and has
+# run it, or a later one, for an hour.
+[installations.eu]
+channel = "stable"
+after = ["us"]
+soak_time = "1h"
+require = [{ kind = "test", suite = "smoke", installation = "us", signers = ["deployer"] }]
+```
+
+The policy for `eu` requires the smoke check passed on `us` by
+`deployer`, then a soak of `us` for `1h` by every signer that may claim
+a report. With a soak time, `eu`'s channel moves on its requirements
+and not on its installations' reports alone: `timber follow` moves it to
+the newest version its bound channel held whose soak holds on every
+installation it comes after and whose other requirements hold, and it
+waits, naming the soak and the time it ran, until one does. It still
+follows its installations back at once: where every installation it
+comes after last reported one version older than the one it is at, it
+moves back to it on their reports, with no soak, since a soak gates only
+a move forward. `require` on an installation that makes no channel is
+unreadable naming its table and `require`, since the channel it follows
+names what a move into it requires; `soak_time` on one naming no
+`after` is unreadable naming its table and `soak_time`.
 
 A yes moves `first`'s channel, and `second`'s stays where it is. Then
 `timber apply first --component boxes` switches `box-1` and signs its
@@ -740,7 +779,7 @@ claims. No person moves such a channel: `timber promote 0.2.0 --to
 second` is refused naming `second` and `first`, whoever signs, with
 nothing signed or appended. An unread report signs nothing. The exit of
 an apply is the worst of its answer and the report's; `timber follow`
-exits 0 where every channel moved, was there or was held.
+exits 0 where every channel moved, was there, was held or waits.
 
 ## Dash0's dashboards
 

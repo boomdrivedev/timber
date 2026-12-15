@@ -86,6 +86,8 @@ fn provenance_from(signer: NamedSigner) -> RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     }
@@ -96,6 +98,8 @@ fn verdict_from(signer: NamedSigner, check: &str) -> RequiredClaim {
         kind: ClaimKind::Verdict,
         check: Some(Check::new(check)),
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     }

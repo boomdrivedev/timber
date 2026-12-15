@@ -353,6 +353,62 @@ impl FetchBody {
     }
 }
 
+/// What a test came to, in in-toto Test Result's words: `PASSED`,
+/// `WARNED` or `FAILED`, as written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TestOutcome {
+    Passed,
+    Warned,
+    Failed,
+}
+
+/// A test claim's body, in timber's own form with in-toto Test Result's
+/// words for its result, until timber's claims move to the catalogued
+/// kinds (timbers-claims-move-to-the-catalogued-kinds): what the test
+/// came to, the suite it ran where it names one, and the installation it
+/// ran on where it names one, each left out where none
+/// (stable-moves-once-every-requirement-of-its-policy-holds). A test
+/// passed only at `PASSED`: a suite that warned is one a person reads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TestResult {
+    pub result: TestOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suite: Option<crate::Suite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installation: Option<crate::InstallationName>,
+}
+
+impl TestResult {
+    /// The claim about `subject`, of the kind `test`, made for `revision`
+    /// and for `build` where it has one, whose body is this result
+    /// (every-claim-names-its-revision-and-its-build).
+    pub fn claim(&self, subject: Digest, revision: Revision, build: Option<BuildId>) -> Claim {
+        Claim {
+            subject,
+            kind: ClaimKind::Test,
+            revision,
+            build,
+            body: serde_json::to_value(self).expect("a test's result is plain data"),
+        }
+    }
+
+    /// The result `claim` holds, or `None` for a claim of another kind or
+    /// one whose body is not a test's, which reads as no test's.
+    pub fn of(claim: &Claim) -> Option<TestResult> {
+        if claim.kind != ClaimKind::Test {
+            return None;
+        }
+        serde_json::from_value(claim.body.clone()).ok()
+    }
+
+    /// Whether the test passed: at `PASSED` alone.
+    pub fn passed(&self) -> bool {
+        self.result == TestOutcome::Passed
+    }
+}
+
 /// A root file a policy names: the name the policy gives the root, the
 /// path of its file in the revision's tree, and the digest of that file's
 /// bytes (another-systems-root-counts-only-where-the-policy-names-it).
@@ -689,6 +745,34 @@ mod tests {
             prop_assert_eq!(found, envelope);
         }
 
+        /// Every test's body reads back from its claim's envelope as made,
+        /// naming its suite and installation only where it has them, and
+        /// passed at `PASSED` alone; read from a claim of another kind it
+        /// is none (timbers-claims-move-to-the-catalogued-kinds).
+        #[test]
+        fn every_tests_body_reads_back_from_its_claim(
+            result in arbitrary::test_result(),
+            subject in arbitrary::digest(),
+            revision in arbitrary::revision(),
+            build in proptest::option::of(arbitrary::build()),
+            other in arbitrary::kind(),
+        ) {
+            let made = result.claim(subject, revision, build);
+            prop_assert_eq!(made.kind, ClaimKind::Test);
+            prop_assert_eq!(made.body.get("suite").is_none(), result.suite.is_none());
+            prop_assert_eq!(
+                made.body.get("installation").is_none(),
+                result.installation.is_none()
+            );
+            let back = Claim::from_envelope(&sealed(&made, "runner")).unwrap();
+            prop_assert_eq!(TestResult::of(&back), Some(result.clone()));
+            prop_assert_eq!(result.passed(), result.result == TestOutcome::Passed);
+            if other != ClaimKind::Test {
+                prop_assert_eq!(TestResult::of(&Claim { kind: other, ..back }), None);
+            }
+            crate::round_trip(result);
+        }
+
         /// A listing reads back with its root byte for byte, and one with
         /// no root, a key's or a workflow identity's, writes no `root`, so
         /// it keeps the bytes it had before members were listed (143).
@@ -821,6 +905,65 @@ mod tests {
             None
         );
         crate::round_trip(body);
+    }
+
+    fn tested(body: Value) -> Claim {
+        Claim {
+            kind: ClaimKind::Test,
+            body,
+            ..claim(Some("b7e1"))
+        }
+    }
+
+    /// A passed test naming the suite `e2e` and the installation
+    /// `staging` reads back the same and passed, in in-toto Test Result's
+    /// words (timbers-claims-move-to-the-catalogued-kinds).
+    #[test]
+    fn a_passed_test_reads_back_and_passed() {
+        let e2e = TestResult {
+            result: TestOutcome::Passed,
+            suite: Some(crate::Suite::new("e2e")),
+            installation: Some(crate::InstallationName::new("staging")),
+        };
+        let made = e2e.claim(Digest::of(b"index"), Revision::new("4f2a9c1"), None);
+        assert_eq!(
+            made.body,
+            json!({ "result": "PASSED", "suite": "e2e", "installation": "staging" })
+        );
+        let back = Claim::from_envelope(&sealed(&made, "runner")).unwrap();
+        assert_eq!(TestResult::of(&back), Some(e2e.clone()));
+        assert!(TestResult::of(&back).unwrap().passed());
+        crate::round_trip(e2e);
+    }
+
+    /// A test that warned or failed did not pass.
+    #[test]
+    fn a_test_that_warned_or_failed_did_not_pass() {
+        for (word, outcome) in [
+            ("WARNED", TestOutcome::Warned),
+            ("FAILED", TestOutcome::Failed),
+        ] {
+            let read = TestResult::of(&tested(json!({ "result": word }))).unwrap();
+            assert_eq!(read.result, outcome);
+            assert_eq!((read.suite, read.installation), (None, None));
+            assert!(!TestResult::of(&tested(json!({ "result": word })))
+                .unwrap()
+                .passed());
+        }
+    }
+
+    /// A test claim's body of another form reads as no test's, so the
+    /// test did not pass.
+    #[test]
+    fn a_body_of_another_form_reads_as_no_tests() {
+        for body in [
+            json!({ "says": "ok" }),
+            json!({}),
+            json!({ "result": "passed" }),
+            json!({ "result": "PASSED", "says": "ok" }),
+        ] {
+            assert_eq!(TestResult::of(&tested(body.clone())), None, "{body}");
+        }
     }
 
     #[test]

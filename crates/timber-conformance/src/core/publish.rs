@@ -348,6 +348,8 @@ fn a_landed_revision_published(world: &FakeWorld) {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![NamedSigner {
             id: world.host.clone(),
             verified_by: "the host's key".into(),
@@ -1908,6 +1910,8 @@ fn required_of(kind: ClaimKind, check: Option<&str>, signer: &str) -> RequiredCl
         kind,
         check: check.map(Check::new),
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![keyed(signer, kind)],
         asked_of: AskedOf::Every,
     }

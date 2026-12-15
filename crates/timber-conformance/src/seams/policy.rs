@@ -19,7 +19,7 @@ use timber_seams::{
     Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
     HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
     PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId,
-    TargetProfile, TargetTable, Team,
+    SoakTime, Suite, TargetProfile, TargetTable, Team,
 };
 
 use crate::seams::{absent, unreadable};
@@ -110,6 +110,19 @@ pub trait PolicyRig: Rig {
     /// no policy for upstream packages, and every signer it names, in its
     /// order, as the policy answers each.
     fn upstream_given(&self) -> (Revision, Vec<NamedSigner>);
+
+    /// A landed revision at which the repository, declaring no component,
+    /// lets `reporters` alone claim a report, and declares the
+    /// installation `first` following `stable` and `second` coming after
+    /// it and naming `soak_time`, so `second`'s channel requires a soak of
+    /// `first` (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+    fn soaking(
+        &self,
+        first: &InstallationName,
+        second: &InstallationName,
+        soak_time: &SoakTime,
+        reporters: &[NamedSigner],
+    ) -> Revision;
 }
 
 /// An installation as a repository declares it: its name, the channel it
@@ -285,7 +298,116 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             cites: &[131, 136],
             run: a_channels_followers_see_its_installations,
         },
+        Scenario {
+            name: "stable's suite and soak",
+            plays: None,
+            cites: &[9, 83, 131],
+            run: stables_suite_and_soak,
+        },
+        Scenario {
+            name: "a canary's soak",
+            plays: None,
+            cites: &[9, 83, 131],
+            run: a_canarys_soak,
+        },
     ]
+}
+
+/// The policy for `stable`, bound to `beta`, requiring a test of `e2e` on
+/// `staging` by `qa` and a soak of `staging` for `48h` by `deployer`,
+/// answers both in order, each with its suite or soak time, its
+/// installation and its signers as written
+/// (stable-moves-once-every-requirement-of-its-policy-holds,
+/// a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+fn stables_suite_and_soak(rig: &dyn PolicyRig) {
+    let staging = InstallationName::new("staging");
+    let required = vec![
+        RequiredClaim {
+            kind: ClaimKind::Test,
+            check: None,
+            installation: Some(staging.clone()),
+            suite: Some(Suite::new("e2e")),
+            soak_time: None,
+            signers: vec![named("qa", &[ClaimKind::Test], &[])],
+            asked_of: AskedOf::Built,
+        },
+        RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(staging),
+            suite: None,
+            soak_time: Some(SoakTime::parse("48h").expect("a soak time")),
+            signers: vec![named("deployer", &[ClaimKind::Report], &[])],
+            asked_of: AskedOf::Every,
+        },
+    ];
+    let stable = Audience::Channel(ChannelId::new(None, ChannelName::new("stable")));
+    let at = rig.at(&[(
+        stable.clone(),
+        Required::Channel {
+            claims: required.clone(),
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    )]);
+    let read = ok(rig.policy().policy_for(&at, &stable), "policy-for stable");
+    assert_eq!(
+        read.claims(),
+        required.as_slice(),
+        "the policy answered other requirements, suites, soak times, installations or signers than it declares"
+    );
+    assert_eq!(
+        read.bound_to(),
+        Some(&ChannelName::new("beta")),
+        "stable's policy names another binding"
+    );
+}
+
+/// The policy for `eu`, made by an `after` of `us` that names a soak time
+/// of `1h`, requires a soak of `us` for `1h` by the signers that may claim
+/// a report, and the channels answer names that soak time on `eu`, which
+/// moves on its requirements and not on its installations' reports alone
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+fn a_canarys_soak(rig: &dyn PolicyRig) {
+    let (us, eu) = (InstallationName::new("us"), InstallationName::new("eu"));
+    let hour = SoakTime::parse("1h").expect("a soak time");
+    let reporters = vec![named("deployer", &[ClaimKind::Report], &[])];
+    let at = rig.soaking(&us, &eu, &hour, &reporters);
+    let channel = ChannelId::new(None, ChannelName::new("eu"));
+    let read = ok(
+        rig.policy()
+            .policy_for(&at, &Audience::Channel(channel.clone())),
+        "policy-for eu",
+    );
+    assert_eq!(
+        read.claims(),
+        [RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(us.clone()),
+            suite: None,
+            soak_time: Some(hour.clone()),
+            signers: reporters,
+            asked_of: AskedOf::Every,
+        }]
+        .as_slice(),
+        "eu's policy requires other than a soak of us for 1h by the signers that may claim a report"
+    );
+    let listed = ok(rig.policy().channels(&at), "channels").in_force;
+    let made = listed
+        .iter()
+        .find(|c| c.channel == channel)
+        .unwrap_or_else(|| panic!("the channels answer lists no eu: {listed:?}"));
+    assert_eq!(
+        (made.after.as_slice(), made.soak_time.as_ref()),
+        ([us].as_slice(), Some(&hour)),
+        "eu is listed coming after other installations or naming another soak time"
+    );
+    assert!(
+        made.moves_on_requirements() && !made.moves_on_reports(),
+        "eu, which soaks, is listed moving on its installations' reports: {made:?}"
+    );
 }
 
 /// `id` named for `kinds`, and for a verdict the `checks`, by the names
@@ -310,6 +432,8 @@ fn claims() -> Vec<RequiredClaim> {
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![named("host", &[ClaimKind::Provenance], &[])],
             asked_of: AskedOf::Every,
         },
@@ -317,6 +441,8 @@ fn claims() -> Vec<RequiredClaim> {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("test")),
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![named("landing", &[ClaimKind::Verdict], &["test"])],
             asked_of: AskedOf::Built,
         },
@@ -430,6 +556,7 @@ fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> Dec
         policy,
         bound_to: None,
         after: vec![],
+        soak_time: None,
         prereleases: false,
         followers_see: vec![],
     }
@@ -857,6 +984,8 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![main.clone()],
         asked_of: AskedOf::Every,
     };

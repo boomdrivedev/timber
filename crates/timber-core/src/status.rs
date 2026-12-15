@@ -191,7 +191,7 @@ pub fn status(
 
 /// Semantic version precedence, a version the rules do not read after
 /// every one they do, by its text.
-fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
+pub(crate) fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
     match (
         semver::Version::parse(a.as_str()),
         semver::Version::parse(b.as_str()),
@@ -1090,7 +1090,7 @@ fn moves_on(
 ) -> Option<MovesOn> {
     let listed = listed?;
     match &listed.bound_to {
-        Some(_) if listed.moves_on_reports() => Some(MovesOn::Reports {
+        Some(_) if !listed.after.is_empty() => Some(MovesOn::Reports {
             after: listed.after.clone(),
         }),
         Some(to) if declared.waits => {

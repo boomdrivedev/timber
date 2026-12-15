@@ -719,6 +719,49 @@ naming no one:
 approvers = ["@release"]
 ```
 
+A channel's `require` lists what a version meets before the channel
+moves to it, in order. Each entry is a claim of a kind from the signers
+it names, and two kinds name more. A `test` may name `suite`, the suite
+it is of, and `installation`, the installation it passed on, and counts
+only a test claim of that suite, on that installation, that says it
+passed. A `report` naming `installation` and `soak_time` is a soak: it
+holds once that installation has run the version, or a later one, for
+the soak time, with no failed apply and no move back since:
+
+```toml
+[signers.qa]                # the key staging's suites run under
+ssh = "ssh-ed25519 QQQQ… qa@staging"
+kinds = ["test"]
+
+[installations.staging]
+channel = "beta"
+
+[channels.stable]           # e2e passed on staging, then two days on staging
+require = [
+  { kind = "test", suite = "e2e", installation = "staging", signers = ["qa"] },
+  { kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] },
+]
+```
+
+A soak time is a whole number from 1 and `m`, `h` or `d`, such as
+`30m`, `48h` or `2d`, a day 24 hours, and is shown as written; `48`,
+`0h` or `1w` is unreadable naming the table and the value. A `report`
+naming no `soak_time` is unreadable naming the table, the report and
+`soak_time`: an installation's report is required as a soak, or by the
+channel an `after` makes. The installation a test or a soak names is
+one the file declares in the channel's component, whichever channel it
+follows, and another is unreadable naming the table and the
+installation. A suite, an installation and a soak time are written in a
+channel's table or an installation's `require` alone: `[acceptance]`,
+`[layout]` and `[upstream]` are judged before any installation runs a
+version, so each there is unreadable naming the table and the key. So
+is a test on an installation, or a soak, under an auto channel bound to
+no other, such as `beta`, which takes each publish at once, before any
+installation runs it; a manual channel, or one bound to another, may
+require either. `check` names a verdict's check, by the landing's name,
+and is written on a verdict alone: `check` on any other kind is
+unreadable naming the table, the kind and `check`.
+
 A channel of your own is a table under a name the fragment does not
 hold, naming its `policy`, and moves as it says:
 
@@ -794,7 +837,10 @@ under a made channel adds claims and may restate its `policy` and its
 words say how it moves and who may say yes.
 
 An installation's table holds `channel`, `policy`, `after`, `target`,
-and `approvers` where the installation is manual, and no other key: a
+`approvers` where the installation is manual, `require` where it makes
+a channel and `soak_time` where it names `after`, as [the targets
+page](/guides/integrations/targets/#an-installation-after-another)
+says, and no other key: a
 target's own settings sit in the target's table, and a key such as
 `bucket` written on the installation is unreadable naming the table and
 the key (C.10). `approvers` on an installation whose policy is `auto` is
@@ -919,7 +965,10 @@ given you have not switched on, with how it would move and the line that
 switches it on, so a channel left off is seen one line away (C.10). The
 fragment timber ships holds none off, so it shows no `held off` part. The
 channels and the givens held off come in one answer of the policy, which
-carries them apart (131). A claim asked of built artifacts alone is
+carries them apart (131). Each claim is shown in its kind's words: a
+verdict of its check, a test of its suite on its installation, a report
+of its installation, and a soak as `soak of <installation> for <soak
+time>`, each by its signers. A claim asked of built artifacts alone is
 shown so, after its signers (134). Each part is its own answer, so a
 missing `[layout]` is shown as absent beside the rest:
 
@@ -939,7 +988,7 @@ channels
     promoted by main
     signed for a person by any member that may claim a promotion
   stable, manual, bound to beta
-    requires verdict of core:test by box, of built artifacts alone
+    requires verdict of core:test by box, of built artifacts alone, then test of e2e on staging by qa, of built artifacts alone, then soak of staging for 48h by deployer
     promoted by main
     signed for a person by a member of @release, and timber reads no team's members, so no one counts
 ```
@@ -969,6 +1018,43 @@ Where the bound channel's chain never held the version, as a manual
 nothing is recorded of it; a later `timber follow` of that version moves
 it once the bound channel holds it. A manual channel never moves at
 `timber follow`.
+
+`timber follow` with no version is the policy's move on the reports and
+the requirements, which main's CI job, or a schedule of the
+repository's, runs whenever a requirement may have come to hold. Beside
+each channel an `after` makes, it moves each auto channel bound to
+another to the newest version its bound channel held whose every
+requirement holds: the versions the bound channel's chain moved to that
+are newer than the channel's head are judged newest first, as of the
+moment it runs, and the first that counts is moved to, never one older
+than the channel's head. Its promotion names `ci` and as its cause the
+requirements: the bound channel's promotion to the version, then each
+claim that met a requirement of the channel's own, in the policy's
+order, a soak by the report that started it. An auto `stable` bound to
+`beta` that requires a soak of `staging` for `48h`, on a repository that
+lands each day, so moves one soak behind `beta`:
+
+```text
+the reports:
+  stable moved from 1.4.0 (sha256:…) to 1.4.1 (sha256:…): claim sha256:… after sha256:…; the store followed
+drive local
+```
+
+Where no version counts, the channel waits: its line names the newest
+version and the first requirement it wants, a soak with the time it ran
+or that no report started it, and nothing is signed, appended or
+recorded until a version's requirements hold:
+
+```text
+the reports:
+  stable waits for 1.4.3 (sha256:…): soak of staging for 48h, which ran 20h
+drive local
+```
+
+On a publish, a version wanting a test naming an installation, or a
+soak, waits the same way, since the installation may yet run it; one
+wanting any other claim is refused and recorded. `timber follow` exits 0
+where every channel moved, was there already, was held or waits.
 
 The policy's move counts only where main's workflow made it and built
 the version. Its own signature must be made in a run on the governed

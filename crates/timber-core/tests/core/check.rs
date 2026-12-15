@@ -9,11 +9,12 @@ use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::{Landed, Published};
 use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp};
 use timber_seams::{
-    Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, InstallationName,
-    MemberId, Moved, NamedSigner, Outcome, Promotion, PromotionPolicy, Ran, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Team, Unbuilt,
-    Version, Why,
+    Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName,
+    Check, Claim, ClaimKind, Component, ComponentName, DeclaredChannel, DeclaredInstallation,
+    Digest, DriveStore, InstallationName, InstallationReport, MemberId, Moved, NamedSigner,
+    Outcome, Promotion, PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, Signer, SignerId, SoakTime, Source, Store, Suite, Team, TestOutcome,
+    TestResult, Unbuilt, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -31,6 +32,8 @@ fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredCl
         kind,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![signer],
         asked_of,
     }
@@ -104,6 +107,19 @@ fn judged_counting(
     required: &Required,
     counted: &[Digest],
 ) -> SeamResult<(Judging, Count)> {
+    judged_as_of(world, subject, required, counted, timber_fakes::NOW, false)
+}
+
+/// `subject` judged under `required` as [`judged_counting`] judges it, as
+/// of `at`, by the policy's move where `acted`.
+fn judged_as_of(
+    world: &World,
+    subject: &Subject,
+    required: &Required,
+    counted: &[Digest],
+    at: u64,
+    acted: bool,
+) -> SeamResult<(Judging, Count)> {
     let seams = world.fakes.seams();
     let history = world.history();
     let head = history.head(&world.main)?;
@@ -118,6 +134,8 @@ fn judged_counting(
             component: &component,
             subject,
             counted,
+            at,
+            acted,
         },
         required,
     )
@@ -310,6 +328,8 @@ fn required_claim() -> impl Strategy<Value = RequiredClaim> {
             kind,
             check: (kind == ClaimKind::Verdict).then(|| Check::new(check)),
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: CLAIMANTS
                 .iter()
                 .zip(reach)
@@ -354,7 +374,12 @@ fn a_claim_counts_only_through_a_signer_named_for_it() {
             (ClaimKind::Acceptance, "a"),
             (ClaimKind::Acceptance, "b"),
         ] {
-            attach(&world, artifact, kind, signer, json!({}));
+            // A test that passed, as every test counts only passed.
+            let body = match kind {
+                ClaimKind::Test => json!({ "result": "PASSED" }),
+                _ => json!({}),
+            };
+            attach(&world, artifact, kind, signer, body);
         }
     }
     let (judging, _) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
@@ -633,6 +658,7 @@ fn declared(name: &str, policy: PromotionPolicy, bound_to: Option<&str>) -> Decl
         policy,
         bound_to: bound_to.map(ChannelName::new),
         after: vec![],
+        soak_time: None,
         prereleases: false,
         followers_see: vec![],
     }
@@ -659,7 +685,7 @@ fn ids(signers: &[NamedSigner]) -> Vec<SignerId> {
 /// `beta` of `lib` in each shape the policy file answers: auto and bound
 /// to none, taking prereleases or not; manual and bound to none; auto or
 /// manual and bound to `first`; or auto, bound to `first` and coming
-/// after the installations a mask names.
+/// after the installations a mask names, naming a soak time or not.
 fn moving() -> impl Strategy<Value = DeclaredChannel> {
     let policy = prop_oneof![Just(PromotionPolicy::Auto), Just(PromotionPolicy::Manual)];
     prop_oneof![
@@ -669,13 +695,14 @@ fn moving() -> impl Strategy<Value = DeclaredChannel> {
         }),
         Just(declared("beta", PromotionPolicy::Manual, None)),
         policy.prop_map(|policy| declared("beta", policy, Some("first"))),
-        (1..4u8).prop_map(|mask| DeclaredChannel {
+        (1..4u8, any::<bool>()).prop_map(|(mask, soaks)| DeclaredChannel {
             after: ["first", "second"]
                 .iter()
                 .enumerate()
                 .filter(|(place, _)| mask & (1 << place) != 0)
                 .map(|(_, e)| InstallationName::new(*e))
                 .collect(),
+            soak_time: soaks.then(|| SoakTime::parse("1h").unwrap()),
             ..declared("beta", PromotionPolicy::Auto, Some("first"))
         }),
     ]
@@ -694,6 +721,10 @@ fn cause() -> impl Strategy<Value = Option<Cause>> {
             index: Digest::of(b"0.2.0's index"),
         })),
         Just(Some(Cause::Reports(vec![Digest::of(b"first's report")]))),
+        Just(Some(Cause::Requirements(vec![
+            Digest::of(b"first's promotion"),
+            Digest::of(b"first's report"),
+        ]))),
     ]
 }
 
@@ -711,6 +742,8 @@ fn require() -> impl Strategy<Value = Vec<RequiredClaim>> {
             kind,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: movers(mask)
                 .into_iter()
                 .map(|s| named(s.id.as_str(), &[kind, ClaimKind::Promotion], &[]))
@@ -776,6 +809,11 @@ proptest! {
                         channel.policy == PromotionPolicy::Auto && after.is_empty()
                     }
                     Some(Cause::Reports(_)) => !after.is_empty(),
+                    Some(Cause::Requirements(_)) => {
+                        channel.policy == PromotionPolicy::Auto
+                            && channel.bound_to.is_some()
+                            && (after.is_empty() || channel.soak_time.is_some())
+                    }
                     None => false,
                 };
                 let promoters = ids(&movers(promoters));
@@ -1360,5 +1398,520 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
         ),
         Ok(()),
         "the first artifact, built in a run on main, has no build record"
+    );
+}
+
+// Requirement: A required test counts only a passed test of its suite and
+// installation
+
+fn qa() -> NamedSigner {
+    named("qa", &[ClaimKind::Test], &[])
+}
+
+/// A test of `e2e` on `staging` by `qa`, asked of built artifacts alone.
+fn e2e_on_staging() -> RequiredClaim {
+    RequiredClaim {
+        suite: Some(Suite::new("e2e")),
+        installation: Some(InstallationName::new("staging")),
+        ..wanted(ClaimKind::Test, qa(), AskedOf::Built)
+    }
+}
+
+/// A test `qa` signed about the version's index, saying `result` of
+/// `suite` on `installation`; its envelope's digest.
+fn tested_on_index(world: &World, index: &Digest, body: serde_json::Value) -> Digest {
+    let theirs = FakeSigner::new();
+    theirs.hold(&SignerId::new("qa"));
+    let claim = Claim {
+        subject: index.clone(),
+        kind: ClaimKind::Test,
+        revision: world.head.clone(),
+        build: None,
+        body,
+    };
+    let envelope = theirs.sign(&claim, &SignerId::new("qa")).unwrap();
+    world.fakes.store.attach(index, &envelope).unwrap();
+    envelope.digest()
+}
+
+fn test_body(result: TestOutcome, suite: &str, installation: &str) -> serde_json::Value {
+    serde_json::to_value(TestResult {
+        result,
+        suite: Some(Suite::new(suite)),
+        installation: Some(InstallationName::new(installation)),
+    })
+    .unwrap()
+}
+
+/// e2e passed on staging counts for the required test of e2e on staging,
+/// the test among the claims that satisfied the policy
+/// (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn e2e_passed_on_staging_counts() {
+    let (world, published) = published(vec![]);
+    let (_, index) = version_of(&published);
+    let passed = tested_on_index(
+        &world,
+        index,
+        test_body(TestOutcome::Passed, "e2e", "staging"),
+    );
+    let Count::Counted { claims } = count(&world, &channel(vec![e2e_on_staging()])) else {
+        panic!("a passed e2e on staging was not counted")
+    };
+    assert!(claims.contains(&passed), "{claims:?}");
+}
+
+/// A test that failed, one of the suite passed on another installation,
+/// and one whose body is no test's each count for no required test: the
+/// move is refused naming the required test of e2e on staging.
+#[test]
+fn a_test_failed_on_another_installation_or_of_no_test_body_counts_for_none() {
+    for body in [
+        test_body(TestOutcome::Failed, "e2e", "staging"),
+        test_body(TestOutcome::Warned, "e2e", "staging"),
+        test_body(TestOutcome::Passed, "e2e", "qa-eu"),
+        test_body(TestOutcome::Passed, "smoke", "staging"),
+    ] {
+        let (world, published) = published(vec![]);
+        let (_, index) = version_of(&published);
+        tested_on_index(&world, index, body.clone());
+        let required = channel(vec![e2e_on_staging()]);
+        let (_, wanting, why) = wanting(count(&world, &required));
+        assert_eq!(
+            (wanting, why),
+            (e2e_on_staging(), WhyWanting::Missing),
+            "{body}"
+        );
+        let refused = judged(&world, &named_version("0.2.0"), &required)
+            .unwrap()
+            .1
+            .counted();
+        let Err(SeamError::Refused(r)) = refused else {
+            panic!("{body} was not refused: {refused:?}")
+        };
+        assert!(
+            r.said
+                .as_deref()
+                .is_some_and(|said| said.contains("lacks test of e2e on staging")),
+            "{:?}",
+            r.said
+        );
+    }
+
+    // [acceptance] requiring a test by qa, the index carrying a test qa
+    // signed whose body says nothing of a result.
+    let any_test = wanted(ClaimKind::Test, qa(), AskedOf::Built);
+    let (world, published) = published(vec![any_test.clone()]);
+    let (_, index) = version_of(&published);
+    tested_on_index(&world, index, json!({ "says": "ok" }));
+    let (_, wanting, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!((wanting, why), (any_test, WhyWanting::Missing));
+}
+
+// Requirement: Each check judges a test and a soak as of the move's moment
+
+/// Monday 2026-11-30, 09:00 UTC.
+const MONDAY: u64 = 1_796_029_200;
+const HOUR: u64 = 3_600;
+
+/// `staging` of `lib`, following `lib`'s `beta`, declared at the head.
+fn staging_declared(world: &World) {
+    world.fakes.policy.declares_at(
+        &world.head,
+        DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta")),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: None,
+            address: None,
+        },
+    );
+}
+
+/// A soak of `staging` for `1h` by `deployer`.
+fn soak_of_staging() -> RequiredClaim {
+    RequiredClaim {
+        installation: Some(InstallationName::new("staging")),
+        soak_time: Some(SoakTime::parse("1h").unwrap()),
+        ..wanted(
+            ClaimKind::Report,
+            named("deployer", &[ClaimKind::Report], &[]),
+            AskedOf::Every,
+        )
+    }
+}
+
+/// `staging`'s report of 0.2.0 at `index`, converged at `converged`, its
+/// apply five minutes before, signed by `deployer` and recorded through
+/// the drive store; its envelope's digest.
+fn staging_reported(world: &World, index: &Digest, converged: u64) -> Digest {
+    staging_reported_of(world, "0.2.0", index, converged)
+}
+
+/// `staging`'s report of `version` at `index`, as [`staging_reported`]
+/// makes it.
+fn staging_reported_of(world: &World, version: &str, index: &Digest, converged: u64) -> Digest {
+    let report = timber_core::Reported {
+        installation: InstallationName::new("staging"),
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new("beta"),
+        version: Version::new(version),
+        index: index.clone(),
+        runs: index.clone(),
+        converged_at: jiff::Timestamp::from_second(converged as i64)
+            .unwrap()
+            .to_string(),
+        at: converged - 300,
+    };
+    let theirs = FakeSigner::new();
+    theirs.hold(&SignerId::new("deployer"));
+    let envelope = theirs
+        .sign(
+            &report.claim(world.head.clone()),
+            &SignerId::new("deployer"),
+        )
+        .unwrap();
+    world
+        .fakes
+        .drive_store
+        .record(&Record::Report(InstallationReport {
+            installation: InstallationName::new("staging"),
+            component: ComponentName::new("lib"),
+            channel: ChannelName::new("beta"),
+            index: index.clone(),
+            envelope: envelope.clone(),
+        }))
+        .unwrap();
+    envelope.digest()
+}
+
+/// The check of a move counts a soak that held as of the moment it is
+/// judged as of: at the moment a move was made the soak of staging held,
+/// so an apply's check, judging as of the moment the head's promotion
+/// names, counts it though staging's target refused an apply since, which
+/// a check judging as of a later moment finds ended
+/// (a-soak-counts-the-versions-after-it).
+#[test]
+fn an_apply_after_a_failed_apply_counts_the_soak_as_of_the_moves_moment() {
+    let (world, published) = published(vec![]);
+    let (_, index) = version_of(&published);
+    staging_declared(&world);
+    let report = staging_reported(&world, index, MONDAY);
+    world
+        .fakes
+        .drive_store
+        .record(&Record::Refusal(ActRefused {
+            act: Act::Apply,
+            branch: None,
+            revision: None,
+            component: Some(ComponentName::new("lib")),
+            version: None,
+            channel: Some(ChannelName::new("beta")),
+            installation: Some(InstallationName::new("staging")),
+            index: None,
+            source: Source::new(Seam::Target, "fake"),
+            words: "the apply did not converge".into(),
+            at: MONDAY + 2 * HOUR,
+        }))
+        .unwrap();
+    let required = channel(vec![soak_of_staging()]);
+    let moved_at = MONDAY + 90 * 60;
+    let (_, at_move) = judged_as_of(
+        &world,
+        &named_version("0.2.0"),
+        &required,
+        &[],
+        moved_at,
+        false,
+    )
+    .unwrap();
+    let Count::Counted { claims } = at_move else {
+        panic!("the soak as of the move's moment was not counted: {at_move:?}")
+    };
+    assert!(claims.contains(&report), "{claims:?}");
+    let (_, later) = judged_as_of(
+        &world,
+        &named_version("0.2.0"),
+        &required,
+        &[],
+        MONDAY + 3 * HOUR,
+        false,
+    )
+    .unwrap();
+    let (_, soak, why) = wanting(later);
+    assert_eq!(
+        (soak, why),
+        (soak_of_staging(), WhyWanting::Soaking { ran: None })
+    );
+}
+
+/// The policy's move reads staging's reports from the drive store's
+/// source alone: as last read, the soak is unreadable naming the drive
+/// store, and nothing counts.
+#[test]
+fn the_policys_move_on_reports_as_last_read_answers_the_soak_unreadable() {
+    let (world, published) = published(vec![]);
+    let (_, index) = version_of(&published);
+    staging_declared(&world);
+    staging_reported(&world, index, MONDAY);
+    let required = channel(vec![soak_of_staging()]);
+    // Read once from the source, so the drive store keeps them.
+    let (_, read) = judged_as_of(
+        &world,
+        &named_version("0.2.0"),
+        &required,
+        &[],
+        MONDAY + 2 * HOUR,
+        true,
+    )
+    .unwrap();
+    assert!(matches!(read, Count::Counted { .. }), "{read:?}");
+    world
+        .fakes
+        .drive_store
+        .unreachable("the source did not answer");
+    match judged_as_of(
+        &world,
+        &named_version("0.2.0"),
+        &required,
+        &[],
+        MONDAY + 2 * HOUR,
+        true,
+    ) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::DriveStore);
+            assert!(u.what.contains("as last read"), "{}", u.what);
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+// Requirement: A soak holds once its installation ran the version, or a
+// later one, for its soak time
+
+/// staging reported only 0.1.0: a check of 0.2.0 against a soak of
+/// staging is refused naming staging and that no report started it, as
+/// staging reported no 0.2.0 or later (a-soak-counts-the-versions-after-it).
+#[test]
+fn a_version_staging_never_ran_is_refused_naming_staging_and_no_start() {
+    let (world, _) = published(vec![]);
+    staging_declared(&world);
+    staging_reported_of(&world, "0.1.0", &Digest::of(b"0.1.0's index"), MONDAY);
+    let required = channel(vec![soak_of_staging()]);
+    let (_, count) = judged_as_of(
+        &world,
+        &named_version("0.2.0"),
+        &required,
+        &[],
+        MONDAY + 2 * HOUR,
+        false,
+    )
+    .unwrap();
+    let (_, soak, why) = wanting(count.clone());
+    assert_eq!(
+        (soak, why),
+        (soak_of_staging(), WhyWanting::Soaking { ran: None })
+    );
+    let Err(SeamError::Refused(r)) = count.counted() else {
+        panic!("a soak no report started was not refused")
+    };
+    assert!(
+        matches!(
+            &r.why,
+            Why::Wanting { installation: Some(i), ran: None, .. } if i.as_str() == "staging"
+        ),
+        "{:?}",
+        r.why
+    );
+    let words = SeamError::Refused(r).to_string();
+    assert!(
+        words.contains("the soak of staging for 1h has not held, which no report started"),
+        "{words}"
+    );
+}
+
+// Requirement: A soak found wanting says how long it ran
+
+/// A soak of `staging` for 48h by `deployer`.
+fn soak_of_staging_for_48h() -> RequiredClaim {
+    RequiredClaim {
+        soak_time: Some(SoakTime::parse("48h").unwrap()),
+        ..soak_of_staging()
+    }
+}
+
+/// A soak of `installation` for 1h by `deployer`, `installation` declared
+/// at the head following `lib`'s `beta` beside `staging`.
+fn soak_of_another(world: &World, installation: &str) -> RequiredClaim {
+    world.fakes.policy.declares_at(
+        &world.head,
+        DeclaredInstallation {
+            name: InstallationName::new(installation),
+            channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta")),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: None,
+            address: None,
+        },
+    );
+    RequiredClaim {
+        installation: Some(InstallationName::new(installation)),
+        ..soak_of_staging()
+    }
+}
+
+/// A soak found wanting where the check refuses, as an apply's check of a
+/// move judges as of the moment the move names, names its installation,
+/// its soak time and the time it ran in its refusal's machine-readable
+/// form as in its words (57): staging had run 0.2.0 for 20h of 48h, and a
+/// soak of qa-eu that no report started names none run.
+#[test]
+fn a_soak_refused_at_an_apply_names_its_soak_time_and_the_time_it_ran() {
+    let (world, published) = published(vec![]);
+    let (_, index) = version_of(&published);
+    staging_declared(&world);
+    staging_reported(&world, index, MONDAY);
+    let refusal = |required: RequiredClaim, at: u64| {
+        let (_, count) = judged_as_of(
+            &world,
+            &named_version("0.2.0"),
+            &channel(vec![required]),
+            &[],
+            at,
+            false,
+        )
+        .unwrap();
+        match count.counted() {
+            Err(SeamError::Refused(r)) => r,
+            other => panic!("answered {other:?}, not refused"),
+        }
+    };
+
+    let r = refusal(soak_of_staging_for_48h(), MONDAY + 20 * HOUR);
+    assert_eq!(
+        r.why,
+        Why::Wanting {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(InstallationName::new("staging")),
+            signers: vec![SignerId::new("deployer")],
+            suite: None,
+            soak_time: Some(SoakTime::parse("48h").unwrap()),
+            ran: Some(20 * HOUR),
+        }
+    );
+    let json = serde_json::to_value(SeamError::Refused(r.clone())).unwrap();
+    let wanting = &json["refused"]["why"]["wanting"];
+    assert_eq!(
+        (
+            &wanting["installation"],
+            &wanting["soak_time"],
+            &wanting["ran"]
+        ),
+        (&json!("staging"), &json!("48h"), &json!(20 * HOUR))
+    );
+    let words = SeamError::Refused(r).to_string();
+    assert!(
+        words.contains("the soak of staging for 48h has not held, which ran 20h"),
+        "{words}"
+    );
+
+    let r = refusal(soak_of_another(&world, "qa-eu"), MONDAY + 20 * HOUR);
+    let Why::Wanting {
+        installation,
+        soak_time,
+        ran,
+        ..
+    } = &r.why
+    else {
+        panic!("refused for {:?}", r.why)
+    };
+    assert_eq!(
+        (installation, soak_time, ran),
+        (
+            &Some(InstallationName::new("qa-eu")),
+            &Some(SoakTime::parse("1h").unwrap()),
+            &None
+        )
+    );
+    let json = serde_json::to_value(SeamError::Refused(r.clone())).unwrap();
+    assert!(
+        json["refused"]["why"]["wanting"].get("ran").is_none(),
+        "{json}"
+    );
+    let words = SeamError::Refused(r).to_string();
+    assert!(
+        words.contains("the soak of qa-eu for 1h has not held, which no report started"),
+        "{words}"
+    );
+}
+
+// Requirement: A move's signer is one the channel's policy names for its
+// kind
+
+/// The policy's move on requirements of an auto `stable` bound to `beta`
+/// counts through `stable`'s promoters; of `beta`, bound to none, it is
+/// refused naming the cause and that `beta` moves on a publish, on which
+/// `beta` does move (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn the_policys_move_on_requirements_fits_an_auto_channel_bound_to_another() {
+    let requirements = Cause::Requirements(vec![
+        Digest::of(b"beta's promotion to 1.4.1"),
+        Digest::of(b"staging's report of 1.4.1"),
+    ]);
+    let ci = SignerId::new("ci");
+    let stable = declared("stable", PromotionPolicy::Auto, Some("beta"));
+    let required = Required::Channel {
+        claims: vec![],
+        bound_to: Some(ChannelName::new("beta")),
+        promoted_by: movers(0b0001),
+        approvers: Approvers::NoneNamed(vec![]),
+    };
+    assert_eq!(
+        check::may_sign(&stable, &required, &ci, Asker::Ci, Some(&requirements)),
+        Ok(())
+    );
+    assert!(matches!(
+        check::may_sign(
+            &stable,
+            &required,
+            &SignerId::new("box"),
+            Asker::Ci,
+            Some(&requirements)
+        ),
+        Err(SeamError::Refused(r)) if matches!(r.why, Why::NotPromoter { .. })
+    ));
+
+    let beta = declared("beta", PromotionPolicy::Auto, None);
+    let refused = check::may_sign(&beta, &required, &ci, Asker::Ci, Some(&requirements));
+    let Err(SeamError::Refused(r)) = &refused else {
+        panic!("a move on requirements of beta answered {refused:?}")
+    };
+    assert_eq!(
+        r.why,
+        Why::CauseUnfit {
+            channel: beta.channel.clone(),
+            cause: Some(requirements.clone()),
+            policy: PromotionPolicy::Auto,
+            after: vec![],
+        }
+    );
+    assert!(
+        r.why
+            .to_string()
+            .contains("beta is auto and moves on a publish"),
+        "{}",
+        r.why
+    );
+    let publish = Cause::Publish {
+        revision: Revision::new("4f2a9c1"),
+        index: Digest::of(b"1.4.1's index"),
+    };
+    assert_eq!(
+        check::may_sign(&beta, &required, &ci, Asker::Ci, Some(&publish)),
+        Ok(())
     );
 }
