@@ -105,6 +105,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[32, 33, 37, 39],
             run: eu_after_uss_soak,
         },
+        Scenario {
+            name: "a version older than stable's head",
+            plays: None,
+            cites: &[32, 33, 37, 39],
+            run: a_version_older_than_stables_head,
+        },
     ]
 }
 
@@ -818,8 +824,8 @@ fn stable_one_soak_behind_beta(world: &FakeWorld) {
 }
 
 /// The same `stable`, asked again before any soak of a newer version
-/// holds, waits naming the newest version and the soak, and the drive
-/// store records no refusal and appends nothing.
+/// holds, waits naming the newest version and the soak, nothing is
+/// signed, and the drive store records no refusal and appends nothing.
 fn stable_waits(world: &FakeWorld) {
     let held = three_on_beta(world);
     stable_soaking(world, &held);
@@ -827,6 +833,7 @@ fn stable_waits(world: &FakeWorld) {
     let moment = crate::world::WHEN + 2 * DAY;
     followed_at(world, moment);
     let before = world.fakes.drive_store.calls().len();
+    let signed = world.signs();
     let follows = followed_at(world, moment + HOUR);
     assert_eq!(
         answer_of(&follows, &stable),
@@ -844,6 +851,7 @@ fn stable_waits(world: &FakeWorld) {
             .any(|c| matches!(c.op, DriveStoreOp::Append | DriveStoreOp::Record)),
         "a wait appended or recorded"
     );
+    assert_eq!(world.signs(), signed, "a wait signed");
 }
 
 /// `eu`, made by an `after` of `us` naming a soak time of 1h, moves to the
@@ -952,4 +960,82 @@ fn eu_after_uss_soak(world: &FakeWorld) {
         ])),
         "eu's move names another cause than stable's promotion and us's report"
     );
+}
+
+/// `stable` at the newest version `beta` held, whose soak held, and
+/// `beta` then moved back to the version before it, whose soak holds
+/// again, holding nothing newer than `stable`'s head: `stable` is there
+/// already, never moved back on its requirements, and nothing is signed,
+/// appended or recorded (stable-moves-once-every-requirement-of-its-policy-holds).
+fn a_version_older_than_stables_head(world: &FakeWorld) {
+    let held = three_on_beta(world);
+    stable_soaking(world, &held);
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    let follows = followed_at(world, crate::world::WHEN + 4 * DAY);
+    let Ok(After::Promoted(Promoted::Moved { to, .. })) = answer_of(&follows, &stable) else {
+        panic!("stable did not move to the newest version: {follows:?}")
+    };
+    assert_eq!(&to.index, &held[2].1, "stable moved to another version");
+
+    // beta moved back to the version before, as a host holding the drive
+    // store's credential appends it, which staging then reports.
+    let chain = ok(world.fakes.drive_store.chain(&beta()), "beta's chain");
+    let head = chain.claims.last().expect("beta's head").clone();
+    let at = Claim::from_envelope(&head)
+        .and_then(|c| Promotion::of(&c))
+        .expect("beta's head is a promotion")
+        .to;
+    let moment = crate::world::WHEN + 4 * DAY + HOUR;
+    let back = Promotion {
+        channel: ChannelName::new(BETA),
+        component: ComponentName::new("repository"),
+        to: timber_seams::Moved {
+            version: timber_seams::Version::new(&held[1].0),
+            index: held[1].1.clone(),
+        },
+        from: Some(at),
+        predecessor: Some(head.digest()),
+        asked_by: Some(SignerId::new(HOST)),
+        asker: Some(Asker::Ci),
+        cause: None,
+        policy: timber_seams::Satisfied {
+            revision: world.head.clone(),
+            claims: vec![],
+        },
+        at: moment,
+    };
+    let envelope = ok(
+        timber_seams::Signer::sign(
+            &world.fakes.signer,
+            &back.claim(world.head.clone()),
+            &SignerId::new(HOST),
+        ),
+        "beta's move back's sign",
+    );
+    ok(
+        world
+            .fakes
+            .drive_store
+            .append(&beta(), &envelope, Some(&head.digest())),
+        "beta's move back's append",
+    );
+    crate::core::check::staging_reported(world, &held[1].0, &held[1].1, moment + HOUR);
+
+    let before = world.fakes.drive_store.calls().len();
+    let signed = world.signs();
+    let follows = followed_at(world, moment + 3 * DAY);
+    assert!(
+        matches!(
+            answer_of(&follows, &stable),
+            Ok(After::Promoted(Promoted::There { .. }))
+        ),
+        "stable was not there already: {follows:?}"
+    );
+    assert!(
+        !world.fakes.drive_store.calls()[before..]
+            .iter()
+            .any(|c| matches!(c.op, DriveStoreOp::Append | DriveStoreOp::Record)),
+        "stable's answer appended or recorded"
+    );
+    assert_eq!(world.signs(), signed, "stable's answer signed");
 }
