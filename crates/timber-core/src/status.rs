@@ -191,7 +191,7 @@ pub fn status(
 
 /// Semantic version precedence, a version the rules do not read after
 /// every one they do, by its text.
-fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
+pub(crate) fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
     match (
         semver::Version::parse(a.as_str()),
         semver::Version::parse(b.as_str()),

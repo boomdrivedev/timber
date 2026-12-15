@@ -1,0 +1,356 @@
+//! timber's one reading of a soak, over the fakes: a soak counts the
+//! versions after it, ends at a failed apply its target gave and at a move
+//! back of the channel its installation follows, and says how long it ran
+//! (a-soak-counts-the-versions-after-it,
+//! a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+
+use timber_core::soak::{judged, Soak, Soaking};
+use timber_core::Reported;
+use timber_fakes::{FakeSigner, Fakes};
+use timber_seams::{
+    Act, ActRefused, Asker, ChannelId, ChannelName, ClaimKind, ComponentName, Digest, DriveStore,
+    Envelope, InstallationName, InstallationReport, Moved, NamedSigner, Promotion, Record,
+    Revision, Satisfied, Seam, SeamError, Signer, SignerId, SoakTime, Source, Version,
+};
+
+/// Monday 2026-11-30, 09:00 UTC.
+const MONDAY: u64 = 1_796_029_200;
+const HOUR: u64 = 3_600;
+const DAY: u64 = 24 * HOUR;
+
+/// The signer the policy lets claim a report.
+const DEPLOYER: &str = "deployer";
+
+/// A signer the policy lets claim reviews alone.
+const DESK: &str = "desk";
+
+fn lib() -> ComponentName {
+    ComponentName::new("lib")
+}
+
+fn staging() -> InstallationName {
+    InstallationName::new("staging")
+}
+
+fn beta() -> ChannelId {
+    ChannelId::new(Some(lib()), ChannelName::new("beta"))
+}
+
+fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        kinds: kinds.to_vec(),
+        checks: vec![],
+        root: None,
+    }
+}
+
+/// `deployer`, which may claim a report, and `desk`, which may claim
+/// reviews alone, as a required soak names them.
+fn reporters() -> Vec<NamedSigner> {
+    vec![
+        named(DEPLOYER, &[ClaimKind::Report]),
+        named(DESK, &[ClaimKind::Review]),
+    ]
+}
+
+fn index(version: &str) -> Digest {
+    Digest::of(format!("{version}'s index").as_bytes())
+}
+
+/// `seconds` since the Unix epoch as the RFC 3339 time a target tells.
+fn rfc3339(seconds: u64) -> String {
+    jiff::Timestamp::from_second(seconds as i64)
+        .unwrap()
+        .to_string()
+}
+
+/// `by`'s report that `staging` runs `version`, its target converged at
+/// `converged`, its apply begun five minutes before, recorded through the
+/// drive store as an apply records it; the envelope's digest.
+fn reported(fakes: &Fakes, version: &str, converged: u64, by: &str) -> Digest {
+    reported_as(fakes, version, converged - 300, rfc3339(converged), by)
+}
+
+fn reported_as(fakes: &Fakes, version: &str, at: u64, converged_at: String, by: &str) -> Digest {
+    let report = Reported {
+        installation: staging(),
+        component: lib(),
+        channel: ChannelName::new("beta"),
+        version: Version::new(version),
+        index: index(version),
+        runs: index(version),
+        converged_at,
+        at,
+    };
+    let signer = FakeSigner::new();
+    let id = SignerId::new(by);
+    signer.hold(&id);
+    let envelope = signer
+        .sign(&report.claim(Revision::new("4f2a9c1")), &id)
+        .unwrap();
+    fakes
+        .drive_store
+        .record(&Record::Report(InstallationReport {
+            installation: staging(),
+            component: lib(),
+            channel: ChannelName::new("beta"),
+            index: index(version),
+            envelope: envelope.clone(),
+        }))
+        .unwrap();
+    envelope.digest()
+}
+
+/// An apply of `staging` refused at `at` by a source of `seam`, recorded.
+fn refused(fakes: &Fakes, seam: Seam, at: u64) {
+    fakes
+        .drive_store
+        .record(&Record::Refusal(ActRefused {
+            act: Act::Apply,
+            branch: None,
+            revision: None,
+            component: Some(lib()),
+            version: None,
+            channel: Some(ChannelName::new("beta")),
+            installation: Some(staging()),
+            index: None,
+            source: Source::new(seam, "fake"),
+            words: "the apply did not converge".into(),
+            at,
+        }))
+        .unwrap();
+}
+
+/// `beta` moved from `from`, or from nothing, to `to` at `at`, appended
+/// to its chain after `predecessor`; the envelope.
+fn moved(
+    fakes: &Fakes,
+    from: Option<&str>,
+    to: &str,
+    at: u64,
+    predecessor: Option<&Envelope>,
+) -> Envelope {
+    let moved = |version: &str| Moved {
+        version: Version::new(version),
+        index: index(version),
+    };
+    let promotion = Promotion {
+        channel: ChannelName::new("beta"),
+        component: lib(),
+        to: moved(to),
+        from: from.map(moved),
+        predecessor: predecessor.map(Envelope::digest),
+        asked_by: None,
+        asker: Some(Asker::Ci),
+        cause: None,
+        policy: Satisfied {
+            revision: Revision::new("4f2a9c1"),
+            claims: vec![],
+        },
+        at,
+    };
+    let signer = FakeSigner::new();
+    let main = SignerId::new("main");
+    signer.hold(&main);
+    let envelope = signer
+        .sign(&promotion.claim(Revision::new("4f2a9c1")), &main)
+        .unwrap();
+    fakes
+        .drive_store
+        .append(
+            &beta(),
+            &envelope,
+            predecessor.map(Envelope::digest).as_ref(),
+        )
+        .unwrap();
+    envelope
+}
+
+/// The soak of `staging` for `soak_time` of `version`, judged as of `at`,
+/// by any check but the policy's move.
+fn soak(fakes: &Fakes, version: &str, soak_time: &str, at: u64) -> Result<Soak, SeamError> {
+    soaked(fakes, version, soak_time, at, false)
+}
+
+fn soaked(
+    fakes: &Fakes,
+    version: &str,
+    soak_time: &str,
+    at: u64,
+    acted: bool,
+) -> Result<Soak, SeamError> {
+    let (installation, component, follows) = (staging(), lib(), beta());
+    let (reporters, version) = (reporters(), Version::new(version));
+    let soak_time = SoakTime::parse(soak_time).unwrap();
+    judged(
+        &fakes.seams(),
+        &Soaking {
+            installation: &installation,
+            component: &component,
+            follows: &follows,
+            reporters: &reporters,
+            version: &version,
+            soak_time: &soak_time,
+            at,
+            acted,
+        },
+    )
+}
+
+/// A busy staging, reporting a version each day, soaks each version on the
+/// versions after it: as of Wednesday 09:00 the soak of 1.4.1 for 48h
+/// holds, met by its own report, and 1.4.2's has run 24h.
+#[test]
+fn a_busy_staging_soaks_each_version_on_the_ones_after_it() {
+    let fakes = Fakes::new();
+    let first = reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    reported(&fakes, "1.4.2", MONDAY + DAY, DEPLOYER);
+    reported(&fakes, "1.4.3", MONDAY + 2 * DAY, DEPLOYER);
+    let wednesday = MONDAY + 2 * DAY;
+    assert_eq!(
+        soak(&fakes, "1.4.1", "48h", wednesday),
+        Ok(Soak::Holds { report: first })
+    );
+    assert_eq!(
+        soak(&fakes, "1.4.2", "48h", wednesday),
+        Ok(Soak::Wanting { ran: Some(DAY) })
+    );
+    assert_eq!(
+        soak(&fakes, "1.4.1", "48h", wednesday - 1),
+        Ok(Soak::Wanting {
+            ran: Some(2 * DAY - 1)
+        }),
+        "a report made after the moment judged was counted"
+    );
+}
+
+/// A version staging never ran, nor any later one, is wanting with no
+/// report that started its soak.
+#[test]
+fn a_version_staging_never_ran_is_wanting_with_no_start() {
+    let fakes = Fakes::new();
+    reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    assert_eq!(
+        soak(&fakes, "1.4.2", "1h", MONDAY + 2 * DAY),
+        Ok(Soak::Wanting { ran: None })
+    );
+}
+
+/// A report by a signer the policy does not let claim a report counts for
+/// no soak (a-claim-counts-only-through-a-signer-the-policy-names).
+#[test]
+fn a_report_its_signer_may_not_make_starts_no_soak() {
+    let fakes = Fakes::new();
+    reported(&fakes, "1.4.1", MONDAY, DESK);
+    assert_eq!(
+        soak(&fakes, "1.4.1", "1h", MONDAY + 2 * DAY),
+        Ok(Soak::Wanting { ran: None })
+    );
+}
+
+/// A failed apply its target gave ends every soak on staging: 1.4.1's
+/// soak runs again from the next report, 1.4.2's.
+#[test]
+fn a_failed_apply_on_staging_ends_its_soak() {
+    let fakes = Fakes::new();
+    reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    refused(&fakes, Seam::Target, MONDAY + DAY - HOUR);
+    reported(&fakes, "1.4.2", MONDAY + DAY + HOUR, DEPLOYER);
+    assert_eq!(
+        soak(&fakes, "1.4.1", "48h", MONDAY + 2 * DAY),
+        Ok(Soak::Wanting {
+            ran: Some(DAY - HOUR)
+        })
+    );
+    assert_eq!(
+        soak(&fakes, "1.4.1", "48h", MONDAY + DAY - HOUR - 1),
+        Ok(Soak::Wanting {
+            ran: Some(DAY - HOUR - 1)
+        }),
+        "a refusal recorded after the moment judged ended the soak"
+    );
+}
+
+/// beta moved back from 1.4.2 to 1.4.1 ends every soak on staging, which
+/// follows it: 1.4.1's soak runs from staging's report of it after.
+#[test]
+fn beta_moved_back_ends_each_soak_on_staging() {
+    let fakes = Fakes::new();
+    let first = moved(&fakes, None, "1.4.1", MONDAY - DAY, None);
+    let second = moved(&fakes, Some("1.4.1"), "1.4.2", MONDAY - HOUR, Some(&first));
+    reported(&fakes, "1.4.2", MONDAY, DEPLOYER);
+    moved(&fakes, Some("1.4.2"), "1.4.1", MONDAY + DAY, Some(&second));
+    reported(&fakes, "1.4.1", MONDAY + DAY + HOUR / 2, DEPLOYER);
+    assert_eq!(
+        soak(&fakes, "1.4.1", "24h", MONDAY + 2 * DAY),
+        Ok(Soak::Wanting {
+            ran: Some(DAY - HOUR / 2)
+        })
+    );
+}
+
+/// A refusal of an apply the check gave, not the target, ends no soak:
+/// the installation ran nothing wrong.
+#[test]
+fn a_refusal_the_check_gave_ends_no_soak() {
+    let fakes = Fakes::new();
+    let first = reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    refused(&fakes, Seam::Policy, MONDAY + DAY);
+    assert_eq!(
+        soak(&fakes, "1.4.1", "48h", MONDAY + 2 * DAY),
+        Ok(Soak::Holds { report: first })
+    );
+}
+
+/// staging has run 1.4.1 for twenty hours of forty-eight: the soak is
+/// wanting, naming the twenty hours.
+#[test]
+fn twenty_hours_of_forty_eight_is_wanting_naming_twenty_hours() {
+    let fakes = Fakes::new();
+    reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    assert_eq!(
+        soak(&fakes, "1.4.1", "48h", MONDAY + 20 * HOUR),
+        Ok(Soak::Wanting {
+            ran: Some(20 * HOUR)
+        })
+    );
+}
+
+/// A report whose `converged_at` does not parse makes the soak unreadable
+/// naming the report.
+#[test]
+fn a_converged_at_that_does_not_parse_is_unreadable_naming_the_report() {
+    let fakes = Fakes::new();
+    let report = reported_as(&fakes, "1.4.1", MONDAY, "Monday morning".into(), DEPLOYER);
+    match soak(&fakes, "1.4.1", "1h", MONDAY + DAY) {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.what.contains(report.as_str()), "{}", u.what);
+            assert!(u.what.contains("Monday morning"), "{}", u.what);
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// The policy's move reads the reports from the drive store's source
+/// alone: as last read, the soak is unreadable naming the drive store.
+#[test]
+fn the_policys_move_on_reports_as_last_read_is_unreadable_naming_the_drive_store() {
+    let fakes = Fakes::new();
+    let first = reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    assert_eq!(
+        soaked(&fakes, "1.4.1", "1h", MONDAY + DAY, true),
+        Ok(Soak::Holds {
+            report: first.clone()
+        })
+    );
+    fakes.drive_store.unreachable("the source did not answer");
+    match soaked(&fakes, "1.4.1", "1h", MONDAY + DAY, true) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::DriveStore);
+            assert!(u.what.contains("as last read"), "{}", u.what);
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
