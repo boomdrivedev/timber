@@ -40,10 +40,10 @@ The unit `timber-lists-adds-and-revokes-every-key-of-every-principal` lands in t
 
 | Part | Where |
 |---|---|
-| `KeyEvent::MachineRegistered` and `KeyEvent::MachineRevoked`, with the machine's name, its key, a KMS key's ARN and the owner who signed, and `Principal::Machine` | `crates/timber-seams/src/domain.rs` |
-| The map of each machine event to and from the published events | `crates/timber/src/profiles/domain/` |
-| `read`, which replays the entries from the first and answers `Domain`: its digest, and each principal with its kind, a machine's name, its id and every key it holds or held, each with its ARN, its registration and its revocation, an entry counted only with the domain's proof | `crates/timber-core/src/domain.rs` |
-| The fake ledger's `holds`, the software keys `SoftKey`, and the tests' entries that register and revoke a machine's key signed by an owner's key | `crates/timber-fakes/src/domain.rs`, `crates/timber-core/tests/core/domain.rs` |
+| `KeyEvent::MachineRegistered` and `KeyEvent::MachineRevoked`, with the machine's name, its key, a KMS key's ARN and the owner who signed, and `Principal::Machine` | `crates/timber-seams/src/domain.rs`: `MachineRegistered { machine, key, kms, previous, head, by, signature, at }`, a KMS key's `key` its `ecdsa-sha2-nistp256` line and `kms` its ARN; `Principal::Machine` names a machine by its name |
+| The map of each machine event to and from the published events | `crates/timber/src/profiles/domain/map.rs` |
+| `read`, which replays the entries from the first and answers `Domain`: its digest, and each principal with its kind, a machine's name, its id and every key it holds or held, each with its ARN, its registration and its revocation, an entry counted only with the domain's proof | `crates/timber-core/src/domain.rs`: `Domain::principals`, each a `PrincipalKeys { kind, name, id, last_key_event, keys }`, each key a `HeldKey { key, fingerprint, kms, registered, revoked }` with `HeldKey::stands`; `Domain::machine` finds a machine by its name |
+| The fake ledger's `holds`, the software keys `SoftKey`, and the tests' entries that register and revoke a machine's key signed by an owner's key | `crates/timber-fakes/src/domain.rs`, `crates/timber-core/tests/core/domain.rs`: `machine_by` and `machine_gone` |
 
 The apply's first task takes the bolt in and checks each part. Where the unit landed a part under another name, the apply builds on it as landed and writes the name in this table. Where a part is missing, the apply stops short with `flume needs`, naming it, and builds none of it.
 
