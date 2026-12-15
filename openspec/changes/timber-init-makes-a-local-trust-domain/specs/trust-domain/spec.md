@@ -109,11 +109,13 @@ signs, and that the new key signs too, each in the namespace
 
 ### Requirement: timber init asks for the second key on a terminal
 
-Where the owner holds one standing key, `--second-key` is not given and
-standard input is a terminal, `timber init` SHALL ask for the file of
-the owner's second security key, register the key that the answer
-names as `--second-key` would, and add none for an empty answer
-(`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
+Where `--key` names the owner's one standing key, or the key whose
+first entry the run writes, `--second-key` is not given and standard
+input is a terminal, `timber init` SHALL ask for the file of the
+owner's second security key, register the key that the answer names as
+`--second-key` would, and add none for an empty answer. With no
+`--key`, no standing key can sign a second, so `timber init` SHALL ask
+nothing (`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
 
 #### Scenario: The ask answered
 
@@ -129,6 +131,11 @@ names as `--second-key` would, and add none for an empty answer
 
 - **WHEN** `timber init --key <a>` makes a domain with standard input not a terminal
 - **THEN** it asks nothing, and its answer warns that one key signs as an owner
+
+#### Scenario: No key to sign the second
+
+- **WHEN** a domain holds one owner key, and `timber init` runs on a terminal with no `--key`
+- **THEN** it asks nothing, answers the domain and writes nothing, and its answer warns that one key signs as an owner
 
 ### Requirement: timber init warns while one key signs as an owner
 

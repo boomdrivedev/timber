@@ -475,7 +475,8 @@ fn register(
 
 /// `timber init` over the trust domain's ledger `ledger`, each key asked
 /// through `keys`, the second key asked of `ask` where the owner would
-/// hold one key and the request names none
+/// hold one key, the request's `--key` names it and the request names no
+/// second key
 /// (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
 /// a-trust-domain-keeps-two-keys-that-sign-as-an-owner,
 /// no-one-adds-a-key-for-another-person).
@@ -485,7 +486,8 @@ fn register(
 /// key whose public half cannot be read or is of no security key's type;
 /// the same key twice; a third owner key; a second key with no `--key`,
 /// or a `--key` that is no standing owner key. Only then it asks for the
-/// second key, and then asks each key to sign, holds each signed entry to
+/// second key, where a `--key` could sign it, and then asks each key to
+/// sign, holds each signed entry to
 /// [`check`], and appends it after the head it read, so a ledger that
 /// moved meanwhile refuses it naming its head. A key that gives no
 /// signature writes no entry of its own, and an entry written before it

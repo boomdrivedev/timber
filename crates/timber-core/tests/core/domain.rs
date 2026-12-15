@@ -540,6 +540,29 @@ fn the_ask_passed_over_writes_the_first_entry_alone_and_warns() {
 }
 
 #[test]
+fn no_ask_is_made_with_no_key_to_sign_the_second() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    run(&ledger, &keys, Some("a"), None).unwrap();
+    let held = ledger.held();
+    let mut asked = 0;
+    let answer = init(
+        &ledger,
+        &keys,
+        &mut || {
+            asked += 1;
+            Some(Key::at("b"))
+        },
+        &ask_of(None, None),
+    )
+    .unwrap();
+    assert_eq!(asked, 0, "the second key was asked with no key to sign it");
+    assert_eq!(answer.domain.digest, held[0].leaf);
+    assert_eq!(answer.written, []);
+    assert_eq!(ledger.held(), held);
+    assert_eq!(answer.warning.as_deref(), Some(ONE_OWNER_KEY));
+}
+
+#[test]
 fn no_ask_is_made_where_the_second_key_is_named_or_two_keys_stand() {
     let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
     let mut asked = 0;

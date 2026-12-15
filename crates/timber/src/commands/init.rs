@@ -7,9 +7,10 @@
 //! asks on the person's terminal where a key has a passphrase and each
 //! key says what its touch signs, and asks the core's `init`. It asks for
 //! the owner's second key on standard error, only where standard input is
-//! a terminal. It reads no repository, takes no drive, and writes no file
-//! of any repository: it prints the `[roots]` table that pins the domain,
-//! which the person lands through the merge gate
+//! a terminal and `--key` names the key that signs it. It reads no
+//! repository, takes no drive, and writes no file of any repository: it
+//! prints the `[roots]` table that pins the domain, which the person lands
+//! through the merge gate
 //! (a-policy-pins-its-trust-domain-by-its-first-entry).
 //!
 //! ```console
