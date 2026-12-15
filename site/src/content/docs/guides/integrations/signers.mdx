@@ -430,6 +430,59 @@ writes nothing. A key that is no security key, the same key twice, a
 third owner key, or a `--key` that is no standing owner key is refused
 before any key signs.
 
+#### The domain's keys
+
+`timber keys` lists every key of every principal of the domain: the
+owner, then each machine in the order of its first key event, each by
+its id, the leaf of its first key event, with every key it holds or
+held, its type, its fingerprint, the entry that registered it and any
+that revoked it. timber reads the ledger again from its first entry
+each time, and lists an entry that counts for nothing with why.
+
+A machine signs with a key no person touches: an `ssh-ed25519` key, or
+a P-256 key in AWS KMS, whose public half timber reads with the host's
+credentials and takes only where its spec is `ECC_NIST_P256` and its
+usage `SIGN_VERIFY`. Only an owner's key registers one:
+
+```console
+$ timber keys add --machine deneb --ssh-key ~/.ssh/deneb.pub --key ~/.ssh/id_ed25519_sk
+touch your security key to register the machine deneb's key
+registered ssh-ed25519 SHA256:Ef3… for machine deneb sha256:5a1f… at entry 3
+$ timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab --key ~/.ssh/id_ed25519_sk
+touch your security key to register the machine deploy's key
+registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 4
+$ timber keys
+domain local sha256:9be0c1…
+owner sha256:9be0c1…
+  sk-ssh-ed25519@openssh.com          SHA256:Ab1…  entry 1
+  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2…  entry 2
+machine deneb sha256:5a1f…
+  ssh-ed25519                         SHA256:Ef3…  entry 3
+machine deploy sha256:3c7d…
+  ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab  entry 4
+```
+
+Revoke a lost or stolen key by its fingerprint, as `timber keys` prints
+it: the owner's with any standing owner key, the lost key among them,
+and a machine's with an owner's key alone. timber never refuses a
+revocation for the owner keys it leaves, so an owner can always revoke
+a stolen key, and warns while fewer than two keys sign as an owner:
+
+```console
+$ timber keys revoke SHA256:Cd2… --key ~/.ssh/id_ed25519_sk
+touch your security key to revoke the key SHA256:Cd2…
+revoked sk-ecdsa-sha2-nistp256@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 5
+warning: one key signs as an owner; a lost key leaves no owner who can sign
+  add a second security key: timber keys add --security-key <file> --key <file>
+```
+
+`timber keys add --security-key <file> --key <file>` registers the
+owner's next security key, signed by a standing owner key and by the
+new key itself. A key the ledger has held, standing or revoked, is
+never registered again, and while two keys sign as an owner a third is
+refused. Each change is refused before any key signs where its rule
+does not hold, and is appended only after the head its signer read.
+
 ## Adding one
 
 A signer profile implements the one signer interface and nothing of the

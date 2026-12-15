@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use timber_core::domain::{init, InitAsk, Initialized};
 use timber_seams::domain::Ledger;
-use timber_seams::{utc, Seam, SeamError, SeamResult, Source};
+use timber_seams::{utc, SeamResult};
 use weir_sign::{Key, Keys, SshKeygen};
 
 use crate::commands::now;
@@ -64,20 +64,14 @@ pub struct InitArgs {
 /// a terminal.
 pub fn run(args: &InitArgs, out: &mut dyn Write) -> i32 {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let state = crate::commands::serve::host::state(
-        std::env::var_os("XDG_STATE_HOME").as_deref(),
-        home.as_deref(),
-    );
-    let Some(state) = state else {
-        let not = SeamError::absent(
-            &Source::new(Seam::Domain, "ledger_local"),
-            "timber's state folder: neither XDG_STATE_HOME nor HOME is set to place it",
-        );
-        let answer: SeamResult<Initialized> = Err(not);
-        let _ = render_answer(args, &answer, out);
-        return exit(&answer);
+    let ledger = match LocalLedger::of_host() {
+        Ok(ledger) => ledger,
+        Err(not) => {
+            let answer: SeamResult<Initialized> = Err(not);
+            let _ = render_answer(args, &answer, out);
+            return exit(&answer);
+        }
     };
-    let ledger = LocalLedger::at(&state);
     let keys = SshKeygen::default();
     let mut ask = || on_terminal(home.as_deref());
     answer(args, &ledger, &keys, &mut ask, out)
@@ -215,6 +209,7 @@ mod tests {
     use timber_core::answer_json;
     use timber_fakes::{FakeDomainLedger, SoftKey, SoftKeys, SoftType};
     use timber_seams::domain::{KeyEvent, Sshsig};
+    use timber_seams::SeamError;
 
     use super::*;
     use crate::{Cli, Command};

@@ -34,11 +34,11 @@ use timber_seams::{
 use timber_verify::profiles::signer::kms::{self as half, Listed};
 
 use super::host_key::pae;
-use reach::Failure;
+use reach::{Failure, Session};
 
 mod reach;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use half::{KeyArn, NotKeyArn};
 pub use reach::{https, Reach};
@@ -142,6 +142,72 @@ fn unfit(key: &KeyArn, metadata: &KeyMetadata) -> Option<String> {
              signs claims with key material KMS made, the origin AWS_KMS or AWS_CLOUDHSM",
             named(other.map(OriginType::as_str))
         )),
+    }
+}
+
+/// Why a read of a KMS key's public half answered none: the key is no
+/// P-256 signing key, in words naming it, or KMS answered no key.
+enum Unread {
+    Unfit(String),
+    Failed(Failure),
+}
+
+/// The public half of `key`, as GetPublicKey answers it in `session`:
+/// unfit, naming the key, where its usage is not SIGN_VERIFY or its spec
+/// not ECC_NIST_P256 (the-key-service-signer-takes-a-p-256-key-by-its-arn),
+/// and failed where KMS answers no key or one that is no P-256 key.
+fn public_half(session: &Session, key: &KeyArn) -> Result<VerifyingKey, Unread> {
+    let client = session.client(key.region());
+    let public = session
+        .run(client.get_public_key().key_id(key.as_str()).send())
+        .map_err(|e| Unread::Failed(Failure::of(e)))?;
+    if public.key_usage() != Some(&KeyUsageType::SignVerify) {
+        return Err(Unread::Unfit(format!(
+            "the key {key} has the key usage {}; a KMS key signs with the usage SIGN_VERIFY",
+            public.key_usage().map_or("none", KeyUsageType::as_str)
+        )));
+    }
+    if public.key_spec() != Some(&KeySpec::EccNistP256) {
+        return Err(Unread::Unfit(format!(
+            "the key {key} has the key spec {}; a KMS key signs with the spec ECC_NIST_P256",
+            public.key_spec().map_or("none", KeySpec::as_str)
+        )));
+    }
+    let der = public
+        .public_key()
+        .ok_or_else(|| Unread::Failed(Failure::Unreached("KMS answered no public key".into())))?;
+    VerifyingKey::from_public_key_der(der.as_ref())
+        .map_err(|e| Unread::Failed(Failure::Unreached(e.to_string())))
+}
+
+impl Kms {
+    /// The public half of the key `key` as one OpenSSH line,
+    /// `ecdsa-sha2-nistp256` and its point, read from KMS by this
+    /// profile's reach, the host's credentials found at the call and
+    /// dropped before it answers (timber-keeps-no-credential): refused
+    /// naming the key and its spec or usage where it is no ECC_NIST_P256
+    /// key for SIGN_VERIFY, and unreadable naming the key, with KMS's or
+    /// the SDK's words, where KMS cannot be reached or answers an error.
+    /// Bound to reach no service, it is unreadable saying so, reaching
+    /// nothing.
+    pub fn public_key(&self, key: &KeyArn) -> SeamResult<String> {
+        let source = Kms::source();
+        let unreadable =
+            |words: String| SeamError::unreadable(&source, format!("the key {key}"), Some(words));
+        let session = self
+            .reach
+            .open(key.region())
+            .map_err(|failure| unreadable(failure.words()))?;
+        let verifying = public_half(&session, key).map_err(|unread| match unread {
+            Unread::Unfit(said) => SeamError::refused(&source, Why::Said, Some(said)),
+            Unread::Failed(failure) => unreadable(failure.words()),
+        })?;
+        let point = verifying.to_encoded_point(false);
+        let data =
+            ssh_key::public::KeyData::Ecdsa(ssh_key::public::EcdsaPublicKey::NistP256(point));
+        ssh_key::PublicKey::new(data, "")
+            .to_openssh()
+            .map_err(|e| unreadable(e.to_string()))
     }
 }
 
@@ -260,28 +326,10 @@ impl Signer for Kms {
         for (named, key) in &keys {
             let unreadable = |words: String| half::unreadable(named, key, words);
             let client = session.client(key.region());
-            let public = session
-                .run(client.get_public_key().key_id(key.as_str()).send())
-                .map_err(|e| unreadable(Failure::of(e).words()))?;
-            if public.key_usage() != Some(&KeyUsageType::SignVerify) {
-                return Err(unreadable(format!(
-                    "KMS gives the key's usage as {}; a KMS key's signatures are told with the \
-                     usage SIGN_VERIFY",
-                    public.key_usage().map_or("none", KeyUsageType::as_str)
-                )));
-            }
-            if public.key_spec() != Some(&KeySpec::EccNistP256) {
-                return Err(unreadable(format!(
-                    "KMS gives the key's spec as {}; a KMS key's signatures are told with the \
-                     spec ECC_NIST_P256",
-                    public.key_spec().map_or("none", KeySpec::as_str)
-                )));
-            }
-            let der = public
-                .public_key()
-                .ok_or_else(|| unreadable("KMS answered no public key".into()))?;
-            let verifying = VerifyingKey::from_public_key_der(der.as_ref())
-                .map_err(|e| unreadable(e.to_string()))?;
+            let verifying = public_half(&session, key).map_err(|unread| match unread {
+                Unread::Unfit(words) => unreadable(words),
+                Unread::Failed(failure) => unreadable(failure.words()),
+            })?;
             if !sigs
                 .iter()
                 .flatten()

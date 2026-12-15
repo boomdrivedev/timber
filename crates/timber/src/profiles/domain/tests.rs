@@ -19,7 +19,7 @@ use weir_resident::store::{CommitError, SESSION};
 
 use super::events;
 use super::local::LocalLedger;
-use super::map::{FIRST, LATER};
+use super::map::{FIRST, LATER, MACHINE_REGISTERED, MACHINE_REVOKED, REVOKED};
 use super::open::{self, leaf, STORE_ID};
 use super::{MAKERS, SPOKEN};
 
@@ -513,4 +513,163 @@ fn the_published_later_key_reads_with_its_owner_and_the_head_its_signer_read() {
         first,
         "the first entry wrote back otherwise"
     );
+}
+
+/// An `ecdsa-sha2-nistp256` key's line, as KMS's P-256 key's public half
+/// reads in OpenSSH's form, from `seed`.
+fn kms_line(seed: u8) -> timber_seams::domain::KeyLine {
+    let key = p256::ecdsa::SigningKey::from_slice(&[seed; 32]).unwrap();
+    let point = key.verifying_key().to_encoded_point(false);
+    let data = ssh_key::public::KeyData::Ecdsa(ssh_key::public::EcdsaPublicKey::NistP256(point));
+    timber_seams::domain::KeyLine::new(weir_sign::key_line(&ssh_key::PublicKey::new(data, "")))
+}
+
+/// The ARN of a key in KMS, of the published form.
+const ARN: &str = "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+
+#[test]
+fn the_published_revocations_and_machine_keys_read_and_write_back_as_published() {
+    let local = example(MACHINE_REGISTERED, 1);
+    let domain = Digest::parse(local["by"].as_str().unwrap()).unwrap();
+    for n in 0..2 {
+        let revoked = example(REVOKED, n);
+        let read = super::map::key_event(REVOKED, &revoked, &domain).unwrap();
+        let KeyEvent::Revoked {
+            principal, head, ..
+        } = &read
+        else {
+            panic!("the revocation read as {read:?}");
+        };
+        assert_eq!(principal, &Principal::Owner(domain.clone()));
+        assert_eq!(head.number, revoked["size"].as_u64().unwrap());
+        let written = super::map::published(&read, Some(&domain)).unwrap();
+        assert_eq!(written.args(), revoked);
+    }
+    let read = super::map::key_event(MACHINE_REGISTERED, &local, &domain).unwrap();
+    let KeyEvent::MachineRegistered {
+        machine,
+        kms,
+        previous,
+        by,
+        ..
+    } = &read
+    else {
+        panic!("the machine's key read as {read:?}");
+    };
+    assert_eq!(machine, "deploy");
+    assert_eq!(kms.as_deref(), local["kms"].as_str());
+    assert_eq!(
+        previous.as_ref().map(Digest::as_str),
+        local["previous"].as_str()
+    );
+    assert_eq!(by, &domain);
+    let written = super::map::published(&read, Some(&domain)).unwrap();
+    assert_eq!(written.args(), local);
+    for (name, member) in [
+        (MACHINE_REGISTERED, example(MACHINE_REGISTERED, 0)),
+        (MACHINE_REVOKED, example(MACHINE_REVOKED, 0)),
+    ] {
+        assert_eq!(
+            super::map::key_event(name, &member, &domain).unwrap(),
+            KeyEvent::Unmapped { name: name.into() },
+            "a machine's event a member signed is read by its name"
+        );
+    }
+    let revoked = KeyEvent::MachineRevoked {
+        machine: "deploy".into(),
+        key: kms_line(7),
+        previous: Digest::of(b"deploy's key registered"),
+        head: Head {
+            number: 4,
+            leaf: Digest::of(b"entry 4"),
+        },
+        by: domain.clone(),
+        signature: signed(&key(1), "machine-revoked"),
+        at: AT.into(),
+    };
+    let written = super::map::published(&revoked, Some(&domain)).unwrap();
+    assert_eq!(written.name(), MACHINE_REVOKED);
+    assert_eq!(
+        super::map::key_event(MACHINE_REVOKED, &written.args(), &domain).unwrap(),
+        revoked
+    );
+}
+
+#[test]
+fn a_revocation_of_another_owners_key_is_refused_and_writes_nothing() {
+    let domain = Digest::of(b"the domain");
+    let revoked = KeyEvent::Revoked {
+        principal: Principal::Machine("deneb".into()),
+        key: key(2).line(),
+        previous: domain.clone(),
+        head: Head {
+            number: 1,
+            leaf: domain.clone(),
+        },
+        signature: signed(&key(1), "owner-revoked"),
+        at: AT.into(),
+    };
+    let refused = super::map::published(&revoked, Some(&domain)).unwrap_err();
+    assert!(refused.contains("the machine deneb"), "{refused}");
+}
+
+#[test]
+fn a_revocation_and_each_machines_keys_read_back_from_ledger_local_as_written() {
+    in_kit(|state| {
+        let ledger = LocalLedger::at(&state);
+        let one = ledger.append(None, &first(1)).unwrap();
+        let domain = one.leaf.clone();
+        let deneb = KeyEvent::MachineRegistered {
+            machine: "deneb".into(),
+            key: SoftKey::new(SoftType::Plain, 5).line(),
+            kms: None,
+            previous: None,
+            head: one.head(),
+            by: domain.clone(),
+            signature: signed(&key(1), "machine-registered"),
+            at: AT.into(),
+        };
+        let two = ledger.append(Some(&one.head()), &deneb).unwrap();
+        let deploy = KeyEvent::MachineRegistered {
+            machine: "deploy".into(),
+            key: kms_line(7),
+            kms: Some(ARN.into()),
+            previous: None,
+            head: two.head(),
+            by: domain.clone(),
+            signature: signed(&key(1), "machine-registered"),
+            at: AT.into(),
+        };
+        let three = ledger.append(Some(&two.head()), &deploy).unwrap();
+        let gone = KeyEvent::MachineRevoked {
+            machine: "deneb".into(),
+            key: SoftKey::new(SoftType::Plain, 5).line(),
+            previous: two.leaf.clone(),
+            head: three.head(),
+            by: domain.clone(),
+            signature: signed(&key(1), "machine-revoked"),
+            at: AT.into(),
+        };
+        let four = ledger.append(Some(&three.head()), &gone).unwrap();
+        let revoked = KeyEvent::Revoked {
+            principal: Principal::Owner(domain.clone()),
+            key: key(1).line(),
+            previous: domain.clone(),
+            head: four.head(),
+            signature: signed(&key(1), "owner-revoked"),
+            at: AT.into(),
+        };
+        let five = ledger.append(Some(&four.head()), &revoked).unwrap();
+        for (entry, event) in [
+            (&two, &deneb),
+            (&three, &deploy),
+            (&four, &gone),
+            (&five, &revoked),
+        ] {
+            assert_eq!(&entry.event, event);
+        }
+        drop(ledger);
+        let read = LocalLedger::at(&state).entries().unwrap();
+        assert_eq!(read, [one, two, three, four, five]);
+    });
 }
