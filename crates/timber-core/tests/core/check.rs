@@ -1547,11 +1547,17 @@ fn soak_of_staging() -> RequiredClaim {
 /// apply five minutes before, signed by `deployer` and recorded through
 /// the drive store; its envelope's digest.
 fn staging_reported(world: &World, index: &Digest, converged: u64) -> Digest {
+    staging_reported_of(world, "0.2.0", index, converged)
+}
+
+/// `staging`'s report of `version` at `index`, as [`staging_reported`]
+/// makes it.
+fn staging_reported_of(world: &World, version: &str, index: &Digest, converged: u64) -> Digest {
     let report = timber_core::Reported {
         installation: InstallationName::new("staging"),
         component: ComponentName::new("lib"),
         channel: ChannelName::new("beta"),
-        version: Version::new("0.2.0"),
+        version: Version::new(version),
         index: index.clone(),
         runs: index.clone(),
         converged_at: jiff::Timestamp::from_second(converged as i64)
@@ -1680,6 +1686,50 @@ fn the_policys_move_on_reports_as_last_read_answers_the_soak_unreadable() {
         }
         other => panic!("answered {other:?}, not unreadable"),
     }
+}
+
+// Requirement: A soak holds once its installation ran the version, or a
+// later one, for its soak time
+
+/// staging reported only 0.1.0: a check of 0.2.0 against a soak of
+/// staging is refused naming staging and that no report started it, as
+/// staging reported no 0.2.0 or later (a-soak-counts-the-versions-after-it).
+#[test]
+fn a_version_staging_never_ran_is_refused_naming_staging_and_no_start() {
+    let (world, _) = published(vec![]);
+    staging_declared(&world);
+    staging_reported_of(&world, "0.1.0", &Digest::of(b"0.1.0's index"), MONDAY);
+    let required = channel(vec![soak_of_staging()]);
+    let (_, count) = judged_as_of(
+        &world,
+        &named_version("0.2.0"),
+        &required,
+        &[],
+        MONDAY + 2 * HOUR,
+        false,
+    )
+    .unwrap();
+    let (_, soak, why) = wanting(count.clone());
+    assert_eq!(
+        (soak, why),
+        (soak_of_staging(), WhyWanting::Soaking { ran: None })
+    );
+    let Err(SeamError::Refused(r)) = count.counted() else {
+        panic!("a soak no report started was not refused")
+    };
+    assert!(
+        matches!(
+            &r.why,
+            Why::Wanting { installation: Some(i), ran: None, .. } if i.as_str() == "staging"
+        ),
+        "{:?}",
+        r.why
+    );
+    let words = SeamError::Refused(r).to_string();
+    assert!(
+        words.contains("the soak of staging for 1h has not held, which no report started"),
+        "{words}"
+    );
 }
 
 // Requirement: A soak found wanting says how long it ran
