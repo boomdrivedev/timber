@@ -14,7 +14,10 @@
 //! written: a public key as one OpenSSH line, a signature as an armored
 //! `sshsig`. Each principal's key events form a chain, each naming the
 //! last before it, and an entry is appended only after the head its
-//! signer read (each-principals-key-events-form-their-own-chain).
+//! signer read (each-principals-key-events-form-their-own-chain). A
+//! principal is the domain's owner, a person, or a machine, by its name,
+//! whose keys only the owner's key registers and revokes
+//! (only-an-owner-adds-or-revokes-a-machines-key).
 
 use std::fmt;
 
@@ -49,19 +52,22 @@ impl fmt::Display for Head {
     }
 }
 
-/// Whose key an event registers: the domain's owner, by their id, the
-/// domain's digest (`principal`,
+/// Whose key an event registers or revokes: the domain's owner, by their
+/// id, the domain's digest; or a machine, by its name in its domain, as
+/// its key events name it (`principal`,
 /// a-local-trust-domain-holds-one-person-its-owner).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Principal {
     Owner(Digest),
+    Machine(String),
 }
 
 impl fmt::Display for Principal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Principal::Owner(id) => write!(f, "the owner {id}"),
+            Principal::Machine(name) => write!(f, "the machine {name}"),
         }
     }
 }
@@ -73,9 +79,16 @@ impl fmt::Display for Principal {
 /// previous key event and the head its signer read, signed by a key that
 /// stands for the principal and by the new key
 /// (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
-/// a-trust-domain-keeps-two-keys-that-sign-as-an-owner). An event of the
-/// published set that the profile does not map is answered by its name,
-/// and counts for nothing.
+/// a-trust-domain-keeps-two-keys-that-sign-as-an-owner); a person's key
+/// revoked, after the principal's previous key event and the head read,
+/// signed by a key that stands for the principal
+/// (a-person-revokes-their-own-key-and-an-owner-revokes-any-members); or
+/// a machine's key registered or revoked, the machine by its name, after
+/// the machine's previous key event, none for its first registration, and
+/// the head read, signed by the owner whose id `by` is, a KMS key with
+/// its ARN (only-an-owner-adds-or-revokes-a-machines-key). An event of
+/// the published set that the profile does not map is answered by its
+/// name, and counts for nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum KeyEvent {
@@ -93,16 +106,48 @@ pub enum KeyEvent {
         possession: Sshsig,
         at: String,
     },
+    Revoked {
+        principal: Principal,
+        key: KeyLine,
+        previous: Digest,
+        head: Head,
+        signature: Sshsig,
+        at: String,
+    },
+    MachineRegistered {
+        machine: String,
+        key: KeyLine,
+        kms: Option<String>,
+        previous: Option<Digest>,
+        head: Head,
+        by: Digest,
+        signature: Sshsig,
+        at: String,
+    },
+    MachineRevoked {
+        machine: String,
+        key: KeyLine,
+        previous: Digest,
+        head: Head,
+        by: Digest,
+        signature: Sshsig,
+        at: String,
+    },
     Unmapped {
         name: String,
     },
 }
 
 impl KeyEvent {
-    /// The key the event registers; none for an event not mapped.
+    /// The key the event registers or revokes; none for an event not
+    /// mapped.
     pub fn key(&self) -> Option<&KeyLine> {
         match self {
-            KeyEvent::First { key, .. } | KeyEvent::Later { key, .. } => Some(key),
+            KeyEvent::First { key, .. }
+            | KeyEvent::Later { key, .. }
+            | KeyEvent::Revoked { key, .. }
+            | KeyEvent::MachineRegistered { key, .. }
+            | KeyEvent::MachineRevoked { key, .. } => Some(key),
             KeyEvent::Unmapped { .. } => None,
         }
     }
@@ -150,7 +195,7 @@ pub trait Ledger {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     use super::*;
     use crate::{arbitrary, round_trip};
@@ -225,6 +270,89 @@ mod tests {
         assert_eq!(signature.as_str().as_bytes(), SIGNATURE.as_bytes());
         assert_eq!(read_possession.as_str().as_bytes(), possession.as_bytes());
         assert_eq!(read, entry);
+    }
+
+    /// A revocation of the owner's key, a machine's first KMS key and a
+    /// machine's key revoked each read back as the same event, each
+    /// signature byte for byte, a machine's first key with no previous key
+    /// event and an SSH key with no ARN (seam-contracts: The seams define
+    /// the types of the trust domain's ledger).
+    #[test]
+    fn a_revocation_and_a_machines_keys_read_back_byte_for_byte() {
+        let domain = Digest::of(b"the first entry");
+        let head = Head {
+            number: 3,
+            leaf: Digest::of(b"the third entry"),
+        };
+        let revoked = KeyEvent::Revoked {
+            principal: Principal::Owner(domain.clone()),
+            key: KeyLine::new("sk-ssh-ed25519@openssh.com AAAA"),
+            previous: Digest::of(b"the second entry"),
+            head: head.clone(),
+            signature: Sshsig::new(SIGNATURE),
+            at: "2026-12-13T11:30:00Z".into(),
+        };
+        let kms = KeyEvent::MachineRegistered {
+            machine: "deploy".into(),
+            key: KeyLine::new("ecdsa-sha2-nistp256 AAAAE2VjZHNh"),
+            kms: Some(
+                "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+                    .into(),
+            ),
+            previous: None,
+            head: head.clone(),
+            by: domain.clone(),
+            signature: Sshsig::new(SIGNATURE),
+            at: "2026-12-13T10:00:00Z".into(),
+        };
+        let ssh = KeyEvent::MachineRegistered {
+            machine: "deneb".into(),
+            key: KeyLine::new("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5"),
+            kms: None,
+            previous: Some(Digest::of(b"deneb's first key")),
+            head: head.clone(),
+            by: domain.clone(),
+            signature: Sshsig::new(SIGNATURE),
+            at: "2026-12-13T10:30:00Z".into(),
+        };
+        let machine_revoked = KeyEvent::MachineRevoked {
+            machine: "deneb".into(),
+            key: KeyLine::new("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5"),
+            previous: Digest::of(b"deneb's later key"),
+            head,
+            by: domain.clone(),
+            signature: Sshsig::new(SIGNATURE),
+            at: "2026-12-13T11:00:00Z".into(),
+        };
+        let kinds = [
+            (&revoked, "revoked"),
+            (&kms, "machine_registered"),
+            (&ssh, "machine_registered"),
+            (&machine_revoked, "machine_revoked"),
+        ];
+        for (event, kind) in kinds {
+            let json = serde_json::to_value(event).unwrap();
+            assert_eq!(json["kind"], kind, "{json}");
+            let read: KeyEvent =
+                serde_json::from_str(&serde_json::to_string(event).unwrap()).unwrap();
+            assert_eq!(&read, event);
+            assert!(event.key().is_some(), "{event:?} names no key");
+        }
+        let json = serde_json::to_value(&kms).unwrap();
+        assert_eq!(json["previous"], Value::Null, "{json}");
+        assert_eq!(
+            json["kms"],
+            "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+        );
+        assert_eq!(serde_json::to_value(&ssh).unwrap()["kms"], Value::Null);
+        assert_eq!(
+            serde_json::to_value(Principal::Machine("deneb".into())).unwrap(),
+            json!({ "machine": "deneb" })
+        );
+        assert_eq!(
+            Principal::Machine("deneb".into()).to_string(),
+            "the machine deneb"
+        );
     }
 
     #[test]

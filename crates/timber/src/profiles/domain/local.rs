@@ -81,6 +81,24 @@ impl LocalLedger {
         }
     }
 
+    /// The ledger of this host, in timber's state folder, which this
+    /// process's `XDG_STATE_HOME`, or `HOME`, places; absent naming the
+    /// state folder where neither is set.
+    pub fn of_host() -> SeamResult<LocalLedger> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        crate::commands::serve::host::state(
+            std::env::var_os("XDG_STATE_HOME").as_deref(),
+            home.as_deref(),
+        )
+        .map(|state| LocalLedger::at(&state))
+        .ok_or_else(|| {
+            SeamError::absent(
+                &Self::source(),
+                "timber's state folder: neither XDG_STATE_HOME nor HOME is set to place it",
+            )
+        })
+    }
+
     /// The same ledger, waiting `wait` for a store another process holds,
     /// in place of [`WAIT`].
     pub fn waiting(mut self, wait: Duration) -> LocalLedger {

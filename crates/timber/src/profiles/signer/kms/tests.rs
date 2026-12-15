@@ -139,3 +139,152 @@ fn listings_that_are_no_kms_key_arn_are_not_read() {
     }
     assert_eq!(sent(&count), 0, "a request reached the stand-in");
 }
+
+// Requirement (principal-keys): An owner adds a machine's key in a cloud
+// key service
+
+/// A stand-in for KMS that answers GetPublicKey for every key with the
+/// P-256 key made from `seed`, of `spec` and `usage`, and the count of the
+/// requests it was sent.
+pub(crate) fn public_keys(
+    seed: u8,
+    spec: &'static str,
+    usage: &'static str,
+) -> (Reach, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use aws_credential_types::Credentials;
+    use aws_sdk_kms::config::SharedCredentialsProvider;
+    use aws_smithy_http_client::test_util::infallible_client_fn;
+    use base64::Engine as _;
+    use p256::pkcs8::EncodePublicKey;
+
+    let der = SigningKey::from_slice(&[seed; 32])
+        .unwrap()
+        .verifying_key()
+        .to_public_key_der()
+        .unwrap();
+    let public = base64::engine::general_purpose::STANDARD.encode(der.as_bytes());
+    let sent = Arc::new(AtomicUsize::new(0));
+    let counted = sent.clone();
+    let http = infallible_client_fn(move |request: http::Request<_>| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        let asked = request
+            .headers()
+            .get("x-amz-target")
+            .and_then(|t| t.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        let body = if asked == "TrentService.GetPublicKey" {
+            json!({
+                "KeyId": ARN,
+                "PublicKey": public,
+                "KeySpec": spec,
+                "CustomerMasterKeySpec": spec,
+                "KeyUsage": usage,
+            })
+        } else {
+            json!({})
+        };
+        http::Response::builder()
+            .status(200)
+            .header("content-type", "application/x-amz-json-1.1")
+            .body(body.to_string())
+            .unwrap()
+    });
+    let reach = Reach::Given {
+        credentials: SharedCredentialsProvider::new(Credentials::for_tests()),
+        http,
+        endpoint: Some("https://kms.stand-in.invalid".into()),
+    };
+    (reach, sent)
+}
+
+#[test]
+fn a_p256_keys_public_half_is_read_as_an_openssh_ecdsa_key() {
+    let (reach, count) = public_keys(7, "ECC_NIST_P256", "SIGN_VERIFY");
+    let line = Kms::verifying()
+        .reaching(reach)
+        .public_key(&KeyArn::parse(ARN).unwrap())
+        .unwrap();
+    let point = SigningKey::from_slice(&[7; 32])
+        .unwrap()
+        .verifying_key()
+        .to_encoded_point(false);
+    let expected = ssh_key::PublicKey::new(
+        ssh_key::public::KeyData::Ecdsa(ssh_key::public::EcdsaPublicKey::NistP256(point)),
+        "",
+    );
+    assert_eq!(line, expected.to_openssh().unwrap());
+    assert!(
+        line.starts_with("ecdsa-sha2-nistp256 AAAAE2VjZHNh"),
+        "{line}"
+    );
+    assert_eq!(sent(&count), 1, "the read asked KMS more than once");
+}
+
+#[test]
+fn a_key_of_another_spec_or_usage_is_refused_naming_the_key_and_its_spec() {
+    for (spec, usage, named) in [
+        ("RSA_2048", "SIGN_VERIFY", "the key spec RSA_2048"),
+        (
+            "ECC_NIST_P256",
+            "ENCRYPT_DECRYPT",
+            "the key usage ENCRYPT_DECRYPT",
+        ),
+    ] {
+        let (reach, _) = public_keys(7, spec, usage);
+        let answer = Kms::verifying()
+            .reaching(reach)
+            .public_key(&KeyArn::parse(ARN).unwrap());
+        let Err(SeamError::Refused(refused)) = &answer else {
+            panic!("a key of {spec} for {usage} answered {answer:?}");
+        };
+        let said = refused.said.as_deref().unwrap_or_default();
+        assert!(said.contains(ARN), "{said}");
+        assert!(said.contains(named), "{said}");
+    }
+}
+
+/// A reach to KMS out of reach: its address closes each connection
+/// before a byte of an answer, as many as the SDK's attempts.
+pub(crate) fn out_of_reach() -> Reach {
+    use aws_credential_types::Credentials;
+    use aws_sdk_kms::config::SharedCredentialsProvider;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || listener.incoming().take(3).for_each(drop));
+    Reach::Given {
+        credentials: SharedCredentialsProvider::new(Credentials::for_tests()),
+        http: https(),
+        endpoint: Some(format!("http://127.0.0.1:{port}")),
+    }
+}
+
+#[test]
+fn kms_out_of_reach_is_unreadable_with_the_sdks_words() {
+    let answer = Kms::verifying()
+        .reaching(out_of_reach())
+        .public_key(&KeyArn::parse(ARN).unwrap());
+    let Err(SeamError::Unreadable(unreadable)) = &answer else {
+        panic!("KMS out of reach answered {answer:?}");
+    };
+    assert_eq!(unreadable.source, Kms::source());
+    assert!(unreadable.what.contains(ARN), "{unreadable:?}");
+    assert!(
+        unreadable
+            .said
+            .as_deref()
+            .is_some_and(|said| !said.is_empty()),
+        "{unreadable:?}"
+    );
+    let answer = Kms::verifying()
+        .reaching(Reach::None)
+        .public_key(&KeyArn::parse(ARN).unwrap());
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+}

@@ -40,6 +40,7 @@ mod follow;
 mod herdr_documents;
 mod host;
 mod init;
+mod keys;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;
