@@ -214,7 +214,7 @@ mod tests {
     use serde_json::Value;
     use timber_core::answer_json;
     use timber_fakes::{FakeDomainLedger, SoftKey, SoftKeys, SoftType};
-    use timber_seams::domain::KeyEvent;
+    use timber_seams::domain::{KeyEvent, Sshsig};
 
     use super::*;
     use crate::{Cli, Command};
@@ -435,6 +435,37 @@ mod tests {
         let (code, printed) = ran(&ledger, &keys, &args(None, None, false), None);
         assert_eq!(code, render::UNREADABLE, "{printed}");
         assert!(printed.contains("entry 1"), "{printed}");
+    }
+
+    // Requirement: A first entry that does not count leaves the ledger unreadable
+
+    #[test]
+    fn a_first_entry_signed_over_other_fields_is_unreadable_naming_entry_1_and_its_signature() {
+        let ledger = FakeDomainLedger::new();
+        let (key, other) = (
+            SoftKey::new(SoftType::Ed25519Sk, 1),
+            SoftKey::new(SoftType::Ed25519Sk, 2),
+        );
+        let at = utc(now());
+        let over_other = timber_core::domain::domain_made(&other.line(), &at);
+        ledger.holds(KeyEvent::First {
+            key: key.line(),
+            signature: Sshsig::new(
+                key.sign(timber_core::domain::NAMESPACE, &over_other)
+                    .unwrap(),
+            ),
+            at,
+        });
+        let held = ledger.held();
+        let keys = soft_keys();
+        for json in [false, true] {
+            let (code, printed) = ran(&ledger, &keys, &args(Some("a"), Some("b"), json), None);
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert!(printed.contains("entry 1"), "{printed}");
+            assert!(printed.contains("signature"), "{printed}");
+        }
+        assert_eq!(ledger.held(), held, "the run wrote the ledger");
+        assert_eq!(keys.asked(), [], "a key was asked to sign");
     }
 
     // Requirement: Init takes no repository and no drive
