@@ -739,6 +739,7 @@ fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approve
             target: None,
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
 }
@@ -756,6 +757,7 @@ fn declares_applied_by(world: &World, name: &str, channel: &ChannelId, applied_b
             target: None,
             applied_by: Some(applied_by),
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
 }

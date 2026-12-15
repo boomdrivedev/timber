@@ -23,7 +23,7 @@ use timber_seams::{
     Store, Upstream, Version, Why,
 };
 use timber_seams::{
-    Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName,
+    AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName,
     PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Team,
 };
 
@@ -958,6 +958,7 @@ fn installation(
         target: None,
         applied_by,
         address: None,
+        agents: AgentRules::default(),
     }
 }
 

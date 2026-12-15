@@ -10,10 +10,10 @@ use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{Newest, PromoteAsk, Promoted, Published, Reported, To};
 use timber_fakes::{DriveStoreOp, FakeSigner, SignerOp, StoreOp};
 use timber_seams::{
-    Act, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredInstallation, Digest, DriveStore, InstallationName, NamedSigner,
-    Promotion, Required, RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version,
-    Why,
+    Act, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore, InstallationName,
+    NamedSigner, Promotion, Required, RequiredClaim, SeamError, SeamResult, Signer, SignerId,
+    Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -169,6 +169,7 @@ fn declares(world: &World, name: &str) {
             target: None,
             applied_by: None,
             address: None,
+            agents: AgentRules::default(),
         },
     );
 }

@@ -15,11 +15,11 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind,
-    Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
-    HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
-    PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId,
-    TargetProfile, TargetTable, Team,
+    AgentRules, AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check,
+    ClaimKind, Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation,
+    Ecosystem, HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner,
+    OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root,
+    Seam, SignerId, TargetProfile, TargetTable, Team,
 };
 
 use crate::seams::{absent, unreadable};
@@ -146,6 +146,7 @@ impl Declares {
             target: self.target.clone(),
             applied_by: self.applied_by.clone(),
             address: self.address.clone(),
+            agents: AgentRules::default(),
         }
     }
 }

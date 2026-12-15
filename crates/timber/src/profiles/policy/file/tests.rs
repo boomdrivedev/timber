@@ -1408,6 +1408,7 @@ fn installation(
         }),
         applied_by: None,
         address: None,
+        agents: AgentRules::default(),
     }
 }
 

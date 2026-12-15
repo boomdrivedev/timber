@@ -301,8 +301,8 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
-    given_upstream, AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check,
-    ClaimKind, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest,
+    given_upstream, AgentRules, AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName,
+    Check, ClaimKind, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest,
     HeldChannel, InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
     SeamError, SeamResult, SignedOver, SignerId, Source, TargetProfile, TargetTable, Team,
@@ -1478,6 +1478,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 target,
                 applied_by,
                 address,
+                agents: AgentRules::default(),
             });
         }
     }

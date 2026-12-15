@@ -429,17 +429,101 @@ text! {
     InstallationAddress
 }
 
+text! {
+    /// The longest temporary access that an approver's yes may grant for
+    /// an installation, as the policy writes `access`: a whole number from
+    /// 1 with no leading zero, then `m` or `h`, at most one hour, the text
+    /// as written and never another form of it
+    /// (an-agents-act-passes-its-installations-rules,
+    /// a-yes-grants-temporary-access-for-one-task).
+    AccessTime
+}
+
+/// Why a text is no access time: it is outside the form, a whole number
+/// from 1 and `m` or `h`; or it is in the form and names more than one
+/// hour, the most that a yes grants
+/// (a-yes-grants-temporary-access-for-one-task).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessRefusal {
+    Form,
+    PastTheHour,
+}
+
+impl AccessTime {
+    /// `text` as an access time where it is one: in the form
+    /// `^[1-9][0-9]*[mh]$`, and sixty minutes or fewer.
+    pub fn parse(text: &str) -> Result<AccessTime, AccessRefusal> {
+        AccessTime::read(text).map(|_| AccessTime::new(text))
+    }
+
+    /// The minutes the access names. A text made other than by `parse`
+    /// that is outside the form or past the hour reads as sixty minutes,
+    /// as an unwritten access does, so it never names more than a yes
+    /// grants.
+    pub fn minutes(&self) -> u32 {
+        AccessTime::read(&self.0).unwrap_or(60)
+    }
+
+    fn read(text: &str) -> Result<u32, AccessRefusal> {
+        let (number, per) = match (text.strip_suffix('m'), text.strip_suffix('h')) {
+            (Some(number), _) => (number, 1),
+            (_, Some(number)) => (number, 60),
+            _ => return Err(AccessRefusal::Form),
+        };
+        if number.is_empty()
+            || number.starts_with('0')
+            || !number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(AccessRefusal::Form);
+        }
+        match number.parse::<u32>().ok().and_then(|n| n.checked_mul(per)) {
+            Some(minutes) if minutes <= 60 => Ok(minutes),
+            _ => Err(AccessRefusal::PastTheHour),
+        }
+    }
+}
+
+/// An installation's rules for an agent's act through a connection that
+/// names it, in the gate's words
+/// (an-agents-act-passes-its-installations-rules): its policy, `auto` for
+/// acts that go at once or `manual` for acts that wait for an approver's
+/// yes; the teams whose members may say yes, none where none is named;
+/// and the longest temporary access a yes may grant, none where it is
+/// unwritten, which reads as one hour
+/// (a-yes-grants-temporary-access-for-one-task). An answer with no access
+/// writes no `access` key. Its default, `manual` with no approver and no
+/// access, is what an answer written before the rules reads as, so an
+/// answer from before never reads as letting an act through.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRules {
+    pub policy: PromotionPolicy,
+    pub approvers: Vec<Team>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<AccessTime>,
+}
+
+impl Default for AgentRules {
+    fn default() -> Self {
+        AgentRules {
+            policy: PromotionPolicy::Manual,
+            approvers: vec![],
+            access: None,
+        }
+    }
+}
+
 /// An installation the policy declares: the channel it follows, with its
 /// component (a-channel-is-its-component-and-its-name), the one made for
 /// it where it waits or comes after another
 /// (an-environment-that-waits-converges-only-by-a-promotion); whether it
 /// waits, and whom it waits on where it does; its target where it names
 /// one; what runs its apply where it names one
-/// (an-apply-runs-wherever-the-operator-binds-it); and its address
-/// where it names one (an-installations-address-is-declared-in-its-policy).
-/// The policy carries what runs its apply and its address, and acts on
-/// neither. An answer with no address writes no `address` key, and one
-/// written with none reads as none.
+/// (an-apply-runs-wherever-the-operator-binds-it); its address where it
+/// names one (an-installations-address-is-declared-in-its-policy); and
+/// its rules for agents' acts. The policy carries what runs its apply,
+/// its address and its rules for agents' acts, and acts on none of them.
+/// An answer with no address writes no `address` key, and one written
+/// with none reads as none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredInstallation {
     pub name: InstallationName,
@@ -451,6 +535,14 @@ pub struct DeclaredInstallation {
     pub applied_by: Option<AppliedBy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
+    /// The installation's rules for an agent's act through a connection
+    /// that names it, as the policy answers them, written or not; `manual`
+    /// with no approver and no access where an answer written before them
+    /// carries none (an-agents-act-passes-its-installations-rules). The
+    /// policy carries them and acts on none of them: no apply, publish,
+    /// check or move reads them.
+    #[serde(default)]
+    pub agents: AgentRules,
 }
 
 /// How long a repository keeps its cache entries from their push, in
@@ -520,9 +612,9 @@ pub trait Policy {
 
     /// Every installation the policy at `revision` declares, ordered by
     /// component and then name, each with the channel it follows,
-    /// whether it waits, whom it waits on and its target with its own
-    /// settings as written; an empty list, never absent, where it
-    /// declares none.
+    /// whether it waits, whom it waits on, its target with its own
+    /// settings as written and its rules for agents' acts in force; an
+    /// empty list, never absent, where it declares none.
     fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>>;
 
     /// How long the repository at `revision` keeps its cache entries
@@ -797,6 +889,7 @@ mod tests {
             target: None,
             applied_by: None,
             address: Some(InstallationAddress::new("https://staging.acme.example")),
+            agents: AgentRules::default(),
         };
         let json = serde_json::to_value(&staging).unwrap();
         assert_eq!(
@@ -827,5 +920,103 @@ mod tests {
             .unwrap()
             .get("address")
             .is_none());
+    }
+
+    /// An installation's rules for agents' acts are written under
+    /// `agents`, `access` only where there is one, and read back the
+    /// same; an installation written before them reads as `manual`,
+    /// naming no approver and no access
+    /// (an-agents-act-passes-its-installations-rules).
+    #[test]
+    fn agents_rules_are_written_and_read_back() {
+        let cp = |name: &str| {
+            ChannelId::new(
+                Some(ComponentName::new("control-plane")),
+                ChannelName::new(name),
+            )
+        };
+        let production = DeclaredInstallation {
+            name: InstallationName::new("production"),
+            channel: cp("stable"),
+            waits: true,
+            approvers: vec![Team::new("@release")],
+            target: None,
+            applied_by: None,
+            address: None,
+            agents: AgentRules {
+                policy: PromotionPolicy::Manual,
+                approvers: vec![Team::new("@ops")],
+                access: Some(AccessTime::parse("1h").unwrap()),
+            },
+        };
+        let json = serde_json::to_value(&production).unwrap();
+        assert_eq!(
+            json["agents"],
+            json!({ "policy": "manual", "approvers": ["@ops"], "access": "1h" }),
+            "{json}"
+        );
+        round_trip(production.clone());
+
+        let staging = DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: cp("beta"),
+            waits: false,
+            approvers: vec![],
+            agents: AgentRules {
+                policy: PromotionPolicy::Auto,
+                approvers: vec![],
+                access: None,
+            },
+            ..production.clone()
+        };
+        let json = serde_json::to_value(&staging).unwrap();
+        assert_eq!(
+            json["agents"],
+            json!({ "policy": "auto", "approvers": [] }),
+            "{json}"
+        );
+        assert!(json["agents"].get("access").is_none(), "{json}");
+        round_trip(staging);
+
+        let before: DeclaredInstallation = serde_json::from_value(json!({
+            "name": "production",
+            "channel": { "component": "control-plane", "name": "stable" },
+            "waits": true,
+            "approvers": ["@release"],
+            "target": null,
+        }))
+        .unwrap();
+        assert_eq!(before.agents, AgentRules::default());
+        assert_eq!(before.agents.policy, PromotionPolicy::Manual);
+        assert_eq!(
+            serde_json::to_value(&before).unwrap()["agents"],
+            json!({ "policy": "manual", "approvers": [] })
+        );
+    }
+
+    /// An access is a whole number from 1 and `m` or `h`, at most one
+    /// hour, and gives its minutes
+    /// (a-yes-grants-temporary-access-for-one-task).
+    #[test]
+    fn agents_access_reads_its_form() {
+        for (text, minutes) in [("30m", 30), ("60m", 60), ("1h", 60)] {
+            let access = AccessTime::parse(text).unwrap();
+            assert_eq!(access.as_str(), text);
+            assert_eq!(access.minutes(), minutes, "{text}");
+        }
+        for text in ["2h", "61m", "99999999999m"] {
+            assert_eq!(
+                AccessTime::parse(text),
+                Err(AccessRefusal::PastTheHour),
+                "{text}"
+            );
+        }
+        for text in ["1d", "0m", "01m", "1 h", "h", ""] {
+            assert_eq!(
+                AccessTime::parse(text),
+                Err(AccessRefusal::Form),
+                "{text:?}"
+            );
+        }
     }
 }
