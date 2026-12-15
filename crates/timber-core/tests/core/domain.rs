@@ -569,6 +569,36 @@ fn no_ask_is_made_where_the_second_key_is_named_or_two_keys_stand() {
 // Requirement: timber init warns while one key signs as an owner
 
 #[test]
+fn init_over_a_second_key_with_no_signature_of_its_own_answers_one_owner_key_and_warns() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let one = ledger.holds(first(&ed(1)));
+    ledger.holds(later_by(
+        &one,
+        &one.leaf,
+        &one.head(),
+        &ecdsa(2),
+        &ed(1),
+        &ecdsa(3),
+    ));
+    let held = ledger.held();
+    for key in [None, Some("a")] {
+        let answer = run(&ledger, &keys, key, None).unwrap();
+        let keys_standing: Vec<_> = answer
+            .domain
+            .keys
+            .iter()
+            .map(|k| (k.key.clone(), k.entry))
+            .collect();
+        assert_eq!(keys_standing, [(ed(1).line(), 1)], "{key:?}");
+        assert_eq!(answer.domain.uncounted.len(), 1, "{key:?}");
+        assert_eq!(answer.domain.uncounted[0].entry, 2, "{key:?}");
+        assert_eq!(answer.warning.as_deref(), Some(ONE_OWNER_KEY), "{key:?}");
+        assert_eq!(answer.written, [], "{key:?}");
+        assert_eq!(ledger.held(), held, "{key:?}");
+    }
+}
+
+#[test]
 fn init_warns_while_one_key_signs_as_an_owner_naming_the_command() {
     let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
     let one = run(&ledger, &keys, Some("a"), None).unwrap();
