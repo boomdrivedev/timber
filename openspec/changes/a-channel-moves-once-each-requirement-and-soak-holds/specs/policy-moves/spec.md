@@ -188,6 +188,11 @@ one wanting any other claim SHALL be refused as before.
 - **WHEN** `eu` comes after `us`, names no `soak_time` and requires a passed test of `smoke` on `us`, `us` last reported `0.4.0`, whose index carries no such test, and `timber follow` runs
 - **THEN** `eu`'s answer waits naming `0.4.0` and the test, and no refusal is recorded
 
+#### Scenario: A canary waits on a soak of its own on reports
+
+- **WHEN** `eu` comes after `us`, names no `soak_time` and requires a soak of `us` for `2h` in its installation's `require`, `us` last reported `0.4.0`, converged ten minutes before, and `timber follow` runs
+- **THEN** `eu`'s channel does not move, its answer waits naming `0.4.0` and the soak of `us`, and no refusal is recorded
+
 ### Requirement: A channel that soaks still follows its installations back
 
 A channel an `after` makes whose installation names `soak_time` SHALL
@@ -200,3 +205,16 @@ on their reports, with no soak, since a soak gates only a move forward
 
 - **WHEN** `eu` comes after `us`, names `soak_time = "1h"` and is at `0.4.0`, and `us`'s channel is moved back to `0.3.0`, which `us` reports
 - **THEN** `timber follow` moves `eu`'s channel back to `0.3.0`, its cause `us`'s report
+
+### Requirement: A move on reports judges a soak on a move forward alone
+
+Every check of a move on reports SHALL judge each soak the channel
+requires as a report of its installation where the move is back, to a
+version older than the one it moves from, and as a soak where it is
+forward, whether or not the channel's installation names `soak_time`
+(`a-soak-counts-the-versions-after-it`).
+
+#### Scenario: A canary's own soak on a move back
+
+- **WHEN** `eu` comes after `us`, names no `soak_time`, requires a soak of `us` for `2h` and is at `0.4.0`, and `us`'s channel is moved back to `0.3.0`, which `us` reports
+- **THEN** `timber follow` moves `eu`'s channel back to `0.3.0` at once

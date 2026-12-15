@@ -5,10 +5,11 @@
 Each check SHALL count a move only where its signer is on the list the
 channel's policy names for its kind, else refuse it naming both (9,
 `a-channel-move-is-signed-by-whoever-makes-it`): for `ci`, an auto
-channel's promoters, its cause a publish, reports where an `after` makes
-it, or requirements where it is bound; for `person`, the members that
-may claim a promotion, none where it names teams, never of a channel an
-`after` makes. A move naming no asker's kind counts through none.
+channel's promoters, its cause a publish, reports where an `after`
+makes it, or requirements where it moves on them; for `person`, the
+members that may claim a promotion, none where it names teams, never of
+a channel an `after` makes. A move naming no asker's kind counts
+through none.
 
 #### Scenario: The policy's move by a signer that is no promoter
 
@@ -187,3 +188,27 @@ move back, in its answer's words and its machine-readable form alike
 
 - **WHEN** `staging` has run `1.4.1` or later for `20h`, and a check judges `1.4.1` against a soak of `staging` for `48h`
 - **THEN** the soak is wanting, naming `staging`, `48h` and `20h`
+
+#### Scenario: A soak refused at an apply
+
+- **WHEN** the head of `stable`'s chain is a move to `1.4.1`, `stable` requires a soak of `staging` for `48h`, `staging` had run `1.4.1` or later for `20h` at the moment the move names, and an installation on `stable` is applied
+- **THEN** the apply is refused, its refusal naming `staging`, `48h` and the 20 hours run in its words and in its machine-readable form, and the target is asked to apply nothing
+
+### Requirement: The policy's move judges a soak on what the drive store's source holds
+
+The policy's move SHALL answer a soak unreadable naming the drive store
+where the drive store answers the installation's reports, the chain of
+the channel the installation follows, or its own read, under which it
+answers the refusals, as last read, since a copy behind may lack a
+report, a move back or a failed apply another host recorded
+(nothing-acts-on-a-chain-read-as-last-read).
+
+#### Scenario: The policy's move on a chain as last read
+
+- **WHEN** `timber follow` judges a soak of `staging` while the drive store answers `staging`'s reports from its source and the chain of `beta`, which `staging` follows, as last read
+- **THEN** the soak is unreadable naming the drive store and the chain of `beta`, and the channel does not move
+
+#### Scenario: The policy's move on refusals as last read
+
+- **WHEN** `timber follow` judges a soak of `staging` while the drive store answers `staging`'s reports and `beta`'s chain from its source, but its own read as last read
+- **THEN** the soak is unreadable naming the drive store and the refusals, and the channel does not move

@@ -32,6 +32,11 @@ a move back, each judged as of the move's moment (9, 43, 91,
 - **WHEN** a version's index carries a test of `e2e` on `staging` that failed, and `stable` requires a test of `e2e` on `staging`
 - **THEN** the check refuses the move naming the required test
 
+#### Scenario: A test of another suite or on another installation
+
+- **WHEN** a version's index carries a passed test of `smoke` on `staging` and a passed test of `e2e` on `qa-eu`, and `stable` requires a test of `e2e` on `staging`
+- **THEN** the check refuses the move naming the required test
+
 #### Scenario: A soak across three versions
 
 - **WHEN** `staging` reported `1.4.1`, `1.4.2` and `1.4.3` a day apart, and the check judges a soak of `staging` for `48h` as of the third report
@@ -41,6 +46,11 @@ a move back, each judged as of the move's moment (9, 43, 91,
 
 - **WHEN** `staging`'s target refused an apply after it reported `1.4.1`, and it reported `1.4.2` after that
 - **THEN** the soak of `1.4.1` runs from the report of `1.4.2`
+
+#### Scenario: A move back ends a soak
+
+- **WHEN** `staging` follows `beta` and reported `1.4.2`, `beta` was then moved back to `1.4.1`, and `staging` reported `1.4.1` after that
+- **THEN** the soak of `1.4.1` runs from the report of `1.4.1` after the move back
 
 #### Scenario: An apply's check as of the move's moment
 
@@ -65,7 +75,12 @@ moved on its installations' soaks (32, 33, 37, 39).
 #### Scenario: stable waits
 
 - **WHEN** the same `stable` is asked again before any soak of a newer version holds
-- **THEN** `stable`'s answer waits naming the newest version and the soak, and the fake drive store records no refusal and no append
+- **THEN** `stable`'s answer waits naming the newest version and the soak, nothing is signed, and the fake drive store records no refusal and no append
+
+#### Scenario: A version older than stable's head
+
+- **WHEN** `stable` is at a version, `beta` was moved back to an older version whose soak holds, and `beta`'s chain holds no version newer than `stable`'s head
+- **THEN** `stable` is not moved, and its answer is that it is there already
 
 #### Scenario: eu after us's soak
 

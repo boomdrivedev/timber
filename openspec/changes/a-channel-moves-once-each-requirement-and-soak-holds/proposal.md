@@ -120,7 +120,8 @@ None.
   channel whose requirement is wanting waits.
 - `seam-contracts`: a required claim carries its suite and its soak time;
   a test's body; a cause names the requirements' claims; a wait names
-  its version and requirement.
+  its version and requirement, and a refusal wanting a soak its soak
+  time and the time it ran.
 - `conformance-suite`: the policy's, the checks' and the policy's move's
   groups hold the suite, the soak and the move on requirements.
 - `command-line`: `timber policy` words each requirement; `timber follow`

@@ -35,6 +35,26 @@ be read naming none and no cause, and SHALL be no host's move
 - **WHEN** a promotion's body names the asker's kind `ci` and the cause of requirements, a promotion, a test and a report by their digests, and is written in its machine-readable form and read back
 - **THEN** it is the same body, naming `ci` and the three digests in the order made
 
+### Requirement: The refusals a promotion gives
+
+A promotion's refusal SHALL name, as Part A says each names: the first
+claim found wanting, by its kind, its check, suite, installation and
+soak time where it names them, and the signers that may make it, and
+for a soak the time it ran, none where no report started it (57, 58);
+the version and index a channel is at, or that it is empty, where a
+promotion expected it elsewhere (35); and the channel a bound channel
+is bound to, where the version was never a subject of its chain (37).
+
+#### Scenario: Each refusal read back
+
+- **WHEN** each of the three refusals is written in its machine-readable form and read back
+- **THEN** it is the same refusal, naming what it names
+
+#### Scenario: A soak's refusal read back
+
+- **WHEN** a refusal wanting a soak of `staging` for `48h` by `deployer`, which ran `20h`, is written in its machine-readable form and read back
+- **THEN** it is the same refusal, naming `staging`, `48h`, the seconds of `20h` and `deployer`, and a refusal wanting a review names no suite, soak time or time run
+
 ## ADDED Requirements
 
 ### Requirement: A required claim carries its suite and its soak time

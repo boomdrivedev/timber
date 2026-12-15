@@ -193,10 +193,18 @@ person's move at its ask, and the moment the head's promotion names at
 an apply and at a person's move recorded. `Judging::judge` hands it to
 `found`, which judges a soak through decision 6 once for the version's
 index, satisfying the requirement for every artifact, and a test as an
-attached claim. The policy's move reads reports from the drive store's
-source, as `acted_reports` does, and a read as last read makes the soak
-unreadable; any other check takes the reports as last read, as it takes
-a bound channel's chain.
+attached claim. The policy's move reads a soak's reports, the chain of
+the channel its installation follows and the refusals from the drive
+store's source: the reports as `acted_reports` does, the chain as a
+move reads its own, and the refusals under the drive store's read
+(`DriveStore::read`), as the record of a publish asks it, since the
+refusals answer carries no read of its own. Any of them as last read
+makes the soak unreadable naming the drive store. Any other check takes
+them as last read, as it takes a bound channel's chain.
+
+- Not taken: a read state on the refusals answer. `DriveStore::read`
+  already says how a refusal answered meanwhile was read, and the seam
+  and every profile stay as they are.
 
 - Not taken: judging at an apply as of the apply. A failed apply after a
   move would refuse every later apply of a version that counted.
@@ -237,6 +245,20 @@ where that one moves in the same run:
 3. Where none counts, the channel waits on the newest candidate. Where
    there is none, it is there already, or unanswered where it is empty.
 
+A move on reports, of an `after`'s channel whether its installation
+names a soak time or not, judges each soak the channel requires as a
+report of its installation where it moves back, to a version older
+than the one it moves from (`check::back`, the reading of a move back
+that a soak's end reads too), and as a soak where it moves forward
+(`check::for_cause`). The policy's move and an apply's check of the
+move read it alike, so a channel an `after` makes with no soak time
+whose `require` names a soak waits on it moving forward, as decision 10
+says, and follows its installations back at once.
+
+- Not taken: refusing a soak in the `require` of a channel an `after`
+  makes with no soak time. A canary may soak on an installation other
+  than those it comes after, and decision 10 already answers its wait.
+
 `Cause` gains `Requirements(Vec<Digest>)`, `{ "requirements": [...] }`.
 `signers_for` fits it to a channel for which `moves_on_requirements()`
 holds, and `Why::CauseUnfit` words it as "the requirements" and their
@@ -259,6 +281,13 @@ claim waits. On a publish and on reports a version wanting a test naming
 an installation, or a soak, waits, and one wanting any other claim is
 refused and recorded as today. A wait signs, appends and records
 nothing, and `render::worst` reads it as 0.
+
+A soak found wanting where the check refuses, at an apply or at a
+person's move, names what a wait names: `Why::Wanting` gains `suite`,
+`soak_time` and `ran`, each left out of its JSON where none, and its
+words name a test's suite on its installation and a soak's soak time
+and time run. A refusal is recorded by its words alone, so the drive
+store's events do not change (decision 11).
 
 - Not taken: refusing and recording each run. The cloud's timer and a
   repository's schedule run `timber follow` each time a soak may be due,
