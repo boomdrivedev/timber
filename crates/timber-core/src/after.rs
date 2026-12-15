@@ -47,7 +47,7 @@ use timber_seams::{
     Moved, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
-use crate::promotion::{moved, Asking, Move};
+use crate::promotion::{moved, Asking, Move, Moving};
 use crate::{
     answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History, Landed,
     Promoted, Refusing, Reported, BOUND,
@@ -322,9 +322,8 @@ pub struct FollowAsk {
     pub at: u64,
 }
 
-/// What a channel an `after` makes came to on the newest reports of the
-/// installations it comes after
-/// (absent-refused-and-unreadable-are-three-answers).
+/// What a channel an `after` makes, or one the policy's move moves on its
+/// requirements, came to (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "after", rename_all = "snake_case")]
 pub enum After {
@@ -341,6 +340,10 @@ pub enum After {
         #[serde(serialize_with = "each_report")]
         reports: Vec<(InstallationName, SeamResult<Newest>)>,
     },
+    /// The version judged wants a requirement that may yet hold: named,
+    /// with the version and for a soak the time it ran; nothing was
+    /// signed, appended or recorded (57).
+    Waits(timber_seams::Waits),
 }
 
 /// The channels an `after` makes, in the order the channels answer lists
@@ -582,7 +585,7 @@ fn one(
     // reports it moved on
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
-    moved(
+    match moved(
         seams,
         history,
         &Move {
@@ -599,8 +602,10 @@ fn one(
             at: f.ask.at,
         },
         refusing,
-    )
-    .map(After::Promoted)
+    )? {
+        Moving::Promoted(promoted) => Ok(After::Promoted(promoted)),
+        Moving::Wants(wants) => wants.answered(false),
+    }
 }
 
 /// The newest report of `installation`, as the drive store holds its reports,

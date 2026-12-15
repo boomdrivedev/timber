@@ -158,6 +158,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Result<()> {
                 write!(out, "  ")?;
                 promote::text(out, &Ok(promoted.clone()))?;
             }
+            Ok(After::Waits(waits)) => writeln!(out, "  {channel} {waits}")?,
             Ok(After::Held { reports }) => {
                 let each: Vec<String> = reports
                     .iter()

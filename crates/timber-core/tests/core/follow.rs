@@ -682,6 +682,45 @@ fn two_channels_after_srv_one_moves_and_the_other_is_refused_naming_the_review()
     assert!(chain_of(&world, &of("third")).is_empty());
 }
 
+// Requirement: A channel wanting a requirement waits
+
+/// `eu`, after `us` with no soak time and requiring a passed test of
+/// `smoke` on `us`, waits on `us`'s report naming the version and the
+/// test, since `us` may yet pass it; nothing is signed, appended or
+/// recorded (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn eu_wanting_the_smoke_check_on_us_waits_on_reports_naming_the_version_and_the_test() {
+    let Two { world, first, .. } = two();
+    declares(&world, "us");
+    let smoke = RequiredClaim {
+        installation: Some(inst("us")),
+        suite: Some(timber_seams::Suite::new("smoke")),
+        ..wanted(ClaimKind::Test, vec![named(DEPLOYER, &[ClaimKind::Test])])
+    };
+    after(
+        &world,
+        "eu",
+        &["us"],
+        bound(vec![smoke.clone()], &[gate()], &[]),
+    );
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "us", ("0.1.0", &first), AT + HOUR);
+    let before = counts(&world);
+    let answer = only(followed(&world, AT + HOUR), "eu");
+    assert_eq!(
+        answer,
+        Ok(After::Waits(timber_seams::Waits {
+            version: Version::new("0.1.0"),
+            index: first,
+            wanting: smoke,
+            ran: None,
+        }))
+    );
+    assert_eq!(written_since(&world, before), (0, 0));
+    assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+    assert!(chain_of(&world, &of("eu")).is_empty());
+}
+
 // Requirement: Follow prints one line for each channel its answer names
 
 #[test]
@@ -1320,6 +1359,56 @@ mod on_publish {
             ),
             "{r:?}"
         );
+        assert!(chain_of(&world, &stable).is_empty());
+    }
+
+    /// `beta` moves, and an auto `stable` bound to it, requiring a soak of
+    /// `staging` that no report started, waits naming the version and the
+    /// soak, with no refusal recorded and no promotion appended
+    /// (a-soak-counts-the-versions-after-it).
+    #[test]
+    fn beta_moves_and_stable_wanting_staging_s_soak_waits_recording_nothing() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        world.fakes.policy.declares_at(
+            &world.head,
+            timber_seams::DeclaredInstallation {
+                name: timber_seams::InstallationName::new("staging"),
+                channel: beta(),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by: None,
+                address: None,
+            },
+        );
+        let soak = RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(timber_seams::InstallationName::new("staging")),
+            suite: None,
+            soak_time: Some(timber_seams::SoakTime::parse("48h").unwrap()),
+            signers: vec![named("deployer", &[ClaimKind::Report], &[])],
+            asked_of: AskedOf::Every,
+        };
+        let stable = of("lib", "stable");
+        bound_to(&world, &stable, "beta", true, vec![soak.clone()]);
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(answer[0].0, beta());
+        assert!(moved(&answer[0].1), "{answer:?}");
+        assert_eq!(
+            answer[1],
+            (
+                stable.clone(),
+                Ok(After::Waits(timber_seams::Waits {
+                    version: Version::new("0.2.0"),
+                    index: index.clone(),
+                    wanting: soak,
+                    ran: None,
+                }))
+            )
+        );
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
         assert!(chain_of(&world, &stable).is_empty());
     }
 
