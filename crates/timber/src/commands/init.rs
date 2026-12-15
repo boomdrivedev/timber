@@ -27,7 +27,7 @@
 //!   add a second security key: timber init --second-key <file> --key <file>
 //! ```
 
-use std::io::{self, BufRead as _, IsTerminal as _, Write};
+use std::io::{self, BufRead, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
@@ -170,17 +170,30 @@ fn text(out: &mut dyn Write, initialized: &Initialized) -> io::Result<()> {
 /// answer is empty. A leading `~/` is read under `home`.
 fn on_terminal(home: Option<&Path>) -> Option<Key> {
     let input = io::stdin();
-    if !input.is_terminal() {
+    let terminal = input.is_terminal();
+    asked(terminal, &mut input.lock(), &mut io::stderr(), home)
+}
+
+/// The file of the owner's second security key, asked on `error` and
+/// read from `input` where `terminal`; none, asking nothing and reading
+/// nothing, where it is not, and none where the answer is empty. A
+/// leading `~/` is read under `home`.
+fn asked(
+    terminal: bool,
+    input: &mut dyn BufRead,
+    error: &mut dyn Write,
+    home: Option<&Path>,
+) -> Option<Key> {
+    if !terminal {
         return None;
     }
-    let mut error = io::stderr();
     let _ = write!(
         error,
         "the file of your second security key, or nothing to add it later: "
     );
     let _ = error.flush();
     let mut line = String::new();
-    input.lock().read_line(&mut line).ok()?;
+    input.read_line(&mut line).ok()?;
     file_of(line.trim(), home).map(Key::at)
 }
 
@@ -274,6 +287,56 @@ mod tests {
         assert_eq!(code, 0, "{two}");
         assert!(!two.contains("warning"), "{two}");
         assert!(two.contains("entry 2"), "{two}");
+    }
+
+    // Requirement: timber init asks for the second key on a terminal
+
+    #[test]
+    fn with_no_terminal_init_asks_nothing_and_warns() {
+        let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+        let mut input = io::Cursor::new(b"b\n".to_vec());
+        let (mut error, mut out) = (Vec::new(), Vec::new());
+        let mut ask = || asked(false, &mut input, &mut error, None);
+        let code = answer(
+            &args(Some("a"), None, false),
+            &ledger,
+            &keys,
+            &mut ask,
+            &mut out,
+        );
+        let printed = String::from_utf8(out).unwrap();
+        assert_eq!(code, 0, "{printed}");
+        assert_eq!(error, b"", "init asked with no terminal");
+        assert_eq!(input.position(), 0, "init read an answer with no terminal");
+        assert_eq!(ledger.held().len(), 1);
+        assert!(
+            printed.contains("warning: one key signs as an owner"),
+            "{printed}"
+        );
+    }
+
+    #[test]
+    fn on_a_terminal_init_asks_on_standard_error_and_registers_the_answer() {
+        let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+        let mut input = io::Cursor::new(b"b\n".to_vec());
+        let (mut error, mut out) = (Vec::new(), Vec::new());
+        let mut ask = || asked(true, &mut input, &mut error, None);
+        let code = answer(
+            &args(Some("a"), None, false),
+            &ledger,
+            &keys,
+            &mut ask,
+            &mut out,
+        );
+        let printed = String::from_utf8(out).unwrap();
+        assert_eq!(code, 0, "{printed}");
+        assert_eq!(
+            String::from_utf8(error).unwrap(),
+            "the file of your second security key, or nothing to add it later: "
+        );
+        assert_eq!(ledger.held().len(), 2);
+        assert!(!printed.contains("warning"), "{printed}");
+        assert!(!printed.contains("the file of your second"), "{printed}");
     }
 
     // Requirement: timber init answers as JSON on request
