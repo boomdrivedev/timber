@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use timber_fakes::{SoftKey, SoftType};
 use timber_seams::domain::{Entry, Head, KeyEvent, Ledger, Principal, Sshsig};
 use timber_seams::{Digest, SeamError, Why};
+use weir_resident::check::Unfit;
 use weir_resident::kit::{self, Setup};
 use weir_resident::store::{CommitError, SESSION};
 
@@ -188,10 +189,13 @@ fn an_event_its_check_refuses_is_refused_whole_naming_the_event() {
             .commit(vec![good, input(FIRST, bad)])
             .await
             .unwrap_err();
-        let CommitError::Unfit { at, event, .. } = &refused else {
+        let CommitError::Unfit { at, event, why, .. } = &refused else {
             panic!("the commit was refused as {refused:?}");
         };
         assert_eq!((*at, event.as_str()), (2, FIRST), "{refused}");
+        // The reason: the key is not of a key's form in the schema.
+        assert!(matches!(why, Unfit::Schema(_)), "{why:?}");
+        assert!(why.to_string().contains("/key fails `pattern`"), "{why}");
         let rows = store
             .leader()
             .unwrap()
@@ -223,6 +227,7 @@ fn an_append_of_an_event_its_check_refuses_is_refused_and_writes_nothing() {
         };
         let said = refusal.said.as_deref().unwrap_or_default();
         assert!(said.contains(FIRST), "{said}");
+        assert!(said.contains("/key fails `pattern`"), "{said}");
         assert_eq!(ledger.entries().unwrap(), []);
     });
 }
