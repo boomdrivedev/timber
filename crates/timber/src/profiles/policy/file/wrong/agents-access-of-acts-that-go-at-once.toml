@@ -1,0 +1,7 @@
+# An access named for agents' acts that go at once.
+[installations.site]
+channel = "stable"
+
+[installations.site.agents]
+policy = "auto"
+access = "1h"

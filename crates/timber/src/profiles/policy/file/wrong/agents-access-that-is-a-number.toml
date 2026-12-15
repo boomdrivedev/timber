@@ -1,0 +1,7 @@
+# An access written as a number, and not as text.
+[installations.prod]
+channel = "stable"
+
+[installations.prod.agents]
+policy = "manual"
+access = 60

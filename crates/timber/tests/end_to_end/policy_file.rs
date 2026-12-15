@@ -221,8 +221,11 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
 /// target under its profile's one key, the target's
 /// settings as an inline table; what runs its apply as `runs`, one key
 /// naming it, and no `runs` where it names none; its address as
-/// `address`, and no `address` where it names none; and each channel one of
-/// them names that is not among `given`, declared manual.
+/// `address`, and no `address` where it names none; its rules for agents'
+/// acts, where it writes them, as `[installations.<name>.agents]` with
+/// `policy`, `approvers` where there are any and `access` where there is
+/// one, and nothing where it writes none; and each channel one of them
+/// names that is not among `given`, declared manual.
 fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> String {
     let mut text = String::new();
     let mut named: Vec<&ChannelName> = installations
@@ -269,6 +272,23 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
             text.push_str(&format!("address = {}\n", quoted(address.as_str())));
         }
         text.push('\n');
+        if let Some(agents) = &installation.agents {
+            text.push_str(&format!(
+                "[installations.{}.agents]\npolicy = {}\n",
+                installation.name,
+                quoted(&agents.policy.to_string())
+            ));
+            if !agents.approvers.is_empty() {
+                text.push_str(&format!(
+                    "approvers = {}\n",
+                    list(agents.approvers.iter().map(|a| a.as_str()))
+                ));
+            }
+            if let Some(access) = &agents.access {
+                text.push_str(&format!("access = {}\n", quoted(access.as_str())));
+            }
+            text.push('\n');
+        }
     }
     text
 }

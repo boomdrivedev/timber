@@ -1,6 +1,8 @@
 //! The policy's group: the claims an audience requires, the channels and
 //! the installations a policy declares, each at its address or none
-//! (an-installations-address-is-declared-in-its-policy), and its components
+//! (an-installations-address-is-declared-in-its-policy) and with its rules
+//! for agents' acts (an-agents-act-passes-its-installations-rules), and its
+//! components
 //! (a-version-belongs-to-a-declared-component,
 //! a-channel-is-its-component-and-its-name), each signer bound to the
 //! claims it may make as a policy keeps it
@@ -15,11 +17,11 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind,
-    Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
-    HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
-    PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId,
-    TargetProfile, TargetTable, Team,
+    AccessTime, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId,
+    ChannelName, Check, ClaimKind, Component, ComponentName, Declarations, DeclaredChannel,
+    DeclaredInstallation, Ecosystem, HeldChannel, InstallationAddress, InstallationName, MemberId,
+    NamedSigner, OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim,
+    Revision, Root, Seam, SignerId, TargetProfile, TargetTable, Team,
 };
 
 use crate::seams::{absent, unreadable};
@@ -115,8 +117,10 @@ pub trait PolicyRig: Rig {
 /// An installation as a repository declares it: its name, the channel it
 /// names, the signers it waits on where it waits, none where it moves on
 /// its own, its target, what runs its apply, none where it names none
-/// (an-apply-runs-wherever-the-operator-binds-it), and its address, none
-/// where it names none (an-installations-address-is-declared-in-its-policy).
+/// (an-apply-runs-wherever-the-operator-binds-it), its address, none
+/// where it names none (an-installations-address-is-declared-in-its-policy),
+/// and the rules for agents' acts it writes, none where it writes none
+/// (an-agents-act-passes-its-installations-rules).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declares {
     pub name: InstallationName,
@@ -125,14 +129,18 @@ pub struct Declares {
     pub target: Option<TargetTable>,
     pub applied_by: Option<AppliedBy>,
     pub address: Option<InstallationAddress>,
+    pub agents: Option<AgentRules>,
 }
 
 impl Declares {
     /// The installation as the policy answers it: following the channel it
     /// names where it moves on its own, and where it waits the channel
     /// made for it, named for it, waiting on its signers
-    /// (an-environment-that-waits-converges-only-by-a-promotion), and what
-    /// runs its apply and its address as declared.
+    /// (an-environment-that-waits-converges-only-by-a-promotion), what
+    /// runs its apply and its address as declared, and its rules for
+    /// agents' acts as written or, where it writes none, `manual` waiting
+    /// on its signers, naming none where it moves on its own
+    /// (an-agents-act-passes-its-installations-rules).
     pub fn answered(&self) -> DeclaredInstallation {
         let channel = match self.waits_on {
             Some(_) => ChannelName::new(self.name.as_str()),
@@ -146,6 +154,11 @@ impl Declares {
             target: self.target.clone(),
             applied_by: self.applied_by.clone(),
             address: self.address.clone(),
+            agents: self.agents.clone().unwrap_or_else(|| AgentRules {
+                policy: PromotionPolicy::Manual,
+                approvers: self.waits_on.clone().unwrap_or_default(),
+                access: None,
+            }),
         }
     }
 }
@@ -284,6 +297,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[131, 136],
             run: a_channels_followers_see_its_installations,
+        },
+        Scenario {
+            name: "each installation's rules for agents' acts",
+            plays: None,
+            cites: &[136],
+            run: installations_rules_for_agents_acts,
         },
     ]
 }
@@ -659,6 +678,7 @@ fn installations_declared(rig: &dyn PolicyRig) {
         ),
         applied_by: Some(AppliedBy::Kind("timber/apply".into())),
         address: Some(InstallationAddress::new("https://cache.acme.example")),
+        agents: None,
     };
     let prod = Declares {
         name: InstallationName::new("prod"),
@@ -667,6 +687,7 @@ fn installations_declared(rig: &dyn PolicyRig) {
         target: target("pulled", json!({ "at": { "place": "another" } })),
         applied_by: None,
         address: None,
+        agents: None,
     };
     // Declared in another order than the answer's, which is by name.
     let at = rig.installations(&[prod.clone(), cache.clone()]);
@@ -690,6 +711,7 @@ fn a_channels_followers_see_its_installations(rig: &dyn PolicyRig) {
         target: None,
         applied_by: None,
         address: None,
+        agents: None,
     };
     let seen = [
         InstallationName::new("staging"),
@@ -714,6 +736,57 @@ fn a_channels_followers_see_its_installations(rig: &dyn PolicyRig) {
         (seen_by("stable"), seen_by("beta")),
         (Some(seen.to_vec()), Some(vec![])),
         "the policy answered stable's and beta's followers other installations than it names, or not in its order: {listed:?}"
+    );
+}
+
+/// Each installation is answered with its rules for agents' acts: as
+/// written where it writes them, and where it writes none `manual`,
+/// waiting on its own approvers
+/// (an-agents-act-passes-its-installations-rules).
+fn installations_rules_for_agents_acts(rig: &dyn PolicyRig) {
+    let declares = |name: &str, channel: &str, waits_on: Option<Vec<Team>>| Declares {
+        name: InstallationName::new(name),
+        channel: ChannelName::new(channel),
+        waits_on,
+        target: None,
+        applied_by: None,
+        address: None,
+        agents: None,
+    };
+    let cache = Declares {
+        agents: Some(AgentRules {
+            policy: PromotionPolicy::Auto,
+            approvers: vec![],
+            access: None,
+        }),
+        ..declares("cache", "beta", None)
+    };
+    let stage = Declares {
+        agents: Some(AgentRules {
+            policy: PromotionPolicy::Manual,
+            approvers: vec![Team::new("@ops")],
+            access: Some(AccessTime::new("30m")),
+        }),
+        ..declares("stage", "beta", None)
+    };
+    let prod = declares("prod", "stable", Some(vec![Team::new("@release")]));
+    let at = rig.installations(&[cache.clone(), stage.clone(), prod.clone()]);
+    let answer = ok(rig.policy().installations(&at), "installations");
+    let rules: Vec<(&InstallationName, &AgentRules)> =
+        answer.iter().map(|i| (&i.name, &i.agents)).collect();
+    let manual_on_release = AgentRules {
+        policy: PromotionPolicy::Manual,
+        approvers: vec![Team::new("@release")],
+        access: None,
+    };
+    assert_eq!(
+        answer,
+        [cache.answered(), prod.answered(), stage.answered()],
+        "the policy answered other rules for agents' acts than each installation writes, or than manual on its approvers where it writes none: {rules:?}"
+    );
+    assert_eq!(
+        answer[1].agents, manual_on_release,
+        "prod, writing no rules, answered other rules for agents' acts than manual on @release: {rules:?}"
     );
 }
 
