@@ -319,7 +319,25 @@ pub(crate) fn cause() -> impl Strategy<Value = Cause> {
     prop_oneof![
         (revision(), digest()).prop_map(|(revision, index)| Cause::Publish { revision, index }),
         prop::collection::vec(digest(), 0..3).prop_map(Cause::Reports),
+        prop::collection::vec(digest(), 0..3).prop_map(Cause::Requirements),
     ]
+}
+
+/// A channel that waits: any version and index, a required claim, and a
+/// soak's time run where it ran.
+pub(crate) fn waits() -> impl Strategy<Value = Waits> {
+    (
+        version(),
+        digest(),
+        required_claim(),
+        proptest::option::of(any::<u64>()),
+    )
+        .prop_map(|(version, index, wanting, ran)| Waits {
+            version,
+            index,
+            wanting,
+            ran,
+        })
 }
 
 pub(crate) fn ran() -> impl Strategy<Value = Ran> {

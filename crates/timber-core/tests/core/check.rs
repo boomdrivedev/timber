@@ -782,7 +782,7 @@ proptest! {
                         channel.policy == PromotionPolicy::Auto && after.is_empty()
                     }
                     Some(Cause::Reports(_)) => !after.is_empty(),
-                    None => false,
+                    Some(Cause::Requirements(_)) | None => false,
                 };
                 let promoters = ids(&movers(promoters));
                 if !fits {

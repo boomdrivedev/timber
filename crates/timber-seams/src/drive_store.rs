@@ -71,14 +71,19 @@ impl std::fmt::Display for Asker {
 }
 
 /// What the policy's move moved on: the publish it follows, by its
-/// revision and the index its version resolved to, or the installations'
-/// reports, by their envelopes' digests in the order read
-/// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+/// revision and the index its version resolved to; the installations'
+/// reports, by their envelopes' digests in the order read; or the claims
+/// that met the channel's requirements, by their envelopes' digests, the
+/// bound channel's promotion to the version first and then each claim
+/// that met a requirement of the channel's own in the policy's order
+/// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause,
+/// stable-moves-once-every-requirement-of-its-policy-holds).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cause {
     Publish { revision: Revision, index: Digest },
     Reports(Vec<Digest>),
+    Requirements(Vec<Digest>),
 }
 
 /// The body of every promotion claim: the channel and the component,
@@ -779,6 +784,29 @@ mod tests {
             }}),
             "{body}"
         );
+    }
+
+    /// The policy's move on requirements reads back naming `ci` and the
+    /// claims that met them, a promotion, a test and a report, by their
+    /// digests in the order made.
+    #[test]
+    fn the_policys_move_on_requirements_reads_back_naming_ci_and_each_claim() {
+        let claims = vec![
+            Digest::of(b"beta's promotion to 1.4.1"),
+            Digest::of(b"e2e passed on staging"),
+            Digest::of(b"staging's report of 1.4.1"),
+        ];
+        let made = Promotion {
+            asker: Some(Asker::Ci),
+            cause: Some(Cause::Requirements(claims.clone())),
+            ..promotion()
+        };
+        let claim = made.claim(Revision::new("77b0e3d"));
+        let back = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap());
+        assert_eq!(back, Some(made.clone()));
+        let body = serde_json::to_value(&made).unwrap();
+        assert_eq!(body["asker"], "ci", "{body}");
+        assert_eq!(body["cause"], json!({ "requirements": claims }), "{body}");
     }
 
     #[test]

@@ -52,6 +52,36 @@ pub struct RequiredClaim {
     pub asked_of: AskedOf,
 }
 
+impl RequiredClaim {
+    /// The claim in its kind's words, without its signers: a verdict of
+    /// its check, a test of its suite on its installation, each part where
+    /// it names it, a report of its installation, and a soak, a report
+    /// naming a soak time, as `soak of <installation> for <soak time>`.
+    pub fn words(&self) -> String {
+        let mut words = match (&self.soak_time, &self.installation) {
+            (Some(soak), Some(installation)) => {
+                return format!("soak of {installation} for {soak}");
+            }
+            _ => self.kind.name().to_string(),
+        };
+        if let Some(check) = &self.check {
+            words.push_str(&format!(" of {check}"));
+        }
+        if let Some(suite) = &self.suite {
+            words.push_str(&format!(" of {suite}"));
+        }
+        if let Some(installation) = &self.installation {
+            let word = if self.kind == ClaimKind::Test {
+                "on"
+            } else {
+                "of"
+            };
+            words.push_str(&format!(" {word} {installation}"));
+        }
+        words
+    }
+}
+
 text! {
     /// A suite of tests, by the name its runner gives it, which a required
     /// test names where it asks for one suite

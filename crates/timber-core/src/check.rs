@@ -191,7 +191,7 @@ pub fn signers_for<'a>(
             let fits = match cause {
                 Some(Cause::Publish { .. }) => channel.moves_on_publish(),
                 Some(Cause::Reports(_)) => channel.moves_on_reports(),
-                None => false,
+                Some(Cause::Requirements(_)) | None => false,
             };
             if fits {
                 Ok(required.promoted_by())

@@ -629,6 +629,54 @@ impl fmt::Display for Source {
     }
 }
 
+/// A channel the policy's move judged and left where it is, since the
+/// version it judged wants a requirement that may yet hold: the version
+/// and the index it resolved to, the first claim in the policy's order it
+/// wants, and, for a soak, the seconds its installation has run the
+/// version or a later one since the soak's start, none where no report
+/// started it. Nothing is signed, appended or recorded for it, and its
+/// words say what it waits for (57,
+/// stable-moves-once-every-requirement-of-its-policy-holds).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waits {
+    pub version: crate::Version,
+    pub index: Digest,
+    pub wanting: RequiredClaim,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<u64>,
+}
+
+impl fmt::Display for Waits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "waits for {} ({}): {}",
+            self.version,
+            self.index,
+            self.wanting.words()
+        )?;
+        if self.wanting.soak_time.is_some() {
+            match self.ran {
+                Some(ran) => write!(f, ", which ran {}", time_run(ran))?,
+                None => f.write_str(", which no report started")?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A time run, in whole hours and minutes, as a soak time is written:
+/// `20h`, `20h 30m` or `45m`, and seconds under a minute.
+pub fn time_run(seconds: u64) -> String {
+    let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
+    match (hours, minutes) {
+        (0, 0) => format!("{seconds}s"),
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
+    }
+}
+
 fn list(items: impl IntoIterator<Item = impl fmt::Display>) -> String {
     let items: Vec<String> = items.into_iter().map(|i| i.to_string()).collect();
     if items.is_empty() {
@@ -856,6 +904,9 @@ impl fmt::Display for Why {
                         format!("the publish of {index} at {revision}")
                     }
                     Some(Cause::Reports(reports)) => format!("the reports {}", list(reports)),
+                    Some(Cause::Requirements(claims)) => {
+                        format!("the requirements {}", list(claims))
+                    }
                     None => "no cause".to_string(),
                 };
                 write!(
@@ -957,6 +1008,9 @@ impl fmt::Display for Why {
                     }
                     Some(Cause::Reports(reports)) => {
                         names.push(format!("the reports {} as its cause", list(reports)));
+                    }
+                    Some(Cause::Requirements(claims)) => {
+                        names.push(format!("the requirements {} as its cause", list(claims)));
                     }
                     None => {}
                 }
@@ -1092,6 +1146,25 @@ mod tests {
                     prop_assert!(json["refused"]["why"]["wanting"].get("installation").is_none());
                 }
             }
+        }
+
+        /// Every answer that a channel waits reads back from its JSON as
+        /// made, writing `ran` only where it names one, and its words name
+        /// the version, the index and the requirement, and for a soak the
+        /// time it ran or that no report started it (57).
+        #[test]
+        fn every_wait_reads_back_from_its_json(waits in arbitrary::waits()) {
+            let json = serde_json::to_value(&waits).unwrap();
+            prop_assert_eq!(json.get("ran").is_none(), waits.ran.is_none());
+            let text = waits.to_string();
+            let named = format!("waits for {} ({}): {}", waits.version, waits.index, waits.wanting.words());
+            prop_assert!(text.starts_with(&named), "{}", text);
+            if waits.wanting.soak_time.is_some() {
+                prop_assert!(text.contains(", which "), "{}", text);
+            } else {
+                prop_assert_eq!(&text, &named);
+            }
+            crate::round_trip(waits);
         }
 
         /// An answer that is not one, as a program reads it, names which
@@ -1252,5 +1325,105 @@ mod tests {
         assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(utc(1_709_251_199), "2024-02-29T23:59:59Z");
         assert_eq!(utc(1_709_251_200), "2024-03-01T00:00:00Z");
+    }
+
+    fn soak_of_staging() -> RequiredClaim {
+        RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(InstallationName::new("staging")),
+            suite: None,
+            soak_time: Some(crate::SoakTime::parse("48h").unwrap()),
+            signers: vec![],
+            asked_of: crate::AskedOf::Every,
+        }
+    }
+
+    /// `stable` waiting for `1.4.3` on a soak of `staging` for `48h` that
+    /// ran `20h` reads back the same, and its words name each; one no
+    /// report started says so, and a wait on a test names its suite and
+    /// installation (57).
+    #[test]
+    fn a_wait_reads_back_naming_its_version_its_soak_and_the_time_it_ran() {
+        let index = Digest::of(b"1.4.3's index");
+        let waits = Waits {
+            version: crate::Version::new("1.4.3"),
+            index: index.clone(),
+            wanting: soak_of_staging(),
+            ran: Some(20 * 3600),
+        };
+        let json = serde_json::to_value(&waits).unwrap();
+        assert_eq!(json["version"], "1.4.3", "{json}");
+        assert_eq!(json["wanting"]["installation"], "staging", "{json}");
+        assert_eq!(json["wanting"]["soak_time"], "48h", "{json}");
+        assert_eq!(json["ran"], 72000, "{json}");
+        crate::round_trip(waits.clone());
+        assert_eq!(
+            waits.to_string(),
+            format!("waits for 1.4.3 ({index}): soak of staging for 48h, which ran 20h")
+        );
+        let unstarted = Waits {
+            ran: None,
+            ..waits.clone()
+        };
+        assert!(serde_json::to_value(&unstarted)
+            .unwrap()
+            .get("ran")
+            .is_none());
+        assert_eq!(
+            unstarted.to_string(),
+            format!("waits for 1.4.3 ({index}): soak of staging for 48h, which no report started")
+        );
+        let tested = Waits {
+            wanting: RequiredClaim {
+                kind: ClaimKind::Test,
+                suite: Some(crate::Suite::new("smoke")),
+                installation: Some(InstallationName::new("us")),
+                soak_time: None,
+                ..soak_of_staging()
+            },
+            ran: None,
+            ..waits
+        };
+        assert_eq!(
+            tested.to_string(),
+            format!("waits for 1.4.3 ({index}): test of smoke on us")
+        );
+    }
+
+    #[test]
+    fn a_time_run_is_written_in_hours_and_minutes() {
+        for (seconds, words) in [
+            (72_000, "20h"),
+            (73_800, "20h 30m"),
+            (2_700, "45m"),
+            (59, "59s"),
+            (0, "0s"),
+            (180_000, "50h"),
+        ] {
+            assert_eq!(time_run(seconds), words);
+        }
+    }
+
+    /// The policy's move on requirements of a channel that moves on a
+    /// publish is refused naming the requirements, their digests and that
+    /// the channel moves on a publish.
+    #[test]
+    fn a_cause_of_requirements_is_worded_with_its_digests() {
+        let beta = ChannelId::new(None, crate::ChannelName::new("beta"));
+        let claims = vec![Digest::of(b"promotion"), Digest::of(b"report")];
+        let why = Why::CauseUnfit {
+            channel: beta,
+            cause: Some(Cause::Requirements(claims.clone())),
+            policy: PromotionPolicy::Auto,
+            after: vec![],
+        };
+        assert_eq!(
+            why.to_string(),
+            format!(
+                "the policy's move of beta names the requirements {}, {}, and beta is auto and moves on a publish",
+                claims[0], claims[1]
+            )
+        );
     }
 }
