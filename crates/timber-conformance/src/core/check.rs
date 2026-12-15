@@ -1950,7 +1950,7 @@ const DAY: u64 = 24 * HOUR;
 
 /// `staging`, of the world's one component, following `beta`, declared at
 /// main's head.
-fn staging_on_beta(world: &FakeWorld) {
+pub(crate) fn staging_on_beta(world: &FakeWorld) {
     let head = ok(world.history().head(&world.main), "main's head");
     world.fakes.policy.declares_at(
         &head,
@@ -1968,7 +1968,7 @@ fn staging_on_beta(world: &FakeWorld) {
 
 /// A soak of `staging` for `soak_time` by `deployer`, which may claim a
 /// report.
-fn soak_of_staging(soak_time: &str) -> RequiredClaim {
+pub(crate) fn soak_of_staging(soak_time: &str) -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Report,
         check: None,
@@ -1984,7 +1984,12 @@ fn soak_of_staging(soak_time: &str) -> RequiredClaim {
 /// `converged` and its apply five minutes before, signed by `deployer`
 /// and recorded through the drive store as an apply records it; its
 /// envelope.
-fn staging_reported(world: &FakeWorld, version: &str, index: &Digest, converged: u64) -> Envelope {
+pub(crate) fn staging_reported(
+    world: &FakeWorld,
+    version: &str,
+    index: &Digest,
+    converged: u64,
+) -> Envelope {
     let report = timber_core::Reported {
         installation: InstallationName::new("staging"),
         component: timber_seams::ComponentName::new("repository"),
