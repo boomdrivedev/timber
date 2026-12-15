@@ -1387,7 +1387,8 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
 // The installations' words
 
 /// The installation `name` of `component`, following `channel`, waiting
-/// on `approvers` where `waits`, with `target`.
+/// on `approvers` where `waits`, with `target`, writing no rules for
+/// agents' acts, so they wait as `manual` does on its `approvers`.
 fn installation(
     component: Option<&str>,
     name: &str,
@@ -1408,6 +1409,11 @@ fn installation(
         }),
         applied_by: None,
         address: None,
+        agents: AgentRules {
+            policy: PromotionPolicy::Manual,
+            approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
+            access: None,
+        },
     }
 }
 
@@ -1808,6 +1814,240 @@ fn an_address_beside_a_key_of_no_installation_refuses_that_key() {
             .is_some_and(|said| said.starts_with("[installations.site] names domain,")),
         "{unreadable:?}"
     );
+}
+
+// Requirement: An installation's `agents` holds its rules for agents'
+// acts
+
+/// `installation`, its agents' acts `policy`, waiting on `approvers`,
+/// with `access` (an-agents-act-passes-its-installations-rules).
+fn acting(
+    installation: DeclaredInstallation,
+    policy: PromotionPolicy,
+    approvers: &[&str],
+    access: Option<&str>,
+) -> DeclaredInstallation {
+    DeclaredInstallation {
+        agents: AgentRules {
+            policy,
+            approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
+            access: access.map(|a| AccessTime::parse(a).unwrap()),
+        },
+        ..installation
+    }
+}
+
+#[test]
+fn agents_auto_for_staging_of_a_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.control-plane.staging]\nchannel = \"beta\"\n\n\
+         [installations.control-plane.staging.agents]\npolicy = \"auto\"\n",
+        component("control-plane")
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(Some("control-plane"), "staging", "beta", false, &[], None),
+            PromotionPolicy::Auto,
+            &[],
+            None,
+        )])
+    );
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(sorted(givens(Some("control-plane")))),
+        "staging makes no channel"
+    );
+}
+
+#[test]
+fn agents_waiting_on_a_team_of_their_own() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.control-plane.production]\nchannel = \"stable\"\n\
+         policy = \"manual\"\napprovers = [\"@release\"]\n\n\
+         [installations.control-plane.production.agents]\npolicy = \"manual\"\n\
+         approvers = [\"@ops\"]\naccess = \"1h\"\n",
+        component("control-plane")
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(
+                Some("control-plane"),
+                "production",
+                "production",
+                true,
+                &["@release"],
+                None
+            ),
+            PromotionPolicy::Manual,
+            &["@ops"],
+            Some("1h"),
+        )])
+    );
+}
+
+#[test]
+fn agents_written_inline_read_as_a_table() {
+    let repo = Repo::new();
+    let inline =
+        repo.at("[installations.site]\nchannel = \"stable\"\nagents = { policy = \"auto\" }\n");
+    let table = repo.at("[installations.site]\nchannel = \"stable\"\n\n\
+         [installations.site.agents]\npolicy = \"auto\"\n");
+    let answered = repo.policy().installations(&inline);
+    assert_eq!(
+        answered,
+        Ok(vec![acting(
+            installation(None, "site", "stable", false, &[], None),
+            PromotionPolicy::Auto,
+            &[],
+            None,
+        )])
+    );
+    assert_eq!(answered, repo.policy().installations(&table));
+}
+
+#[test]
+fn agents_waiting_on_an_installation_that_moves_on_its_own() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"beta\"\n\n\
+         [installations.site.agents]\npolicy = \"manual\"\napprovers = [\"@ops\"]\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(None, "site", "beta", false, &[], None),
+            PromotionPolicy::Manual,
+            &["@ops"],
+            None,
+        )])
+    );
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(sorted(givens(None))),
+        "site makes no channel"
+    );
+}
+
+// Requirement: An installation that writes no rules for agents' acts
+// waits as manual does
+
+#[test]
+fn agents_unwritten_on_a_manual_installation_wait_on_its_approvers() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         approvers = [\"@release\"]\n",
+    );
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(
+        answered,
+        vec![acting(
+            installation(None, "prod", "prod", true, &["@release"], None),
+            PromotionPolicy::Manual,
+            &["@release"],
+            None,
+        )]
+    );
+}
+
+#[test]
+fn agents_unwritten_on_an_installation_that_moves_on_its_own_name_no_approver() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"beta\"\n");
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(answered[0].agents, AgentRules::default());
+    assert_eq!(
+        answered,
+        vec![acting(
+            installation(None, "site", "beta", false, &[], None),
+            PromotionPolicy::Manual,
+            &[],
+            None,
+        )]
+    );
+}
+
+#[test]
+fn agents_with_no_policy_are_manual() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"beta\"\n\n\
+         [installations.site.agents]\naccess = \"30m\"\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(None, "site", "beta", false, &[], None),
+            PromotionPolicy::Manual,
+            &[],
+            Some("30m"),
+        )])
+    );
+}
+
+#[test]
+fn agents_with_no_approver_take_the_installations() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         approvers = [\"@release\"]\n\n\
+         [installations.prod.agents]\npolicy = \"manual\"\naccess = \"15m\"\n",
+    );
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(None, "prod", "prod", true, &["@release"], None),
+            PromotionPolicy::Manual,
+            &["@release"],
+            Some("15m"),
+        )])
+    );
+}
+
+// Requirement: An `access` is one hour or less, carried as written
+
+/// The file declaring `prod`, manual on `@release`, its agents' acts
+/// `manual` with the access `access`.
+fn prod_with_access(access: &str) -> String {
+    format!(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         approvers = [\"@release\"]\n\n\
+         [installations.prod.agents]\npolicy = \"manual\"\naccess = \"{access}\"\n"
+    )
+}
+
+#[test]
+fn agents_access_is_carried_as_written() {
+    let repo = Repo::new();
+    for written in ["30m", "60m"] {
+        let at = repo.at(&prod_with_access(written));
+        let answered = repo.policy().installations(&at).unwrap();
+        assert_eq!(
+            answered[0].agents.access.as_ref().map(AccessTime::as_str),
+            Some(written),
+            "carried as written"
+        );
+    }
+    let at = repo.at(&prod_with_access("60m"));
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_ne!(
+        answered[0].agents.access.as_ref().map(AccessTime::as_str),
+        Some("1h"),
+        "60m never read as 1h"
+    );
+}
+
+#[test]
+fn agents_access_unwritten_is_none() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         approvers = [\"@release\"]\n\n\
+         [installations.prod.agents]\npolicy = \"manual\"\n",
+    );
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(answered[0].agents.access, None);
+    assert_eq!(answered[0].agents.policy, PromotionPolicy::Manual);
 }
 
 // Requirement: A channel names the installations its followers see

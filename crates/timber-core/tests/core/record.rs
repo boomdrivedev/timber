@@ -15,9 +15,9 @@ use crate::world::{self, build_of, output, store, World, HOST};
 use timber_core::{publish, rebuild, Ask, Published, RebuildAsk, RecordedAs, Reported, BOUND};
 use timber_fakes::{DriveStoreOp, FakeSigner};
 use timber_seams::{
-    Branch, ChannelId, ChannelName, ComponentName, DeclaredInstallation, Digest, DriveStore,
-    Envelope, InstallationName, InstallationReport, Name, Outcome, Publish, Record, Report,
-    Revision, SeamError, Signer, SignerId, Store, Version, Why,
+    AgentRules, Branch, ChannelId, ChannelName, ComponentName, DeclaredInstallation, Digest,
+    DriveStore, Envelope, InstallationName, InstallationReport, Name, Outcome, Publish, Record,
+    Report, Revision, SeamError, Signer, SignerId, Store, Version, Why,
 };
 
 /// Every publish the drive store holds, none where it holds none.
@@ -148,6 +148,7 @@ fn kept() -> Kept {
             target: None,
             applied_by: None,
             address: None,
+            agents: AgentRules::default(),
         },
     );
     let index = publishes[1].index.clone();

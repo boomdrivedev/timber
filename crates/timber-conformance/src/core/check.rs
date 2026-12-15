@@ -1008,6 +1008,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
             }),
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
     let target =
@@ -1212,6 +1213,7 @@ fn applied_on(world: &FakeWorld, channel: &ChannelId) -> (SeamResult<timber_core
             }),
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
     let target =
