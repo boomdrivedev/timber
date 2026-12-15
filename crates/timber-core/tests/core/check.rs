@@ -16,7 +16,7 @@ use timber_seams::{
     Version, Why,
 };
 
-fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
+pub(crate) fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
     NamedSigner {
         id: SignerId::new(id),
         verified_by: format!("{id}'s key"),
@@ -27,7 +27,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
     }
 }
 
-fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredClaim {
+pub(crate) fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
@@ -37,7 +37,7 @@ fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredCl
     }
 }
 
-fn provenance() -> RequiredClaim {
+pub(crate) fn provenance() -> RequiredClaim {
     wanted(
         ClaimKind::Provenance,
         named(HOST, &[ClaimKind::Provenance], &[]),
@@ -58,7 +58,7 @@ fn tested() -> RequiredClaim {
 }
 
 /// A channel's policy requiring `claims`, promoted by `main`.
-fn channel(claims: Vec<RequiredClaim>) -> Required {
+pub(crate) fn channel(claims: Vec<RequiredClaim>) -> Required {
     let main = named("main", &[ClaimKind::Promotion], &[]);
     Required::Channel {
         claims,
@@ -71,7 +71,7 @@ fn channel(claims: Vec<RequiredClaim>) -> Required {
 /// A world whose `lib` was published at its head, each output's build
 /// carrying the landing's passing `test`, the claims each version
 /// requires being `each_version`.
-fn published(each_version: Vec<RequiredClaim>) -> (World, Published) {
+pub(crate) fn published(each_version: Vec<RequiredClaim>) -> (World, Published) {
     let world = World::new();
     for o in ["lib-pack", "lib-docs"] {
         world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
@@ -132,13 +132,13 @@ fn named_version(version: &str) -> Subject {
     Subject::Named(Version::new(version))
 }
 
-fn count(world: &World, required: &Required) -> Count {
+pub(crate) fn count(world: &World, required: &Required) -> Count {
     judged(world, &named_version("0.2.0"), required)
         .expect("the check answered")
         .1
 }
 
-fn wanting(count: Count) -> (Digest, RequiredClaim, WhyWanting) {
+pub(crate) fn wanting(count: Count) -> (Digest, RequiredClaim, WhyWanting) {
     match count {
         Count::Wanting {
             artifact,
@@ -204,7 +204,13 @@ fn counts(world: &World) -> (usize, usize, usize) {
 
 /// A claim of `kind` about `subject` for the head, signed by `signer`
 /// and attached.
-fn attach(world: &World, subject: &Digest, kind: ClaimKind, signer: &str, body: serde_json::Value) {
+pub(crate) fn attach(
+    world: &World,
+    subject: &Digest,
+    kind: ClaimKind,
+    signer: &str,
+    body: serde_json::Value,
+) {
     let theirs = FakeSigner::new();
     theirs.hold(&SignerId::new(signer));
     let claim = Claim {
