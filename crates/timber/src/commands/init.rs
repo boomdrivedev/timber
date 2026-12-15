@@ -468,6 +468,133 @@ mod tests {
         assert_eq!(keys.asked(), [], "a key was asked to sign");
     }
 
+    // Requirement: The ledger holds no secret
+
+    /// `test` run with the resident kit's state folder on the kit's
+    /// blocking pool, where `ledger_local` runs its own runtime.
+    fn in_kit<T: Send + 'static>(test: impl FnOnce(PathBuf) -> T + Send + 'static) -> T {
+        weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
+            let state = kit.state().to_path_buf();
+            tokio::task::spawn_blocking(move || test(state))
+                .await
+                .expect("the test ran")
+        })
+    }
+
+    /// Every file under `folder`, by its path, with its bytes.
+    fn files_under(folder: &Path, found: &mut Vec<(PathBuf, Vec<u8>)>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files_under(&path, found);
+            } else {
+                found.push((path.clone(), std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+
+    #[test]
+    fn the_entries_init_writes_into_ledger_local_hold_no_byte_of_a_keys_file_but_its_public_half() {
+        in_kit(|state| {
+            let files = tempfile::TempDir::new().unwrap();
+            let keys = SoftKeys::new();
+            let mut halves = Vec::new();
+            for (name, soft) in [
+                ("a", SoftKey::new(SoftType::Ed25519Sk, 1)),
+                ("b", SoftKey::new(SoftType::EcdsaSk, 2)),
+            ] {
+                let file = files.path().join(name);
+                let secret = format!("the private half of {name}, which ssh-keygen alone reads");
+                std::fs::write(
+                    &file,
+                    format!(
+                        "-----BEGIN OPENSSH PRIVATE KEY-----\n{secret}\n-----END OPENSSH PRIVATE KEY-----\n"
+                    ),
+                )
+                .unwrap();
+                std::fs::write(
+                    weir_sign::public_key_path(&file),
+                    format!("{}\n", soft.line()),
+                )
+                .unwrap();
+                keys.add(&file, soft.clone());
+                halves.push((secret, soft.line()));
+            }
+            let (a, b) = (files.path().join("a"), files.path().join("b"));
+            let ledger = LocalLedger::at(&state);
+            let mut out = Vec::new();
+            let code = answer(
+                &args(a.to_str(), b.to_str(), false),
+                &ledger,
+                &keys,
+                &mut || None,
+                &mut out,
+            );
+            assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));
+            drop(ledger);
+
+            let entries = LocalLedger::at(&state).entries().unwrap();
+            let signed = |signature: &Sshsig| {
+                assert!(
+                    signature
+                        .as_str()
+                        .starts_with("-----BEGIN SSH SIGNATURE-----"),
+                    "{signature:?}"
+                );
+            };
+            let [first, second] = entries.as_slice() else {
+                panic!("ledger_local holds {entries:?}");
+            };
+            let KeyEvent::First { key, signature, .. } = &first.event else {
+                panic!("the first entry is {:?}", first.event);
+            };
+            assert_eq!(key, &halves[0].1);
+            signed(signature);
+            let KeyEvent::Later {
+                key,
+                signature,
+                possession,
+                ..
+            } = &second.event
+            else {
+                panic!("the second entry is {:?}", second.event);
+            };
+            assert_eq!(key, &halves[1].1);
+            signed(signature);
+            signed(possession);
+
+            let mut stored = Vec::new();
+            files_under(&state.join("stores/ledger_local"), &mut stored);
+            let holds = |bytes: &[u8], words: &str| {
+                bytes
+                    .windows(words.len())
+                    .any(|window| window == words.as_bytes())
+            };
+            for (_, public) in &halves {
+                assert!(
+                    stored
+                        .iter()
+                        .any(|(_, bytes)| holds(bytes, public.as_str())),
+                    "no file of ledger_local holds the public half {public}"
+                );
+            }
+            for (secret, _) in &halves {
+                for (path, bytes) in &stored {
+                    assert!(
+                        !holds(bytes, secret),
+                        "{} holds a byte of a private half",
+                        path.display()
+                    );
+                }
+                for entry in &entries {
+                    let text = serde_json::to_string(&entry.event).unwrap();
+                    assert!(!text.contains(secret.as_str()), "{text}");
+                    assert!(!text.contains("PRIVATE KEY"), "{text}");
+                }
+            }
+        });
+    }
+
     // Requirement: Init takes no repository and no drive
 
     #[test]
