@@ -4,6 +4,18 @@
 //! process holding it is waited for up to 30 seconds, and then the
 //! ledger answers unreadable naming `ledger_local`. The serving process
 //! does not lead it.
+//!
+//! The ledger an act's binding hands its core is held for each read and
+//! each append alone, and let go after each, so a command holds it for a
+//! store's head only from the head's read to its append, and never while
+//! it runs on after its write; the append is taken only after the head
+//! the caller read, so another writer between the two is refused and the
+//! core reads again (each-store-writes-its-signed-head-into-the-ledger).
+//! A read where the state folder holds no `stores/ledger_local/` answers
+//! no entry and makes none: only an append makes the store. A store's
+//! head is refused where an account's `host.toml` is in flume's
+//! configuration folder, since the host's earliest attach froze its
+//! ledger (a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -20,6 +32,7 @@ use weir_resident::store::{CommitError, OpenError, OpenStore};
 
 use super::map;
 use super::open::{self, STORE_ID};
+use crate::profiles::ledger::drive::open::Accounts;
 
 /// How long a command waits for the store that another process holds.
 pub const WAIT: Duration = Duration::from_secs(30);
@@ -62,12 +75,25 @@ impl Drop for Opened {
     }
 }
 
+/// How long a ledger holds its store: from its first operation until it
+/// is dropped, as a command that reads and appends key events holds it;
+/// or for each read and each append alone, as an act's core holds it for
+/// a store's head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Holding {
+    Command,
+    EachCall,
+}
+
 /// The ledger of the host's local trust domain, the store `ledger_local`
 /// of timber's state folder, opened at its first operation and held
-/// until it is dropped.
+/// until it is dropped, or for each operation alone; and flume's accounts
+/// folder, whose `host.toml` refuses a store's head.
 pub struct LocalLedger {
     state: PathBuf,
     wait: Duration,
+    holding: Holding,
+    accounts: Option<PathBuf>,
     opened: RefCell<Option<Opened>>,
 }
 
@@ -77,8 +103,29 @@ impl LocalLedger {
         LocalLedger {
             state: state.to_path_buf(),
             wait: WAIT,
+            holding: Holding::Command,
+            accounts: None,
             opened: RefCell::new(None),
         }
+    }
+
+    /// The ledger in timber's state folder `state` as an act's binding
+    /// hands it to its core: held for each read and each append alone,
+    /// and a store's head refused where an account's `host.toml` is in
+    /// `accounts`, flume's accounts folder.
+    pub fn each_call(state: &Path, accounts: Option<&Path>) -> LocalLedger {
+        LocalLedger {
+            holding: Holding::EachCall,
+            ..LocalLedger::at(state).attached_in(accounts)
+        }
+    }
+
+    /// The same ledger, refusing a store's head where an account's
+    /// `host.toml` is in `accounts`, flume's accounts folder, read as the
+    /// drive store's profile reads it.
+    pub fn attached_in(mut self, accounts: Option<&Path>) -> LocalLedger {
+        self.accounts = accounts.map(Path::to_path_buf);
+        self
     }
 
     /// The ledger of this host, in timber's state folder, which this
@@ -164,13 +211,25 @@ impl LocalLedger {
         }
     }
 
-    /// `act` over the store, opened at the first operation and held after.
+    /// `act` over the store, opened at the first operation and held after,
+    /// or shut once `act` answers where the ledger is held for each call.
     fn with_store<T>(&self, act: impl FnOnce(&Opened) -> SeamResult<T>) -> SeamResult<T> {
         let mut opened = self.opened.borrow_mut();
         if opened.is_none() {
             *opened = Some(self.open()?);
         }
-        act(opened.as_ref().expect("the store was opened"))
+        let answer = act(opened.as_ref().expect("the store was opened"));
+        if self.holding == Holding::EachCall {
+            *opened = None;
+        }
+        answer
+    }
+
+    /// The `host.toml` of an account in the accounts folder, the first in
+    /// the order of their folders' ids that reads as an attachment; none
+    /// where no account's does, or no accounts folder is given.
+    fn attachment(&self) -> Option<PathBuf> {
+        Accounts::at(self.accounts.as_deref()?).first_attachment()
     }
 
     /// Every entry the store holds, in order from the first, each event
@@ -235,7 +294,13 @@ fn row_of(row: &Map<String, Value>) -> Result<(u64, String, Value, Digest), Stri
 }
 
 impl Ledger for LocalLedger {
+    /// Every entry the store holds; none where the state folder holds no
+    /// `stores/ledger_local/` and the store is not open, with no folder
+    /// made.
     fn entries(&self) -> SeamResult<Vec<Entry>> {
+        if self.opened.borrow().is_none() && !self.folder().exists() {
+            return Ok(Vec::new());
+        }
         self.with_store(Self::read)
     }
 
@@ -243,8 +308,19 @@ impl Ledger for LocalLedger {
     /// only where `after` is the head the store holds; refused naming the
     /// head otherwise, and refused naming the event and why where the
     /// store's check of the event as the cloud speaks it refuses it, the
-    /// store holding none of it.
+    /// store holding none of it. A store's head is refused naming the
+    /// account's `host.toml` where one is in flume's accounts folder, with
+    /// the store not opened.
     fn append(&self, after: Option<&Head>, event: &KeyEvent) -> SeamResult<Entry> {
+        if let (KeyEvent::Head(_), Some(host_toml)) = (event, self.attachment()) {
+            return Err(Self::refused(
+                Why::Said,
+                Some(format!(
+                    "{} is on this host: the host's ledger takes no entry after its attach, and a store's head waits for the account's ledger",
+                    host_toml.display()
+                )),
+            ));
+        }
         self.with_store(|opened| {
             let entries = Self::read(opened)?;
             let head = head_of(&entries);

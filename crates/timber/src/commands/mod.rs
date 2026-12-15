@@ -8,6 +8,7 @@ pub mod apply;
 pub mod follow;
 pub mod init;
 pub mod keys;
+pub mod ledger;
 pub mod policy;
 pub mod promote;
 pub mod prune;

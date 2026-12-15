@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::path::Path;
 
+use timber_seams::domain::Tree;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReports,
     InstallationName, Ledger, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
@@ -147,6 +148,10 @@ impl Ledger for Alone {
 
     fn read(&self) -> SeamResult<Read> {
         self.with_keeper(|keeper| keeper.read_now())
+    }
+
+    fn tree(&self) -> SeamResult<Tree> {
+        self.with_keeper(|keeper| keeper.tree())
     }
 
     fn across(&self, roots: &[RepositoryName]) {

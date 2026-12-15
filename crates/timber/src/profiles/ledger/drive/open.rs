@@ -171,6 +171,22 @@ impl Accounts {
             })
     }
 
+    /// The first `host.toml` of the accounts, in the order of their
+    /// folders' ids, that reads as an attachment, whatever drives it
+    /// names: the host's attach; none where none does.
+    pub fn first_attachment(&self) -> Option<PathBuf> {
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
+            .ok()?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        folders.sort();
+        folders
+            .into_iter()
+            .map(|folder| folder.join(HOST_TOML))
+            .find(|path| matches!(weir_attach::read_attachment(path), Ok(Some(_))))
+    }
+
     /// What attaches `drive`'s store to its object, where a `host.toml`
     /// names it: none otherwise, and the store has no backend.
     pub fn attached(&self, drive: &DriveId) -> Option<Attached> {

@@ -69,10 +69,17 @@ weir-instance.workspace = true
 livestore.workspace = true
 livestore-schema.workspace = true
 livestore-sync.workspace = true
+livestore-sqlite.workspace = true
 # `timber init`'s signer of each owner key, ssh-keygen with no passphrase
 # program, through weir-sign's Keys, which the core asks
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 weir-sign.workspace = true
+# The host key's signed note of a store's head, a C2SP signed note with
+# one Ed25519 signature, which the tests of `verify --export` sign each
+# head of the exports they write by too, as the cloud's object signs one
+# (each-store-writes-its-signed-head-into-the-ledger).
+ed25519-dalek.workspace = true
+signed_note.workspace = true
 
 # The binary tier, the test program `end_to_end`: the tests that run the
 # binary or a real tool, `check-tools`, and the live runs, each under a
@@ -108,10 +115,6 @@ tempfile.workspace = true
 # own cryptography.
 passkey-authenticator.workspace = true
 passkey-crypto.workspace = true
-# The tests of `verify --export` sign each head of the exports they write
-# as the cloud's object signs one.
-ed25519-dalek.workspace = true
-signed_note.workspace = true
 
 [lib]
 doctest = false

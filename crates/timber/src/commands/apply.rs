@@ -52,10 +52,13 @@ pub struct ApplyArgs {
 pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let answer = ask(args, binding, at);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
-        json(out, &answer, drive)
+        json(out, &answer, drive, &warnings)
     } else {
-        text(out, &answer).and_then(|()| render::drive_line(out, drive))
+        text(out, &answer)
+            .and_then(|()| render::warning_lines(out, &warnings))
+            .and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
         Ok(applied) => render::exit(&applied.report),
@@ -82,9 +85,11 @@ fn json(
     out: &mut dyn Write,
     answer: &SeamResult<Applied>,
     drive: Option<&weir_resident::store::DriveId>,
+    warnings: &[String],
 ) -> io::Result<()> {
     let mut value = answer_json(answer);
     render::in_drive(&mut value, drive);
+    render::with_warnings(&mut value, warnings);
     render::document(out, &value)
 }
 

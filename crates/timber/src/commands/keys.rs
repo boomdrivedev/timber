@@ -550,6 +550,74 @@ mod tests {
         );
     }
 
+    /// The head of `timber_local` at size 3, its entry's root `root`, its
+    /// checkpoint's `signed_root`, signed by `by`.
+    fn store_head(root: [u8; 32], signed_root: [u8; 32], by: &SoftKey) -> KeyEvent {
+        use base64::Engine as _;
+        let host = "hst-21fe31dfa154a261626bf854046fd227";
+        let origin = timber_core::domain::origin("timber", "local", host);
+        let text = timber_verify::export::checkpoint_text(
+            &origin,
+            3,
+            timber_verify::export::TreeHash(signed_root),
+        );
+        KeyEvent::Head(timber_seams::domain::StoreHead {
+            store: "timber".into(),
+            drive: "local".into(),
+            host: host.into(),
+            size: 3,
+            root: timber_seams::domain::Root::new(
+                base64::engine::general_purpose::STANDARD.encode(root),
+            ),
+            checkpoint: by.sign_note(&text).unwrap(),
+            at: AT.into(),
+        })
+    }
+
+    // Requirement: timber keys passes over each store's head
+
+    /// A ledger of the owner's keys, the machine `deneb`'s key and three
+    /// heads, one that counts and two that count for nothing, lists the
+    /// owner and `deneb` as it would with no head, and no line and no
+    /// member of its JSON names a head (principal-keys: timber keys passes
+    /// over each store's head).
+    #[test]
+    fn timber_keys_lists_no_head_counted_or_not() {
+        let ledger = made();
+        with_spare(&ledger);
+        with_machine(&ledger, "deneb", &deneb().line(), None);
+        let (_, text) = ran(&ledger, false);
+        let (_, json) = ran(&ledger, true);
+        ledger.holds(store_head([3; 32], [3; 32], &deneb()));
+        ledger.holds(store_head([3; 32], [4; 32], &deneb()));
+        ledger.holds(store_head(
+            [3; 32],
+            [3; 32],
+            &SoftKey::new(SoftType::Plain, 6),
+        ));
+        let domain = domain_of(&ledger);
+        assert_eq!(domain.heads.len(), 1, "{:?}", domain.uncounted_heads);
+        assert_eq!(domain.uncounted_heads.len(), 2);
+        let (code, printed) = ran(&ledger, false);
+        assert_eq!(code, 0, "{printed}");
+        assert_eq!(printed, text, "a head changed timber keys' listing");
+        assert!(!printed.contains("entry 4"), "{printed}");
+        let (code, printed) = ran(&ledger, true);
+        assert_eq!(code, 0, "{printed}");
+        let value: Value = serde_json::from_str(&printed).unwrap();
+        let before: Value = serde_json::from_str(&json).unwrap();
+        let (domain, before) = (&value["value"]["domain"], &before["value"]["domain"]);
+        assert_eq!(
+            domain["principals"].as_array().map(Vec::len),
+            Some(2),
+            "{printed}"
+        );
+        assert_eq!(domain["principals"], before["principals"]);
+        assert_eq!(domain["uncounted"], serde_json::json!([]));
+        assert_eq!(domain.get("heads"), None, "{printed}");
+        assert_eq!(domain.get("uncounted_heads"), None, "{printed}");
+    }
+
     #[test]
     fn an_entry_that_counts_for_nothing_is_listed_with_why() {
         let ledger = made();

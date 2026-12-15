@@ -94,22 +94,22 @@ fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
 /// Two published versions of `lib` and their indexes.
-struct Two {
-    world: World,
-    first: Digest,
-    second: Digest,
+pub(crate) struct Two {
+    pub(crate) world: World,
+    pub(crate) first: Digest,
+    pub(crate) second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
 /// index carrying the gate's acceptance and the second signer's rebuild,
 /// the policy for `stable` requiring both, and the host's signer holding
 /// the gate's identity.
-fn two() -> Two {
+pub(crate) fn two() -> Two {
     let world = World::new();
     world.fakes.landing.land(&world.main, &world.start);
     for o in ["lib-pack", "lib-docs"] {
@@ -216,7 +216,7 @@ fn copy_of(store: &FakeStore) -> FakeStore {
     copy
 }
 
-fn ask(to: To) -> PromoteAsk {
+pub(crate) fn ask(to: To) -> PromoteAsk {
     PromoteAsk {
         branch: Branch::new("main"),
         component: Some(ComponentName::new("lib")),
@@ -227,7 +227,7 @@ fn ask(to: To) -> PromoteAsk {
     }
 }
 
-fn to(version: &str) -> To {
+pub(crate) fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
@@ -1005,6 +1005,9 @@ impl Ledger for Raced {
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
+    }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.inner.tree()
     }
 
     fn read(&self) -> SeamResult<timber_seams::Read> {

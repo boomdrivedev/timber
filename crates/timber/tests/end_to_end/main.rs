@@ -44,6 +44,7 @@ mod keys;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;
+mod ledger;
 mod nix_cache;
 mod npm_projection;
 mod npm_served;

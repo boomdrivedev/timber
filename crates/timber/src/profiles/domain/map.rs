@@ -11,11 +11,18 @@
 //! Each later event's head read is its `size` and `head`. A machine's
 //! event signed by a member, whose `by` is no digest, is answered by its
 //! name, as is every other event of the set, and counts for nothing.
+//!
+//! A store's head is `v1.HeadWritten`, each field as the head holds it,
+//! and every `v1.HeadWritten` reads back as a head, its checkpoint byte for
+//! byte; `v1.HourlyHeadWritten`, the store's object's in the cloud, is
+//! answered by its name
+//! (a-local-trust-domains-ledger-takes-the-clouds-one-ledger-schema,
+//! each-store-writes-its-signed-head-into-the-ledger).
 
-use timber_seams::domain::{Head, KeyEvent, KeyLine, Principal, Sshsig};
+use timber_seams::domain::{Head, KeyEvent, KeyLine, Principal, Root, Sshsig, StoreHead};
 use timber_seams::Digest;
 
-use super::events::{v2, Event};
+use super::events::{v1, v2, Event};
 
 /// The full name of the domain's first entry's event.
 pub const FIRST: &str = "v2.LocalDomainMade";
@@ -32,8 +39,18 @@ pub const MACHINE_REGISTERED: &str = "v2.MachineKeyRegistered";
 /// The full name of a machine's key's revocation.
 pub const MACHINE_REVOKED: &str = "v2.MachineKeyRevoked";
 
-/// Each event the profile maps to a key event.
-const MAPPED: [&str; 5] = [FIRST, LATER, REVOKED, MACHINE_REGISTERED, MACHINE_REVOKED];
+/// The full name of a store's head.
+pub const HEAD: &str = "v1.HeadWritten";
+
+/// Each event the profile maps to a key event or a store's head.
+const MAPPED: [&str; 6] = [
+    FIRST,
+    LATER,
+    REVOKED,
+    MACHINE_REGISTERED,
+    MACHINE_REVOKED,
+    HEAD,
+];
 
 /// The head an event's `size` and `head` name; the words why it reads as
 /// none.
@@ -105,6 +122,16 @@ pub fn key_event(
                 at: event.at,
             })
         }
+        Ok(Event::HeadWritten(event)) => Ok(KeyEvent::Head(StoreHead {
+            store: event.store.0,
+            drive: event.drive.0,
+            host: event.host.0,
+            size: u64::try_from(event.size)
+                .map_err(|_| format!("{name}'s size {} is below 0", event.size))?,
+            root: Root::new(event.root.0),
+            checkpoint: event.checkpoint,
+            at: event.at,
+        })),
         Ok(Event::MachineKeyRevoked(event)) => {
             let Ok(by) = Digest::parse(&event.by.0) else {
                 return Ok(unmapped(name));
@@ -242,6 +269,16 @@ pub fn published(event: &KeyEvent, domain: Option<&Digest>) -> Result<Event, Str
                 size,
             }))
         }
+        KeyEvent::Head(head) => Ok(Event::HeadWritten(v1::HeadWritten {
+            at: head.at.clone(),
+            checkpoint: head.checkpoint.clone(),
+            drive: v1::Drive(head.drive.clone()),
+            host: v1::Host(head.host.clone()),
+            root: v1::Root(head.root.as_str().to_string()),
+            size: i64::try_from(head.size)
+                .map_err(|_| format!("the head's size {} is past a size", head.size))?,
+            store: v1::Store(head.store.clone()),
+        })),
         KeyEvent::Unmapped { name } => Err(format!(
             "{name} is an event the profile does not map, and it writes none"
         )),

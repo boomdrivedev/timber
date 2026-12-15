@@ -620,3 +620,133 @@ fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
         other => panic!("verify answered {other:?}, not unreadable"),
     }
 }
+
+// Requirement: The host key signs a note as the host's own identity alone
+
+/// The text of a checkpoint of `origin` at size 3.
+fn checkpoint(origin: &str) -> String {
+    format!("{origin}\n3\nbQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=\n")
+}
+
+/// The answer's error, where it is one.
+fn error_of<T: std::fmt::Debug>(answer: SeamResult<T>) -> SeamError {
+    answer.expect_err("the answer is no error")
+}
+
+#[test]
+fn a_note_signed_as_the_host_verifies_by_a_c2sp_verifier_of_its_first_line() {
+    let dir = TempDir::new().unwrap();
+    let key = new_key();
+    let profile = host(&written(dir.path(), "host", &key));
+    let origin = "boomdrive.dev/timber/d1";
+    let text = checkpoint(origin);
+    let note = profile
+        .sign_note(&SignerId::new("host"), &text)
+        .expect("the note signed");
+    assert!(
+        note.starts_with(&format!("{text}\n\u{2014} {origin} ")),
+        "{note}"
+    );
+    let public = key.public_key().key_data().ed25519().unwrap().0;
+    let verifying = ed25519_dalek::VerifyingKey::from_bytes(&public).unwrap();
+    let verifier = signed_note::StandardVerifier::new(&signed_note::new_ed25519_verifier_key(
+        origin, &verifying,
+    ))
+    .unwrap();
+    let read = signed_note::Note::from_bytes(note.as_bytes()).unwrap();
+    let verified = read
+        .verify(&signed_note::VerifierList::new(vec![Box::new(verifier)]))
+        .expect("the note verifies under the key's public half");
+    assert_eq!(verified.0.len(), 1, "{verified:?}");
+    assert_eq!(read.text(), text.as_bytes());
+    let other = signed_note::StandardVerifier::new(&signed_note::new_ed25519_verifier_key(
+        "boomdrive.dev/timber/local",
+        &verifying,
+    ))
+    .unwrap();
+    assert!(read
+        .verify(&signed_note::VerifierList::new(vec![Box::new(other)]))
+        .is_err());
+}
+
+#[test]
+fn a_note_asked_as_another_reads_no_key() {
+    let dir = TempDir::new().unwrap();
+    let path = written(dir.path(), "host", &new_key());
+    // A read of the file would fail, so an answer that read it would say so.
+    mode(&path, 0o000);
+    let profile = host(&path);
+    let gate = SignerId::new("gate");
+    for answer in [
+        error_of(profile.note_key(&gate)),
+        error_of(profile.sign_note(&gate, &checkpoint("boomdrive.dev/timber/d1"))),
+    ] {
+        match answer {
+            SeamError::Absent(a) => assert_eq!(a.what, "identity gate"),
+            other => panic!("a note asked as gate answered {other:?}"),
+        }
+    }
+}
+
+// Requirement: The host key answers its note key from the key file
+
+#[test]
+fn the_note_key_is_the_key_files_public_half_with_no_comment() {
+    let dir = TempDir::new().unwrap();
+    let mut key = new_key();
+    key.set_comment("deneb");
+    let profile = host(&written(dir.path(), "host", &key));
+    let line = profile.note_key(&SignerId::new("host")).unwrap();
+    let public = ssh_key::PublicKey::new(key.public_key().key_data().clone(), "");
+    assert_eq!(line.as_str(), public.to_openssh().unwrap());
+    assert!(line.as_str().starts_with("ssh-ed25519 "), "{line}");
+    assert!(!line.as_str().contains("deneb"), "{line}");
+}
+
+#[test]
+fn a_note_key_of_a_key_others_may_read_is_refused_naming_its_mode() {
+    let dir = TempDir::new().unwrap();
+    let path = written(dir.path(), "host", &new_key());
+    mode(&path, 0o644);
+    let profile = host(&path);
+    let host_id = SignerId::new("host");
+    for answer in [
+        error_of(profile.note_key(&host_id)),
+        error_of(profile.sign_note(&host_id, &checkpoint("boomdrive.dev/timber/d1"))),
+    ] {
+        match answer {
+            SeamError::Refused(r) => {
+                let said = r.said.unwrap();
+                assert!(said.contains(&path.display().to_string()), "{said}");
+                assert!(said.contains("0644"), "{said}");
+                assert!(said.contains("chmod 600"), "{said}");
+            }
+            other => panic!("a note of a key others may read answered {other:?}"),
+        }
+    }
+}
+
+// Requirement: A note's sign makes no host key
+
+#[test]
+fn the_given_key_never_made_signs_no_note_and_makes_no_key() {
+    let dir = TempDir::new().unwrap();
+    let profile = given(dir.path());
+    let laptop = SignerId::new("laptop");
+    let path = dir.path().join("timber/signing");
+    for answer in [
+        error_of(profile.note_key(&laptop)),
+        error_of(profile.sign_note(&laptop, &checkpoint("boomdrive.dev/timber/d1"))),
+    ] {
+        match answer {
+            SeamError::Absent(a) => {
+                assert!(a.what.contains(&path.display().to_string()), "{}", a.what)
+            }
+            other => panic!("a note of a given key never made answered {other:?}"),
+        }
+    }
+    assert!(
+        !dir.path().join("timber").exists(),
+        "a note's sign made timber/"
+    );
+}

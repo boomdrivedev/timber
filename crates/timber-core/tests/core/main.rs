@@ -13,6 +13,7 @@ mod check;
 mod claim;
 mod domain;
 mod follow;
+mod heads;
 mod history;
 mod in_force;
 mod ledger;

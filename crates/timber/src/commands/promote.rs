@@ -86,18 +86,24 @@ pub fn run(
         let read = read_bundle(path);
         let member = read.as_ref().ok().map(member_of);
         let answer = read.and_then(|envelope| record(args, binding, at, envelope));
+        let warnings = render::warnings_of(binding);
         let _ = if args.json {
-            render::json_in(out, &answer, drive)
+            render::json_warned(out, &answer, drive, &warnings)
         } else {
-            text_signed(out, &answer, member.as_ref()).and_then(|()| render::drive_line(out, drive))
+            text_signed(out, &answer, member.as_ref())
+                .and_then(|()| render::warning_lines(out, &warnings))
+                .and_then(|()| render::drive_line(out, drive))
         };
         return render::exit(&answer);
     }
     let answer = ask(args, binding, at);
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
-        render::json_in(out, &answer, drive)
+        render::json_warned(out, &answer, drive, &warnings)
     } else {
-        asked_text(out, &answer).and_then(|()| render::drive_line(out, drive))
+        asked_text(out, &answer)
+            .and_then(|()| render::warning_lines(out, &warnings))
+            .and_then(|()| render::drive_line(out, drive))
     };
     render::exit(&answer)
 }

@@ -1721,13 +1721,16 @@ fn a_ci_jobs_promote_binds_no_signer_to_sign_and_its_follow_signs_as_main() {
     assert_eq!(follow.seams.signers.len(), 4);
 }
 
+/// A promote whose given host key's public half reads as no key still
+/// binds, signing no claim and binding no signer of its head, and makes
+/// no key; a publish's binding answers the public half unreadable.
 #[test]
-fn a_promote_with_no_file_reads_and_makes_no_host_key() {
+fn a_promote_with_no_file_and_an_unreadable_given_key_binds_and_makes_no_host_key() {
     let host = Host::new();
     let (repo, _) = committed(&host, None);
     profiles::store::layout::Layout::create(host.given_layout()).unwrap();
-    // A public half no read could parse, so a binding that read it would
-    // say so.
+    // A public half no read could parse, so a binding that relied on it
+    // would say so.
     let public = host
         .data()
         .join(format!("{}.pub", profiles::signer::HOST_KEY));
@@ -1738,6 +1741,10 @@ fn a_promote_with_no_file_reads_and_makes_no_host_key() {
         .unwrap_or_else(|not| panic!("promote bound nothing: {not}"));
     assert_eq!(promote.signer, None);
     assert_eq!(none_signs_as(&promote, "laptop"), VERIFY_ONLY);
+    assert!(
+        promote.seams.heads.signing().is_none(),
+        "a promote bound a head's signer by a key whose name reads as none"
+    );
     assert!(
         matches!(
             host.bind(&repo, For::Publish),
@@ -1774,4 +1781,79 @@ fn a_ci_jobs_sync_trusts_main_only_through_trust_and_asks_no_token() {
     let status = host.bind(host.dir.path(), For::Status).unwrap();
     assert_eq!(status.signer, None);
     assert_eq!(status.seams.signers.len(), 4);
+}
+
+// Requirement: Promote binds the host's signer to sign its store's head
+// alone; Each command that writes the drive's store binds the host's
+// signer for its head
+
+/// A promote on a host with no bindings file binds every signer a claim
+/// is signed by verify-only, so it signs no claim, and its heads the given
+/// host key, whose note's key, asked where no key is, makes none
+/// (host-bindings: Promote binds the host's signer to sign its store's
+/// head alone; command-line: Promote is bound by the drive's store and
+/// signs nothing but its store's head).
+#[test]
+fn a_promote_with_no_file_signs_no_claim_and_its_heads_make_no_host_key() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    let promote = promote(&host, &repo);
+    assert_eq!(promote.signer, None, "promote bound a signer of claims");
+    let (identity, signer) = promote
+        .seams
+        .heads
+        .signing()
+        .expect("promote binds the host's signer for its head");
+    assert_eq!(none_signs_as(&promote, identity.as_str()), VERIFY_ONLY);
+    match signer.note_key(identity) {
+        Err(SeamError::Absent(a)) => assert!(a.what.contains(profiles::signer::HOST_KEY), "{a:?}"),
+        other => panic!("the given key's note key answered {other:?}"),
+    }
+    assert!(
+        !host.data().join("timber/host").exists(),
+        "a promote's head made the given host key"
+    );
+}
+
+/// A rebuild on a host with no bindings file signs its store's head by
+/// the given host key a publish made, as the identity its public half
+/// names, and binds no signer of claims (host-bindings: Each command that
+/// writes the drive's store binds the host's signer for its head).
+#[test]
+fn a_rebuild_with_no_file_signs_its_head_by_the_given_host_key() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
+    let publish = host
+        .bind(&repo, For::Publish)
+        .unwrap_or_else(|not| panic!("publish bound nothing: {not}"));
+    let laptop = publish
+        .signer
+        .clone()
+        .expect("publish signs as the given key");
+    publish.seams.signers[0].sign(&claim(), &laptop).unwrap();
+    let public = fs::read_to_string(
+        host.data()
+            .join(format!("{}.pub", profiles::signer::HOST_KEY)),
+    )
+    .unwrap();
+
+    let rebuild = host
+        .bind(&repo, For::Rebuild)
+        .unwrap_or_else(|not| panic!("rebuild bound nothing: {not}"));
+    let (identity, signer) = rebuild
+        .seams
+        .heads
+        .signing()
+        .expect("rebuild binds the host's signer for its head");
+    assert_eq!(identity, &laptop);
+    let key = signer.note_key(identity).unwrap();
+    let words: Vec<&str> = public.split_whitespace().take(2).collect();
+    assert_eq!(key.as_str(), words.join(" "));
+    let origin = "boomdrive.dev/timber/local/hst-21fe31dfa154a261626bf854046fd227";
+    let text = format!("{origin}\n1\nbQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=\n");
+    let note = signer.sign_note(identity, &text).unwrap();
+    let head = timber_verify::export::HeadKey::from_openssh(key.as_str()).unwrap();
+    let read = timber_verify::export::read_head(&note, origin, &[head]);
+    assert_eq!(read.signed, Ok(()), "{note}");
 }

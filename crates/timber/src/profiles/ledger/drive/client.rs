@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
+use timber_seams::domain::Tree;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReports,
     InstallationName, Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
@@ -426,6 +427,10 @@ impl Ledger for Client {
         self.ask(false, Ask::Read)
     }
 
+    fn tree(&self) -> SeamResult<Tree> {
+        self.ask(false, Ask::Tree)
+    }
+
     fn across(&self, roots: &[RepositoryName]) {
         *self.roots.borrow_mut() = roots.to_vec();
     }
@@ -616,6 +621,12 @@ mod tests {
         };
         client.record(&Record::Refusal(refused.clone())).unwrap();
         assert_eq!(client.refusals().unwrap(), [refused]);
+        let tree = client.tree().unwrap();
+        assert_eq!(
+            (tree.store.as_str(), tree.drive.as_str(), tree.size),
+            ("timber", "local", 4),
+            "the serving process answered another tree"
+        );
         assert!(!client.holds_alone(), "the command opened the store");
         assert_eq!(leading.drives(), ["local"]);
         assert_eq!(starts.load(Ordering::SeqCst), 0);
@@ -663,9 +674,16 @@ mod tests {
         client.record(&Record::Policy(policy())).unwrap();
         assert!(client.holds_alone());
         assert_eq!(starts.load(Ordering::SeqCst), 0);
+        let tree = client.tree().unwrap();
+        assert_eq!(tree.size, 2, "the store held alone answered {tree:?}");
         drop(client);
         let (start, _) = counting();
         let again = Client::new(state.path(), &local(), &app(), &[], None, start);
+        assert_eq!(
+            again.tree().unwrap(),
+            tree,
+            "the store opened again answered another tree"
+        );
         assert_eq!(again.published(None).unwrap(), [linked("0.2.0")]);
         assert_eq!(again.policies().unwrap(), [policy()]);
         assert!(matches!(again.chain(&beta()), Err(SeamError::Absent(_))));

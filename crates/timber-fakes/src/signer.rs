@@ -5,7 +5,10 @@
 //! the signer's id, the payload's type and the payload, so a changed
 //! claim fails verify and no key is used; the run a signature was made in
 //! is carried in its material, which the signature does not cover, so a
-//! test can forge it.
+//! test can forge it. A note is signed by a plain key made in software
+//! that a test sets, as a C2SP signed note that verifies under the key's
+//! public half; where it sets none, a note is refused naming the
+//! identity.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,7 +18,8 @@ use timber_seams::{
     SeamError, SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
-use crate::Fake;
+use crate::{Fake, SoftKey};
+use timber_seams::domain::KeyLine;
 
 /// The fake signer's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +27,8 @@ pub enum SignerOp {
     Sign,
     Verify,
     Reads,
+    NoteKey,
+    SignNote,
 }
 
 /// The identity at hand, the identities that have expired, the
@@ -38,6 +44,7 @@ pub struct SignerState {
     runs: BTreeMap<SignerId, Option<Branch>>,
     stray: BTreeSet<SignerId>,
     members: BTreeMap<SignerId, (MemberId, Root)>,
+    note: Option<SoftKey>,
 }
 
 /// A signer in memory, with no cryptography.
@@ -97,6 +104,12 @@ impl FakeSigner {
         self.state()
             .members
             .insert(identity.clone(), (member.clone(), root.clone()));
+    }
+
+    /// The identity at hand signs each note with `key`, a plain key made
+    /// in software, from now.
+    pub fn note_with(&self, key: SoftKey) {
+        self.state().note = Some(key);
     }
 
     /// `identity` signs in no run from now, as a key does.
@@ -227,4 +240,61 @@ impl Signer for FakeSigner {
         })
         .unwrap_or(false)
     }
+
+    /// The fake signs a note with a plain Ed25519 key, as a host key does.
+    fn key_kind(&self) -> String {
+        "ssh-ed25519".into()
+    }
+
+    /// The plain key's line a test set, as the identity at hand alone:
+    /// absent naming another identity, and refused naming the identity
+    /// where the test set none.
+    fn note_key(&self, identity: &SignerId) -> SeamResult<KeyLine> {
+        let given = json!({ "identity": identity });
+        let what = format!("the note key of {identity}");
+        self.ask(SignerOp::NoteKey, given, what, |s, source| {
+            Ok(note_signer(s, identity, source)?.line())
+        })
+    }
+
+    /// `text` signed as a C2SP note by the plain key a test set, as the
+    /// identity at hand alone, refused as [`FakeSigner::note_key`] is.
+    fn sign_note(&self, identity: &SignerId, text: &str) -> SeamResult<String> {
+        let given = json!({ "identity": identity, "text": text });
+        let what = format!("the note of {identity}");
+        self.ask(SignerOp::SignNote, given, what, |s, source| {
+            let key = note_signer(s, identity, source)?;
+            key.sign_note(text).ok_or_else(|| {
+                SeamError::refused(
+                    source,
+                    Why::Said,
+                    Some(format!(
+                        "the identity {identity}'s key is a security key, which signs no note"
+                    )),
+                )
+            })
+        })
+    }
+}
+
+/// The key that signs a note as `identity`: the one a test set, where
+/// `identity` is at hand; absent naming another identity, refused naming
+/// the identity where the test set none.
+fn note_signer(
+    s: &SignerState,
+    identity: &SignerId,
+    source: &timber_seams::Source,
+) -> SeamResult<SoftKey> {
+    if s.identity.as_ref() != Some(identity) {
+        return Err(SeamError::absent(source, format!("identity {identity}")));
+    }
+    s.note.clone().ok_or_else(|| {
+        SeamError::refused(
+            source,
+            Why::Said,
+            Some(format!(
+                "the identity {identity} holds no key that signs a note"
+            )),
+        )
+    })
 }

@@ -679,6 +679,9 @@ impl timber_seams::Ledger for NoNotes {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.0.tree()
+    }
 
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.0.read()

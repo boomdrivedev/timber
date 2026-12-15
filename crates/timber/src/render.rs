@@ -57,15 +57,47 @@ pub fn json<T: Serialize>(out: &mut dyn Write, answer: &SeamResult<T>) -> io::Re
 
 /// `answer` as one JSON document, as [`json`] writes it, with the drive
 /// whose store the command read or recorded in as its member `drive`
-/// where its binding was made ([`in_drive`]).
-pub fn json_in<T: Serialize>(
+/// where its binding was made ([`in_drive`]), and the words of each
+/// store's head its writes left out of the ledger as its member
+/// `warnings` where there are any ([`with_warnings`]).
+pub fn json_warned<T: Serialize>(
     out: &mut dyn Write,
     answer: &SeamResult<T>,
     drive: Option<&DriveId>,
+    warnings: &[String],
 ) -> io::Result<()> {
     let mut value = answer_json(answer);
     in_drive(&mut value, drive);
+    with_warnings(&mut value, warnings);
     document(out, &value)
+}
+
+/// `warnings`, the words of each store's head an act's writes left out of
+/// the trust domain's ledger, set as the member `warnings` of its JSON
+/// document `value`; none where there are none
+/// (each-store-writes-its-signed-head-into-the-ledger).
+pub fn with_warnings(value: &mut Value, warnings: &[String]) {
+    if !warnings.is_empty() {
+        value["warnings"] = Value::from(warnings.to_vec());
+    }
+}
+
+/// Each of `warnings` on a line of its own after `warning: `, after an
+/// act's answer and before its drive's line.
+pub fn warning_lines(out: &mut dyn Write, warnings: &[String]) -> io::Result<()> {
+    for warning in warnings {
+        writeln!(out, "warning: {warning}")?;
+    }
+    Ok(())
+}
+
+/// The words of each store's head the act of `binding` left out of the
+/// ledger; none where no binding was made.
+pub fn warnings_of(binding: &SeamResult<crate::Binding>) -> Vec<String> {
+    binding
+        .as_ref()
+        .map(crate::Binding::head_warnings)
+        .unwrap_or_default()
 }
 
 /// `value`, one JSON document, written as every command writes one.

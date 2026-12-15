@@ -50,6 +50,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Subject};
+use crate::heads;
 use crate::ledger::{held, listed, promotion_of};
 use crate::{
     acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
@@ -239,7 +240,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
         ..Refusing::of(Act::Apply, ask.at)
     };
     let answer = applying(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams, answer, refusing)
 }
 
 /// The apply `ask` names, unrecorded, `refusing` naming what it learned.
@@ -552,6 +553,7 @@ fn reported(
         index: c.index.clone(),
         envelope: envelope.clone(),
     }))?;
+    heads::after(seams);
     seams.store.attach(c.index, &envelope)?;
     Ok(envelope.digest())
 }

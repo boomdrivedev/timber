@@ -18,12 +18,20 @@
 //! principal is the domain's owner, a person, or a machine, by its name,
 //! whose keys only the owner's key registers and revokes
 //! (only-an-owner-adds-or-revokes-a-machines-key).
+//!
+//! Beside the key events the ledger holds each store's head, as its tool
+//! signed it: the store, its drive, the host that wrote it, its tree's
+//! size and root, and its checkpoint as written
+//! (each-store-writes-its-signed-head-into-the-ledger). A head changes no
+//! principal's key events. A store's [`Tree`], its size and root as its
+//! log gives them, is what the drive store answers for its head.
 
+use std::cell::RefCell;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Digest, SeamResult};
+use crate::{Digest, SeamResult, Signer, SignerId};
 
 text! {
     /// A public key as one OpenSSH line, its type and the base64 of its
@@ -35,6 +43,38 @@ text! {
     /// An armored SSH signature, an `sshsig` as `ssh-keygen -Y sign`
     /// writes it, byte for byte, its line breaks among them.
     Sshsig
+}
+
+text! {
+    /// A store's tree's root, the 32 bytes of its SHA-256 hash in base64
+    /// with its padding, as a checkpoint writes it.
+    Root
+}
+
+/// A store's tree as its log gives it: the store's name, its drive, the
+/// number of events in its log and the root of the tree over their leaves
+/// (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tree {
+    pub store: String,
+    pub drive: String,
+    pub size: u64,
+    pub root: Root,
+}
+
+/// A store's head as its tool wrote it into the ledger: the store, its
+/// drive, the host that wrote it, by its id, its tree's size and root, the
+/// checkpoint as signed, a C2SP signed note, byte for byte, and when it
+/// was written (each-store-writes-its-signed-head-into-the-ledger).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreHead {
+    pub store: String,
+    pub drive: String,
+    pub host: String,
+    pub size: u64,
+    pub root: Root,
+    pub checkpoint: String,
+    pub at: String,
 }
 
 /// The head of a ledger: the number of its last entry and that entry's
@@ -86,9 +126,10 @@ impl fmt::Display for Principal {
 /// a machine's key registered or revoked, the machine by its name, after
 /// the machine's previous key event, none for its first registration, and
 /// the head read, signed by the owner whose id `by` is, a KMS key with
-/// its ARN (only-an-owner-adds-or-revokes-a-machines-key). An event of
-/// the published set that the profile does not map is answered by its
-/// name, and counts for nothing.
+/// its ARN (only-an-owner-adds-or-revokes-a-machines-key); or a store's
+/// head, which registers and revokes no key. An event of the published
+/// set that the profile does not map is answered by its name, and counts
+/// for nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum KeyEvent {
@@ -133,14 +174,15 @@ pub enum KeyEvent {
         signature: Sshsig,
         at: String,
     },
+    Head(StoreHead),
     Unmapped {
         name: String,
     },
 }
 
 impl KeyEvent {
-    /// The key the event registers or revokes; none for an event not
-    /// mapped.
+    /// The key the event registers or revokes; none for a store's head
+    /// or an event not mapped.
     pub fn key(&self) -> Option<&KeyLine> {
         match self {
             KeyEvent::First { key, .. }
@@ -148,7 +190,7 @@ impl KeyEvent {
             | KeyEvent::Revoked { key, .. }
             | KeyEvent::MachineRegistered { key, .. }
             | KeyEvent::MachineRevoked { key, .. } => Some(key),
-            KeyEvent::Unmapped { .. } => None,
+            KeyEvent::Head(_) | KeyEvent::Unmapped { .. } => None,
         }
     }
 }
@@ -168,6 +210,70 @@ impl Entry {
             number: self.number,
             leaf: self.leaf.clone(),
         }
+    }
+}
+
+/// What a binding keeps for the heads its act's writes leave in the
+/// ledger: the host's signer, which signs a store's head and nothing
+/// else through it, and the identity it signs as, none where the binding
+/// binds no signer for one; the binding's clock, which stamps each head
+/// with the moment it is written, so the core reads no clock; and the
+/// words of each head the act's writes left out, in order and each once,
+/// which the act's answer carries
+/// (each-store-writes-its-signed-head-into-the-ledger).
+pub struct Heads {
+    signing: Option<(SignerId, Box<dyn Signer>)>,
+    clock: fn() -> u64,
+    left_out: RefCell<Vec<String>>,
+}
+
+impl Heads {
+    /// Heads signed by `signing`'s signer as its identity, each stamped by
+    /// `clock`, in seconds since the Unix epoch.
+    pub fn new(signing: Option<(SignerId, Box<dyn Signer>)>, clock: fn() -> u64) -> Heads {
+        Heads {
+            signing,
+            clock,
+            left_out: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The identity a head is signed as and the signer that signs it,
+    /// none where the binding binds none.
+    pub fn signing(&self) -> Option<(&SignerId, &dyn Signer)> {
+        self.signing
+            .as_ref()
+            .map(|(identity, signer)| (identity, signer.as_ref()))
+    }
+
+    /// Heads signed by no one, which a binding that writes no store keeps.
+    pub fn none() -> Heads {
+        Heads::new(None, || 0)
+    }
+
+    /// The moment now, by the binding's clock.
+    pub fn now(&self) -> u64 {
+        (self.clock)()
+    }
+
+    /// `words`, why a head is not in the ledger, kept once.
+    pub fn left_out(&self, words: impl Into<String>) {
+        let words = words.into();
+        let mut left_out = self.left_out.borrow_mut();
+        if !left_out.contains(&words) {
+            left_out.push(words);
+        }
+    }
+
+    /// The words of each head left out, in order.
+    pub fn warnings(&self) -> Vec<String> {
+        self.left_out.borrow().clone()
+    }
+}
+
+impl Default for Heads {
+    fn default() -> Self {
+        Heads::none()
     }
 }
 
@@ -202,18 +308,23 @@ mod tests {
 
     proptest! {
         /// Each value that crosses the trust domain's ledger, an entry, a
-        /// key event, a head and a principal, reads back from its JSON as
-        /// written.
+        /// key event, a head, a principal, a store's head and a store's
+        /// tree, reads back from its JSON as written.
         #[test]
         fn each_value_of_the_ledger_reads_back_as_written(
             entry in arbitrary::domain_entry(),
             head in arbitrary::domain_head(),
             principal in arbitrary::principal(),
+            store_head in arbitrary::store_head(),
+            tree in arbitrary::tree(),
         ) {
             round_trip(entry.event.clone());
             round_trip(entry);
             round_trip(head);
             round_trip(principal);
+            round_trip(KeyEvent::Head(store_head.clone()));
+            round_trip(store_head);
+            round_trip(tree);
         }
     }
 
@@ -353,6 +464,43 @@ mod tests {
             Principal::Machine("deneb".into()).to_string(),
             "the machine deneb"
         );
+    }
+
+    /// An entry holding the head of `timber_local` at size 12, with its
+    /// checkpoint, reads back from its JSON as the same entry, its
+    /// checkpoint byte for byte, and registers no key (seam-contracts: A
+    /// store's head is an event of the trust domain's ledger).
+    #[test]
+    fn a_stores_head_reads_back_with_its_checkpoint_byte_for_byte() {
+        let origin = "boomdrive.dev/timber/local/hst-21fe31dfa154a261626bf854046fd227";
+        let root = "bQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=";
+        let checkpoint = format!(
+            "{origin}\n12\n{root}\n\n\u{2014} {origin} e1P7yWjsSf5FJsrDH6SYmyFird9EDqwZCP30Il3nDkj1h7GxNmXJ7kvcgG3mK8o1lxrGimvIu9m8xXBcvgyFF7n9bms=\n"
+        );
+        let entry = Entry {
+            number: 7,
+            leaf: Digest::of(b"the seventh entry"),
+            event: KeyEvent::Head(StoreHead {
+                store: "timber".into(),
+                drive: "local".into(),
+                host: "hst-21fe31dfa154a261626bf854046fd227".into(),
+                size: 12,
+                root: Root::new(root),
+                checkpoint: checkpoint.clone(),
+                at: "2026-12-15T10:00:00Z".into(),
+            }),
+        };
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!(json["event"]["kind"], "head", "{json}");
+        assert_eq!(json["event"]["size"], 12, "{json}");
+        assert_eq!(json["event"]["root"], root, "{json}");
+        let read: Entry = serde_json::from_str(&serde_json::to_string(&entry).unwrap()).unwrap();
+        let KeyEvent::Head(head) = &read.event else {
+            panic!("the entry read back as {read:?}");
+        };
+        assert_eq!(head.checkpoint.as_bytes(), checkpoint.as_bytes());
+        assert_eq!(read, entry);
+        assert_eq!(read.event.key(), None);
     }
 
     #[test]

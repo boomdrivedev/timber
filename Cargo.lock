@@ -5616,6 +5616,7 @@ dependencies = [
  "libc",
  "livestore",
  "livestore-schema",
+ "livestore-sqlite",
  "livestore-sync",
  "nodejs-semver",
  "p256 0.13.2",
@@ -5667,6 +5668,7 @@ dependencies = [
  "timber-core",
  "timber-fakes",
  "timber-seams",
+ "timber-verify",
  "weir-sign",
 ]
 
@@ -5675,6 +5677,7 @@ name = "timber-core"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "git-cliff-core",
  "git2",
  "glob",

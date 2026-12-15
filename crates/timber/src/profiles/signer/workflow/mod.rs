@@ -377,4 +377,10 @@ impl Signer for Workflow {
     fn reads(&self, listing: &NamedSigner) -> bool {
         means_workflow(&listing.verified_by)
     }
+
+    /// A workflow identity signs with a key its certificate binds for one
+    /// run, and no note.
+    fn key_kind(&self) -> String {
+        "a workflow identity's key".into()
+    }
 }

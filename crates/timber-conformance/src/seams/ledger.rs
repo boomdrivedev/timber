@@ -25,7 +25,12 @@
 //! recorded with none answered with none; and a publish recorded again
 //! with another link, held once with the first
 //! (timbers-records-are-events-of-its-store-for-each-drive,
-//! every-publish-signs-a-link-to-its-landing).
+//! every-publish-signs-a-link-to-its-landing); and the store's tree: a
+//! store of two writes answers its size and a root, a third write another
+//! size and another root, and a write that holds nothing new neither, and
+//! an empty store answers absent naming the store
+//! (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments,
+//! each-store-writes-its-signed-head-into-the-ledger).
 
 use timber_seams::{
     canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
@@ -64,6 +69,12 @@ pub trait LedgerRig: Rig {
     /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
     fn now(&self) -> u64 {
         super::host_now()
+    }
+
+    /// The drive of the store the ledger keeps, as its tree names it:
+    /// `local`, where the rig names no other.
+    fn drive(&self) -> String {
+        "local".into()
     }
 }
 
@@ -201,6 +212,18 @@ pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
             plays: None,
             cites: &[60, 61, 63],
             run: a_publish_recorded_again_with_another_link,
+        },
+        Scenario {
+            name: "a store's tree of two writes",
+            plays: None,
+            cites: &[61],
+            run: a_stores_tree_of_two_writes,
+        },
+        Scenario {
+            name: "an empty store's tree",
+            plays: None,
+            cites: &[61],
+            run: an_empty_stores_tree,
         },
     ]
 }
@@ -989,5 +1012,72 @@ fn a_publish_recorded_again_with_another_link(rig: &dyn LedgerRig) {
         ok(ledger.published(None), "every publish"),
         [first],
         "a publish recorded again with another link is not held once with the first"
+    );
+}
+
+/// A publish and a refusal recorded: the tree is the store `timber` of the
+/// rig's drive at size 2 with a root; the publish recorded again holds
+/// nothing new and leaves the tree as it was; a third write, a refusal,
+/// moves it to size 3 and another root (seam-contracts: The drive store
+/// answers its tree).
+fn a_stores_tree_of_two_writes(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = publish("lib", "0.2.0");
+    ok(
+        ledger.record(&Record::Publish(made.clone())),
+        "the record of a publish",
+    );
+    ok(
+        ledger.record(&Record::Refusal(refusal(rig))),
+        "the record of a refusal",
+    );
+    let two = ok(ledger.tree(), "the tree of two writes");
+    assert_eq!(two.store, "timber", "the tree names another store: {two:?}");
+    assert_eq!(
+        two.drive,
+        rig.drive(),
+        "the tree names another drive: {two:?}"
+    );
+    assert_eq!(
+        two.size, 2,
+        "the tree of two writes is of another size: {two:?}"
+    );
+    assert!(
+        !two.root.as_str().is_empty(),
+        "the tree has no root: {two:?}"
+    );
+    ok(
+        ledger.record(&Record::Publish(made)),
+        "the record of the publish again",
+    );
+    assert_eq!(
+        ok(ledger.tree(), "the tree after a record held already"),
+        two,
+        "a record held already moved the tree"
+    );
+    ok(
+        ledger.record(&Record::Refusal(refusal(rig))),
+        "the record of a second refusal",
+    );
+    let three = ok(ledger.tree(), "the tree of three writes");
+    assert_eq!(
+        three.size, 3,
+        "the tree of three writes is of another size: {three:?}"
+    );
+    assert_ne!(
+        three.root, two.root,
+        "a third write left the tree's root as it was"
+    );
+}
+
+/// A store that holds no event answers its tree absent, naming the store
+/// (seam-contracts: The drive store answers its tree).
+fn an_empty_stores_tree(rig: &dyn LedgerRig) {
+    let store = format!("timber_{}", rig.drive());
+    absent(
+        rig.ledger().tree(),
+        Seam::Ledger,
+        &store,
+        "the tree of an empty store",
     );
 }

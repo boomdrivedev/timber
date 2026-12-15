@@ -253,7 +253,7 @@ pub fn chain_of(document: &Document) -> Chained {
     let mut roots = BTreeMap::new();
     let Some(first) = document.events.first() else {
         let answer = if document.before.is_empty() {
-            roots.insert(0, Edge::default().root());
+            roots.insert(0, tree_root(&[]));
             Answer::Holds
         } else {
             Answer::Fails("it holds subtrees before its events, and no event".into())
@@ -313,6 +313,26 @@ pub fn chain_of(document: &Document) -> Chained {
         answer: Answer::Holds,
     };
     Chained { chain, roots }
+}
+
+/// The RFC 9162 root of the tree over `leaves`, in order: the empty
+/// tree's hash where there is none. It folds the leaves by the right edge
+/// that [`chain_of`] folds a store's events by, so a store's writer and
+/// every reader of its export compute one root
+/// (each-stores-log-is-proved-by-a-hash-tree).
+pub fn tree_root(leaves: &[TreeHash]) -> TreeHash {
+    let mut edge = Edge::default();
+    for leaf in leaves {
+        edge.push(*leaf);
+    }
+    edge.root()
+}
+
+/// The text of a C2SP checkpoint of `origin` at `size` with `root`: its
+/// origin, its size in decimal and its root in base64 with its padding,
+/// each on a line, as [`read_head`] reads one once it is signed.
+pub fn checkpoint_text(origin: &str, size: u64, root: TreeHash) -> String {
+    format!("{origin}\n{size}\n{}\n", STANDARD.encode(root.0))
 }
 
 /// The right edge of a store's tree: the root of each perfect subtree of
@@ -388,6 +408,47 @@ impl HeadKey {
     /// key name a head of that origin is signed under.
     pub fn verifier_key(&self, origin: &str) -> String {
         signed_note::new_ed25519_verifier_key(origin, &self.0)
+    }
+
+    /// The key whose public half `line` writes in OpenSSH's form,
+    /// `ssh-ed25519` and the base64 of its wire form, a comment after it
+    /// or none, as a machine's key stands in a trust domain's ledger; or
+    /// the words why it is none: a key of another type, or no such form.
+    pub fn from_openssh(line: &str) -> Result<HeadKey, String> {
+        const TYPE: &str = "ssh-ed25519";
+        let mut words = line.split_whitespace();
+        let (Some(kind), Some(blob)) = (words.next(), words.next()) else {
+            return Err(format!("`{line}` is no OpenSSH public key"));
+        };
+        if kind != TYPE {
+            return Err(format!(
+                "its key is of type {kind}, and a C2SP note is signed by an {TYPE} key alone"
+            ));
+        }
+        let wire = STANDARD
+            .decode(blob)
+            .map_err(|e| format!("`{line}`'s key is no base64: {e}"))?;
+        let mut rest = wire.as_slice();
+        let mut field = || -> Result<Vec<u8>, String> {
+            let (length, after) = rest
+                .split_first_chunk::<4>()
+                .ok_or_else(|| format!("`{line}`'s key ends early"))?;
+            let length = u32::from_be_bytes(*length) as usize;
+            let (value, after) = after
+                .split_at_checked(length)
+                .ok_or_else(|| format!("`{line}`'s key ends early"))?;
+            rest = after;
+            Ok(value.to_vec())
+        };
+        if field()? != TYPE.as_bytes() {
+            return Err(format!("`{line}`'s key names another type than {TYPE}"));
+        }
+        HeadKey::parse(&STANDARD.encode(field()?))
+    }
+
+    /// The key's 32 bytes.
+    pub fn bytes(&self) -> [u8; 32] {
+        self.0.to_bytes()
     }
 }
 
@@ -1450,6 +1511,64 @@ mod tests {
     fn head(origin: &str, size: u64, root: TreeHash, seed: [u8; 32]) -> String {
         let root = STANDARD.encode(root.0);
         signed(&format!("{origin}\n{size}\n{root}\n"), seed, origin)
+    }
+
+    /// An `ssh-ed25519` key line reads as the head key of its 32 bytes,
+    /// with a comment or none, and a key of another type or form is none.
+    #[test]
+    fn head_key_from_an_openssh_line() {
+        let key = signer(STAGE, TIMBER).0;
+        let mut wire = Vec::new();
+        for field in [&b"ssh-ed25519"[..], &key.bytes()[..]] {
+            wire.extend_from_slice(&(field.len() as u32).to_be_bytes());
+            wire.extend_from_slice(field);
+        }
+        let line = format!("ssh-ed25519 {}", STANDARD.encode(&wire));
+        assert_eq!(HeadKey::from_openssh(&line), Ok(key));
+        assert_eq!(HeadKey::from_openssh(&format!("{line} deneb")), Ok(key));
+        let other = HeadKey::from_openssh("ecdsa-sha2-nistp256 AAAAE2VjZHNh").unwrap_err();
+        assert!(other.contains("ecdsa-sha2-nistp256"), "{other}");
+        assert!(HeadKey::from_openssh("ssh-ed25519 AAAA").is_err());
+        assert!(HeadKey::from_openssh("ssh-ed25519").is_err());
+    }
+
+    /// The root that `tree_root` folds over the first n leaves of a run is
+    /// the root that `chain_of` gives the run at n, for each n from 1 to 9
+    /// (store-heads: A store's head is its log's size and root).
+    #[test]
+    fn tree_root_over_the_first_leaves_is_the_chains_root_at_their_size() {
+        let events = run(1, 9);
+        let leaves: Vec<_> = events.iter().map(leaf).collect();
+        let chained = chain_of(&document(events, Vec::new()));
+        assert_eq!(chained.chain.answer, Answer::Holds);
+        for size in 1..=9 {
+            assert_eq!(
+                tree_root(&leaves[..size]),
+                chained.roots[&(size as u64)],
+                "{size}"
+            );
+            assert_eq!(tree_root(&leaves[..size]), mth(&leaves[..size]), "{size}");
+        }
+        assert_eq!(tree_root(&[]), chained.roots[&0]);
+    }
+
+    /// A checkpoint's text, once signed under its origin, reads back by
+    /// `read_head` to its size and root, signed by its key (store-heads: A
+    /// head's checkpoint is a signed note of its store's origin).
+    #[test]
+    fn checkpoint_text_signed_reads_back_to_its_size_and_root() {
+        let origin = "boomdrive.dev/timber/d1";
+        let root = tree_root(&run(1, 3).iter().map(leaf).collect::<Vec<_>>());
+        let text = checkpoint_text(origin, 3, root);
+        assert_eq!(text, format!("{origin}\n3\n{}\n", STANDARD.encode(root.0)));
+        let (key, _) = signer(STAGE, origin);
+        let read = read_head(&signed(&text, STAGE, origin), origin, &[key]);
+        assert_eq!(read.size, Some(3));
+        assert_eq!(read.root, Some(root));
+        assert_eq!(read.signed, Ok(()));
+        let unsigned = read_head(&signed(&text, OTHER, origin), origin, &[key]);
+        assert_eq!(unsigned.size, Some(3));
+        assert!(unsigned.signed.is_err(), "{unsigned:?}");
     }
 
     const TIMBER: &str = "boomdrive.dev/TimberStore/timber_d1";

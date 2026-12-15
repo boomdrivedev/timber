@@ -5,7 +5,8 @@
 //! from 1 with a leaf of its own form, the SHA-256 of the canonical JSON
 //! of its number and its event, the same on every read and different
 //! between entries; it takes an append only after its head, refusing one
-//! after another head naming its head, and records every call. A test
+//! after another head naming its head, a store's head as a key event,
+//! and records every call. A test
 //! makes `entries` unreadable with its words through [`Fake::fault`],
 //! holds an entry no call wrote with [`FakeDomainLedger::holds`], as a
 //! ledger's store holds what another writer wrote, and cuts an entry in
@@ -236,6 +237,28 @@ impl SoftKey {
     /// The key's public half as one OpenSSH line, as the ledger holds it.
     pub fn line(&self) -> KeyLine {
         KeyLine::new(weir_sign::key_line(&self.public_key()))
+    }
+
+    /// `text` as a C2SP signed note by a plain key: the text, a blank
+    /// line, and one signature line under the key name that is the text's
+    /// first line, its key hash the first four bytes of the SHA-256 of
+    /// that name, a newline, the byte 1 and the key's 32 bytes, and its
+    /// signature Ed25519 over the text; none for a security key, whose
+    /// signature covers an authenticator's data and no note.
+    pub fn sign_note(&self, text: &str) -> Option<String> {
+        if self.made != SoftType::Plain {
+            return None;
+        }
+        let name = text.lines().next().unwrap_or_default();
+        let key = self.ed25519();
+        let mut hashed = Sha256::new();
+        hashed.update(name.as_bytes());
+        hashed.update(b"\n\x01");
+        hashed.update(key.verifying_key().as_bytes());
+        let mut signature = hashed.finalize()[..4].to_vec();
+        signature.extend_from_slice(&key.sign(text.as_bytes()).to_bytes());
+        let encoded = base64::engine::general_purpose::STANDARD.encode(signature);
+        Some(format!("{text}\n\u{2014} {name} {encoded}\n"))
     }
 
     /// The armored SSH signature of `act` in `namespace`, hashed with

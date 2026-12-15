@@ -1,0 +1,263 @@
+//! A store's signed head written into the host's trust domain's ledger
+//! after each write to timber's store for a drive, so the ledger orders
+//! every act against every key event and anchors the store
+//! (each-store-writes-its-signed-head-into-the-ledger,
+//! each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
+//!
+//! [`write`] takes design 7's order, each cheap check before a key is
+//! read: the domain read, where no domain whose first entry counts writes
+//! nothing and warns of none; the drive store's tree, where an empty store
+//! or a size the ledger's newest counted head of the store and drive
+//! reaches writes nothing; the key the host's signer signs a note with,
+//! and the machine whose standing key it is, where none is a warning that
+//! names the key and `timber keys add --machine`
+//! (only-an-owner-adds-or-revokes-a-machines-key); the host's id from the
+//! key's 32 bytes, `hst-` and the first 32 hexadecimal digits of their
+//! SHA-256, the form in which the cloud names a host by its key; the
+//! origin; the checkpoint, a C2SP checkpoint the signer signs as a note
+//! under it; and the append after the head read, read again and written
+//! once more where the ledger moved. A head that cannot be written leaves
+//! the act as it is and answers a warning naming why; the next write
+//! writes the head that covers it.
+
+use std::fmt;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use timber_seams::domain::{head_of, Entry, KeyEvent, KeyLine, StoreHead, Tree};
+use timber_seams::{utc, Digest, SeamError, Seams, Signer, SignerId, Why};
+use timber_verify::export::{checkpoint_text, HeadKey, TreeHash};
+
+use crate::domain::{self, Domain};
+
+/// The kind of the one key that signs a store's head.
+pub const HEAD_KEY: &str = "ssh-ed25519";
+
+/// Why a store's head is not in the ledger: the store, `timber_<drive>`,
+/// or timber's store where its drive was not read, and the words why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeadWarning {
+    pub store: String,
+    pub why: String,
+}
+
+impl fmt::Display for HeadWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the head of {} is not in the ledger: {}",
+            self.store, self.why
+        )
+    }
+}
+
+/// What a head's write answered: the head appended, as the entry the
+/// ledger holds it at; nothing, where no domain is, the store holds no
+/// event or the ledger holds its head already; or a warning naming why
+/// no head was written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wrote {
+    Head(Entry),
+    Nothing,
+    Warning(HeadWarning),
+}
+
+impl Wrote {
+    /// The warning, where the write answered one.
+    pub fn warning(&self) -> Option<&HeadWarning> {
+        match self {
+            Wrote::Warning(warning) => Some(warning),
+            _ => None,
+        }
+    }
+}
+
+/// The host's id from a head's signing key, `key`, an `ssh-ed25519` line:
+/// `hst-` and the first 32 lowercase hexadecimal digits of the SHA-256 of
+/// its 32 bytes; the words why where it is no such key.
+pub fn host_id(key: &KeyLine) -> Result<String, String> {
+    let key = HeadKey::from_openssh(key.as_str())?;
+    Ok(format!("hst-{}", &Digest::of(&key.bytes()).hex()[..32]))
+}
+
+/// The store's id the warnings name: `timber_<drive>`.
+fn store_id(tree: &Tree) -> String {
+    format!("{}_{}", tree.store, tree.drive)
+}
+
+/// The head of the store the binding's drive store keeps, written after
+/// one of the act's writes as the binding's heads sign it, at the
+/// moment its clock gives, its warning kept among the binding's: nothing
+/// where the binding signs no head. Each write of the drive store calls it
+/// once, after the write commits.
+pub fn after(seams: &Seams) -> Wrote {
+    let Some((identity, signer)) = seams.heads.signing() else {
+        return Wrote::Nothing;
+    };
+    let wrote = write(seams, signer, identity, seams.heads.now());
+    if let Some(warning) = wrote.warning() {
+        seams.heads.left_out(warning.to_string());
+    }
+    wrote
+}
+
+/// The head of the store the binding's drive store keeps, written into
+/// the host's trust domain's ledger as signed by `signer`, the host's
+/// signer, as `identity`, at `at`, in seconds since the Unix epoch.
+pub fn write(seams: &Seams, signer: &dyn Signer, identity: &SignerId, at: u64) -> Wrote {
+    match attempt(seams, signer, identity, at) {
+        Ok(Some(entry)) => Wrote::Head(entry),
+        Ok(None) => Wrote::Nothing,
+        Err(warning) => Wrote::Warning(warning),
+    }
+}
+
+/// One head's write: the head appended, none where nothing is to be
+/// written, or the warning why none was; a ledger moved between the read
+/// and the append read again and written once more.
+fn attempt(
+    seams: &Seams,
+    signer: &dyn Signer,
+    identity: &SignerId,
+    at: u64,
+) -> Result<Option<Entry>, HeadWarning> {
+    let Some((entries, domain)) = read(seams)? else {
+        return Ok(None);
+    };
+    match once(seams, signer, identity, at, &entries, &domain)? {
+        Written::Entry(entry) => Ok(Some(entry)),
+        Written::Nothing => Ok(None),
+        Written::Moved(tree) => {
+            let Some((entries, domain)) = read(seams)? else {
+                return Ok(None);
+            };
+            match once(seams, signer, identity, at, &entries, &domain)? {
+                Written::Entry(entry) => Ok(Some(entry)),
+                Written::Nothing => Ok(None),
+                Written::Moved(_) => Err(HeadWarning {
+                    store: store_id(&tree),
+                    why: "the ledger moved twice between its read and the head's append; the next write writes it".into(),
+                }),
+            }
+        }
+    }
+}
+
+/// What one pass of the write answered: the entry, nothing, or a ledger
+/// that moved past the head it read.
+enum Written {
+    Entry(Entry),
+    Nothing,
+    Moved(Tree),
+}
+
+/// The ledger's entries and the domain they give; none where the ledger
+/// holds no domain whose first entry counts; where the ledger cannot be
+/// read, a warning naming the store as the drive store's tree names it,
+/// and none where the store holds no event, which leaves no head to write.
+fn read(seams: &Seams) -> Result<Option<(Vec<Entry>, Domain)>, HeadWarning> {
+    let entries = match seams.domain.entries() {
+        Ok(entries) => entries,
+        Err(not) => {
+            let store = match seams.ledger.tree() {
+                Ok(tree) => store_id(&tree),
+                Err(SeamError::Absent(_)) => return Ok(None),
+                Err(_) => "timber's store".to_string(),
+            };
+            return Err(HeadWarning {
+                store,
+                why: not.to_string(),
+            });
+        }
+    };
+    match domain::read(&entries) {
+        Ok(Some(domain)) => Ok(Some((entries, domain))),
+        // No domain, or a first entry that counts for nothing: no domain
+        // stands, and nothing is written or warned of.
+        Ok(None) | Err(_) => Ok(None),
+    }
+}
+
+/// The head written once after the head `entries` give, in the domain
+/// they give.
+fn once(
+    seams: &Seams,
+    signer: &dyn Signer,
+    identity: &SignerId,
+    at: u64,
+    entries: &[Entry],
+    domain: &Domain,
+) -> Result<Written, HeadWarning> {
+    let tree = match seams.ledger.tree() {
+        Ok(tree) => tree,
+        Err(SeamError::Absent(_)) => return Ok(Written::Nothing),
+        Err(not) => {
+            return Err(HeadWarning {
+                store: "timber's store".into(),
+                why: not.to_string(),
+            })
+        }
+    };
+    if domain
+        .newest_head(&tree.store, &tree.drive)
+        .is_some_and(|held| held.size >= tree.size)
+    {
+        return Ok(Written::Nothing);
+    }
+    let warn = |why: String| HeadWarning {
+        store: store_id(&tree),
+        why,
+    };
+    let kind = signer.key_kind();
+    let key = match signer.note_key(identity) {
+        Ok(key) => key,
+        Err(_) if kind != HEAD_KEY => {
+            return Err(warn(format!(
+                "only an {HEAD_KEY} host key signs a store's head, and the host's signer's key is {kind}"
+            )))
+        }
+        Err(not) => return Err(warn(format!("the host's signer has no key to sign it: {not}"))),
+    };
+    if domain.machine_standing(&key).is_none() {
+        return Err(warn(format!(
+            "the host's key {} stands for no machine of the domain; an owner adds it with timber keys add --machine <name> --ssh-key <public half> --key <owner key>",
+            domain::fingerprint(&key)
+        )));
+    }
+    let host = host_id(&key).map_err(|why| warn(format!("the host's key {key} is none: {why}")))?;
+    let origin = domain::origin(&tree.store, &tree.drive, &host);
+    let root = root_of(&tree).map_err(warn)?;
+    let text = checkpoint_text(&origin, tree.size, root);
+    let checkpoint = signer
+        .sign_note(identity, &text)
+        .map_err(|not| warn(format!("the host's signer signed no checkpoint: {not}")))?;
+    let event = KeyEvent::Head(StoreHead {
+        store: tree.store.clone(),
+        drive: tree.drive.clone(),
+        host,
+        size: tree.size,
+        root: tree.root.clone(),
+        checkpoint,
+        at: utc(at),
+    });
+    match seams.domain.append(head_of(entries).as_ref(), &event) {
+        Ok(entry) => Ok(Written::Entry(entry)),
+        Err(SeamError::Refused(refusal)) if matches!(refusal.why, Why::NotLedgersHead { .. }) => {
+            Ok(Written::Moved(tree))
+        }
+        Err(not) => Err(warn(not.to_string())),
+    }
+}
+
+/// The tree's root as the 32 bytes its base64 writes; the words why it is
+/// none.
+fn root_of(tree: &Tree) -> Result<TreeHash, String> {
+    let bytes = STANDARD
+        .decode(tree.root.as_str())
+        .map_err(|e| format!("the store's root {} is no base64: {e}", tree.root))?;
+    let bytes: [u8; 32] = bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| format!("the store's root {} is not 32 bytes", tree.root))?;
+    Ok(TreeHash(bytes))
+}

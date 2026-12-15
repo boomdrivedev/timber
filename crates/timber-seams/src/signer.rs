@@ -6,7 +6,11 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Branch, Claim, Envelope, MemberId, NamedSigner, Revision, SeamResult, SignerId};
+use crate::domain::KeyLine;
+use crate::{
+    Branch, Claim, Envelope, MemberId, NamedSigner, Revision, Seam, SeamError, SeamResult,
+    SignerId, Source, Why, BOUND,
+};
 
 /// Which of the signers given made an attestation, whether its identity
 /// has expired since (a-lapsed-signers-signature-is-made-and-expired),
@@ -72,4 +76,42 @@ pub trait Signer {
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). It reads the
     /// listing's text alone: no file, no key and no service.
     fn reads(&self, listing: &NamedSigner) -> bool;
+
+    /// The kind of the key this profile signs with, as a refusal of a
+    /// note names it: its OpenSSH type, or the words of a key of none.
+    fn key_kind(&self) -> String {
+        "a key that signs no note".into()
+    }
+
+    /// The public half, in OpenSSH's form, of the key that signs a note as
+    /// `identity`, read at the moment of use, reading no secret into the
+    /// answer and making no key; absent naming `identity` where no such
+    /// key is at hand. A profile whose key is no Ed25519 key refuses,
+    /// naming its key's kind, by this default
+    /// (each-store-writes-its-signed-head-into-the-ledger).
+    fn note_key(&self, identity: &SignerId) -> SeamResult<KeyLine> {
+        let _ = identity;
+        Err(note_refused(&self.key_kind()))
+    }
+
+    /// `text` as a C2SP signed note, signed as `identity`: the text and
+    /// one Ed25519 signature under the key name that is its first line. A
+    /// profile whose key is no Ed25519 key refuses, naming its key's kind,
+    /// and signs nothing, by this default.
+    fn sign_note(&self, identity: &SignerId, text: &str) -> SeamResult<String> {
+        let _ = (identity, text);
+        Err(note_refused(&self.key_kind()))
+    }
+}
+
+/// The refusal of a note by a signer whose key is of `kind`, no Ed25519
+/// key: a C2SP note's signature is Ed25519.
+pub fn note_refused(kind: &str) -> SeamError {
+    SeamError::refused(
+        &Source::new(Seam::Signer, BOUND),
+        Why::Said,
+        Some(format!(
+            "its key is {kind}, and a C2SP note is signed by an Ed25519 key alone"
+        )),
+    )
 }
