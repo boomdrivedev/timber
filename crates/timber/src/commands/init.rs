@@ -15,8 +15,8 @@
 //!
 //! ```console
 //! $ timber init --key ~/.ssh/id_ed25519_sk
-//! touch your security key to sign the domain's first entry
 //! the file of your second security key, or nothing to add it later:
+//! touch your security key to sign the domain's first entry
 //! domain local sha256:9be0c1…
 //! owner sha256:9be0c1…
 //!   sk-ssh-ed25519@openssh.com  SHA256:Ab1…  entry 1
