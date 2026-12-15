@@ -673,3 +673,110 @@ fn a_revocation_and_each_machines_keys_read_back_from_ledger_local_as_written() 
         assert_eq!(read, [one, two, three, four, five]);
     });
 }
+
+// Requirement: A store's head is a v1.HeadWritten of the ledger
+
+/// The checkpoint of the head of `timber_local` at size 12, as a host
+/// signs one.
+const CHECKPOINT: &str = "boomdrive.dev/timber/local/hst-21fe31dfa154a261626bf854046fd227\n12\nbQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=\n\n\u{2014} boomdrive.dev/timber/local/hst-21fe31dfa154a261626bf854046fd227 W1/Q/kcZw59FIpJrpoik3X3sU+m40KRZWLnUvonK6mb4w71WLBiLcJK3C1K5oCTWpXtFZ14SF1TZokYCvfIkb/6mEyU=\n";
+
+/// The head of `timber_local` at size 12, with [`CHECKPOINT`].
+fn store_head() -> KeyEvent {
+    KeyEvent::Head(timber_seams::domain::StoreHead {
+        store: "timber".into(),
+        drive: "local".into(),
+        host: "hst-21fe31dfa154a261626bf854046fd227".into(),
+        size: 12,
+        root: timber_seams::domain::Root::new("bQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8="),
+        checkpoint: CHECKPOINT.into(),
+        at: "2026-12-15T10:00:00Z".into(),
+    })
+}
+
+/// A head appended after the domain's first entry reads back as that head
+/// once the ledger is opened anew, its checkpoint byte for byte, as the
+/// published `v1.HeadWritten`, and its leaf is the one that the check of a
+/// drive's export gives for the event as the store's log records it.
+#[test]
+fn a_head_appended_reads_back_as_written_once_the_ledger_is_opened_anew() {
+    kit::run(Setup::default(), |kit| async move {
+        let state = kit.state().to_path_buf();
+        let written = {
+            let state = state.clone();
+            tokio::task::spawn_blocking(move || {
+                let ledger = LocalLedger::at(&state);
+                let one = ledger.append(None, &first(1)).unwrap();
+                let head = ledger.append(Some(&one.head()), &store_head()).unwrap();
+                vec![one, head]
+            })
+            .await
+            .unwrap()
+        };
+        let read = {
+            let state = state.clone();
+            tokio::task::spawn_blocking(move || LocalLedger::at(&state).entries())
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(read, written);
+        assert_eq!(read[1].event, store_head());
+        let KeyEvent::Head(head) = &read[1].event else {
+            panic!("the head read back as {:?}", read[1].event);
+        };
+        assert_eq!(head.checkpoint.as_bytes(), CHECKPOINT.as_bytes());
+
+        let tasks = kit.tasks();
+        let store = open::open(kit.state(), tasks.tracker(), tasks.token().child_token())
+            .await
+            .unwrap();
+        let logged = store
+            .leader()
+            .unwrap()
+            .db()
+            .lock()
+            .unwrap()
+            .query_events(&livestore_sqlite::EventQuery::default())
+            .unwrap();
+        assert_eq!(logged[1].name, super::map::HEAD);
+        assert_eq!(logged[1].args["checkpoint"], json!(CHECKPOINT));
+        let expected = leaf(&timber_verify::export::Event {
+            number: 2,
+            parent: 1,
+            name: logged[1].name.clone(),
+            args: logged[1].args.clone(),
+            client: logged[1].client_id.clone(),
+            session: logged[1].session_id.clone(),
+        });
+        assert_eq!(read[1].leaf.to_string(), expected);
+        store.shut().await.unwrap();
+    });
+}
+
+/// `v1.HourlyHeadWritten`, the store's object's in the cloud, is answered
+/// by its name, and `v1.HeadWritten`'s example reads as a head.
+#[test]
+fn the_hourly_head_is_unmapped_and_the_published_head_reads_as_a_head() {
+    let domain = Digest::of(b"a domain");
+    let hourly = example("v1.HourlyHeadWritten", 0);
+    assert_eq!(
+        super::map::key_event("v1.HourlyHeadWritten", &hourly, &domain).unwrap(),
+        KeyEvent::Unmapped {
+            name: "v1.HourlyHeadWritten".into()
+        }
+    );
+    let published = example(super::map::HEAD, 1);
+    let KeyEvent::Head(head) =
+        super::map::key_event(super::map::HEAD, &published, &domain).unwrap()
+    else {
+        panic!("v1.HeadWritten's example read as no head");
+    };
+    assert_eq!(
+        (head.store.as_str(), head.drive.as_str(), head.size),
+        ("sluice", "local", 3)
+    );
+    assert_eq!(head.checkpoint, published["checkpoint"].as_str().unwrap());
+    let written = super::map::published(&KeyEvent::Head(head), Some(&domain)).unwrap();
+    assert_eq!(written.name(), super::map::HEAD);
+    assert_eq!(written.input().unwrap().args(), &published);
+}
