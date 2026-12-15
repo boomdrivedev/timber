@@ -11,7 +11,7 @@ use tempfile::TempDir;
 use timber_seams::{Claim, ClaimKind, Digest, Revision, Seam, SeamError, SeamResult, Source};
 
 use super::*;
-use crate::bindings::{self, For, KeeperPlace};
+use crate::bindings::{self, DriveStorePlace, For};
 use crate::profiles::store::layout::Layout;
 use crate::Binding;
 
@@ -33,7 +33,7 @@ fn key() -> KeyArn {
 
 /// The binding the bindings file `file` makes for `command` in the
 /// repository at `repository`, with no home and the data directory
-/// `data`: its keeper the drive `local`'s store in a state folder in
+/// `data`: its drive store the drive `local`'s store in a state folder in
 /// `dir`, starting no serving process, so no binding reads this process's
 /// `XDG_STATE_HOME`.
 fn binding_of(
@@ -49,10 +49,11 @@ fn binding_of(
         data.map(Path::as_os_str),
         repository,
         command,
-        &crate::profiles::ledger::drive::open::local(),
-        &KeeperPlace {
+        &crate::profiles::drive_store::drive::open::local(),
+        &DriveStorePlace {
             state: dir.join("state/timber"),
             accounts: None,
+            job: None,
             start: std::sync::Arc::new(|| panic!("a signer's test started a serving process")),
         },
     )

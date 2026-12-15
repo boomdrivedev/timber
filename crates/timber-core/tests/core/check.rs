@@ -7,12 +7,13 @@ use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::{Landed, Published};
-use timber_fakes::{FakeSigner, Fakes, LedgerOp, SignerOp, StoreOp};
+use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, InstallationName, Ledger,
-    MemberId, Moved, Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim,
-    Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Unbuilt, Version, Why,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, InstallationName,
+    MemberId, Moved, NamedSigner, Outcome, Promotion, PromotionPolicy, Ran, Required,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Team, Unbuilt,
+    Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -178,10 +179,10 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
         .map(|c| format!("store {:?}", c.op))
         .collect();
     writes.extend(
-        world.fakes.ledger.calls()[before.1..]
+        world.fakes.drive_store.calls()[before.1..]
             .iter()
-            .filter(|c| c.op != LedgerOp::Chain)
-            .map(|c| format!("ledger {:?}", c.op)),
+            .filter(|c| c.op != DriveStoreOp::Chain)
+            .map(|c| format!("drive store {:?}", c.op)),
     );
     writes.extend(
         world.fakes.signer.calls()[before.2..]
@@ -195,7 +196,7 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
 fn counts(world: &World) -> (usize, usize, usize) {
     (
         world.fakes.store.calls().len(),
-        world.fakes.ledger.calls().len(),
+        world.fakes.drive_store.calls().len(),
         world.fakes.signer.calls().len(),
     )
 }
@@ -624,10 +625,16 @@ fn claims_that_cannot_be_read_are_unreadable_naming_the_digest() {
 // Requirement: A move's signer is one the channel's policy names for its
 // kind
 
-fn declared(name: &str, moves: Moves) -> DeclaredChannel {
+/// `name` of `lib`, of `policy`, bound to `bound_to` where it names one,
+/// coming after no installation and taking no prerelease.
+fn declared(name: &str, policy: PromotionPolicy, bound_to: Option<&str>) -> DeclaredChannel {
     DeclaredChannel {
         channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name)),
-        moves,
+        policy,
+        bound_to: bound_to.map(ChannelName::new),
+        after: vec![],
+        prereleases: false,
+        followers_see: vec![],
     }
 }
 
@@ -649,20 +656,27 @@ fn ids(signers: &[NamedSigner]) -> Vec<SignerId> {
     signers.iter().map(|s| s.id.clone()).collect()
 }
 
-/// How a channel moves: on each publish, by a promotion alone, or bound
-/// to `first`, coming after the installations a mask names.
-fn moves() -> impl Strategy<Value = Moves> {
+/// `beta` of `lib` in each shape the policy file answers: auto and bound
+/// to none, taking prereleases or not; manual and bound to none; auto or
+/// manual and bound to `first`; or auto, bound to `first` and coming
+/// after the installations a mask names.
+fn moving() -> impl Strategy<Value = DeclaredChannel> {
+    let policy = prop_oneof![Just(PromotionPolicy::Auto), Just(PromotionPolicy::Manual)];
     prop_oneof![
-        any::<bool>().prop_map(|prereleases| Moves::EachPublish { prereleases }),
-        Just(Moves::Promotion),
-        (0..4u8).prop_map(|mask| Moves::Bound {
-            to: ChannelName::new("first"),
+        any::<bool>().prop_map(|prereleases| DeclaredChannel {
+            prereleases,
+            ..declared("beta", PromotionPolicy::Auto, None)
+        }),
+        Just(declared("beta", PromotionPolicy::Manual, None)),
+        policy.prop_map(|policy| declared("beta", policy, Some("first"))),
+        (1..4u8).prop_map(|mask| DeclaredChannel {
             after: ["first", "second"]
                 .iter()
                 .enumerate()
                 .filter(|(place, _)| mask & (1 << place) != 0)
                 .map(|(_, e)| InstallationName::new(*e))
                 .collect(),
+            ..declared("beta", PromotionPolicy::Auto, Some("first"))
         }),
     ]
 }
@@ -718,24 +732,25 @@ proptest! {
     /// A move counts only through the list its kind names: the policy's
     /// move through the channel's promoters, where its cause fits how the
     /// channel moves; a person's through its approvers, or each member
-    /// that may claim a promotion where it names none, and never for a
-    /// channel an `after` makes. Each refusal names the signer and who may
-    /// sign. A line's `require` adds no signer, and the approvers it names
-    /// narrow who signs a person's move
-    /// (a-moves-kind-names-the-list-its-signer-counts-through,
+    /// that may claim a promotion where it names none, none where it names
+    /// teams, whose members timber does not read, and never for a channel
+    /// an `after` makes. Each refusal names the signer and who may sign, or
+    /// the teams. A line's `require` adds no signer, and the approvers it
+    /// names narrow who signs a person's move
+    /// (a-gate-counts-an-approval-only-from-its-teams,
+    /// a-moves-kind-names-the-list-its-signer-counts-through,
     /// a-channels-line-narrows-who-asks-and-never-widens-who-signs).
     #[test]
     fn a_moves_signer_counts_only_through_the_list_its_kind_names(
-        moves in moves(),
+        channel in moving(),
         promoters in 0..16u8,
         may_promote in 0..16u8,
-        approvers in prop::option::of(0..16u8),
+        approvers in prop::option::of(prop::collection::vec("@[a-z]{1,4}", 1..3)),
         require in require(),
         signer in prop::sample::select(MOVERS.to_vec()),
         asker in asker(),
         cause in cause(),
     ) {
-        let channel = declared("beta", moves.clone());
         let required = |approvers: Approvers, require: Vec<RequiredClaim>| Required::Channel {
             claims: require,
             bound_to: None,
@@ -743,8 +758,8 @@ proptest! {
             approvers,
         };
         let none_named = Approvers::NoneNamed(movers(may_promote));
-        let line = match approvers {
-            Some(mask) => Approvers::Named(movers(mask & may_promote)),
+        let line = match &approvers {
+            Some(teams) => Approvers::Named(teams.iter().map(Team::new).collect()),
             None => none_named.clone(),
         };
         let signer = SignerId::new(signer);
@@ -753,23 +768,23 @@ proptest! {
         };
         let answered = answer(&required(line.clone(), require.clone()));
 
-        let after = match &moves {
-            Moves::Bound { after, .. } => after.clone(),
-            Moves::EachPublish { .. } | Moves::Promotion => vec![],
-        };
+        let after = channel.after.clone();
         let expected = match asker {
             Asker::Ci => {
-                let fits = match (&cause, &moves) {
-                    (Some(Cause::Publish { .. }), Moves::EachPublish { .. }) => true,
-                    (Some(Cause::Reports(_)), Moves::Bound { .. }) => !after.is_empty(),
-                    _ => false,
+                let fits = match &cause {
+                    Some(Cause::Publish { .. }) => {
+                        channel.policy == PromotionPolicy::Auto && after.is_empty()
+                    }
+                    Some(Cause::Reports(_)) => !after.is_empty(),
+                    None => false,
                 };
                 let promoters = ids(&movers(promoters));
                 if !fits {
                     Err(Why::CauseUnfit {
                         channel: channel.channel.clone(),
                         cause: cause.clone(),
-                        moves: moves.clone(),
+                        policy: channel.policy,
+                        after: after.clone(),
                     })
                 } else if promoters.contains(&signer) {
                     Ok(())
@@ -785,6 +800,10 @@ proptest! {
                 channel: channel.channel.clone(),
                 after,
             }),
+            Asker::Person if approvers.is_some() => Err(Why::NoTeamMember {
+                channel: channel.channel.clone(),
+                teams: line.named().unwrap_or_default().to_vec(),
+            }),
             Asker::Person => {
                 let approvers = ids(line.signers());
                 if approvers.contains(&signer) {
@@ -794,6 +813,7 @@ proptest! {
                         channel: channel.channel.clone(),
                         asker: signer.clone(),
                         approvers,
+                        waits: None,
                     })
                 }
             }
@@ -863,7 +883,7 @@ proptest! {
 fn a_persons_move_of_a_channel_bound_to_no_other_asks_the_build_record() {
     let (world, published) = published(vec![provenance()]);
     let (judging, _) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
-    let edge = declared("edge", Moves::Promotion);
+    let edge = declared("edge", PromotionPolicy::Manual, None);
     let before = counts(&world);
     let Err(SeamError::Refused(r)) = judging.built_for(
         &world.fakes.seams(),
@@ -910,13 +930,7 @@ fn a_persons_move_of_a_channel_bound_to_no_other_asks_the_build_record() {
 fn a_bound_channels_person_move_asks_no_build_record() {
     let (world, _) = published(vec![provenance()]);
     let (judging, _) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
-    let stable = declared(
-        "stable",
-        Moves::Bound {
-            to: ChannelName::new("beta"),
-            after: vec![],
-        },
-    );
+    let stable = declared("stable", PromotionPolicy::Manual, Some("beta"));
     let before = world.fakes.signer.calls().len();
     assert_eq!(
         judging.built_for(
@@ -1000,25 +1014,106 @@ proptest! {
     }
 }
 
+/// `stable` of `lib`, of `policy`, bound to `beta`, promoted by `ci`.
+fn stable_of(policy: PromotionPolicy) -> (DeclaredChannel, Required) {
+    (
+        declared("stable", policy, Some("beta")),
+        Required::Channel {
+            claims: vec![],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![named("ci", &[ClaimKind::Promotion], &[])],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    )
+}
+
+fn a_publish() -> Cause {
+    Cause::Publish {
+        revision: Revision::new("4f2a9c1"),
+        index: Digest::of(b"0.2.0's index"),
+    }
+}
+
+/// A `ci` head of `stable`, auto and bound to `beta`, naming a publish
+/// as its cause, is counted through `stable`'s promoters, and one signed
+/// by no promoter is refused naming them
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+/// a-channel-move-is-signed-by-whoever-makes-it).
+#[test]
+fn the_policys_move_of_an_auto_channel_bound_to_another_counts_through_its_promoters() {
+    let (stable, required) = stable_of(PromotionPolicy::Auto);
+    let publish = a_publish();
+    assert_eq!(
+        why(check::may_sign(
+            &stable,
+            &required,
+            &SignerId::new("ci"),
+            Asker::Ci,
+            Some(&publish)
+        )),
+        Ok(())
+    );
+    assert_eq!(
+        why(check::may_sign(
+            &stable,
+            &required,
+            &SignerId::new("box"),
+            Asker::Ci,
+            Some(&publish)
+        )),
+        Err(Why::NotPromoter {
+            channel: stable.channel.clone(),
+            signer: SignerId::new("box"),
+            promoters: vec![SignerId::new("ci")],
+        })
+    );
+}
+
+/// A `ci` head of a manual `stable` naming a publish as its cause is
+/// refused naming the cause and that `stable` is manual, though one of
+/// its promoters signed it: a person's move alone moves a manual channel
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
+#[test]
+fn the_policys_move_of_a_manual_channel_is_refused_naming_its_cause() {
+    let (stable, required) = stable_of(PromotionPolicy::Manual);
+    let publish = a_publish();
+    let refused = why(check::may_sign(
+        &stable,
+        &required,
+        &SignerId::new("ci"),
+        Asker::Ci,
+        Some(&publish),
+    ))
+    .unwrap_err();
+    assert_eq!(
+        refused,
+        Why::CauseUnfit {
+            channel: stable.channel.clone(),
+            cause: Some(publish),
+            policy: PromotionPolicy::Manual,
+            after: vec![],
+        }
+    );
+    let words = refused.to_string();
+    assert!(
+        words.contains("the publish of") && words.contains("lib/stable is manual"),
+        "{words}"
+    );
+}
+
 // Requirement: A bound channel's move is to a version its bound channel
 // held
 
 /// `stable`, bound to `beta`.
 fn stable_bound_to_beta() -> DeclaredChannel {
-    declared(
-        "stable",
-        Moves::Bound {
-            to: ChannelName::new("beta"),
-            after: vec![],
-        },
-    )
+    declared("stable", PromotionPolicy::Manual, Some("beta"))
 }
 
 fn lib_beta() -> ChannelId {
     ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"))
 }
 
-/// `beta`'s chain in the ledger moved to each of `versions` in turn, each
+/// `beta`'s chain in the drive store moved to each of `versions` in turn, each
 /// promotion naming `asker`'s kind, or none as a move made before the
 /// kinds were named, signed by `ci` as the fake signer signs and appended
 /// after the one before it.
@@ -1044,9 +1139,9 @@ fn beta_moved_to(fakes: &Fakes, versions: &[&str], asker: Option<Asker>) {
             .expect("the fake signer signs a held identity");
         head = Some(
             fakes
-                .ledger
+                .drive_store
                 .append(&lib_beta(), &envelope, head.as_ref())
-                .expect("the fake ledger appends after its head"),
+                .expect("the fake drive store appends after its head"),
         );
         from = Some(version);
     }
@@ -1054,7 +1149,7 @@ fn beta_moved_to(fakes: &Fakes, versions: &[&str], asker: Option<Asker>) {
 
 fn held_by_stable(fakes: &Fakes, version: &str) -> SeamResult<()> {
     check::held_by(
-        &fakes.ledger,
+        &fakes.drive_store,
         &stable_bound_to_beta(),
         &Digest::of(version.as_bytes()),
     )
@@ -1082,16 +1177,16 @@ proptest! {
     ) {
         let fakes = Fakes::new();
         beta_moved_to(&fakes, &moved, asker);
-        let before = fakes.ledger.calls().len();
+        let before = fakes.drive_store.calls().len();
         if !bound {
             let answer = check::held_by(
-                &fakes.ledger,
-                &declared("stable", Moves::Promotion),
+                &fakes.drive_store,
+                &declared("stable", PromotionPolicy::Manual, None),
                 &Digest::of(asked.as_bytes()),
             );
             prop_assert_eq!(answer, Ok(()));
             prop_assert!(
-                fakes.ledger.calls()[before..].iter().all(|c| c.op != LedgerOp::Chain),
+                fakes.drive_store.calls()[before..].iter().all(|c| c.op != DriveStoreOp::Chain),
                 "a chain was read for a channel bound to none"
             );
         } else if moved.contains(&asked) {
@@ -1107,12 +1202,12 @@ fn a_bound_channels_chain_answered_as_last_read_serves() {
     let fakes = Fakes::new();
     beta_moved_to(&fakes, &["0.2.0"], Some(Asker::Ci));
     fakes
-        .ledger
+        .drive_store
         .chain(&lib_beta())
         .expect("beta's chain is read once from the source");
-    fakes.ledger.unreachable("ref unreadable");
+    fakes.drive_store.unreachable("ref unreadable");
     assert!(matches!(
-        fakes.ledger.chain(&lib_beta()).map(|c| c.read),
+        fakes.drive_store.chain(&lib_beta()).map(|c| c.read),
         Ok(timber_seams::Read::Kept { .. })
     ));
     assert_eq!(held_by_stable(&fakes, "0.2.0"), Ok(()));

@@ -19,10 +19,8 @@
               "component": "app",
               "name": "beta"
             },
-            "moves": {
-              "by": "each_publish",
-              "prereleases": true
-            },
+            "policy": "auto",
+            "prereleases": true,
             "at": {
               "answer": "ok",
               "value": {
@@ -137,14 +135,12 @@
               "component": "app",
               "name": "stable"
             },
-            "moves": {
-              "by": "promotion"
-            },
+            "policy": "manual",
             "at": {
               "answer": "refused",
               "refused": {
                 "source": {
-                  "seam": "ledger",
+                  "seam": "drive_store",
                   "profile": "drive, timber_local"
                 },
                 "why": {
@@ -156,7 +152,7 @@
                     ]
                   }
                 },
-                "said": "error: two claims name one predecessor\n\tsee the ledger's \u001b[31mlog\u001b[0m\n"
+                "said": "error: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n"
               }
             },
             "notes": []
@@ -166,10 +162,8 @@
               "component": "app",
               "name": "edge"
             },
-            "moves": {
-              "by": "bound",
-              "to": "beta"
-            },
+            "policy": "manual",
+            "bound_to": "beta",
             "at": {
               "answer": "ok",
               "value": {
@@ -189,15 +183,12 @@
               "component": "app",
               "name": "nightly"
             },
-            "moves": {
-              "by": "each_publish",
-              "prereleases": false
-            },
+            "policy": "auto",
             "at": {
               "answer": "absent",
               "absent": {
                 "source": {
-                  "seam": "ledger",
+                  "seam": "drive_store",
                   "profile": "drive, timber_local"
                 },
                 "what": "chain of app/nightly"
@@ -210,14 +201,12 @@
               "component": "app",
               "name": "canary"
             },
-            "moves": {
-              "by": "promotion"
-            },
+            "policy": "manual",
             "at": {
               "answer": "unreadable",
               "unreadable": {
                 "source": {
-                  "seam": "ledger",
+                  "seam": "drive_store",
                   "profile": "drive, timber_local"
                 },
                 "what": "chain of app/canary",
@@ -262,7 +251,7 @@
               "answer": "refused",
               "refused": {
                 "source": {
-                  "seam": "ledger",
+                  "seam": "drive_store",
                   "profile": "drive, timber_local"
                 },
                 "why": {
@@ -274,14 +263,14 @@
                     ]
                   }
                 },
-                "said": "error: two claims name one predecessor\n\tsee the ledger's \u001b[31mlog\u001b[0m\n"
+                "said": "error: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n"
               }
             },
             "runs": {
               "answer": "refused",
               "refused": {
                 "source": {
-                  "seam": "ledger",
+                  "seam": "drive_store",
                   "profile": "drive, timber_local"
                 },
                 "why": {
@@ -293,14 +282,14 @@
                     ]
                   }
                 },
-                "said": "error: two claims name one predecessor\n\tsee the ledger's \u001b[31mlog\u001b[0m\n"
+                "said": "error: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n"
               }
             },
             "state": {
               "answer": "refused",
               "refused": {
                 "source": {
-                  "seam": "ledger",
+                  "seam": "drive_store",
                   "profile": "drive, timber_local"
                 },
                 "why": {
@@ -312,7 +301,7 @@
                     ]
                   }
                 },
-                "said": "error: two claims name one predecessor\n\tsee the ledger's \u001b[31mlog\u001b[0m\n"
+                "said": "error: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n"
               }
             }
           },

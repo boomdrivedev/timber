@@ -1,0 +1,66 @@
+---
+// timber with no cloud: what it does on one machine after timber init, and
+// what the team gets in the cloud, named by its host from src/app.ts, with
+// no plan, tier, price or limit (nothing-commercial,
+// each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
+import { signUp } from '../../app';
+
+const cloud = new URL(signUp).host;
+---
+
+<section class="nocloud" id="no-cloud" aria-labelledby="nc-title">
+  <div class="inner">
+    <div class="copy">
+      <p class="eyebrow">Runs with no cloud</p>
+      <h2 id="nc-title" class="sents">
+        <span>Start on one machine.</span> <span>Add the team when you're ready.</span>
+      </h2>
+      <p class="say">
+        timber needs no account and no service of ours. <code>timber init</code> makes a local root
+        of trust, registers your security key and sets up two channels. The root is pinned in your
+        repository, so your git remote witnesses it.
+      </p>
+      <div class="modes">
+        <div class="mode">
+          <h3>On one machine</h3>
+          <span class="where">timber init</span>
+          <ul>
+            <li>Signed releases and approvals</li>
+            <li>A gate for each repository</li>
+            <li>Installations that follow a channel</li>
+            <li>Export and offline verify</li>
+          </ul>
+        </div>
+        <div class="mode cloud">
+          <h3>For the whole team</h3>
+          <span class="where">{cloud}</span>
+          <ul>
+            <li>One ledger for the organization</li>
+            <li>Approve or revoke from your phone</li>
+            <li>A console of every channel and installation</li>
+            <li>Hourly anchoring in a public transparency log</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <figure
+      class="term"
+      aria-label="timber init on one machine: a local root of trust, a security key registered with a touch, and two channels"
+    >
+      <div class="bar">
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>terminal</span>
+      </div>
+      <pre><code><span class="t-p">$</span> <span class="t-c">timber init</span>
+made a local root of trust sha256:4c1f&hellip;
+pinned it in .config/timber.toml
+<span class="t-ac">touch your security key</span> <span class="t-ok">&check;</span>
+registered sk-ssh-ed25519 for you
+channels  beta <span class="t-m">(auto)</span>  stable <span class="t-m">(manual)</span>
+
+<span class="t-p">$</span> <span class="t-c">timber status</span>
+no releases yet. land a commit on main
+and timber publishes it to beta.
+</code></pre>
+    </figure>
+  </div>
+</section>

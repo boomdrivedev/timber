@@ -18,7 +18,7 @@ use timber_seams::{
     Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
-use crate::ledger::listed;
+use crate::promotion::listed;
 use crate::{
     answer_json, declared, policy_at, History, Landed, Provenance, Reported, BOUND, LOCAL, NOTES,
 };

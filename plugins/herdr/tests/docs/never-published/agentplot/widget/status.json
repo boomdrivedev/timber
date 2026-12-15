@@ -14,10 +14,7 @@
               "component": null,
               "name": "beta"
             },
-            "moves": {
-              "by": "each_publish",
-              "prereleases": false
-            },
+            "policy": "auto",
             "at": {
               "answer": "ok",
               "value": {
@@ -134,10 +131,8 @@
               "component": null,
               "name": "stable"
             },
-            "moves": {
-              "by": "bound",
-              "to": "beta"
-            },
+            "policy": "manual",
+            "bound_to": "beta",
             "at": {
               "answer": "ok",
               "value": {
@@ -170,7 +165,7 @@
       "answer": "absent",
       "absent": {
         "source": {
-          "seam": "ledger",
+          "seam": "drive_store",
           "profile": "drive, timber_local"
         },
         "what": "publishes of any component"

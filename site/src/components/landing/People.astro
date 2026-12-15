@@ -1,0 +1,59 @@
+---
+// 02, people, not tokens: an agent asks for a release, and the release
+// waits for a touch on the approver's own key.
+---
+
+<section class="benefit split flip" id="people" aria-labelledby="b2">
+  <div class="inner">
+    <div class="copy">
+      <p class="kicker"><span class="n">02</span> People, not tokens</p>
+      <h2 id="b2" class="sents">
+        <span>Agents write code now.</span> <span>Releases still need a person.</span>
+      </h2>
+      <p>
+        Every agent on a developer's laptop runs as that developer, with their tokens and their git
+        identity, so a name in a record proves nothing. timber asks the approver to touch their own
+        security key or passkey, and signs the exact build with it.
+      </p>
+      <p>
+        An agent can ask for a release. It can't touch the key, and neither can a stolen token.
+        Fewer 2&nbsp;a.m. messages asking who shipped this.
+      </p>
+      <p class="note">
+        With the hosted ledger, the head of every record is anchored in a public transparency log
+        each hour. Nobody can quietly rewrite the history afterward, not even an agent with the run
+        of a laptop.
+      </p>
+    </div>
+    <div class="side">
+      <figure
+        class="term"
+        aria-label="An agent runs timber promote; the release waits for a touch on the approver's key"
+      >
+        <div class="bar">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span
+            >agent shell, as payments-lead</span
+          >
+        </div>
+        <pre><code><span class="t-p">agent$</span> <span class="t-c">timber promote api v2.15.0 --to stable</span>
+<span class="t-m">artifact</span>  sha256:9f2c4b&hellip;e41a
+<span class="t-m">checks</span>    merge-gate <span class="t-ok">&check;</span>  e2e <span class="t-ok">&check;</span>
+<span class="t-m">approver</span>  a member of @payments or @sre
+<span class="t-ac">waiting for a touch on payments-lead's key</span> <span class="cursor" aria-hidden="true"></span>
+</code></pre>
+      </figure>
+      <div class="compare">
+        <div class="row">
+          <b class="who">A name in a log</b><span class="what"
+            >Anything running as that user can write it.</span
+          >
+        </div>
+        <div class="row strong">
+          <b class="who">A touch on a key</b><span class="what"
+            >A person was at the key when it signed this exact build.</span
+          >
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

@@ -10,7 +10,7 @@
 //! is the record's root read against the store's, a first root recorded
 //! and a moved repository's history carried to the root bound before
 //! anything is built. The policy is the channels and the installations
-//! the landed revision declares, handed to the keeper as the landing's
+//! the landed revision declares, handed to the drive store as the landing's
 //! policy before any component is derived, whatever the publish then
 //! offers (timbers-records-are-events-of-its-store-for-each-drive); one
 //! that cannot be read or held is answered apart and stops no component,
@@ -88,7 +88,7 @@ pub struct Ask {
 
 /// A publish's answer: the root it recorded or the history it carried,
 /// none where it wrote nothing of a root; the policy it handed the
-/// keeper, or why it handed none; then per component, in the order the
+/// drive store, or why it handed none; then per component, in the order the
 /// policy declares them, what it published or why it did not; neither
 /// the policy's answer nor one component's stops the next
 /// (a-version-is-derived-for-one-declared-component).
@@ -212,7 +212,7 @@ fn bound(seam: Seam) -> Source {
 /// a move read and a moved repository's history carried before any
 /// component is derived, built, claimed or offered, its refusal the
 /// publish's; then the policy the landed revision declares, its channels
-/// and its installations, is handed to the keeper, whatever the ask names,
+/// and its installations, is handed to the drive store, whatever the ask names,
 /// and answered apart: one that cannot be read or held stops no component
 /// and is recorded as no refusal
 /// (timbers-records-are-events-of-its-store-for-each-drive,
@@ -221,7 +221,7 @@ fn bound(seam: Seam) -> Source {
 /// policy declares them. Each version's index carries its link to its
 /// landing, signed after the layout policy and before any name is made
 /// (every-publish-signs-a-link-to-its-landing). Each version
-/// published is recorded through the keeper with its link once its name
+/// published is recorded through the drive store with its link once its name
 /// moved to its index, and each refusal, of the publish or of one component, is
 /// recorded as a refusal of the act `publish` after its answer is made
 /// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
@@ -233,7 +233,7 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
         component: ask.component.clone(),
         ..Refusing::of(Act::Publish, ask.at)
     };
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
 /// The publish `ask` names, its whole refusal unrecorded.
@@ -291,7 +291,11 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
                     version: Some(versioned.version.clone()),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(seams.ledger.as_ref(), run.component(&versioned), refusing);
+                let answer = recorded(
+                    seams.drive_store.as_ref(),
+                    run.component(&versioned),
+                    refusing,
+                );
                 (versioned.component, answer)
             }
         })
@@ -305,20 +309,37 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
 
 /// The policy the landed revision declares, its channels and its
 /// installations as the policy seam answers them at it
-/// (the-policy-is-read-from-a-landed-revision), handed to the keeper as
-/// the policy of that revision and its branch; the policy seam's or the
-/// keeper's answer where it cannot be read or held. It starts nothing
-/// the policy names (the-core-starts-nothing-after-an-offer-or-a-landing).
+/// (the-policy-is-read-from-a-landed-revision), each channel with its
+/// gate: the claims each version requires, an absent acceptance requiring
+/// none as a check of a move reads it
+/// (each-check-of-a-move-works-out-the-acceptance), and the channel's
+/// policy at the same revision (a-stores-gate-records-use-the-gates-words);
+/// handed to the drive store as the policy of that revision and its branch;
+/// the policy seam's or the drive store's answer where it cannot be read or
+/// held. It starts nothing the policy names
+/// (the-core-starts-nothing-after-an-offer-or-a-landing).
 fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
-    let channels = seams.policy.channels(landed.revision())?;
-    let installations = seams.policy.installations(landed.revision())?;
+    let revision = landed.revision();
+    let channels = seams.policy.channels(revision)?;
+    let installations = seams.policy.installations(revision)?;
+    let acceptance = match seams.policy.policy_for(revision, &Audience::Acceptance) {
+        Ok(required) => required.claims().to_vec(),
+        Err(SeamError::Absent(_)) => Vec::new(),
+        Err(not) => return Err(not),
+    };
     let policy = DeclaredPolicy::of(
         landed.branch().clone(),
-        landed.revision().clone(),
+        revision.clone(),
         &channels,
         &installations,
-    );
-    seams.ledger.record(&Record::Policy(policy.clone()))?;
+        &acceptance,
+        |channel| {
+            seams
+                .policy
+                .policy_for(revision, &Audience::Channel(channel.clone()))
+        },
+    )?;
+    seams.drive_store.record(&Record::Policy(policy.clone()))?;
     Ok(policy)
 }
 
@@ -1057,7 +1078,7 @@ impl<'a> Run<'a> {
         ))
     }
 
-    /// The publish recorded through the keeper, the last write, then the
+    /// The publish recorded through the drive store, the last write, then the
     /// answer, each naming the store as the host's bindings name it
     /// (the-host-binds-its-seams-in-one-file); the record names the
     /// notes' commits exactly when the index names notes, and carries the
@@ -1079,7 +1100,7 @@ impl<'a> Run<'a> {
     ) -> SeamResult<Published> {
         let store = self.ask.store.clone();
         self.seams
-            .ledger
+            .drive_store
             .record(&Record::Publish(timber_seams::Publish {
                 component: component.name.clone(),
                 version: versioned.version.clone(),

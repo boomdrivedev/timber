@@ -1,0 +1,44 @@
+---
+// 06, ownership: what an export holds, folder by folder, in formats other
+// tools read, and its check with no network.
+---
+
+<section class="benefit split" id="ownership" aria-labelledby="b6">
+  <div class="inner">
+    <div class="copy">
+      <p class="kicker"><span class="n">06</span> Ownership</p>
+      <h2 id="b6" class="sents"><span>No lock-in.</span> <span>Your history stays yours.</span></h2>
+      <p>
+        timber writes formats that other tools already read: Sigstore bundles, in-toto attestations,
+        OpenSSH signatures, and OCI artifacts in a registry you own.
+      </p>
+      <p>
+        Export everything whenever you like and check it with <code>timber verify</code> on a machine
+        with no network. If you leave, your history still verifies.
+      </p>
+    </div>
+    <figure class="listing" aria-label="What an export holds, folder by folder, and its offline verification">
+      <div class="bar"><span>an export</span><b class="file">history.tar</b></div>
+      <dl>
+        <div class="row">
+          <dt>artifacts/</dt><dd>OCI image layout<small>every release, addressed by its digest</small></dd>
+        </div>
+        <div class="row">
+          <dt>provenance/</dt><dd>Sigstore bundles<small>SLSA build provenance for each artifact</small></dd>
+        </div>
+        <div class="row">
+          <dt>verdicts/</dt><dd>in-toto statements in DSSE envelopes<small>each check's signed result</small></dd>
+        </div>
+        <div class="row">
+          <dt>approvals/</dt><dd>OpenSSH signatures<small>each one made with a touch</small></dd>
+        </div>
+        <div class="row">
+          <dt>ledger/</dt><dd>Signed heads and public-log proofs<small>every key, and when it was revoked</small></dd>
+        </div>
+      </dl>
+      <div class="foot">
+        <code><span class="t-p">$</span> timber verify history.tar</code><span class="t-ok">&check; verified offline</span>
+      </div>
+    </figure>
+  </div>
+</section>

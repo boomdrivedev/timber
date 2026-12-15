@@ -181,6 +181,28 @@ impl Repo {
         Revision::new(made.to_string())
     }
 
+    /// A merge commit with `message` on HEAD, its tree HEAD's, its first
+    /// parent HEAD and its second `other`, and its revision.
+    pub fn merge(&self, message: &str, other: &Revision) -> Revision {
+        let repo = self.open();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let other = repo
+            .find_commit(Oid::from_str(other.as_str()).unwrap())
+            .unwrap();
+        let sig = author();
+        let made = repo
+            .commit(
+                Some("HEAD"),
+                &sig,
+                &sig,
+                &cleaned(message),
+                &head.tree().unwrap(),
+                &[&head, &other],
+            )
+            .unwrap();
+        Revision::new(made.to_string())
+    }
+
     /// A commit with `message` changing one file under each of `paths`.
     pub fn touch(&self, message: &str, paths: &[&str]) -> Revision {
         let files: Vec<(String, String)> = paths

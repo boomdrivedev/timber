@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use crate::{
     ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
-    Digest, InstallationName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName,
-    RequiredClaim, Revision, SignerId,
+    Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran,
+    RepositoryName, RequiredClaim, Revision, SignerId, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -105,7 +105,7 @@ pub struct Refusal {
     pub source: Source,
     pub why: Why,
     pub said: Option<String>,
-    /// The keeper's words where it could not record the refusal, beside
+    /// The drive store's words where it could not record the refusal, beside
     /// the refusal as it is (timbers-records-are-events-of-its-store-for-each-drive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unrecorded: Option<String>,
@@ -237,7 +237,7 @@ pub enum Seam {
     Policy,
     Projection,
     Target,
-    Ledger,
+    DriveStore,
     /// No seam: the repository's history, local or shared, whose files,
     /// commits and tags the core reads at a landed revision and where it
     /// claims a version's name
@@ -259,8 +259,13 @@ pub enum Why {
     /// where it is, `None` when it names nothing.
     NameAt { at: Option<Digest> },
     /// The predecessor given is not the head of the channel's chain;
-    /// `head` is the claim at the head, `None` when the chain is empty.
-    NotHead { head: Option<Digest> },
+    /// `head` is the claim at the head, `None` when the chain is empty,
+    /// and `promotion` the digest of the envelope the append was given
+    /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
+    NotHead {
+        head: Option<Digest>,
+        promotion: Digest,
+    },
     /// The build could not make these outputs.
     Unmade { outputs: Vec<OutputName> },
     /// None of the signers checked made the attestation.
@@ -377,12 +382,19 @@ pub enum Why {
         channel: ChannelId,
         bound_to: ChannelId,
     },
-    /// `asker` asked for `channel` to move, and the channel's policy
-    /// lets only `approvers` ask (offering-is-never-trusting).
+    /// `asker` asked for `channel` to move, and the channel's counted
+    /// policy lets only `approvers` ask (offering-is-never-trusting);
+    /// where `asker` is an approver of the landed head's policy alone,
+    /// `waits` names the head, whose change of the approvers waits for
+    /// one of them to sign it. A refusal that names none writes none, so
+    /// one recorded before reads back as it was
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     NotApprover {
         channel: ChannelId,
         asker: SignerId,
         approvers: Vec<SignerId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waits: Option<Revision>,
     },
     /// `signer` signed the policy's move of `channel`, and the channel's
     /// policy names only `promoters` as the signers that may sign it
@@ -411,14 +423,18 @@ pub enum Why {
         names: Option<Digest>,
     },
     /// The policy's move of `channel` names `cause`, none where it names
-    /// none, which does not fit how the channel moves, `moves`: a publish
-    /// fits a channel that follows each publish, and reports one an
-    /// `after` makes
-    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    /// none, which does not fit how the channel moves, its promotion
+    /// `policy` and the installations it comes `after`: a publish fits
+    /// an auto channel, and reports one an `after` makes; a manual
+    /// channel moves only by a person's move
+    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause,
+    /// every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     CauseUnfit {
         channel: ChannelId,
         cause: Option<Cause>,
-        moves: Moves,
+        policy: PromotionPolicy,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        after: Vec<InstallationName>,
     },
     /// `version`, whose index is `index`, lacks `wanting`, the first
     /// claim in the policy's order that no claim attached to the index
@@ -514,8 +530,47 @@ pub enum Why {
     /// no approver and lets no member claim a promotion
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
     NoMember { channel: ChannelId },
+    /// No member may sign a person's move of `channel`: its approvers are
+    /// `teams`, teams of the account whose members timber does not read,
+    /// so none of their members counts
+    /// (a-gate-counts-an-approval-only-from-its-teams).
+    NoTeamMember {
+        channel: ChannelId,
+        teams: Vec<Team>,
+    },
+    /// A signed policy given to be recorded holds a claim of `kind`, and a
+    /// signed policy is of the kind `policy_change`
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    NotAPolicyChange { kind: ClaimKind },
+    /// A signed policy names `names` at `revision`, and the policy and its
+    /// roots at that revision are `is`
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    SignedOther {
+        revision: Revision,
+        names: PolicyDigests,
+        is: PolicyDigests,
+    },
+    /// `signer`'s signed policy would move no channel's counted policy, or
+    /// is over a revision before one that counted as it landed for a
+    /// channel it would move: each channel in `waiting` waits on a change
+    /// that the counted
+    /// approvers it names may sign, and no change waits where it is empty
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    CountsForNoChannel {
+        signer: SignerId,
+        waiting: Vec<Waiting>,
+    },
     /// A refusal that names nothing beyond the source's own words.
     Said,
+}
+
+/// A channel whose change of approvers waits, and the counted approvers
+/// who may sign it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    pub channel: ChannelId,
+    pub may_sign: Vec<SignerId>,
 }
 
 /// Why an artifact's build record is wanting
@@ -561,7 +616,7 @@ impl fmt::Display for Seam {
             Seam::Policy => "policy",
             Seam::Projection => "projection",
             Seam::Target => "target",
-            Seam::Ledger => "ledger",
+            Seam::DriveStore => "drive store",
             Seam::History => "history",
             Seam::Host => "host",
         })
@@ -600,10 +655,21 @@ impl fmt::Display for Why {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Why::NameAt { at } => write!(f, "the name is at {}", or_nothing(at)),
-            Why::NotHead { head: None } => write!(f, "the chain is empty, so nothing is its head"),
-            Why::NotHead { head: Some(head) } => {
-                write!(f, "the predecessor is not the head, which is {head}")
-            }
+            Why::NotHead {
+                head: None,
+                promotion,
+            } => write!(
+                f,
+                "the chain is empty, so nothing is its head, and the promotion {promotion} \
+                 names a predecessor"
+            ),
+            Why::NotHead {
+                head: Some(head),
+                promotion,
+            } => write!(
+                f,
+                "the promotion {promotion} is not after the head, which is {head}"
+            ),
             Why::Unmade { outputs } => write!(f, "the build could not make {}", list(outputs)),
             Why::NoNamedSigner { checked } => {
                 write!(
@@ -726,11 +792,21 @@ impl fmt::Display for Why {
                 channel,
                 asker,
                 approvers,
-            } => write!(
-                f,
-                "{asker} may not ask for {channel}; ask one of {}: a person's move is signed by a member",
-                list(approvers)
-            ),
+                waits,
+            } => {
+                write!(
+                    f,
+                    "{asker} may not ask for {channel}; ask one of {}: a person's move is signed by a member",
+                    list(approvers)
+                )?;
+                match waits {
+                    Some(head) => write!(
+                        f,
+                        "; the change of its approvers at {head} waits for one of them to sign it"
+                    ),
+                    None => Ok(()),
+                }
+            }
             Why::NotPromoter {
                 channel,
                 signer,
@@ -765,15 +841,15 @@ impl fmt::Display for Why {
             Why::CauseUnfit {
                 channel,
                 cause,
-                moves,
+                policy,
+                after,
             } => {
-                let how = match moves {
-                    Moves::EachPublish { .. } => "follows each publish".to_string(),
-                    Moves::Promotion => "follows no publish and moves by a promotion alone".into(),
-                    Moves::Bound { to, after } if after.is_empty() => {
-                        format!("follows no publish and is bound to {to}")
+                let how = match policy {
+                    _ if !after.is_empty() => format!("comes after {}", list(after)),
+                    PromotionPolicy::Auto => "is auto and moves on a publish".to_string(),
+                    PromotionPolicy::Manual => {
+                        "is manual and moves only by a person's move".to_string()
                     }
-                    Moves::Bound { after, .. } => format!("comes after {}", list(after)),
                 };
                 let cause = match cause {
                     Some(Cause::Publish { revision, index }) => {
@@ -897,6 +973,40 @@ impl fmt::Display for Why {
                 f,
                 "no member may sign a person's move of {channel}; its policy names no member as an approver or as a signer that may claim a promotion"
             ),
+            Why::NoTeamMember { channel, teams } => write!(
+                f,
+                "no member may sign a person's move of {channel}; its approvers are the teams {}, and timber reads no team's members, so none of them counts",
+                list(teams)
+            ),
+            Why::NotAPolicyChange { kind } => write!(
+                f,
+                "the signed claim is of the kind {kind}; a signed policy is of the kind policy_change"
+            ),
+            Why::SignedOther {
+                revision,
+                names,
+                is,
+            } => write!(
+                f,
+                "the signed policy names {names} at {revision}, and at {revision} they are {is}"
+            ),
+            Why::CountsForNoChannel { signer, waiting } if waiting.is_empty() => write!(
+                f,
+                "{signer}'s signed policy counts for no channel: no change waits"
+            ),
+            Why::CountsForNoChannel { signer, waiting } => write!(
+                f,
+                "{signer}'s signed policy counts for no channel; {}",
+                waiting
+                    .iter()
+                    .map(|w| format!(
+                        "the change of {} waits for one of {} to sign it",
+                        w.channel,
+                        list(&w.may_sign)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -956,7 +1066,7 @@ mod tests {
         /// was made, told apart by its one key, its source and the
         /// source's words byte for byte; it reads as its source first and
         /// the words verbatim last; and a reason or a refusal that names
-        /// no installation or holds no keeper's words writes none
+        /// no installation or holds no drive store's words writes none
         /// (absent-refused-and-unreadable-are-three-answers).
         #[test]
         fn every_answer_that_is_not_one_keeps_its_kind_its_source_and_its_words(
@@ -1017,6 +1127,114 @@ mod tests {
                 prop_assert_eq!(utc(read), text);
             }
         }
+    }
+
+    fn stable() -> ChannelId {
+        ChannelId::new(None, crate::ChannelName::new("stable"))
+    }
+
+    fn acme(digest: &[u8]) -> PolicyDigests {
+        PolicyDigests {
+            policy: Digest::of(b"[signers.chuck]"),
+            roots: vec![crate::RootFile {
+                name: "acme".into(),
+                path: ".config/timber/roots/acme.json".into(),
+                digest: Digest::of(digest),
+            }],
+        }
+    }
+
+    /// Each refusal of a signed policy reads back from its JSON, naming
+    /// what it names, and says it in words
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn each_refusal_of_a_signed_policy_reads_back_naming_what_it_names() {
+        let kind = Why::NotAPolicyChange {
+            kind: ClaimKind::Promotion,
+        };
+        assert_eq!(
+            kind.to_string(),
+            "the signed claim is of the kind promotion; a signed policy is of the kind policy_change"
+        );
+
+        let other = Why::SignedOther {
+            revision: Revision::new("4f2a9c1"),
+            names: acme(b"another"),
+            is: acme(b"acme's root"),
+        };
+        let words = other.to_string();
+        assert!(words.contains("4f2a9c1"), "{words}");
+        assert!(
+            words.contains(&Digest::of(b"another").to_string()),
+            "{words}"
+        );
+        assert!(
+            words.contains(&Digest::of(b"acme's root").to_string()),
+            "{words}"
+        );
+        assert!(words.contains(".config/timber/roots/acme.json"), "{words}");
+
+        let waiting = Why::CountsForNoChannel {
+            signer: SignerId::new("alice"),
+            waiting: vec![Waiting {
+                channel: stable(),
+                may_sign: vec![SignerId::new("chuck")],
+            }],
+        };
+        assert_eq!(
+            waiting.to_string(),
+            "alice's signed policy counts for no channel; the change of stable waits for one of chuck to sign it"
+        );
+        let none = Why::CountsForNoChannel {
+            signer: SignerId::new("chuck"),
+            waiting: vec![],
+        };
+        assert_eq!(
+            none.to_string(),
+            "chuck's signed policy counts for no channel: no change waits"
+        );
+        for why in [kind, other, waiting, none] {
+            crate::round_trip(why);
+        }
+    }
+
+    /// A person's refusal names the change that waits where it is set,
+    /// and one recorded before, naming none, reads back and is written as
+    /// it was (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn a_persons_refusal_names_the_change_that_waits_and_one_from_before_reads_as_it_was() {
+        let waits = Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new("alice"),
+            approvers: vec![SignerId::new("chuck")],
+            waits: Some(Revision::new("4f2a9c1")),
+        };
+        assert_eq!(
+            waits.to_string(),
+            "alice may not ask for stable; ask one of chuck: a person's move is signed by a member; the change of its approvers at 4f2a9c1 waits for one of them to sign it"
+        );
+        crate::round_trip(waits);
+
+        let before = json!({"not_approver": {
+            "channel": {"component": null, "name": "stable"},
+            "asker": "alice",
+            "approvers": ["chuck"],
+        }});
+        let read: Why = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(
+            read,
+            Why::NotApprover {
+                channel: stable(),
+                asker: SignerId::new("alice"),
+                approvers: vec![SignerId::new("chuck")],
+                waits: None,
+            }
+        );
+        assert_eq!(serde_json::to_value(&read).unwrap(), before);
+        assert_eq!(
+            read.to_string(),
+            "alice may not ask for stable; ask one of chuck: a person's move is signed by a member"
+        );
     }
 
     #[test]

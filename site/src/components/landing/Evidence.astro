@@ -1,0 +1,55 @@
+---
+// 04, evidence: the quarter's audit without timber, and with it one export
+// that the auditor verifies offline.
+---
+
+<section class="benefit split" id="audits" aria-labelledby="b4">
+  <div class="inner">
+    <div class="copy">
+      <p class="kicker"><span class="n">04</span> Evidence</p>
+      <h2 id="b4">Audit questions, answered with an export.</h2>
+      <p>
+        SOC&nbsp;2 change management, SLSA provenance, the EU Cyber Resilience Act's questions about
+        where your software came from, a customer's security questionnaire: each one asks what
+        changed, what checked it, and who approved it.
+      </p>
+      <p>
+        timber records those answers as you ship, signed, in standard formats. Export them, and your
+        auditor verifies them on their own machine, with no access to yours.
+      </p>
+      <p class="note">
+        timber doesn't make you compliant. It means the evidence already exists when someone asks.
+      </p>
+    </div>
+    <div class="ba">
+      <div class="before">
+        <h3>Without it, every quarter</h3>
+        <ul>
+          <li>Export ninety days of CI logs</li>
+          <li>Screenshot approvals in pull requests</li>
+          <li>Ask who ran the deploy on the 4th</li>
+          <li>Explain the gaps</li>
+        </ul>
+      </div>
+      <p class="after-h">With timber</p>
+      <figure
+        class="term"
+        aria-label="timber export and timber verify: every release, attestation and approval since July verified offline"
+      >
+        <div class="bar">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>terminal</span>
+        </div>
+        <pre><code><span class="t-p">$</span> <span class="t-c">timber export --since 2026-07-01 &gt; q3.tar</span>
+<span class="t-p">$</span> <span class="t-c">timber verify q3.tar</span>
+412 releases, 1,236 attestations, 97 approvals
+build provenance (Sigstore, SLSA)  <span class="t-ok">&check;</span>
+merge-gate verdicts, signed        <span class="t-ok">&check;</span>
+each approval by a listed key      <span class="t-ok">&check;</span>
+no key used after its revocation   <span class="t-ok">&check;</span>
+history matches the public log     <span class="t-ok">&check;</span>
+<span class="t-ok">verified offline</span>
+</code></pre>
+      </figure>
+    </div>
+  </div>
+</section>

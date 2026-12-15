@@ -11,11 +11,11 @@ of the channel's promoters (`a-channel-move-is-signed-by-whoever-makes-it`).
 
 ### Requirement: The policy's move on a publish moves each channel that follows each publish
 
-`timber follow <version>`, which main's CI job runs as a step of its own
-after its publish, SHALL move each channel of the version's component
-that follows each publish to the version's index, as the policy's move,
-for the branch and the component it is given
-(`publish-offers-only-what-the-verdicts-name-and-moves-nothing`). A
+`timber follow <version>`, which main's CI job runs after its publish,
+SHALL move each auto channel of the version's component bound to no
+other and coming after no installation to the version's index, as the
+policy's move, for the branch and component it is given, and no manual
+channel (`publish-offers-only-what-the-verdicts-name-and-moves-nothing`). A
 publish SHALL move no channel, and SHALL tell nothing to move one (20,
 `the-core-starts-nothing-after-an-offer-or-a-landing`).
 
@@ -26,8 +26,8 @@ publish SHALL move no channel, and SHALL tell nothing to move one (20,
 
 #### Scenario: A channel that moves at an asking
 
-- **WHEN** `[channels.lts]` is written, and `timber follow 0.2.0` runs
-- **THEN** `beta` moves and `lts` does not, and `lts` moves only at a person's move
+- **WHEN** `[channels.lts]` names `bound_to = "stable"` and `policy = "manual"`, and `timber follow 0.2.0` runs
+- **THEN** `beta` moves, `lts` does not and is not answered, and `lts` moves only at a person's move
 
 #### Scenario: A publish with no follow
 
@@ -37,12 +37,12 @@ publish SHALL move no channel, and SHALL tell nothing to move one (20,
 ### Requirement: The channels that follow each publish come from the policy seam
 
 The policy's move on a publish SHALL read, at the governed branch's
-landed head, which channels follow each publish from the policy seam's
-channels answer alone: each channel of the version's component that the
-answer says moves on each publish (125, 131,
-`a-channel-is-its-component-and-its-name`). It SHALL read no key of the
-policy file itself, and SHALL find each channel's promoters through the
-policy for that channel (core.1, core.2, core.7).
+landed head, which channels it moves from the policy seam's channels
+answer alone: each auto channel of the version's component that comes
+after no installation, with the channel it is bound to where it is bound
+(125, 131, `a-channel-is-its-component-and-its-name`). It SHALL read no
+key of the policy file itself, and SHALL find each channel's promoters
+through the policy for that channel (core.1, core.2, core.7).
 
 #### Scenario: beta follows each publish with no line written
 
@@ -61,21 +61,27 @@ policy for that channel (core.1, core.2, core.7).
 
 ### Requirement: A prerelease moves only the channels that take prereleases
 
-The policy's move on a publish SHALL move, of the channels that follow
-each publish, every one for a release, and for a prerelease only those
-the channels answer says take prereleases (C.10, 131). A version is a
-prerelease where the version rule made it one, its semantic version
-carrying a prerelease part (21).
+The policy's move on a publish SHALL move, of the auto channels bound
+to no other, every one for a release, and for a prerelease only those
+the channels answer says take prereleases; an auto channel bound to
+another SHALL take a prerelease only where its bound channel held it
+(C.10, 131). A version is a prerelease where the version rule made it
+one, its semantic version carrying a prerelease part (21).
 
 #### Scenario: A prerelease
 
-- **WHEN** `[channels.alpha]` is written, and `timber follow 1.3.0-pre.2` runs
+- **WHEN** `[channels.alpha]` names `prereleases = true`, and `timber follow 1.3.0-pre.2` runs
 - **THEN** `alpha` moves to it, and `beta` does not and holds no new promotion
 
 #### Scenario: A release
 
-- **WHEN** `[channels.alpha]` is written, and `timber follow 1.3.0` runs
+- **WHEN** `[channels.alpha]` names `prereleases = true`, and `timber follow 1.3.0` runs
 - **THEN** both `alpha` and `beta` move to it
+
+#### Scenario: A prerelease along its bound channel
+
+- **WHEN** `[channels.alpha]` names `prereleases = true`, `[channels.rc]` names `bound_to = "alpha"`, and `timber follow 1.3.0-pre.2` runs
+- **THEN** `alpha` moves to it, then `rc` moves to it, and `beta` does not
 
 ### Requirement: The policy's move is checked as every move is
 
@@ -136,28 +142,33 @@ channel.
 ### Requirement: The policy's move names main's CI job and its cause
 
 The policy's move SHALL name `ci`, main's CI job, as its asker's kind,
-whatever `approvers` the channel's policy names, and its cause: on a
-publish, the version's revision and the index its name resolved to; on
-reports, the digest of each report it moved on, each among the claims
-the promotion names as counted
+and its cause: on a publish, the version's revision and the index its
+name resolved to, for a channel bound to another as for one bound to
+none; on reports, the digest of each report it moved on, each among the
+claims the promotion names as counted
 (`a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause`).
 
 #### Scenario: beta's approvers and a publish
 
-- **WHEN** `[channels.beta]` names `approvers = ["desk"]`, and the host signing as `main` runs `timber follow 0.2.0`
+- **WHEN** `[channels.beta]` names no approvers, `[signers.desk]` is a member that may claim a promotion, and the host signing as `main` runs `timber follow 0.2.0`
 - **THEN** `beta` moves, its claim made by `main`, naming `ci` as its asker's kind and as its cause the publish, `0.2.0`'s revision and index
+
+#### Scenario: stable made auto, and a publish
+
+- **WHEN** `[channels.stable]` names `policy = "auto"`, and the host signing as `main` runs `timber follow 0.2.0`
+- **THEN** `beta` moves, then `stable`, each claim made by `main`, naming `ci` as its asker's kind and as its cause the publish, `0.2.0`'s revision and index
 
 #### Scenario: second's promotion claim
 
 - **WHEN** the host signing as `deployer` runs `timber follow`, and it moves `second`'s channel on `first`'s report
 - **THEN** the promotion is made by `deployer`, names `ci` as its asker's kind and as its cause the reports, naming `first`'s report by its digest, and names that report among the counted claims
 
-### Requirement: A following channel moves through the ledger first
+### Requirement: A following channel moves through the promotion chain first
 
 The policy's move SHALL sign a promotion claim about the index naming
 the channel, the versions it moves from and to, its asker's kind and
 cause, the policy and claims that satisfied it, when, and its
-predecessor; append it after the chain's head through the ledger seam;
+predecessor; append it after the chain's head through the drive store;
 attach it to the index; and only then move the channel's name in the
 store (33, 39, 105, core.6, core.15). A refused append or a fork SHALL
 be reported, and nothing retried (35, core.34).
@@ -209,7 +220,7 @@ SHALL take the version only from among those its bound channel has held
 Where every installation a channel comes after last reported a version
 older than the one the channel names, the policy's move SHALL move the
 channel back to it as any move is made: a promotion naming its
-predecessor, held by the ledger before the store is written (33, 34,
+predecessor, held in the promotion chain before the store is written (33, 34,
 105).
 
 #### Scenario: S16, back with first
@@ -248,31 +259,11 @@ whichever channels move, and nothing SHALL be retried (35, core.6).
 - **WHEN** `beta` and `alpha` follow each publish, `alpha` requires a review `1.3.0` lacks, and `timber follow 1.3.0` runs
 - **THEN** `beta` moves, `alpha`'s answer is refused naming the review, and `1.3.0` stays offered with exactly the claims it was offered with and `beta`'s promotion
 
-### Requirement: A refused policy's move is recorded
-
-A channel's move that `timber follow` answers refused SHALL be recorded
-through the keeper as a refusal of the act `promote`, naming the
-channel, its component, the version, the revision of the policy, the
-refusing source and its words verbatim. A channel held, already there,
-or answered unreadable SHALL record none. A keeper that cannot record a
-refusal SHALL leave the answer as it is, with the keeper's words beside
-it.
-
-#### Scenario: beta refused for a review
-
-- **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review `0.2.0` lacks
-- **THEN** the keeper records one refusal of the act `promote` naming `beta`, its component, `0.2.0` and the review's words, and records no refusal of the act `accept`
-
-#### Scenario: A refusal the keeper cannot record
-
-- **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review, and the keeper's record is faulted unreadable with the words `disk full`
-- **THEN** the answer for `beta` is its refusal naming the review, with `disk full` beside it
-
 ### Requirement: A refusal of the policy's whole move is recorded
 
 A refusal that `timber follow` answers for its whole act, the branch's
 head or the version's tag revision not landed, or several components
-and none named, SHALL be recorded through the keeper as one refusal of
+and none named, SHALL be recorded through the drive store as one refusal of
 the act `promote`, naming the branch, its head and the version where
 the act names one, and no channel. A name that names nothing SHALL
 record none.
@@ -280,19 +271,19 @@ record none.
 #### Scenario: A version whose revision did not land
 
 - **WHEN** `timber follow 0.2.0` is run where the revision `0.2.0`'s tag names did not land on the branch
-- **THEN** the answer is refused naming the branch and the revision, nothing is signed or appended, and the keeper records one refusal of the act `promote` naming `0.2.0` and no channel
+- **THEN** the answer is refused naming the branch and the revision, nothing is signed or appended, and the drive store records one refusal of the act `promote` naming `0.2.0` and no channel
 
 #### Scenario: Several components and none named
 
 - **WHEN** `timber follow 0.2.0` is run with no `--component` in a repository that declares `lib` and `web`
-- **THEN** the answer is refused naming both, and the keeper records one refusal of the act `promote` naming `0.2.0` and no component or channel
+- **THEN** the answer is refused naming both, and the drive store records one refusal of the act `promote` naming `0.2.0` and no component or channel
 
 ### Requirement: A move the policy has made already appends nothing
 
 Where a channel's head already moved it to the index the policy's move
 would move it to, the move SHALL sign and append nothing, its answer
 SHALL say the channel is there already, and the store SHALL be brought
-to the ledger. Run again with nothing new, `timber follow` SHALL append
+to the promotion chain. Run again with nothing new, `timber follow` SHALL append
 nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
 
 #### Scenario: A channel already at the version
@@ -316,3 +307,57 @@ what it last reported, or its absent or unreadable answer (58).
 
 - **WHEN** `eu` comes after `us` and `asia`, both following `stable`, `us` last reported `0.4.0` while `asia` last reported `0.3.0`, and `timber follow` runs
 - **THEN** `eu`'s channel does not move, and its answer names `us` at `0.4.0` and `asia` at `0.3.0`
+
+### Requirement: The policy's move on a publish moves each auto channel bound to another along what it held
+
+`timber follow <version>` SHALL move each auto channel of the version's
+component that is bound to another and comes after no installation to
+the version's index, as the policy's move, where its bound channel's
+chain holds a promotion to that index, taking it after the channel it is
+bound to, so the same run's move of that channel counts. One whose bound
+channel's chain holds none SHALL not be moved or answered (37, 83).
+
+#### Scenario: stable made auto follows beta
+
+- **WHEN** `[channels.stable]` names `policy = "auto"`, `0.2.0` carries every claim the policy requires, and `timber follow 0.2.0` runs
+- **THEN** `beta` moves to `0.2.0`, then `stable` moves to `0.2.0`, and the answer names both promotions, `beta`'s first
+
+#### Scenario: stable waits on its own claim
+
+- **WHEN** `[channels.stable]` names `policy = "auto"` and requires a verdict of `slow:test` that `0.2.0` does not carry, and `timber follow 0.2.0` runs
+- **THEN** `beta` moves, and the answer for `stable` is refused naming the required verdict, with nothing appended to `stable`'s chain
+
+#### Scenario: A version its bound channel refused
+
+- **WHEN** `[channels.stable]` names `policy = "auto"`, `beta` requires a review that `0.2.0` lacks, and `timber follow 0.2.0` runs
+- **THEN** `beta`'s answer is refused naming the review, `stable` is not answered, and neither chain holds a new promotion
+
+#### Scenario: An auto channel bound to a manual one
+
+- **WHEN** `[channels.lts]` names `bound_to = "stable"`, `stable` is manual and its chain holds no promotion to `0.2.0`, and `timber follow 0.2.0` runs
+- **THEN** `beta` moves, and `lts` is not answered and its chain holds no new promotion
+
+#### Scenario: A version its bound channel held before
+
+- **WHEN** `[channels.lts]` names `bound_to = "stable"`, `beta` is at `0.2.0`, a person moved `stable` to `0.2.0`, and `timber follow 0.2.0` runs
+- **THEN** `beta` is there already, and `lts` moves to `0.2.0`, naming `ci` as its asker's kind and the publish as its cause
+
+### Requirement: A policy's move that is refused is recorded
+
+A channel's move that `timber follow` answers refused SHALL be recorded
+through the drive store as a refusal of the act `promote`, naming the
+channel, its component, the version, the revision of the policy, the
+refusing source and its words verbatim. A channel held, already there,
+or answered unreadable SHALL record none. A drive store that cannot record a
+refusal SHALL leave the answer as it is, with the drive store's words beside
+it.
+
+#### Scenario: beta refused for a review
+
+- **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review `0.2.0` lacks
+- **THEN** the drive store records one refusal of the act `promote` naming `beta`, its component, `0.2.0` and the review's words, and records no refusal of the act `accept`
+
+#### Scenario: A refusal the drive store cannot record
+
+- **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review, and the drive store's record is faulted unreadable with the words `disk full`
+- **THEN** the answer for `beta` is its refusal naming the review, with `disk full` beside it

@@ -1,6 +1,6 @@
 //! What this host keeps of the versions it published, and status answered
 //! from it alone; and beside it every channel the policy declares, read
-//! from the ledger alone.
+//! from its chain alone.
 
 use crate::common;
 use crate::world;
@@ -9,15 +9,15 @@ use std::fs;
 use crate::world::World;
 use timber_core::{
     overview, row, status, Ask, Channel, ChannelStatus, Head, HeadAt, History, InstallationCounts,
-    Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, Shown, StatusAsk, LOCAL,
-    NOTES,
+    Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, RunsOn, Shown, StatusAsk,
+    LOCAL, NOTES,
 };
-use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times, NOW};
+use timber_fakes::{DriveStoreOp, FakeSigner, Fault, LandingOp, StoreOp, Times, NOW};
 use timber_seams::{
     AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
-    Envelope, Held, Ledger, Manifest, Moved, Moves, Promotion, Publish, Read, Record, Required,
-    Revision, Satisfied, Seam, SeamError, Signer, SignerId, Source, Store, TargetProfile, Version,
-    Why,
+    DriveStore, Envelope, Held, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
+    Required, Revision, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Source, Store,
+    TargetProfile, Version, Why,
 };
 
 fn entry(component: &str, version: &str, revision: &str) -> Publish {
@@ -65,16 +65,16 @@ fn notes_held(world: &World, index: &Digest) -> String {
 
 // Requirement: The host keeps which versions it published from which revisions
 
-/// The publishes the keeper holds, every component's.
+/// The publishes the drive store holds, every component's.
 fn held(world: &World) -> Vec<Publish> {
-    world.fakes.ledger.published(None).unwrap()
+    world.fakes.drive_store.published(None).unwrap()
 }
 
-/// `publish` recorded through the keeper.
+/// `publish` recorded through the drive store.
 fn kept(world: &World, publish: Publish) {
     world
         .fakes
-        .ledger
+        .drive_store
         .record(&Record::Publish(publish))
         .unwrap();
 }
@@ -101,7 +101,7 @@ fn two_worktrees_of_one_repository_read_one_record() {
     world.repo.worktree("elsewhere", &other);
     let (version, _) = published(&world);
     let there = History::open(&other).unwrap();
-    let answer = status(&world.fakes.ledger, &there, &StatusAsk::default()).unwrap();
+    let answer = status(&world.fakes.drive_store, &there, &StatusAsk::default()).unwrap();
     assert_eq!(answer.components[0].versions[0].entry.version, version);
 }
 
@@ -121,7 +121,12 @@ fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_un
     };
     kept(&world, lost.clone());
 
-    let answer = status(&world.fakes.ledger, &world.history(), &StatusAsk::default()).unwrap();
+    let answer = status(
+        &world.fakes.drive_store,
+        &world.history(),
+        &StatusAsk::default(),
+    )
+    .unwrap();
     let shown: Vec<&Shown> = answer
         .components
         .iter()
@@ -159,7 +164,7 @@ fn status_for_one_revision_answers_the_versions_it_became_and_no_other() {
     kept(&world, entry("web", "0.1.0", world.start.as_str()));
     published(&world);
     let at_start = status(
-        &world.fakes.ledger,
+        &world.fakes.drive_store,
         &world.history(),
         &StatusAsk {
             component: None,
@@ -175,7 +180,7 @@ fn status_for_one_revision_answers_the_versions_it_became_and_no_other() {
         .collect();
     assert_eq!(versions, [("lib", "0.1.0"), ("web", "0.1.0")]);
     let at_head = status(
-        &world.fakes.ledger,
+        &world.fakes.drive_store,
         &world.history(),
         &StatusAsk {
             component: None,
@@ -197,7 +202,12 @@ fn versions_are_ordered_by_the_version_rules() {
     for version in ["1.10.0", "1.9.0", "1.10.0-pre.2", "1.2.0"] {
         kept(&world, entry("lib", version, "4f2a9c1"));
     }
-    let answer = status(&world.fakes.ledger, &world.history(), &StatusAsk::default()).unwrap();
+    let answer = status(
+        &world.fakes.drive_store,
+        &world.history(),
+        &StatusAsk::default(),
+    )
+    .unwrap();
     let order: Vec<&str> = answer.components[0]
         .versions
         .iter()
@@ -283,14 +293,14 @@ fn sealed_to(
     (promotion, envelope)
 }
 
-/// `channel` promoted in the fake ledger to each version in turn, each
+/// `channel` promoted in the fake drive store to each version in turn, each
 /// from the one before: every promotion with its envelope's digest.
 fn promoted(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Digest, Promotion)> {
     let moves: Vec<Moved> = versions.iter().map(|v| moved(v)).collect();
     promoted_to(world, channel, &moves)
 }
 
-/// `channel` promoted in the fake ledger to each version and index in
+/// `channel` promoted in the fake drive store to each version and index in
 /// turn, each from the one before: every promotion with its envelope's
 /// digest.
 fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Digest, Promotion)> {
@@ -308,7 +318,7 @@ fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Dige
         );
         let digest = world
             .fakes
-            .ledger
+            .drive_store
             .append(channel, &envelope, predecessor.as_ref())
             .unwrap();
         chain.push((digest, promotion));
@@ -358,9 +368,11 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
         channels[0].declared.channel.component_name(),
         ComponentName::new("lib")
     );
-    assert_eq!(channels[0].declared.moves, Moves::Promotion);
+    assert_eq!(channels[0].declared.policy, PromotionPolicy::Manual);
+    assert_eq!(channels[0].declared.bound_to, None);
     assert_eq!(channels[0].at, Ok(Channel::Empty { read: Read::Source }));
-    assert_eq!(channels[1].declared.bound_to(), Some(beta()));
+    assert_eq!(channels[1].declared.policy, PromotionPolicy::Manual);
+    assert_eq!(channels[1].declared.bound_channel(), Some(beta()));
     assert_eq!(
         channels[1].at,
         Ok(Channel::At {
@@ -370,12 +382,12 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
         })
     );
 
-    // A keeper that holds no publish: the record's part is absent, naming
-    // the keeper, apart from the channels.
+    // A drive store that holds no publish: the record's part is absent, naming
+    // the drive store, apart from the channels.
     let Err(SeamError::Absent(a)) = &answer.published else {
         panic!("the record answered {:?}", answer.published)
     };
-    assert_eq!(a.source.seam, Seam::Ledger);
+    assert_eq!(a.source.seam, Seam::DriveStore);
 
     // Each inner answer is in the one form every surface renders.
     let json = serde_json::to_value(&answer).unwrap();
@@ -384,11 +396,12 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
     let listed = &json["channels"]["value"]["channels"];
     assert_eq!(listed[0]["channel"]["name"], "beta", "{json}");
     assert_eq!(listed[0]["channel"]["component"], "lib", "{json}");
-    assert_eq!(listed[0]["moves"]["by"], "promotion", "{json}");
+    assert_eq!(listed[0]["policy"], "manual", "{json}");
+    assert!(listed[0].get("bound_to").is_none(), "{json}");
     assert_eq!(listed[0]["at"]["answer"], "ok", "{json}");
     assert_eq!(listed[0]["at"]["value"]["state"], "empty", "{json}");
-    assert_eq!(listed[1]["moves"]["by"], "bound", "{json}");
-    assert_eq!(listed[1]["moves"]["to"], "beta", "{json}");
+    assert_eq!(listed[1]["policy"], "manual", "{json}");
+    assert_eq!(listed[1]["bound_to"], "beta", "{json}");
     assert_eq!(listed[1]["at"]["value"]["state"], "at", "{json}");
     assert_eq!(listed[1]["at"]["value"]["head"]["to"]["version"], "0.2.0");
     assert_eq!(json["published"]["answer"], "absent", "{json}");
@@ -415,7 +428,7 @@ fn a_members_move_is_shown_asked_by_its_signatures_signer_and_no_signer_is_reach
         .unwrap();
     world
         .fakes
-        .ledger
+        .drive_store
         .append(&stable(), &envelope, None)
         .unwrap();
     let before = world.fakes.signer.calls().len();
@@ -474,7 +487,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         Fault::Unreadable("fatal: unable to access 'https://example.com/o/r.git/'".into()),
         Times::Once,
     );
-    let asked_of_ledger = world.fakes.ledger.calls().len();
+    let asked_of_drive_store = world.fakes.drive_store.calls().len();
 
     let answer = asked(&world, &ask(&world));
     let Err(SeamError::Unreadable(u)) = &answer.channels else {
@@ -485,8 +498,19 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         u.said.as_deref(),
         Some("fatal: unable to access 'https://example.com/o/r.git/'")
     );
-    assert_eq!(answer.published, before.published);
-    assert!(answer.published.is_ok(), "{:?}", answer.published);
+    let mut was = before.published.clone().expect("the record answered");
+    for shown in was
+        .components
+        .iter_mut()
+        .flat_map(|c| c.versions.iter_mut())
+    {
+        shown.runs = Some(Err(SeamError::Unreadable(u.clone())));
+    }
+    assert_eq!(
+        answer.published,
+        Ok(was),
+        "the record is not as before, each version carrying the landing's answer for where it runs"
+    );
     assert_eq!(
         answer.installations.as_ref().err(),
         Some(&SeamError::Unreadable(u.clone())),
@@ -494,9 +518,9 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
     );
     assert!(before.installations.is_ok(), "{:?}", before.installations);
     assert!(
-        world.fakes.ledger.calls()[asked_of_ledger..]
+        world.fakes.drive_store.calls()[asked_of_drive_store..]
             .iter()
-            .all(|c| matches!(c.op, LedgerOp::Published | LedgerOp::Sync)),
+            .all(|c| matches!(c.op, DriveStoreOp::Published | DriveStoreOp::Sync)),
         "a chain or a report was asked with the landing unread"
     );
     let json = serde_json::to_value(&answer).unwrap();
@@ -698,7 +722,7 @@ fn lets_report(world: &World) {
     );
 }
 
-/// `name` declared at `main`'s head, following `channel`, waiting on
+/// `name` declared at `main`'s head, following `channel`, waiting on a member of the teams
 /// `approvers` where `waits`, with no target and nothing that runs its
 /// apply.
 fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approvers: &[&str]) {
@@ -708,10 +732,14 @@ fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approve
             name: inst(name),
             channel: channel.clone(),
             waits,
-            approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
+            approvers: approvers
+                .iter()
+                .map(|a| timber_seams::Team::new(*a))
+                .collect(),
             target: None,
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
 }
@@ -729,6 +757,7 @@ fn declares_applied_by(world: &World, name: &str, channel: &ChannelId, applied_b
             target: None,
             applied_by: Some(applied_by),
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
 }
@@ -822,6 +851,60 @@ fn status_carries_what_runs_each_installations_apply() {
     assert!(named("desk").get("applied_by").is_none(), "{json}");
 }
 
+/// Each channel carries the installations its followers see as the
+/// policy answers them, `stable` with `production` and `staging` and
+/// `beta` with none, and the installations part shows every installation,
+/// whichever a channel's followers see: status is the publisher's own
+/// read (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn each_channel_carries_the_installations_its_followers_see_and_every_installation_is_shown() {
+    let world = World::new();
+    declare(&world, &beta(), None);
+    declare(&world, &stable(), Some("beta"));
+    declares(&world, "production", &stable(), false, &[]);
+    declares(&world, "staging", &beta(), false, &[]);
+    declares(&world, "desk", &stable(), false, &[]);
+    let seen = [inst("production"), inst("staging")];
+    world.fakes.policy.followers_see_at(
+        &world.history().head(&world.main).unwrap(),
+        &stable(),
+        &seen,
+    );
+
+    let answer = asked(&world, &ask(&world));
+    let seen_by = |channel: ChannelId| {
+        channels_of(&answer)
+            .iter()
+            .find(|c| c.declared.channel == channel)
+            .map(|c| c.declared.followers_see.clone())
+    };
+    assert_eq!(seen_by(stable()), Some(seen.to_vec()));
+    assert_eq!(seen_by(beta()), Some(vec![]));
+    let shown: Vec<&str> = installations_of(&answer)
+        .installations
+        .iter()
+        .map(|e| e.installation.as_str())
+        .collect();
+    assert_eq!(shown, ["desk", "production", "staging"]);
+
+    let json = serde_json::to_value(&answer).unwrap();
+    let channel = |name: &str| {
+        json["channels"]["value"]["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["channel"]["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {json}"))
+            .clone()
+    };
+    assert_eq!(
+        channel("stable")["followers_see"],
+        serde_json::json!(["production", "staging"]),
+        "{json}"
+    );
+    assert!(channel("beta").get("followers_see").is_none(), "{json}");
+}
+
 #[test]
 fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_waiting() {
     let world = World::new();
@@ -829,7 +912,7 @@ fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_
     lets_report(&world);
     declare(&world, &stable(), None);
     declare(&world, &desk, Some("stable"));
-    declares(&world, "desk", &desk, true, &["ops"]);
+    declares(&world, "desk", &desk, true, &["@ops"]);
     held_chain(&world, &stable(), &["0.1.0", "0.2.0"]);
     let own = held_chain(&world, &desk, &["0.1.0"]);
     reported_by(
@@ -850,7 +933,7 @@ fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_
             at: Ok(at("0.2.0")),
         })
     );
-    assert_eq!(desk_status.approvers, [SignerId::new("ops")]);
+    assert_eq!(desk_status.approvers, [timber_seams::Team::new("@ops")]);
     assert_eq!(installations_of(&answer).counts, counts(0, 0, 1, 0));
 
     // Its own channel moved on, its converge due, it is behind and waits
@@ -865,7 +948,7 @@ fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_
     );
     world
         .fakes
-        .ledger
+        .drive_store
         .append(&desk, &envelope, Some(&own[0].0))
         .unwrap();
     let answer = asked(&world, &ask(&world));
@@ -935,14 +1018,15 @@ fn one_component_asked_shows_its_channels_and_installations_alone_and_counts_the
 }
 
 #[test]
-fn reports_the_keeper_cannot_read_leave_what_the_installation_runs_unreadable_with_its_words() {
+fn reports_the_drive_store_cannot_read_leave_what_the_installation_runs_unreadable_with_its_words()
+{
     let world = World::new();
     lets_report(&world);
     declare(&world, &stable(), None);
     declares(&world, "srv", &stable(), false, &[]);
     held_chain(&world, &stable(), &["0.1.0"]);
-    world.fakes.ledger.fault(
-        LedgerOp::Reports,
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Reports,
         Fault::Unreadable("database disk image is malformed".into()),
         Times::UntilHealed,
     );
@@ -956,14 +1040,14 @@ fn reports_the_keeper_cannot_read_leave_what_the_installation_runs_unreadable_wi
 }
 
 #[test]
-fn status_answers_the_keepers_sync_beside_the_channels() {
+fn status_answers_the_drive_stores_sync_beside_the_channels() {
     let world = World::new();
     let answer = asked(&world, &ask(&world));
     assert_eq!(answer.sync, Ok(timber_seams::StoreSync::NoBackend));
     let json = serde_json::to_value(&answer).unwrap();
     assert_eq!(json["sync"]["value"]["sync"], "no_backend", "{json}");
-    world.fakes.ledger.fault(
-        LedgerOp::Sync,
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Sync,
         Fault::Unreadable("the store is shut".into()),
         Times::Once,
     );
@@ -1332,6 +1416,24 @@ fn reported_by(
     (version, index): (&str, &Digest),
     at: u64,
 ) -> Envelope {
+    reported_converged(
+        world,
+        signer,
+        (installation, channel),
+        (version, index),
+        ("2026-10-31T09:00:00Z", at),
+    )
+}
+
+/// A report as [`reported_by`] makes one, its target saying it converged
+/// at `converged_at`.
+fn reported_converged(
+    world: &World,
+    signer: &str,
+    (installation, channel): (&str, &ChannelId),
+    (version, index): (&str, &Digest),
+    (converged_at, at): (&str, u64),
+) -> Envelope {
     let report = timber_core::Reported {
         installation: inst(installation),
         component: channel.component_name(),
@@ -1339,7 +1441,7 @@ fn reported_by(
         version: Version::new(version),
         index: index.clone(),
         runs: index.clone(),
-        converged_at: "2026-10-31T09:00:00Z".into(),
+        converged_at: converged_at.into(),
         at,
     };
     let envelope = attach_claim(
@@ -1351,7 +1453,7 @@ fn reported_by(
     );
     world
         .fakes
-        .ledger
+        .drive_store
         .record(&Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
             component: report.component.clone(),
@@ -1399,7 +1501,7 @@ fn a_report_of_before_counts_in_status() {
     );
     world
         .fakes
-        .ledger
+        .drive_store
         .record(&Record::Report(timber_seams::InstallationReport {
             installation: inst("srv"),
             component: report.component.clone(),
@@ -1415,4 +1517,277 @@ fn a_report_of_before_counts_in_status() {
     assert_eq!(&runs.index, index);
     assert_eq!(runs.claim, envelope.digest());
     assert_eq!(srv.state, Ok(timber_core::State::Converged));
+}
+
+// Requirement: Each version status shows names each installation that
+// runs it; Where a version runs is read as the installations part reads it
+
+/// The moments of the applies at 10:00 and at 11:00 on 2026-12-05.
+const TEN: u64 = 1_796_464_800;
+const ELEVEN: u64 = 1_796_468_400;
+
+/// `lib` declared with `stable`, the deployer let report, `stable`
+/// promoted to 0.3.0 and then 0.4.0, each published from the landed
+/// head, and each of `installations` following `stable`: each version
+/// with its index.
+fn running(world: &World, installations: &[&str]) -> [(Version, Digest); 2] {
+    lets_report(world);
+    declare(world, &stable(), None);
+    for name in installations {
+        declares(world, name, &stable(), false, &[]);
+    }
+    let chain = held_chain(world, &stable(), &["0.3.0", "0.4.0"]);
+    let head = world.head.as_str().to_string();
+    let versions = [0, 1].map(|i| {
+        let to = &chain[i].1.to;
+        kept(
+            world,
+            Publish {
+                index: to.index.clone(),
+                ..entry("lib", to.version.as_str(), &head)
+            },
+        );
+        (to.version.clone(), to.index.clone())
+    });
+    versions
+}
+
+/// Where `version` of `overview`'s published part runs, as answered.
+fn runs_of(overview: &Overview, version: &Version) -> Option<SeamResult<Vec<RunsOn>>> {
+    let published = overview.published.as_ref().expect("the record answered");
+    published
+        .components
+        .iter()
+        .flat_map(|c| &c.versions)
+        .find(|shown| shown.entry.version == *version)
+        .unwrap_or_else(|| panic!("no {version} in {published:?}"))
+        .runs
+        .clone()
+}
+
+fn runs_on(installation: &str, converged_at: &str, at: u64) -> RunsOn {
+    RunsOn {
+        installation: inst(installation),
+        converged_at: converged_at.into(),
+        at,
+    }
+}
+
+/// Each version names each installation whose newest counted report names
+/// its index, in the installations part's order, each with the time its
+/// target says it converged and the apply's moment its report names; a
+/// version no installation runs names none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn where_a_version_runs_names_each_installation_its_newest_counted_report_names() {
+    let world = World::new();
+    let [(older, _), (newer, index)] = running(&world, &["production", "staging"]);
+    reported_converged(
+        &world,
+        DEPLOYER,
+        ("staging", &stable()),
+        (newer.as_str(), &index),
+        ("2026-12-04T09:00:00Z", TEN),
+    );
+    reported_converged(
+        &world,
+        DEPLOYER,
+        ("production", &stable()),
+        (newer.as_str(), &index),
+        ("2026-12-05T14:02:11Z", ELEVEN),
+    );
+
+    let answer = asked(&world, &ask(&world));
+    assert_eq!(
+        runs_of(&answer, &newer),
+        Some(Ok(vec![
+            runs_on("production", "2026-12-05T14:02:11Z", ELEVEN),
+            runs_on("staging", "2026-12-04T09:00:00Z", TEN),
+        ]))
+    );
+    assert_eq!(runs_of(&answer, &older), Some(Ok(vec![])));
+    let json = serde_json::to_value(&answer).unwrap();
+    let versions = &json["published"]["value"]["components"][0]["versions"];
+    assert_eq!(versions[1]["version"], "0.4.0", "{json}");
+    assert_eq!(
+        versions[1]["runs"],
+        serde_json::json!({ "answer": "ok", "value": [
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": ELEVEN },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": TEN },
+        ] }),
+        "{json}"
+    );
+    assert_eq!(
+        status(
+            &world.fakes.drive_store,
+            &world.history(),
+            &StatusAsk::default()
+        )
+        .unwrap()
+        .components[0]
+            .versions[1]
+            .runs,
+        None,
+        "the record's part alone read where a version runs"
+    );
+}
+
+/// An installation rolled back runs the older version: `srv`, which
+/// reported 0.4.0 from an apply at 10:00 and 0.3.0 from one at 11:00, is
+/// named by 0.3.0 with the converged time of the report of 11:00, and by
+/// 0.4.0 not at all.
+#[test]
+fn where_a_version_runs_after_a_roll_back_is_the_older_version() {
+    let world = World::new();
+    let [(older, back), (newer, index)] = running(&world, &["srv"]);
+    reported_converged(
+        &world,
+        DEPLOYER,
+        ("srv", &stable()),
+        (newer.as_str(), &index),
+        ("2026-12-05T10:00:00Z", TEN),
+    );
+    reported_converged(
+        &world,
+        DEPLOYER,
+        ("srv", &stable()),
+        (older.as_str(), &back),
+        ("2026-12-05T11:00:00Z", ELEVEN),
+    );
+
+    let answer = asked(&world, &ask(&world));
+    assert_eq!(
+        runs_of(&answer, &older),
+        Some(Ok(vec![runs_on("srv", "2026-12-05T11:00:00Z", ELEVEN)]))
+    );
+    assert_eq!(runs_of(&answer, &newer), Some(Ok(vec![])));
+}
+
+/// The drive store of `world`, but that the reports of `installation`
+/// cannot be read, answered with `words`.
+struct ReportsUnreadable {
+    drive_store: timber_fakes::FakeDriveStore,
+    installation: timber_seams::InstallationName,
+    words: String,
+}
+
+impl DriveStore for ReportsUnreadable {
+    fn append(
+        &self,
+        channel: &ChannelId,
+        promotion: &Envelope,
+        predecessor: Option<&Digest>,
+    ) -> SeamResult<Digest> {
+        self.drive_store.append(channel, promotion, predecessor)
+    }
+    fn chain(&self, channel: &ChannelId) -> SeamResult<timber_seams::Chain> {
+        self.drive_store.chain(channel)
+    }
+    fn record(&self, record: &Record) -> SeamResult<()> {
+        self.drive_store.record(record)
+    }
+    fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
+        self.drive_store.published(component)
+    }
+    fn reports(
+        &self,
+        installation: &timber_seams::InstallationName,
+        component: &ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        if *installation == self.installation {
+            return Err(SeamError::unreadable(
+                &Source::new(Seam::DriveStore, timber_fakes::PROFILE),
+                format!("the reports of {installation} of {component}"),
+                Some(self.words.clone()),
+            ));
+        }
+        self.drive_store.reports(installation, component)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.drive_store.refusals()
+    }
+    fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
+        self.drive_store.policies()
+    }
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.drive_store.signed_policies()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.drive_store.sync()
+    }
+    fn read(&self) -> SeamResult<Read> {
+        self.drive_store.read()
+    }
+}
+
+/// An installation whose reports cannot be read runs no version here,
+/// and the installations part shows it unreadable with the store's words.
+#[test]
+fn where_a_version_runs_leaves_out_an_installation_whose_reports_cannot_be_read() {
+    let world = World::new();
+    let [_, (newer, index)] = running(&world, &["production", "staging"]);
+    for name in ["production", "staging"] {
+        reported_converged(
+            &world,
+            DEPLOYER,
+            (name, &stable()),
+            (newer.as_str(), &index),
+            ("2026-12-05T14:02:11Z", ELEVEN),
+        );
+    }
+    let mut seams = world.fakes.seams();
+    seams.drive_store = Box::new(ReportsUnreadable {
+        drive_store: world.fakes.drive_store.clone(),
+        installation: inst("staging"),
+        words: "database disk image is malformed".into(),
+    });
+
+    let answer = overview(&seams, &world.history(), &ask(&world));
+    assert_eq!(
+        runs_of(&answer, &newer),
+        Some(Ok(vec![runs_on(
+            "production",
+            "2026-12-05T14:02:11Z",
+            ELEVEN
+        )]))
+    );
+    let staging = one(&answer, "staging");
+    let Err(SeamError::Unreadable(u)) = &staging.runs else {
+        panic!("staging runs {:?}", staging.runs)
+    };
+    assert_eq!(u.said.as_deref(), Some("database disk image is malformed"));
+}
+
+/// Where the head is not landed, the installations part is that refusal,
+/// and each version, its entry and notes answered, carries it in place of
+/// where it runs, reaching no target or signer for it (60).
+#[test]
+fn where_a_version_runs_carries_the_installations_refusal_for_a_head_not_landed() {
+    let world = World::new();
+    declare(&world, &beta(), None);
+    let (version, _) = published(&world);
+    let unlanded = world.repo.touch("feat: lib grows again", &["crates/lib"]);
+    let calls = world.fakes.signer.calls().len();
+    let answer = asked(&world, &ask(&world));
+    let refusal = Why::NotLanded {
+        branch: world.main.clone(),
+        revision: Revision::new(unlanded.as_str()),
+    };
+    let Err(SeamError::Refused(r)) = &answer.installations else {
+        panic!("the installations answered {:?}", answer.installations)
+    };
+    assert_eq!(r.why, refusal);
+    let published = answer.published.as_ref().expect("the record answered");
+    let shown = &published.components[0].versions[0];
+    assert_eq!(shown.entry.version, version);
+    assert!(shown.notes.as_ref().is_some_and(Result::is_ok), "{shown:?}");
+    assert_eq!(
+        shown.runs,
+        Some(answer.installations.clone().map(|_| vec![]))
+    );
+    assert_eq!(
+        world.fakes.signer.calls().len(),
+        calls,
+        "status reached the signer"
+    );
 }

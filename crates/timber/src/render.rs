@@ -2,14 +2,15 @@
 //! the four answers, the answer as one JSON document, a reason with the
 //! source's own words on a line of their own
 //! (absent-refused-and-unreadable-are-three-answers), a moment as a
-//! person reads a time in UTC, and one attestation told by the signer
-//! that made it.
+//! person reads a time in UTC, one attestation told by the signer
+//! that made it, and a change of who signs a channel that waits
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use std::io::{self, Write};
 
 use serde::Serialize;
 use serde_json::Value;
-use timber_core::{answer_json, Told};
+use timber_core::{answer_json, Told, Waits};
 use timber_seams::{SeamError, SeamResult};
 use weir_resident::store::DriveId;
 
@@ -114,7 +115,7 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()>
         if let Some(words) = &r.unrecorded {
             writeln!(
                 out,
-                "{indent}the keeper did not record the refusal: {words}"
+                "{indent}the drive store did not record the refusal: {words}"
             )?;
         }
     }
@@ -159,6 +160,56 @@ pub fn told(told: &Told) -> String {
 /// answer names a moment.
 pub fn utc(seconds: u64) -> String {
     timber_seams::utc(seconds)
+}
+
+/// What a change of a channel's approvers that waits does, and who may
+/// sign it: `adds alice; signed by one of chuck`.
+pub fn changed(waits: &Waits) -> String {
+    let mut parts = Vec::new();
+    for (verb, listed) in [
+        ("adds", &waits.adds),
+        ("removes", &waits.removes),
+        ("changes", &waits.changes),
+    ] {
+        if !listed.is_empty() {
+            parts.push(format!("{verb} {}", ids(listed)));
+        }
+    }
+    format!(
+        "{}; signed by one of {}",
+        parts.join(", "),
+        ids(&waits.may_sign)
+    )
+}
+
+/// The change of `channel`'s approvers that waits, on one line under
+/// `indent`, as an answer that names one prints it beneath its first
+/// line: the head's revision, the policy's digest, what it does and who
+/// may sign it.
+pub fn waits(
+    out: &mut dyn Write,
+    indent: &str,
+    channel: &dyn std::fmt::Display,
+    waits: &Waits,
+) -> io::Result<()> {
+    writeln!(
+        out,
+        "{indent}a change of who signs {channel} waits at {}, the policy {}: {}",
+        waits.revision,
+        waits.over.policy,
+        changed(waits)
+    )
+}
+
+/// Signers by their ids, or no one.
+pub fn ids<T: std::fmt::Display>(ids: &[T]) -> String {
+    if ids.is_empty() {
+        return "no one".into();
+    }
+    ids.iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]

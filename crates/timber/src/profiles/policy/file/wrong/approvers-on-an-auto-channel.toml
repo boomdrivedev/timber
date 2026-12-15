@@ -1,0 +1,8 @@
+# Approvers written under beta, an auto channel, which waits for no
+# approval.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[channels.beta]
+approvers = ["@release"]

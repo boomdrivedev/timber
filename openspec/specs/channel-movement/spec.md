@@ -10,28 +10,36 @@ the gate and the ledger read them.
 
 ### Requirement: Each channel says how it moves
 
-The policy SHALL answer, of every channel it lists, exactly one of
-three ways it moves: on each publish, by the policy's move
-(`timber follow`) once the version carries every claim the policy
-requires (`a-channel-move-is-signed-by-whoever-makes-it`); by a
-promotion alone; or bound, naming the channel of the same component it
-is bound to (37, 83, 125, 131). A channel that moves on each publish
-SHALL never be bound, and SHALL say whether it takes prereleases as
-well as releases (C.10).
+The policy SHALL answer, of every channel it lists, how it moves: its
+promotion policy, `auto` or `manual`; the channel of its component it is
+bound to, where it is bound; the installations it comes after, where an
+`after` makes it; and, for an auto channel bound to no other, whether it
+takes prereleases as well as releases (37, 83, 125, 131,
+`every-tools-policy-spells-a-gate-with-require-policy-and-approvers`).
 
 #### Scenario: Three channels, three ways
 
-- **WHEN** a repository's policy lists `beta` moving on each publish, `edge` moving by promotion alone and `stable` bound to `beta`
+- **WHEN** a repository's policy lists `beta` auto, `edge` manual and `stable` manual and bound to `beta`
 - **THEN** the channels answer says so of each, and only `stable` names a channel it is bound to
+
+#### Scenario: Four channels, four gates
+
+- **WHEN** a repository's policy lists `beta` auto, `edge` manual, `stable` manual and bound to `beta`, and `next` auto and bound to `beta`
+- **THEN** the channels answer says so of each, and only `stable` and `next` name a channel they are bound to
 
 #### Scenario: A following channel that takes prereleases
 
-- **WHEN** a repository's policy lists `beta` moving on each publish and `alpha` moving on each publish with prereleases
+- **WHEN** a repository's policy lists `beta` auto and `alpha` auto with prereleases
 - **THEN** the channels answer says `alpha` takes prereleases and `beta` takes releases alone
 
 #### Scenario: A following channel that is bound
 
-- **WHEN** a policy file declares a channel both moving on each publish and bound to another
+- **WHEN** a policy file declares a channel naming `bound_to` and `prereleases = true`
+- **THEN** the channels answer is unreadable naming the channel's table, and no channel of it is listed
+
+#### Scenario: A channel spelled as before
+
+- **WHEN** a policy file declares a channel with `on_each_publish = true`
 - **THEN** the channels answer is unreadable naming the channel's table, and no channel of it is listed
 
 ### Requirement: A channel is its component and its name
@@ -46,7 +54,7 @@ slash and its name.
 #### Scenario: Two components' `beta`
 
 - **WHEN** a repository declares `lib` and `web` and both components' `beta` are promoted
-- **THEN** the ledger holds two chains and the store two names, `channel/lib/beta` and `channel/web/beta`, and neither chain holds the other's claims
+- **THEN** the drive store holds two chains and the store two names, `channel/lib/beta` and `channel/web/beta`, and neither chain holds the other's claims
 
 #### Scenario: No component declared
 
@@ -96,17 +104,17 @@ binding or installation.
 
 #### Scenario: alpha switched on
 
-- **WHEN** the file declares no component and holds `[channels.alpha]` and nothing under it
-- **THEN** the channels answer lists `alpha` moving on each publish with prereleases beside `beta` and `stable`, and the policy for `alpha` names the signers `[signers]` lets claim a promotion as its promoters
+- **WHEN** the fragment holds `alpha` held, auto with prereleases, and the file declares no component and holds `[channels.alpha]` and nothing under it
+- **THEN** the channels answer lists `alpha` auto with prereleases beside `beta` and `stable`, and the policy for `alpha` names the signers `[signers]` lets claim a promotion as its promoters
 
 #### Scenario: lts of one component
 
-- **WHEN** the file declares `lib` and `web` and holds `[channels.lib.lts]`
-- **THEN** `lts` of `lib` is listed bound to `stable` of `lib`, and no `lts` of `web` is listed
+- **WHEN** the fragment holds `lts` held, manual and bound to `stable`, and the file declares `lib` and `web` and holds `[channels.lib.lts]`
+- **THEN** `lts` of `lib` is listed manual and bound to `stable` of `lib`, and no `lts` of `web` is listed
 
 #### Scenario: A held channel not written
 
-- **WHEN** the file writes no `alpha`, and an installation names `channel = "alpha"`
+- **WHEN** the fragment holds `alpha` held, the file writes no `alpha`, and an installation names `channel = "alpha"`
 - **THEN** the channels are unreadable naming the installation's table and `alpha`, and the policy for `alpha` alone is absent naming the channel
 
 #### Scenario: A key that would switch a given off
@@ -126,48 +134,53 @@ amended at boomdrivedev/blueprints b1267d7, 131 as amended at 1ae1cc5).
 
 #### Scenario: Nothing switched on
 
-- **WHEN** the policy file writes no channel and declares no component
-- **THEN** the channels answer holds off `alpha`, moving on each publish with prereleases, with the line `[channels.alpha]`, and `lts`, bound to `stable`, with the line `[channels.lts]`
+- **WHEN** the fragment holds `alpha`, auto with prereleases, and `lts`, manual and bound to `stable`, both held, and the policy file writes no channel and declares no component
+- **THEN** the channels answer holds off `alpha`, auto with prereleases, with the line `[channels.alpha]`, and `lts`, manual and bound to `stable`, with the line `[channels.lts]`
 
 #### Scenario: One component's alpha switched on
 
-- **WHEN** the file declares `lib` and `web` and holds `[channels.lib.alpha]`
+- **WHEN** the fragment holds `alpha` and `lts` held, and the file declares `lib` and `web` and holds `[channels.lib.alpha]`
 - **THEN** the channels answer holds off `alpha` of `web` with the line `[channels.web.alpha]` and `lts` of each with its component's line, and carries `alpha` of `lib` among the channels in force alone
 
 #### Scenario: Another fragment's held given
 
-- **WHEN** the profile is given, in place of the shipped fragment, one holding `edge` moving on each publish and `canary` held, bound to `edge`
+- **WHEN** the profile is given, in place of the shipped fragment, one holding `edge` auto and `canary` held, manual and bound to `edge`
 - **THEN** the channels answer holds off `canary` with the line `[channels.canary]`, and its channels in force are `edge` alone
 
 ### Requirement: The same line overrides a given
 
 A key the repository writes in a given channel's table SHALL replace
-the fragment's key: `on_each_publish` or `bound_to` SHALL replace how
-the channel moves, both keys together; `prereleases` SHALL replace
-whether a following channel takes prereleases; `require` SHALL add
-claims, asked after those each version requires; and `approvers` SHALL
-narrow who may sign a person's move of it (C.10). No line SHALL widen
-who signs (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
+the fragment's key: `policy` its promotion policy; `bound_to` its
+binding; `prereleases` whether an auto channel bound to no other takes
+prereleases; `require` SHALL add claims, asked after those each version
+requires; and `approvers` SHALL narrow who may sign a person's move of a
+manual channel (C.10). No line SHALL widen who signs
+(`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 
 #### Scenario: A line that adds a claim
 
 - **WHEN** `[channels.stable]` requires a rebuild claim from `verifier`
-- **THEN** the policy for `stable` requires the rebuild alone, which a check of a move asks after the claims each version requires, and `stable` is still bound to `beta`
+- **THEN** the policy for `stable` requires the rebuild alone, which a check of a move asks after the claims each version requires, and `stable` is still manual and bound to `beta`
 
 #### Scenario: stable bound to alpha
 
 - **WHEN** `[channels.alpha]` is written and `[channels.stable]` names `bound_to = "alpha"`
-- **THEN** `stable` is listed bound to `alpha`, and its policy names `alpha` as the channel it is bound to
+- **THEN** `stable` is listed manual and bound to `alpha`, and its policy names `alpha` as the channel it is bound to
 
 #### Scenario: beta made a promotion alone
 
-- **WHEN** `[channels.beta]` names `on_each_publish = false`
-- **THEN** `beta` is listed moving by a promotion alone, and no channel follows each publish
+- **WHEN** `[channels.beta]` names `policy = "manual"`
+- **THEN** `beta` is listed manual, and no channel of the component is auto
+
+#### Scenario: stable made auto
+
+- **WHEN** `[channels.stable]` names `policy = "auto"`
+- **THEN** `stable` is listed auto and still bound to `beta`
 
 #### Scenario: beta taking prereleases
 
 - **WHEN** `[channels.beta]` names `prereleases = true`
-- **THEN** `beta` is listed moving on each publish with prereleases, and `stable` is still bound to `beta`
+- **THEN** `beta` is listed auto with prereleases, and `stable` is still bound to `beta`
 
 #### Scenario: A cycle of bindings
 
@@ -176,28 +189,43 @@ who signs (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 
 ### Requirement: Who may ask for a channel
 
-A channel moved by an asking, one that moves by a promotion alone, is
-bound, or is made by a manual installation, SHALL be moved by a person's
-move signed by any signer `[signers]` lets claim a promotion, a key
-standing for the person, unless its table names `approvers`, signers
-the policy names, and then only by one of them (C.10). The same key
-under a given SHALL narrow who may ask for it, and SHALL never widen
-who signs (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
+A manual channel SHALL move only by a person's move, signed by a member
+`[signers]` lets claim a promotion where it names no approvers. Where it
+names teams, timber reads no team's members, so the move SHALL be
+refused naming them (`a-gate-counts-an-approval-only-from-its-teams`). A
+person's move of an auto channel (34) SHALL be signed by such a member.
+A line SHALL narrow who may ask and never widen who signs (C.10,
+`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 
 #### Scenario: stable narrowed to one asker
 
-- **WHEN** `[signers.ops]` and `[signers.desk]` may both claim a promotion, `[channels.stable]` names `approvers = ["ops"]`, and the host signing as `desk` promotes to `stable` a version `beta` has held
-- **THEN** the promotion is refused naming `desk` as the asker and `ops` as who may ask, and nothing is signed or appended
+- **WHEN** `[signers.ops]` and `[signers.desk]` are members that may both claim a promotion, `[channels.stable]` names `approvers = ["@release"]`, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `desk` signed
+- **THEN** the record is refused naming `stable` and the team `@release`, and nothing is appended
 
 #### Scenario: The approver asks
 
-- **WHEN** the same policy, and the host signing as `ops` promotes to `stable` a version `beta` has held
-- **THEN** `stable` moves, its claim made by `ops`, naming `ops` as who asked and `person` as its asker's kind
+- **WHEN** the same policy, and `timber promote --signed` is given the same move signed by `ops`, a member of `@release` in the account
+- **THEN** the record is refused naming `stable` and `@release`, since timber reads no team's members, and nothing is appended
+
+#### Scenario: A member asks where stable names no approvers
+
+- **WHEN** `[signers.ops]` is the one member that may claim a promotion, `[channels.stable]` names no approvers, and `timber promote --signed` is given the same move signed by `ops`
+- **THEN** `stable` moves, its claim the one `ops` signed, naming `person` as its asker's kind
 
 #### Scenario: lts moves only at an asking
 
-- **WHEN** `[channels.lts]` is written, and `timber follow` runs on a published version
+- **WHEN** the fragment holds `lts` held, manual and bound to `stable`, `[channels.lts]` is written, and `timber follow` runs on a published version
 - **THEN** `beta` moves and `lts` does not, and `lts` moves only at a person's move of it
+
+#### Scenario: stable waits on an approval
+
+- **WHEN** the policy writes no line under `stable`, and `timber follow` runs on a published version
+- **THEN** `beta` moves and `stable` does not, and `stable` moves only at a person's move of it
+
+#### Scenario: beta moved back by a member
+
+- **WHEN** `beta` moved from `0.1.0` to `0.2.0`, `[signers.chuck]` is a member that may claim a promotion, and `timber promote --signed` is given a move of `beta` back to `0.1.0`, which `chuck` signed
+- **THEN** `beta` moves back to `0.1.0`, its claim the one `chuck` signed, naming `person` as its asker's kind
 
 ### Requirement: An installation's channel is read as any channel
 
@@ -229,30 +257,30 @@ how it moves (C.10).
 The core, the seams and the fakes SHALL treat no channel apart by its
 name, and the policy file profile SHALL take every given's name and
 how it moves from the fragment alone, no Rust source of it naming one;
-the core SHALL know only the three ways a channel moves (C.10, 131).
+the core SHALL know a channel only by its promotion policy, its binding
+and the installations it comes after (C.10, 131).
 
 #### Scenario: Channels of no given name
 
-- **WHEN** the fake policy lists only `edge`, moving on each publish, and `next`, bound to `edge`, and the policy's move runs on a published version
+- **WHEN** the fake policy lists only `edge`, auto, and `next`, manual and bound to `edge`, and the policy's move runs on a published version
 - **THEN** `edge` moves, and a person's move moves `next` to that version, as `beta` and `stable` would move
 
 #### Scenario: A fragment of other names
 
-- **WHEN** the policy file profile is given a fragment holding `nightly` moving on each publish and `release` bound to it, and a file holding `[channels.release]` with a `require`
+- **WHEN** the policy file profile is given a fragment holding `nightly` auto and `release` manual and bound to it, and a file holding `[channels.release]` with a `require`
 - **THEN** the channels answer `nightly` and `release` as the fragment and the line say, and the policy for `release` names the signers `[signers]` lets claim a promotion as its promoters
 
 ### Requirement: The given channels the fragment holds
 
-The fragment SHALL hold `beta`, moving on each accepted publish with
-releases alone, and `stable`, bound to `beta`; and, held until the
-repository switches them on, `alpha`, moving on each accepted publish
-with prereleases too, and `lts`, bound to `stable` and moved by no
-rule, so only an asking moves it (C.10).
+The fragment SHALL hold `beta`, auto, taking releases alone, and
+`stable`, manual and bound to `beta`, so a version reaches `stable` only
+by a person's move, and SHALL hold no channel off (C.10,
+`beta-takes-each-landing-and-stable-waits-where-others-take-it`).
 
 #### Scenario: The shipped fragment's channels
 
 - **WHEN** the revision's policy file declares no component and writes no channel
-- **THEN** `beta` moves on each accepted publish with releases alone and `stable` is bound to `beta`, and `alpha`, moving with prereleases too, and `lts`, bound to `stable` and moved by no rule, are held
+- **THEN** `beta` is auto with releases alone, `stable` is manual and bound to `beta`, and no given is held off
 
 ### Requirement: Every component has the givens not held, with no line written
 
@@ -286,7 +314,7 @@ channels in force (C.10).
 
 #### Scenario: alpha switched on
 
-- **WHEN** the file declares no component and holds `[channels.alpha]`
+- **WHEN** the fragment holds `alpha` and `lts` held, and the file declares no component and holds `[channels.alpha]`
 - **THEN** `alpha` is among the channels in force and not held, and `lts` alone is held
 
 ### Requirement: Who may ask for a manual installation's channel is named on the installation
@@ -299,8 +327,8 @@ boomdrivedev/blueprints 088430c).
 
 #### Scenario: Two approvers on prod
 
-- **WHEN** the manual installation `prod` names `stable` and `approvers = ["ci", "ops"]`
-- **THEN** the channel `prod` takes `ci` and `ops` as the signers that may ask for it
+- **WHEN** the manual installation `prod` names `stable` and `approvers = ["@release", "@ops"]`
+- **THEN** the channel `prod` takes the teams `@release` and `@ops` as its approvers
 
 ### Requirement: A line under an installation's channel names no approvers
 
@@ -310,7 +338,7 @@ it is written on the installation (C.10).
 
 #### Scenario: A line under prod naming approvers
 
-- **WHEN** `[channels.prod]` names `approvers = ["ci"]` while the manual installation `prod` names `stable`
+- **WHEN** `[channels.prod]` names `approvers = ["@release"]` while the manual installation `prod` names `stable`
 - **THEN** the channels are unreadable naming `[channels.prod]`
 
 ### Requirement: A given channel's promoters sign the policy's moves of it
@@ -333,16 +361,17 @@ any other signer SHALL be refused naming the promotion and those signers
 - **WHEN** `[signers]` lets `main` alone claim a promotion, `[channels.beta]` requires a verdict signed by `laptop`, and `timber follow` signing as `laptop` runs on a published version
 - **THEN** `beta`'s move is refused naming the promotion and `main`, and nothing is appended
 
-### Requirement: The policy's move and the ledger learn a channel through the answer
+### Requirement: The policy's move and the drive store learn a channel through the answer
 
-The policy's move SHALL find the channels that follow each publish, and
-each move the channel, its binding and who may sign it, only through
-the policy seam's channels answer and policy for each channel, reading
-no key of the policy file themselves (131, core.1, core.2).
+The policy's move SHALL find the auto channels it moves, and each move
+the channel, its promotion policy, its binding and who may sign it,
+only through the policy seam's channels answer and policy for each
+channel, reading no key of the policy file themselves (131, core.1,
+core.2).
 
 #### Scenario: The policy's move over a fake policy
 
-- **WHEN** `timber follow` runs on a published version over a fake policy that lists `edge` moving on each publish, and a repository whose history holds no policy file
+- **WHEN** `timber follow` runs on a published version over a fake policy that lists `edge` auto, and a repository whose history holds no policy file
 - **THEN** `edge` moves, and nothing of the repository's history but its landed head and its tags is read
 
 ### Requirement: A manual installation has a channel of its own
@@ -365,8 +394,8 @@ make no channel.
 
 #### Scenario: Who may say yes to prod
 
-- **WHEN** the manual installation `prod` names `stable` and `approvers = ["ci"]`
-- **THEN** `prod` is listed bound to `stable`, and its policy names `ci` as the one signer that may ask for it
+- **WHEN** the manual installation `prod` names `stable` and `approvers = ["@release"]`
+- **THEN** `prod` is listed bound to `stable`, and its policy names the team `@release` as its approvers
 
 ### Requirement: An after installation has a channel bound to theirs
 
@@ -386,3 +415,20 @@ through `after` SHALL make the channels unreadable naming the table.
 
 - **WHEN** `eu` names `after = ["us", "asia"]`, and `us` follows `stable` while `asia` follows `beta`
 - **THEN** the channels are unreadable naming `eu`'s table, `us` and `asia`
+
+### Requirement: A made channel takes its installation's policy
+
+A channel a manual installation makes SHALL be manual, moved by a
+person's move alone, and one an `after` makes SHALL be auto, moved by
+the policy's move on its installations' reports alone (41, 43, 97,
+C.10).
+
+#### Scenario: prod's channel is manual
+
+- **WHEN** the installation `prod` names `stable` and `policy = "manual"`
+- **THEN** the channels answer lists `prod` manual and bound to `stable`
+
+#### Scenario: eu's channel is auto
+
+- **WHEN** `us` names `stable` with `policy = "manual"`, and `eu` names `stable` with `after = ["us"]`
+- **THEN** the channels answer lists `eu` auto, bound to `us` and coming after `us`, and `us` manual and bound to `stable`

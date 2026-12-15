@@ -9,11 +9,11 @@
 //! a-channels-head-is-read-from-its-chain;
 //! a-pushed-machines-report-is-a-claim-beside-its-version).
 //!
-//! Each report an apply signs is recorded through the keeper before it is
+//! Each report an apply signs is recorded through the drive store before it is
 //! attached beside its index (timber-records-a-report-before-it-attaches-it),
-//! so the keeper holds every report of an installation. Reading them
+//! so the drive store holds every report of an installation. Reading them
 //! ([`kept_reports`]) and counting them ([`newest_of`]) are apart, so the
-//! policy's move and apply read them from the keeper's source alone ([`newest`],
+//! policy's move and apply read them from the drive store's source alone ([`newest`],
 //! [`acted_reports`]) and status reads them as last read included, each
 //! counting alike. A report counts only through a signer the policy lets
 //! claim one ([`reporters`],
@@ -27,7 +27,7 @@
 //! comes after last reported one index, and then by the policy's move,
 //! `timber follow` with no version, the one move every move makes: the
 //! host's signer one of its promoters, its policy judged as every check
-//! judges, the claim naming `ci` and the reports it moved on, the ledger
+//! judges, the claim naming `ci` and the reports it moved on, the drive store
 //! appended before the store is written
 //! (a-channel-move-is-signed-by-whoever-makes-it,
 //! an-after-channel-moves-only-to-what-every-environment-last-reported,
@@ -43,12 +43,11 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     utc, Act, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, Envelope, HeldReport, HeldReports, InstallationName, Ledger,
-    Moved, Moves, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Why,
+    DeclaredInstallation, Digest, DriveStore, Envelope, HeldReport, HeldReports, InstallationName,
+    Moved, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
-use crate::ledger::{moved, Asking, Move};
+use crate::promotion::{moved, Asking, Move};
 use crate::{
     answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History, Landed,
     Promoted, Refusing, Reported, BOUND,
@@ -223,8 +222,8 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
         .collect())
 }
 
-/// The reports the keeper holds of `installation` of `component`, read by
-/// body, none yet counted, in the order recorded, and how the keeper read
+/// The reports the drive store holds of `installation` of `component`, read by
+/// body, none yet counted, in the order recorded, and how the drive store read
 /// them: none where it holds none, read from its source; its own answer
 /// where it cannot read them
 /// (timbers-records-are-events-of-its-store-for-each-drive,
@@ -232,11 +231,11 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
 /// whose envelope holds no report of that installation and component is
 /// passed over.
 pub fn kept_reports(
-    ledger: &dyn Ledger,
+    drive_store: &dyn DriveStore,
     installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<(Reports, Read)> {
-    let held = match ledger.reports(installation, component) {
+    let held = match drive_store.reports(installation, component) {
         Ok(held) => held,
         Err(SeamError::Absent(_)) => HeldReports {
             reports: Vec::new(),
@@ -269,21 +268,21 @@ pub fn kept_reports(
     ))
 }
 
-/// The reports the policy's move and apply count: the keeper's, read from its
-/// source alone, and unreadable naming the keeper with its words where it
+/// The reports the policy's move and apply count: the drive store's, read from its
+/// source alone, and unreadable naming the drive store with its words where it
 /// answers them as last read
 /// (nothing-acts-on-a-chain-read-as-last-read).
 pub fn acted_reports(
-    ledger: &dyn Ledger,
+    drive_store: &dyn DriveStore,
     installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<Reports> {
-    match kept_reports(ledger, installation, component)? {
+    match kept_reports(drive_store, installation, component)? {
         (reports, Read::Source) => Ok(reports),
         (_, Read::Kept { at, said }) => Err(SeamError::unreadable(
-            &Source::new(Seam::Ledger, BOUND),
+            &Source::new(Seam::DriveStore, BOUND),
             format!(
-                "the reports of installation {installation} of {component}, which the keeper \
+                "the reports of installation {installation} of {component}, which the drive store \
                  answers as last read at {}",
                 utc(at)
             ),
@@ -293,7 +292,7 @@ pub fn acted_reports(
 }
 
 /// The policy's move's and apply's newest report of `installation` of `component`:
-/// of the reports the keeper holds of it, read from its source
+/// of the reports the drive store holds of it, read from its source
 /// ([`acted_reports`]), the newest that counts through `reporters`
 /// ([`newest_of`]) (nothing-acts-on-a-chain-read-as-last-read,
 /// timbers-records-are-events-of-its-store-for-each-drive).
@@ -303,7 +302,7 @@ pub fn newest(
     component: &ComponentName,
     reporters: &[NamedSigner],
 ) -> SeamResult<Counted> {
-    let reports = acted_reports(seams.ledger.as_ref(), installation, component)?;
+    let reports = acted_reports(seams.drive_store.as_ref(), installation, component)?;
     newest_of(seams, reporters, &reports)
 }
 
@@ -415,7 +414,7 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = reports_followed(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
 /// The move on reports `ask` names, its refusals of the whole act
@@ -441,12 +440,10 @@ fn reports_followed(
         channels_at(seams.policy.as_ref(), &at_head)?
             .into_iter()
             .filter(|c| c.channel.component_name() == component.name)
-            .filter_map(|c| match &c.moves {
-                Moves::Bound { after, .. } if !after.is_empty() => {
-                    let after = after.clone();
-                    Some((c, after))
-                }
-                _ => None,
+            .filter(|c| c.moves_on_reports())
+            .map(|c| {
+                let after = c.after.clone();
+                (c, after)
             })
             .collect();
     if after.is_empty() {
@@ -464,7 +461,7 @@ fn reports_followed(
 
     // 2 to 4: each channel on its own
     // (a-channel-moves-only-from-the-version-it-is-at).
-    // A refused move is recorded through the keeper as a refusal of the
+    // A refused move is recorded through the drive store as a refusal of the
     // act `promote`, naming the revision the policy was read at
     // (timbers-records-are-events-of-its-store-for-each-drive).
     let channels = after
@@ -491,7 +488,7 @@ fn reports_followed(
                 after,
                 &mut refusing,
             );
-            let moved = recorded(seams.ledger.as_ref(), moved, refusing);
+            let moved = recorded(seams.drive_store.as_ref(), moved, refusing);
             (listed.channel.clone(), moved)
         })
         .collect();
@@ -606,7 +603,7 @@ fn one(
     .map(After::Promoted)
 }
 
-/// The newest report of `installation`, as the keeper holds its reports,
+/// The newest report of `installation`, as the drive store holds its reports,
 /// and counted through the signers the policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); absent
 /// naming the installation where the policy declares none of that name in

@@ -21,7 +21,7 @@ use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
+    AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Head, Installation, InstallationName, MemberId,
     NamedSigner, Required, RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target,
     TargetProfile, TargetTable, Verified, Version, Why,
@@ -108,6 +108,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[9, 32],
             run: a_keys_persons_move_at_an_apply,
         },
+        Scenario {
+            name: "a change that waits at an apply",
+            plays: None,
+            cites: &[9, 143],
+            run: a_change_that_waits_at_an_apply,
+        },
     ]
 }
 
@@ -149,6 +155,7 @@ fn cache_on(channel: ChannelId, profile: &str) -> DeclaredInstallation {
         }),
         applied_by: None,
         address: None,
+        agents: AgentRules::default(),
     }
 }
 
@@ -293,6 +300,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(report),
+            waits: None,
         }),
         "the apply named another installation, channel, version or report"
     );
@@ -432,7 +440,7 @@ fn head_moved(
     to: &Digest,
 ) {
     let chain = ok(
-        timber_seams::Ledger::chain(&world.fakes.ledger, &channel(STABLE)),
+        timber_seams::DriveStore::chain(&world.fakes.drive_store, &channel(STABLE)),
         "stable's chain",
     )
     .claims;
@@ -469,8 +477,8 @@ fn head_moved(
         "the head's sign",
     );
     ok(
-        timber_seams::Ledger::append(
-            &world.fakes.ledger,
+        timber_seams::DriveStore::append(
+            &world.fakes.drive_store,
             &channel(STABLE),
             &envelope,
             predecessor.as_ref(),
@@ -480,7 +488,7 @@ fn head_moved(
 }
 
 /// That the apply was refused for `why`, the target asked nothing and
-/// the keeper recording a refusal of the act `apply`.
+/// the drive store recording a refusal of the act `apply`.
 fn stopped(world: &FakeWorld, why: Why) {
     let target = target(world);
     let asked = ops(&target).len();
@@ -490,19 +498,19 @@ fn stopped(world: &FakeWorld, why: Why) {
     }
     assert_eq!(ops(&target).len(), asked, "the target was asked");
     let refusals = ok(
-        timber_seams::Ledger::refusals(&world.fakes.ledger),
+        timber_seams::DriveStore::refusals(&world.fakes.drive_store),
         "the refusals",
     );
     assert_eq!(
         refusals.last().map(|r| r.act),
         Some(timber_seams::Act::Apply),
-        "the keeper recorded no refusal of the apply: {refusals:?}"
+        "the drive store recorded no refusal of the apply: {refusals:?}"
     );
 }
 
 fn a_stolen_build_keys_move_stops_the_apply(world: &FakeWorld) {
     let (first, second) = applying(world);
-    world.fakes.policy.follows(&channel(STABLE), false);
+    world.fakes.policy.auto(&channel(STABLE), false);
     let cause = timber_seams::Cause::Publish {
         revision: world.start.clone(),
         index: first.clone(),
@@ -579,7 +587,7 @@ fn an_empty_channel(world: &FakeWorld) {
         .policy
         .declares_at(&world.head, cache_on(channel("beta"), TARGET));
     let a = absent(applied(world), "an apply of an installation following beta");
-    assert_eq!(a.source.seam, Seam::Ledger, "{a:?}");
+    assert_eq!(a.source.seam, Seam::DriveStore, "{a:?}");
     assert!(
         a.what.contains("beta"),
         "the answer did not name beta: {a:?}"
@@ -752,6 +760,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(report),
+            waits: None,
         }),
         "an installation applied by CI was applied otherwise than one naming nothing"
     );
@@ -787,6 +796,32 @@ fn a_keys_persons_move_at_an_apply(world: &FakeWorld) {
         Why::NotAMember {
             channel: channel(STABLE),
             signer: SignerId::new("desk"),
+        },
+    );
+}
+
+/// `stable`'s counted approver `chuck`, the head adding `alice` with no
+/// signed policy over it, and `stable`'s head a move `alice` signed: the
+/// apply is refused naming her, `chuck` and the head's revision, and the
+/// fake target is asked nothing
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn a_change_that_waits_at_an_apply(world: &FakeWorld) {
+    let (first, second) = applying(world);
+    world.approvers_change(STABLE);
+    head_moved(
+        world,
+        crate::world::ALICE,
+        (Some(Asker::Person), None),
+        Some(&second),
+        &first,
+    );
+    stopped(
+        world,
+        Why::NotApprover {
+            channel: channel(STABLE),
+            asker: SignerId::new(crate::world::ALICE),
+            approvers: vec![SignerId::new(CHUCK)],
+            waits: Some(world.head.clone()),
         },
     );
 }

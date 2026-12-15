@@ -100,6 +100,67 @@ never that something answers there, and no apply reads it. A deploy
 program that sets its own domain, such as an Alchemy stage's, still
 names it in its own files: the address says it a second time, here.
 
+## An installation's rules for agents' acts
+
+An operation agent acts in a vendor through one of the drive's
+connections, and each sign-in of a connection names the installation it
+belongs to, such as a vendor's production account naming
+`control-plane.production`. The agent's act passes that installation's
+rules for agents' acts, which its table holds as `agents`, beside its
+promotion's words and in the same gate's words:
+
+```toml
+[installations.control-plane.staging]
+channel = "beta"
+
+[installations.control-plane.staging.agents]
+policy = "auto"
+
+[installations.control-plane.production]
+channel   = "stable"
+policy    = "manual"
+approvers = ["@release"]
+
+[installations.control-plane.production.agents]
+policy    = "manual"
+approvers = ["@ops"]
+access    = "1h"
+```
+
+| key | what it says |
+|---|---|
+| `policy` | `auto`, an act that goes at once, or `manual`, an act that waits for an approver's yes; `manual` where it is unwritten |
+| `approvers` | the teams whose members may say yes, each `@<name>`, as every gate names its approvers; the installation's own `approvers` where it is unwritten |
+| `access` | the longest temporary access that a yes may grant: a whole number from 1 and `m` or `h`, such as `"30m"` or `"1h"`, at most one hour; one hour where it is unwritten |
+
+`approvers` and `access` belong to a manual rule alone, since no one
+says yes to an act that goes at once. An inline table,
+`agents = { policy = "auto" }`, reads the same as a table of its own.
+
+An installation that writes no `agents` waits as `manual` does, on its
+own approvers: `production` above, without its `agents` table, would
+wait on `@release` for its agents' acts too, so one set of approvers
+serves an installation's promotions and its agents' acts unless the
+file names another. An act that no rule lets through waits for a
+person, whatever the installation's own `policy`.
+
+`agents` takes no `require`. A gate's `require` lists the claims that an
+artifact must carry, and an agent's act carries no artifact, so no claim
+could pass it. An `agents` that is no table, a `policy` but `auto` or
+`manual`, `approvers` or `access` under `auto`, an approver that is no
+team or an empty list of them, an `access` outside its form or past one
+hour, and any other key, `require` among them, make the policy
+unreadable, naming the installation's `agents` table and the key. timber
+carries an `access` as written, so `"60m"` stays `"60m"`.
+
+The rules decide only whether an act goes at once or waits. Whether an
+agent may act at all is the drive's: what each phase of a run gets, and
+the most that a connection gives any phase. The drive's gateway reads
+the rules from timber's store once its record of a policy holds them,
+and until then treats every act as waiting for a yes. timber carries the
+rules with each installation and acts on none of them: no apply, publish
+or move reads them.
+
 ## The contract
 
 The seam is four operations (88 to 91). **desired** takes an installation
@@ -492,7 +553,7 @@ components, `--branch` for a governed branch other than `main`, and
 branch's landed head and the channel's head from its chain, and checks
 the head's move before the target is asked anything: its signer is one
 the channel's policy names for its kind of move, the promoters for the
-policy's move and the approvers for a person's; the policy's move was
+policy's move and the counted approvers' members for a person's; the policy's move was
 made by main's workflow in a run on the governed branch, and a person's
 in no CI job's run; it moves from where the move before it left the
 channel; for the policy's move, main's workflow built each artifact of
@@ -691,7 +752,6 @@ projections = { box-1 = "file", box-2 = "file" }
 [installations.boxes.first]
 channel = "stable"
 policy = "manual"
-approvers = ["deployer"]
 target.clan = { machine = "box-1", closure = "box-1" }
 
 # second comes after first: its own channel, second, bound to first,

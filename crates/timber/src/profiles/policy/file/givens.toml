@@ -9,14 +9,19 @@
 # the patterns alpha/* and lts/*, never a single alpha or lts, and they
 # come with pattern channels (a-channel-is-its-component-and-its-name).
 
-# Every component has beta, moved by the policy's move on each publish,
-# taking releases alone.
+# Every component has beta, auto: the policy's move moves it to each
+# publish whose required checks pass, taking releases alone
+# (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+# beta-takes-each-landing-and-stable-waits-where-others-take-it).
 [channels.beta]
-on_each_publish = true
+policy = "auto"
 
-# And stable, moved by promotion from among what beta has held
+# And stable, manual and bound to beta: a person's move, signed by one of
+# its approvers or by any member that may claim a promotion where it
+# names none, moves it to a version beta has held
 # (a-channel-is-its-component-and-its-name).
 [channels.stable]
+policy = "manual"
 bound_to = "beta"
 
 # A repository's cache entries are kept thirty days from their push

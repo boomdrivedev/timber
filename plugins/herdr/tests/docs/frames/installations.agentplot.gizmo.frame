@@ -1,6 +1,6 @@
 agentplot/gizmo · main at 111111111111, as of 2026-10-26T07:35:00Z
 
-beta 0.2.0 sha256:111111111111
+beta 0.2.0 sha256:111111111111, auto
   ← 0.2.0 from 0.1.0, asked by ci at 2026-10-26T07:33:21Z, claim sha256:666666666666
   ← 0.1.0, the first, asked by ci at 2026-10-26T07:33:20Z, claim sha256:333333333333
   notes of 0.2.0 sha256:111111111111:
@@ -19,7 +19,7 @@ beta 0.2.0 sha256:111111111111
     ### ⚙️ Miscellaneous Tasks
     
     - The repository
-desk 0.1.0 sha256:222222222222, bound to beta
+desk 0.1.0 sha256:222222222222, manual, bound to beta
   ← 0.1.0, the first, asked by ci at 2026-10-26T07:33:20Z, claim sha256:777777777777
   notes of 0.1.0 sha256:222222222222:
     ## [0.1.0] - 2026-01-01
@@ -31,7 +31,7 @@ desk 0.1.0 sha256:222222222222, bound to beta
     ### ⚙️ Miscellaneous Tasks
     
     - The repository
-stable empty, bound to beta
+stable empty, manual, bound to beta
 
 drive local, store timber_local: no backend
 
@@ -42,7 +42,7 @@ db cannot be read · follows repository beta
 desk waiting on a person · follows repository desk
   runs 0.1.0 sha256:222222222222 since 2026-10-26T07:34:00Z
   should run 0.1.0 sha256:222222222222
-  waits on ops for beta at 0.2.0 sha256:111111111111
+  waits on @ops for beta at 0.2.0 sha256:111111111111
 srv behind · follows repository beta
   runs 0.1.0 sha256:222222222222 since 2026-10-26T07:34:00Z
   should run 0.2.0 sha256:111111111111
@@ -54,6 +54,6 @@ srv behind · follows repository beta
     
     - The gizmo turns
 
-published on this host: absent — the ledger (drive, timber_local) holds no publishes of any component
+published on this host: absent — the drive store (drive, timber_local) holds no publishes of any component
 
 b back · r ask again · q close

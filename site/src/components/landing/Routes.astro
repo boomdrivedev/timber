@@ -1,0 +1,138 @@
+---
+// The three routes a team can take timber by, each one click away whatever
+// the reader answers, under three questions that name the route that fits
+// (timber-devs-sign-up-helps-a-team-choose-one-of-three-routes,
+// timber-dev-names-a-route-by-the-cloud-then-the-family-then-the-hosts).
+// The routes, the questions and the rule are routes.ts's. A team on timber
+// alone moves to Boomdrive with its records
+// (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
+// timber-dev-is-a-way-into-the-same-cloud). The words name no plan, tier,
+// price or limit (nothing-commercial,
+// each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
+import { LinkButton } from '@astrojs/starlight/components';
+import { questions, routes } from './routes';
+
+// Words between backticks are code: the text in parts, every second one code.
+const parts = (text: string) => text.split('`').map((words, i) => ({ words, code: i % 2 === 1 }));
+---
+
+<section class="choose" id="routes" aria-labelledby="routes-title">
+  <div class="inner">
+    <div class="head">
+      <p class="eyebrow">Choose your route</p>
+      <h2 id="routes-title" class="sents">
+        <span>Three ways to run timber.</span> <span>Pick the one that fits your team.</span>
+      </h2>
+      <p>
+        Answer three questions and the page names the route that fits. Every route stays one click
+        away, whatever you answer.
+      </p>
+    </div>
+
+    <form class="questions" aria-label="Three questions that name your route">
+      {
+        questions.map((question) => (
+          <fieldset>
+            <legend>{question.asks}</legend>
+            {question.line && <p class="hint">{question.line}</p>}
+            <div class="answers">
+              {question.answers.map((answer) => (
+                <label>
+                  <input type="radio" name={question.name} value={answer.value} />
+                  <span>{answer.words}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))
+      }
+    </form>
+
+    <output class="named" aria-live="polite">Answer the three questions, or take any route below.</output>
+
+    <ol class="routes">
+      {
+        routes.map((route) => (
+          <li class="route" data-route={route.id}>
+            <h3 class="route-name">{route.name}</h3>
+            <p class="gives">
+              {parts(route.gives).map((part) => (part.code ? <code>{part.words}</code> : part.words))}
+            </p>
+            <p class="step">
+              <span class="label">First step</span>
+              {parts(route.step).map((part) => (part.code ? <code>{part.words}</code> : part.words))}
+            </p>
+            <p class="fits" hidden>
+              <span class="chip acc">Fits your answers</span>
+            </p>
+            <div class="calls">
+              {route.calls.map((call, i) =>
+                i === 0 ? (
+                  <LinkButton href={call.href} icon="right-arrow">
+                    {call.words}
+                  </LinkButton>
+                ) : (
+                  <LinkButton href={call.href} variant="secondary">
+                    {call.words}
+                  </LinkButton>
+                ),
+              )}
+              {route.command && <code>{route.command}</code>}
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+
+    <p class="move">Start with timber alone and move to Boomdrive later: your records come with you.</p>
+  </div>
+</section>
+
+<script>
+  // Marks the route the rule names from the answers, and says why. No link
+  // changes; with no script, the routes stand with their calls and the
+  // questions name nothing.
+  import { routeFor, routes, type Answers } from './routes';
+
+  const section = document.getElementById('routes');
+  const form = section?.querySelector('form.questions');
+  const output = section?.querySelector('output.named');
+
+  if (section && form instanceof HTMLFormElement && output) {
+    const first = output.textContent ?? '';
+
+    // Writes `text` into the output, words between backticks as code.
+    const say = (text: string) =>
+      output.replaceChildren(
+        ...text.split('`').map((words, i) => {
+          if (i % 2 === 0) return document.createTextNode(words);
+          const code = document.createElement('code');
+          code.textContent = words;
+          return code;
+        }),
+      );
+
+    const mark = () => {
+      const data = new FormData(form);
+      const answer = (name: keyof Answers) => data.get(name)?.toString();
+      const fit = routeFor({
+        hosts: answer('hosts') as Answers['hosts'],
+        family: answer('family') as Answers['family'],
+        cloud: answer('cloud') as Answers['cloud'],
+      });
+      for (const route of section.querySelectorAll<HTMLElement>('[data-route]')) {
+        const fits = route.dataset.route === fit?.route;
+        route.toggleAttribute('data-fits', fits);
+        const shown = route.querySelector<HTMLElement>('.fits');
+        if (shown) shown.hidden = !fits;
+      }
+      const named = routes.find((route) => route.id === fit?.route);
+      if (fit && named) say(`${named.name} fits your answers. ${fit.why}`);
+      else output.textContent = first;
+    };
+
+    form.addEventListener('change', mark);
+    // A browser may restore the answers when the reader comes back to the page.
+    mark();
+  }
+</script>

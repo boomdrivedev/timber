@@ -39,8 +39,11 @@ export default defineConfig({
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/boomdrivedev/timber" }],
       editLink: { baseUrl: "https://github.com/boomdrivedev/timber/edit/main/site/" },
       plugins: [starlightLinksValidator()],
+      // The documentation starts at its overview, what timber is and does;
+      // the start page, which the header's mark leads to, speaks to a team's
+      // lead and is no page of the sidebar.
       sidebar: [
-        { label: "Start", link: "/" },
+        { label: "Overview", link: "/overview/" },
         { label: "How it works", link: "/how-it-works/" },
         { label: "How it fits", link: "/how-it-fits/" },
         {

@@ -1,16 +1,17 @@
 //! The policy's move's group: `timber follow`, which main's CI job runs
 //! as a step of its own after its publish, over the fakes
-//! (a-channel-move-is-signed-by-whoever-makes-it): each channel of the
-//! version's component that follows each publish moved by the host's
-//! signer as one of its promoters, a prerelease moving only those that
-//! take one, and nothing moved by a publish alone.
+//! (a-channel-move-is-signed-by-whoever-makes-it): each auto channel of
+//! the version's component moved by the host's signer as one of its
+//! promoters, one bound to another after it and only to what it held, a
+//! prerelease moving only those that take one, and nothing moved by a
+//! publish alone.
 
 use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
-use timber_fakes::LedgerOp;
+use timber_fakes::DriveStoreOp;
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, Envelope, Ledger, NamedSigner, Outcome, Promotion, Required,
-    RequiredClaim, Revision, SeamError, SeamResult, SignerId, Store, Why,
+    ClaimKind, ComponentName, Digest, DriveStore, Envelope, NamedSigner, Outcome, Promotion,
+    Required, RequiredClaim, Revision, SeamError, SeamResult, SignerId, Store, Why,
 };
 
 use crate::core::check::{
@@ -80,6 +81,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[9, 32],
             run: a_build_hosts_key_asks_a_persons_move,
         },
+        Scenario {
+            name: "an auto channel bound to another",
+            plays: None,
+            cites: &[37, 131],
+            run: an_auto_channel_bound_to_another,
+        },
     ]
 }
 
@@ -136,7 +143,7 @@ pub(crate) fn follows(
             approvers: Approvers::NoneNamed(vec![host()]),
         },
     );
-    world.fakes.policy.follows(channel, prereleases);
+    world.fakes.policy.auto(channel, prereleases);
 }
 
 /// The claims each version requires: the host's provenance of every
@@ -209,14 +216,17 @@ fn beta_of_one_component(_: &FakeWorld) {
         "app's beta names a version"
     );
     assert_eq!(
-        ok(world.fakes.ledger.chain(&beta("lib")), "lib's beta's chain")
-            .claims
-            .len(),
+        ok(
+            world.fakes.drive_store.chain(&beta("lib")),
+            "lib's beta's chain"
+        )
+        .claims
+        .len(),
         1
     );
     assert!(
         matches!(
-            world.fakes.ledger.chain(&beta("app")),
+            world.fakes.drive_store.chain(&beta("app")),
             Err(SeamError::Absent(_))
         ),
         "app's beta has a chain"
@@ -261,6 +271,71 @@ fn followed_on_publish(world: &FakeWorld, revision: &Revision) -> Vec<(String, b
         .collect()
 }
 
+/// `beta` auto, `next` auto and bound to `beta`, and `stable` manual and
+/// bound to `beta`: `timber follow` moves `beta`, then `next` to the same
+/// index, and leaves `stable`, which a person's move alone moves,
+/// unmoved and unanswered
+/// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers,
+/// a-channel-is-its-component-and-its-name).
+fn an_auto_channel_bound_to_another(world: &FakeWorld) {
+    let revision = world.head.clone();
+    world.land(&revision, &[]);
+    world.outputs(
+        &revision,
+        &[("site", Outcome::Pass), ("server", Outcome::Pass)],
+    );
+    provenance_alone(world);
+    let channel = |name: &str| ChannelId::new(None, ChannelName::new(name));
+    follows(world, &channel(BETA), false, vec![]);
+    for (name, auto) in [("next", true), ("stable", false)] {
+        world.fakes.policy.require(
+            Audience::Channel(channel(name)),
+            Required::Channel {
+                claims: vec![],
+                bound_to: Some(ChannelName::new(BETA)),
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        if auto {
+            world.fakes.policy.auto(&channel(name), false);
+        }
+    }
+    let publish = ok(world.publish(&world.ask(&revision)), "the publish");
+    let published = ok(publish.components[0].1.clone(), "the publish's version");
+    let (version, index) = version_of(&published);
+    let followed = ok(
+        world.follow(&world.follow_ask(version.as_str(), None)),
+        "the policy's move",
+    );
+    let moved: Vec<(String, Option<Digest>)> = followed
+        .channels
+        .iter()
+        .map(|(c, answer)| {
+            let to = match answer {
+                Ok(After::Promoted(Promoted::Moved { to, .. })) => Some(to.index.clone()),
+                _ => None,
+            };
+            (c.name.to_string(), to)
+        })
+        .collect();
+    assert_eq!(
+        moved,
+        [
+            (BETA.to_string(), Some(index.clone())),
+            ("next".to_string(), Some(index.clone()))
+        ],
+        "the policy's move did not move beta and then next to the same index alone"
+    );
+    assert!(
+        matches!(
+            world.fakes.drive_store.chain(&channel("stable")),
+            Err(SeamError::Absent(_))
+        ),
+        "the manual stable's chain was appended to"
+    );
+}
+
 fn a_prerelease_and_the_channels_that_follow(world: &FakeWorld) {
     assert_eq!(
         followed_on_publish(world, &world.head),
@@ -285,7 +360,7 @@ fn a_prerelease_and_the_channels_that_follow(world: &FakeWorld) {
         matches!(
             other
                 .fakes
-                .ledger
+                .drive_store
                 .chain(&ChannelId::new(None, ChannelName::new(BETA))),
             Err(SeamError::Absent(_))
         ),
@@ -302,10 +377,10 @@ fn beta_promoted_by_ci(world: &FakeWorld) {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
-            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+            approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
     );
-    world.fakes.policy.follows(&beta(), false);
+    world.fakes.policy.auto(&beta(), false);
 }
 
 /// The policy's move on `published`'s version, signed as `id`.
@@ -345,7 +420,7 @@ fn beta_unmoved(world: &FakeWorld) {
         "beta names a version"
     );
     assert!(
-        !world.ledger_calls().contains(&LedgerOp::Append),
+        !world.drive_store_calls().contains(&DriveStoreOp::Append),
         "a chain was appended to"
     );
 }
@@ -389,7 +464,7 @@ fn a_version_a_publish_offered_moves_beta(world: &FakeWorld) {
         panic!("beta was not moved: {:?}", followed.channels)
     };
     assert_eq!(channel, &beta());
-    let chain = ok(world.fakes.ledger.chain(&beta()), "beta's chain").claims;
+    let chain = ok(world.fakes.drive_store.chain(&beta()), "beta's chain").claims;
     assert_eq!(chain.len(), 1, "beta's chain holds other than one move");
     assert_eq!(&chain[0].digest(), claim);
     assert_eq!(
@@ -423,11 +498,14 @@ fn a_version_a_publish_offered_moves_beta(world: &FakeWorld) {
         "an acceptance was attached"
     );
     let appended = world
-        .ledger_calls()
+        .drive_store_calls()
         .iter()
-        .filter(|op| **op == LedgerOp::Append)
+        .filter(|op| **op == DriveStoreOp::Append)
         .count();
-    assert_eq!(appended, 1, "the keeper was asked other than one append");
+    assert_eq!(
+        appended, 1,
+        "the drive store was asked other than one append"
+    );
 }
 
 fn a_version_wanting_a_claim_each_version_requires(world: &FakeWorld) {
@@ -458,12 +536,12 @@ fn a_version_wanting_a_claim_each_version_requires(world: &FakeWorld) {
         before,
         "the version's claims changed"
     );
-    let refusals = ok(world.fakes.ledger.refusals(), "the refusals");
+    let refusals = ok(world.fakes.drive_store.refusals(), "the refusals");
     assert!(
         refusals.iter().any(
             |r| r.act == Act::Promote && r.channel.as_ref().is_some_and(|c| c.as_str() == BETA)
         ),
-        "the keeper recorded no refusal of beta's move: {refusals:?}"
+        "the drive store recorded no refusal of beta's move: {refusals:?}"
     );
 }
 
@@ -511,12 +589,12 @@ fn a_build_hosts_key_runs_the_policys_move(world: &FakeWorld) {
         before,
         "the version's claims changed"
     );
-    let refusals = ok(world.fakes.ledger.refusals(), "the refusals");
+    let refusals = ok(world.fakes.drive_store.refusals(), "the refusals");
     assert!(
         refusals.iter().any(
             |r| r.act == Act::Promote && r.channel.as_ref().is_some_and(|c| c.as_str() == BETA)
         ),
-        "the keeper recorded no refusal of beta's move: {refusals:?}"
+        "the drive store recorded no refusal of beta's move: {refusals:?}"
     );
 }
 
@@ -532,7 +610,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
                 named(CI, &[ClaimKind::Promotion], &[]),
                 crate::world::builder(),
             ],
-            approvers: Approvers::Named(vec![crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
     );
     let (version, _) = version_of(&published);
@@ -551,11 +629,12 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
             channel: ChannelId::new(None, ChannelName::new("stable")),
             asker: SignerId::new(BOX),
             approvers: vec![SignerId::new(crate::world::CHUCK)],
+            waits: None,
         }
     );
     assert_eq!(world.signs(), signs, "a refusal signed");
     assert!(
-        !world.ledger_calls().contains(&LedgerOp::Append),
+        !world.drive_store_calls().contains(&DriveStoreOp::Append),
         "a chain was appended to"
     );
     assert_eq!(

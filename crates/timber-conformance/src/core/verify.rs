@@ -232,7 +232,7 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
     assert_eq!(world.chain_calls(), [], "a chain was asked");
     assert!(
         world.only_publishes_and_policies_recorded(),
-        "the keeper recorded {:?}, not the publish and its policy alone",
+        "the drive store recorded {:?}, not the publish and its policy alone",
         world.records_given()
     );
     assert_eq!(world.target_calls(), [], "a target was asked");
@@ -347,6 +347,13 @@ impl Policy for Watched {
 
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
+    }
+    fn signed_over(&self, revision: &Revision) -> SeamResult<timber_seams::SignedOver> {
+        self.inner.signed_over(revision)
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.inner.first_counted(revision)
     }
 }
 
