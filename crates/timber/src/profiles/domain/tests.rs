@@ -260,6 +260,63 @@ fn the_generated_events_are_what_weir_writes() {
     );
 }
 
+/// Every file of the folder `from` copied into the folder `to`, folders
+/// and all.
+fn copied(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.is_dir() {
+            copied(&path, &to.join(entry.file_name()));
+        } else {
+            std::fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_check_names_the_generated_file_that_a_moved_pin_differs_from() {
+    let pinned = check::schema().unwrap_or_else(|why| panic!("{why}"));
+    let moved = tempfile::TempDir::new().unwrap();
+    copied(&pinned, moved.path());
+    // The moved pin's version 2 holds an event that the committed Rust
+    // lacks.
+    let mut event: Value = serde_json::from_slice(
+        &std::fs::read(moved.path().join("v2/LocalOwnerKeyRevoked.schema.json")).unwrap(),
+    )
+    .unwrap();
+    event["title"] = json!("A local owner's key retired");
+    std::fs::write(
+        moved.path().join("v2/LocalOwnerKeyRetired.schema.json"),
+        serde_json::to_vec_pretty(&event).unwrap(),
+    )
+    .unwrap();
+    // The version's file and the module that lists its events differ;
+    // version 1's file is as weir writes it.
+    let generated = check::generated();
+    let named = check::differences(moved.path(), &generated).unwrap();
+    let files: Vec<String> = ["mod.rs", "v2.rs"]
+        .iter()
+        .map(|file| {
+            format!(
+                "{}: differs from what weir schema gen writes",
+                generated.join(file).display()
+            )
+        })
+        .collect();
+    assert_eq!(named, files);
+}
+
+#[test]
+fn the_check_with_no_pinned_set_names_timber_published_schemas() {
+    for set in [None, Some(std::ffi::OsString::new())] {
+        let why = check::schema_in(set).unwrap_err();
+        assert!(why.contains(check::PUBLISHED), "{why}");
+        assert_eq!(check::PUBLISHED, "TIMBER_PUBLISHED_SCHEMAS");
+    }
+}
+
 // Requirement: Each entry's leaf is the family's one form
 
 #[test]

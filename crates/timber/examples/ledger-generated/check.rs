@@ -7,6 +7,7 @@
 //! `examples/ledger-generated.rs`, and the profile's unit test through
 //! this file.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use weir_schema::{check, Form, Outputs};
@@ -28,7 +29,14 @@ pub fn generated() -> PathBuf {
 /// pins and names in [`PUBLISHED`]; an error naming the variable where it
 /// is unset.
 pub fn schema() -> Result<PathBuf, String> {
-    match std::env::var_os(PUBLISHED) {
+    schema_in(std::env::var_os(PUBLISHED))
+}
+
+/// The ledger's schema, `stores/ledger/` of the published set `set`, the
+/// value of [`PUBLISHED`]; an error naming the variable where it is unset
+/// or empty.
+pub fn schema_in(set: Option<OsString>) -> Result<PathBuf, String> {
+    match set {
         Some(set) if !set.is_empty() => Ok(PathBuf::from(set).join("stores/ledger")),
         _ => Err(format!(
             "{PUBLISHED} is unset: run in the devenv shell, which names the published set it pins"
