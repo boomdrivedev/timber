@@ -1526,6 +1526,7 @@ fn staging_declared(world: &World) {
             target: None,
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
 }
@@ -1755,6 +1756,7 @@ fn soak_of_another(world: &World, installation: &str) -> RequiredClaim {
             target: None,
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
     RequiredClaim {

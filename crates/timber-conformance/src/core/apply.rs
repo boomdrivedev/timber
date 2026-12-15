@@ -21,7 +21,7 @@ use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
+    AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Head, Installation, InstallationName, MemberId,
     NamedSigner, Required, RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target,
     TargetProfile, TargetTable, Verified, Version, Why,
@@ -155,6 +155,7 @@ fn cache_on(channel: ChannelId, profile: &str) -> DeclaredInstallation {
         }),
         applied_by: None,
         address: None,
+        agents: AgentRules::default(),
     }
 }
 

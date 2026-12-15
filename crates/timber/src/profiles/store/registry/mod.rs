@@ -115,8 +115,9 @@ const MANIFESTS: &str = "application/vnd.oci.image.manifest.v1+json, \
                          application/vnd.oci.image.index.v1+json";
 
 /// How long name reads a tag again while it answers the place it was
-/// moved from: a registry may answer a tag's former digest for seconds
-/// after the put, ECR for over ten
+/// moved from, and attach merges a referrers tag again while another
+/// writer puts over it: a registry may answer a tag's former digest for
+/// seconds after the put, ECR for over ten
 /// (the-registry-store-checks-a-tag-before-and-after-its-put).
 const BOUND: Duration = Duration::from_secs(30);
 
@@ -1696,12 +1697,16 @@ impl Registry {
         }
     }
 
-    /// `referrer` listed in `subject`'s referrers tag of `repository`,
-    /// once, every entry already there kept, and the tag read back: true
-    /// when it was added now. An entry missing on the read back is
-    /// another writer's push over it, answered unreadable naming the tag
-    /// and the referrer, and nothing is pushed again
-    /// (a-name-moves-only-from-the-digest-it-is-expected-at).
+    /// `referrer` listed in `subject`'s referrers tag of `repository`
+    /// by a merge: the tag read, every entry there kept and the referrer
+    /// added once, the index put, and the tag read back. True when this
+    /// call put it. The tag is a list each writer adds to, not a name, so
+    /// a read back that lacks the entry, another writer's put over it, is
+    /// merged again from a fresh read, at growing intervals, for at most
+    /// the profile's bound from the first such read back, by the store's
+    /// pace. Once the bound has passed it is answered unreadable naming
+    /// the tag and the referrer
+    /// (a-referrer-joins-its-subjects-referrers-tag-by-a-merge).
     fn tag_referrer(
         &self,
         repository: &str,
@@ -1709,27 +1714,41 @@ impl Registry {
         referrer: &Descriptor,
     ) -> SeamResult<bool> {
         let tag = tag::referrers(subject.hex());
-        let mut referrers = self
-            .referrers_tag(repository, &tag)?
-            .unwrap_or_else(Referrers::empty);
-        if !referrers.add(referrer) {
-            return Ok(false);
+        let mut put = false;
+        let mut began = None;
+        let mut wait = FIRST_WAIT;
+        loop {
+            let mut referrers = self
+                .referrers_tag(repository, &tag)?
+                .unwrap_or_else(Referrers::empty);
+            if !referrers.add(referrer) {
+                return Ok(put);
+            }
+            self.put_manifest(repository, &tag, IMAGE_INDEX, &referrers.bytes())?;
+            put = true;
+            self.read_back(&tag);
+            let back = self.referrers_tag(repository, &tag)?;
+            if back.is_some_and(|r| r.lists(&referrer.digest)) {
+                return Ok(true);
+            }
+            let began = *began.get_or_insert_with(|| self.pace.passed());
+            let left = self
+                .bound
+                .saturating_sub(self.pace.passed().saturating_sub(began));
+            if left.is_zero() {
+                return Err(SeamError::unreadable(
+                    &self.source,
+                    format!("the referrers tag {tag}"),
+                    Some(format!(
+                        "the referrers tag {tag} no longer lists {} once it was pushed: another \
+                         writer pushed over it",
+                        referrer.digest
+                    )),
+                ));
+            }
+            self.pace.wait(wait.min(left));
+            wait *= 2;
         }
-        self.put_manifest(repository, &tag, IMAGE_INDEX, &referrers.bytes())?;
-        self.read_back(&tag);
-        let back = self.referrers_tag(repository, &tag)?;
-        if !back.is_some_and(|r| r.lists(&referrer.digest)) {
-            return Err(SeamError::unreadable(
-                &self.source,
-                format!("the referrers tag {tag}"),
-                Some(format!(
-                    "the referrers tag {tag} no longer lists {} once it was pushed: another \
-                     writer pushed over it",
-                    referrer.digest
-                )),
-            ));
-        }
-        Ok(true)
     }
 
     /// The envelope the referrer `referrer` of `repository` holds, byte
@@ -3717,6 +3736,147 @@ mod tests {
             .manifests
             .contains_key(&theirs));
         assert!(referrers_in(&stub, own, artifact).unwrap().lists(&theirs));
+    }
+
+    /// `index` of `repository` as a referrer of it names its subject.
+    fn subject_of(store: &Registry, repository: &str, index: &Digest) -> Descriptor {
+        let (media_type, size, _) = store
+            .manifest_head(repository, index.as_str())
+            .unwrap()
+            .unwrap();
+        Descriptor {
+            media_type,
+            digest: index.clone(),
+            size,
+            artifact_type: None,
+            annotations: Default::default(),
+        }
+    }
+
+    /// The puts of `tag` of `repository` that `stub` was asked so far.
+    fn puts_of(stub: &Stub, repository: &str, tag: &str) -> usize {
+        let at = format!("manifests/{tag}");
+        stub.asked()
+            .iter()
+            .filter(|a| {
+                a.method == "PUT" && a.repository() == Some(repository) && a.path.ends_with(&at)
+            })
+            .count()
+    }
+
+    /// Two writers list a referrer of one subject at once. The second
+    /// read the referrers tag before the first's put, so its put drops
+    /// the first's entry. The first reads the tag again, keeps the
+    /// second's entry and lists its own, and both end up listed
+    /// (a-referrer-joins-its-subjects-referrers-tag-by-a-merge,
+    /// code-behaves-correctly-under-load).
+    #[test]
+    fn a_referrers_tag_another_writer_put_over_is_merged_again_keeping_both_entries() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let paused = Paused::default();
+        let mut site = store(&stub).paced_by(paused.clone());
+        let index = published(&site, "web", &[("eco", "site")]).index;
+        let own = "acme/store/acme/site";
+        let tag = tag::referrers(index.hex());
+        let read = referrers_in(&stub, own, &index).unwrap().bytes();
+        let ours = oci::referrer(subject_of(&site, own, &index), &claim("it passed"));
+        let second = oci::referrer(
+            subject_of(&site, own, &index),
+            &claim("the gate accepted it"),
+        );
+        let theirs = second.descriptor().digest;
+        let (gate, over, first) = (store(&stub), tag.clone(), std::cell::Cell::new(true));
+        site.between_put_and_read_back(move |at| {
+            if at != over || !first.replace(false) {
+                return;
+            }
+            gate.put_bytes_in(own, &second.config).unwrap();
+            gate.put_bytes_in(own, &second.layer).unwrap();
+            let digest = second.descriptor().digest;
+            gate.put_manifest(own, digest.as_str(), IMAGE_MANIFEST, &second.bytes)
+                .unwrap();
+            let mut listed = Referrers::parse(&read).unwrap();
+            assert!(listed.add(&second.descriptor()));
+            gate.put_manifest(own, &over, IMAGE_INDEX, &listed.bytes())
+                .unwrap();
+        });
+        let before = puts_of(&stub, own, &tag);
+
+        let put = site.attach(&index, &claim("it passed")).unwrap();
+        assert!(!put.held_already);
+        let listed = referrers_in(&stub, own, &index).unwrap();
+        assert!(listed.lists(&ours.descriptor().digest), "the first's entry");
+        assert!(listed.lists(&theirs), "the second's");
+        assert_eq!(listed.envelopes().len(), 3, "the publish's, and the two");
+        let claims = site.claims_of(&index).unwrap();
+        assert!(claims.contains(&claim("it passed")), "{claims:?}");
+        assert!(
+            claims.contains(&claim("the gate accepted it")),
+            "{claims:?}"
+        );
+        assert_eq!(
+            puts_of(&stub, own, &tag) - before,
+            3,
+            "the first's put, the second's over it, and the first's merge again"
+        );
+        assert_eq!(*paused.waits.borrow(), [Duration::from_millis(250)]);
+    }
+
+    /// A writer whose every put of the referrers tag another writer puts
+    /// over, with the list read before it, merges again on the store's
+    /// pace until the profile's bound passes, and is then answered
+    /// unreadable naming the tag and the referrer
+    /// (a-referrer-joins-its-subjects-referrers-tag-by-a-merge).
+    #[test]
+    fn a_referrers_tag_put_over_until_the_bound_passes_is_unreadable() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let paused = Paused::default();
+        let mut site = store(&stub).paced_by(paused.clone());
+        let index = published(&site, "web", &[("eco", "site")]).index;
+        let own = "acme/store/acme/site";
+        let tag = tag::referrers(index.hex());
+        let read = referrers_in(&stub, own, &index).unwrap().bytes();
+        let ours = oci::referrer(subject_of(&site, own, &index), &claim("it passed"));
+        let (gate, over) = (store(&stub), tag.clone());
+        site.between_put_and_read_back(move |at| {
+            if at == over {
+                gate.put_manifest(own, &over, IMAGE_INDEX, &read).unwrap();
+            }
+        });
+        let before = puts_of(&stub, own, &tag);
+
+        match site.attach(&index, &claim("it passed")) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.what, format!("the referrers tag {tag}"));
+                assert_eq!(
+                    u.said,
+                    Some(format!(
+                        "the referrers tag {tag} no longer lists {} once it was pushed: another \
+                         writer pushed over it",
+                        ours.descriptor().digest
+                    ))
+                );
+            }
+            other => panic!("a referrers tag put over to the bound answered {other:?}"),
+        }
+        let ms = Duration::from_millis;
+        assert_eq!(
+            *paused.waits.borrow(),
+            [
+                ms(250),
+                ms(500),
+                ms(1_000),
+                ms(2_000),
+                ms(4_000),
+                ms(8_000),
+                ms(14_250)
+            ]
+        );
+        assert_eq!(
+            puts_of(&stub, own, &tag) - before,
+            16,
+            "eight merges, each put over"
+        );
     }
 
     #[test]

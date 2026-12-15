@@ -16,7 +16,7 @@ use timber_core::{
 };
 use timber_fakes::{FakeTarget, SignerOp};
 use timber_seams::{
-    Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    AgentRules, Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     DeclaredInstallation, Digest, InstallationName, NamedSigner, Required, RequiredClaim,
     SeamError, SeamResult, SignerId, TargetProfile, TargetTable, Version, Why,
 };
@@ -176,6 +176,7 @@ fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool) {
             }),
             applied_by: None,
             address: None,
+            agents: AgentRules::default(),
         },
     );
 }

@@ -431,6 +431,12 @@ let
           "commit-msg"
         ];
   };
+
+  # The Linux archive's musl target of the host's architecture, as Rust and
+  # the cc crate name it, and its C compiler: evaluated on Linux alone.
+  muslTarget = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
+  muslUnderscored = builtins.replaceStrings [ "-" ] [ "_" ] muslTarget;
+  muslCc = pkgs.pkgsMusl.stdenv.cc;
 in
 {
   # The system tools are this file's, pinned by devenv.lock; the application
@@ -513,6 +519,23 @@ in
   ++ lib.optional (sluice != null) sluice;
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
+
+  # On Linux, the musl C compiler of the host's architecture, for the
+  # target crates/timber/dist.sh builds (rust-toolchain.toml lists it): the
+  # cc crate compiles SQLite's C code with it, and cargo links the
+  # archive's static binary with it. bindgenHook stays, as bindgen reads
+  # sqlite3.h for the target cargo builds. Nothing of it is on macOS. A
+  # module of its own, since the variables are none at all on macOS, as
+  # sluice's devenv.nix gives them at 811d8affb.
+  imports = [
+    {
+      env = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        "CC_${muslUnderscored}" = "${muslCc}/bin/${muslCc.targetPrefix}cc";
+        "AR_${muslUnderscored}" = "${muslCc.bintools}/bin/${muslCc.targetPrefix}ar";
+        "CARGO_TARGET_${lib.toUpper muslUnderscored}_LINKER" = "${muslCc}/bin/${muslCc.targetPrefix}cc";
+      };
+    }
+  ];
 
   # The folder of the published schema sets at the commit devenv.yaml pins,
   # read only in the Nix store: timber's store's schema is stores/timber of
@@ -714,7 +737,7 @@ in
 
   # The floor under every commit, installed into the common hooks directory
   # on `devenv shell`. convco refuses a message that is not a conventional
-  # commit (.versionrc), since git-cliff releases from them.
+  # commit (.versionrc), since timber's publish names versions from them.
   git-hooks.hooks = {
     convco = {
       enable = true;
@@ -734,13 +757,14 @@ in
     description = "The lint gate: cargo clippy -D warnings";
     exec = ''exec ${lint}/bin/lint "$@"'';
   };
-  # What CI would release from here: the next version and its notes.
+  # The notes since the newest tag, under cliff.toml: timber's publish
+  # names the version, so the preview names none.
   scripts.release-preview = {
-    description = "The next release's version and notes: git cliff --unreleased --bump";
+    description = "The notes since the newest tag, which timber's publish names the version of: git cliff --unreleased";
     exec = ''
       set -euo pipefail
       cd "$(git rev-parse --show-toplevel)"
-      git cliff --unreleased --bump --strip all "$@"
+      git cliff --unreleased --strip all "$@"
     '';
   };
 

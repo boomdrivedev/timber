@@ -20,11 +20,11 @@ use timber_fakes::{
     FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes,
 };
 use timber_seams::{
-    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName,
-    ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore as _, Ecosystem,
-    EcosystemName, IndexMeta, InstallationName, Manifest, Moved, NamedSigner, Pinned, Promotion,
-    Request, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId,
-    Source, Store as _, Version,
+    AgentRules, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId,
+    ChannelName, ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore as _,
+    Ecosystem, EcosystemName, IndexMeta, InstallationName, Manifest, Moved, NamedSigner, Pinned,
+    Promotion, Request, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _,
+    SignerId, Source, Store as _, Version,
 };
 
 use super::host::{name, Host, REPOSITORIES};
@@ -767,6 +767,7 @@ fn srv_behind(world: &World) -> Revision {
             target: None,
             applied_by: None,
             address: None,
+            agents: AgentRules::default(),
         },
     );
     let deployer = SignerId::new("deployer");

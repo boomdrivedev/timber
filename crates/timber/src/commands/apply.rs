@@ -160,10 +160,11 @@ mod tests {
     use timber_core::answer_json;
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
     use timber_seams::{
-        Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName, Claim,
-        ClaimKind, DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta,
-        Manifest, Moved, NamedSigner, Promotion, Required, RequiredClaim, Revision, Running,
-        Satisfied, Seam, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Version,
+        AgentRules, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName,
+        Claim, ClaimKind, DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName,
+        IndexMeta, Manifest, Moved, NamedSigner, Promotion, Required, RequiredClaim, Revision,
+        Running, Satisfied, Seam, Signer, SignerId, Source, Store, TargetProfile, TargetTable,
+        Version,
     };
 
     use super::*;
@@ -483,6 +484,7 @@ mod tests {
                     }),
                     applied_by: None,
                     address: None,
+                    agents: AgentRules::default(),
                 },
             );
         }

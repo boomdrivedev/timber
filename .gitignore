@@ -1,4 +1,6 @@
 /target
+# The release's archives, which crates/timber/dist.sh packs
+/crates/timber/dist/
 .devenv/
 .devenv.flake.nix
 devenv.local.nix

@@ -9,11 +9,11 @@ use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
 use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp, Times};
 use timber_seams::{
-    channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredInstallation, Digest, DriveStore, Envelope, Head, Installation,
-    InstallationName, MemberId, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim,
-    Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store, Target,
-    TargetProfile, TargetTable, Verified, Version, Why,
+    channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore, Envelope, Head,
+    Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName, Report, Required,
+    RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store,
+    Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -139,6 +139,7 @@ fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredInstallation {
         }),
         applied_by: None,
         address: None,
+        agents: AgentRules::default(),
     }
 }
 

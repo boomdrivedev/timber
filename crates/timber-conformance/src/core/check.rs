@@ -1072,6 +1072,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
             }),
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
     let target =
@@ -1285,6 +1286,7 @@ fn applied_at(
             }),
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
     let target =
@@ -1977,6 +1979,7 @@ pub(crate) fn staging_on_beta(world: &FakeWorld) {
             target: None,
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
 }

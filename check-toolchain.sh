@@ -2,7 +2,7 @@
 # Every Rust tool the gate runs is the build .prototools pins, on every
 # host (tools-at-their-pinned-versions): rust-toolchain.toml names the
 # same version, and rustc, cargo, clippy and rustfmt each report it, with
-# its target wasm32-unknown-unknown; the wasm-bindgen CLI is the release
+# each target it lists; the wasm-bindgen CLI is the release
 # that Cargo.lock locks for the crate, and wasm-opt the binaryen release
 # that devenv.nix takes from the flake and asserts. OpenSpec is the
 # release devenv.nix pins
@@ -55,14 +55,29 @@ release() {
   esac
 }
 
-# The pinned Rust builds timber-verify as a WebAssembly module, and the
-# wasm-bindgen CLI that devenv.nix pins writes its bindings: the release
-# of the crate wasm-bindgen that Cargo.lock locks, as the CLI reads only
-# a module that the same release of the crate built
+# The pinned Rust has each target rust-toolchain.toml lists, and the list
+# holds these three. wasm32-unknown-unknown builds timber-verify as a
+# WebAssembly module. The two musl targets are the Linux archives', static
+# (crates/timber/dist.sh), as sluice's check-toolchain.sh holds them at
+# 811d8affb: rustup installs them beside the toolchain on the host that
+# builds an archive.
+# The list is read from its `targets = [` to its `]`, on one line or many.
+targets=$(awk '/^targets *= *\[/ { on = 1 } on { print } on && /\]/ { exit }' rust-toolchain.toml)
+installed=$(rustup target list --installed)
+for target in wasm32-unknown-unknown x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+  case $targets in
+  *"\"$target\""*) ;;
+  *) fail "rust-toolchain.toml lists no target $target" ;;
+  esac
+  printf '%s\n' "$installed" | grep -qx "$target" ||
+    fail "the pinned Rust $pin has no target $target: run rustup toolchain install"
+  echo "rust $pin has the target $target"
+done
+
+# The wasm-bindgen CLI that devenv.nix pins writes timber-verify's
+# bindings: the release of the crate wasm-bindgen that Cargo.lock locks,
+# as the CLI reads only a module that the same release of the crate built
 # (booms-judge-is-one-crate-that-the-page-runs-as-webassembly).
-rustup target list --installed | grep -qx wasm32-unknown-unknown ||
-  fail "the pinned Rust $pin has no target wasm32-unknown-unknown: run rustup toolchain install"
-echo "rust $pin has the target wasm32-unknown-unknown"
 bindgen=$(awk '
   /^\[\[package\]\]$/ { name = "" }
   /^name = / { name = $3 }

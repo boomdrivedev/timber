@@ -889,6 +889,7 @@ fn eu_after_uss_soak(world: &FakeWorld) {
             target: None,
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         },
     );
     let reporter = named(HOST, &[ClaimKind::Report], &[]);

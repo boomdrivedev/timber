@@ -35,10 +35,10 @@ use timber_core::{
 };
 use timber_fakes::{DriveStoreOp, Fault, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name, NamedSigner,
-    PromotionPolicy, Read, Required, Revision, Seam, SeamError, Signer, SignerId, Store,
-    TargetProfile, TargetTable, Team, Version, Why,
+    channel_name, AgentRules, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind,
+    ComponentName, DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name,
+    NamedSigner, PromotionPolicy, Read, Required, Revision, Seam, SeamError, Signer, SignerId,
+    Store, TargetProfile, TargetTable, Team, Version, Why,
 };
 
 use crate::core::publish::{link_on, one, passing, TAG, VERSION};
@@ -957,6 +957,7 @@ pub(crate) fn declares(
             }),
             applied_by: None,
             address: None,
+            agents: AgentRules::default(),
         },
     );
 }
