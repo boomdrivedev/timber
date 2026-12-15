@@ -705,8 +705,39 @@ The policy for `second` requires, after the claims each version
 requires and any claim its line adds, a report of `first` by every
 signer that may claim one, and by no signer where none may, so `second` never moves on a
 report nobody may make. A `require` entry of kind `report` is unreadable
-naming its table, since an entry has no key to name the installation a
-report is of.
+naming its table, the report and `soak_time` unless it names a soak
+time, since an installation's report is required as a soak, or by the
+channel an `after` makes.
+
+An installation that makes a channel, manual or naming `after`, may
+name `require`, entries in a channel's form, which its channel requires
+before any line under it. One naming `after` may also name
+`soak_time`, and its channel then requires, in place of each report, a
+soak of each installation it comes after: that installation has run the
+version, or a later one, for the soak time, with no failed apply and no
+move back. A canary is one installation that takes each version first,
+and the rest after it, once its smoke check passes and, where a soak
+time is set, once its soak holds:
+
+```toml
+[installations.us]
+channel = "stable"
+
+# eu takes a version once us has passed its smoke check on it and has
+# run it, or a later one, for an hour.
+[installations.eu]
+channel = "stable"
+after = ["us"]
+soak_time = "1h"
+require = [{ kind = "test", suite = "smoke", installation = "us", signers = ["deployer"] }]
+```
+
+The policy for `eu` requires the smoke check passed on `us` by
+`deployer`, then a soak of `us` for `1h` by every signer that may claim
+a report. `require` on an installation that makes no channel is
+unreadable naming its table and `require`, since the channel it follows
+names what a move into it requires; `soak_time` on one naming no
+`after` is unreadable naming its table and `soak_time`.
 
 A yes moves `first`'s channel, and `second`'s stays where it is. Then
 `timber apply first --component boxes` switches `box-1` and signs its

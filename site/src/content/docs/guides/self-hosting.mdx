@@ -719,6 +719,49 @@ naming no one:
 approvers = ["@release"]
 ```
 
+A channel's `require` lists what a version meets before the channel
+moves to it, in order. Each entry is a claim of a kind from the signers
+it names, and two kinds name more. A `test` may name `suite`, the suite
+it is of, and `installation`, the installation it passed on, and counts
+only a test claim of that suite, on that installation, that says it
+passed. A `report` naming `installation` and `soak_time` is a soak: it
+holds once that installation has run the version, or a later one, for
+the soak time, with no failed apply and no move back since:
+
+```toml
+[signers.qa]                # the key staging's suites run under
+ssh = "ssh-ed25519 QQQQ… qa@staging"
+kinds = ["test"]
+
+[installations.staging]
+channel = "beta"
+
+[channels.stable]           # e2e passed on staging, then two days on staging
+require = [
+  { kind = "test", suite = "e2e", installation = "staging", signers = ["qa"] },
+  { kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] },
+]
+```
+
+A soak time is a whole number from 1 and `m`, `h` or `d`, such as
+`30m`, `48h` or `2d`, a day 24 hours, and is shown as written; `48`,
+`0h` or `1w` is unreadable naming the table and the value. A `report`
+naming no `soak_time` is unreadable naming the table, the report and
+`soak_time`: an installation's report is required as a soak, or by the
+channel an `after` makes. The installation a test or a soak names is
+one the file declares in the channel's component, whichever channel it
+follows, and another is unreadable naming the table and the
+installation. A suite, an installation and a soak time are written in a
+channel's table or an installation's `require` alone: `[acceptance]`,
+`[layout]` and `[upstream]` are judged before any installation runs a
+version, so each there is unreadable naming the table and the key. So
+is a test on an installation, or a soak, under an auto channel bound to
+no other, such as `beta`, which takes each publish at once, before any
+installation runs it; a manual channel, or one bound to another, may
+require either. `check` names a verdict's check, by the landing's name,
+and is written on a verdict alone: `check` on any other kind is
+unreadable naming the table, the kind and `check`.
+
 A channel of your own is a table under a name the fragment does not
 hold, naming its `policy`, and moves as it says:
 
@@ -794,7 +837,10 @@ under a made channel adds claims and may restate its `policy` and its
 words say how it moves and who may say yes.
 
 An installation's table holds `channel`, `policy`, `after`, `target`,
-and `approvers` where the installation is manual, and no other key: a
+`approvers` where the installation is manual, `require` where it makes
+a channel and `soak_time` where it names `after`, as [the targets
+page](/guides/integrations/targets/#an-installation-after-another)
+says, and no other key: a
 target's own settings sit in the target's table, and a key such as
 `bucket` written on the installation is unreadable naming the table and
 the key (C.10). `approvers` on an installation whose policy is `auto` is
