@@ -107,6 +107,9 @@ Out of scope:
 - `conformance-suite`: the trust domain ledger's group.
 - `command-line`: `timber init` is a command of the one core, and
   `timber policy` shows each pinned domain.
+- `the-gate`: `cli:ledger-generated`, the check of the ledger's events
+  against weir's generator over the pinned published set, is among the
+  tasks tagged `check-static`.
 
 ## Impact
 

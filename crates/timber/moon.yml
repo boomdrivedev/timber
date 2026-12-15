@@ -50,6 +50,23 @@ tasks:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # The trust domain's ledger's events, src/profiles/domain/events/, are
+  # what weir's generator writes from stores/ledger/ of the published set
+  # the shell pins in TIMBER_PUBLISHED_SCHEMAS, file for file and byte for
+  # byte (each-stores-events-have-one-schema-and-one-generator,
+  # each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
+  # It builds and runs examples/ledger-generated.rs, the one check of it,
+  # which the profile's unit test calls too, and fails naming each file
+  # that differs, and naming TIMBER_PUBLISHED_SCHEMAS where it is unset.
+  # The set is read in the Nix store, so devenv.lock's pin of it, and the
+  # shell that names it, are inputs. It builds the crate's library, so it
+  # builds in a target folder of its own (root:targets).
+  ledger-generated:
+    command: 'cargo run --quiet --locked -p timber --example ledger-generated'
+    inputs: ['/crates/timber/src/profiles/domain/events/**/*', '/crates/timber/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.lock', '/devenv.nix', '/.prototools', '/rust-toolchain.toml']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/ledger-generated'}
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
   # The crate's unit and seam tiers are `test`, the task every Rust
   # project inherits (.moon/tasks/rust.yml): the library's tests and the
   # profiles' program, `tests/profiles`. The drive profile's unit test
