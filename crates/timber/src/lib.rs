@@ -110,8 +110,11 @@ pub enum Command {
     /// The policy's move, which main's CI job runs after its publish: each
     /// channel that follows each publish moved to the version given, or,
     /// with none, each channel an `after` makes moved to what its
-    /// installations last reported, each signed by the host's signer as
-    /// one of its promoters.
+    /// installations last reported and each auto channel bound to another
+    /// moved to the newest version its bound channel held whose
+    /// requirements hold, each signed by the host's signer as one of its
+    /// promoters. A channel wanting a requirement that may yet hold waits,
+    /// recording nothing.
     Follow(commands::follow::FollowArgs),
     /// Converge one installation on its channel's head, the claims the
     /// channel's policy requires of it judged before its target is handed

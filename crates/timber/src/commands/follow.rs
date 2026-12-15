@@ -33,7 +33,9 @@ use crate::{render, unsigned, Binding};
 pub struct FollowArgs {
     /// The version a publish offered, bare of its component's prefix;
     /// with none, each channel an `after` makes follows what its
-    /// installations last reported.
+    /// installations last reported, and each auto channel bound to another
+    /// moves to the newest version its bound channel held whose
+    /// requirements hold, or waits on them.
     pub version: Option<String>,
     /// The component the version is of, or whose channels follow the
     /// reports; needed only where more than one is declared.

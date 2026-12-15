@@ -1352,6 +1352,24 @@ fn a_report_the_target_answers_unread_moves_no_channel_and_exits_as_unreadable()
 
 // Requirement: Follow takes a version, or none for the reports
 
+/// `timber follow --help` says what it moves with no version: each channel
+/// an `after` makes on its installations' reports, and each auto channel
+/// bound to another on its requirements, which waits on them.
+#[test]
+fn follows_help_says_it_moves_on_the_reports_and_on_the_requirements() {
+    let help = match Cli::try_parse_from(["timber", "follow", "--help"]) {
+        Err(e) if e.kind() == clap::error::ErrorKind::DisplayHelp => e.to_string(),
+        other => panic!("follow --help answered {other:?}"),
+    };
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in [
+        "each channel an `after` makes follows what its installations last reported",
+        "each auto channel bound to another moves to the newest version its bound channel held whose requirements hold, or waits on them",
+    ] {
+        assert!(help.contains(words), "follow's help does not say {words:?}: {help}");
+    }
+}
+
 /// `channel` follows each publish, requiring nothing of its own, promoted
 /// by `promoters`.
 fn following(host: &Host, channel: &str, promoters: Vec<NamedSigner>) {
