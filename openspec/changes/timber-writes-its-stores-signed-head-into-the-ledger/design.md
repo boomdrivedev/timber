@@ -101,7 +101,7 @@ A head's `host` is `hst-` and the first 32 lowercase hexadecimal digits of the S
 
 ### 7. The core writes the head after each write
 
-A new core module, `crates/timber-core/src/heads.rs`, holds `write(seams, identity)`, which each write of the drive store calls once after it commits: in `publish.rs` (the policy and the publish), `apply.rs` (the report), `ledger.rs` (each append, the signed move's and the walked chain's), `refused.rs` and `record.rs` (rebuild's records). It answers the head written, nothing, or a warning; each act's answer carries the warnings of its writes, rendered `warning: the head of timber_<drive> is not in the ledger: <why>`, and no exit changes.
+A new core module, `crates/timber-core/src/heads.rs`, holds `write(seams, identity, at)`, and `after(seams)`, which each write of the drive store calls once after it commits: in `publish.rs` (the policy and the publish), `apply.rs` (the report), `ledger.rs` (each append, the signed move's and the walked chain's), `refused.rs` and `record.rs` (rebuild's records). `write` answers the head written, nothing, or a warning. The binding's `heads` (`timber_seams::domain::Heads`) give `after` the identity the host's signer signs a head as, none where the binding binds no signer for one, and the binding's clock, which stamps each head, since the core reads no clock; they keep each warning of the act's writes once, in order, so a write deep in an act, a refusal's record among them, needs no answer of its own to carry it. The act's command renders them beside its answer, `warning: the head of timber_<drive> is not in the ledger: <why>`, and no exit changes.
 
 The order of its steps puts each cheap check before a key is read:
 
