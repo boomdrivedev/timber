@@ -335,9 +335,10 @@ pub struct Initialized {
     pub refused: Option<SeamError>,
 }
 
-/// The warning while fewer than two keys sign as an owner
+/// The warning while fewer than two keys sign as an owner, in two lines:
+/// what it means, and the command that adds the second key
 /// (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
-pub const ONE_OWNER_KEY: &str = "one key signs as an owner; a lost key leaves no owner who can sign; add a second security key: timber init --second-key <file> --key <file>";
+pub const ONE_OWNER_KEY: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second security key: timber init --second-key <file> --key <file>";
 
 /// A refusal of `timber init`, in `said`'s words.
 fn refused(said: impl Into<String>) -> SeamError {

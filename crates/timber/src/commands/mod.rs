@@ -6,6 +6,7 @@
 
 pub mod apply;
 pub mod follow;
+pub mod init;
 pub mod policy;
 pub mod promote;
 pub mod prune;

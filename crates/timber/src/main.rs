@@ -13,7 +13,8 @@ use timber::{run, Cli};
 /// landing, the policy and the store's cache alone
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
 /// apply with every target profile built beside its store, each keeper
-/// the store of the drive the command names; serve binds nothing itself,
+/// the store of the drive the command names; init binds no repository and
+/// no drive, only the trust domain's ledger; serve binds nothing itself,
 /// and each request the checkout that named its repository; and verify of
 /// a drive's export binds nothing, checking it under the trusted root it
 /// is given alone.

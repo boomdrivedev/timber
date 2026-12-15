@@ -126,6 +126,11 @@ pub enum Command {
     /// the policy gives at a landed revision, thirty days unless it says
     /// otherwise.
     Prune(commands::prune::PruneArgs),
+    /// With no cloud, make the host's local trust domain, its first entry
+    /// the owner's security key that --key names, and register the
+    /// owner's second key; or answer the domain the host has. It prints
+    /// the [roots] table that pins the domain.
+    Init(commands::init::InitArgs),
     /// The host's one serving process: every repository a checkout named,
     /// each as a page and as JSON, at the core's address, until idle.
     Serve(commands::serve::ServeArgs),
@@ -153,35 +158,42 @@ impl Command {
     pub fn binding(&self, at: &Path) -> SeamResult<Binding> {
         use bindings::For;
         let drive = self.drive();
-        let command = match self {
-            // An export is checked under what the command is given
-            // alone, so it binds nothing and reads no bindings file
-            // (a-bundle-is-verified-under-a-given-root-with-no-service).
-            Command::Verify(args) if args.export.is_some() => {
-                return Err(SeamError::absent(
+        let command =
+            match self {
+                // An export is checked under what the command is given
+                // alone, so it binds nothing and reads no bindings file
+                // (a-bundle-is-verified-under-a-given-root-with-no-service).
+                Command::Verify(args) if args.export.is_some() => {
+                    return Err(SeamError::absent(
+                        &Source::new(Seam::Host, "bindings"),
+                        "binding, since verify of an export binds nothing it is not given",
+                    ))
+                }
+                Command::Publish(_) => For::Publish,
+                Command::Verify(_) => For::Verify,
+                Command::Sync(_) => For::Sync,
+                Command::Push(args) if args.left => For::Left,
+                Command::Push(_) => For::Push,
+                Command::Rebuild(_) => For::Rebuild,
+                Command::Promote(_) => For::Promote,
+                Command::Follow(_) => For::Follow,
+                Command::Apply(_) => For::Apply,
+                Command::Status(_) => For::Status,
+                Command::Policy(_) => For::Policy,
+                Command::Prune(_) => For::Prune,
+                Command::Serve(_) => {
+                    return Err(SeamError::absent(
+                        &Source::new(Seam::Host, "bindings"),
+                        "binding, since serve binds each request's checkout itself",
+                    ))
+                }
+                // Init reads no repository and takes no drive: it binds the
+                // trust domain's ledger, ledger_local, itself.
+                Command::Init(_) => return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
-                    "binding, since verify of an export binds nothing it is not given",
-                ))
-            }
-            Command::Publish(_) => For::Publish,
-            Command::Verify(_) => For::Verify,
-            Command::Sync(_) => For::Sync,
-            Command::Push(args) if args.left => For::Left,
-            Command::Push(_) => For::Push,
-            Command::Rebuild(_) => For::Rebuild,
-            Command::Promote(_) => For::Promote,
-            Command::Follow(_) => For::Follow,
-            Command::Apply(_) => For::Apply,
-            Command::Status(_) => For::Status,
-            Command::Policy(_) => For::Policy,
-            Command::Prune(_) => For::Prune,
-            Command::Serve(_) => {
-                return Err(SeamError::absent(
-                    &Source::new(Seam::Host, "bindings"),
-                    "binding, since serve binds each request's checkout itself",
-                ))
-            }
-        };
+                    "binding, since init binds the trust domain's ledger itself and no repository",
+                )),
+            };
         bindings::load(at, command, drive)
     }
 }
@@ -244,6 +256,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Policy(args) => commands::policy::run(args, binding, at, out),
         Command::Prune(args) => commands::prune::run(args, binding, at, out),
         Command::Serve(args) => commands::serve::run(args, out),
+        Command::Init(args) => commands::init::run(args, out),
     }
 }
 
