@@ -54,6 +54,8 @@ impl DomainRig for LocalRig {
     /// them.
     fn unreachable(&self) -> String {
         let holder = LocalLedger::at(self.state.path());
+        // A read opens a store that is there, and makes none that is not.
+        std::fs::create_dir_all(holder.folder()).expect("the store's folder made");
         holder.entries().expect("the holder opens the store");
         *self.holder.borrow_mut() = Some(holder);
         let probe = LocalLedger::at(self.state.path()).waiting(WAIT);

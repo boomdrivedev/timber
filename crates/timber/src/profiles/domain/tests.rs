@@ -161,6 +161,7 @@ fn a_ledger_another_opening_holds_past_the_wait_is_unreadable_naming_ledger_loca
 #[test]
 fn a_command_waits_while_another_holds_the_ledger() {
     in_kit(|state| {
+        LocalLedger::at(&state).append(None, &first(1)).unwrap();
         let holder = LocalLedger::at(&state);
         holder.entries().unwrap();
         let let_go = std::thread::spawn(move || {
@@ -168,7 +169,7 @@ fn a_command_waits_while_another_holds_the_ledger() {
             drop(holder);
         });
         let waiting = LocalLedger::at(&state).waiting(Duration::from_secs(10));
-        assert_eq!(waiting.entries().unwrap(), []);
+        assert_eq!(waiting.entries().unwrap().len(), 1);
         let_go.join().unwrap();
     });
 }
@@ -779,4 +780,107 @@ fn the_hourly_head_is_unmapped_and_the_published_head_reads_as_a_head() {
     let written = super::map::published(&KeyEvent::Head(head), Some(&domain)).unwrap();
     assert_eq!(written.name(), super::map::HEAD);
     assert_eq!(written.input().unwrap().args(), &published);
+}
+
+// Requirement: A head's write holds the ledger only from its read to its append
+
+/// Whether another opening reads the ledger in `state` with no wait.
+fn free(state: &Path) -> bool {
+    LocalLedger::at(state)
+        .waiting(Duration::from_millis(100))
+        .entries()
+        .is_ok()
+}
+
+/// The ledger an act's binding hands its core is let go after each read
+/// and each append, so another opening reads it at once between them and
+/// after; `timber keys`' ledger holds it from its first read on.
+#[test]
+fn an_acts_ledger_is_held_for_each_read_and_each_append_alone() {
+    in_kit(|state| {
+        let ledger = LocalLedger::each_call(&state, None);
+        let one = ledger.append(None, &first(1)).unwrap();
+        assert!(free(&state), "the act's ledger is held after its append");
+        let read = ledger.entries().unwrap();
+        assert_eq!(read, std::slice::from_ref(&one));
+        assert!(free(&state), "the act's ledger is held after its read");
+        let head = ledger.append(Some(&one.head()), &store_head()).unwrap();
+        assert!(
+            free(&state),
+            "the act's ledger is held after the head's append"
+        );
+        assert_eq!(ledger.entries().unwrap(), [one, head]);
+
+        let keys = LocalLedger::at(&state);
+        keys.entries().unwrap();
+        assert!(
+            !free(&state),
+            "timber keys' ledger is let go after its read"
+        );
+        drop(keys);
+        assert!(free(&state));
+    });
+}
+
+// Requirement: A read of a ledger that is not there makes none
+
+#[test]
+fn a_read_of_a_ledger_that_is_not_there_answers_none_and_makes_none() {
+    in_kit(|state| {
+        for ledger in [
+            LocalLedger::at(&state),
+            LocalLedger::each_call(&state, None),
+        ] {
+            assert_eq!(ledger.entries().unwrap(), []);
+            assert!(
+                !ledger.folder().exists(),
+                "a read made {}",
+                ledger.folder().display()
+            );
+        }
+        assert_eq!(stores(&state), Vec::<String>::new());
+    });
+}
+
+// Requirement: The ledger takes no head after the host's attach
+
+/// An account's `host.toml` in the accounts folder `accounts`, as flume
+/// writes it at the host's attach.
+fn attach(accounts: &Path) -> PathBuf {
+    let folder = accounts.join("acc-a");
+    std::fs::create_dir_all(&folder).unwrap();
+    let attachment = weir_attach::Attachment {
+        host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+        account_id: "acc-a".into(),
+        cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9").unwrap(),
+        drives: vec![weir_attach::Drive {
+            id: "d1".into(),
+            name: None,
+        }],
+        tools: Default::default(),
+    };
+    let host_toml = folder.join("host.toml");
+    weir_attach::write_attachment(&host_toml, &attachment).unwrap();
+    host_toml
+}
+
+/// On a host that holds an account's `host.toml`, a key event is taken
+/// and a store's head is refused naming the file, the entries unchanged.
+#[test]
+fn a_head_after_the_hosts_attach_is_refused_naming_its_host_toml() {
+    in_kit(|state| {
+        let accounts = state.join("accounts");
+        let ledger = LocalLedger::each_call(&state, Some(&accounts));
+        let one = ledger.append(None, &first(1)).unwrap();
+        let host_toml = attach(&accounts);
+        let refused = ledger.append(Some(&one.head()), &store_head()).unwrap_err();
+        let SeamError::Refused(refusal) = &refused else {
+            panic!("a head after the attach answered {refused:?}");
+        };
+        assert_eq!(refusal.source, LocalLedger::source());
+        let said = refusal.said.as_deref().unwrap_or_default();
+        assert!(said.contains(&host_toml.display().to_string()), "{said}");
+        assert!(said.contains("takes no entry after its attach"), "{said}");
+        assert_eq!(ledger.entries().unwrap(), [one]);
+    });
 }
