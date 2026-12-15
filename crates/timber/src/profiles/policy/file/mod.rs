@@ -12,9 +12,11 @@
 //! repository's definition of that adapter, its `[adapters.<name>]`, as
 //! written and judged in no part
 //! (timber-meets-each-system-through-an-adapter), `runs`, what runs
-//! its apply (an-apply-runs-wherever-the-operator-binds-it), and
+//! its apply (an-apply-runs-wherever-the-operator-binds-it),
 //! `address`, the one https URL where it answers
-//! (an-installations-address-is-declared-in-its-policy). It leaves every
+//! (an-installations-address-is-declared-in-its-policy), and `require`
+//! and `soak_time`, what the channel it makes requires
+//! (a-canary-waits-for-the-first-installations-smoke-check-and-soak). It leaves every
 //! other reader's keys alone. The file is read with git and parsed once at a revision, and
 //! that one parse serves every operation, what a member's signature over
 //! the policy is about among them: the SHA-256 of the file's bytes and of
@@ -53,6 +55,10 @@
 //! ssh = "ssh-ed25519 DDDD… deployer@box"
 //! kinds = ["report"]
 //!
+//! [signers.qa]                    # the key staging's suites run under
+//! ssh = "ssh-ed25519 QQQQ… qa@staging"
+//! kinds = ["test"]
+//!
 //! # A member of the account, under the trusted root the repository holds
 //! # at .config/timber/roots/acme.json: a person, whose passkey signs a
 //! # person's move, and who promotes nothing.
@@ -73,10 +79,15 @@
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
 //! # A line under web's given stable: a rebuild after the claims each
-//! # version requires, stable still manual and bound to beta, and only a
-//! # member of the team @release may sign a person's move of it.
+//! # version requires, then the suite e2e passed on staging and a soak of
+//! # staging for two days, stable still manual and bound to beta, and only
+//! # a member of the team @release may sign a person's move of it.
 //! [channels.web.stable]
-//! require = [{ kind = "rebuild", signers = ["box"] }]
+//! require = [
+//!   { kind = "rebuild", signers = ["box"] },
+//!   { kind = "test", suite = "e2e", installation = "staging", signers = ["qa"] },
+//!   { kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] },
+//! ]
 //! approvers = ["@release"]
 //!
 //! # A channel of cli's own, auto: the policy's move moves it to each
@@ -84,6 +95,10 @@
 //! [channels.cli.edge]
 //! policy = "auto"
 //! prereleases = true
+//!
+//! # staging follows beta, running each version beta takes.
+//! [installations.web.staging]
+//! channel = "beta"
 //!
 //! # prod waits on a yes: its own channel, prod, manual and bound to
 //! # stable, which only a member of @release may move by hand. Its target
@@ -98,11 +113,15 @@
 //! at = "a place of the target's own"
 //!
 //! # eu comes after prod: its own channel, eu, auto and bound to prod,
-//! # moving only to what prod last reported, a report deployer may make. The
-//! # repository's CI runs its apply, and it answers at its address.
+//! # moving to a version once prod has run it, or a later one, for an
+//! # hour, a soak its reports show, which deployer may make, and the smoke
+//! # check passed on prod. The repository's CI runs its apply, and it
+//! # answers at its address.
 //! [installations.web.eu]
 //! channel = "stable"
 //! after = ["prod"]
+//! soak_time = "1h"
+//! require = [{ kind = "test", suite = "smoke", installation = "prod", signers = ["qa"] }]
 //! runs = { ci = "github-actions" }
 //! address = "https://eu.acme.example"
 //! ```
@@ -144,10 +163,33 @@
 //! a carried claim of a built artifact alone, since a rendered artifact has
 //! no build. `[layout]`'s claims are asked of every artifact. No form is
 //! written for it, so the file gains no key: an entry naming any key
-//! besides `kind`, `check` and `signers` is unreadable naming its table,
-//! and so is an entry of kind `report`, which has no key to name its
-//! installation: a report is required of the installations an `after` names,
-//! by the channel it makes.
+//! besides `kind`, `check`, `installation`, `suite`, `soak_time` and
+//! `signers` is unreadable naming its table.
+//!
+//! An entry names `check` on a verdict alone, the landing's name of the
+//! verdict, and `check` on any other kind is unreadable naming the table,
+//! the kind and `check`. A test may name `suite`, the suite it is of, text
+//! of one character or more, and `installation`, the installation it
+//! passed on; a report is required of an installation as a soak, naming
+//! `installation` and `soak_time`: that the installation ran the version,
+//! or a later one, for that long with no failed apply and no move back
+//! (a-soak-names-an-installation-and-a-duration-in-timber-and-weir,
+//! stable-moves-once-every-requirement-of-its-policy-holds). A soak time
+//! is a whole number from 1 and `m`, `h` or `d`, such as `30m`, `48h` or
+//! `2d`, a day 24 hours, answered as written; any other value is
+//! unreadable naming the table and the value. A report naming no
+//! `soak_time` is unreadable naming the table, the report and
+//! `soak_time`: a report of each installation an `after` names is
+//! required by the channel it makes alone. A suite, an installation and a
+//! soak time are written in a channel's table, or an installation's
+//! `require`, alone: each in `[acceptance]`, `[layout]` or `[upstream]`,
+//! whose claims are judged before any installation runs a version, is
+//! unreadable naming the table and the key. A test on an installation, or
+//! a soak, names an installation the file declares in the channel's
+//! component, whichever channel it follows, and is never required by an
+//! auto channel bound to no other, which takes each publish at once; either
+//! makes the channels and the channel's policy unreadable naming the
+//! table.
 //!
 //! The given channels are a fragment in this same form, `givens.toml`
 //! beside this module, laid beneath the repository's file as one table in
@@ -198,8 +240,12 @@
 //! cycle. Installations
 //! are `[installations.<name>]` or `[installations.<component>.<name>]`
 //! alike, each holding the file's own words and no others: `channel`,
-//! `policy`, `after`, `target`, `runs`, `address`, and `approvers` where it
-//! is manual, a target's own settings sitting in the target's table. `target` is a
+//! `policy`, `after`, `target`, `runs`, `address`, `approvers` where it is
+//! manual, `require` where it makes a channel, the claims that channel
+//! requires before its line's, in a channel's form, and `soak_time` where
+//! it names `after`, in a soak time's form
+//! (a-canary-waits-for-the-first-installations-smoke-check-and-soak), a
+//! target's own settings sitting in the target's table. `target` is a
 //! table of exactly one key, the profile of the installation's target, whose
 //! value is a table, that target's own settings, which this profile carries
 //! as written, a date or a time as its text, and reads nothing of
@@ -217,9 +263,11 @@
 //! or whose key names no table naming `target` too, a `runs` outside its
 //! form naming `runs` or its key, an `address` outside its form naming
 //! `address` and never repeating it, as a password written there would be
-//! a credential (no-credential-in-the-repository), and `approvers` on an
+//! a credential (no-credential-in-the-repository), `approvers` on an
 //! installation whose policy is auto, which names no one who could be
-//! asked, naming the field too.
+//! asked, naming the field too, and `require` on an installation that makes
+//! no channel, whose channel names what a move into it requires, or
+//! `soak_time` on one naming no `after`, naming the key.
 //!
 //! The installations are answered from the same pass, so the channels and
 //! the installations never disagree and refuse a broken table alike: each
@@ -229,17 +277,22 @@
 //! apply or none, and its address or none. A revision
 //! with no file, or a file with no installation, answers an empty list.
 //!
-//! The policy for a given or made channel requires its line's claims
-//! alone, the claims each version requires being asked by every check
-//! beside it, and names as its promoters, who may sign the policy's move
-//! of it, every signer `[signers]` lets claim a promotion, whatever the
-//! line names, but a member (a-channel-move-is-signed-by-whoever-makes-it,
+//! The policy for a given or made channel requires its installation's
+//! `require` where it is made, then its line's claims, the claims each
+//! version requires being asked by every check beside them, and names as
+//! its promoters, who may sign the policy's move of it, every signer
+//! `[signers]` lets claim a promotion, whatever the line names, but a
+//! member (a-channel-move-is-signed-by-whoever-makes-it,
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
 //! an `after` makes then requires a report of each installation it comes
-//! after, in `after`'s order, by every signer `[signers]` lets claim a
-//! report, and by no signer where it lets none, so no version is judged to
-//! carry one and the channel never moves
-//! (a-claim-counts-only-through-a-signer-the-policy-names). A channel
+//! after, in `after`'s order, a soak for its installation's `soak_time`
+//! where it names one, by every signer `[signers]` lets claim a report, and
+//! by no signer where it lets none, so no version is judged to carry one
+//! and the channel never moves
+//! (a-claim-counts-only-through-a-signer-the-policy-names). The channels
+//! answer names that soak time on the channel, so it moves on its
+//! requirements, its installations' soaks among them, and not on their
+//! reports alone. A channel
 //! declared by hand is promoted by the signers but members its `require`
 //! names that may claim a promotion. A member is never a promoter: a
 //! member signs a person's move alone (only-the-gate-accepts-or-promotes).
