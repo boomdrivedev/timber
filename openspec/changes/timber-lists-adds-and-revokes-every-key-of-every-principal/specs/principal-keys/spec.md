@@ -123,12 +123,19 @@ owner, saying that a lost key leaves no owner who can sign and naming
 new security key for the person whose standing key `--key` names, by an
 entry that `--key` signs and that the new key signs too, each with a
 touch. No flag SHALL name another person
-(`no-one-adds-a-key-for-another-person`).
+(`no-one-adds-a-key-for-another-person`). It SHALL be refused before
+any key signs while two standing keys sign as an owner, as `timber
+init` refuses a third owner key.
 
 #### Scenario: The owner's second key
 
 - **WHEN** `timber keys add --security-key spare --key owner` runs with `owner` standing for the owner
 - **THEN** the ledger's next entry registers `spare` for the owner, signed by `owner` and by `spare`, and `timber keys` lists both under the owner
+
+#### Scenario: A third owner key
+
+- **WHEN** two standing keys sign as the owner, and `timber keys add --security-key third --key owner` runs
+- **THEN** it exits 1 saying that two keys sign as an owner, no key is asked for a signature, and the ledger holds what it held
 
 ### Requirement: A key that stands for no person adds no person's key
 

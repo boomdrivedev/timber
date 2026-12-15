@@ -864,6 +864,481 @@ fn the_published_examples_verify_over_the_cores_messages() {
     );
 }
 
+// The asks of a change of a key, each refused by the rules before any
+// key is asked to sign.
+
+use timber_core::domain::{
+    ask_machine_key, ask_person_key, ask_revoke, owner_keys_warning, Ask, Revocation, NO_OWNER_KEY,
+    ONE_KEY_SIGNS,
+};
+
+/// `ask` signed by `by` and, for a person's key, by `new`.
+fn sign(ask: &Ask, by: &SoftKey, new: Option<&SoftKey>) -> KeyEvent {
+    let possession = new.map(|new| signed(new, ask.possession.as_ref().expect("a possession")));
+    ask.signed(signed(by, &ask.message), possession)
+}
+
+/// `ask` signed, held to `check` and appended after its head.
+fn appended(
+    ledger: &FakeDomainLedger,
+    domain: &Domain,
+    ask: &Ask,
+    by: &SoftKey,
+    new: Option<&SoftKey>,
+) -> Entry {
+    let event = sign(ask, by, new);
+    assert_eq!(check(Some(domain), &event), Ok(()), "{event:?}");
+    ledger.append(Some(&ask.head), &event).unwrap()
+}
+
+/// The words of a refusal, which must be one.
+fn refused_with<T: std::fmt::Debug>(answer: Result<T, SeamError>) -> String {
+    match answer {
+        Err(SeamError::Refused(refused)) => refused.said.unwrap_or_default(),
+        other => panic!("the ask was not refused: {other:?}"),
+    }
+}
+
+/// A domain whose owner holds `ed(1)` and whose machine `deneb` holds
+/// `plain(5)`, and the ledger that holds it.
+fn owner_and_deneb() -> (FakeDomainLedger, Entry, Entry) {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(machine_by(
+        &one,
+        "deneb",
+        &plain(5).line(),
+        None,
+        None,
+        &one.head(),
+        &ed(1),
+    ));
+    (ledger, one, two)
+}
+
+// Requirement: timber keys add registers a person's later security key
+
+#[test]
+fn the_owners_second_key_is_asked_after_the_head_and_registered_signed_by_both_keys() {
+    let (ledger, one, two) = owner_and_deneb();
+    let domain = domain_of(&ledger);
+    let ask = ask_person_key(&domain, &ed(1).line(), &ecdsa(2).line(), LATER_AT).unwrap();
+    assert_eq!(ask.head, two.head());
+    assert_eq!(
+        ask.message,
+        owner_registered(&one.leaf, &ecdsa(2).line(), &one.leaf, &two.head())
+    );
+    assert_eq!(
+        ask.possession,
+        Some(holds(&one.leaf, &ecdsa(2).line())),
+        "the new key signs that the owner holds it"
+    );
+    let three = appended(&ledger, &domain, &ask, &ed(1), Some(&ecdsa(2)));
+    let after = domain_of(&ledger);
+    assert_eq!(after.uncounted, []);
+    assert_eq!(
+        keys_of(&after.principals[0]),
+        [(ed(1).line(), 1, None), (ecdsa(2).line(), 3, None)]
+    );
+    assert_eq!(after.last_key_event, three.leaf);
+    assert_eq!(owner_keys_warning(&after), None);
+}
+
+#[test]
+fn keys_add_refuses_a_third_owner_key_saying_two_keys_sign_as_an_owner() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    ledger.holds(later(&one, &ecdsa(2), &ed(1)));
+    let said = refused_with(ask_person_key(
+        &domain_of(&ledger),
+        &ed(1).line(),
+        &ed(3).line(),
+        LATER_AT,
+    ));
+    assert!(said.contains("2 keys sign as an owner already"), "{said}");
+}
+
+// Requirement: A key that stands for no person adds no person's key
+
+#[test]
+fn a_key_that_stands_for_no_person_adds_no_persons_key() {
+    let (ledger, one, _) = owner_and_deneb();
+    ledger.holds(later(&one, &ecdsa(2), &ed(1)));
+    let three = domain_of(&ledger);
+    ledger.holds(owner_gone(
+        &one,
+        &ecdsa(2).line(),
+        &three.last_key_event,
+        &three.head,
+        &ed(1),
+    ));
+    let domain = domain_of(&ledger);
+    assert_eq!(domain.uncounted, []);
+    for (by, whose) in [
+        (plain(5), "the machine deneb's key"),
+        (ecdsa(2), "revoked at entry 4"),
+        (ed(9), "a key the ledger never held"),
+    ] {
+        let said = refused_with(ask_person_key(&domain, &by.line(), &ed(3).line(), LATER_AT));
+        assert!(said.contains("stands for no person"), "{said}");
+        assert!(said.contains(whose), "{said}");
+    }
+}
+
+// Requirement: A person's key is a security key
+
+#[test]
+fn a_key_with_no_touch_is_refused_for_a_person_naming_its_type() {
+    let (ledger, ..) = owner_and_deneb();
+    let said = refused_with(ask_person_key(
+        &domain_of(&ledger),
+        &ed(1).line(),
+        &plain(7).line(),
+        LATER_AT,
+    ));
+    assert!(said.contains("ssh-ed25519"), "{said}");
+    assert!(said.contains("a person's key is a security key"), "{said}");
+}
+
+// Requirement: A key the ledger has held is never registered again
+
+#[test]
+fn a_key_the_ledger_has_held_is_refused_naming_its_principal_and_entries() {
+    let (ledger, one, _) = owner_and_deneb();
+    let domain = domain_of(&ledger);
+    let ask = ask_person_key(&domain, &ed(1).line(), &ecdsa(2).line(), LATER_AT).unwrap();
+    appended(&ledger, &domain, &ask, &ed(1), Some(&ecdsa(2)));
+    let domain = domain_of(&ledger);
+    let Revocation::Ask(ask) = ask_revoke(
+        &domain,
+        &ed(1).line(),
+        &weir_sign::fingerprint(&ecdsa(2).public_key()),
+        LATER_AT,
+    )
+    .unwrap() else {
+        panic!("the key was revoked already");
+    };
+    appended(&ledger, &domain, &ask, &ed(1), None);
+    let domain = domain_of(&ledger);
+    let said = refused_with(ask_person_key(
+        &domain,
+        &ed(1).line(),
+        &ecdsa(2).line(),
+        LATER_AT,
+    ));
+    assert!(said.contains("registered at entry 3"), "{said}");
+    assert!(said.contains("revoked at entry 4"), "{said}");
+    assert!(said.contains(&format!("the owner {}", one.leaf)), "{said}");
+    let said = refused_with(ask_machine_key(
+        &domain,
+        &ed(1).line(),
+        "deploy",
+        &plain(5).line(),
+        None,
+        LATER_AT,
+    ));
+    assert!(said.contains("the machine deneb's"), "{said}");
+    assert!(said.contains("registered at entry 2"), "{said}");
+}
+
+// Requirement: An owner adds a machine's SSH key
+
+#[test]
+fn an_owner_adds_a_new_machine_and_a_later_key_of_it() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let domain = domain_of(&ledger);
+    let ask = ask_machine_key(
+        &domain,
+        &ed(1).line(),
+        "deneb",
+        &plain(5).line(),
+        None,
+        LATER_AT,
+    )
+    .unwrap();
+    let KeyEvent::MachineRegistered { previous, by, .. } = &ask.event else {
+        panic!("the ask is {:?}", ask.event);
+    };
+    assert_eq!(previous, &None, "a new machine names a previous key event");
+    assert_eq!(by, &one.leaf);
+    let two = appended(&ledger, &domain, &ask, &ed(1), None);
+    let domain = domain_of(&ledger);
+    let ask = ask_machine_key(
+        &domain,
+        &ed(1).line(),
+        "deneb",
+        &plain(6).line(),
+        None,
+        LATER_AT,
+    )
+    .unwrap();
+    let KeyEvent::MachineRegistered { previous, .. } = &ask.event else {
+        panic!("the ask is {:?}", ask.event);
+    };
+    assert_eq!(previous, &Some(two.leaf.clone()));
+    appended(&ledger, &domain, &ask, &ed(1), None);
+    let domain = domain_of(&ledger);
+    let deneb = domain.machine("deneb").unwrap();
+    assert_eq!(deneb.id, two.leaf, "the machine's id moved");
+    assert_eq!(
+        keys_of(deneb),
+        [(plain(5).line(), 2, None), (plain(6).line(), 3, None)]
+    );
+}
+
+// Requirement: An owner adds a machine's key in a cloud key service
+
+#[test]
+fn an_owner_adds_a_kms_key_with_its_arn_and_a_p256_key_needs_one() {
+    let (ledger, ..) = owner_and_deneb();
+    let domain = domain_of(&ledger);
+    let kms = KeyLine::new(KMS_KEY);
+    let ask = ask_machine_key(&domain, &ed(1).line(), "deploy", &kms, Some(ARN), LATER_AT).unwrap();
+    appended(&ledger, &domain, &ask, &ed(1), None);
+    let domain = domain_of(&ledger);
+    assert_eq!(
+        domain.machine("deploy").unwrap().keys[0].kms.as_deref(),
+        Some(ARN)
+    );
+    for (key, arn, why) in [
+        (KMS_KEY, None, "no key ARN names it"),
+        (
+            KMS_KEY,
+            Some("arn:aws:kms:eu-west-1:111122223333:key/k1"),
+            "no key ARN of the form",
+        ),
+        (
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJOaYse+GRobiK8Gxe8sltbtDNxteP9+c9+Qm1R24qps",
+            Some(ARN),
+            "names a key in KMS",
+        ),
+    ] {
+        let said = refused_with(ask_machine_key(
+            &domain,
+            &ed(1).line(),
+            "deploy",
+            &KeyLine::new(key),
+            arn,
+            LATER_AT,
+        ));
+        assert!(said.contains(why), "{said}");
+    }
+    let said = refused_with(ask_machine_key(
+        &domain,
+        &ed(1).line(),
+        "Deploy",
+        &plain(8).line(),
+        None,
+        LATER_AT,
+    ));
+    assert!(
+        said.contains("a machine's name is a lowercase letter"),
+        "{said}"
+    );
+}
+
+// Requirement: A machine's key is a key with no touch
+
+#[test]
+fn a_security_key_is_refused_for_a_machine() {
+    let (ledger, ..) = owner_and_deneb();
+    let said = refused_with(ask_machine_key(
+        &domain_of(&ledger),
+        &ed(1).line(),
+        "deneb",
+        &ed(3).line(),
+        None,
+        LATER_AT,
+    ));
+    assert!(
+        said.contains(
+            "a machine's key is an SSH key, ssh-ed25519, or a key in a cloud key service"
+        ),
+        "{said}"
+    );
+}
+
+// Requirement: Only an owner adds or revokes a machine's key
+
+#[test]
+fn only_an_owner_adds_or_revokes_a_machines_key() {
+    let (ledger, ..) = owner_and_deneb();
+    let domain = domain_of(&ledger);
+    let said = refused_with(ask_machine_key(
+        &domain,
+        &plain(5).line(),
+        "deploy",
+        &KeyLine::new(KMS_KEY),
+        Some(ARN),
+        LATER_AT,
+    ));
+    assert!(
+        said.contains("only an owner adds or revokes a machine's key"),
+        "{said}"
+    );
+    assert!(said.contains("the machine deneb's key"), "{said}");
+    let said = refused_with(ask_revoke(
+        &domain,
+        &plain(5).line(),
+        &weir_sign::fingerprint(&plain(5).public_key()),
+        LATER_AT,
+    ));
+    assert!(
+        said.contains("only an owner adds or revokes a machine's key"),
+        "{said}"
+    );
+}
+
+// Requirement: timber keys revoke revokes a key by its fingerprint
+
+#[test]
+fn the_owner_revokes_a_lost_key_and_a_machines_key_by_their_fingerprints() {
+    let (ledger, one, two) = owner_and_deneb();
+    let domain = domain_of(&ledger);
+    let ask = ask_person_key(&domain, &ed(1).line(), &ecdsa(2).line(), LATER_AT).unwrap();
+    appended(&ledger, &domain, &ask, &ed(1), Some(&ecdsa(2)));
+    let domain = domain_of(&ledger);
+    let lost = weir_sign::fingerprint(&ecdsa(2).public_key());
+    let Revocation::Ask(ask) = ask_revoke(&domain, &ed(1).line(), &lost, LATER_AT).unwrap() else {
+        panic!("the key was revoked already");
+    };
+    assert_eq!(
+        ask.message,
+        owner_revoked(
+            &one.leaf,
+            &ecdsa(2).line(),
+            &domain.last_key_event,
+            &domain.head
+        )
+    );
+    let four = appended(&ledger, &domain, &ask, &ed(1), None);
+    let domain = domain_of(&ledger);
+    assert_eq!(domain.principals[0].keys[1].revoked, Some(four.number));
+    let deneb = weir_sign::fingerprint(&plain(5).public_key());
+    let Revocation::Ask(ask) = ask_revoke(&domain, &ed(1).line(), &deneb, LATER_AT).unwrap() else {
+        panic!("the key was revoked already");
+    };
+    assert_eq!(
+        ask.message,
+        machine_revoked(
+            &one.leaf,
+            "deneb",
+            &plain(5).line(),
+            &two.leaf,
+            &domain.head,
+            &one.leaf
+        )
+    );
+    let five = appended(&ledger, &domain, &ask, &ed(1), None);
+    let domain = domain_of(&ledger);
+    assert_eq!(domain.uncounted, []);
+    assert_eq!(
+        domain.machine("deneb").unwrap().keys[0].revoked,
+        Some(five.number)
+    );
+}
+
+#[test]
+fn a_key_that_does_not_stand_for_the_owner_revokes_no_owners_key() {
+    let (ledger, ..) = owner_and_deneb();
+    let said = refused_with(ask_revoke(
+        &domain_of(&ledger),
+        &plain(5).line(),
+        &weir_sign::fingerprint(&ed(1).public_key()),
+        LATER_AT,
+    ));
+    assert!(said.contains("no standing key of the owner"), "{said}");
+}
+
+// Requirement: No revocation is refused for the owner keys it leaves
+
+#[test]
+fn the_last_owner_key_revoked_by_itself_is_taken_and_warns() {
+    let ledger = FakeDomainLedger::new();
+    ledger.holds(first(&ed(1)));
+    let domain = domain_of(&ledger);
+    assert_eq!(owner_keys_warning(&domain).as_deref(), Some(ONE_KEY_SIGNS));
+    assert!(ONE_KEY_SIGNS.contains("timber keys add --security-key"));
+    let own = weir_sign::fingerprint(&ed(1).public_key());
+    let Revocation::Ask(ask) = ask_revoke(&domain, &ed(1).line(), &own, LATER_AT).unwrap() else {
+        panic!("the key was revoked already");
+    };
+    appended(&ledger, &domain, &ask, &ed(1), None);
+    let domain = domain_of(&ledger);
+    assert_eq!(domain.keys, []);
+    assert_eq!(owner_keys_warning(&domain).as_deref(), Some(NO_OWNER_KEY));
+    assert!(NO_OWNER_KEY.contains("no key signs as an owner"));
+}
+
+// Requirement: A revocation names a key the ledger holds
+
+#[test]
+fn a_key_revoked_twice_answers_its_revocation_and_one_never_held_is_absent() {
+    let (ledger, one, two) = owner_and_deneb();
+    ledger.holds(machine_gone(
+        &one,
+        "deneb",
+        &plain(5).line(),
+        &two.leaf,
+        &two.head(),
+        &ed(1),
+    ));
+    let domain = domain_of(&ledger);
+    let deneb = weir_sign::fingerprint(&plain(5).public_key());
+    match ask_revoke(&domain, &ed(1).line(), &deneb, LATER_AT).unwrap() {
+        Revocation::Already { principal, key } => {
+            assert_eq!(principal, Principal::Machine("deneb".into()));
+            assert_eq!(key.revoked, Some(3));
+        }
+        other => panic!("a revoked key asked {other:?}"),
+    }
+    let answer = ask_revoke(&domain, &ed(1).line(), "SHA256:none", LATER_AT);
+    let Err(SeamError::Absent(absent)) = &answer else {
+        panic!("a fingerprint never held answered {answer:?}");
+    };
+    assert!(absent.what.contains("SHA256:none"), "{absent:?}");
+}
+
+#[test]
+fn check_holds_a_revocation_and_a_machines_key_to_reads_rules() {
+    let (ledger, one, _) = owner_and_deneb();
+    let domain = domain_of(&ledger);
+    let ask = ask_machine_key(
+        &domain,
+        &ed(1).line(),
+        "deploy",
+        &plain(6).line(),
+        None,
+        LATER_AT,
+    )
+    .unwrap();
+    assert_eq!(check(Some(&domain), &sign(&ask, &ed(1), None)), Ok(()));
+    let by_machine = sign(&ask, &plain(5), None);
+    assert!(check(Some(&domain), &by_machine).is_err());
+    let own = weir_sign::fingerprint(&ed(1).public_key());
+    let Revocation::Ask(ask) = ask_revoke(&domain, &ed(1).line(), &own, LATER_AT).unwrap() else {
+        panic!("the key was revoked already");
+    };
+    let stale = KeyEvent::Revoked {
+        principal: Principal::Owner(one.leaf.clone()),
+        key: ed(1).line(),
+        previous: one.leaf.clone(),
+        head: one.head(),
+        signature: signed(
+            &ed(1),
+            &owner_revoked(&one.leaf, &ed(1).line(), &one.leaf, &one.head()),
+        ),
+        at: LATER_AT.into(),
+    };
+    assert_eq!(check(Some(&domain), &sign(&ask, &ed(1), None)), Ok(()));
+    let said = check(Some(&domain), &stale).unwrap_err();
+    assert!(
+        said.contains("which the ledger does not hold there"),
+        "{said}"
+    );
+}
+
 // timber init, over the fake ledger and software keys named by their
 // files, the ask scripted.
 

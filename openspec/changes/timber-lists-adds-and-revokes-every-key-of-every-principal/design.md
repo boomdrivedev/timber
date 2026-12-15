@@ -103,7 +103,7 @@ Before an append, `check` holds the signed entry to the same rules, and the seam
 | Change | Signed by | Refused where |
 |---|---|---|
 | The domain's first entry (the init unit's) | its own key | — |
-| A person's later key | a standing key of the person, and the new key | the key is no security key; the signing key stands for no person; the ledger holds or held the key |
+| A person's later key | a standing key of the person, and the new key | the key is no security key; the signing key stands for no person; the ledger holds or held the key; two keys sign as an owner, as the init unit's `read` takes no third |
 | A person's key revoked | a standing key of the person or of an owner | — (a revoked key answers its revocation) |
 | A machine's key registered | a standing key of an owner | the key is a security key; the signing key is no owner's; the ledger holds or held the key |
 | A machine's key revoked | a standing key of an owner | the signing key is no owner's |

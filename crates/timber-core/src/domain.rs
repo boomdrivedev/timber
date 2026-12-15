@@ -845,6 +845,347 @@ pub fn check(domain: Option<&Domain>, event: &KeyEvent) -> Result<(), String> {
     }
 }
 
+/// An entry that a change of a key asks to be signed, built and held to
+/// the rules before any key is asked to sign: its event, each signature
+/// still to be made; the message the signing key, `--key`, signs; the
+/// message the new key signs, for a person's key; and the head the
+/// domain was read at, which the entry names and is appended after.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask {
+    pub event: KeyEvent,
+    pub message: Vec<u8>,
+    pub possession: Option<Vec<u8>>,
+    pub head: Head,
+}
+
+impl Ask {
+    /// The event, signed with `signature` by the signing key and, for a
+    /// person's key, with `possession` by the new key.
+    pub fn signed(&self, signature: Sshsig, possession: Option<Sshsig>) -> KeyEvent {
+        let mut event = self.event.clone();
+        match &mut event {
+            KeyEvent::Later {
+                signature: signed,
+                possession: possessed,
+                ..
+            } => {
+                *signed = signature;
+                if let Some(possession) = possession {
+                    *possessed = possession;
+                }
+            }
+            KeyEvent::Revoked {
+                signature: signed, ..
+            }
+            | KeyEvent::MachineRegistered {
+                signature: signed, ..
+            }
+            | KeyEvent::MachineRevoked {
+                signature: signed, ..
+            } => *signed = signature,
+            KeyEvent::First {
+                signature: signed, ..
+            } => *signed = signature,
+            KeyEvent::Unmapped { .. } => {}
+        }
+        event
+    }
+}
+
+/// A signature not yet made.
+fn unsigned() -> Sshsig {
+    Sshsig::new("")
+}
+
+/// What `key` is to `domain`, as a refusal names the key that signs: a
+/// standing key of the owner, a machine's key, a key revoked at an entry,
+/// or a key the ledger never held.
+fn whose(domain: &Domain, key: &KeyLine) -> String {
+    match domain.held(key) {
+        Some((principal, held)) => {
+            let of = match (&principal.kind, &principal.name) {
+                (Kind::Machine, Some(name)) => format!("the machine {name}'s key"),
+                _ => "a key of the owner".to_string(),
+            };
+            match held.revoked {
+                Some(at) => format!("{of}, revoked at entry {at}"),
+                None => of,
+            }
+        }
+        None => "a key the ledger never held".to_string(),
+    }
+}
+
+/// Refused, before any key signs, where `by` is no standing owner key of
+/// `domain`, in the words `rule` begins with.
+fn an_owner_signs(domain: &Domain, by: &KeyLine, rule: &str) -> SeamResult<()> {
+    if domain.owner_key(by).is_some() {
+        return Ok(());
+    }
+    Err(refused(format!(
+        "{rule}: the key that signs, {}, is {}, and no standing key of the owner",
+        fingerprint(by),
+        whose(domain, by)
+    )))
+}
+
+/// Refused, before any key signs, where the ledger holds or held `key`
+/// for any principal, naming the principal and the entries that
+/// registered and revoked it (a-key-the-ledger-has-held-is-never-registered-in-it-again).
+fn not_held(domain: &Domain, key: &KeyLine) -> SeamResult<()> {
+    let Some((principal, held)) = domain.held(key) else {
+        return Ok(());
+    };
+    let revoked = held
+        .revoked
+        .map_or_else(String::new, |at| format!(" and revoked at entry {at}"));
+    Err(refused(format!(
+        "{} is a key the ledger holds or held: {}'s, registered at entry {}{revoked}; a key the ledger has held is never registered again",
+        held.fingerprint,
+        principal.principal(),
+        held.registered,
+    )))
+}
+
+/// The entry that registers `key`, a security key, as the owner's next
+/// key, signed by `by`, a key that stands for the owner, and by `key`
+/// itself, at `at`; refused before any key signs where `by` stands for no
+/// person, `key` is no security key, the ledger holds or held `key`, or
+/// two keys sign as an owner already. A local domain holds one person, so
+/// the person whose key `by` stands for is the owner
+/// (no-one-adds-a-key-for-another-person,
+/// a-local-trust-domain-holds-one-person-its-owner).
+pub fn ask_person_key(domain: &Domain, by: &KeyLine, key: &KeyLine, at: &str) -> SeamResult<Ask> {
+    if domain.owner_key(by).is_none() {
+        return Err(refused(format!(
+            "the key that signs, {}, stands for no person: it is {}",
+            fingerprint(by),
+            whose(domain, by)
+        )));
+    }
+    let found = key_type(key);
+    if !weir_sign::TYPES.contains(&found) {
+        return Err(refused(format!(
+            "{} is a key of type {found}, and a person's key is a security key, {} or {}",
+            fingerprint(key),
+            weir_sign::TYPES[0],
+            weir_sign::TYPES[1]
+        )));
+    }
+    not_held(domain, key)?;
+    if domain.keys.len() >= OWNER_KEYS {
+        return Err(refused(format!(
+            "{OWNER_KEYS} keys sign as an owner already, so the domain takes no other owner key; revoke one first with timber keys revoke <fingerprint> --key <file>"
+        )));
+    }
+    let head = domain.head.clone();
+    let previous = domain.last_key_event.clone();
+    let ask = Ask {
+        message: owner_registered(&domain.digest, key, &previous, &head),
+        possession: Some(holds(&domain.digest, key)),
+        event: KeyEvent::Later {
+            principal: Principal::Owner(domain.owner.clone()),
+            key: key.clone(),
+            previous,
+            head: head.clone(),
+            signature: unsigned(),
+            possession: unsigned(),
+            at: at.to_string(),
+        },
+        head,
+    };
+    Ok(ask)
+}
+
+/// Refused, before any key signs, where `by` is no standing owner key:
+/// only an owner adds or revokes a machine's key
+/// (only-an-owner-adds-or-revokes-a-machines-key).
+pub fn machine_signer(domain: &Domain, by: &KeyLine) -> SeamResult<()> {
+    an_owner_signs(domain, by, "only an owner adds or revokes a machine's key")
+}
+
+/// The entry that registers `key` for the machine `machine`, with `kms`,
+/// its key ARN in KMS, for a KMS key, signed by `by`, a standing owner
+/// key, at `at`: the machine's first key where the ledger holds no key
+/// event of a machine of that name, and a later key of it, after its
+/// last key event, otherwise. Refused before any key signs where `by` is
+/// no standing owner key, the name is no machine's name, `key` is no
+/// machine's key, a P-256 key names no ARN or another key names one, the
+/// ARN is not of the published form, or the ledger holds or held `key`.
+pub fn ask_machine_key(
+    domain: &Domain,
+    by: &KeyLine,
+    machine: &str,
+    key: &KeyLine,
+    kms: Option<&str>,
+    at: &str,
+) -> SeamResult<Ask> {
+    machine_signer(domain, by)?;
+    if !machine_name(machine) {
+        return Err(refused(format!(
+            "--machine {machine:?}: a machine's name is a lowercase letter, then up to 62 lowercase letters, digits and hyphens"
+        )));
+    }
+    if public_key(key).is_err() || !MACHINE_TYPES.contains(&key_type(key)) {
+        return Err(refused(format!(
+            "{} is a key of type {}, and a machine has no person to touch a key: a machine's key is an SSH key, {}, or a key in a cloud key service, {}",
+            fingerprint(key),
+            key_type(key),
+            MACHINE_TYPES[0],
+            MACHINE_TYPES[1]
+        )));
+    }
+    match (key_type(key) == MACHINE_TYPES[1], kms) {
+        (true, None) => {
+            return Err(refused(format!(
+                "{} is a key of type {}, a key in a cloud key service, and no key ARN names it: add it with --kms <key ARN>",
+                fingerprint(key),
+                MACHINE_TYPES[1]
+            )))
+        }
+        (false, Some(arn)) => {
+            return Err(refused(format!(
+                "{arn} names a key in KMS, and {} is a key of type {}",
+                fingerprint(key),
+                key_type(key)
+            )))
+        }
+        (_, Some(arn)) if !kms_arn(arn) => {
+            return Err(refused(format!(
+                "{arn} is no key ARN of the form the ledger takes, arn:aws:kms:<region>:<account>:key/<key id>, its key id a UUID or mrk- and 32 hexadecimal digits"
+            )))
+        }
+        _ => {}
+    }
+    not_held(domain, key)?;
+    let head = domain.head.clone();
+    let previous = domain.machine(machine).map(|m| m.last_key_event.clone());
+    let by = domain.owner.clone();
+    Ok(Ask {
+        message: machine_registered(
+            &domain.digest,
+            machine,
+            key,
+            kms,
+            previous.as_ref(),
+            &head,
+            &by,
+        ),
+        possession: None,
+        event: KeyEvent::MachineRegistered {
+            machine: machine.to_string(),
+            key: key.clone(),
+            kms: kms.map(str::to_string),
+            previous,
+            head: head.clone(),
+            by,
+            signature: unsigned(),
+            at: at.to_string(),
+        },
+        head,
+    })
+}
+
+/// What a revocation asks: the entry to sign, or the key revoked already,
+/// with its principal, which writes nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Revocation {
+    Ask(Ask),
+    Already { principal: Principal, key: HeldKey },
+}
+
+/// The revocation of the key whose fingerprint is `fingerprint`, signed
+/// by `by`, at `at`: absent naming the fingerprint where the ledger never
+/// held the key; the revocation that stands where the key is revoked
+/// already; refused before any key signs where `by` is no standing key of
+/// the owner, for the owner's key, which the owner revokes with any of
+/// their keys, the revoked key among them, or for a machine's key, which
+/// only an owner revokes. No revocation is refused for the owner keys it
+/// leaves (a-person-revokes-their-own-key-and-an-owner-revokes-any-members,
+/// a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
+pub fn ask_revoke(
+    domain: &Domain,
+    by: &KeyLine,
+    fingerprint: &str,
+    at: &str,
+) -> SeamResult<Revocation> {
+    let Some((principal, held)) = domain.held_by_fingerprint(fingerprint) else {
+        return Err(SeamError::absent(
+            &source(),
+            format!("the key {fingerprint}: the ledger never held it"),
+        ));
+    };
+    if held.revoked.is_some() {
+        return Ok(Revocation::Already {
+            principal: principal.principal(),
+            key: held.clone(),
+        });
+    }
+    let head = domain.head.clone();
+    let key = held.key.clone();
+    match (&principal.kind, &principal.name) {
+        (Kind::Machine, Some(machine)) => {
+            machine_signer(domain, by)?;
+            let previous = principal.last_key_event.clone();
+            let owner = domain.owner.clone();
+            Ok(Revocation::Ask(Ask {
+                message: machine_revoked(&domain.digest, machine, &key, &previous, &head, &owner),
+                possession: None,
+                event: KeyEvent::MachineRevoked {
+                    machine: machine.clone(),
+                    key,
+                    previous,
+                    head: head.clone(),
+                    by: owner,
+                    signature: unsigned(),
+                    at: at.to_string(),
+                },
+                head,
+            }))
+        }
+        _ => {
+            an_owner_signs(
+                domain,
+                by,
+                &format!("the owner revokes the owner's key {fingerprint}"),
+            )?;
+            let previous = domain.last_key_event.clone();
+            Ok(Revocation::Ask(Ask {
+                message: owner_revoked(&domain.digest, &key, &previous, &head),
+                possession: None,
+                event: KeyEvent::Revoked {
+                    principal: Principal::Owner(domain.owner.clone()),
+                    key,
+                    previous,
+                    head: head.clone(),
+                    signature: unsigned(),
+                    at: at.to_string(),
+                },
+                head,
+            }))
+        }
+    }
+}
+
+/// The warning while fewer than two standing keys sign as an owner of
+/// `domain`, in two lines for one key, what it means and the command
+/// that adds the second, and in one for none
+/// (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
+pub fn owner_keys_warning(domain: &Domain) -> Option<String> {
+    match domain.keys.len() {
+        0 => Some(NO_OWNER_KEY.to_string()),
+        1 => Some(ONE_KEY_SIGNS.to_string()),
+        _ => None,
+    }
+}
+
+/// The warning of `timber keys` while one key signs as an owner.
+pub const ONE_KEY_SIGNS: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second security key: timber keys add --security-key <file> --key <file>";
+
+/// The warning of `timber keys` while no key signs as an owner.
+pub const NO_OWNER_KEY: &str =
+    "no key signs as an owner; no owner can sign a change of the domain's keys";
+
 /// What `timber init` is asked: the file of the owner's key, `--key`, the
 /// file of the owner's second key, `--second-key`, each as weir-sign's
 /// signer takes it, its public half beside it, and the moment each entry
@@ -874,7 +1215,7 @@ pub struct Initialized {
 /// (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
 pub const ONE_OWNER_KEY: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second security key: timber init --second-key <file> --key <file>";
 
-/// A refusal of `timber init`, in `said`'s words.
+/// A refusal of `timber init` or of a change of a key, in `said`'s words.
 fn refused(said: impl Into<String>) -> SeamError {
     SeamError::refused(&source(), timber_seams::Why::Said, Some(said.into()))
 }
