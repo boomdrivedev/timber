@@ -15,15 +15,18 @@
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). The
 //! declarations are what a test sets, for every revision or for one, and
 //! otherwise the one component `repository` under the given rule
-//! (`the-policy-seam-answers-the-repositorys-declarations`).
+//! (`the-policy-seam-answers-the-repositorys-declarations`). The trust
+//! domains it pins are what a test sets, for every revision or for one,
+//! and none otherwise
+//! (a-policy-pins-its-trust-domain-by-its-first-entry).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
     AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
-    DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
+    DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner, PinnedDomain,
+    Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult,
 };
 
@@ -42,6 +45,7 @@ pub enum PolicyOp {
     Installations,
     CacheKept,
     Declarations,
+    Domains,
 }
 
 /// What each audience requires, at every revision and at one, the
@@ -51,7 +55,8 @@ pub enum PolicyOp {
 /// report them, the givens held off, each with how it would move and its
 /// line, the installations each revision declares, by component and
 /// then name, the days cache entries are kept, at every revision and at
-/// one, and the declarations, at every revision and at one.
+/// one, the declarations, at every revision and at one, and the trust
+/// domains pinned, at every revision and at one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
     every: BTreeMap<Audience, Required>,
@@ -66,6 +71,8 @@ pub struct PolicyState {
     keeps_at: BTreeMap<Revision, u32>,
     declares: Option<Declarations>,
     declares_at_revision: BTreeMap<Revision, Declarations>,
+    pins: BTreeMap<String, PinnedDomain>,
+    pins_at: BTreeMap<Revision, BTreeMap<String, PinnedDomain>>,
 }
 
 /// The installations one revision declares, by component and then name.
@@ -219,6 +226,33 @@ impl FakePolicy {
             .declares_at_revision
             .insert(revision.clone(), declarations);
     }
+
+    /// The policy pins `domain` under the root `root` at every revision,
+    /// over a pin of that root set before
+    /// (a-policy-pins-its-trust-domain-by-its-first-entry).
+    pub fn pins(&self, root: impl Into<String>, domain: timber_seams::Digest) {
+        let root = root.into();
+        self.state()
+            .pins
+            .insert(root.clone(), PinnedDomain { root, domain });
+    }
+
+    /// The policy at `revision` pins `domain` under the root `root`; a
+    /// revision given a pin of its own answers its own pins alone, over
+    /// those at every revision.
+    pub fn pins_at(
+        &self,
+        revision: &Revision,
+        root: impl Into<String>,
+        domain: timber_seams::Digest,
+    ) {
+        let root = root.into();
+        self.state()
+            .pins_at
+            .entry(revision.clone())
+            .or_default()
+            .insert(root.clone(), PinnedDomain { root, domain });
+    }
 }
 
 /// The policy for a layout `scripted`, or one requiring nothing where
@@ -364,5 +398,19 @@ impl Policy for FakePolicy {
                     .unwrap_or_else(Declarations::one_component))
             },
         )
+    }
+
+    /// The domains set at `revision`, or else at every revision, in order
+    /// by the root's name; an empty list at a revision given none.
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
+        let given = json!({ "revision": revision });
+        self.ask(PolicyOp::Domains, given, "the pinned domains", |s, _| {
+            Ok(s.pins_at
+                .get(revision)
+                .unwrap_or(&s.pins)
+                .values()
+                .cloned()
+                .collect())
+        })
     }
 }

@@ -1,0 +1,516 @@
+//! The store `ledger_local` in the resident kit's state folder: its folder
+//! and its opening again, its one opening at a time, the events its check
+//! refuses, each entry's leaf, the map between the published events and
+//! the seam's, and the generated events and their spoken versions held to
+//! the pinned set. The profile's own runtime runs on the kit's blocking
+//! pool, so it runs beside the kit's paused clock.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use livestore_schema::EventInput;
+use serde_json::{json, Value};
+use timber_fakes::{SoftKey, SoftType};
+use timber_seams::domain::{Entry, Head, KeyEvent, Ledger, Principal, Sshsig};
+use timber_seams::{Digest, SeamError, Why};
+use weir_resident::check::Unfit;
+use weir_resident::kit::{self, Setup};
+use weir_resident::store::{CommitError, SESSION};
+
+use super::events;
+use super::local::LocalLedger;
+use super::map::{FIRST, LATER};
+use super::open::{self, leaf, STORE_ID};
+use super::{MAKERS, SPOKEN};
+
+/// The check of `cli:ledger-generated`, the example's own file.
+#[path = "../../../examples/ledger-generated/check.rs"]
+mod check;
+
+/// `test` run with the kit's state folder on the kit's blocking pool, where
+/// the profile runs its own runtime.
+fn in_kit<T: Send + 'static>(test: impl FnOnce(PathBuf) -> T + Send + 'static) -> T {
+    kit::run(Setup::default(), |kit| async move {
+        let state = kit.state().to_path_buf();
+        tokio::task::spawn_blocking(move || test(state))
+            .await
+            .expect("the test ran")
+    })
+}
+
+const AT: &str = "2026-12-13T09:00:00Z";
+
+fn key(seed: u8) -> SoftKey {
+    SoftKey::new(SoftType::Ed25519Sk, seed)
+}
+
+fn signed(key: &SoftKey, words: &str) -> Sshsig {
+    Sshsig::new(key.sign("timber-key", words.as_bytes()).unwrap())
+}
+
+/// A domain's first entry, registering the key made from `seed`.
+fn first(seed: u8) -> KeyEvent {
+    KeyEvent::First {
+        key: key(seed).line(),
+        signature: signed(&key(seed), "domain-made"),
+        at: AT.into(),
+    }
+}
+
+/// The owner's later key, the key made from `seed`, after `head`, in the
+/// domain whose first entry is `first`.
+fn later(first: &Entry, head: &Head, seed: u8) -> KeyEvent {
+    KeyEvent::Later {
+        principal: Principal::Owner(first.leaf.clone()),
+        key: SoftKey::new(SoftType::EcdsaSk, seed).line(),
+        previous: first.leaf.clone(),
+        head: head.clone(),
+        signature: signed(&key(1), "owner-registered"),
+        possession: signed(&SoftKey::new(SoftType::EcdsaSk, seed), "holds"),
+        at: "2026-12-13T09:01:00Z".into(),
+    }
+}
+
+/// The example `n` of the published event `name`, `v<N>.<Name>`.
+fn example(name: &str, n: usize) -> Value {
+    let (version, event) = name.split_once('.').unwrap();
+    let path = check::schema()
+        .unwrap()
+        .join(version)
+        .join(format!("{event}.schema.json"));
+    let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    file["examples"][n].clone()
+}
+
+/// LiveStore's input of the published event `name` with `args`, held to
+/// no check, as a writer that skips the check would commit it.
+fn input(name: &str, args: Value) -> EventInput {
+    match name {
+        FIRST => {
+            EventInput::from(serde_json::from_value::<events::v2::LocalDomainMade>(args).unwrap())
+        }
+        "v2.MachineKeyRegistered" => EventInput::from(
+            serde_json::from_value::<events::v2::MachineKeyRegistered>(args).unwrap(),
+        ),
+        other => panic!("no test commits {other}"),
+    }
+}
+
+fn stores(state: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(state.join("stores"))
+        .map(|dir| {
+            dir.filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+// Requirement: The local domain's ledger is the store ledger_local
+
+#[test]
+fn the_ledger_is_ledger_local_of_timbers_state_and_keeps_its_entries() {
+    in_kit(|state| {
+        let ledger = LocalLedger::at(&state);
+        assert_eq!(ledger.folder(), state.join("stores/ledger_local"));
+        let one = ledger.append(None, &first(1)).unwrap();
+        drop(ledger);
+        assert_eq!(stores(&state), [STORE_ID]);
+
+        let again = LocalLedger::at(&state);
+        assert_eq!(again.entries().unwrap(), [one]);
+        drop(again);
+        assert_eq!(stores(&state), [STORE_ID], "another store was made");
+    });
+}
+
+// Requirement: A command opens the ledger alone and waits its turn
+
+#[test]
+fn a_ledger_another_opening_holds_past_the_wait_is_unreadable_naming_ledger_local() {
+    in_kit(|state| {
+        let holder = LocalLedger::at(&state);
+        holder.append(None, &first(1)).unwrap();
+        let waiting = LocalLedger::at(&state).waiting(Duration::from_millis(100));
+        for answer in [
+            waiting.entries().map(drop),
+            waiting.append(None, &first(2)).map(drop),
+        ] {
+            let Err(SeamError::Unreadable(unreadable)) = &answer else {
+                panic!("a held ledger answered {answer:?}");
+            };
+            assert_eq!(unreadable.source, LocalLedger::source());
+            assert!(unreadable.what.contains(STORE_ID), "{unreadable:?}");
+            let said = unreadable.said.as_deref().unwrap_or_default();
+            assert!(said.contains("another process holds the store"), "{said}");
+        }
+        drop(waiting);
+        assert_eq!(
+            holder.entries().unwrap().len(),
+            1,
+            "the held ledger was written"
+        );
+        drop(holder);
+        let free = LocalLedger::at(&state).waiting(Duration::from_millis(100));
+        assert_eq!(free.entries().unwrap().len(), 1);
+    });
+}
+
+#[test]
+fn a_command_waits_while_another_holds_the_ledger() {
+    in_kit(|state| {
+        let holder = LocalLedger::at(&state);
+        holder.entries().unwrap();
+        let let_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(holder);
+        });
+        let waiting = LocalLedger::at(&state).waiting(Duration::from_secs(10));
+        assert_eq!(waiting.entries().unwrap(), []);
+        let_go.join().unwrap();
+    });
+}
+
+// Requirement: The ledger takes only events of its pinned schema
+
+#[test]
+fn an_event_its_check_refuses_is_refused_whole_naming_the_event() {
+    kit::run(Setup::default(), |kit| async move {
+        let tasks = kit.tasks();
+        let store = open::open(kit.state(), tasks.tracker(), tasks.token().child_token())
+            .await
+            .unwrap();
+        let mut bad = example(FIRST, 0);
+        bad["key"] = json!("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5");
+        let good = input(FIRST, example(FIRST, 0));
+        let refused = store
+            .commit(vec![good, input(FIRST, bad)])
+            .await
+            .unwrap_err();
+        let CommitError::Unfit { at, event, why, .. } = &refused else {
+            panic!("the commit was refused as {refused:?}");
+        };
+        assert_eq!((*at, event.as_str()), (2, FIRST), "{refused}");
+        // The reason: the key is not of a key's form in the schema.
+        assert!(matches!(why, Unfit::Schema(_)), "{why:?}");
+        assert!(why.to_string().contains("/key fails `pattern`"), "{why}");
+        let rows = store
+            .leader()
+            .unwrap()
+            .query("select * from entries")
+            .unwrap();
+        assert!(
+            rows.is_empty(),
+            "the store took part of the commit: {rows:?}"
+        );
+        store.shut().await.unwrap();
+    });
+}
+
+#[test]
+fn an_append_of_an_event_its_check_refuses_is_refused_and_writes_nothing() {
+    in_kit(|state| {
+        let ledger = LocalLedger::at(&state);
+        let KeyEvent::First { signature, at, .. } = first(1) else {
+            unreachable!()
+        };
+        let plain = KeyEvent::First {
+            key: SoftKey::new(SoftType::Plain, 1).line(),
+            signature,
+            at,
+        };
+        let refused = ledger.append(None, &plain).unwrap_err();
+        let SeamError::Refused(refusal) = &refused else {
+            panic!("an event of no key's form answered {refused:?}");
+        };
+        let said = refusal.said.as_deref().unwrap_or_default();
+        assert!(said.contains(FIRST), "{said}");
+        assert!(said.contains("/key fails `pattern`"), "{said}");
+        assert_eq!(ledger.entries().unwrap(), []);
+    });
+}
+
+#[test]
+fn the_spoken_versions_are_those_the_pinned_set_marks_stable() {
+    let marks: Value = serde_json::from_slice(
+        &std::fs::read(check::schema().unwrap().join("marks.json")).unwrap(),
+    )
+    .unwrap();
+    let stable: Vec<u32> = marks
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|mark| mark["mark"] == "stable")
+        .map(|mark| u32::try_from(mark["version"].as_u64().unwrap()).unwrap())
+        .collect();
+    assert_eq!(SPOKEN, stable.as_slice());
+    for spoken in SPOKEN {
+        assert!(
+            events::VERSIONS.contains(spoken),
+            "{spoken} is not generated"
+        );
+    }
+    assert!(MAKERS.is_empty());
+}
+
+#[test]
+fn the_generated_events_are_what_weir_writes() {
+    let generated = check::generated();
+    let schema = check::schema().unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(
+        check::differences(&schema, &generated).unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+/// Every file of the folder `from` copied into the folder `to`, folders
+/// and all.
+fn copied(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.is_dir() {
+            copied(&path, &to.join(entry.file_name()));
+        } else {
+            std::fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_check_names_the_generated_file_that_a_moved_pin_differs_from() {
+    let pinned = check::schema().unwrap_or_else(|why| panic!("{why}"));
+    let moved = tempfile::TempDir::new().unwrap();
+    copied(&pinned, moved.path());
+    // The moved pin's version 2 holds an event that the committed Rust
+    // lacks.
+    let mut event: Value = serde_json::from_slice(
+        &std::fs::read(moved.path().join("v2/LocalOwnerKeyRevoked.schema.json")).unwrap(),
+    )
+    .unwrap();
+    event["title"] = json!("A local owner's key retired");
+    std::fs::write(
+        moved.path().join("v2/LocalOwnerKeyRetired.schema.json"),
+        serde_json::to_vec_pretty(&event).unwrap(),
+    )
+    .unwrap();
+    // The version's file and the module that lists its events differ;
+    // version 1's file is as weir writes it.
+    let generated = check::generated();
+    let named = check::differences(moved.path(), &generated).unwrap();
+    let files: Vec<String> = ["mod.rs", "v2.rs"]
+        .iter()
+        .map(|file| {
+            format!(
+                "{}: differs from what weir schema gen writes",
+                generated.join(file).display()
+            )
+        })
+        .collect();
+    assert_eq!(named, files);
+}
+
+#[test]
+fn the_check_with_no_pinned_set_names_timber_published_schemas() {
+    for set in [None, Some(std::ffi::OsString::new())] {
+        let why = check::schema_in(set).unwrap_err();
+        assert!(why.contains(check::PUBLISHED), "{why}");
+        assert_eq!(check::PUBLISHED, "TIMBER_PUBLISHED_SCHEMAS");
+    }
+}
+
+// Requirement: Each entry's leaf is the family's one form
+
+#[test]
+fn an_entrys_leaf_is_the_familys_leaf_of_its_event_as_the_log_records_it() {
+    kit::run(Setup::default(), |kit| async move {
+        let tasks = kit.tasks();
+        let store = open::open(kit.state(), tasks.tracker(), tasks.token().child_token())
+            .await
+            .unwrap();
+        let args = example(FIRST, 0);
+        store
+            .commit(vec![input(FIRST, args.clone())])
+            .await
+            .unwrap();
+        let expected = leaf(&timber_verify::export::Event {
+            number: 1,
+            parent: 0,
+            name: FIRST.into(),
+            args,
+            client: store.client_id().to_string(),
+            session: SESSION.into(),
+        });
+        let read = |store: &weir_resident::store::OpenStore| {
+            store
+                .leader()
+                .unwrap()
+                .query("select leaf from entries where seq = 1")
+                .unwrap()[0]["leaf"]
+                .clone()
+        };
+        assert_eq!(read(&store), json!(expected));
+        store.shut().await.unwrap();
+        drop(store);
+
+        let again = open::open(kit.state(), tasks.tracker(), tasks.token().child_token())
+            .await
+            .unwrap();
+        assert_eq!(
+            read(&again),
+            json!(expected),
+            "the leaf changed at a new opening"
+        );
+        again.shut().await.unwrap();
+    });
+}
+
+// Requirement: No entry of the ledger is removed or rewritten
+
+#[test]
+fn an_append_leaves_each_entry_as_it_was_written() {
+    in_kit(|state| {
+        let ledger = LocalLedger::at(&state);
+        let one = ledger.append(None, &first(1)).unwrap();
+        let event = later(&one, &one.head(), 2);
+        let two = ledger.append(Some(&one.head()), &event).unwrap();
+        assert_eq!((one.number, two.number), (1, 2));
+        assert_eq!(two.event, event, "the later key read back otherwise");
+        drop(ledger);
+        let read = LocalLedger::at(&state).entries().unwrap();
+        assert_eq!(read, [one, two]);
+    });
+}
+
+// The map between the published events and the seam's.
+
+#[test]
+fn the_first_entry_and_a_later_key_read_back_as_written() {
+    in_kit(|state| {
+        let ledger = LocalLedger::at(&state);
+        let one = ledger.append(None, &first(1)).unwrap();
+        assert_eq!(one.event, first(1));
+        let entries = ledger.entries().unwrap();
+        assert_eq!(entries, std::slice::from_ref(&one));
+        let event = later(&one, &one.head(), 3);
+        let KeyEvent::Later { principal, .. } = &event else {
+            unreachable!()
+        };
+        assert_eq!(principal, &Principal::Owner(one.leaf.clone()));
+        let two = ledger.append(Some(&one.head()), &event).unwrap();
+        assert_eq!(two.event, event);
+    });
+}
+
+#[test]
+fn an_append_after_another_head_is_refused_naming_the_head() {
+    in_kit(|state| {
+        let ledger = LocalLedger::at(&state);
+        let one = ledger.append(None, &first(1)).unwrap();
+        let refused = ledger.append(None, &first(2)).unwrap_err();
+        let SeamError::Refused(refusal) = &refused else {
+            panic!("an append after no head answered {refused:?}");
+        };
+        assert_eq!(
+            refusal.why,
+            Why::NotLedgersHead {
+                head: Some(one.head())
+            }
+        );
+        assert_eq!(ledger.entries().unwrap(), [one]);
+    });
+}
+
+#[test]
+fn a_later_key_of_another_owner_and_an_event_not_mapped_are_refused() {
+    in_kit(|state| {
+        let ledger = LocalLedger::at(&state);
+        let one = ledger.append(None, &first(1)).unwrap();
+        let stranger = Entry {
+            leaf: Digest::of(b"another domain's first entry"),
+            ..one.clone()
+        };
+        for event in [
+            later(&stranger, &one.head(), 2),
+            KeyEvent::Unmapped {
+                name: "v2.MachineKeyRegistered".into(),
+            },
+        ] {
+            let refused = ledger.append(Some(&one.head()), &event).unwrap_err();
+            assert!(
+                matches!(&refused, SeamError::Refused(r) if r.why == Why::Said),
+                "{event:?} answered {refused:?}"
+            );
+        }
+        assert_eq!(ledger.entries().unwrap(), [one]);
+    });
+}
+
+#[test]
+fn an_event_the_profile_does_not_map_is_read_by_its_name() {
+    kit::run(Setup::default(), |kit| async move {
+        let tasks = kit.tasks();
+        let store = open::open(kit.state(), tasks.tracker(), tasks.token().child_token())
+            .await
+            .unwrap();
+        store
+            .commit(vec![
+                input(FIRST, example(FIRST, 0)),
+                input(
+                    "v2.MachineKeyRegistered",
+                    example("v2.MachineKeyRegistered", 0),
+                ),
+            ])
+            .await
+            .unwrap();
+        store.shut().await.unwrap();
+        drop(store);
+        let state = kit.state().to_path_buf();
+        let entries = tokio::task::spawn_blocking(move || LocalLedger::at(&state).entries())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(entries[0].event, KeyEvent::First { .. }),
+            "{entries:?}"
+        );
+        assert_eq!(
+            entries[1].event,
+            KeyEvent::Unmapped {
+                name: "v2.MachineKeyRegistered".into()
+            }
+        );
+    });
+}
+
+#[test]
+fn the_published_later_key_reads_with_its_owner_and_the_head_its_signer_read() {
+    let first = example(FIRST, 0);
+    let later = example(LATER, 0);
+    let domain = Digest::parse(later["previous"].as_str().unwrap()).unwrap();
+    let read = super::map::key_event(LATER, &later, &domain).unwrap();
+    let KeyEvent::Later {
+        principal,
+        head,
+        previous,
+        ..
+    } = &read
+    else {
+        panic!("the later key read as {read:?}");
+    };
+    assert_eq!(principal, &Principal::Owner(domain.clone()));
+    assert_eq!(previous, &domain);
+    assert_eq!(head.number, later["size"].as_u64().unwrap());
+    assert_eq!(head.leaf.as_str(), later["head"].as_str().unwrap());
+    let written = super::map::published(&read, Some(&domain)).unwrap();
+    assert_eq!(written.args(), later);
+    let made = super::map::key_event(FIRST, &first, &domain).unwrap();
+    assert_eq!(
+        super::map::published(&made, None).unwrap().args(),
+        first,
+        "the first entry wrote back otherwise"
+    );
+}

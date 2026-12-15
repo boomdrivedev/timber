@@ -17,7 +17,7 @@ const cloud = new URL(signUp).host;
       </h2>
       <p class="say">
         timber needs no account and no service of ours. <code>timber init</code> makes a local root
-        of trust, registers your security key and sets up two channels. The root is pinned in your
+        of trust and registers your two security keys, each with a touch. You pin the root in your
         repository, so your git remote witnesses it.
       </p>
       <div class="modes">
@@ -45,17 +45,22 @@ const cloud = new URL(signUp).host;
     </div>
     <figure
       class="term"
-      aria-label="timber init on one machine: a local root of trust, a security key registered with a touch, and two channels"
+      aria-label="timber init on one machine: a local root of trust, two security keys registered with a touch each, and the table that pins it"
     >
       <div class="bar">
         <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>terminal</span>
       </div>
-      <pre><code><span class="t-p">$</span> <span class="t-c">timber init</span>
-made a local root of trust sha256:4c1f&hellip;
-pinned it in .config/timber.toml
-<span class="t-ac">touch your security key</span> <span class="t-ok">&check;</span>
-registered sk-ssh-ed25519 for you
-channels  beta <span class="t-m">(auto)</span>  stable <span class="t-m">(manual)</span>
+      <pre><code><span class="t-p">$</span> <span class="t-c">timber init --key ~/.ssh/id_ed25519_sk --second-key ~/.ssh/id_ecdsa_sk</span>
+<span class="t-ac">touch your security key to sign the domain's first entry</span>
+<span class="t-ac">touch your security key to register the owner's second key</span>
+<span class="t-ac">touch your second security key to sign that the owner holds it</span>
+domain local sha256:4c1f&hellip;
+owner sha256:4c1f&hellip;
+  sk-ssh-ed25519@openssh.com  SHA256:Ab1&hellip;  entry 1
+  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2&hellip;  entry 2
+pin it in .config/timber.toml:
+  [roots.local]
+  domain = <span class="t-m">"sha256:4c1f&hellip;"</span>
 
 <span class="t-p">$</span> <span class="t-c">timber status</span>
 no releases yet. land a commit on main

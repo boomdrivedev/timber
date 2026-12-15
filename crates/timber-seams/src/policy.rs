@@ -1,12 +1,13 @@
 //! The policy: the authors' rule for an audience, the channels it lists
-//! with how each moves, and the installations it declares with their
-//! targets, read at a landed revision
-//! (a-channel-is-its-component-and-its-name).
+//! with how each moves, the installations it declares with their
+//! targets, and the trust domains it pins, read at a landed revision
+//! (a-channel-is-its-component-and-its-name,
+//! a-policy-pins-its-trust-domain-by-its-first-entry).
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, Check, ClaimKind, Declarations, InstallationName, NamedSigner,
+    ChannelId, ChannelName, Check, ClaimKind, Declarations, Digest, InstallationName, NamedSigner,
     Revision, SeamResult, SignerId,
 };
 
@@ -355,6 +356,16 @@ pub struct Keeping {
     pub given: bool,
 }
 
+/// A trust domain a policy pins: the name of the `[roots]` table that
+/// pins it and the domain's digest, `sha256:` and the lowercase hex of
+/// its first entry's leaf
+/// (a-policy-pins-its-trust-domain-by-its-first-entry).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PinnedDomain {
+    pub root: String,
+    pub domain: Digest,
+}
+
 pub trait Policy {
     /// The claims `audience` requires, read from the repository at
     /// `revision`, a landed revision of the branch the policy governs
@@ -398,6 +409,12 @@ pub trait Policy {
     /// reads them
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations>;
+
+    /// Each trust domain the policy at `revision`, a landed revision,
+    /// pins: each root whose table pins one, with the domain's digest, in
+    /// order by the root's name; an empty list, never absent, where it
+    /// pins none (a-policy-pins-its-trust-domain-by-its-first-entry).
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>>;
 }
 
 #[cfg(test)]
@@ -424,6 +441,7 @@ mod tests {
             channels in arbitrary::policy_channels(),
             keeping in arbitrary::keeping(),
             applied_by in arbitrary::applied_by(),
+            pinned in arbitrary::pinned_domain(),
         ) {
             for declared in channels.in_force.iter().chain(channels.held.iter().map(|h| &h.channel)) {
                 let bound = declared.bound_channel();
@@ -437,7 +455,24 @@ mod tests {
             round_trip(channels);
             round_trip(keeping);
             round_trip(applied_by);
+            round_trip(pinned);
         }
+    }
+
+    /// A pinned domain is written as its root's name and the domain's
+    /// digest, and reads back as the same pin
+    /// (a-policy-pins-its-trust-domain-by-its-first-entry).
+    #[test]
+    fn a_pinned_domain_is_its_root_and_its_digest() {
+        let pinned = PinnedDomain {
+            root: "local".into(),
+            domain: Digest::of(b"first entry"),
+        };
+        assert_eq!(
+            serde_json::to_value(&pinned).unwrap(),
+            json!({ "root": "local", "domain": Digest::of(b"first entry").as_str() })
+        );
+        round_trip(pinned);
     }
 
     /// A gate's promotion policy is spelled `auto` or `manual`, and reads

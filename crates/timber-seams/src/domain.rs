@@ -1,0 +1,267 @@
+//! The trust domain's ledger: one interface beside the eight, holding
+//! `entries` and `append` and no other operation, by which the core
+//! reaches the ledger of its host's trust domain
+//! (each-account-has-one-ledger-of-its-keys-and-its-stores-heads,
+//! `ledger`). It is declared as the module `domain` and not re-exported
+//! at the crate's root, where the promotion chain's trait holds the name
+//! `Ledger`.
+//!
+//! Each entry is a key event of a principal, with its number from 1 and
+//! its leaf, the family's one leaf of the event as its store records it
+//! (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments).
+//! The domain's digest is its first entry's leaf, and its owner's id is
+//! that digest (`trust-domain`, `principal`). Keys and signatures cross as
+//! written: a public key as one OpenSSH line, a signature as an armored
+//! `sshsig`. Each principal's key events form a chain, each naming the
+//! last before it, and an entry is appended only after the head its
+//! signer read (each-principals-key-events-form-their-own-chain).
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Digest, SeamResult};
+
+text! {
+    /// A public key as one OpenSSH line, its type and the base64 of its
+    /// blob, with no comment, as the ledger holds it.
+    KeyLine
+}
+
+text! {
+    /// An armored SSH signature, an `sshsig` as `ssh-keygen -Y sign`
+    /// writes it, byte for byte, its line breaks among them.
+    Sshsig
+}
+
+/// The head of a ledger: the number of its last entry and that entry's
+/// leaf. A signer names the head it read, so an entry signed over a cut
+/// or another ledger shows.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Head {
+    pub number: u64,
+    pub leaf: Digest,
+}
+
+impl fmt::Display for Head {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "entry {}, {}", self.number, self.leaf)
+    }
+}
+
+/// Whose key an event registers: the domain's owner, by their id, the
+/// domain's digest (`principal`,
+/// a-local-trust-domain-holds-one-person-its-owner).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Principal {
+    Owner(Digest),
+}
+
+impl fmt::Display for Principal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Principal::Owner(id) => write!(f, "the owner {id}"),
+        }
+    }
+}
+
+/// A key event, as the profile maps the published event the ledger holds,
+/// each field as the event writes it: the domain's first entry, which
+/// registers the owner's key and carries that key's own signature; or a
+/// person's later key, registered for its principal after the principal's
+/// previous key event and the head its signer read, signed by a key that
+/// stands for the principal and by the new key
+/// (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
+/// a-trust-domain-keeps-two-keys-that-sign-as-an-owner). An event of the
+/// published set that the profile does not map is answered by its name,
+/// and counts for nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum KeyEvent {
+    First {
+        key: KeyLine,
+        signature: Sshsig,
+        at: String,
+    },
+    Later {
+        principal: Principal,
+        key: KeyLine,
+        previous: Digest,
+        head: Head,
+        signature: Sshsig,
+        possession: Sshsig,
+        at: String,
+    },
+    Unmapped {
+        name: String,
+    },
+}
+
+impl KeyEvent {
+    /// The key the event registers; none for an event not mapped.
+    pub fn key(&self) -> Option<&KeyLine> {
+        match self {
+            KeyEvent::First { key, .. } | KeyEvent::Later { key, .. } => Some(key),
+            KeyEvent::Unmapped { .. } => None,
+        }
+    }
+}
+
+/// One entry of the ledger: its number, from 1, its leaf and its event.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub number: u64,
+    pub leaf: Digest,
+    pub event: KeyEvent,
+}
+
+impl Entry {
+    /// The head of a ledger whose last entry this is.
+    pub fn head(&self) -> Head {
+        Head {
+            number: self.number,
+            leaf: self.leaf.clone(),
+        }
+    }
+}
+
+/// The head of a ledger holding `entries`, in order from the first; none
+/// where it holds none.
+pub fn head_of(entries: &[Entry]) -> Option<Head> {
+    entries.last().map(Entry::head)
+}
+
+/// The trust domain's ledger (`ledger`).
+pub trait Ledger {
+    /// Every entry the ledger holds, in order from the first, each with
+    /// its number and its leaf; an empty list, never absent, where it
+    /// holds none.
+    fn entries(&self) -> SeamResult<Vec<Entry>>;
+
+    /// `event` held at the next number, answered as the entry it is, only
+    /// where `after`, the head its caller read, or none for a ledger read
+    /// empty, is the ledger's head; refused naming the ledger's head
+    /// otherwise, the entries unchanged
+    /// (each-principals-key-events-form-their-own-chain).
+    fn append(&self, after: Option<&Head>, event: &KeyEvent) -> SeamResult<Entry>;
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    use super::*;
+    use crate::{arbitrary, round_trip};
+
+    proptest! {
+        /// Each value that crosses the trust domain's ledger, an entry, a
+        /// key event, a head and a principal, reads back from its JSON as
+        /// written.
+        #[test]
+        fn each_value_of_the_ledger_reads_back_as_written(
+            entry in arbitrary::domain_entry(),
+            head in arbitrary::domain_head(),
+            principal in arbitrary::principal(),
+        ) {
+            round_trip(entry.event.clone());
+            round_trip(entry);
+            round_trip(head);
+            round_trip(principal);
+        }
+    }
+
+    /// An armored signature as `ssh-keygen -Y sign` writes one, its lines
+    /// broken at 70 characters.
+    const SIGNATURE: &str = "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgo0iRXV\n7tOxWxTOkIoNoriElDoqBc2GZGPZvLxInjTKoAAAAEc3NoOgAAAAp0aW1iZXIta2V5AAAA\nAAAAAAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQI5oCH\n-----END SSH SIGNATURE-----\n";
+
+    /// The entry that registers the owner's second key, with its two
+    /// signatures and the head its signer read, reads back as the same
+    /// entry, its key line and each signature byte for byte (seam-contracts:
+    /// The seams define the types of the trust domain's ledger).
+    #[test]
+    fn an_entry_registering_the_second_key_reads_back_byte_for_byte() {
+        let domain = Digest::of(b"the first entry");
+        let key = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBMrAuk393OF69o5E2xXTafCF/MH4NpMvR+g/eueJk/KwAAIRQss0u5v6y+pBFYQ8JG4A8mM/Ycu7yrCPBhH2RvwAAAAEc3NoOg==";
+        let possession = SIGNATURE.replace("I5oCH", "AxpKA");
+        let entry = Entry {
+            number: 2,
+            leaf: Digest::of(b"the second entry"),
+            event: KeyEvent::Later {
+                principal: Principal::Owner(domain.clone()),
+                key: KeyLine::new(key),
+                previous: domain.clone(),
+                head: Head {
+                    number: 1,
+                    leaf: domain.clone(),
+                },
+                signature: Sshsig::new(SIGNATURE),
+                possession: Sshsig::new(possession.clone()),
+                at: "2026-12-13T09:01:00Z".into(),
+            },
+        };
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!(json["event"]["kind"], "later", "{json}");
+        assert_eq!(
+            json["event"]["principal"],
+            json!({ "owner": domain.as_str() })
+        );
+        assert_eq!(
+            json["event"]["head"],
+            json!({ "number": 1, "leaf": domain.as_str() })
+        );
+        let read: Entry = serde_json::from_str(&serde_json::to_string(&entry).unwrap()).unwrap();
+        let KeyEvent::Later {
+            key: read_key,
+            signature,
+            possession: read_possession,
+            ..
+        } = &read.event
+        else {
+            panic!("the entry read back as {read:?}");
+        };
+        assert_eq!(read_key.as_str().as_bytes(), key.as_bytes());
+        assert_eq!(signature.as_str().as_bytes(), SIGNATURE.as_bytes());
+        assert_eq!(read_possession.as_str().as_bytes(), possession.as_bytes());
+        assert_eq!(read, entry);
+    }
+
+    #[test]
+    fn an_event_not_mapped_is_named_and_registers_no_key() {
+        let event = KeyEvent::Unmapped {
+            name: "MachineKeyRegistered".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            json!({ "kind": "unmapped", "name": "MachineKeyRegistered" })
+        );
+        assert_eq!(event.key(), None);
+        round_trip(event);
+    }
+
+    #[test]
+    fn a_ledgers_head_is_its_last_entry() {
+        assert_eq!(head_of(&[]), None);
+        let first = Entry {
+            number: 1,
+            leaf: Digest::of(b"first"),
+            event: KeyEvent::First {
+                key: KeyLine::new("sk-ssh-ed25519@openssh.com AAAA"),
+                signature: Sshsig::new(SIGNATURE),
+                at: "2026-12-13T09:00:00Z".into(),
+            },
+        };
+        assert_eq!(
+            head_of(std::slice::from_ref(&first)),
+            Some(Head {
+                number: 1,
+                leaf: Digest::of(b"first"),
+            })
+        );
+        assert_eq!(
+            first.head().to_string(),
+            format!("entry 1, {}", Digest::of(b"first"))
+        );
+    }
+}

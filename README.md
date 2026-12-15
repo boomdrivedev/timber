@@ -72,6 +72,12 @@ your account.
 - **status.** Where each channel is and the chain that put it there,
   and what each installation runs and should run, read on any machine.
 - **policy.** The policy in force at the branch's landed head.
+- **init.** With no cloud, makes the host's local trust domain: its
+  first entry registers the owner's security key, signed by that key
+  with a touch, and it registers the owner's second key, signed by the
+  first and by itself. It prints the `[roots]` table that pins the
+  domain in the policy, which the owner lands through the merge gate,
+  and warns while one key signs as an owner.
 - **rebuild.** Makes the host's record of what it published again from
   the store and git.
 

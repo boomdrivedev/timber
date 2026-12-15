@@ -11,7 +11,10 @@
 //! require it says how long cache entries are kept from their push, and
 //! whether that is the givens' time or the file's, or the answer that
 //! was not one
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
+//! beneath that each trust domain the policy pins, by the root that pins
+//! it, or that it pins none
+//! (a-policy-pins-its-trust-domain-by-its-first-entry). A
 //! claim asked of built artifacts alone is shown so
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool). It is
 //! bound as status is, to the landing and the policy, binds no store and
@@ -24,8 +27,8 @@ use std::path::Path;
 use clap::Args;
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk};
 use timber_seams::{
-    Approvers, AskedOf, Branch, DeclaredChannel, HeldChannel, Keeping, NamedSigner, Required,
-    RequiredClaim, SeamError, SeamResult,
+    Approvers, AskedOf, Branch, DeclaredChannel, HeldChannel, Keeping, NamedSigner, PinnedDomain,
+    Required, RequiredClaim, SeamError, SeamResult,
 };
 
 use crate::{render, Binding};
@@ -79,6 +82,7 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     writeln!(out, "layout")?;
     required(out, &in_force.layout)?;
     cache(out, &in_force.cache)?;
+    domains(out, &in_force.domains)?;
     writeln!(out)?;
     writeln!(out, "channels")?;
     match &in_force.channels {
@@ -114,6 +118,26 @@ fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
         ),
         Err(not) => {
             writeln!(out, "cache entries")?;
+            render::not(out, "  ", not)
+        }
+    }
+}
+
+/// Each trust domain the policy pins, by the root that pins it, as
+/// `local pins sha256:9be0…`, or that it pins none; or the answer that
+/// was not one (a-policy-pins-its-trust-domain-by-its-first-entry).
+fn domains(out: &mut dyn Write, answer: &SeamResult<Vec<PinnedDomain>>) -> io::Result<()> {
+    match answer {
+        Ok(pinned) if pinned.is_empty() => writeln!(out, "pins no trust domain"),
+        Ok(pinned) => {
+            writeln!(out, "trust domains")?;
+            for pin in pinned {
+                writeln!(out, "  {} pins {}", pin.root, pin.domain)?;
+            }
+            Ok(())
+        }
+        Err(not) => {
+            writeln!(out, "trust domains")?;
             render::not(out, "  ", not)
         }
     }
@@ -256,7 +280,21 @@ mod tests {
     use super::*;
 
     fn shown(cache: SeamResult<Keeping>) -> String {
-        let in_force = InForce {
+        shown_with(cache, Ok(vec![]))
+    }
+
+    fn shown_with(cache: SeamResult<Keeping>, domains: SeamResult<Vec<PinnedDomain>>) -> String {
+        text_of(&in_force(cache, domains))
+    }
+
+    fn text_of(in_force: &InForce) -> String {
+        let mut out = Vec::new();
+        text(&mut out, in_force).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    fn in_force(cache: SeamResult<Keeping>, domains: SeamResult<Vec<PinnedDomain>>) -> InForce {
+        InForce {
             branch: Branch::new("main"),
             revision: Revision::new("4f2a9c1"),
             acceptance: Ok(Required::Acceptance { claims: vec![] }),
@@ -265,14 +303,12 @@ mod tests {
                 "policy for layout in .config/timber.toml",
             )),
             cache,
+            domains,
             channels: Ok(ChannelsInForce {
                 in_force: vec![],
                 held: vec![],
             }),
-        };
-        let mut out = Vec::new();
-        text(&mut out, &in_force).unwrap();
-        String::from_utf8(out).unwrap()
+        }
     }
 
     #[test]
@@ -310,6 +346,79 @@ mod tests {
         let words = String::from_utf8(words).unwrap();
         assert!(
             unread.contains(&format!("cache entries\n{words}")),
+            "{unread}"
+        );
+    }
+
+    const LOCAL: &str = "sha256:9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee";
+
+    fn kept() -> SeamResult<Keeping> {
+        Ok(Keeping {
+            days: 30,
+            given: true,
+        })
+    }
+
+    fn local() -> PinnedDomain {
+        PinnedDomain {
+            root: "local".into(),
+            domain: timber_seams::Digest::parse(LOCAL).unwrap(),
+        }
+    }
+
+    /// Beneath the keeping time, each root that pins a trust domain with
+    /// its digest, and the JSON's `domains` the core's answer value for
+    /// value (command-line: Policy shows the trust domains it pins).
+    #[test]
+    fn a_pinned_domain_is_shown_beneath_the_keeping_time() {
+        let shown = shown_with(kept(), Ok(vec![local()]));
+        let (_, below) = shown
+            .split_once("cache entries are kept 30 days from their push (given)\n")
+            .expect(&shown);
+        assert!(
+            below.starts_with(&format!("trust domains\n  local pins {LOCAL}\n")),
+            "{shown}"
+        );
+
+        let answer = in_force(kept(), Ok(vec![local()]));
+        let json = timber_core::answer_json(&Ok::<_, SeamError>(answer));
+        assert_eq!(
+            json["value"]["domains"],
+            serde_json::json!({ "answer": "ok", "value": [{ "root": "local", "domain": LOCAL }] }),
+            "{json}"
+        );
+    }
+
+    /// A policy that pins no trust domain says so, and its JSON's
+    /// `domains` is an empty list (command-line: Policy shows the trust
+    /// domains it pins).
+    #[test]
+    fn a_policy_that_pins_no_domain_says_so() {
+        let shown = shown_with(kept(), Ok(vec![]));
+        assert!(
+            shown.contains(
+                "cache entries are kept 30 days from their push (given)\npins no trust domain\n"
+            ),
+            "{shown}"
+        );
+        let json = timber_core::answer_json(&Ok::<_, SeamError>(in_force(kept(), Ok(vec![]))));
+        assert_eq!(
+            json["value"]["domains"],
+            serde_json::json!({ "answer": "ok", "value": [] }),
+            "{json}"
+        );
+
+        let not = SeamError::unreadable(
+            &Source::new(Seam::Policy, "policy file"),
+            ".config/timber.toml at 4f2a9c1",
+            Some("[roots.local] names both trusted_root and domain".into()),
+        );
+        let unread = shown_with(kept(), Err(not.clone()));
+        let mut words = Vec::new();
+        render::not(&mut words, "  ", &not).unwrap();
+        let words = String::from_utf8(words).unwrap();
+        assert!(
+            unread.contains(&format!("trust domains\n{words}")),
             "{unread}"
         );
     }

@@ -17,6 +17,10 @@ semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+# The check of each key event's signature, and the signer of a person's
+# act that the core asks each owner key through, in the namespace
+# timber-key (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign.workspace = true
 
 [dev-dependencies]
 timber-fakes = { path = "../timber-fakes" }

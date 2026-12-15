@@ -21,7 +21,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -5527,7 +5526,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -5653,6 +5652,7 @@ dependencies = [
  "weir-instance",
  "weir-resident",
  "weir-schema",
+ "weir-sign",
  "x509-cert",
 ]
 
@@ -5667,6 +5667,7 @@ dependencies = [
  "timber-core",
  "timber-fakes",
  "timber-seams",
+ "weir-sign",
 ]
 
 [[package]]
@@ -5687,17 +5688,24 @@ dependencies = [
  "timber-seams",
  "timber-verify",
  "toml 0.9.12+spec-1.1.0",
+ "weir-sign",
 ]
 
 [[package]]
 name = "timber-fakes"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek 2.2.0",
  "git2",
+ "p256 0.13.2",
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "ssh-key",
  "timber-seams",
+ "weir-sign",
 ]
 
 [[package]]
@@ -6468,7 +6476,7 @@ dependencies = [
 [[package]]
 name = "weir-attach"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=7660469906bc7b549767a5588cadc6bc7f32cb34#7660469906bc7b549767a5588cadc6bc7f32cb34"
+source = "git+https://github.com/boomdrivedev/weir?rev=d752920886d19b7952a84a8387d65e6eba489d3c#d752920886d19b7952a84a8387d65e6eba489d3c"
 dependencies = [
  "backon",
  "base64 0.22.1",
@@ -6493,7 +6501,7 @@ dependencies = [
 [[package]]
 name = "weir-bounded"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=7660469906bc7b549767a5588cadc6bc7f32cb34#7660469906bc7b549767a5588cadc6bc7f32cb34"
+source = "git+https://github.com/boomdrivedev/weir?rev=d752920886d19b7952a84a8387d65e6eba489d3c#d752920886d19b7952a84a8387d65e6eba489d3c"
 dependencies = [
  "libc",
  "tempfile",
@@ -6501,9 +6509,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "weir-branch"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=d752920886d19b7952a84a8387d65e6eba489d3c#d752920886d19b7952a84a8387d65e6eba489d3c"
+dependencies = [
+ "tempfile",
+ "time",
+ "weir-bounded",
+]
+
+[[package]]
 name = "weir-instance"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=7660469906bc7b549767a5588cadc6bc7f32cb34#7660469906bc7b549767a5588cadc6bc7f32cb34"
+source = "git+https://github.com/boomdrivedev/weir?rev=d752920886d19b7952a84a8387d65e6eba489d3c#d752920886d19b7952a84a8387d65e6eba489d3c"
 dependencies = [
  "jsonschema 0.60.2",
  "serde_json",
@@ -6512,7 +6530,7 @@ dependencies = [
 [[package]]
 name = "weir-resident"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=7660469906bc7b549767a5588cadc6bc7f32cb34#7660469906bc7b549767a5588cadc6bc7f32cb34"
+source = "git+https://github.com/boomdrivedev/weir?rev=d752920886d19b7952a84a8387d65e6eba489d3c#d752920886d19b7952a84a8387d65e6eba489d3c"
 dependencies = [
  "futures",
  "getrandom 0.3.4",
@@ -6540,7 +6558,7 @@ dependencies = [
 [[package]]
 name = "weir-schema"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=7660469906bc7b549767a5588cadc6bc7f32cb34#7660469906bc7b549767a5588cadc6bc7f32cb34"
+source = "git+https://github.com/boomdrivedev/weir?rev=d752920886d19b7952a84a8387d65e6eba489d3c#d752920886d19b7952a84a8387d65e6eba489d3c"
 dependencies = [
  "jsonschema 0.60.2",
  "prettyplease",
@@ -6550,7 +6568,20 @@ dependencies = [
  "serde_json",
  "syn 3.0.9",
  "tempfile",
+ "time",
  "typify",
+ "weir-branch",
+]
+
+[[package]]
+name = "weir-sign"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=d752920886d19b7952a84a8387d65e6eba489d3c#d752920886d19b7952a84a8387d65e6eba489d3c"
+dependencies = [
+ "base64 0.22.1",
+ "p256 0.13.2",
+ "sha2 0.11.1",
+ "ssh-key",
 ]
 
 [[package]]

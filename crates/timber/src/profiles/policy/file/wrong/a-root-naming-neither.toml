@@ -1,0 +1,2 @@
+# A root's table that names neither trusted_root nor domain.
+[roots.acme]

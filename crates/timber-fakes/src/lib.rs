@@ -1,4 +1,5 @@
-//! In-memory fakes of the eight seams, one per trait of `timber_seams`,
+//! In-memory fakes of the eight seams and of the trust domain's ledger,
+//! one per trait of `timber_seams`,
 //! each implementing that trait and no other
 //! (each-seam-is-reached-through-one-interface), so the core and the
 //! conformance suite run with no registry, build, landing, key or target
@@ -10,11 +11,16 @@
 //! | the build | [`FakeBuild`] | what each revision left of each output, what each checkout's run left |
 //! | the landing | [`FakeLanding`] | revisions landed per branch, verdicts per revision |
 //! | the signer | [`FakeSigner`] | the identity at hand, the identities expired |
-//! | the policy | [`FakePolicy`] | what each audience requires, per revision, the channels that follow each publish, the installations each bound channel comes after, and the installations each revision declares |
+//! | the policy | [`FakePolicy`] | what each audience requires, per revision, the channels that follow each publish, the installations each bound channel comes after, the installations each revision declares, and the trust domains it pins |
 //! | a projection | [`FakeProjection`] | its ecosystem, the name each output takes, whether it packs cache entries, the build identities it holds no archive for, each checkout's pins, each render of artifacts |
 //! | a target | [`FakeTarget`] | per installation, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
 //! | the maker of targets from definitions | [`FakeAdapters`] | per adapter's name, the fake target it makes or the words it refuses with, and each name and definition handed |
 //! | the ledger | [`FakeLedger`] | per channel and its component, a chain of promotion claims |
+//! | the trust domain's ledger | [`FakeDomainLedger`] | the domain's key events, in order, each with its number and a leaf of its own form |
+//!
+//! Beside them, [`SoftKeys`] gives keys made in software from a seed that
+//! sign as a security key signs, through weir-sign's signer of a person's
+//! act (every-tool-takes-a-passkey-and-both-security-key-types).
 //!
 //! Beside them, [`FakeRoots`] answers the binding's roots: the root a
 //! test binds, none by default, and a store and a ledger per root left.
@@ -40,6 +46,7 @@ use std::collections::BTreeMap;
 use timber_seams::{Ecosystem, Seams, TargetProfile};
 
 pub mod build;
+pub mod domain;
 pub mod landing;
 pub mod ledger;
 pub mod policy;
@@ -52,6 +59,7 @@ pub mod store;
 pub mod target;
 
 pub use build::*;
+pub use domain::*;
 pub use landing::*;
 pub use ledger::*;
 pub use policy::*;
@@ -76,6 +84,7 @@ pub struct Fakes {
     pub signer: FakeSigner,
     pub policy: FakePolicy,
     pub ledger: FakeLedger,
+    pub domain: FakeDomainLedger,
     pub projections: BTreeMap<Ecosystem, FakeProjection>,
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
     pub adapters: FakeAdapters,
@@ -99,6 +108,7 @@ impl Fakes {
             signer: FakeSigner::new(),
             policy: FakePolicy::new(),
             ledger: FakeLedger::new(),
+            domain: FakeDomainLedger::new(),
             projections: BTreeMap::new(),
             targets: BTreeMap::new(),
             adapters: FakeAdapters::new(),

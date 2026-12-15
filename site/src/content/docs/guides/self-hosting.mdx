@@ -557,17 +557,37 @@ that names the account's certificate authority and its log. Commit the
 file under `.config/timber/roots/`, beside the policy: timber reads it
 with git from the same landed revision as the policy, never from a
 checkout, so a root changed in a checkout alone changes nothing (65).
-The table names `trusted_root` alone. One naming no `trusted_root`,
-another key, a path that leaves the repository, a file the revision
-does not hold, or one that is no trusted root naming an authority and a
-log, makes the policy unreadable naming the table.
+
+A root may instead pin a trust domain by `domain`, the domain's digest:
+`sha256:` and the lowercase hex of the leaf of its first entry. A host
+with no cloud makes its local trust domain with `timber init`, which
+prints the table that pins it
+([the signers guide](/guides/integrations/signers/)); land it through
+the merge gate like any change to the policy:
+
+```toml
+[roots.local]
+domain = "sha256:9be0c1…"
+```
+
+A root's table names one of the two, a trusted root's file by
+`trusted_root` or a trust domain by `domain`. One naming both or
+neither, another key, a path that leaves the repository, a file the
+revision does not hold, one that is no trusted root naming an authority
+and a log, or a `domain` that is not `sha256:` and 64 lowercase
+hexadecimal digits, makes the policy unreadable naming the table. The
+pin is read at the landed revision too, so a pin changed in a checkout
+alone changes nothing, and `timber policy` shows each root that pins a
+domain beneath the keeping time.
 
 `passkey = "<member id>@<root>"` lists one member: the member id the
 root's authority certifies, then the name of a `[roots]` table. Each
 check of a person's move verifies the member's signature under that
 root, as the landed revision holds it, and reaches no service (142).
 A value with no `@`, or naming a root no `[roots]` table holds, is
-unreadable naming the signer's table. When the account rotates its
+unreadable naming the signer's table; so is one naming a root that pins
+a trust domain, since a member is certified under a trusted root's
+file. When the account rotates its
 authority, its root keeps the old one with an end to its validity, so a
 move signed before the rotation keeps counting: commit the new root,
 and each check tells a signature under the root as it stood when it
