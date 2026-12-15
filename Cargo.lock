@@ -5616,6 +5616,7 @@ dependencies = [
  "libc",
  "livestore",
  "livestore-schema",
+ "livestore-sqlite",
  "livestore-sync",
  "nodejs-semver",
  "p256 0.13.2",

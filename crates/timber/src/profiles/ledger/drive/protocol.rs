@@ -26,7 +26,9 @@ pub const SOCKET: &str = "keeper.sock";
 /// unknown fields without refusal. Version 4 names the installation in
 /// its records and its asks under the keys `installation` and
 /// `installations`, which a serving process of version 3 cannot read.
-pub const PROTOCOL: u32 = 4;
+/// Version 5 takes the ask `tree`, the store's size and root for its
+/// head, which a serving process of version 4 cannot read.
+pub const PROTOCOL: u32 = 5;
 
 /// The serving process's first line: timber's name and the protocol's
 /// version.
@@ -72,6 +74,7 @@ pub enum Ask {
     Policies,
     Sync,
     Read,
+    Tree,
 }
 
 /// One line an asker writes: the drive whose store it asks, the
@@ -118,6 +121,7 @@ pub async fn answer(keeper: &Keeper<'_>, ask: Ask) -> SeamResult<Value> {
         Ask::Policies => value(keeper.policies()?),
         Ask::Sync => value(keeper.sync()?),
         Ask::Read => value(keeper.read_now()?),
+        Ask::Tree => value(keeper.tree()?),
     })
 }
 
@@ -126,12 +130,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_4() {
+    fn the_hello_names_protocol_5() {
         assert_eq!(
             serde_json::to_value(Hello::ours()).unwrap(),
-            serde_json::json!({ "hello": "timber", "protocol": 4 })
+            serde_json::json!({ "hello": "timber", "protocol": 5 })
         );
-        for before in [1, 2, 3] {
+        for before in [1, 2, 3, 4] {
             let hello: Hello = serde_json::from_value(
                 serde_json::json!({ "hello": "timber", "protocol": before }),
             )
@@ -145,6 +149,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Ask::Policies).unwrap(),
             serde_json::json!({ "op": "policies" })
+        );
+        assert_eq!(
+            serde_json::to_value(Ask::Tree).unwrap(),
+            serde_json::json!({ "op": "tree" })
         );
     }
 }

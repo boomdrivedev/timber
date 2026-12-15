@@ -15,6 +15,7 @@ use tempfile::TempDir;
 use timber_conformance::seams::ledger::{self, LedgerRig};
 use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
+use timber_seams::domain::Tree;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, Envelope,
     HeldReports, InstallationName, Ledger, Moved, Promotion, Publish, Read, Record, RepositoryName,
@@ -189,11 +190,18 @@ impl Ledger for DriveRig {
     fn read(&self) -> SeamResult<Read> {
         self.alone(|alone| alone.read())
     }
+    fn tree(&self) -> SeamResult<Tree> {
+        self.alone(|alone| alone.tree())
+    }
 }
 
 impl LedgerRig for DriveRig {
     fn ledger(&self) -> &dyn Ledger {
         self
+    }
+
+    fn drive(&self) -> String {
+        self.drive.as_str().to_string()
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {

@@ -69,6 +69,7 @@ weir-instance.workspace = true
 livestore.workspace = true
 livestore-schema.workspace = true
 livestore-sync.workspace = true
+livestore-sqlite.workspace = true
 # `timber init`'s signer of each owner key, ssh-keygen with no passphrase
 # program, through weir-sign's Keys, which the core asks
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).

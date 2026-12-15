@@ -852,6 +852,9 @@ impl Ledger for NoLedger {
     fn read(&self) -> SeamResult<timber_seams::Read> {
         Err(NoLedger::absent())
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        Err(NoLedger::absent())
+    }
 }
 
 /// The binding the bindings file at `file` names for `command`, in the

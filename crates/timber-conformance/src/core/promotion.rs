@@ -342,6 +342,9 @@ impl Ledger for Watching {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.inner.tree()
+    }
 
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.inner.read()

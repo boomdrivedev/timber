@@ -14,6 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::domain::Tree;
 use crate::{
     AppliedBy, Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName, Name,
@@ -533,6 +534,16 @@ pub trait Ledger {
     /// The sync of the store the keeper keeps, read with no call to a
     /// remote.
     fn sync(&self) -> SeamResult<StoreSync>;
+
+    /// The tree of the store the keeper keeps: the store's name, its
+    /// drive, the number of events in its log and the root of the tree
+    /// over their leaves in the family's one form, read from the store as
+    /// its source holds it; absent naming the store where its log holds no
+    /// event
+    /// (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments).
+    /// A store's head is written from it
+    /// (each-store-writes-its-signed-head-into-the-ledger).
+    fn tree(&self) -> SeamResult<Tree>;
 
     /// How the keeper reads its store now, asked with no call to a
     /// remote: [`Read::Source`] where it reads from the source; else as

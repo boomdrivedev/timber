@@ -165,6 +165,10 @@ time = "0.3"
 livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
+# The query of a store's event log in order, by which the drive store
+# answers its tree, at the same source and revision
+# (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
+livestore-sqlite = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"

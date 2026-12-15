@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
+use timber_seams::domain::Tree;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReports,
     InstallationName, Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
@@ -424,6 +425,10 @@ impl Ledger for Client {
 
     fn read(&self) -> SeamResult<Read> {
         self.ask(false, Ask::Read)
+    }
+
+    fn tree(&self) -> SeamResult<Tree> {
+        self.ask(false, Ask::Tree)
     }
 
     fn across(&self, roots: &[RepositoryName]) {

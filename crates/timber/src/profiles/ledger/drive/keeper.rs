@@ -7,7 +7,12 @@
 //! newest declares other installations or channels and answered back, and
 //! the store's sync (timbers-records-are-events-of-its-store-for-each-drive,
 //! the-ledger-is-a-signed-chain-held-behind-a-seam,
-//! timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader).
+//! timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader);
+//! and the store's tree, its log read in order through its leader, each
+//! event's leaf the family's one leaf and the root the fold that the check
+//! of a drive's export folds them by
+//! (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments,
+//! each-stores-log-is-proved-by-a-hash-tree).
 //!
 //! Each operation runs in the store's leader, whoever leads it: the
 //! serving process, or a command that opened the store alone. Its caller
@@ -35,7 +40,9 @@ use std::time::UNIX_EPOCH;
 
 use base64::Engine;
 use livestore_schema::EventInput;
+use livestore_sqlite::EventQuery;
 use serde_json::{Map, Value};
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
     Claim, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport, HeldReports,
@@ -47,7 +54,7 @@ use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
 
 use super::events::{v1, Event};
-use super::open::store_id;
+use super::open::{store_id, STORE};
 
 /// The folder of timber's state that holds when each store was last read
 /// from its source, beside weir's `stores/` and not in it.
@@ -696,7 +703,83 @@ impl<'a> Keeper<'a> {
     pub fn sync(&self) -> SeamResult<StoreSync> {
         Ok(sync_of(&self.store.health()))
     }
+
+    /// The store's tree: its log read in order through its leader, a
+    /// page at a time, each event's leaf by `timber_verify::export::leaf`
+    /// over its number, parent, name, arguments, client and session, and
+    /// the root by `tree_root` over them, in base64 with its padding;
+    /// absent naming the store where its log holds no event, and
+    /// unreadable naming the event where one is not numbered one more
+    /// than the event before it.
+    pub fn tree(&self) -> SeamResult<Tree> {
+        let id = self.store.id().to_string();
+        let what = format!("the tree of the store {id}");
+        let leader = self
+            .store
+            .leader()
+            .ok_or_else(|| self.unreadable(&what, format!("the store {id} is shut")))?;
+        let mut leaves = Vec::new();
+        let mut since = None;
+        loop {
+            let page = {
+                let db = leader
+                    .db()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                db.query_events(&EventQuery {
+                    since,
+                    batch_size: Some(TREE_PAGE),
+                    ..EventQuery::default()
+                })
+                .map_err(|error| self.unreadable(&what, error.to_string()))?
+            };
+            let Some(last) = page.last() else { break };
+            since = Some(last.seq_num);
+            for event in &page {
+                let number = u64::try_from(event.seq_num.global).unwrap_or(0);
+                let parent = u64::try_from(event.parent_seq_num.global).unwrap_or(0);
+                let next = leaves.len() as u64 + 1;
+                if number != next || parent + 1 != next {
+                    return Err(self.unreadable(
+                        &what,
+                        format!(
+                            "its log holds the event {} after {parent}, where event {next} after {} belongs",
+                            event.seq_num.global,
+                            next - 1
+                        ),
+                    ));
+                }
+                leaves.push(timber_verify::export::leaf(&timber_verify::export::Event {
+                    number,
+                    parent,
+                    name: event.name.clone(),
+                    args: event.args.clone(),
+                    client: event.client_id.clone(),
+                    session: event.session_id.clone(),
+                }));
+            }
+        }
+        if leaves.is_empty() {
+            return Err(SeamError::absent(
+                &self.source(),
+                format!("events of the store {id}"),
+            ));
+        }
+        let root = timber_verify::export::tree_root(&leaves);
+        Ok(Tree {
+            store: STORE.into(),
+            drive: id
+                .strip_prefix(&format!("{STORE}_"))
+                .unwrap_or(&id)
+                .to_string(),
+            size: leaves.len() as u64,
+            root: Root::new(base64::engine::general_purpose::STANDARD.encode(root.0)),
+        })
+    }
 }
+
+/// How many events of a store's log one read of its tree takes at once.
+const TREE_PAGE: usize = 1000;
 
 /// Writes `at` as the moment of the last read from the source to `path`,
 /// beside it first and renamed, so a reader never sees half of it.

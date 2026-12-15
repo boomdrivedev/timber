@@ -5,11 +5,18 @@
 //! unreachable; and beside the chains, each publish, report, refusal and
 //! policy it is given, in memory, and the sync a test sets, no backend
 //! where it sets none
-//! (timbers-records-are-events-of-its-store-for-each-drive).
+//! (timbers-records-are-events-of-its-store-for-each-drive); and its tree,
+//! whose size counts each write it held and whose root is a function of
+//! that size alone, so the core's write of a store's head runs over it
+//! (each-store-writes-its-signed-head-into-the-ledger).
 
 use std::collections::BTreeMap;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport,
     HeldReports, InstallationName, InstallationReport, Ledger, Publish, Read, Record,
@@ -31,6 +38,7 @@ pub enum LedgerOp {
     Sync,
     Read,
     Across,
+    Tree,
 }
 
 /// The act of a record, which a test faults apart from the others: a
@@ -80,6 +88,8 @@ pub struct LedgerState {
     sync: StoreSync,
     unreachable: Option<String>,
     recording: Vec<(Recording, Fault, Times)>,
+    writes: u64,
+    drive: String,
 }
 
 impl LedgerState {
@@ -117,12 +127,28 @@ impl Default for LedgerState {
             sync: StoreSync::NoBackend,
             unreachable: None,
             recording: Vec::new(),
+            writes: 0,
+            drive: LOCAL.into(),
         }
     }
 }
 
 /// A ledger in memory.
 pub type FakeLedger = Fake<LedgerState, LedgerOp>;
+
+/// The drive a fake keeper's store is of where a test names none.
+const LOCAL: &str = "local";
+
+/// The store a fake keeper's tree names: timber's.
+const STORE: &str = "timber";
+
+/// The root of the fake tree of `size` writes: the SHA-256 of the words
+/// `fake tree` and the size, in base64 with its padding, as a checkpoint
+/// writes a root, a function of the size alone.
+pub fn fake_root(size: u64) -> Root {
+    let hash = Sha256::digest(format!("fake tree {size}").as_bytes());
+    Root::new(STANDARD.encode(hash))
+}
 
 impl Default for FakeLedger {
     fn default() -> Self {
@@ -211,13 +237,22 @@ impl FakeLedger {
         self.state().sync = sync;
     }
 
+    /// The keeper's store is of `drive` from now, as its tree names it.
+    pub fn set_drive(&self, drive: impl Into<String>) {
+        self.state().drive = drive.into();
+    }
+
     /// The store holding the keeper deleted: every chain, publish, report,
-    /// refusal and policy gone, as a host's lost copy of the drive `local` leaves
-    /// it.
+    /// refusal and policy gone, and its tree with them, as a host's lost
+    /// copy of the drive `local` leaves it.
     pub fn deleted(&self) {
-        let sync = self.state().sync.clone();
+        let (sync, drive) = {
+            let state = self.state();
+            (state.sync.clone(), state.drive.clone())
+        };
         *self.state() = LedgerState {
             sync,
+            drive,
             ..LedgerState::default()
         };
     }
@@ -273,6 +308,7 @@ impl Ledger for FakeLedger {
                     promotion: promotion.clone(),
                     predecessor: predecessor.cloned(),
                 });
+                s.writes += 1;
                 Ok(promotion.digest())
             },
         )
@@ -345,15 +381,20 @@ impl Ledger for FakeLedger {
                         .any(|p| p.component == publish.component && p.version == publish.version);
                     if !held {
                         s.publishes.push(publish.clone());
+                        s.writes += 1;
                     }
                 }
                 Record::Report(report) => {
                     let digest = report.envelope.digest();
                     if !s.reports.iter().any(|r| r.envelope.digest() == digest) {
                         s.reports.push(report.clone());
+                        s.writes += 1;
                     }
                 }
-                Record::Refusal(refused) => s.refusals.push(refused.clone()),
+                Record::Refusal(refused) => {
+                    s.refusals.push(refused.clone());
+                    s.writes += 1;
+                }
                 Record::Policy(policy) => {
                     // Only while reachable does the keeper read its newest
                     // policy from the source; once not, it keeps the policy
@@ -365,6 +406,7 @@ impl Ledger for FakeLedger {
                         };
                     if !held {
                         s.policies.push(policy.clone());
+                        s.writes += 1;
                     }
                 }
             }
@@ -482,6 +524,28 @@ impl Ledger for FakeLedger {
     fn sync(&self) -> SeamResult<StoreSync> {
         self.ask(LedgerOp::Sync, json!({}), "the sync", |s, _| {
             Ok(s.sync.clone())
+        })
+    }
+
+    /// The store `timber` of the fake's drive, its size the writes held,
+    /// a promotion appended or a publish, a report, a refusal or a policy
+    /// recorded, one held already counting none, and its root
+    /// [`fake_root`] of that size; absent naming the store where it held
+    /// none.
+    fn tree(&self) -> SeamResult<Tree> {
+        self.ask(LedgerOp::Tree, json!({}), "the tree", |s, source| {
+            if s.writes == 0 {
+                return Err(SeamError::absent(
+                    source,
+                    format!("events of the store {STORE}_{}", s.drive),
+                ));
+            }
+            Ok(Tree {
+                store: STORE.into(),
+                drive: s.drive.clone(),
+                size: s.writes,
+                root: fake_root(s.writes),
+            })
         })
     }
 
