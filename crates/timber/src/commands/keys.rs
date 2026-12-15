@@ -5,12 +5,29 @@
 //! than two keys sign as an owner
 //! (timber-manages-every-key-of-every-principal,
 //! a-key-event-counts-only-with-its-domains-proof,
-//! a-trust-domain-keeps-two-keys-that-sign-as-an-owner). It binds the
-//! store `ledger_local` of timber's state folder, as `timber init` does,
-//! asks the core's `keys`, and renders its answer; it reads no repository
-//! and takes no drive.
+//! a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
+//!
+//! `timber keys add --security-key <file> --key <file>` registers the
+//! owner's next security key, `timber keys add --machine <name>
+//! --ssh-key <file> --key <file>` or `--kms <key ARN>` a machine's key,
+//! and `timber keys revoke <fingerprint> --key <file>` revokes a key,
+//! each by an entry that `--key`'s security key signs in `timber-key`
+//! with a touch, a person's new key signing too
+//! (no-one-adds-a-key-for-another-person,
+//! only-an-owner-adds-or-revokes-a-machines-key,
+//! a-person-revokes-their-own-key-and-an-owner-revokes-any-members,
+//! a-person-signs-each-act-with-the-key-itself). A machine's SSH key is
+//! read from its public key file, and a KMS key's public half from KMS
+//! with the host's credentials, through the key service signer's client.
+//!
+//! Each binds the store `ledger_local` of timber's state folder and
+//! weir-sign's `SshKeygen`, as `timber init` does, asks the core one
+//! question, and renders its answer; it reads no repository and takes no
+//! drive.
 //!
 //! ```console
+//! $ timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab --key ~/.ssh/id_ed25519_sk
+//! registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 3
 //! $ timber keys
 //! domain local sha256:9be0c1…
 //! owner sha256:9be0c1…
@@ -18,45 +35,238 @@
 //!   sk-ssh-ed25519@openssh.com          SHA256:Cd2…  entry 2
 //! machine deploy sha256:3c7d…
 //!   ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab  entry 3
+//! $ timber keys revoke SHA256:Cd2… --key ~/.ssh/id_ed25519_sk
+//! revoked sk-ssh-ed25519@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 4
+//! warning: one key signs as an owner; a lost key leaves no owner who can sign
+//!   add a second security key: timber keys add --security-key <file> --key <file>
 //! ```
 
 use std::io::{self, Write};
+use std::path::PathBuf;
 
-use clap::Args;
-use timber_core::domain::{keys, Domain, HeldKey, Kind, Listed, PrincipalKeys};
-use timber_seams::domain::Ledger;
-use timber_seams::SeamResult;
+use clap::{ArgGroup, Args, Subcommand};
+use timber_core::domain::{
+    add_machine_key, add_person_key, keys, revoke, Changed, Domain, HeldKey, Kind, Listed,
+    MachineKey, PrincipalKeys,
+};
+use timber_seams::domain::{KeyEvent, KeyLine, Ledger, Principal};
+use timber_seams::{utc, SeamError, SeamResult, Why};
+use weir_sign::{Key, Keys, SshKeygen};
 
 use crate::commands::init::ROOT;
+use crate::commands::now;
 use crate::profiles::domain::LocalLedger;
+use crate::profiles::signer::kms::{KeyArn, Kms};
 use crate::render;
 
 #[derive(Debug, Args)]
 pub struct KeysArgs {
+    #[command(subcommand)]
+    pub change: Option<KeysChange>,
     /// Print the answer as one JSON document.
     #[arg(long, global = true)]
     pub json: bool,
 }
 
+/// A change of a key of the domain, each by an entry that --key signs.
+#[derive(Debug, Subcommand)]
+pub enum KeysChange {
+    /// Register the owner's next security key, signed by --key and by the
+    /// new key, or a machine's SSH key or key in AWS KMS, signed by --key,
+    /// a standing owner key.
+    Add(AddArgs),
+    /// Revoke the key a fingerprint names, the owner's by any standing key
+    /// of the owner, the revoked key among them, and a machine's by a
+    /// standing owner key.
+    Revoke(RevokeArgs),
+}
+
+#[derive(Debug, Args)]
+#[command(group(ArgGroup::new("whose").required(true).args(["security_key", "machine"])))]
+#[command(group(ArgGroup::new("machine_key").args(["ssh_key", "kms"])))]
+pub struct AddArgs {
+    /// The file of the owner's new security key, as `ssh-keygen -Y sign
+    /// -f` takes it, its public half `<file>.pub` beside it.
+    #[arg(long = "security-key", value_name = "FILE")]
+    pub security_key: Option<PathBuf>,
+    /// The machine whose key is registered, by its name: a lowercase
+    /// letter, then up to 62 lowercase letters, digits and hyphens.
+    #[arg(long, value_name = "NAME", requires = "machine_key")]
+    pub machine: Option<String>,
+    /// The machine's `ssh-ed25519` public key file.
+    #[arg(long = "ssh-key", value_name = "FILE", requires = "machine")]
+    pub ssh_key: Option<PathBuf>,
+    /// The machine's key in AWS KMS, by its key ARN: an ECC_NIST_P256 key
+    /// for SIGN_VERIFY, whose public half is read with the host's
+    /// credentials.
+    #[arg(long, value_name = "ARN", requires = "machine")]
+    pub kms: Option<String>,
+    /// The file of the standing security key that signs the entry, as
+    /// `ssh-keygen -Y sign -f` takes it, its public half beside it.
+    #[arg(long, value_name = "FILE")]
+    pub key: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct RevokeArgs {
+    /// The fingerprint of the key revoked, `SHA256:<base64>`, as `timber
+    /// keys` prints it and `ssh-keygen -l` gives it.
+    pub fingerprint: String,
+    /// The file of the standing security key that signs the revocation,
+    /// as `ssh-keygen -Y sign -f` takes it, its public half beside it.
+    #[arg(long, value_name = "FILE")]
+    pub key: PathBuf,
+}
+
+/// The public half of a KMS key, as one OpenSSH line, read from KMS.
+pub type ReadKms<'a> = &'a dyn Fn(&KeyArn) -> SeamResult<String>;
+
 /// `timber keys` asked over the store `ledger_local` of timber's state
-/// folder, which this process's `XDG_STATE_HOME`, or `HOME`, places.
+/// folder, which this process's `XDG_STATE_HOME`, or `HOME`, places, each
+/// key signing through `ssh-keygen`, a KMS key read with the host's
+/// credentials.
 pub fn run(args: &KeysArgs, out: &mut dyn Write) -> i32 {
     match LocalLedger::of_host() {
-        Ok(ledger) => answer(args, &ledger, out),
-        Err(not) => {
-            let answer: SeamResult<Listed> = Err(not);
-            let _ = render_listed(args.json, &answer, out);
-            render::exit(&answer)
+        Ok(ledger) => {
+            let host = |arn: &KeyArn| Kms::verifying().public_key(arn);
+            answer(args, &ledger, &SshKeygen::default(), &host, out)
         }
+        Err(not) => match &args.change {
+            None => {
+                let answer: SeamResult<Listed> = Err(not);
+                let _ = render_listed(args.json, &answer, out);
+                render::exit(&answer)
+            }
+            Some(_) => {
+                let answer: SeamResult<Changed> = Err(not);
+                let _ = render_changed(args.json, &answer, out);
+                render::exit(&answer)
+            }
+        },
     }
 }
 
-/// `timber keys` asked of the core over `ledger`, its answer rendered to
-/// `out`; answers the exit code.
-pub fn answer(args: &KeysArgs, ledger: &dyn Ledger, out: &mut dyn Write) -> i32 {
-    let answer = keys(ledger);
-    let _ = render_listed(args.json, &answer, out);
-    render::exit(&answer)
+/// `timber keys` asked of the core over `ledger`, each key signing
+/// through `keys`, a KMS key's public half read by `kms`, its answer
+/// rendered to `out`; answers the exit code.
+pub fn answer(
+    args: &KeysArgs,
+    ledger: &dyn Ledger,
+    keys_of: &dyn Keys,
+    kms: ReadKms,
+    out: &mut dyn Write,
+) -> i32 {
+    let at = utc(now());
+    let changed = match &args.change {
+        None => {
+            let answer = keys(ledger);
+            let _ = render_listed(args.json, &answer, out);
+            return render::exit(&answer);
+        }
+        Some(KeysChange::Add(add)) => match (&add.security_key, &add.machine) {
+            (Some(new), _) => {
+                add_person_key(ledger, keys_of, &Key::at(&add.key), &Key::at(new), &at)
+            }
+            (None, Some(machine)) => {
+                let mut given = || machine_key(add, kms);
+                add_machine_key(
+                    ledger,
+                    keys_of,
+                    &Key::at(&add.key),
+                    machine,
+                    &mut given,
+                    &at,
+                )
+            }
+            (None, None) => unreachable!("clap asks one of --security-key and --machine"),
+        },
+        Some(KeysChange::Revoke(asked)) => revoke(
+            ledger,
+            keys_of,
+            &Key::at(&asked.key),
+            &asked.fingerprint,
+            &at,
+        ),
+    };
+    let _ = render_changed(args.json, &changed, out);
+    render::exit(&changed)
+}
+
+/// A refusal of the keys command, in `said`'s words.
+fn refused(said: String) -> SeamError {
+    SeamError::refused(&LocalLedger::source(), Why::Said, Some(said))
+}
+
+/// The machine's key that `add` names: its SSH key read from the public
+/// key file `--ssh-key` names, or its KMS key's public half read by `kms`
+/// with the key ARN `--kms` names; refused naming the file or the ARN
+/// where it is none.
+fn machine_key(add: &AddArgs, kms: ReadKms) -> SeamResult<MachineKey> {
+    match (&add.ssh_key, &add.kms) {
+        (Some(file), _) => {
+            let public = weir_sign::read_public_key(file)
+                .map_err(|error| refused(format!("--ssh-key {}: {error}", file.display())))?;
+            Ok(MachineKey {
+                key: KeyLine::new(weir_sign::key_line(&public)),
+                kms: None,
+            })
+        }
+        (None, Some(arn)) => {
+            let key =
+                KeyArn::parse(arn).map_err(|not| refused(format!("--kms: {}", not.words())))?;
+            Ok(MachineKey {
+                key: KeyLine::new(kms(&key)?),
+                kms: Some(arn.clone()),
+            })
+        }
+        (None, None) => unreachable!("clap asks one of --ssh-key and --kms"),
+    }
+}
+
+/// `principal`, whose id is `id`, as a person reads it: the owner by
+/// their id, a machine by its name and its id.
+fn principal_text(principal: &Principal, id: &timber_seams::Digest) -> String {
+    match principal {
+        Principal::Machine(name) => format!("machine {name} {id}"),
+        Principal::Owner(_) => format!("owner {id}"),
+    }
+}
+
+/// A change's answer as a person reads it: what the entry it wrote did,
+/// to which key of which principal, at which entry, or the revocation
+/// that stands for a key revoked already; and the warning.
+fn changed_text(out: &mut dyn Write, changed: &Changed) -> io::Result<()> {
+    let kind = timber_core::domain::key_type(&changed.key.key);
+    let fingerprint = &changed.key.fingerprint;
+    let whose = principal_text(&changed.principal, &changed.id);
+    match &changed.written {
+        Some(entry) => {
+            let done = match entry.event {
+                KeyEvent::Revoked { .. } | KeyEvent::MachineRevoked { .. } => "revoked",
+                _ => "registered",
+            };
+            let of = if done == "revoked" { "of" } else { "for" };
+            writeln!(
+                out,
+                "{done} {kind} {fingerprint} {of} {whose} at entry {}",
+                entry.number
+            )?;
+        }
+        None => writeln!(
+            out,
+            "{kind} {fingerprint} of {whose} was revoked at entry {} already; nothing is written",
+            changed.key.revoked.unwrap_or_default()
+        )?,
+    }
+    warning_text(out, changed.warning.as_deref())
+}
+
+fn render_changed(json: bool, answer: &SeamResult<Changed>, out: &mut dyn Write) -> io::Result<()> {
+    match (answer, json) {
+        (_, true) => render::json(out, answer),
+        (Ok(changed), false) => changed_text(out, changed),
+        (Err(not), false) => render::not(out, "", not),
+    }
 }
 
 fn render_listed(json: bool, answer: &SeamResult<Listed>, out: &mut dyn Write) -> io::Result<()> {
@@ -144,8 +354,8 @@ mod tests {
     use timber_core::domain::{
         ask_machine_key, ask_person_key, ask_revoke, read, Ask, Revocation, ONE_KEY_SIGNS,
     };
-    use timber_fakes::{FakeDomainLedger, SoftKey, SoftType};
-    use timber_seams::domain::{Entry, KeyEvent, KeyLine, Sshsig};
+    use timber_fakes::{FakeDomainLedger, SoftKey, SoftKeys, SoftType};
+    use timber_seams::domain::{Entry, Sshsig};
 
     use super::*;
     use crate::{Cli, Command};
@@ -232,8 +442,46 @@ mod tests {
     }
 
     fn ran(ledger: &FakeDomainLedger, json: bool) -> (i32, String) {
+        ran_with(ledger, &soft_keys(), &no_kms, &["timber", "keys"], json)
+    }
+
+    /// The software keys by their files: `owner`, `spare` and `third`,
+    /// security keys of both types, `deneb`, the machine's plain key, and
+    /// `host`, another plain key.
+    fn soft_keys() -> SoftKeys {
+        let keys = SoftKeys::new();
+        keys.add("owner", owner());
+        keys.add("spare", spare());
+        keys.add("third", SoftKey::new(SoftType::Ed25519Sk, 3));
+        keys.add("deneb", deneb());
+        keys.add("host", SoftKey::new(SoftType::Plain, 6));
+        keys
+    }
+
+    /// A KMS that no test reaches.
+    fn no_kms(arn: &KeyArn) -> SeamResult<String> {
+        panic!("KMS was reached for {arn}")
+    }
+
+    /// The command line `line`, with `--json` where `json`, asked over
+    /// `ledger`, `keys` and `kms`: its exit code and what it printed.
+    fn ran_with(
+        ledger: &FakeDomainLedger,
+        keys: &SoftKeys,
+        kms: ReadKms,
+        line: &[&str],
+        json: bool,
+    ) -> (i32, String) {
+        let mut words = line.to_vec();
+        if json {
+            words.push("--json");
+        }
+        let cli = Cli::try_parse_from(words).unwrap();
+        let Command::Keys(args) = &cli.command else {
+            panic!("{line:?} parsed as {:?}", cli.command);
+        };
         let mut out = Vec::new();
-        let code = answer(&KeysArgs { json }, ledger, &mut out);
+        let code = answer(args, ledger, keys, kms, &mut out);
         (code, String::from_utf8(out).unwrap())
     }
 
@@ -412,5 +660,813 @@ mod tests {
             cli.command.binding(std::path::Path::new(".")).is_err(),
             "keys bound a repository"
         );
+    }
+
+    // timber keys add and timber keys revoke, each key signing through the
+    // software keys by their files.
+
+    /// A ledger of the owner's key, `owner`, with `machines`' SSH keys
+    /// registered after it in order.
+    fn made_with(machines: &[(&str, &SoftKey)]) -> FakeDomainLedger {
+        let ledger = made();
+        for (machine, key) in machines {
+            with_machine(&ledger, machine, &key.line(), None);
+        }
+        ledger
+    }
+
+    /// A folder holding `name`'s public key file, `key`'s line, and its
+    /// path.
+    fn public_file(files: &tempfile::TempDir, name: &str, key: &SoftKey) -> String {
+        let path = files.path().join(name);
+        std::fs::write(&path, format!("{} {name}@host\n", key.line())).unwrap();
+        path.to_str().unwrap().to_string()
+    }
+
+    /// Exit code 1, the ledger as it was, and no key asked to sign.
+    fn refused_writing_nothing(
+        ledger: &FakeDomainLedger,
+        keys: &SoftKeys,
+        before: &[Entry],
+        (code, printed): (i32, String),
+        words: &str,
+    ) {
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(printed.contains(words), "{printed}");
+        assert_eq!(ledger.held(), before, "the ledger moved");
+        assert_eq!(keys.asked(), [], "a key was asked to sign");
+    }
+
+    // Requirement: timber keys add registers a person's later security key
+
+    #[test]
+    fn keys_add_registers_the_owners_second_key_signed_by_both_keys() {
+        let (ledger, keys) = (made(), soft_keys());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "spare",
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        let digest = ledger.held()[0].leaf.clone();
+        assert_eq!(
+            printed,
+            format!(
+                "registered sk-ecdsa-sha2-nistp256@openssh.com {} for owner {digest} at entry 2\n",
+                fingerprint(&spare())
+            )
+        );
+        let asked: Vec<_> = keys
+            .asked()
+            .into_iter()
+            .map(|a| (a.key.display().to_string(), a.namespace))
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                ("owner".to_string(), "timber-key".to_string()),
+                ("spare".to_string(), "timber-key".to_string())
+            ]
+        );
+        let domain = domain_of(&ledger);
+        assert_eq!(domain.uncounted, []);
+        let owner_keys: Vec<_> = domain.principals[0]
+            .keys
+            .iter()
+            .map(|k| k.key.clone())
+            .collect();
+        assert_eq!(owner_keys, [owner().line(), spare().line()]);
+    }
+
+    #[test]
+    fn keys_add_refuses_a_third_owner_key_asking_no_key() {
+        let ledger = made();
+        with_spare(&ledger);
+        let (before, keys) = (ledger.held(), soft_keys());
+        let ran = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "third",
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        refused_writing_nothing(
+            &ledger,
+            &keys,
+            &before,
+            ran,
+            "2 keys sign as an owner already",
+        );
+    }
+
+    // Requirement: A key that stands for no person adds no person's key
+
+    #[test]
+    fn a_machines_key_signs_for_no_persons_key() {
+        let ledger = made_with(&[("deneb", &deneb())]);
+        let (before, keys) = (ledger.held(), soft_keys());
+        let ran = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "spare",
+                "--key",
+                "deneb",
+            ],
+            false,
+        );
+        refused_writing_nothing(&ledger, &keys, &before, ran, "stands for no person");
+    }
+
+    // Requirement: A person's key is a security key
+
+    #[test]
+    fn a_key_with_no_touch_is_refused_for_a_person_naming_its_type() {
+        let (ledger, keys) = (made(), soft_keys());
+        let before = ledger.held();
+        let ran = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "host",
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert!(
+            ran.1.contains("a person's key is a security key"),
+            "{}",
+            ran.1
+        );
+        refused_writing_nothing(&ledger, &keys, &before, ran, "ssh-ed25519");
+    }
+
+    // Requirement: A key the ledger has held is never registered again
+
+    #[test]
+    fn a_revoked_key_added_again_is_refused_naming_its_entries() {
+        let ledger = made();
+        with_spare(&ledger);
+        revoked(&ledger, &fingerprint(&spare()));
+        let (before, keys) = (ledger.held(), soft_keys());
+        let ran = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "spare",
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert!(ran.1.contains("revoked at entry 3"), "{}", ran.1);
+        refused_writing_nothing(&ledger, &keys, &before, ran, "registered at entry 2");
+    }
+
+    // Requirement: An owner adds a machine's SSH key
+
+    #[test]
+    fn keys_add_registers_a_new_machine_and_a_later_key_of_it() {
+        let files = tempfile::TempDir::new().unwrap();
+        let (ledger, keys) = (made(), soft_keys());
+        let first = public_file(&files, "deneb.pub", &deneb());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--machine",
+                "deneb",
+                "--ssh-key",
+                &first,
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        let two = ledger.held()[1].clone();
+        assert!(
+            printed.starts_with(&format!(
+                "registered ssh-ed25519 {} for machine deneb {} at entry 2\n",
+                fingerprint(&deneb()),
+                two.leaf
+            )),
+            "{printed}"
+        );
+        let next = SoftKey::new(SoftType::Plain, 7);
+        let later = public_file(&files, "next.pub", &next);
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--machine",
+                "deneb",
+                "--ssh-key",
+                &later,
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        let KeyEvent::MachineRegistered { previous, .. } = &ledger.held()[2].event else {
+            panic!("entry 3 is {:?}", ledger.held()[2].event);
+        };
+        assert_eq!(
+            previous.as_ref(),
+            Some(&two.leaf),
+            "it names no last key event"
+        );
+        let domain = domain_of(&ledger);
+        let deneb = domain.machine("deneb").unwrap();
+        assert_eq!(deneb.id, two.leaf, "deneb's id moved");
+        assert_eq!(deneb.keys.len(), 2);
+        assert_eq!(domain.uncounted, []);
+    }
+
+    // Requirement: An owner adds a machine's key in a cloud key service
+
+    #[test]
+    fn keys_add_registers_a_kms_keys_public_half_with_its_arn() {
+        use crate::profiles::signer::kms::tests::public_keys;
+        const STAND_IN_ARN: &str =
+            "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+        let (reach, _) = public_keys(7, "ECC_NIST_P256", "SIGN_VERIFY");
+        let kms = move |arn: &KeyArn| Kms::verifying().reaching(reach.clone()).public_key(arn);
+        let (ledger, keys) = (made(), soft_keys());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--machine",
+                "deploy",
+                "--kms",
+                STAND_IN_ARN,
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed.starts_with("registered ecdsa-sha2-nistp256 "),
+            "{printed}"
+        );
+        let domain = domain_of(&ledger);
+        let deploy = domain.machine("deploy").unwrap();
+        assert_eq!(deploy.keys[0].kms.as_deref(), Some(STAND_IN_ARN));
+        let (_, listing) = ran(&ledger, false);
+        assert!(
+            listing.contains(&format!("aws kms {STAND_IN_ARN}  entry 2")),
+            "{listing}"
+        );
+    }
+
+    #[test]
+    fn a_kms_key_of_another_spec_is_refused_and_kms_out_of_reach_is_unreadable() {
+        use crate::profiles::signer::kms::tests::{out_of_reach, public_keys};
+        const STAND_IN_ARN: &str =
+            "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+        let line = [
+            "timber",
+            "keys",
+            "add",
+            "--machine",
+            "deploy",
+            "--kms",
+            STAND_IN_ARN,
+            "--key",
+            "owner",
+        ];
+        let (reach, _) = public_keys(7, "RSA_2048", "SIGN_VERIFY");
+        let rsa = move |arn: &KeyArn| Kms::verifying().reaching(reach.clone()).public_key(arn);
+        let (ledger, keys) = (made(), soft_keys());
+        let before = ledger.held();
+        let ran = ran_with(&ledger, &keys, &rsa, &line, false);
+        assert!(ran.1.contains(STAND_IN_ARN), "{}", ran.1);
+        refused_writing_nothing(&ledger, &keys, &before, ran, "RSA_2048");
+        let gone = out_of_reach();
+        let unreached = move |arn: &KeyArn| Kms::verifying().reaching(gone.clone()).public_key(arn);
+        let (code, printed) = ran_with(&ledger, &keys, &unreached, &line, false);
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert_eq!(ledger.held(), before, "the ledger moved");
+        assert_eq!(keys.asked(), [], "a key was asked to sign");
+    }
+
+    // Requirement: A machine's key is a key with no touch
+
+    #[test]
+    fn a_security_key_is_refused_for_a_machine() {
+        let files = tempfile::TempDir::new().unwrap();
+        let (ledger, keys) = (made(), soft_keys());
+        let before = ledger.held();
+        let file = public_file(&files, "spare.pub", &spare());
+        let ran = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--machine",
+                "deneb",
+                "--ssh-key",
+                &file,
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        refused_writing_nothing(
+            &ledger,
+            &keys,
+            &before,
+            ran,
+            "a machine's key is an SSH key, ssh-ed25519, or a key in a cloud key service",
+        );
+    }
+
+    // Requirement: Only an owner adds or revokes a machine's key
+
+    #[test]
+    fn a_machines_key_signs_for_no_machine_and_kms_is_not_reached() {
+        let ledger = made_with(&[("deneb", &deneb())]);
+        let (before, keys) = (ledger.held(), soft_keys());
+        let ran = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--machine",
+                "deploy",
+                "--kms",
+                ARN,
+                "--key",
+                "deneb",
+            ],
+            false,
+        );
+        refused_writing_nothing(
+            &ledger,
+            &keys,
+            &before,
+            ran,
+            "only an owner adds or revokes a machine's key",
+        );
+        let ran = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "revoke",
+                &fingerprint(&deneb()),
+                "--key",
+                "deneb",
+            ],
+            false,
+        );
+        refused_writing_nothing(
+            &ledger,
+            &keys,
+            &before,
+            ran,
+            "only an owner adds or revokes a machine's key",
+        );
+    }
+
+    // Requirement: timber keys revoke revokes a key by its fingerprint
+
+    #[test]
+    fn the_owner_revokes_a_lost_key_and_a_machines_key() {
+        let ledger = made_with(&[("deneb", &deneb())]);
+        with_spare(&ledger);
+        let keys = soft_keys();
+        let lost = fingerprint(&spare());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &["timber", "keys", "revoke", &lost, "--key", "owner"],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        let digest = ledger.held()[0].leaf.clone();
+        assert!(
+            printed.starts_with(&format!(
+                "revoked sk-ecdsa-sha2-nistp256@openssh.com {lost} of owner {digest} at entry 4\n"
+            )),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("warning: one key signs as an owner"),
+            "{printed}"
+        );
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "revoke",
+                &fingerprint(&deneb()),
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        let domain = domain_of(&ledger);
+        assert_eq!(domain.uncounted, []);
+        assert_eq!(domain.principals[0].keys[1].revoked, Some(4));
+        assert_eq!(domain.machine("deneb").unwrap().keys[0].revoked, Some(5));
+        let (_, listing) = ran(&ledger, false);
+        assert!(
+            listing.contains(&format!("{lost}  entry 3, revoked at entry 4")),
+            "{listing}"
+        );
+    }
+
+    // Requirement: No revocation is refused for the owner keys it leaves
+
+    #[test]
+    fn the_last_owner_key_revoked_is_taken_and_says_no_key_signs_as_an_owner() {
+        let (ledger, keys) = (made(), soft_keys());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "revoke",
+                &fingerprint(&owner()),
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        assert_eq!(ledger.held().len(), 2, "no revocation was appended");
+        assert!(
+            printed.contains("warning: no key signs as an owner"),
+            "{printed}"
+        );
+    }
+
+    // Requirement: A revocation names a key the ledger holds
+
+    #[test]
+    fn a_key_revoked_twice_names_its_revocation_and_one_never_held_is_absent() {
+        let ledger = made_with(&[("deneb", &deneb())]);
+        revoked(&ledger, &fingerprint(&deneb()));
+        let (before, keys) = (ledger.held(), soft_keys());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "revoke",
+                &fingerprint(&deneb()),
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed.contains("was revoked at entry 3 already"),
+            "{printed}"
+        );
+        assert_eq!(ledger.held(), before);
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &["timber", "keys", "revoke", "SHA256:none", "--key", "owner"],
+            false,
+        );
+        assert_eq!(code, render::ABSENT, "{printed}");
+        assert!(printed.contains("SHA256:none"), "{printed}");
+        assert_eq!(ledger.held(), before);
+        assert_eq!(keys.asked(), [], "a key was asked to sign");
+    }
+
+    // Requirement: Each entry is signed in timber-key with the signer present
+
+    #[test]
+    fn a_signature_with_no_one_present_is_refused_and_one_in_boom_counts_for_nothing() {
+        let ledger = made();
+        let (before, keys) = (ledger.held(), soft_keys());
+        keys.add("absent", owner().absent());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "spare",
+                "--key",
+                "absent",
+            ],
+            false,
+        );
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(printed.contains("user-presence flag is unset"), "{printed}");
+        assert_eq!(ledger.held(), before);
+        let ask =
+            ask_person_key(&domain_of(&ledger), &owner().line(), &spare().line(), AT).unwrap();
+        let boom = Sshsig::new(owner().sign("boom", &ask.message).unwrap());
+        ledger.holds(ask.signed(
+            boom,
+            Some(signed(&spare(), ask.possession.as_ref().unwrap())),
+        ));
+        let (code, listing) = ran(&ledger, false);
+        assert_eq!(code, 0, "{listing}");
+        assert!(listing.contains("entry 2 counts for nothing"), "{listing}");
+        assert!(listing.contains("namespace boom"), "{listing}");
+    }
+
+    // Requirement: A key change is appended only after the head its signer read
+
+    #[test]
+    fn a_change_over_a_ledger_that_moved_is_refused_naming_its_head() {
+        let ledger = made_with(&[("deneb", &deneb())]);
+        let other = ask_machine_key(
+            &domain_of(&ledger),
+            &owner().line(),
+            "deploy",
+            &SoftKey::new(SoftType::Plain, 8).line(),
+            None,
+            AT,
+        )
+        .unwrap();
+        let possession = None;
+        let held = ledger.holds(other.signed(signed(&owner(), &other.message), possession));
+        let entries = ledger.held();
+        let undone: Vec<_> = entries[..2].to_vec();
+        let ledger = FakeDomainLedger::new();
+        for entry in &undone {
+            ledger.holds(entry.event.clone());
+        }
+        assert_eq!(ledger.held().len(), 2);
+        ledger.cut_in(held.event.clone());
+        let keys = soft_keys();
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "spare",
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(printed.contains("entry 3"), "{printed}");
+        assert_eq!(ledger.held().len(), 3, "the ledger holds the change");
+    }
+
+    // Requirement: A key change writes no secret
+
+    /// `test` run with the resident kit's state folder on the kit's
+    /// blocking pool, where `ledger_local` runs its own runtime.
+    fn in_kit<T: Send + 'static>(test: impl FnOnce(std::path::PathBuf) -> T + Send + 'static) -> T {
+        weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
+            let state = kit.state().to_path_buf();
+            tokio::task::spawn_blocking(move || test(state))
+                .await
+                .expect("the test ran")
+        })
+    }
+
+    #[test]
+    fn a_security_key_and_a_machines_key_write_no_byte_of_a_keys_file_but_its_public_half() {
+        in_kit(|state| {
+            let files = tempfile::TempDir::new().unwrap();
+            let keys = SoftKeys::new();
+            let mut secrets = Vec::new();
+            for (name, soft) in [("owner", owner()), ("spare", spare())] {
+                let file = files.path().join(name);
+                let secret = format!("the private half of {name}, which ssh-keygen alone reads");
+                std::fs::write(
+                    &file,
+                    format!("-----BEGIN OPENSSH PRIVATE KEY-----\n{secret}\n-----END OPENSSH PRIVATE KEY-----\n"),
+                )
+                .unwrap();
+                std::fs::write(
+                    weir_sign::public_key_path(&file),
+                    format!("{}\n", soft.line()),
+                )
+                .unwrap();
+                keys.add(&file, soft);
+                secrets.push(secret);
+            }
+            let owner_file = files.path().join("owner");
+            let ledger = LocalLedger::at(&state);
+            ledger
+                .append(
+                    None,
+                    &KeyEvent::First {
+                        key: owner().line(),
+                        signature: signed(
+                            &owner(),
+                            &timber_core::domain::domain_made(&owner().line(), AT),
+                        ),
+                        at: AT.into(),
+                    },
+                )
+                .unwrap();
+            let deneb_file = public_file(&files, "deneb.pub", &deneb());
+            let owner_path = owner_file.to_str().unwrap();
+            let spare_path = files.path().join("spare");
+            for line in [
+                vec![
+                    "timber",
+                    "keys",
+                    "add",
+                    "--security-key",
+                    spare_path.to_str().unwrap(),
+                    "--key",
+                    owner_path,
+                ],
+                vec![
+                    "timber",
+                    "keys",
+                    "add",
+                    "--machine",
+                    "deneb",
+                    "--ssh-key",
+                    &deneb_file,
+                    "--key",
+                    owner_path,
+                ],
+            ] {
+                let cli = Cli::try_parse_from(line).unwrap();
+                let Command::Keys(args) = &cli.command else {
+                    unreachable!()
+                };
+                let mut out = Vec::new();
+                let code = answer(args, &ledger, &keys, &no_kms, &mut out);
+                assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));
+            }
+            drop(ledger);
+            let entries = LocalLedger::at(&state).entries().unwrap();
+            assert_eq!(entries.len(), 3, "{entries:?}");
+            let mut stored = Vec::new();
+            let mut folders = vec![state.join("stores/ledger_local")];
+            while let Some(folder) = folders.pop() {
+                for entry in std::fs::read_dir(&folder).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        folders.push(path);
+                    } else {
+                        stored.push((path.clone(), std::fs::read(&path).unwrap()));
+                    }
+                }
+            }
+            let holds = |bytes: &[u8], words: &str| {
+                bytes
+                    .windows(words.len())
+                    .any(|window| window == words.as_bytes())
+            };
+            for public in [spare().line(), deneb().line()] {
+                assert!(
+                    stored
+                        .iter()
+                        .any(|(_, bytes)| holds(bytes, public.as_str())),
+                    "no file of ledger_local holds {public}"
+                );
+            }
+            for secret in &secrets {
+                for (path, bytes) in &stored {
+                    assert!(
+                        !holds(bytes, secret),
+                        "{} holds a private half",
+                        path.display()
+                    );
+                }
+            }
+            for entry in &entries {
+                let text = serde_json::to_string(&entry.event).unwrap();
+                assert!(!text.contains("PRIVATE KEY"), "{text}");
+                assert!(
+                    !text.contains("deneb@host"),
+                    "the key file's comment was written: {text}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn keys_add_and_revoke_take_their_flags() {
+        for line in [
+            vec!["timber", "keys", "add", "--key", "owner"],
+            vec![
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "a",
+                "--machine",
+                "m",
+                "--ssh-key",
+                "f",
+                "--key",
+                "owner",
+            ],
+            vec!["timber", "keys", "add", "--machine", "m", "--key", "owner"],
+            vec![
+                "timber",
+                "keys",
+                "add",
+                "--machine",
+                "m",
+                "--ssh-key",
+                "f",
+                "--kms",
+                ARN,
+                "--key",
+                "owner",
+            ],
+            vec!["timber", "keys", "add", "--security-key", "a"],
+            vec!["timber", "keys", "revoke", "SHA256:x"],
+        ] {
+            assert!(Cli::try_parse_from(&line).is_err(), "{line:?} parsed");
+        }
+        let cli = Cli::try_parse_from([
+            "timber", "keys", "revoke", "SHA256:x", "--key", "k", "--json",
+        ])
+        .unwrap();
+        let Command::Keys(KeysArgs {
+            change: Some(KeysChange::Revoke(revoke)),
+            json: true,
+        }) = &cli.command
+        else {
+            panic!("revoke parsed as {:?}", cli.command);
+        };
+        assert_eq!(revoke.fingerprint, "SHA256:x");
     }
 }

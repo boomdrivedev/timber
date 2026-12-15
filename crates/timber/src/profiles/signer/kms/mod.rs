@@ -38,7 +38,7 @@ use reach::{Failure, Session};
 
 mod reach;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use half::{KeyArn, NotKeyArn};
 pub use reach::{https, Reach};

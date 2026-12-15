@@ -85,10 +85,10 @@ The change keeps the init unit's pin and generates no event again. A machine's n
 ### 3. The module `domain`, in each crate
 
 - `crates/timber-seams/src/domain.rs`: `KeyEvent` gains one variant for each event of decision 2, and `Principal` a machine with its name.
-- `crates/timber-core/src/domain.rs`: `read` takes the entries and answers a `Domain`: its digest, each principal and its keys with their registration and revocation, each entry that counts for nothing with why, and the number of standing owner keys. The `ask_*` functions build the entry and its messages for an add or a revoke, refused by the rules before any key is asked to sign. `check` holds a signed entry to the domain before it is appended. The core takes weir-sign for `verify`, which reads nothing and runs nothing.
+- `crates/timber-core/src/domain.rs`: `read` takes the entries and answers a `Domain`: its digest, each principal and its keys with their registration and revocation, each entry that counts for nothing with why, and the number of standing owner keys. The `ask_*` functions build the entry and its messages for an add or a revoke, refused by the rules before any key is asked to sign. `check` holds a signed entry to the domain before it is appended. `keys` answers the listing, and `add_person_key`, `add_machine_key` and `revoke` run a change as the init unit's `init` runs its own: they read the ledger, ask the ask, sign each message through weir-sign's `Keys`, hold the entry to `check` and append it after the head read, so each command asks the core one question (command-line: Each command calls the one core and renders its answer). The core takes weir-sign for `verify`, which reads nothing and runs nothing.
 - `crates/timber-fakes/src/domain.rs`: the fake ledger's `holds`, as the init unit landed it, which holds an entry at the head with no check.
 - `crates/timber/src/profiles/domain/`: the map between each new generated event and `KeyEvent`.
-- `crates/timber/src/commands/keys.rs`: `timber keys`, `timber keys add` and `timber keys revoke`.
+- `crates/timber/src/commands/keys.rs`: `timber keys`, `timber keys add` and `timber keys revoke`, each one question to the core; a machine's SSH key read from its public key file, and a KMS key's public half through `Kms::public_key` (decision 7).
 
 No file under `crates/timber-seams/src/ledger.rs` or `crates/timber/src/profiles/ledger/` changes, so the keeper's rename and this change merge with no rename between them.
 

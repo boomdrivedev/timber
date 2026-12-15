@@ -146,7 +146,7 @@ fn listings_that_are_no_kms_key_arn_are_not_read() {
 /// A stand-in for KMS that answers GetPublicKey for every key with the
 /// P-256 key made from `seed`, of `spec` and `usage`, and the count of the
 /// requests it was sent.
-fn public_keys(
+pub(crate) fn public_keys(
     seed: u8,
     spec: &'static str,
     usage: &'static str,
@@ -247,24 +247,26 @@ fn a_key_of_another_spec_or_usage_is_refused_naming_the_key_and_its_spec() {
     }
 }
 
-#[test]
-fn kms_out_of_reach_is_unreadable_with_the_sdks_words() {
+/// A reach to KMS out of reach: its address closes each connection
+/// before a byte of an answer, as many as the SDK's attempts.
+pub(crate) fn out_of_reach() -> Reach {
     use aws_credential_types::Credentials;
     use aws_sdk_kms::config::SharedCredentialsProvider;
 
-    // KMS's address, where each connection is closed before a byte of an
-    // answer, as a service out of reach drops it; as many as the SDK's
-    // attempts.
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || listener.incoming().take(3).for_each(drop));
-    let reach = Reach::Given {
+    Reach::Given {
         credentials: SharedCredentialsProvider::new(Credentials::for_tests()),
         http: https(),
         endpoint: Some(format!("http://127.0.0.1:{port}")),
-    };
+    }
+}
+
+#[test]
+fn kms_out_of_reach_is_unreadable_with_the_sdks_words() {
     let answer = Kms::verifying()
-        .reaching(reach)
+        .reaching(out_of_reach())
         .public_key(&KeyArn::parse(ARN).unwrap());
     let Err(SeamError::Unreadable(unreadable)) = &answer else {
         panic!("KMS out of reach answered {answer:?}");

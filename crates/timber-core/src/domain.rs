@@ -1211,6 +1211,238 @@ pub fn keys(ledger: &dyn Ledger) -> SeamResult<Listed> {
     Ok(Listed { domain, warning })
 }
 
+/// What a change of a key answers: the entry it wrote, none for a key
+/// revoked already; the principal whose key it is, with its id; the key,
+/// with its registration and its revocation; the domain as the ledger
+/// holds it once the change is over; and the warning while fewer than
+/// two keys sign as an owner.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Changed {
+    pub written: Option<Entry>,
+    pub principal: Principal,
+    pub id: Digest,
+    pub key: HeldKey,
+    pub domain: Domain,
+    pub warning: Option<String>,
+}
+
+/// A machine's key as a change of it is given it: an SSH key's line, read
+/// from its public key file, or a KMS key's, read from KMS, with its ARN.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MachineKey {
+    pub key: KeyLine,
+    pub kms: Option<String>,
+}
+
+/// The domain the ledger holds, absent naming `timber init` where it
+/// holds no entry.
+fn domain_held(ledger: &dyn Ledger) -> SeamResult<Domain> {
+    domain_now(ledger)?.ok_or_else(|| {
+        SeamError::absent(
+            &source(),
+            "a trust domain: the host has none; make one with timber init --key <file>",
+        )
+    })
+}
+
+/// The answer once a change is over: `written`, the principal and the
+/// key `key` as the ledger holds them now, and the warning.
+fn changed(ledger: &dyn Ledger, written: Option<Entry>, key: &KeyLine) -> SeamResult<Changed> {
+    let domain = domain_held(ledger)?;
+    let (principal, held) = domain.held(key).ok_or_else(|| {
+        SeamError::unreadable(
+            &source(),
+            "the trust domain's ledger",
+            Some(format!(
+                "the ledger holds no key {} once the change is over",
+                fingerprint(key)
+            )),
+        )
+    })?;
+    let (principal, id, key) = (principal.principal(), principal.id.clone(), held.clone());
+    let warning = owner_keys_warning(&domain);
+    Ok(Changed {
+        written,
+        principal,
+        id,
+        key,
+        domain,
+        warning,
+    })
+}
+
+/// `ask` signed by `by` and, for a person's key, by `new`, each told
+/// first what its touch signs, held to [`check`] against `domain`, and
+/// appended after the head it was asked at, so a ledger that moved
+/// meanwhile refuses it naming its head
+/// (each-principals-key-events-form-their-own-chain).
+fn signed_and_appended(
+    ledger: &dyn Ledger,
+    domain: &Domain,
+    ask: &Ask,
+    by: (&Named, &str),
+    new: Option<(&Named, &str)>,
+) -> SeamResult<Entry> {
+    let signature = by.0.sign(by.1, &ask.message)?;
+    let possession = match (new, &ask.possession) {
+        (Some((new, tell)), Some(message)) => Some(new.sign(tell, message)?),
+        _ => None,
+    };
+    let event = ask.signed(signature, possession);
+    check(Some(domain), &event)
+        .map_err(|why| refused(format!("the entry would count for nothing: {why}")))?;
+    ledger.append(Some(&ask.head), &event)
+}
+
+/// `timber keys add --security-key <new> --key <by>` over the trust
+/// domain's ledger `ledger`, each key asked through `keys`, at `at`: the
+/// person's next security key, registered by an entry that `by`, a key
+/// that stands for the person, signs, and that `new` signs too
+/// (no-one-adds-a-key-for-another-person,
+/// a-later-keys-entry-is-signed-by-a-standing-key-and-by-the-new-key).
+/// Every refusal of [`ask_person_key`], and a key of no security key's
+/// type, comes before any key signs; absent naming `timber init` on a
+/// host with no domain.
+pub fn add_person_key(
+    ledger: &dyn Ledger,
+    keys: &dyn weir_sign::Keys,
+    by: &weir_sign::Key,
+    new: &weir_sign::Key,
+    at: &str,
+) -> SeamResult<Changed> {
+    let domain = domain_held(ledger)?;
+    let by = signing(keys, "--key", by, &|found| {
+        format!(
+            "the key that signs, --key {}, is a key of type {found}, and stands for no person: a person signs with a security key, {} or {}",
+            by.path.display(),
+            weir_sign::TYPES[0],
+            weir_sign::TYPES[1]
+        )
+    })?;
+    let new = signing(keys, "--security-key", new, &|found| {
+        format!(
+            "--security-key {} is a key of type {found}, and a person's key is a security key, {} or {}",
+            new.path.display(),
+            weir_sign::TYPES[0],
+            weir_sign::TYPES[1]
+        )
+    })?;
+    let ask = ask_person_key(&domain, &by.line, &new.line, at)?;
+    let entry = signed_and_appended(
+        ledger,
+        &domain,
+        &ask,
+        (
+            &by,
+            "touch your security key to register the owner's new security key\n",
+        ),
+        Some((
+            &new,
+            "touch your new security key to sign that the owner holds it\n",
+        )),
+    )?;
+    changed(ledger, Some(entry), &new.line)
+}
+
+/// `timber keys add --machine <machine> --ssh-key <file> --key <by>` or
+/// `--kms <key ARN>` over `ledger`, at `at`: the machine's key that
+/// `machine_key` gives, registered by an entry that `by`, a standing
+/// owner key, signs (only-an-owner-adds-or-revokes-a-machines-key). A
+/// `by` that is no standing owner key is refused before `machine_key` is
+/// asked, so no key service is reached for it; every refusal of
+/// [`ask_machine_key`] comes before any key signs.
+pub fn add_machine_key(
+    ledger: &dyn Ledger,
+    keys: &dyn weir_sign::Keys,
+    by: &weir_sign::Key,
+    machine: &str,
+    machine_key: &mut dyn FnMut() -> SeamResult<MachineKey>,
+    at: &str,
+) -> SeamResult<Changed> {
+    let domain = domain_held(ledger)?;
+    let by = signing(keys, "--key", by, &|found| {
+        format!(
+            "only an owner adds or revokes a machine's key: the key that signs, --key {}, is a key of type {found}, and no owner's key",
+            by.path.display()
+        )
+    })?;
+    machine_signer(&domain, &by.line)?;
+    let given = machine_key()?;
+    let ask = ask_machine_key(
+        &domain,
+        &by.line,
+        machine,
+        &given.key,
+        given.kms.as_deref(),
+        at,
+    )?;
+    let entry = signed_and_appended(
+        ledger,
+        &domain,
+        &ask,
+        (
+            &by,
+            &format!("touch your security key to register the machine {machine}'s key\n"),
+        ),
+        None,
+    )?;
+    changed(ledger, Some(entry), &given.key)
+}
+
+/// `timber keys revoke <fingerprint> --key <by>` over `ledger`, at `at`:
+/// the key whose fingerprint it is revoked by an entry that `by` signs,
+/// a standing key of the owner, for the owner's key or a machine's
+/// (a-person-revokes-their-own-key-and-an-owner-revokes-any-members). A
+/// fingerprint the ledger never held is absent naming it, and a key
+/// revoked already answers its revocation and writes nothing, each with
+/// no key asked; every refusal of [`ask_revoke`] comes before any key
+/// signs. No revocation is refused for the owner keys it leaves
+/// (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
+pub fn revoke(
+    ledger: &dyn Ledger,
+    keys: &dyn weir_sign::Keys,
+    by: &weir_sign::Key,
+    fingerprint: &str,
+    at: &str,
+) -> SeamResult<Changed> {
+    let domain = domain_held(ledger)?;
+    let Some((principal, held)) = domain.held_by_fingerprint(fingerprint) else {
+        return Err(SeamError::absent(
+            &source(),
+            format!("the key {fingerprint}: the ledger never held it"),
+        ));
+    };
+    if held.revoked.is_some() {
+        let key = held.key.clone();
+        return changed(ledger, None, &key);
+    }
+    let rule = match (&principal.kind, &principal.name) {
+        (Kind::Machine, _) => "only an owner adds or revokes a machine's key".to_string(),
+        _ => format!("the owner revokes the owner's key {fingerprint}"),
+    };
+    let by = signing(keys, "--key", by, &|found| {
+        format!(
+            "{rule}: the key that signs, --key {}, is a key of type {found}, and no standing key of the owner",
+            by.path.display()
+        )
+    })?;
+    let Revocation::Ask(ask) = ask_revoke(&domain, &by.line, fingerprint, at)? else {
+        unreachable!("a key that stands is revoked by an entry");
+    };
+    let key = held.key.clone();
+    let entry = signed_and_appended(
+        ledger,
+        &domain,
+        &ask,
+        (
+            &by,
+            &format!("touch your security key to revoke the key {fingerprint}\n"),
+        ),
+        None,
+    )?;
+    changed(ledger, Some(entry), &key)
+}
+
 /// What `timber init` is asked: the file of the owner's key, `--key`, the
 /// file of the owner's second key, `--second-key`, each as weir-sign's
 /// signer takes it, its public half beside it, and the moment each entry
@@ -1275,13 +1507,28 @@ fn named<'k>(
     flag: &str,
     key: &weir_sign::Key,
 ) -> SeamResult<Named<'k>> {
-    let file = key.path.display();
-    let signer = keys.signer(key).map_err(|error| match &error {
-        weir_sign::SignError::KeyType { found } => refused(format!(
+    let file = key.path.display().to_string();
+    signing(keys, flag, key, &|found| {
+        format!(
             "{flag} {file} is a key of type {found}, and an owner's key is a security key, {} or {}",
             weir_sign::TYPES[0],
             weir_sign::TYPES[1]
-        )),
+        )
+    })
+}
+
+/// The signer of `key`, named by `flag`, refused before any key signs
+/// where its public half cannot be read, and in the words `of_type` gives
+/// a key's type where it is of no security key's type.
+fn signing<'k>(
+    keys: &'k dyn weir_sign::Keys,
+    flag: &str,
+    key: &weir_sign::Key,
+    of_type: &dyn Fn(&str) -> String,
+) -> SeamResult<Named<'k>> {
+    let file = key.path.display();
+    let signer = keys.signer(key).map_err(|error| match &error {
+        weir_sign::SignError::KeyType { found } => refused(of_type(found)),
         _ => refused(format!("{flag} {file}: {error}")),
     })?;
     let line = KeyLine::new(weir_sign::key_line(signer.public_key()));
