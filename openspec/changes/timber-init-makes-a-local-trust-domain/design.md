@@ -137,11 +137,15 @@ warning: one key signs as an owner; a lost key leaves no owner who can sign
 - Not taken: a default `--key`, such as `~/.ssh/id_ed25519_sk`. A default can sign a domain's first entry with a key the person did not mean.
 - Not taken: a printed ask alone. The claim's first run asks the owner, and a terminal can answer.
 
+This decision is the proposed claim `timber-init-takes-the-owners-key-files-asks-for-the-second-and-prints-the-pin@41cf3f35d364`.
+
 ### 8. The policy's pin
 
 The policy profile reads `[roots.<name>]` as a trusted root's file by `trusted_root` or a pinned domain by `domain`, one of the two, and refuses a `domain` of no digest's form and a `passkey` member under a pinned domain. The policy seam gains `domains(revision)`, each root that pins a domain with its digest, in order by name. The core's answer to `timber policy` carries them as `domains`, and the text shows them beneath the keeping time. No signer is named by a principal of a domain yet, and `[signers] key` stays a listing that no signer profile reads.
 
 - Not taken: the pinned domains inside `policy-for`'s answer. They belong to the repository's policy, not to one audience.
+
+This decision is the proposed claim `a-policy-root-names-a-trusted-roots-file-or-pins-a-trust-domain@a61dca3cc286`.
 
 ### 9. Tests and docs
 

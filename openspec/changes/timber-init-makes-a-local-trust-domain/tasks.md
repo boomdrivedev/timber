@@ -57,7 +57,7 @@ weir's move breaks (design 3).
 
 ## 8. The change's decisions in Boom
 
-- [ ] 8.1 Propose to Boom, with `boom propose` and the design's commit as provenance, the decisions `timber-init-takes-the-owners-key-files-asks-for-the-second-and-prints-the-pin` (design 7) and `a-policy-root-names-a-trusted-roots-file-or-pins-a-trust-domain` (design 8), each naming the path it did not take, and name each claim in its decision of `design.md` (design 10). Check: `boom show timber-init-takes-the-owners-key-files-asks-for-the-second-and-prints-the-pin` and `boom show a-policy-root-names-a-trusted-roots-file-or-pins-a-trust-domain`.
+- [x] 8.1 Propose to Boom, with `boom propose` and the design's commit as provenance, the decisions `timber-init-takes-the-owners-key-files-asks-for-the-second-and-prints-the-pin` (design 7) and `a-policy-root-names-a-trusted-roots-file-or-pins-a-trust-domain` (design 8), each naming the path it did not take, and name each claim in its decision of `design.md` (design 10). Check: `boom show timber-init-takes-the-owners-key-files-asks-for-the-second-and-prints-the-pin` and `boom show a-policy-root-names-a-trusted-roots-file-or-pins-a-trust-domain`.
 
 ## Workflow follow-up
 
