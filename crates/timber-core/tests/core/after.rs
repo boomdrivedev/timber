@@ -239,7 +239,7 @@ proptest! {
         let mut seams = fakes.seams();
         seams.signers.push(Box::new(KeyService { asked: asked.clone() }));
 
-        let answer = newest(&seams, &srv(), &lib(), &reporters).map(|counted| counted.newest);
+        let answer = newest(&seams, &srv(), &lib(), &reporters, None).map(|counted| counted.newest);
 
         let mut own: Vec<(usize, &(Applied, Newest))> = held
             .iter()
@@ -281,7 +281,7 @@ proptest! {
         prop_assert!(fakes.store.calls().is_empty(), "the store was asked");
 
         if !own.iter().any(|(_, (m, _))| m.by == By::Kms) {
-            let none = newest(&seams, &srv(), &lib(), &[]);
+            let none = newest(&seams, &srv(), &lib(), &[], None);
             let Err(SeamError::Absent(a)) = &none else {
                 panic!("a policy letting no signer report answered {none:?}")
             };
@@ -305,9 +305,9 @@ fn reports_the_keeper_answers_as_last_read_are_unreadable_naming_the_store_in_it
         },
     );
     let reporters = [named(DEPLOYER, &[ClaimKind::Report])];
-    assert!(newest(&fakes.seams(), &srv(), &lib(), &reporters).is_ok());
+    assert!(newest(&fakes.seams(), &srv(), &lib(), &reporters, None).is_ok());
     fakes.ledger.unreachable(WORDS);
-    match newest(&fakes.seams(), &srv(), &lib(), &reporters) {
+    match newest(&fakes.seams(), &srv(), &lib(), &reporters, None) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Ledger);
             assert!(u.what.contains("as last read"), "{}", u.what);

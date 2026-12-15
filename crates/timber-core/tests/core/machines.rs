@@ -445,3 +445,430 @@ mod other_checks {
         never_asked(&world);
     }
 }
+
+// Requirement: A machine's report counts by its standing key for its
+// instance, Requirement: A report counted through every machine names
+// its machine, Requirement: An installation no roster gives a machine
+// counts no machine's report, and Requirement: A count with no copy of
+// the pinned domain's ledger is unreadable
+mod count {
+    use p256::ecdsa::signature::Signer as _;
+    use p256::ecdsa::SigningKey;
+    use ssh_key::private::Ed25519Keypair;
+    use ssh_key::public::{EcdsaPublicKey, KeyData};
+    use ssh_key::{HashAlg, LineEnding, PrivateKey};
+    use timber_core::{kept_reports, newest, Counted, CountedMachine, Reported};
+    use timber_fakes::Fakes;
+    use timber_seams::{
+        ChannelName, ComponentName, Envelope, InstallationName, InstallationReport, Ledger, Record,
+        Revision, SeamError, SeamResult, Signature, Version, IN_TOTO,
+    };
+    use timber_verify::profiles::signer::host_key::{pae, HostKey, NAMESPACE as CLAIMS};
+    use timber_verify::profiles::signer::kms::Kms;
+
+    use super::*;
+
+    /// The moment the host key half tells a listing's `valid-before`
+    /// against.
+    const NOW: i64 = 1_800_000_000;
+
+    /// A machine's SSH key, made in the test from `seed`.
+    fn ssh_key(seed: u8) -> PrivateKey {
+        PrivateKey::from(Ed25519Keypair::from_seed(&[seed; 32]))
+    }
+
+    fn line_of(key: &PrivateKey) -> KeyLine {
+        KeyLine::new(key.public_key().to_openssh().unwrap())
+    }
+
+    /// A machine's key in KMS, made in the test from `seed`.
+    fn p256_key(seed: u8) -> SigningKey {
+        SigningKey::from_slice(&[seed; 32]).unwrap()
+    }
+
+    /// The public half of `key` as the ledger holds a KMS key's.
+    fn p256_line(key: &SigningKey) -> KeyLine {
+        let point = key.verifying_key().to_encoded_point(false);
+        KeyLine::new(
+            ssh_key::PublicKey::new(KeyData::Ecdsa(EcdsaPublicKey::NistP256(point)), "")
+                .to_openssh()
+                .unwrap(),
+        )
+    }
+
+    fn lib() -> ComponentName {
+        ComponentName::new("lib")
+    }
+
+    /// A report of `installation` of `lib` on 0.2.0's index.
+    fn report_of(installation: &str) -> Reported {
+        let index = Digest::of(b"0.2.0's index");
+        Reported {
+            installation: InstallationName::new(installation),
+            component: lib(),
+            channel: ChannelName::new("stable"),
+            version: Version::new("0.2.0"),
+            index: index.clone(),
+            runs: index,
+            converged_at: "2026-12-13T10:00:00Z".into(),
+            at: 1_799_000_000,
+        }
+    }
+
+    /// `report`'s claim in an envelope holding `signature` over it.
+    fn sealed(report: &Reported, sign: impl FnOnce(&[u8]) -> Signature) -> Envelope {
+        let payload = report.claim(Revision::new("4f2a9c1")).payload();
+        let signature = sign(&pae(IN_TOTO, &payload));
+        Envelope::signed(IN_TOTO, payload, signature)
+    }
+
+    /// `report` signed by the SSH key `key`, as a host key signs a claim.
+    fn ssh_signed(report: &Reported, key: &PrivateKey) -> Envelope {
+        sealed(report, |signed| Signature {
+            signer: SignerId::new("a machine"),
+            keyid: String::new(),
+            sig: key
+                .sign(CLAIMS, HashAlg::Sha512, signed)
+                .and_then(|sig| sig.to_pem(LineEnding::LF))
+                .unwrap()
+                .into_bytes(),
+            material: None,
+        })
+    }
+
+    /// `report` signed by the P-256 key `key`, as KMS signs one for `ARN`.
+    fn p256_signed(report: &Reported, key: &SigningKey) -> Envelope {
+        sealed(report, |signed| {
+            let sig: p256::ecdsa::Signature = key.sign(signed);
+            Signature {
+                signer: SignerId::new(ARN),
+                keyid: ARN.into(),
+                sig: sig.to_der().as_bytes().to_vec(),
+                material: None,
+            }
+        })
+    }
+
+    /// `envelope`, holding `report`, recorded through the keeper as an
+    /// apply records it.
+    fn kept(fakes: &Fakes, report: &Reported, envelope: &Envelope) {
+        fakes
+            .ledger
+            .record(&Record::Report(InstallationReport {
+                installation: report.installation.clone(),
+                component: report.component.clone(),
+                channel: report.channel.clone(),
+                index: report.index.clone(),
+                envelope: envelope.clone(),
+            }))
+            .unwrap();
+    }
+
+    /// The fakes whose domain ledger holds the owner's first entry and
+    /// `mac-1`'s and `mac-2`'s SSH keys; the first entry, `mac-1`'s and
+    /// `mac-2`'s.
+    fn domain() -> (Fakes, Entry, Entry, Entry) {
+        let fakes = Fakes::new();
+        let one = fakes.domain.holds(first(&owner(1)));
+        let mac_1 = fakes.domain.holds(registered(
+            &one,
+            "mac-1",
+            &line_of(&ssh_key(5)),
+            None,
+            None,
+            &one.head(),
+            &owner(1),
+        ));
+        let mac_2 = fakes.domain.holds(registered(
+            &one,
+            "mac-2",
+            &line_of(&ssh_key(6)),
+            None,
+            None,
+            &mac_1.head(),
+            &owner(1),
+        ));
+        (fakes, one, mac_1, mac_2)
+    }
+
+    /// The newest report of `installation` counted through `reporters`,
+    /// `machine` the one the roster gives it, over the fakes with the
+    /// verify crate's host key half and its KMS half, which reaches no
+    /// service, as the signers.
+    fn newest_of(
+        fakes: &Fakes,
+        installation: &str,
+        reporters: &[NamedSigner],
+        machine: Option<&Digest>,
+    ) -> SeamResult<Counted> {
+        let mut seams = fakes.seams();
+        seams.signers = vec![Box::new(HostKey::at(NOW)), Box::new(Kms)];
+        newest(
+            &seams,
+            &InstallationName::new(installation),
+            &lib(),
+            reporters,
+            machine,
+        )
+    }
+
+    /// The reports of `installation` the keeper holds, counted or not.
+    fn attached(fakes: &Fakes, installation: &str) -> usize {
+        kept_reports(&fakes.ledger, &InstallationName::new(installation), &lib())
+            .unwrap()
+            .0
+            .attached
+            .len()
+    }
+
+    /// What a count answers absent: what it names.
+    fn absent(answer: SeamResult<Counted>) -> String {
+        match answer {
+            Err(SeamError::Absent(a)) => a.what,
+            other => panic!("answered {other:?}, not absent"),
+        }
+    }
+
+    #[test]
+    fn the_machines_own_key_counts_its_report_through_every_machine_naming_it() {
+        let (fakes, one, mac_1, _) = domain();
+        let report = report_of("mac-1");
+        let envelope = ssh_signed(&report, &ssh_key(5));
+        kept(&fakes, &report, &envelope);
+        let counted = newest_of(
+            &fakes,
+            "mac-1",
+            &[every_machine_of(&one.leaf)],
+            Some(&mac_1.leaf),
+        )
+        .unwrap();
+        assert_eq!(counted.newest.claim, envelope.digest());
+        assert_eq!(counted.newest.report, report);
+        assert_eq!(counted.signer, SignerId::new("machines"));
+        assert_eq!(
+            counted.machine,
+            Some(CountedMachine {
+                name: "mac-1".into(),
+                id: mac_1.leaf.clone(),
+            })
+        );
+        let json = serde_json::to_value(&counted).unwrap();
+        assert_eq!(json["machine"]["name"], "mac-1");
+        assert_eq!(json["machine"]["id"], serde_json::json!(mac_1.leaf));
+    }
+
+    #[test]
+    fn another_machines_key_counts_the_report_for_nothing_and_it_stays_attached() {
+        let (fakes, one, mac_1, _) = domain();
+        let report = report_of("mac-1");
+        kept(&fakes, &report, &ssh_signed(&report, &ssh_key(6)));
+        let what = absent(newest_of(
+            &fakes,
+            "mac-1",
+            &[every_machine_of(&one.leaf)],
+            Some(&mac_1.leaf),
+        ));
+        assert!(what.contains("installation mac-1 of lib"), "{what}");
+        assert_eq!(attached(&fakes, "mac-1"), 1);
+    }
+
+    #[test]
+    fn a_revoked_keys_report_counts_for_nothing_and_stays_attached() {
+        let (fakes, one, mac_1, mac_2) = domain();
+        let report = report_of("mac-1");
+        kept(&fakes, &report, &ssh_signed(&report, &ssh_key(5)));
+        fakes.domain.holds(revoked(
+            &one,
+            "mac-1",
+            &line_of(&ssh_key(5)),
+            &mac_1.leaf,
+            &mac_2.head(),
+            &owner(1),
+        ));
+        let what = absent(newest_of(
+            &fakes,
+            "mac-1",
+            &[every_machine_of(&one.leaf)],
+            Some(&mac_1.leaf),
+        ));
+        assert!(what.contains("installation mac-1 of lib"), "{what}");
+        assert_eq!(attached(&fakes, "mac-1"), 1);
+    }
+
+    #[test]
+    fn a_key_whose_entry_counts_for_nothing_counts_the_report_for_nothing() {
+        let (fakes, one, mac_1, mac_2) = domain();
+        // mac-1's second key, registered by an entry no owner's key
+        // signed.
+        fakes.domain.holds(registered(
+            &one,
+            "mac-1",
+            &line_of(&ssh_key(7)),
+            None,
+            Some(&mac_1.leaf),
+            &mac_2.head(),
+            &owner(9),
+        ));
+        let report = report_of("mac-1");
+        kept(&fakes, &report, &ssh_signed(&report, &ssh_key(7)));
+        absent(newest_of(
+            &fakes,
+            "mac-1",
+            &[every_machine_of(&one.leaf)],
+            Some(&mac_1.leaf),
+        ));
+    }
+
+    #[test]
+    fn an_owners_key_counts_the_report_through_no_signer_of_every_machine() {
+        let (fakes, one, mac_1, _) = domain();
+        let report = report_of("mac-1");
+        let envelope = sealed(&report, |signed| Signature {
+            signer: SignerId::new("the owner"),
+            keyid: String::new(),
+            sig: owner(1).sign(CLAIMS, signed).unwrap().into_bytes(),
+            material: None,
+        });
+        kept(&fakes, &report, &envelope);
+        absent(newest_of(
+            &fakes,
+            "mac-1",
+            &[every_machine_of(&one.leaf)],
+            Some(&mac_1.leaf),
+        ));
+    }
+
+    #[test]
+    fn a_machines_key_in_a_key_service_counts_by_the_half_the_ledger_holds() {
+        let fakes = Fakes::new();
+        let one = fakes.domain.holds(first(&owner(1)));
+        let key = p256_key(7);
+        let mac_1 = fakes.domain.holds(registered(
+            &one,
+            "mac-1",
+            &p256_line(&key),
+            Some(ARN),
+            None,
+            &one.head(),
+            &owner(1),
+        ));
+        let report = report_of("mac-1");
+        let envelope = p256_signed(&report, &key);
+        kept(&fakes, &report, &envelope);
+        // The KMS half bound holds no client, no credential and no
+        // endpoint: no request can reach KMS.
+        let counted = newest_of(
+            &fakes,
+            "mac-1",
+            &[every_machine_of(&one.leaf)],
+            Some(&mac_1.leaf),
+        )
+        .unwrap();
+        assert_eq!(counted.newest.claim, envelope.digest());
+        assert_eq!(counted.signer, SignerId::new("machines"));
+        assert_eq!(counted.machine.map(|m| m.name), Some("mac-1".to_string()));
+    }
+
+    #[test]
+    fn a_machines_report_of_an_installation_no_roster_gives_it_is_absent_and_no_ledger_is_read() {
+        let fakes = Fakes::new();
+        let one = fakes.domain.holds(first(&owner(1)));
+        fakes.domain.holds(registered(
+            &one,
+            "deneb",
+            &line_of(&ssh_key(5)),
+            None,
+            None,
+            &one.head(),
+            &owner(1),
+        ));
+        let report = report_of("srv");
+        kept(&fakes, &report, &ssh_signed(&report, &ssh_key(5)));
+        let what = absent(newest_of(
+            &fakes,
+            "srv",
+            &[every_machine_of(&one.leaf)],
+            None,
+        ));
+        assert!(what.contains("installation srv of lib"), "{what}");
+        assert!(what.ends_with("no roster gives srv a machine"), "{what}");
+        assert!(
+            fakes.domain.calls().is_empty(),
+            "the host's ledger was read"
+        );
+    }
+
+    #[test]
+    fn another_reporter_beside_every_machine_counts_with_no_ledger_read() {
+        let (fakes, one, _, _) = domain();
+        let deployer = ssh_key(8);
+        let listed = NamedSigner {
+            id: SignerId::new("deployer"),
+            verified_by: line_of(&deployer).as_str().to_string(),
+            kinds: vec![ClaimKind::Report],
+            checks: vec![],
+            root: None,
+            machines: None,
+        };
+        let report = report_of("srv");
+        let envelope = ssh_signed(&report, &deployer);
+        kept(&fakes, &report, &envelope);
+        let counted =
+            newest_of(&fakes, "srv", &[listed, every_machine_of(&one.leaf)], None).unwrap();
+        assert_eq!(counted.newest.claim, envelope.digest());
+        assert_eq!(counted.signer, SignerId::new("deployer"));
+        assert_eq!(counted.machine, None);
+        assert_eq!(serde_json::to_value(&counted).unwrap().get("machine"), None);
+        assert!(
+            fakes.domain.calls().is_empty(),
+            "the host's ledger was read"
+        );
+    }
+
+    /// What a count answers unreadable: what it names and what it says.
+    fn unreadable(answer: SeamResult<Counted>) -> (String, String) {
+        match answer {
+            Err(SeamError::Unreadable(u)) => (u.what, u.said.unwrap_or_default()),
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+    }
+
+    #[test]
+    fn a_host_of_another_domain_is_unreadable_naming_both() {
+        let (fakes, one, mac_1, _) = domain();
+        let report = report_of("mac-1");
+        kept(&fakes, &report, &ssh_signed(&report, &ssh_key(5)));
+        let pinned = Digest::of(b"another domain's first entry");
+        let (what, said) = unreadable(newest_of(
+            &fakes,
+            "mac-1",
+            &[every_machine_of(&pinned)],
+            Some(&mac_1.leaf),
+        ));
+        assert!(what.contains("the signer machines"), "{what}");
+        assert!(what.contains("the root local"), "{what}");
+        assert!(what.contains(pinned.as_str()), "{what}");
+        assert!(said.contains(one.leaf.as_str()), "{said}");
+    }
+
+    #[test]
+    fn a_host_with_no_ledger_is_unreadable_saying_it_holds_no_copy() {
+        let fakes = Fakes::new();
+        let pinned = Digest::of(b"the local domain's first entry");
+        let report = report_of("mac-1");
+        kept(&fakes, &report, &ssh_signed(&report, &ssh_key(5)));
+        let (what, said) = unreadable(newest_of(
+            &fakes,
+            "mac-1",
+            &[every_machine_of(&pinned)],
+            Some(&Digest::of(b"mac-1's first key event")),
+        ));
+        assert!(what.contains("the signer machines"), "{what}");
+        assert!(what.contains("the root local"), "{what}");
+        assert!(what.contains(pinned.as_str()), "{what}");
+        assert_eq!(
+            said,
+            format!("the host holds no copy of the ledger of the domain {pinned}")
+        );
+    }
+}

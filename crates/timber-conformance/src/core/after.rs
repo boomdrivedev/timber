@@ -243,6 +243,7 @@ fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<
         &installation(name),
         &component(),
         &[reporter()],
+        None,
     )
     .map(|counted| counted.newest)
 }

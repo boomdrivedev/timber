@@ -971,6 +971,7 @@ fn runs(released: &Released, at: u64, claim: &Digest, read: Read) -> Runs {
         at,
         claim: claim.clone(),
         signer: SignerId::new(HOST),
+        machine: None,
         read,
     }
 }
