@@ -476,7 +476,7 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = reports_followed(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams, answer, refusing)
 }
 
 /// The move on reports `ask` names, its refusals of the whole act
@@ -550,7 +550,7 @@ fn reports_followed(
                 after,
                 &mut refusing,
             );
-            let moved = recorded(seams.ledger.as_ref(), moved, refusing);
+            let moved = recorded(seams, moved, refusing);
             (listed.channel.clone(), moved)
         })
         .collect();

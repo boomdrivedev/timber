@@ -162,7 +162,7 @@ pub fn follow_publish(
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = publish_followed(seams, history, ask, &mut refusing);
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams, answer, refusing)
 }
 
 /// The policy's move `ask` names, its refusals of the whole act
@@ -265,7 +265,7 @@ fn publish_followed(
                     )
                 })
                 .map(After::Promoted);
-            let answer = recorded(seams.ledger.as_ref(), answer, refusing);
+            let answer = recorded(seams, answer, refusing);
             Some((listed.channel, answer))
         })
         .collect();

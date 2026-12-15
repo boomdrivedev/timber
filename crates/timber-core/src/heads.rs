@@ -85,6 +85,22 @@ fn store_id(tree: &Tree) -> String {
     format!("{}_{}", tree.store, tree.drive)
 }
 
+/// The head of the store the binding's drive store keeps, written after
+/// one of the act's writes as the binding's heads sign it, at the
+/// moment its clock gives, its warning kept among the binding's: nothing
+/// where the binding signs no head. Each write of the drive store calls it
+/// once, after the write commits.
+pub fn after(seams: &Seams) -> Wrote {
+    let Some(signer) = &seams.heads.signer else {
+        return Wrote::Nothing;
+    };
+    let wrote = write(seams, signer, seams.heads.now());
+    if let Some(warning) = wrote.warning() {
+        seams.heads.left_out(warning.to_string());
+    }
+    wrote
+}
+
 /// The head of the store the binding's drive store keeps, written into
 /// the host's trust domain's ledger as signed by `identity`, the host's
 /// signer, at `at`, in seconds since the Unix epoch.
@@ -131,16 +147,24 @@ enum Written {
 }
 
 /// The ledger's entries and the domain they give; none where the ledger
-/// holds no domain whose first entry counts; a warning where the ledger
-/// cannot be read, naming the store as the drive store's tree names it.
+/// holds no domain whose first entry counts; where the ledger cannot be
+/// read, a warning naming the store as the drive store's tree names it,
+/// and none where the store holds no event, which leaves no head to write.
 fn read(seams: &Seams) -> Result<Option<(Vec<Entry>, Domain)>, HeadWarning> {
-    let entries = seams.domain.entries().map_err(|not| HeadWarning {
-        store: seams
-            .ledger
-            .tree()
-            .map_or_else(|_| "timber's store".to_string(), |tree| store_id(&tree)),
-        why: not.to_string(),
-    })?;
+    let entries = match seams.domain.entries() {
+        Ok(entries) => entries,
+        Err(not) => {
+            let store = match seams.ledger.tree() {
+                Ok(tree) => store_id(&tree),
+                Err(SeamError::Absent(_)) => return Ok(None),
+                Err(_) => "timber's store".to_string(),
+            };
+            return Err(HeadWarning {
+                store,
+                why: not.to_string(),
+            });
+        }
+    };
     match domain::read(&entries) {
         Ok(Some(domain)) => Ok(Some((entries, domain))),
         // No domain, or a first entry that counts for nothing: no domain

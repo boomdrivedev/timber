@@ -720,7 +720,7 @@ fn a_move_on_reports_judges_the_index_they_name_and_resolves_no_name() {
 /// The policy's move on a publish, `timber follow <version>`: each channel
 /// that follows each publish moved by the host's signer as one of its
 /// promoters, naming `ci` and the publish.
-mod on_publish {
+pub(crate) mod on_publish {
     use crate::world::{build_of, version_of, World, HOST, LANDING};
     use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
     use timber_fakes::{Fault, LedgerOp, PolicyOp, Recording, SignerOp, StoreOp, Times};
@@ -745,11 +745,11 @@ mod on_publish {
     }
 
     /// The host, whose key stands for main's CI job, as a promoter.
-    fn host() -> NamedSigner {
+    pub(crate) fn host() -> NamedSigner {
         named(HOST, &[ClaimKind::Provenance, ClaimKind::Promotion], &[])
     }
 
-    fn of(component: &str, name: &str) -> ChannelId {
+    pub(crate) fn of(component: &str, name: &str) -> ChannelId {
         ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
     }
 
@@ -779,7 +779,7 @@ mod on_publish {
 
     /// `channel` follows each publish, taking prereleases where
     /// `prereleases`, requires `claims` and is promoted by `promoters`.
-    fn follows(
+    pub(crate) fn follows(
         world: &World,
         channel: &ChannelId,
         prereleases: bool,
@@ -827,7 +827,7 @@ mod on_publish {
 
     /// `lib` published, `beta` following each publish under no claim of
     /// its own, the host its promoter.
-    fn beta_world() -> (World, Published) {
+    pub(crate) fn beta_world() -> (World, Published) {
         let (world, published) = published_in(World::new());
         follows(&world, &beta(), false, vec![], vec![host()]);
         (world, published)

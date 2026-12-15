@@ -46,6 +46,7 @@ use timber_seams::{
     Version, Why,
 };
 
+use crate::heads;
 use crate::notes::noted;
 use crate::{acted_reports, answer_json, declared, History, Landed, Reported, Tag, NOTES};
 
@@ -267,7 +268,10 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 seams
                     .ledger
                     .record(&Record::Report(report.clone()))
-                    .map(|()| RecordedAs::Recorded)
+                    .map(|()| {
+                        heads::after(seams);
+                        RecordedAs::Recorded
+                    })
             };
             (report, written)
         })
@@ -302,7 +306,10 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
         None => seams
             .ledger
             .record(&Record::Publish(entry.clone()))
-            .map(|()| RecordedAs::Recorded),
+            .map(|()| {
+                heads::after(seams);
+                RecordedAs::Recorded
+            }),
     }
 }
 

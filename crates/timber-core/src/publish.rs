@@ -57,6 +57,7 @@ use timber_seams::{
 
 use crate::cache::{cache_name, fill};
 use crate::carry::{self, Rooted};
+use crate::heads;
 use crate::notes::{self, Rendered};
 use crate::{
     answer_json, claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at,
@@ -233,7 +234,7 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
         component: ask.component.clone(),
         ..Refusing::of(Act::Publish, ask.at)
     };
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams, answer, refusing)
 }
 
 /// The publish `ask` names, its whole refusal unrecorded.
@@ -291,7 +292,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
                     version: Some(versioned.version.clone()),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(seams.ledger.as_ref(), run.component(&versioned), refusing);
+                let answer = recorded(seams, run.component(&versioned), refusing);
                 (versioned.component, answer)
             }
         })
@@ -319,6 +320,7 @@ fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
         &installations,
     );
     seams.ledger.record(&Record::Policy(policy.clone()))?;
+    heads::after(seams);
     Ok(policy)
 }
 
@@ -1091,6 +1093,7 @@ impl<'a> Run<'a> {
                 notes: notes.as_ref().map(|_| noted_of(versioned)),
                 link: Some(envelope),
             }))?;
+        heads::after(self.seams);
         Ok(Published::Version {
             component: component.name.clone(),
             version: versioned.version.clone(),

@@ -401,3 +401,245 @@ fn an_empty_store_writes_nothing() {
     assert_eq!(heads::write(&fakes.seams(), &host(), NOW), Wrote::Nothing);
     assert_eq!(fakes.domain.held(), held);
 }
+
+/// A head written after each write of an act: a publish, a member's
+/// signed move, the policy's move of two channels, a refusal, a record
+/// held already, and a head left out that the next write covers
+/// (store-heads: A head is written after each write to timber's store; A
+/// head that cannot be written leaves the act as recorded).
+mod after_each_write {
+    use timber_core::domain;
+    use timber_core::{
+        follow_publish, publish, rebuild, Ask, FollowPublish, RebuildAsk, RecordedAs,
+    };
+    use timber_fakes::{DomainOp, Fakes, Fault, Times, NOW};
+    use timber_seams::domain::{Entry, Heads, KeyEvent, StoreHead};
+    use timber_seams::{Branch, ComponentName, Ledger as _, SeamError, Seams, SignerId, Version};
+
+    use super::{deneb, owner, registered, signed, AT};
+    use crate::world::{self, World, HOST};
+
+    /// `fakes`' ledger made to hold the owner's first entry and the
+    /// machine `deneb`'s key, the signer signing notes with deneb's key.
+    fn with_domain(fakes: &Fakes) {
+        let key = owner();
+        let one = fakes.domain.holds(KeyEvent::First {
+            key: key.line(),
+            signature: signed(&key, &domain::domain_made(&key.line(), AT)),
+            at: AT.into(),
+        });
+        fakes.domain.holds(registered(&one, &deneb().line(), &one));
+        fakes.signer.note_with(deneb());
+    }
+
+    /// `fakes`' seams, each write's head signed as `signer` at the fakes'
+    /// moment.
+    fn seams(fakes: &Fakes, signer: &str) -> Seams {
+        let mut seams = fakes.seams();
+        seams.heads = Heads::new(Some(SignerId::new(signer)), || NOW);
+        seams
+    }
+
+    /// The store's head of `entry`, where it holds one.
+    fn head_of(entry: &Entry) -> Option<&StoreHead> {
+        match &entry.event {
+            KeyEvent::Head(head) => Some(head),
+            _ => None,
+        }
+    }
+
+    /// The ledger's last entry, a head of `timber_<drive>` at the size of
+    /// the drive store's log now, counted by the core's read.
+    fn last_is_the_head_now(fakes: &Fakes, drive: &str) {
+        let held = fakes.domain.held();
+        let last = held.last().expect("the ledger holds an entry");
+        let head = head_of(last).unwrap_or_else(|| panic!("the last entry is {last:?}"));
+        let tree = fakes.ledger.tree().unwrap();
+        assert_eq!(
+            (head.store.as_str(), head.drive.as_str(), head.size),
+            ("timber", drive, tree.size)
+        );
+        let read = domain::read(&held).unwrap().unwrap();
+        assert_eq!(
+            read.uncounted_heads,
+            [],
+            "a head written counts for nothing"
+        );
+        assert_eq!(
+            read.newest_head("timber", drive).map(|h| h.entry),
+            Some(last.number)
+        );
+    }
+
+    /// The number of heads the ledger holds.
+    fn heads_held(fakes: &Fakes) -> usize {
+        fakes
+            .domain
+            .held()
+            .iter()
+            .filter(|entry| head_of(entry).is_some())
+            .count()
+    }
+
+    #[test]
+    fn a_publish_leaves_the_head_of_its_store_last_in_the_ledger() {
+        let world = World::new();
+        with_domain(&world.fakes);
+        let seams = seams(&world.fakes, HOST);
+        let answer = publish(&seams, &world.history(), &world.ask_for("lib")).unwrap();
+        assert!(
+            answer.components.iter().all(|(_, a)| a.is_ok()),
+            "{answer:?}"
+        );
+        assert_eq!(seams.heads.warnings(), Vec::<String>::new());
+        last_is_the_head_now(&world.fakes, "local");
+        let size = world.fakes.ledger.tree().unwrap().size;
+        assert_eq!(
+            heads_held(&world.fakes) as u64,
+            size,
+            "a head after each write"
+        );
+    }
+
+    #[test]
+    fn a_members_signed_move_leaves_the_head_of_its_drives_store_last() {
+        let crate::ledger::Two { world, .. } = crate::ledger::two();
+        world.fakes.ledger.set_drive("d1");
+        with_domain(&world.fakes);
+        let seams = seams(&world.fakes, "gate");
+        let moved = world::person_moves(
+            &seams,
+            &world.history(),
+            &crate::ledger::ask(crate::ledger::to("0.2.0")),
+            world::CHUCK,
+        );
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(seams.heads.warnings(), Vec::<String>::new());
+        last_is_the_head_now(&world.fakes, "d1");
+    }
+
+    #[test]
+    fn the_policys_move_of_two_channels_writes_a_head_after_each_append() {
+        use crate::follow::on_publish::{beta_world, follows, host, of};
+        let (world, _) = beta_world();
+        follows(&world, &of("lib", "edge"), false, vec![], vec![host()]);
+        with_domain(&world.fakes);
+        let seams = seams(&world.fakes, HOST);
+        let before = heads_held(&world.fakes);
+        let followed = follow_publish(
+            &seams,
+            &world.history(),
+            &FollowPublish {
+                branch: Branch::new("main"),
+                component: Some(ComponentName::new("lib")),
+                version: Version::new("0.2.0"),
+                signer: SignerId::new(HOST),
+                at: NOW,
+            },
+        )
+        .unwrap();
+        let moved = followed.channels.iter().filter(|(_, a)| a.is_ok()).count();
+        assert_eq!(moved, 2, "{followed:?}");
+        assert_eq!(
+            heads_held(&world.fakes) - before,
+            2,
+            "a head after each channel's append"
+        );
+        last_is_the_head_now(&world.fakes, "local");
+    }
+
+    #[test]
+    fn a_refusal_recorded_leaves_the_head_of_the_store_after_it() {
+        let world = World::new();
+        with_domain(&world.fakes);
+        let seams = seams(&world.fakes, HOST);
+        let unlanded = world.repo.touch("feat: not landed", &["crates/lib"]);
+        let answer = publish(
+            &seams,
+            &world.history(),
+            &Ask {
+                revision: unlanded,
+                ..world.ask_for("lib")
+            },
+        );
+        assert!(matches!(answer, Err(SeamError::Refused(_))), "{answer:?}");
+        assert_eq!(world.fakes.ledger.refusals_recorded().len(), 1);
+        last_is_the_head_now(&world.fakes, "local");
+        assert_eq!(world.fakes.ledger.tree().unwrap().size, 1);
+    }
+
+    #[test]
+    fn a_record_held_already_writes_no_head() {
+        let world = World::new();
+        with_domain(&world.fakes);
+        let seams = seams(&world.fakes, HOST);
+        publish(&seams, &world.history(), &world.ask_for("lib")).unwrap();
+        let held = world.fakes.domain.held();
+        let rebuilt = rebuild(
+            &seams,
+            &world.history(),
+            &RebuildAsk {
+                branch: world.main.clone(),
+                revision: world.head.clone(),
+                store: world::store(),
+            },
+        )
+        .unwrap();
+        assert!(
+            rebuilt
+                .entries
+                .iter()
+                .all(|(_, written)| written == &Ok(RecordedAs::Held)),
+            "{rebuilt:?}"
+        );
+        assert_eq!(world.fakes.domain.held(), held, "the ledger took an entry");
+    }
+
+    #[test]
+    fn a_head_left_out_by_a_held_ledger_is_covered_by_the_next_write() {
+        let world = World::new();
+        with_domain(&world.fakes);
+        let seams = seams(&world.fakes, HOST);
+        let held = "another process holds the store at /state/timber/stores/ledger_local, and timber waited 30 seconds for it";
+        world.fakes.domain.fault(
+            DomainOp::Entries,
+            Fault::Unreadable(held.into()),
+            Times::UntilHealed,
+        );
+        let before = world.fakes.domain.held();
+        let first = publish(&seams, &world.history(), &world.ask_for("lib")).unwrap();
+        assert!(first.components.iter().all(|(_, a)| a.is_ok()), "{first:?}");
+        let warnings = seams.heads.warnings();
+        assert!(!warnings.is_empty(), "the publish warned of no head");
+        assert!(
+            warnings.iter().all(|w| w
+                .starts_with("the head of timber_local is not in the ledger: ")
+                && w.contains("ledger_local")),
+            "{warnings:?}"
+        );
+        assert_eq!(
+            world.fakes.domain.held(),
+            before,
+            "a held ledger took an entry"
+        );
+
+        world.fakes.domain.heal(DomainOp::Entries);
+        let unlanded = world.repo.touch("feat: not landed", &["crates/lib"]);
+        let refused = publish(
+            &seams,
+            &world.history(),
+            &Ask {
+                revision: unlanded,
+                ..world.ask_for("lib")
+            },
+        );
+        assert!(refused.is_err());
+        let now = world.fakes.domain.held();
+        assert_eq!(
+            now.len(),
+            before.len() + 1,
+            "the ledger took other than one entry"
+        );
+        last_is_the_head_now(&world.fakes, "local");
+    }
+}

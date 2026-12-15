@@ -26,11 +26,12 @@
 //! principal's key events. A store's [`Tree`], its size and root as its
 //! log gives them, is what the drive store answers for its head.
 
+use std::cell::RefCell;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Digest, SeamResult};
+use crate::{Digest, SeamResult, SignerId};
 
 text! {
     /// A public key as one OpenSSH line, its type and the base64 of its
@@ -209,6 +210,62 @@ impl Entry {
             number: self.number,
             leaf: self.leaf.clone(),
         }
+    }
+}
+
+/// What a binding keeps for the heads its act's writes leave in the
+/// ledger: the identity the host's signer signs a store's head as, none
+/// where the binding binds no signer for one; the binding's clock, which
+/// stamps each head with the moment it is written, so the core reads no
+/// clock; and the words of each head the act's writes left out, in order
+/// and each once, which the act's answer carries
+/// (each-store-writes-its-signed-head-into-the-ledger).
+#[derive(Debug)]
+pub struct Heads {
+    pub signer: Option<SignerId>,
+    clock: fn() -> u64,
+    left_out: RefCell<Vec<String>>,
+}
+
+impl Heads {
+    /// Heads signed as `signer`, each stamped by `clock`, in seconds since
+    /// the Unix epoch.
+    pub fn new(signer: Option<SignerId>, clock: fn() -> u64) -> Heads {
+        Heads {
+            signer,
+            clock,
+            left_out: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// Heads signed by no one, which a binding that writes no store keeps.
+    pub fn none() -> Heads {
+        Heads::new(None, || 0)
+    }
+
+    /// The moment now, by the binding's clock.
+    pub fn now(&self) -> u64 {
+        (self.clock)()
+    }
+
+    /// `words`, why a head is not in the ledger, kept once.
+    pub fn left_out(&self, words: impl Into<String>) {
+        let words = words.into();
+        let mut left_out = self.left_out.borrow_mut();
+        if !left_out.contains(&words) {
+            left_out.push(words);
+        }
+    }
+
+    /// The words of each head left out, in order.
+    pub fn warnings(&self) -> Vec<String> {
+        self.left_out.borrow().clone()
+    }
+}
+
+impl Default for Heads {
+    fn default() -> Self {
+        Heads::none()
     }
 }
 

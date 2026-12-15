@@ -30,6 +30,11 @@ pub struct Seams {
     /// only to count a report of an installation that a roster gives a
     /// machine (a-policy-signer-names-every-machine-of-its-domain-for-reports).
     pub domain: Box<dyn crate::domain::Ledger>,
+    /// The heads of the drive store the act's writes leave in the trust
+    /// domain's ledger: the identity they are signed as, the clock that
+    /// stamps them, and the words of each left out, which the act's answer
+    /// carries (each-store-writes-its-signed-head-into-the-ledger).
+    pub heads: crate::domain::Heads,
     pub signers: Vec<Box<dyn Signer>>,
     pub projections: BTreeMap<Ecosystem, Box<dyn Projection>>,
     pub targets: BTreeMap<TargetProfile, Box<dyn Target>>,

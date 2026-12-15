@@ -1137,6 +1137,9 @@ pub fn bind_in(
             // state folder, opened at its first read and never here, so a
             // command that reads no machine's key opens no ledger.
             domain: Box::new(profiles::domain::LocalLedger::at(&place.state)),
+            // Each write's head signed as the host's signer, stamped by the
+            // system's clock (each-store-writes-its-signed-head-into-the-ledger).
+            heads: timber_seams::domain::Heads::new(signing.map(Signing::signer), seconds_now),
             signers: match command {
                 For::Status | For::Prune => profiles::signer::unreaching(&instance),
                 _ => profiles::signer::bind(signing, &instance),
@@ -1303,4 +1306,12 @@ pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<
         &crate::profiles::ledger::drive::open::command_drive(drive)?,
         &KeeperPlace::of(&file, home.as_deref())?,
     )
+}
+
+/// The moment now by the system's clock, in seconds since the Unix epoch,
+/// which stamps each store's head.
+fn seconds_now() -> u64 {
+    crate::clock::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
