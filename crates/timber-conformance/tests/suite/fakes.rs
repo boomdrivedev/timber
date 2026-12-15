@@ -521,6 +521,80 @@ fn the_fake_trust_domain_ledger_keeps_the_ledgers_contract() {
     report.assert();
 }
 
+/// The fake ledger of a trust domain records every call, each with what
+/// it was given and what it answered: two appends, each after the head it
+/// read, and two reads that answer the same two entries; and a read that
+/// a test scripts unreadable, which answers the test's words (seam-fakes:
+/// The fake ledger of a trust domain keeps its entries in memory).
+mod domain_ledger {
+    use serde_json::json;
+    use timber_fakes::{DomainOp, FakeDomainLedger, Fault, Times};
+    use timber_seams::domain::{KeyEvent, Ledger as _};
+    use timber_seams::SeamError;
+
+    fn event(name: &str) -> KeyEvent {
+        KeyEvent::Unmapped { name: name.into() }
+    }
+
+    #[test]
+    fn two_entries_appended_and_read_twice_are_each_a_call_recorded() {
+        let ledger = FakeDomainLedger::new();
+        let one = ledger.append(None, &event("v2.One")).unwrap();
+        let two = ledger.append(Some(&one.head()), &event("v2.Two")).unwrap();
+        let first = ledger.entries().unwrap();
+        let second = ledger.entries().unwrap();
+        assert_eq!(first, [one.clone(), two.clone()]);
+        assert_eq!(first, second, "the second read answered otherwise");
+        assert_eq!((one.number, two.number), (1, 2));
+        assert_ne!(one.leaf, two.leaf);
+
+        let calls = ledger.calls();
+        let ops: Vec<DomainOp> = calls.iter().map(|call| call.op).collect();
+        assert_eq!(
+            ops,
+            [
+                DomainOp::Append,
+                DomainOp::Append,
+                DomainOp::Entries,
+                DomainOp::Entries
+            ]
+        );
+        assert_eq!(
+            calls[0].given,
+            json!({ "after": null, "event": event("v2.One") })
+        );
+        assert_eq!(
+            calls[1].given,
+            json!({ "after": one.head(), "event": event("v2.Two") })
+        );
+        assert_eq!(calls[0].answer, Ok(json!(one)));
+        assert_eq!(calls[1].answer, Ok(json!(two)));
+        for read in &calls[2..] {
+            assert_eq!(read.given, json!({}));
+            assert_eq!(read.answer, Ok(json!(first)));
+        }
+    }
+
+    #[test]
+    fn entries_scripted_unreadable_answer_the_tests_words_and_are_recorded() {
+        let ledger = FakeDomainLedger::new();
+        ledger.fault(
+            DomainOp::Entries,
+            Fault::Unreadable("the disk is gone".into()),
+            Times::Once,
+        );
+        let answer = ledger.entries();
+        let Err(SeamError::Unreadable(unreadable)) = &answer else {
+            panic!("the scripted ledger answered {answer:?}");
+        };
+        assert_eq!(unreadable.said.as_deref(), Some("the disk is gone"));
+        let calls = ledger.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].op, DomainOp::Entries);
+        assert_eq!(calls[0].answer, answer.map(|_| json!(null)));
+    }
+}
+
 /// The keys made in software sign as a security key signs, through
 /// weir-sign's signer of a person's act: a key made present gives a
 /// signature weir-sign's check takes, the same key made absent one it
