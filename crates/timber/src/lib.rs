@@ -118,9 +118,9 @@ pub enum Command {
     /// the version.
     Apply(commands::apply::ApplyArgs),
     /// The policy in force at the branch's landed head: what acceptance
-    /// and a layout require, how long cache entries are kept, and every
-    /// channel, the givens among them, with how each moves, its claims and
-    /// its promoters.
+    /// and a layout require, how long cache entries are kept, each trust
+    /// domain it pins, and every channel, the givens among them, with how
+    /// each moves, its claims and its promoters.
     Policy(commands::policy::PolicyArgs),
     /// Remove each cache entry pushed longer ago than the keeping time
     /// the policy gives at a landed revision, thirty days unless it says

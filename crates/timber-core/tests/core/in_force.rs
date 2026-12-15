@@ -8,9 +8,9 @@ use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForc
 use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
     Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, DeclaredInstallation, HeldChannel, Keeping, Policy, PolicyChannels,
-    PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source,
-    Why,
+    DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, Keeping, PinnedDomain, Policy,
+    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult, Seams, Source, Why,
 };
 
 /// The channel `name` of `component`, as the world declares components
@@ -230,7 +230,7 @@ impl Policy for OneUnreadable {
         self.inner.declarations(revision)
     }
 
-    fn domains(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
         self.inner.domains(revision)
     }
 }
@@ -303,4 +303,85 @@ fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
         );
         assert!(standing, "{op:?} took another part with it: {answer:?}");
     }
+}
+
+// Requirement: Policy shows the trust domains it pins
+
+/// The trust domains pinned are asked of the policy at the landed head,
+/// and answered as the policy answers them there: a domain the fake sets
+/// at the head's revision, and none where it sets one at another alone
+/// (a-policy-pins-its-trust-domain-by-its-first-entry; seam-fakes: The
+/// fake policy answers the domains a test sets).
+#[test]
+fn the_domains_pinned_are_asked_at_the_landed_head() {
+    let local = Digest::of(b"local's first entry");
+    let world = World::new();
+    declare(&world.fakes.policy);
+    world
+        .fakes
+        .policy
+        .pins_at(&world.head, "local", local.clone());
+    world
+        .fakes
+        .policy
+        .pins_at(&world.start, "old", Digest::of(b"another first entry"));
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(
+        answer.domains,
+        Ok(vec![PinnedDomain {
+            root: "local".into(),
+            domain: local.clone(),
+        }])
+    );
+    let asked_at: Vec<serde_json::Value> = world
+        .fakes
+        .policy
+        .calls()
+        .into_iter()
+        .filter(|c| c.op == PolicyOp::Domains)
+        .map(|c| c.given["revision"].clone())
+        .collect();
+    assert_eq!(asked_at, [serde_json::json!(world.head)]);
+    let json = answer_json(&Ok::<_, SeamError>(answer));
+    assert_eq!(
+        json["value"]["domains"],
+        serde_json::json!({ "answer": "ok", "value": [{ "root": "local", "domain": local }] }),
+        "{json}"
+    );
+
+    let world = World::new();
+    declare(&world.fakes.policy);
+    world.fakes.policy.pins_at(&world.start, "local", local);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(answer.domains, Ok(vec![]));
+    let json = answer_json(&Ok::<_, SeamError>(answer));
+    assert_eq!(
+        json["value"]["domains"],
+        serde_json::json!({ "answer": "ok", "value": [] }),
+        "{json}"
+    );
+}
+
+/// The pinned domains that cannot be read are unreadable in their words,
+/// and every other part stands
+/// (absent-refused-and-unreadable-are-three-answers).
+#[test]
+fn pinned_domains_that_cannot_be_read_leave_the_rest_standing() {
+    let world = World::new();
+    declare(&world.fakes.policy);
+    world.fakes.policy.fault(
+        PolicyOp::Domains,
+        Fault::Unreadable("[roots.local] names both".into()),
+        Times::Once,
+    );
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert!(
+        matches!(&answer.domains, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("[roots.local] names both")),
+        "{answer:?}"
+    );
+    assert_eq!(answer.acceptance, Ok(acceptance()));
+    assert!(
+        answer.cache.is_ok() && answer.channels.is_ok(),
+        "{answer:?}"
+    );
 }
