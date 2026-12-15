@@ -5,7 +5,12 @@
 //! than two keys sign as an owner
 //! (timber-manages-every-key-of-every-principal,
 //! a-key-event-counts-only-with-its-domains-proof,
-//! a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
+//! a-trust-domain-keeps-two-keys-that-sign-as-an-owner). Beneath each key
+//! it lists each change of it, with its entry, the time its entry writes
+//! and the fingerprint of the standing key whose signature made it count,
+//! which the same listing shows under its principal
+//! (every-member-sees-every-public-key-and-each-change,
+//! who-signed-is-read-from-the-key).
 //!
 //! `timber keys add --security-key <file> --key <file>` registers the
 //! owner's next security key, `timber keys add --machine <name>
@@ -27,18 +32,23 @@
 //!
 //! ```console
 //! $ timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab --key ~/.ssh/id_ed25519_sk
-//! registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 3
+//! registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 4
+//! $ timber keys revoke SHA256:Ef3… --key ~/.ssh/id_ecdsa_sk
+//! revoked ssh-ed25519 SHA256:Ef3… of machine deneb sha256:5a1f… at entry 5
 //! $ timber keys
 //! domain local sha256:9be0c1…
 //! owner sha256:9be0c1…
-//!   sk-ssh-ed25519@openssh.com          SHA256:Ab1…  entry 1
-//!   sk-ssh-ed25519@openssh.com          SHA256:Cd2…  entry 2
+//!   sk-ssh-ed25519@openssh.com          SHA256:Ab1…
+//!     registered  entry 1  2026-12-13T09:00:00Z  signed by SHA256:Ab1…
+//!   sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2…
+//!     registered  entry 2  2026-12-13T09:01:00Z  signed by SHA256:Ab1…
+//! machine deneb sha256:5a1f…
+//!   ssh-ed25519                         SHA256:Ef3…
+//!     registered  entry 3  2026-12-13T10:30:00Z  signed by SHA256:Ab1…
+//!     revoked     entry 5  2026-12-13T11:00:00Z  signed by SHA256:Cd2…
 //! machine deploy sha256:3c7d…
-//!   ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab  entry 3
-//! $ timber keys revoke SHA256:Cd2… --key ~/.ssh/id_ed25519_sk
-//! revoked sk-ssh-ed25519@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 4
-//! warning: one key signs as an owner; a lost key leaves no owner who can sign
-//!   add a second security key: timber keys add --security-key <file> --key <file>
+//!   ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
+//!     registered  entry 4  2026-12-13T10:40:00Z  signed by SHA256:Ab1…
 //! ```
 
 use std::io::{self, Write};
@@ -46,8 +56,8 @@ use std::path::PathBuf;
 
 use clap::{ArgGroup, Args, Subcommand};
 use timber_core::domain::{
-    add_machine_key, add_person_key, keys, revoke, Changed, Domain, HeldKey, Kind, Listed,
-    MachineKey, PrincipalKeys,
+    add_machine_key, add_person_key, keys, revoke, Changed, Domain, HeldKey, KeyChange,
+    KeyChangeKind, Kind, Listed, MachineKey, PrincipalKeys,
 };
 use timber_seams::domain::{KeyEvent, KeyLine, Ledger, Principal};
 use timber_seams::{utc, SeamError, SeamResult, Why};
@@ -284,20 +294,31 @@ fn render_listed(json: bool, answer: &SeamResult<Listed>, out: &mut dyn Write) -
 /// domain takes, a security key's of P-256.
 const TYPE_WIDTH: usize = "sk-ecdsa-sha2-nistp256@openssh.com".len();
 
-/// `key` on one line under its principal: its type, its fingerprint, a
-/// KMS key's ARN, the entry that registered it and any that revoked it.
+/// The width of a change's name in a listing: `registered`'s.
+const CHANGE_WIDTH: usize = "registered".len();
+
+/// `key` on one line under its principal: its type, its fingerprint and a
+/// KMS key's ARN.
 fn key_line(key: &HeldKey) -> String {
     let kind = timber_core::domain::key_type(&key.key);
     let kms = key
         .kms
         .as_ref()
-        .map_or_else(String::new, |arn| format!("aws kms {arn}  "));
-    let revoked = key
-        .revoked
-        .map_or_else(String::new, |at| format!(", revoked at entry {at}"));
+        .map_or_else(String::new, |arn| format!("  aws kms {arn}"));
+    format!("  {kind:<TYPE_WIDTH$}  {}{kms}", key.fingerprint)
+}
+
+/// `change` on one line beneath its key: which, its entry's number padded
+/// to `width`, the time its entry writes, and the fingerprint of the key
+/// that signed it.
+fn change_line(change: &KeyChange, width: usize) -> String {
+    let which = match change.change {
+        KeyChangeKind::Registered => "registered",
+        KeyChangeKind::Revoked => "revoked",
+    };
     format!(
-        "  {kind:<TYPE_WIDTH$}  {}  {kms}entry {}{revoked}",
-        key.fingerprint, key.registered
+        "    {which:<CHANGE_WIDTH$}  entry {:>width$}  {}  signed by {}",
+        change.entry, change.at, change.signed_by
     )
 }
 
@@ -311,14 +332,19 @@ fn principal_line(principal: &PrincipalKeys) -> String {
 }
 
 /// The domain as a person reads it: its digest, each principal, the owner
-/// first, with every key it holds or held, and each entry that counts for
-/// nothing with why.
+/// first, with every key it holds or held, each change of a key beneath
+/// it, its entry's number padded to the width of the ledger's head's, and
+/// each entry that counts for nothing with why.
 pub(crate) fn domain_text(out: &mut dyn Write, domain: &Domain) -> io::Result<()> {
     writeln!(out, "domain {ROOT} {}", domain.digest)?;
+    let width = domain.head.number.to_string().len();
     for principal in &domain.principals {
         writeln!(out, "{}", principal_line(principal))?;
         for key in &principal.keys {
             writeln!(out, "{}", key_line(key))?;
+            for change in &key.changes {
+                writeln!(out, "{}", change_line(change, width))?;
+            }
         }
     }
     for uncounted in &domain.uncounted {
@@ -362,6 +388,12 @@ mod tests {
     use clap::Parser;
 
     const AT: &str = "2026-12-13T09:00:00Z";
+
+    /// The times entries 2 to 5 write, each its own.
+    const AT_2: &str = "2026-12-13T09:01:00Z";
+    const AT_3: &str = "2026-12-13T10:30:00Z";
+    const AT_4: &str = "2026-12-13T10:40:00Z";
+    const AT_5: &str = "2026-12-13T11:00:00Z";
 
     /// The ARN of a key in KMS, of the published form.
     const ARN: &str = "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
@@ -413,32 +445,36 @@ mod tests {
         ledger
     }
 
-    /// The owner's second key `spare` added to `ledger`.
-    fn with_spare(ledger: &FakeDomainLedger) -> Entry {
-        let ask = ask_person_key(&domain_of(ledger), &owner().line(), &spare().line(), AT).unwrap();
-        held(ledger, &ask, &owner(), Some(&spare()))
+    /// The owner's second key `spare` added to `ledger`, its entry
+    /// written at `at` and signed by `by` and by `spare`.
+    fn with_spare(ledger: &FakeDomainLedger, at: &str, by: &SoftKey) -> Entry {
+        let ask = ask_person_key(&domain_of(ledger), &by.line(), &spare().line(), at).unwrap();
+        held(ledger, &ask, by, Some(&spare()))
     }
 
-    /// The machine `machine`'s key `key`, with `kms`, added to `ledger`.
+    /// The machine `machine`'s key `key`, with `kms`, added to `ledger`,
+    /// its entry written at `at` and signed by `by`.
     fn with_machine(
         ledger: &FakeDomainLedger,
         machine: &str,
         key: &KeyLine,
         kms: Option<&str>,
+        at: &str,
+        by: &SoftKey,
     ) -> Entry {
-        let ask =
-            ask_machine_key(&domain_of(ledger), &owner().line(), machine, key, kms, AT).unwrap();
-        held(ledger, &ask, &owner(), None)
+        let ask = ask_machine_key(&domain_of(ledger), &by.line(), machine, key, kms, at).unwrap();
+        held(ledger, &ask, by, None)
     }
 
-    /// The key whose fingerprint is `fingerprint` revoked in `ledger`.
-    fn revoked(ledger: &FakeDomainLedger, fingerprint: &str) -> Entry {
+    /// The key whose fingerprint is `fingerprint` revoked in `ledger`, its
+    /// entry written at `at` and signed by `by`.
+    fn revoked(ledger: &FakeDomainLedger, fingerprint: &str, at: &str, by: &SoftKey) -> Entry {
         let Revocation::Ask(ask) =
-            ask_revoke(&domain_of(ledger), &owner().line(), fingerprint, AT).unwrap()
+            ask_revoke(&domain_of(ledger), &by.line(), fingerprint, at).unwrap()
         else {
             panic!("the key was revoked already");
         };
-        held(ledger, &ask, &owner(), None)
+        held(ledger, &ask, by, None)
     }
 
     fn ran(ledger: &FakeDomainLedger, json: bool) -> (i32, String) {
@@ -486,18 +522,66 @@ mod tests {
     }
 
     /// `key`'s line in a listing, as `timber keys` prints it.
-    fn listed(kind: &str, fingerprint: &str, rest: &str) -> String {
-        format!("  {kind:<34}  {fingerprint}  {rest}\n")
+    fn listed(kind: &str, fingerprint: &str) -> String {
+        format!("  {kind:<34}  {fingerprint}\n")
+    }
+
+    /// A change's line beneath its key, as `timber keys` prints it over a
+    /// ledger whose head's number is one digit: `which`, at `entry`,
+    /// written at `at`, signed by `by`.
+    fn change(which: &str, entry: u64, at: &str, by: &SoftKey) -> String {
+        format!(
+            "    {which:<10}  entry {entry}  {at}  signed by {}\n",
+            fingerprint(by)
+        )
+    }
+
+    /// A change as `timber keys --json` names it.
+    fn change_json(which: &str, entry: u64, at: &str, by: &SoftKey) -> Value {
+        serde_json::json!({
+            "change": which,
+            "entry": entry,
+            "at": at,
+            "signed_by": fingerprint(by),
+        })
+    }
+
+    /// The key whose fingerprint is `of` in the JSON `printed`.
+    fn key_json(printed: &str, of: &str) -> Value {
+        let document: Value = serde_json::from_str(printed).unwrap();
+        document["value"]["domain"]["principals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|principal| principal["keys"].as_array().unwrap())
+            .find(|key| key["fingerprint"] == of)
+            .cloned()
+            .unwrap_or_else(|| panic!("no key {of} in {printed}"))
+    }
+
+    /// The owner's keys `owner` at entry 1 and `spare` at entry 2, the
+    /// machine `deneb`'s key at entry 3 and `deploy`'s KMS key at entry
+    /// 4, each written at its own time and signed by `owner`.
+    fn four_keys() -> (FakeDomainLedger, Entry, Entry) {
+        let ledger = made();
+        with_spare(&ledger, AT_2, &owner());
+        let three = with_machine(&ledger, "deneb", &deneb().line(), None, AT_3, &owner());
+        let four = with_machine(
+            &ledger,
+            "deploy",
+            &KeyLine::new(KMS_KEY),
+            Some(ARN),
+            AT_4,
+            &owner(),
+        );
+        (ledger, three, four)
     }
 
     // Requirement: timber keys lists every key of every principal
 
     #[test]
     fn timber_keys_lists_the_owner_and_each_machine_with_every_key() {
-        let ledger = made();
-        with_spare(&ledger);
-        let three = with_machine(&ledger, "deneb", &deneb().line(), None);
-        let four = with_machine(&ledger, "deploy", &KeyLine::new(KMS_KEY), Some(ARN));
+        let (ledger, three, four) = four_keys();
         let (code, printed) = ran(&ledger, false);
         assert_eq!(code, 0, "{printed}");
         let digest = ledger.held()[0].leaf.to_string();
@@ -507,47 +591,282 @@ mod tests {
             [
                 format!("domain local {digest}\n"),
                 format!("owner {digest}\n"),
-                listed(
-                    "sk-ssh-ed25519@openssh.com",
-                    &fingerprint(&owner()),
-                    "entry 1"
-                ),
-                listed(
-                    "sk-ecdsa-sha2-nistp256@openssh.com",
-                    &fingerprint(&spare()),
-                    "entry 2"
-                ),
+                listed("sk-ssh-ed25519@openssh.com", &fingerprint(&owner())),
+                change("registered", 1, AT, &owner()),
+                listed("sk-ecdsa-sha2-nistp256@openssh.com", &fingerprint(&spare())),
+                change("registered", 2, AT_2, &owner()),
                 format!("machine deneb {}\n", three.leaf),
-                listed("ssh-ed25519", &fingerprint(&deneb()), "entry 3"),
+                listed("ssh-ed25519", &fingerprint(&deneb())),
+                change("registered", 3, AT_3, &owner()),
                 format!("machine deploy {}\n", four.leaf),
-                listed(
-                    "ecdsa-sha2-nistp256",
-                    &kms,
-                    &format!("aws kms {ARN}  entry 4")
-                ),
+                format!("  {:<34}  {kms}  aws kms {ARN}\n", "ecdsa-sha2-nistp256"),
+                change("registered", 4, AT_4, &owner()),
             ]
             .concat()
         );
+        assert!(
+            printed.lines().all(|line| !line.ends_with(' ')),
+            "{printed}"
+        );
     }
 
+    // Requirement: timber keys lists each change of a key with its time
+    // and its signer
+
+    /// The machine `deneb`'s key registered at entry 3 by `owner` and
+    /// revoked at entry 5 by `spare` (principal-keys: A key registered
+    /// and revoked).
     #[test]
     fn a_revoked_key_is_listed_with_the_entry_that_revoked_it() {
-        let ledger = made();
-        with_spare(&ledger);
-        with_machine(&ledger, "deneb", &deneb().line(), None);
-        with_machine(&ledger, "deploy", &KeyLine::new(KMS_KEY), Some(ARN));
-        let five = revoked(&ledger, &fingerprint(&deneb()));
+        let (ledger, _, _) = four_keys();
+        let five = revoked(&ledger, &fingerprint(&deneb()), AT_5, &spare());
         assert_eq!(five.number, 5);
         let (code, printed) = ran(&ledger, false);
         assert_eq!(code, 0, "{printed}");
         assert!(
-            printed.contains(&listed(
-                "ssh-ed25519",
-                &fingerprint(&deneb()),
-                "entry 3, revoked at entry 5"
+            printed.contains(
+                &[
+                    listed("ssh-ed25519", &fingerprint(&deneb())),
+                    change("registered", 3, AT_3, &owner()),
+                    change("revoked", 5, AT_5, &spare()),
+                ]
+                .concat()
+            ),
+            "{printed}"
+        );
+    }
+
+    /// The owner's key `spare`, registered at entry 2 and revoked by no
+    /// entry, has one line beneath it (principal-keys: A standing key).
+    #[test]
+    fn a_standing_key_is_listed_with_its_registration_alone() {
+        let (ledger, _, _) = four_keys();
+        let (code, printed) = ran(&ledger, false);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed.contains(
+                &[
+                    listed("sk-ecdsa-sha2-nistp256@openssh.com", &fingerprint(&spare())),
+                    change("registered", 2, AT_2, &owner()),
+                    "machine deneb ".to_string(),
+                ]
+                .concat()
+            ),
+            "{printed}"
+        );
+        assert!(!printed.contains("revoked"), "{printed}");
+    }
+
+    #[test]
+    fn an_entry_is_padded_to_the_width_of_the_ledgers_head() {
+        let ledger = made();
+        with_spare(&ledger, AT_2, &owner());
+        for n in 3..=10_u8 {
+            let name = format!("m{n}");
+            let key = SoftKey::new(SoftType::Plain, n + 10);
+            with_machine(&ledger, &name, &key.line(), None, AT_3, &owner());
+        }
+        let (code, printed) = ran(&ledger, false);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed.contains(&format!(
+                "    registered  entry  1  {AT}  signed by {}\n",
+                fingerprint(&owner())
             )),
             "{printed}"
         );
+        assert!(
+            printed.contains(&format!(
+                "    registered  entry 10  {AT_3}  signed by {}\n",
+                fingerprint(&owner())
+            )),
+            "{printed}"
+        );
+    }
+
+    // Requirement: timber keys --json names each change of a key
+
+    /// `deneb`'s key names `registered` 3 and `revoked` 5, and its two
+    /// changes (principal-keys: The changes of a revoked key).
+    #[test]
+    fn the_json_names_the_changes_of_a_revoked_key() {
+        let (ledger, _, _) = four_keys();
+        revoked(&ledger, &fingerprint(&deneb()), AT_5, &spare());
+        let (code, printed) = ran(&ledger, true);
+        assert_eq!(code, 0, "{printed}");
+        let key = key_json(&printed, &fingerprint(&deneb()));
+        assert_eq!(key["registered"], 3);
+        assert_eq!(key["revoked"], 5);
+        assert_eq!(
+            key["changes"],
+            serde_json::json!([
+                change_json("registered", 3, AT_3, &owner()),
+                change_json("revoked", 5, AT_5, &spare()),
+            ])
+        );
+    }
+
+    /// The owner's key of a domain that `timber init` made names its
+    /// registration at entry 1 and no revocation (principal-keys: The
+    /// changes of a standing key).
+    #[test]
+    fn the_json_names_the_one_change_of_a_standing_key() {
+        let ledger = made();
+        let (code, printed) = ran(&ledger, true);
+        assert_eq!(code, 0, "{printed}");
+        let key = key_json(&printed, &fingerprint(&owner()));
+        assert_eq!(key["registered"], 1);
+        assert_eq!(key["revoked"], Value::Null);
+        assert_eq!(
+            key["changes"],
+            serde_json::json!([change_json("registered", 1, AT, &owner())])
+        );
+    }
+
+    // Requirement: A change's signer is the standing key its signature
+    // counted by
+
+    /// The registration of `timber init`'s key names its own fingerprint
+    /// (principal-keys: The domain's first entry).
+    #[test]
+    fn the_first_entrys_key_names_itself_as_its_signer() {
+        let ledger = made();
+        let (code, printed) = ran(&ledger, false);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed.contains(&change("registered", 1, AT, &owner())),
+            "{printed}"
+        );
+        let (_, printed) = ran(&ledger, true);
+        assert_eq!(
+            key_json(&printed, &fingerprint(&owner()))["changes"][0]["signed_by"],
+            fingerprint(&owner()).as_str()
+        );
+    }
+
+    /// `timber keys add --security-key spare --key owner` names `owner` as
+    /// the signer of `spare`'s registration, and not `spare`, whose own
+    /// signature shows only that the owner holds it (principal-keys: A
+    /// person's later key).
+    #[test]
+    fn a_persons_later_key_names_the_owner_key_that_signed_it() {
+        let (ledger, keys) = (made(), soft_keys());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--security-key",
+                "spare",
+                "--key",
+                "owner",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        let (_, printed) = ran(&ledger, false);
+        let spares = listed("sk-ecdsa-sha2-nistp256@openssh.com", &fingerprint(&spare()));
+        let line = printed
+            .split_once(&spares)
+            .and_then(|(_, beneath)| beneath.lines().next())
+            .unwrap_or_else(|| panic!("no change beneath spare in {printed}"));
+        assert!(line.starts_with("    registered  entry 2  "), "{line}");
+        assert!(
+            line.ends_with(&format!("  signed by {}", fingerprint(&owner()))),
+            "{line}"
+        );
+        let (_, printed) = ran(&ledger, true);
+        let changes = &key_json(&printed, &fingerprint(&spare()))["changes"];
+        assert_eq!(changes.as_array().map(Vec::len), Some(1), "{changes}");
+        assert_eq!(changes[0]["signed_by"], fingerprint(&owner()).as_str());
+        assert_ne!(changes[0]["signed_by"], fingerprint(&spare()).as_str());
+    }
+
+    /// `timber keys revoke <spare> --key spare` names `spare` as the
+    /// signer of its own revocation (principal-keys: A key that signs its
+    /// own revocation).
+    #[test]
+    fn a_key_that_signs_its_own_revocation_names_itself() {
+        let (ledger, keys) = (made(), soft_keys());
+        with_spare(&ledger, AT_2, &owner());
+        let lost = fingerprint(&spare());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &["timber", "keys", "revoke", &lost, "--key", "spare"],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        let (_, printed) = ran(&ledger, false);
+        assert!(
+            printed.contains(&format!(
+                "{}    revoked     entry 3  ",
+                change("registered", 2, AT_2, &owner())
+            )),
+            "{printed}"
+        );
+        assert!(
+            printed.contains(&format!("  signed by {lost}\n")),
+            "{printed}"
+        );
+        let (_, printed) = ran(&ledger, true);
+        let changes = &key_json(&printed, &lost)["changes"];
+        assert_eq!(changes[1]["change"], "revoked");
+        assert_eq!(changes[1]["entry"], 3);
+        assert_eq!(changes[1]["signed_by"], lost.as_str());
+    }
+
+    /// `timber keys add --machine deneb --ssh-key deneb.pub --key spare`
+    /// names `spare`, the owner's second key, as the signer of `deneb`'s
+    /// registration (principal-keys: A machine's key registered by the
+    /// owner's second key).
+    #[test]
+    fn a_machines_key_registered_by_the_owners_second_key_names_it() {
+        let (ledger, keys) = (made(), soft_keys());
+        with_spare(&ledger, AT_2, &owner());
+        let files = tempfile::tempdir().unwrap();
+        let file = public_file(&files, "deneb.pub", &deneb());
+        let (code, printed) = ran_with(
+            &ledger,
+            &keys,
+            &no_kms,
+            &[
+                "timber",
+                "keys",
+                "add",
+                "--machine",
+                "deneb",
+                "--ssh-key",
+                &file,
+                "--key",
+                "spare",
+            ],
+            false,
+        );
+        assert_eq!(code, 0, "{printed}");
+        let (_, printed) = ran(&ledger, false);
+        let beneath = printed
+            .split_once(&listed("ssh-ed25519", &fingerprint(&deneb())))
+            .map(|(_, beneath)| beneath)
+            .unwrap_or_else(|| panic!("no deneb key in {printed}"));
+        assert!(
+            beneath.starts_with("    registered  entry 3  "),
+            "{printed}"
+        );
+        assert!(
+            beneath
+                .lines()
+                .next()
+                .is_some_and(|line| line.ends_with(&format!("signed by {}", fingerprint(&spare())))),
+            "{printed}"
+        );
+        let (_, printed) = ran(&ledger, true);
+        let changes = &key_json(&printed, &fingerprint(&deneb()))["changes"];
+        assert_eq!(changes[0]["signed_by"], fingerprint(&spare()).as_str());
     }
 
     /// The head of `timber_local` at size 3, its entry's root `root`, its
@@ -584,8 +903,8 @@ mod tests {
     #[test]
     fn timber_keys_lists_no_head_counted_or_not() {
         let ledger = made();
-        with_spare(&ledger);
-        with_machine(&ledger, "deneb", &deneb().line(), None);
+        with_spare(&ledger, AT, &owner());
+        with_machine(&ledger, "deneb", &deneb().line(), None, AT, &owner());
         let (_, text) = ran(&ledger, false);
         let (_, json) = ran(&ledger, true);
         ledger.holds(store_head([3; 32], [3; 32], &deneb()));
@@ -639,6 +958,21 @@ mod tests {
             "{printed}"
         );
         assert!(!printed.contains("machine deneb"), "{printed}");
+        assert!(!printed.contains("  entry 2  "), "{printed}");
+        let (code, printed) = ran(&ledger, true);
+        assert_eq!(code, 0, "{printed}");
+        let document: Value = serde_json::from_str(&printed).unwrap();
+        let domain = &document["value"]["domain"];
+        assert_eq!(domain["uncounted"][0]["entry"], 2);
+        let at_two = domain["principals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|principal| principal["keys"].as_array().unwrap())
+            .flat_map(|key| key["changes"].as_array().unwrap())
+            .filter(|change| change["entry"] == 2)
+            .count();
+        assert_eq!(at_two, 0, "{printed}");
     }
 
     // Requirement: timber keys answers every key as JSON on request
@@ -646,7 +980,7 @@ mod tests {
     #[test]
     fn timber_keys_answers_one_document_naming_every_principal_and_key() {
         let ledger = made();
-        let two = with_machine(&ledger, "deneb", &deneb().line(), None);
+        let two = with_machine(&ledger, "deneb", &deneb().line(), None, AT_2, &owner());
         let (code, printed) = ran(&ledger, true);
         assert_eq!(code, 0, "{printed}");
         let document: Value = serde_json::from_str(&printed).unwrap();
@@ -665,11 +999,20 @@ mod tests {
         );
         assert_eq!(principals[0]["keys"][0]["registered"], 1);
         assert_eq!(principals[0]["keys"][0]["revoked"], Value::Null);
+        assert_eq!(
+            principals[0]["keys"][0]["changes"],
+            serde_json::json!([change_json("registered", 1, AT, &owner())])
+        );
         assert_eq!(principals[1]["kind"], "machine");
         assert_eq!(principals[1]["name"], "deneb");
         assert_eq!(principals[1]["id"], two.leaf.as_str());
         assert_eq!(principals[1]["keys"][0]["key"], deneb().line().as_str());
         assert_eq!(principals[1]["keys"][0]["registered"], 2);
+        assert_eq!(principals[1]["keys"][0]["revoked"], Value::Null);
+        assert_eq!(
+            principals[1]["keys"][0]["changes"],
+            serde_json::json!([change_json("registered", 2, AT_2, &owner())])
+        );
         assert_eq!(value["domain"]["uncounted"], serde_json::json!([]));
         assert_eq!(value["warning"], ONE_KEY_SIGNS);
     }
@@ -677,7 +1020,7 @@ mod tests {
     #[test]
     fn the_printed_json_is_the_cores_answer_value_for_value() {
         let ledger = made();
-        with_machine(&ledger, "deneb", &deneb().line(), None);
+        with_machine(&ledger, "deneb", &deneb().line(), None, AT, &owner());
         let (_, printed) = ran(&ledger, true);
         let printed: Value = serde_json::from_str(&printed).unwrap();
         assert_eq!(printed, answer_json(&keys(&ledger)));
@@ -710,7 +1053,7 @@ mod tests {
             ),
             "{one}"
         );
-        with_spare(&ledger);
+        with_spare(&ledger, AT, &owner());
         let (code, two) = ran(&ledger, false);
         assert_eq!(code, 0, "{two}");
         assert!(!two.contains("warning"), "{two}");
@@ -738,7 +1081,7 @@ mod tests {
     fn made_with(machines: &[(&str, &SoftKey)]) -> FakeDomainLedger {
         let ledger = made();
         for (machine, key) in machines {
-            with_machine(&ledger, machine, &key.line(), None);
+            with_machine(&ledger, machine, &key.line(), None, AT, &owner());
         }
         ledger
     }
@@ -819,7 +1162,7 @@ mod tests {
     #[test]
     fn keys_add_refuses_a_third_owner_key_asking_no_key() {
         let ledger = made();
-        with_spare(&ledger);
+        with_spare(&ledger, AT, &owner());
         let (before, keys) = (ledger.held(), soft_keys());
         let ran = ran_with(
             &ledger,
@@ -903,8 +1246,8 @@ mod tests {
     #[test]
     fn a_revoked_key_added_again_is_refused_naming_its_entries() {
         let ledger = made();
-        with_spare(&ledger);
-        revoked(&ledger, &fingerprint(&spare()));
+        with_spare(&ledger, AT, &owner());
+        revoked(&ledger, &fingerprint(&spare()), AT, &owner());
         let (before, keys) = (ledger.held(), soft_keys());
         let ran = ran_with(
             &ledger,
@@ -1031,7 +1374,9 @@ mod tests {
         assert_eq!(deploy.keys[0].kms.as_deref(), Some(STAND_IN_ARN));
         let (_, listing) = ran(&ledger, false);
         assert!(
-            listing.contains(&format!("aws kms {STAND_IN_ARN}  entry 2")),
+            listing.contains(&format!(
+                "aws kms {STAND_IN_ARN}\n    registered  entry 2  "
+            )),
             "{listing}"
         );
     }
@@ -1159,7 +1504,7 @@ mod tests {
     #[test]
     fn the_owner_revokes_a_lost_key_and_a_machines_key() {
         let ledger = made_with(&[("deneb", &deneb())]);
-        with_spare(&ledger);
+        with_spare(&ledger, AT, &owner());
         let keys = soft_keys();
         let lost = fingerprint(&spare());
         let (code, printed) = ran_with(
@@ -1202,7 +1547,10 @@ mod tests {
         assert_eq!(domain.machine("deneb").unwrap().keys[0].revoked, Some(5));
         let (_, listing) = ran(&ledger, false);
         assert!(
-            listing.contains(&format!("{lost}  entry 3, revoked at entry 4")),
+            listing.contains(&format!(
+                "{lost}\n{}    revoked     entry 4  ",
+                change("registered", 3, AT, &owner())
+            )),
             "{listing}"
         );
     }
@@ -1239,7 +1587,7 @@ mod tests {
     #[test]
     fn a_key_revoked_twice_names_its_revocation_and_one_never_held_is_absent() {
         let ledger = made_with(&[("deneb", &deneb())]);
-        revoked(&ledger, &fingerprint(&deneb()));
+        revoked(&ledger, &fingerprint(&deneb()), AT, &owner());
         let (before, keys) = (ledger.held(), soft_keys());
         let (code, printed) = ran_with(
             &ledger,
