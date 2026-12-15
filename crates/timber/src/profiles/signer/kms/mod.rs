@@ -403,4 +403,11 @@ impl Signer for Kms {
     fn reads(&self, listing: &NamedSigner) -> bool {
         half::Kms.reads(listing)
     }
+
+    /// A key in KMS is a P-256 key, which signs no C2SP note: a note's
+    /// key and its sign are refused naming it, and no key service is
+    /// reached (each-store-writes-its-signed-head-into-the-ledger).
+    fn key_kind(&self) -> String {
+        "ecdsa-sha2-nistp256".into()
+    }
 }

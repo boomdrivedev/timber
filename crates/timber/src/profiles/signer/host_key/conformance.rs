@@ -122,6 +122,10 @@ impl SignerRig for HostKeyRig {
         self.listed(&SignerId::new("a stranger"), &self.stranger)
     }
 
+    fn signs_notes(&self) -> bool {
+        true
+    }
+
     fn no_identity(&self) {
         fs::remove_file(&self.path).expect("the key file removed");
     }

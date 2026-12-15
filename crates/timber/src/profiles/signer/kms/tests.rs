@@ -342,3 +342,31 @@ fn a_carried_public_half_reaches_no_kms() {
     }
     assert_eq!(sent(&count), 0, "a request reached the stand-in");
 }
+
+// Requirement: The signer signs a note
+
+/// A key in KMS is a P-256 key: each kind of the profile refuses a note's
+/// key and its sign naming `ecdsa-sha2-nistp256`, and none reaches the
+/// stand-in.
+#[test]
+fn a_note_is_refused_naming_the_key_as_ecdsa_and_reaches_no_service() {
+    let (reach, count) = counting();
+    let fleet = timber_seams::SignerId::new("fleet");
+    let text = "boomdrive.dev/timber/d1\n3\nbQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=\n";
+    for profile in every_kind(|| reach.clone()) {
+        let answers = [
+            profile.note_key(&fleet).map(|_| ()),
+            profile.sign_note(&fleet, text).map(|_| ()),
+        ];
+        for answer in answers {
+            match answer {
+                Err(timber_seams::SeamError::Refused(r)) => {
+                    let said = r.said.unwrap_or_default();
+                    assert!(said.contains("ecdsa-sha2-nistp256"), "{said}");
+                }
+                other => panic!("a note of a key in KMS answered {other:?}"),
+            }
+        }
+    }
+    assert_eq!(sent(&count), 0, "a request reached the stand-in");
+}

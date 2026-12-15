@@ -16,6 +16,13 @@
 //! it signs, with its public half beside it as a policy lists it
 //! (the-host-binds-its-seams-in-one-file). A host that only verifies
 //! binds it with neither, and signs nothing.
+//!
+//! The key signs a note too, a store's head, as the bound identity alone:
+//! a C2SP signed note with one Ed25519 signature under the key name of
+//! the note's first line, read at the moment of use and refused as sign
+//! refuses a key, and its note key is the key file's public half. The
+//! given key is never made for a note
+//! (each-store-writes-its-signed-head-into-the-ledger).
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -26,6 +33,7 @@ use std::time::UNIX_EPOCH;
 
 use ssh_key::rand_core::{OsRng, RngCore};
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
+use timber_seams::domain::KeyLine;
 use timber_seams::{
     Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
     Why, IN_TOTO,
@@ -137,6 +145,47 @@ impl HostKey {
     /// the system clock's now.
     fn half(&self) -> half::HostKey {
         half::HostKey::at(self.now.unwrap_or_else(now))
+    }
+
+    /// The key bound to sign as `identity`, for a note: absent naming
+    /// `identity` where no key is bound or it is another identity's, no
+    /// file touched. The given key is never made for a note.
+    fn bound_as(&self, identity: &SignerId, source: &Source) -> SeamResult<&Signing> {
+        let Some(signing) = &self.signing else {
+            return Err(SeamError::absent(
+                source,
+                format!(
+                    "identity {identity}: no identity is at hand, since this host binds no key"
+                ),
+            ));
+        };
+        if identity != &signing.signer {
+            return Err(SeamError::absent(source, format!("identity {identity}")));
+        }
+        Ok(signing)
+    }
+}
+
+/// The signer of one note: its key name, its key id, and the host key's
+/// Ed25519 secret, held only while the note is signed.
+struct NoteSigner {
+    name: String,
+    id: u32,
+    key: ed25519_dalek::SigningKey,
+}
+
+impl signed_note::Signer for NoteSigner {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn key_id(&self) -> u32 {
+        self.id
+    }
+
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, ed25519_dalek::SignatureError> {
+        use ed25519_dalek::Signer as _;
+        Ok(self.key.sign(message).to_vec())
     }
 }
 
@@ -367,6 +416,73 @@ impl Signer for HostKey {
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
     fn reads(&self, listing: &NamedSigner) -> bool {
         half::HostKey::at(0).reads(listing)
+    }
+
+    fn key_kind(&self) -> String {
+        Algorithm::Ed25519.to_string()
+    }
+
+    /// The bound key file's public half, read now as sign reads the key
+    /// and refused as sign refuses it, with no comment and nothing of the
+    /// secret kept; absent for another identity, with no file read, and
+    /// naming the path where no key file is there, the given key never
+    /// made.
+    fn note_key(&self, identity: &SignerId) -> SeamResult<KeyLine> {
+        let source = HostKey::source();
+        let signing = self.bound_as(identity, &source)?;
+        let key = signing.read_key(&source)?;
+        Ok(KeyLine::new(weir_sign::key_line(key.public_key())))
+    }
+
+    /// `text` as a C2SP signed note, its one signature Ed25519 by the
+    /// bound key under the key name of its first line, its key id the
+    /// first four bytes of the SHA-256 of that name, a newline, the byte 1
+    /// and the key's 32 bytes; the key read now and dropped before the
+    /// note is answered, refused as sign refuses it, and absent for
+    /// another identity, the given key never made. A first line that is no
+    /// key name, or a text that is no note's, is refused naming why.
+    fn sign_note(&self, identity: &SignerId, text: &str) -> SeamResult<String> {
+        let source = HostKey::source();
+        let signing = self.bound_as(identity, &source)?;
+        let name = text.lines().next().unwrap_or_default();
+        if !signed_note::is_key_name_valid(name) {
+            return Err(SeamError::refused(
+                &source,
+                Why::Said,
+                Some(format!(
+                    "the note's first line {name:?} is no key name a signed note takes"
+                )),
+            ));
+        }
+        let key = signing.read_key(&source)?;
+        let Some(pair) = key.key_data().ed25519() else {
+            return Err(SeamError::refused(
+                &source,
+                Why::Said,
+                Some(format!(
+                    "the key {} holds no Ed25519 key",
+                    signing.key.display()
+                )),
+            ));
+        };
+        let secret = ed25519_dalek::SigningKey::from_bytes(&pair.private.to_bytes());
+        let public = [&[1u8][..], secret.verifying_key().as_bytes()].concat();
+        let signer = NoteSigner {
+            name: name.to_string(),
+            id: signed_note::key_id(name, &public),
+            key: secret,
+        };
+        let refused = |e: signed_note::NoteError| {
+            SeamError::refused(
+                &source,
+                Why::Said,
+                Some(format!("the note cannot be signed: {e}")),
+            )
+        };
+        let mut note = signed_note::Note::new(text.as_bytes(), &[]).map_err(refused)?;
+        note.add_sigs(&[&signer]).map_err(refused)?;
+        drop(signer);
+        String::from_utf8(note.to_bytes()).map_err(|e| signing.unreadable(&source, e.to_string()))
     }
 }
 

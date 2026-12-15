@@ -431,4 +431,9 @@ impl Signer for Passkeys {
     fn reads(&self, listing: &NamedSigner) -> bool {
         listing.root.is_some()
     }
+
+    /// A member's passkey signs a member's asks, and no note.
+    fn key_kind(&self) -> String {
+        "a member's passkey".into()
+    }
 }
