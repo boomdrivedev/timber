@@ -210,9 +210,34 @@ pub enum Kind {
     Machine,
 }
 
+/// Which change of a key an entry made: its registration or its
+/// revocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyChangeKind {
+    Registered,
+    Revoked,
+}
+
+/// A change of a key that counted: which, the number of its entry, the
+/// time its entry writes, as written, and the fingerprint of the standing
+/// key whose signature made the entry count, the first entry's own key
+/// for the first (every-member-sees-every-public-key-and-each-change,
+/// who-signed-is-read-from-the-key,
+/// a-key-changes-signer-is-the-standing-key-its-signature-counted-by).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct KeyChange {
+    pub change: KeyChangeKind,
+    pub entry: u64,
+    pub at: String,
+    pub signed_by: String,
+}
+
 /// A key a principal holds or held: its line, its fingerprint, its ARN in
 /// KMS where it is a KMS key, the number of the entry that registered it,
-/// and the number of the entry that revoked it, where one did.
+/// the number of the entry that revoked it, where one did, and each
+/// change of it in the order of their entries, its registration and any
+/// revocation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HeldKey {
     pub key: KeyLine,
@@ -221,6 +246,7 @@ pub struct HeldKey {
     pub kms: Option<String>,
     pub registered: u64,
     pub revoked: Option<u64>,
+    pub changes: Vec<KeyChange>,
 }
 
 impl HeldKey {
@@ -576,17 +602,18 @@ enum Change {
     MachineRevoked { machine: String, key: KeyLine },
 }
 
-/// Refused where `signature` is by no standing owner key of `domain` over
-/// `message`, naming each key's words.
-fn by_an_owner(domain: &Domain, message: &[u8], signature: &Sshsig) -> Result<(), String> {
+/// The fingerprint of the standing owner key of `domain` whose
+/// `signature` verifies over `message`; refused where it is by none,
+/// naming each key's words.
+fn by_an_owner(domain: &Domain, message: &[u8], signature: &Sshsig) -> Result<String, String> {
     let mut whys = Vec::new();
-    let signed = domain.keys.iter().any(|standing| {
+    let signer = domain.keys.iter().find(|standing| {
         verifies(&standing.key, message, signature)
             .map_err(|why| whys.push(format!("by {}: {why}", standing.fingerprint)))
             .is_ok()
     });
-    if signed {
-        return Ok(());
+    if let Some(signer) = signer {
+        return Ok(signer.fingerprint.clone());
     }
     if whys.is_empty() {
         return Err("its signature is by no standing owner key: no key signs as an owner".into());
@@ -650,9 +677,10 @@ fn owner_signs(domain: &Domain, by: &Digest) -> Result<(), String> {
     }
 }
 
-/// What `event` changes in `domain`, where it counts; the words why it
-/// counts for nothing otherwise. Each rule of the event's kind is held
-/// first, then each signature it asks:
+/// What `event` changes in `domain`, where it counts, with the
+/// fingerprint of the standing owner key whose signature counted; the
+/// words why it counts for nothing otherwise. Each rule of the event's
+/// kind is held first, then each signature it asks:
 ///
 /// - the owner's later key names the owner and the owner's last key
 ///   event, a head `head_held` takes, a key no principal holds or held,
@@ -674,7 +702,7 @@ fn counts(
     domain: &Domain,
     event: &KeyEvent,
     head_held: &dyn Fn(&Head) -> bool,
-) -> Result<Change, String> {
+) -> Result<(Change, String), String> {
     let digest = &domain.digest;
     match event {
         KeyEvent::Later {
@@ -692,14 +720,14 @@ fn counts(
             if domain.keys.len() >= OWNER_KEYS {
                 return Err(format!("{OWNER_KEYS} keys sign as an owner already"));
             }
-            by_an_owner(
+            let signer = by_an_owner(
                 domain,
                 &owner_registered(digest, key, previous, head),
                 signature,
             )?;
             verifies(key, &holds(digest, key), possession)
                 .map_err(|why| format!("its new key's own signature does not count: {why}"))?;
-            Ok(Change::OwnerKey(key.clone()))
+            Ok((Change::OwnerKey(key.clone()), signer))
         }
         KeyEvent::Revoked {
             principal,
@@ -728,12 +756,12 @@ fn counts(
                     ))
                 }
             }
-            by_an_owner(
+            let signer = by_an_owner(
                 domain,
                 &owner_revoked(digest, key, previous, head),
                 signature,
             )?;
-            Ok(Change::OwnerRevoked(key.clone()))
+            Ok((Change::OwnerRevoked(key.clone()), signer))
         }
         KeyEvent::MachineRegistered {
             machine,
@@ -789,7 +817,7 @@ fn counts(
             }
             head_read(head, head_held)?;
             never_held(domain, key)?;
-            by_an_owner(
+            let signer = by_an_owner(
                 domain,
                 &machine_registered(
                     digest,
@@ -802,11 +830,12 @@ fn counts(
                 ),
                 signature,
             )?;
-            Ok(Change::MachineKey {
+            let change = Change::MachineKey {
                 machine: machine.clone(),
                 key: key.clone(),
                 kms: kms.clone(),
-            })
+            };
+            Ok((change, signer))
         }
         KeyEvent::MachineRevoked {
             machine,
@@ -847,15 +876,16 @@ fn counts(
                     ))
                 }
             }
-            by_an_owner(
+            let signer = by_an_owner(
                 domain,
                 &machine_revoked(digest, machine, key, previous, head, by),
                 signature,
             )?;
-            Ok(Change::MachineRevoked {
+            let change = Change::MachineRevoked {
                 machine: machine.clone(),
                 key: key.clone(),
-            })
+            };
+            Ok((change, signer))
         }
         KeyEvent::First { .. } => {
             Err("it is a first entry, and the domain has its first already".into())
@@ -870,19 +900,54 @@ fn counts(
     }
 }
 
-/// A key registered at `entry`, standing.
-fn registered(key: KeyLine, kms: Option<String>, entry: u64) -> HeldKey {
+/// The time `event` writes, as written; none for an event not mapped.
+fn written_at(event: &KeyEvent) -> Option<&str> {
+    match event {
+        KeyEvent::First { at, .. }
+        | KeyEvent::Later { at, .. }
+        | KeyEvent::Revoked { at, .. }
+        | KeyEvent::MachineRegistered { at, .. }
+        | KeyEvent::MachineRevoked { at, .. } => Some(at),
+        KeyEvent::Head(head) => Some(&head.at),
+        KeyEvent::Unmapped { .. } => None,
+    }
+}
+
+/// The change `change` that `entry` made, signed by the key whose
+/// fingerprint is `signed_by`, at the time its event writes.
+fn key_change(change: KeyChangeKind, entry: &Entry, signed_by: String) -> KeyChange {
+    KeyChange {
+        change,
+        entry: entry.number,
+        at: written_at(&entry.event).unwrap_or_default().to_string(),
+        signed_by,
+    }
+}
+
+/// A key registered at `entry`, signed by the key whose fingerprint is
+/// `signed_by`, standing.
+fn registered(key: KeyLine, kms: Option<String>, entry: &Entry, signed_by: String) -> HeldKey {
     HeldKey {
         fingerprint: fingerprint(&key),
         key,
         kms,
-        registered: entry,
+        registered: entry.number,
         revoked: None,
+        changes: vec![key_change(KeyChangeKind::Registered, entry, signed_by)],
     }
 }
 
-/// `domain` once `entry`, which counts, made `change`.
-fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
+/// `held` revoked at `entry`, signed by the key whose fingerprint is
+/// `signed_by`.
+fn revoked(held: &mut HeldKey, entry: &Entry, signed_by: String) {
+    held.revoked = Some(entry.number);
+    held.changes
+        .push(key_change(KeyChangeKind::Revoked, entry, signed_by));
+}
+
+/// `domain` once `entry`, which counts, made `change`, signed by the
+/// standing owner key whose fingerprint is `signed_by`.
+fn apply(domain: &mut Domain, entry: &Entry, change: Change, signed_by: String) {
     let number = entry.number;
     let leaf = entry.leaf.clone();
     match change {
@@ -893,7 +958,7 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
                 entry: number,
             });
             let owner = domain.owner_mut();
-            owner.keys.push(registered(key, None, number));
+            owner.keys.push(registered(key, None, entry, signed_by));
             owner.last_key_event = leaf.clone();
             domain.last_key_event = leaf;
         }
@@ -901,13 +966,13 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
             domain.keys.retain(|standing| standing.key != key);
             let owner = domain.owner_mut();
             if let Some(held) = owner.key_mut(&key) {
-                held.revoked = Some(number);
+                revoked(held, entry, signed_by);
             }
             owner.last_key_event = leaf.clone();
             domain.last_key_event = leaf;
         }
         Change::MachineKey { machine, key, kms } => {
-            let held = registered(key, kms, number);
+            let held = registered(key, kms, entry, signed_by);
             match domain.machine_mut(&machine) {
                 Some(principal) => {
                     principal.keys.push(held);
@@ -925,7 +990,7 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
         Change::MachineRevoked { machine, key } => {
             if let Some(principal) = domain.machine_mut(&machine) {
                 if let Some(held) = principal.key_mut(&key) {
-                    held.revoked = Some(number);
+                    revoked(held, entry, signed_by);
                 }
                 principal.last_key_event = leaf;
             }
@@ -970,7 +1035,7 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
             name: None,
             id: first.leaf.clone(),
             last_key_event: first.leaf.clone(),
-            keys: vec![registered(key, None, first.number)],
+            keys: vec![registered(key.clone(), None, first, fingerprint(&key))],
         }],
         heads: Vec::new(),
         uncounted_heads: Vec::new(),
@@ -994,7 +1059,7 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
                 .any(|e| e.number == head.number && e.leaf == head.leaf)
         };
         match counts(&domain, &entry.event, &head_held) {
-            Ok(change) => apply(&mut domain, entry, change),
+            Ok((change, signed_by)) => apply(&mut domain, entry, change, signed_by),
             Err(why) => domain.uncounted.push(Uncounted {
                 entry: entry.number,
                 why,
