@@ -152,8 +152,11 @@ fn first_counts(event: &KeyEvent) -> Result<(), String> {
     match event {
         KeyEvent::First { key, signature, at } => verifies(key, &domain_made(key, at), signature)
             .map_err(|why| format!("its signature does not count: {why}")),
-        KeyEvent::Later { .. } => {
-            Err("it is a later key, and a domain begins with its first entry".into())
+        KeyEvent::Later { .. }
+        | KeyEvent::Revoked { .. }
+        | KeyEvent::MachineRegistered { .. }
+        | KeyEvent::MachineRevoked { .. } => {
+            Err("it is a later key event, and a domain begins with its first entry".into())
         }
         KeyEvent::Unmapped { name } => Err(format!(
             "it is the event {name}, and a domain begins with its first entry"
@@ -185,16 +188,20 @@ fn later_counts(
         KeyEvent::First { .. } => {
             return Err("it is a first entry, and the domain has its first already".into())
         }
+        KeyEvent::Revoked { .. }
+        | KeyEvent::MachineRegistered { .. }
+        | KeyEvent::MachineRevoked { .. } => {
+            return Err("it is an event of a key that the core counts for nothing".into())
+        }
         KeyEvent::Unmapped { name } => {
             return Err(format!(
                 "it is the event {name}, which the core counts for nothing"
             ))
         }
     };
-    let Principal::Owner(owner) = principal;
-    if *owner != domain.owner {
+    if *principal != Principal::Owner(domain.owner.clone()) {
         return Err(format!(
-            "it names the owner {owner}, and the domain's owner is {}",
+            "it names {principal}, and the domain's owner is {}",
             domain.owner
         ));
     }

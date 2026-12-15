@@ -799,7 +799,10 @@ pub(crate) fn domain_head() -> impl Strategy<Value = domain::Head> {
 }
 
 pub(crate) fn principal() -> impl Strategy<Value = domain::Principal> {
-    digest().prop_map(domain::Principal::Owner)
+    prop_oneof![
+        digest().prop_map(domain::Principal::Owner),
+        word().prop_map(domain::Principal::Machine),
+    ]
 }
 
 /// A key line, a signature and a moment as the ledger holds them, of any
@@ -841,6 +844,63 @@ pub(crate) fn key_event() -> impl Strategy<Value = domain::KeyEvent> {
                     }
                 }
             ),
+        (
+            principal(),
+            key_line(),
+            digest(),
+            domain_head(),
+            sshsig(),
+            words()
+        )
+            .prop_map(|(principal, key, previous, head, signature, at)| {
+                domain::KeyEvent::Revoked {
+                    principal,
+                    key,
+                    previous,
+                    head,
+                    signature,
+                    at,
+                }
+            }),
+        (
+            (word(), key_line(), proptest::option::of(words())),
+            proptest::option::of(digest()),
+            domain_head(),
+            digest(),
+            sshsig(),
+            words()
+        )
+            .prop_map(|((machine, key, kms), previous, head, by, signature, at)| {
+                domain::KeyEvent::MachineRegistered {
+                    machine,
+                    key,
+                    kms,
+                    previous,
+                    head,
+                    by,
+                    signature,
+                    at,
+                }
+            }),
+        (
+            (word(), key_line()),
+            digest(),
+            domain_head(),
+            digest(),
+            sshsig(),
+            words()
+        )
+            .prop_map(|((machine, key), previous, head, by, signature, at)| {
+                domain::KeyEvent::MachineRevoked {
+                    machine,
+                    key,
+                    previous,
+                    head,
+                    by,
+                    signature,
+                    at,
+                }
+            }),
         word().prop_map(|name| domain::KeyEvent::Unmapped { name }),
     ]
 }
