@@ -135,9 +135,9 @@ impl LocalLedger {
                     return Err(Self::unreadable(
                         &what,
                         format!(
-                            "another process holds the store at {}, and timber waited {} seconds for it",
+                            "another process holds the store at {}, and timber waited {} for it",
                             folder.display(),
-                            self.wait.as_secs()
+                            seconds(self.wait)
                         ),
                     ))
                 }
@@ -180,6 +180,14 @@ impl LocalLedger {
             });
         }
         Ok(entries)
+    }
+}
+
+/// `wait` in whole seconds, as a person reads it.
+fn seconds(wait: Duration) -> String {
+    match wait.as_secs() {
+        1 => "1 second".into(),
+        n => format!("{n} seconds"),
     }
 }
 

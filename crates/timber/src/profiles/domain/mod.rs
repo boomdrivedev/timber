@@ -38,6 +38,8 @@ pub mod map;
 pub mod open;
 
 #[cfg(test)]
+mod conformance;
+#[cfg(test)]
 mod tests;
 
 pub use local::{LocalLedger, WAIT};
