@@ -20,7 +20,7 @@ weir's move breaks (design 3).
 
 ## 1. weir's crates at a revision that holds weir-sign
 
-- [ ] 1.1 In `Cargo.toml`, move `weir-resident`, `weir-schema`, `weir-instance` and `weir-attach` to the revision of weir's main that holds `crates/weir-sign` (`d7529208` or a later main), add `weir-sign` at the same revision, and keep LiveStore's crates at the source and revision that weir's workspace names there (`each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision`); update `Cargo.lock` for those crates alone, and fix each call of timber's that weir's move breaks (design 1). Check: `devenv shell -- cargo test -p timber --lib profiles::ledger::drive`.
+- [x] 1.1 In `Cargo.toml`, move `weir-resident`, `weir-schema`, `weir-instance` and `weir-attach` to the revision of weir's main that holds `crates/weir-sign` (`d7529208` or a later main), add `weir-sign` at the same revision, and keep LiveStore's crates at the source and revision that weir's workspace names there (`each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision`); update `Cargo.lock` for those crates alone, and fix each call of timber's that weir's move breaks (design 1). Check: `devenv shell -- cargo test -p timber --lib profiles::ledger::drive`.
 
 ## 2. A policy pins a trust domain
 

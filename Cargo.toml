@@ -132,20 +132,25 @@ toml_edit = "0.25"
 # to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),
 # and the check that the store's committed Rust is what weir's generator
 # writes from `schema/`, with no weir binary and no Node. Both at one
-# revision of weir's main, 76604699, the landing of
-# `bolt/a-host-downloads-a-drives-files-through-weir`, which boom takes
-# too.
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+# revision of weir's main, d7529208, the landing of
+# `bolt/weir-publishes-schema-sets-on-the-beta-and-stable-branches`, the
+# first that holds weir-sign.
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "d752920886d19b7952a84a8387d65e6eba489d3c" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "d752920886d19b7952a84a8387d65e6eba489d3c" }
 # weir's one check of an event against the file of its version, which the
 # Rust that weir writes from `schema/` calls, at the revision of weir's
 # other crates (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "d752920886d19b7952a84a8387d65e6eba489d3c" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
 # the drives whose stores sync, and the host's key the sync's tokens are
 # asked with, at the revision of weir's other crates
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "d752920886d19b7952a84a8387d65e6eba489d3c" }
+# A person's act signed with the key itself, an `sshsig` in the caller's
+# namespace with the user-presence flag, through `ssh-keygen`, and its
+# check, at the revision of weir's other crates
+# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "d752920886d19b7952a84a8387d65e6eba489d3c" }
 # The tasks a store's opening runs on and their stop, at the version
 # weir-resident takes.
 tokio-util = { version = "0.7", features = ["rt"] }
