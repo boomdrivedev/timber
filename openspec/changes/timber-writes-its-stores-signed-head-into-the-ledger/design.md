@@ -114,7 +114,7 @@ The order of its steps puts each cheap check before a key is read:
 ### 8. The ledger: the event, its holding and the attach
 
 - **The event.** `KeyEvent` gains `Head(StoreHead)`, with `store`, `drive`, `host`, `size`, `root`, `checkpoint` and `at`. The map writes it as `v1.HeadWritten` and reads every `v1.HeadWritten` back as it, leaving `v1.HourlyHeadWritten` and the other version 1 events `Unmapped`.
-- **Held only from read to append.** The binding gives an act's core a `LocalLedger` that opens `ledger_local` at a read and shuts it at the next append, or at the end of a head's write that appends nothing, waiting 30 seconds as now. `timber init` and `timber keys` keep holding it from their first read to their last append, so a touch is never lost to a head.
+- **Held only from read to append.** The binding gives an act's core a `LocalLedger` that opens `ledger_local` for each read and each append and shuts it once each answers, waiting 30 seconds as now, so a head's write holds it only from its read to its append, and the seam needs no operation to let it go at the end of a write that appends nothing. The append is taken only after the head read, so a writer between the two is refused and the core reads again (decision 7). `timber init` and `timber keys` keep holding it from their first read to their last append, so a touch is never lost to a head.
 - **No store made by a read.** A read on a host whose state folder holds no `stores/ledger_local/` answers no entry and makes no folder; only an append makes the store.
 - **The attach.** An append of a head is refused where an account's `host.toml` is in flume's configuration folder, read as the drive store's profile reads it, naming the file. Key events are the join's change to refuse.
 
