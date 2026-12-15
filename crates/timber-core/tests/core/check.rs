@@ -685,7 +685,7 @@ fn ids(signers: &[NamedSigner]) -> Vec<SignerId> {
 /// `beta` of `lib` in each shape the policy file answers: auto and bound
 /// to none, taking prereleases or not; manual and bound to none; auto or
 /// manual and bound to `first`; or auto, bound to `first` and coming
-/// after the installations a mask names.
+/// after the installations a mask names, naming a soak time or not.
 fn moving() -> impl Strategy<Value = DeclaredChannel> {
     let policy = prop_oneof![Just(PromotionPolicy::Auto), Just(PromotionPolicy::Manual)];
     prop_oneof![
@@ -695,13 +695,14 @@ fn moving() -> impl Strategy<Value = DeclaredChannel> {
         }),
         Just(declared("beta", PromotionPolicy::Manual, None)),
         policy.prop_map(|policy| declared("beta", policy, Some("first"))),
-        (1..4u8).prop_map(|mask| DeclaredChannel {
+        (1..4u8, any::<bool>()).prop_map(|(mask, soaks)| DeclaredChannel {
             after: ["first", "second"]
                 .iter()
                 .enumerate()
                 .filter(|(place, _)| mask & (1 << place) != 0)
                 .map(|(_, e)| InstallationName::new(*e))
                 .collect(),
+            soak_time: soaks.then(|| SoakTime::parse("1h").unwrap()),
             ..declared("beta", PromotionPolicy::Auto, Some("first"))
         }),
     ]
@@ -720,6 +721,10 @@ fn cause() -> impl Strategy<Value = Option<Cause>> {
             index: Digest::of(b"0.2.0's index"),
         })),
         Just(Some(Cause::Reports(vec![Digest::of(b"first's report")]))),
+        Just(Some(Cause::Requirements(vec![
+            Digest::of(b"first's promotion"),
+            Digest::of(b"first's report"),
+        ]))),
     ]
 }
 
@@ -803,8 +808,13 @@ proptest! {
                     Some(Cause::Publish { .. }) => {
                         channel.policy == PromotionPolicy::Auto && after.is_empty()
                     }
-                    Some(Cause::Reports(_)) => !after.is_empty(),
-                    Some(Cause::Requirements(_)) | None => false,
+                    Some(Cause::Reports(_)) => !after.is_empty() && channel.soak_time.is_none(),
+                    Some(Cause::Requirements(_)) => {
+                        channel.policy == PromotionPolicy::Auto
+                            && channel.bound_to.is_some()
+                            && (after.is_empty() || channel.soak_time.is_some())
+                    }
+                    None => false,
                 };
                 let promoters = ids(&movers(promoters));
                 if !fits {
@@ -1670,4 +1680,71 @@ fn the_policys_move_on_reports_as_last_read_answers_the_soak_unreadable() {
         }
         other => panic!("answered {other:?}, not unreadable"),
     }
+}
+
+// Requirement: A move's signer is one the channel's policy names for its
+// kind
+
+/// The policy's move on requirements of an auto `stable` bound to `beta`
+/// counts through `stable`'s promoters; of `beta`, bound to none, it is
+/// refused naming the cause and that `beta` moves on a publish, on which
+/// `beta` does move (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn the_policys_move_on_requirements_fits_an_auto_channel_bound_to_another() {
+    let requirements = Cause::Requirements(vec![
+        Digest::of(b"beta's promotion to 1.4.1"),
+        Digest::of(b"staging's report of 1.4.1"),
+    ]);
+    let ci = SignerId::new("ci");
+    let stable = declared("stable", PromotionPolicy::Auto, Some("beta"));
+    let required = Required::Channel {
+        claims: vec![],
+        bound_to: Some(ChannelName::new("beta")),
+        promoted_by: movers(0b0001),
+        approvers: Approvers::NoneNamed(vec![]),
+    };
+    assert_eq!(
+        check::may_sign(&stable, &required, &ci, Asker::Ci, Some(&requirements)),
+        Ok(())
+    );
+    assert!(matches!(
+        check::may_sign(
+            &stable,
+            &required,
+            &SignerId::new("box"),
+            Asker::Ci,
+            Some(&requirements)
+        ),
+        Err(SeamError::Refused(r)) if matches!(r.why, Why::NotPromoter { .. })
+    ));
+
+    let beta = declared("beta", PromotionPolicy::Auto, None);
+    let refused = check::may_sign(&beta, &required, &ci, Asker::Ci, Some(&requirements));
+    let Err(SeamError::Refused(r)) = &refused else {
+        panic!("a move on requirements of beta answered {refused:?}")
+    };
+    assert_eq!(
+        r.why,
+        Why::CauseUnfit {
+            channel: beta.channel.clone(),
+            cause: Some(requirements.clone()),
+            policy: PromotionPolicy::Auto,
+            after: vec![],
+        }
+    );
+    assert!(
+        r.why
+            .to_string()
+            .contains("beta is auto and moves on a publish"),
+        "{}",
+        r.why
+    );
+    let publish = Cause::Publish {
+        revision: Revision::new("4f2a9c1"),
+        index: Digest::of(b"1.4.1's index"),
+    };
+    assert_eq!(
+        check::may_sign(&beta, &required, &ci, Asker::Ci, Some(&publish)),
+        Ok(())
+    );
 }

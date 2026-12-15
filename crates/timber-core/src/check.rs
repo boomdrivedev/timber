@@ -183,8 +183,10 @@ pub fn channel_of(promotion: &Promotion) -> ChannelId {
 /// (a-channel-move-is-signed-by-whoever-makes-it): for the policy's move,
 /// `ci`, its promoters, where its cause fits how the channel moves, a
 /// publish an auto channel that comes after no installation, bound or
-/// not, and reports one an `after` makes, a manual channel fitting
-/// neither, since a person's move alone moves it, refused
+/// not, reports one an `after` makes that names no soak time, and
+/// requirements an auto channel bound to another for which
+/// [`DeclaredChannel::moves_on_requirements`] holds, a manual channel
+/// fitting none, since a person's move alone moves it, refused
 /// [`Why::CauseUnfit`] otherwise
 /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
 /// for a person's move, where it names no approvers, each signer the
@@ -209,7 +211,8 @@ pub fn signers_for<'a>(
             let fits = match cause {
                 Some(Cause::Publish { .. }) => channel.moves_on_publish(),
                 Some(Cause::Reports(_)) => channel.moves_on_reports(),
-                Some(Cause::Requirements(_)) | None => false,
+                Some(Cause::Requirements(_)) => channel.moves_on_requirements(),
+                None => false,
             };
             if fits {
                 Ok(required.promoted_by())
@@ -274,7 +277,7 @@ pub fn members_for<'a>(
     channel: &DeclaredChannel,
     required: &'a Required,
 ) -> SeamResult<&'a [NamedSigner]> {
-    if channel.moves_on_reports() {
+    if !channel.after.is_empty() {
         return Err(SeamError::refused(
             &Source::new(Seam::Policy, BOUND),
             Why::MovesOnReports {

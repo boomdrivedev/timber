@@ -1090,7 +1090,7 @@ fn moves_on(
 ) -> Option<MovesOn> {
     let listed = listed?;
     match &listed.bound_to {
-        Some(_) if listed.moves_on_reports() => Some(MovesOn::Reports {
+        Some(_) if !listed.after.is_empty() => Some(MovesOn::Reports {
             after: listed.after.clone(),
         }),
         Some(to) if declared.waits => {
