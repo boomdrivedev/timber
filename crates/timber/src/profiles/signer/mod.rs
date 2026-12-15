@@ -355,17 +355,34 @@ pub fn plan(signing: Option<&Signing>) -> Vec<Bound> {
 pub fn bind(signing: Option<&Signing>, instance: &Instance) -> Vec<Box<dyn Signer>> {
     plan(signing)
         .into_iter()
-        .map(|bound| -> Box<dyn Signer> {
-            match bound {
-                Bound::HostKey(host_key) => Box::new(host_key),
-                Bound::Kms(Some(key)) => Box::new(Kms::new(key)),
-                Bound::Kms(None) => Box::new(Kms::verifying()),
-                Bound::Workflow(Some(signer)) => Box::new(Workflow::new(signer, instance.clone())),
-                Bound::Workflow(None) => Box::new(Workflow::verifying(instance.clone())),
-                Bound::Passkey => Box::new(Passkeys),
-            }
-        })
+        .map(|bound| boxed(bound, instance))
         .collect()
+}
+
+/// The profile `bound` names, the workflow identity's through `instance`.
+fn boxed(bound: Bound, instance: &Instance) -> Box<dyn Signer> {
+    match bound {
+        Bound::HostKey(host_key) => Box::new(host_key),
+        Bound::Kms(Some(key)) => Box::new(Kms::new(key)),
+        Bound::Kms(None) => Box::new(Kms::verifying()),
+        Bound::Workflow(Some(signer)) => Box::new(Workflow::new(signer, instance.clone())),
+        Bound::Workflow(None) => Box::new(Workflow::verifying(instance.clone())),
+        Bound::Passkey => Box::new(Passkeys),
+    }
+}
+
+/// The host's signer of each store's head, `signing`'s profile, which a
+/// binding's heads hold apart from the signers a claim is signed by and
+/// ask a note's key and a note's sign alone: the host key, the given host
+/// key, never made for a note, and a key in KMS or a workflow identity,
+/// each refusing a note naming its key's kind
+/// (each-store-writes-its-signed-head-into-the-ledger).
+pub fn head_signer(signing: &Signing, instance: &Instance) -> Box<dyn Signer> {
+    let first = plan(Some(signing))
+        .into_iter()
+        .next()
+        .expect("a plan with a signing names its profile first");
+    boxed(first, instance)
 }
 
 /// The signers status binds, whatever `[signing]` names

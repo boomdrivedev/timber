@@ -25,7 +25,7 @@ use std::fmt;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use timber_seams::domain::{head_of, Entry, KeyEvent, KeyLine, StoreHead, Tree};
-use timber_seams::{utc, Digest, SeamError, Seams, SignerId, Why};
+use timber_seams::{utc, Digest, SeamError, Seams, Signer, SignerId, Why};
 use timber_verify::export::{checkpoint_text, HeadKey, TreeHash};
 
 use crate::domain::{self, Domain};
@@ -91,10 +91,10 @@ fn store_id(tree: &Tree) -> String {
 /// where the binding signs no head. Each write of the drive store calls it
 /// once, after the write commits.
 pub fn after(seams: &Seams) -> Wrote {
-    let Some(signer) = &seams.heads.signer else {
+    let Some((identity, signer)) = seams.heads.signing() else {
         return Wrote::Nothing;
     };
-    let wrote = write(seams, signer, seams.heads.now());
+    let wrote = write(seams, signer, identity, seams.heads.now());
     if let Some(warning) = wrote.warning() {
         seams.heads.left_out(warning.to_string());
     }
@@ -102,10 +102,10 @@ pub fn after(seams: &Seams) -> Wrote {
 }
 
 /// The head of the store the binding's drive store keeps, written into
-/// the host's trust domain's ledger as signed by `identity`, the host's
-/// signer, at `at`, in seconds since the Unix epoch.
-pub fn write(seams: &Seams, identity: &SignerId, at: u64) -> Wrote {
-    match attempt(seams, identity, at) {
+/// the host's trust domain's ledger as signed by `signer`, the host's
+/// signer, as `identity`, at `at`, in seconds since the Unix epoch.
+pub fn write(seams: &Seams, signer: &dyn Signer, identity: &SignerId, at: u64) -> Wrote {
+    match attempt(seams, signer, identity, at) {
         Ok(Some(entry)) => Wrote::Head(entry),
         Ok(None) => Wrote::Nothing,
         Err(warning) => Wrote::Warning(warning),
@@ -115,18 +115,23 @@ pub fn write(seams: &Seams, identity: &SignerId, at: u64) -> Wrote {
 /// One head's write: the head appended, none where nothing is to be
 /// written, or the warning why none was; a ledger moved between the read
 /// and the append read again and written once more.
-fn attempt(seams: &Seams, identity: &SignerId, at: u64) -> Result<Option<Entry>, HeadWarning> {
+fn attempt(
+    seams: &Seams,
+    signer: &dyn Signer,
+    identity: &SignerId,
+    at: u64,
+) -> Result<Option<Entry>, HeadWarning> {
     let Some((entries, domain)) = read(seams)? else {
         return Ok(None);
     };
-    match once(seams, identity, at, &entries, &domain)? {
+    match once(seams, signer, identity, at, &entries, &domain)? {
         Written::Entry(entry) => Ok(Some(entry)),
         Written::Nothing => Ok(None),
         Written::Moved(tree) => {
             let Some((entries, domain)) = read(seams)? else {
                 return Ok(None);
             };
-            match once(seams, identity, at, &entries, &domain)? {
+            match once(seams, signer, identity, at, &entries, &domain)? {
                 Written::Entry(entry) => Ok(Some(entry)),
                 Written::Nothing => Ok(None),
                 Written::Moved(_) => Err(HeadWarning {
@@ -177,6 +182,7 @@ fn read(seams: &Seams) -> Result<Option<(Vec<Entry>, Domain)>, HeadWarning> {
 /// they give.
 fn once(
     seams: &Seams,
+    signer: &dyn Signer,
     identity: &SignerId,
     at: u64,
     entries: &[Entry],
@@ -202,10 +208,6 @@ fn once(
         store: store_id(&tree),
         why,
     };
-    let signer = seams
-        .signers
-        .first()
-        .ok_or_else(|| warn("the binding holds no signer to sign it".into()))?;
     let kind = signer.key_kind();
     let key = match signer.note_key(identity) {
         Ok(key) => key,

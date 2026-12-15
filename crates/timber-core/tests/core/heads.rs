@@ -133,7 +133,7 @@ fn a_head_names_the_store_timber_its_drive_size_root_and_moment() {
     }
     let seams = fakes.seams();
     let tree = fakes.ledger.tree().unwrap();
-    let (entry, head) = written(&heads::write(&seams, &host(), NOW));
+    let (entry, head) = written(&heads::write(&seams, &fakes.signer, &host(), NOW));
     assert_eq!(entry.number, two.number + 1);
     assert_eq!(
         (head.store.as_str(), head.drive.as_str(), head.size),
@@ -160,7 +160,7 @@ fn the_checkpoint_of_a_drive_of_the_host_is_of_its_origin() {
     fakes.ledger.record(&publish("0.2.0")).unwrap();
     fakes.ledger.record(&refusal()).unwrap();
     fakes.ledger.record(&refusal()).unwrap();
-    let (_, head) = written(&heads::write(&fakes.seams(), &host(), NOW));
+    let (_, head) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let lines: Vec<&str> = head.checkpoint.lines().collect();
     assert_eq!(
         lines[..3],
@@ -179,7 +179,7 @@ fn the_checkpoint_of_a_drive_of_the_host_is_of_its_origin() {
 fn the_checkpoint_of_the_drive_local_names_the_host_in_its_origin() {
     let (fakes, _, _) = domain_of("local");
     fakes.ledger.record(&refusal()).unwrap();
-    let (_, head) = written(&heads::write(&fakes.seams(), &host(), NOW));
+    let (_, head) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let origin = format!("boomdrive.dev/timber/local/{}", head.host);
     assert_eq!(head.checkpoint.lines().next(), Some(origin.as_str()));
 }
@@ -190,7 +190,7 @@ fn the_checkpoint_of_the_drive_local_names_the_host_in_its_origin() {
 fn a_heads_host_is_hst_and_the_sha256_of_its_signing_keys_32_bytes() {
     let (fakes, _, _) = domain_of("local");
     fakes.ledger.record(&refusal()).unwrap();
-    let (_, head) = written(&heads::write(&fakes.seams(), &host(), NOW));
+    let (_, head) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let bytes = HeadKey::from_openssh(deneb().line().as_str())
         .unwrap()
         .bytes();
@@ -210,7 +210,7 @@ fn a_heads_host_is_hst_and_the_sha256_of_its_signing_keys_32_bytes() {
 fn a_head_signed_by_a_machines_key_verifies_under_it() {
     let (fakes, _, _) = domain_of("local");
     fakes.ledger.record(&publish("0.2.0")).unwrap();
-    let (_, head) = written(&heads::write(&fakes.seams(), &host(), NOW));
+    let (_, head) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let origin = domain::origin("timber", "local", &head.host);
     let key = HeadKey::from_openssh(deneb().line().as_str()).unwrap();
     let read = read_head(&head.checkpoint, &origin, &[key]);
@@ -227,7 +227,7 @@ fn a_host_whose_key_no_machine_holds_writes_none_and_warns_naming_it() {
     fakes.signer.note_with(stranger.clone());
     fakes.ledger.record(&publish("0.2.0")).unwrap();
     let before = fakes.domain.held();
-    let warning = warned(&heads::write(&fakes.seams(), &host(), NOW));
+    let warning = warned(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     assert_eq!(fakes.domain.held(), before, "the ledger took an entry");
     assert!(
         warning.starts_with("the head of timber_local is not in the ledger: "),
@@ -259,7 +259,7 @@ fn a_host_whose_machine_key_was_revoked_writes_none_and_warns_naming_the_key() {
     });
     fakes.ledger.record(&publish("0.2.0")).unwrap();
     let before = fakes.domain.held();
-    let warning = warned(&heads::write(&fakes.seams(), &host(), NOW));
+    let warning = warned(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     assert_eq!(fakes.domain.held(), before, "the ledger took an entry");
     assert!(
         warning.contains(&domain::fingerprint(&deneb().line())),
@@ -275,7 +275,10 @@ fn a_host_with_no_trust_domain_writes_nothing_and_warns_of_none() {
     fakes.signer.hold(&host());
     fakes.signer.note_with(deneb());
     fakes.ledger.record(&publish("0.2.0")).unwrap();
-    assert_eq!(heads::write(&fakes.seams(), &host(), NOW), Wrote::Nothing);
+    assert_eq!(
+        heads::write(&fakes.seams(), &fakes.signer, &host(), NOW),
+        Wrote::Nothing
+    );
     assert_eq!(fakes.domain.held(), []);
     assert!(
         fakes
@@ -300,7 +303,7 @@ fn a_host_that_attached_writes_no_head_and_warns_naming_its_attach() {
         Times::UntilHealed,
     );
     let before = fakes.domain.held();
-    let warning = warned(&heads::write(&fakes.seams(), &host(), NOW));
+    let warning = warned(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     assert_eq!(fakes.domain.held(), before);
     assert!(
         warning.contains("takes no entry after its attach"),
@@ -333,10 +336,10 @@ impl Signer for KeyService {
 fn a_key_services_signer_writes_no_head_and_warns_that_only_a_host_key_signs_one() {
     let (fakes, _, _) = domain_of("local");
     fakes.ledger.record(&publish("0.2.0")).unwrap();
-    let mut seams = fakes.seams();
-    seams.signers = vec![Box::new(KeyService(fakes.signer.clone()))];
+    let seams = fakes.seams();
     let before = fakes.domain.held();
-    let warning = warned(&heads::write(&seams, &host(), NOW));
+    let service = KeyService(fakes.signer.clone());
+    let warning = warned(&heads::write(&seams, &service, &host(), NOW));
     assert_eq!(fakes.domain.held(), before);
     assert!(
         warning.contains("only an ssh-ed25519 host key signs a store's head"),
@@ -373,7 +376,7 @@ fn a_ledger_moved_before_the_append_is_read_again_and_written_once_more() {
         ),
         at: AT.into(),
     });
-    let (entry, _) = written(&heads::write(&fakes.seams(), &host(), NOW));
+    let (entry, _) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     assert_eq!(entry.number, 4, "the head is not after the entry cut in");
     let appends = fakes
         .domain
@@ -388,9 +391,12 @@ fn a_ledger_moved_before_the_append_is_read_again_and_written_once_more() {
 fn a_head_the_ledger_holds_at_that_size_is_not_written_again() {
     let (fakes, _, _) = domain_of("local");
     fakes.ledger.record(&publish("0.2.0")).unwrap();
-    written(&heads::write(&fakes.seams(), &host(), NOW));
+    written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let held = fakes.domain.held();
-    assert_eq!(heads::write(&fakes.seams(), &host(), NOW), Wrote::Nothing);
+    assert_eq!(
+        heads::write(&fakes.seams(), &fakes.signer, &host(), NOW),
+        Wrote::Nothing
+    );
     assert_eq!(fakes.domain.held(), held);
 }
 
@@ -398,7 +404,10 @@ fn a_head_the_ledger_holds_at_that_size_is_not_written_again() {
 fn an_empty_store_writes_nothing() {
     let (fakes, _, _) = domain_of("local");
     let held = fakes.domain.held();
-    assert_eq!(heads::write(&fakes.seams(), &host(), NOW), Wrote::Nothing);
+    assert_eq!(
+        heads::write(&fakes.seams(), &fakes.signer, &host(), NOW),
+        Wrote::Nothing
+    );
     assert_eq!(fakes.domain.held(), held);
 }
 
@@ -436,7 +445,10 @@ mod after_each_write {
     /// moment.
     fn seams(fakes: &Fakes, signer: &str) -> Seams {
         let mut seams = fakes.seams();
-        seams.heads = Heads::new(Some(SignerId::new(signer)), || NOW);
+        seams.heads = Heads::new(
+            Some((SignerId::new(signer), Box::new(fakes.signer.clone()))),
+            || NOW,
+        );
         seams
     }
 

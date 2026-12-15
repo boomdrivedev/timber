@@ -31,7 +31,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Digest, SeamResult, SignerId};
+use crate::{Digest, SeamResult, Signer, SignerId};
 
 text! {
     /// A public key as one OpenSSH line, its type and the base64 of its
@@ -214,28 +214,36 @@ impl Entry {
 }
 
 /// What a binding keeps for the heads its act's writes leave in the
-/// ledger: the identity the host's signer signs a store's head as, none
-/// where the binding binds no signer for one; the binding's clock, which
-/// stamps each head with the moment it is written, so the core reads no
-/// clock; and the words of each head the act's writes left out, in order
-/// and each once, which the act's answer carries
+/// ledger: the host's signer, which signs a store's head and nothing
+/// else through it, and the identity it signs as, none where the binding
+/// binds no signer for one; the binding's clock, which stamps each head
+/// with the moment it is written, so the core reads no clock; and the
+/// words of each head the act's writes left out, in order and each once,
+/// which the act's answer carries
 /// (each-store-writes-its-signed-head-into-the-ledger).
-#[derive(Debug)]
 pub struct Heads {
-    pub signer: Option<SignerId>,
+    signing: Option<(SignerId, Box<dyn Signer>)>,
     clock: fn() -> u64,
     left_out: RefCell<Vec<String>>,
 }
 
 impl Heads {
-    /// Heads signed as `signer`, each stamped by `clock`, in seconds since
-    /// the Unix epoch.
-    pub fn new(signer: Option<SignerId>, clock: fn() -> u64) -> Heads {
+    /// Heads signed by `signing`'s signer as its identity, each stamped by
+    /// `clock`, in seconds since the Unix epoch.
+    pub fn new(signing: Option<(SignerId, Box<dyn Signer>)>, clock: fn() -> u64) -> Heads {
         Heads {
-            signer,
+            signing,
             clock,
             left_out: RefCell::new(Vec::new()),
         }
+    }
+
+    /// The identity a head is signed as and the signer that signs it,
+    /// none where the binding binds none.
+    pub fn signing(&self) -> Option<(&SignerId, &dyn Signer)> {
+        self.signing
+            .as_ref()
+            .map(|(identity, signer)| (identity, signer.as_ref()))
     }
 
     /// Heads signed by no one, which a binding that writes no store keeps.

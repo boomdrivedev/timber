@@ -979,11 +979,12 @@ pub fn bind_in(
     place: &KeeperPlace,
 ) -> SeamResult<Binding> {
     let bindings = read(file, home)?;
-    // Promote binds no signer to sign: it asks a person's move and records
-    // the one a member signed on their own device, so neither `[signing]`
-    // nor the given host key is bound for it, and no host's key stands for
-    // the person (only-the-gate-accepts-or-promotes,
-    // a-member-signs-with-a-short-lived-key-on-their-device).
+    // Promote binds no signer to sign a claim: it asks a person's move and
+    // records the one a member signed on their own device, so neither
+    // `[signing]` nor the given host key signs for it, and no host's key
+    // stands for the person (only-the-gate-accepts-or-promotes,
+    // a-member-signs-with-a-short-lived-key-on-their-device); the host's
+    // signer signs its store's head alone, through the binding's heads.
     let given_signing;
     let signing = match (&bindings.signing, command) {
         (_, For::Status | For::Policy | For::Prune | For::Promote) => None,
@@ -1003,6 +1004,25 @@ pub fn bind_in(
             Some(&given_signing)
         }
         (None, _) => None,
+    };
+    // The host's signer of each store's head: the one a publish, a follow
+    // or an apply signs its claims by; for a promote and a rebuild, which
+    // sign no claim, `[signing]`'s or the given host key, held by the
+    // binding's heads alone and never made for a head; none where the
+    // given key's name cannot be read, so the act stands and writes no
+    // head (each-store-writes-its-signed-head-into-the-ledger).
+    let head_given;
+    let head_signing = match command {
+        For::Publish | For::Follow | For::Apply => signing,
+        For::Promote | For::Rebuild => match &bindings.signing {
+            Some(signing) => Some(signing),
+            None => {
+                head_given =
+                    data(xdg_data_home, home).and_then(|data| profiles::signer::given(&data).ok());
+                head_given.as_ref()
+            }
+        },
+        _ => None,
     };
     // The Sigstore instance the workflow identity signs through and
     // verifies under: the one `[sigstore]` names, or the public-good
@@ -1134,12 +1154,28 @@ pub fn bind_in(
             policy: profiles::policy::bind(repository),
             ledger,
             // The host's trust domain's ledger, `ledger_local` of the
-            // state folder, opened at its first read and never here, so a
-            // command that reads no machine's key opens no ledger.
-            domain: Box::new(profiles::domain::LocalLedger::at(&place.state)),
-            // Each write's head signed as the host's signer, stamped by the
+            // state folder, opened for each read and each append alone and
+            // never here, so a command that reads no machine's key opens no
+            // ledger, and one that runs on after a head's write leaves it to
+            // others; a head refused once an account's `host.toml` is in the
+            // accounts folder
+            // (each-store-writes-its-signed-head-into-the-ledger,
+            // a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
+            domain: Box::new(profiles::domain::LocalLedger::each_call(
+                &place.state,
+                place.accounts.as_deref(),
+            )),
+            // Each write's head signed by the host's signer, stamped by the
             // system's clock (each-store-writes-its-signed-head-into-the-ledger).
-            heads: timber_seams::domain::Heads::new(signing.map(Signing::signer), seconds_now),
+            heads: timber_seams::domain::Heads::new(
+                head_signing.map(|signing| {
+                    (
+                        signing.signer(),
+                        profiles::signer::head_signer(signing, &instance),
+                    )
+                }),
+                seconds_now,
+            ),
             signers: match command {
                 For::Status | For::Prune => profiles::signer::unreaching(&instance),
                 _ => profiles::signer::bind(signing, &instance),

@@ -47,7 +47,7 @@ each task below names them so.
 
 ## 6. The bindings
 
-- [ ] 6.1 In `crates/timber/src/bindings/mod.rs`, bind the host's signer, `[signing]`'s or the given host key, for promote and rebuild to sign their store's head alone, never making the given host key for it, and hand each act's binding the ledger that is held only from its read to its append; in the module's tests, test promote with no bindings file signing no claim and making no key, and rebuild signing its head by the given host key (host-bindings: Each command that writes the drive's store binds the host's signer for its head; Promote binds the host's signer to sign its store's head alone; command-line: Promote is bound by the drive's store and signs nothing but its store's head; design 11). Check: `devenv shell -- cargo test -p timber --lib bindings`.
+- [x] 6.1 In `crates/timber/src/bindings/mod.rs`, bind the host's signer, `[signing]`'s or the given host key, for promote and rebuild to sign their store's head alone, never making the given host key for it, and hand each act's binding the ledger that is held only from its read to its append; in the module's tests, test promote with no bindings file signing no claim and making no key, and rebuild signing its head by the given host key (host-bindings: Each command that writes the drive's store binds the host's signer for its head; Promote binds the host's signer to sign its store's head alone; command-line: Promote is bound by the drive's store and signs nothing but its store's head; design 11). Check: `devenv shell -- cargo test -p timber --lib bindings`.
 
 ## 7. timber ledger stores
 
