@@ -2020,3 +2020,164 @@ fn a_root_file_the_revision_lacks_or_outside_the_repository_is_unreadable() {
         "{outside}"
     );
 }
+
+// Requirement: A signer names every machine of a pinned domain, and
+// Requirement: A signer of every machine names a root that pins a domain,
+// Requirement: A signer of every machine claims a report alone, and
+// Requirement: No require names a signer of every machine
+
+/// `[roots.local]` pinning `domain`, and `[signers.machines]` naming
+/// every machine of it, its table's further lines `lines`.
+fn every_machine_of_local(domain: &str, lines: &str) -> String {
+    format!(
+        "{}[signers.machines]\nmachines = \"local\"\n{lines}\n",
+        local_pinned(domain)
+    )
+}
+
+/// The signer of every machine of `local`'s domain, `domain`, that may
+/// claim a report and nothing else.
+fn every_machine(domain: &str) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("machines"),
+        verified_by: "local".into(),
+        kinds: vec![ClaimKind::Report],
+        checks: vec![],
+        root: None,
+        machines: Some(Machines {
+            root: "local".into(),
+            domain: Digest::parse(domain).unwrap(),
+            machine: None,
+        }),
+    }
+}
+
+/// The words the policy for `audience` at a revision whose file is
+/// `text` answers unreadable with, naming the file and the revision.
+fn refused_for(text: &str, audience: &Audience) -> String {
+    let repo = Repo::new();
+    let at = repo.at(text);
+    let refused = repo.policy().policy_for(&at, audience).unwrap_err();
+    let SeamError::Unreadable(unreadable) = &refused else {
+        panic!("the file is refused as unreadable: {refused:?}");
+    };
+    assert!(
+        unreadable.what.contains(POLICY_FILE) && unreadable.what.contains(at.as_str()),
+        "{unreadable:?}"
+    );
+    unreadable.said.clone().unwrap_or_default()
+}
+
+#[test]
+fn a_signer_of_every_machine_names_every_machine_of_the_local_domain_for_a_report_alone() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n",
+        every_machine_of_local(LOCAL, "kinds = [\"report\"]")
+    ));
+    let Required::Layout { signers, .. } =
+        repo.policy().policy_for(&at, &Audience::Layout).unwrap()
+    else {
+        panic!("a layout's policy is a layout's");
+    };
+    assert_eq!(signers, vec![every_machine(LOCAL), laptop()]);
+}
+
+#[test]
+fn a_signer_of_every_machine_names_the_machines_of_the_landed_revisions_domain() {
+    let repo = Repo::new();
+    let at = repo.at(&every_machine_of_local(LOCAL, "kinds = [\"report\"]"));
+    let other = Digest::of(b"another domain's first entry");
+    repo.write(&every_machine_of_local(
+        other.as_str(),
+        "kinds = [\"report\"]",
+    ));
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    assert_eq!(read.signers["machines"], every_machine(LOCAL));
+}
+
+#[test]
+fn a_signer_of_every_machine_under_a_root_no_table_names_is_unreadable() {
+    let said = refused(&format!(
+        "{}[signers.machines]\nmachines = \"other\"\nkinds = [\"report\"]\n",
+        local_pinned(LOCAL)
+    ));
+    assert!(
+        said.starts_with(
+            "[signers.machines] names every machine of the root other, and no [roots] table holds it"
+        ),
+        "{said}"
+    );
+    assert!(
+        said.contains("a signer of every machine is named under a root that pins a trust domain"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_signer_of_every_machine_under_a_trusted_roots_file_is_unreadable() {
+    let said = refused(&format!(
+        "[roots.acme]\ntrusted_root = \"{ACME}\"\n\n[signers.machines]\nmachines = \"acme\"\nkinds = [\"report\"]\n"
+    ));
+    assert!(
+        said.starts_with("[signers.machines] names every machine of the root acme, and [roots.acme] names a trusted root's file and pins no trust domain"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_signer_of_every_machine_given_a_promotion_is_unreadable_naming_it() {
+    let said = refused(&every_machine_of_local(
+        LOCAL,
+        "kinds = [\"report\", \"promotion\"]",
+    ));
+    assert_eq!(
+        said,
+        "[signers.machines] names promotion among its kinds, and a signer of every machine claims a report alone: a machine's key signs only for its machine"
+    );
+}
+
+#[test]
+fn a_signer_of_every_machine_given_a_check_is_unreadable_naming_checks() {
+    let said = refused(&every_machine_of_local(
+        LOCAL,
+        "kinds = [\"report\"]\nchecks = [\"cli:test\"]",
+    ));
+    assert!(
+        said.starts_with(
+            "[signers.machines] names checks, and a signer of every machine claims a report alone"
+        ),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_signer_of_every_machine_beside_a_key_is_unreadable_naming_both() {
+    let said = refused(&every_machine_of_local(
+        LOCAL,
+        &format!("ssh = \"{LAPTOP_KEY}\"\nkinds = [\"report\"]"),
+    ));
+    assert_eq!(
+        said,
+        "[signers.machines] names machines, ssh, and a signer is verified by one key"
+    );
+}
+
+#[test]
+fn a_signer_of_every_machine_named_by_a_require_is_unreadable_naming_its_table() {
+    let entry = "require = [{ kind = \"provenance\", signers = [\"machines\"] }]";
+    let signers = every_machine_of_local(LOCAL, "kinds = [\"report\"]");
+    for (table, audience) in [
+        ("[acceptance]", Audience::Acceptance),
+        ("[layout]", Audience::Layout),
+        ("[channels.beta]", Audience::Channel(id(None, "beta"))),
+    ] {
+        let said = refused_for(&format!("{signers}{table}\n{entry}\n"), &audience);
+        assert!(
+            said.starts_with(&format!(
+                "{table} requires a claim of the signer machines, every machine of the root local, which claims a report alone"
+            )),
+            "{said}"
+        );
+    }
+}
