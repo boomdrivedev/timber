@@ -92,7 +92,11 @@ impl FakeDomainLedger {
 
     /// `event` held at the next number with no call recorded, as a
     /// ledger's store holds what another writer wrote, checked by no one;
-    /// answers the entry.
+    /// answers the entry. `entries` answers it as held, so the core's
+    /// check of each entry's proof runs over it, as over an entry with no
+    /// owner's signature that a host pushed into its copy
+    /// (seam-fakes: The fake ledger takes an entry a test writes as held;
+    /// a-key-event-counts-only-with-its-domains-proof).
     pub fn holds(&self, event: KeyEvent) -> Entry {
         self.state().push(event)
     }
