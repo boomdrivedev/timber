@@ -150,7 +150,7 @@ This decision is the proposed claim `a-policy-root-names-a-trusted-roots-file-or
 - The core's rules run as units over the fake ledger in `crates/timber-core/tests/core/domain.rs`, with keys made in software that sign as a security key signs, user-presence flag and all, and one that gives no signature.
 - `commands/init.rs` runs as units over the fake ledger and software keys, its ask scripted, and over `ledger_local` in the resident kit's state folder for what the entries that it writes hold.
 - The ledger's group runs over the fake in the conformance crate and over `ledger_local` in the profile's tests.
-- The binary tier runs what needs no touch, in `crates/timber/tests/end_to_end/init.rs`: a host with no domain and no `--key`, and an `ssh-ed25519` key refused; and `timber policy --json` showing a pinned domain in `policy_file.rs`.
+- The binary tier runs what needs no touch, in `crates/timber/tests/end_to_end/init.rs`: a host with no domain and no `--key`, and an `ssh-ed25519` key refused; a domain made in a checkout, which the run leaves as it was, and read again with `TIMBER_DRIVE` naming a drive, each through a stand-in for `ssh-keygen` first on the binary's `PATH`, which writes the signatures that the test made with a key in software; a ledger held past the wait; and `timber policy --json` showing a pinned domain in `policy_file.rs`.
 - The self-hosting guide's section on roots and members names a root that pins a domain, with the policy's pin. `README.md` names `timber init`. The signers guide gains a local trust domain: a key made with `ssh-keygen -t ed25519-sk`, `timber init`, the second key, and the pin. The start page's figure of `timber init` shows the lines that `timber init` prints.
 
 ### 10. The change's own decisions go to Boom
