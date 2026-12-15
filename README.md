@@ -86,6 +86,12 @@ your account.
   key or key in AWS KMS, signed by an owner's key; `keys revoke`
   revokes a key by its fingerprint. It warns while fewer than two keys
   sign as an owner.
+- **ledger stores.** Lists each store whose signed head the host's
+  trust domain's ledger holds: after each write to its store for a
+  drive, timber writes the store's head there, signed by the host's
+  machine key, and the command shows each store's newest head, its size,
+  root, entry, time and the machine that signed it, and each head that
+  counts for nothing with why. It binds nothing and writes nothing.
 - **rebuild.** Makes the host's record of what it published again from
   the store and git.
 

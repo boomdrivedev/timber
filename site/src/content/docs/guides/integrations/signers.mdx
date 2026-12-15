@@ -483,6 +483,59 @@ never registered again, and while two keys sign as an owner a third is
 refused. Each change is refused before any key signs where its rule
 does not hold, and is appended only after the head its signer read.
 
+#### Each store's head
+
+After each write to timber's store for a drive, a publish, a report, a
+promotion, a member's signed move, a refusal or a declared policy,
+timber writes the store's head into the domain's ledger: the number of
+events in the store's log and the root of its tree, in a checkpoint
+signed as a C2SP note under `boomdrive.dev/timber/<drive>`, or
+`boomdrive.dev/timber/local/<host>` for the drive `local`. The ledger
+then orders every act against every key event, and an agent that
+rewrites the store leaves a head that no longer matches it. A write
+that holds nothing new writes no head, so no hour passes in which the
+store moved and the ledger did not take it.
+
+The host's signer signs each head, the key `[signing]` names or the
+given host key, and only where its public half is a standing
+`ssh-ed25519` key of a machine of the domain. Register the host's key
+once, with an owner's key:
+
+```console
+$ timber keys add --machine deneb --ssh-key ~/.local/share/timber/host/signing.key.pub --key ~/.ssh/id_ed25519_sk
+touch your security key to register the machine deneb's key
+registered ssh-ed25519 SHA256:Ef3… for machine deneb sha256:5a1f… at entry 3
+```
+
+A head that cannot be written leaves the act as it is, with its exit,
+and the act's answer warns why; the next write writes the head that
+covers it. A host whose key no machine holds, a key in KMS, which signs
+no C2SP note, a ledger another process holds past its wait, and a host
+that has attached to an account, whose ledger its attach froze, each
+warn so:
+
+```text
+warning: the head of timber_local is not in the ledger: the host's key SHA256:Ef3… stands for no machine of the domain; an owner adds it with timber keys add --machine <name> --ssh-key <public half> --key <owner key>
+```
+
+A host where `timber init` never ran writes no head and warns of none.
+
+`timber ledger stores` lists each store whose head the ledger holds and
+counts: its store and drive, its newest head's size and root, the entry
+that holds it, when it was written and the machine that signed it. A
+head counts only where its checkpoint is a signed note of its store's
+origin with the entry's size and root, signed by a machine's key that
+stood at its place; each other head is listed with why. With `--json`
+it answers one JSON document. `timber keys` lists no head.
+
+```console
+$ timber ledger stores
+domain local sha256:9be0c2…
+timber  local  size 12  root bQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=  entry 7  2026-12-15T10:00:00Z  deneb
+timber  d1     size 3   root 8KC60fL2sp05/U+C5fErQgdgMwvlNyE+O/SIP4pd1lY=  entry 9  2026-12-15T10:05:00Z  deneb
+entry 8 counts for nothing: its checkpoint is signed by no machine's standing key
+```
+
 ### Every machine of a trust domain
 
 One signer can name every machine of a domain the policy pins, so a
