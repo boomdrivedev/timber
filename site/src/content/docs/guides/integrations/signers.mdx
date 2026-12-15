@@ -378,6 +378,58 @@ Never schedule a key's deletion while anything it signed is in use:
 once deletion is scheduled, KMS gives out its public half no more, and
 every claim it signed is answered unreadable.
 
+### A local trust domain
+
+With no cloud, the host's own trust domain holds the owner's keys: a
+ledger in timber's state, `ledger_local`, whose first entry registers
+the owner's security key, signed by that key with a touch. The domain's
+digest is the leaf of that entry, and a policy pins the domain by it.
+Every later entry counts only where each signature its rule asks
+verifies, in the namespace `timber-key`, with the key's touch.
+
+Make two security keys, one to keep apart, of either type a person's
+act takes:
+
+```sh
+ssh-keygen -t ed25519-sk -f ~/.ssh/id_ed25519_sk
+ssh-keygen -t ecdsa-sk -f ~/.ssh/id_ecdsa_sk
+```
+
+Then make the domain with the first and register the second. `--key`
+and `--second-key` name each key's file as `ssh-keygen -Y sign -f`
+takes it, its public half beside it. Without `--second-key`, timber
+asks for the second key's file on a terminal:
+
+```console
+$ timber init --key ~/.ssh/id_ed25519_sk --second-key ~/.ssh/id_ecdsa_sk
+touch your security key to sign the domain's first entry
+touch your security key to register the owner's second key
+touch your second security key to sign that the owner holds it
+domain local sha256:9be0c1…
+owner sha256:9be0c1…
+  sk-ssh-ed25519@openssh.com  SHA256:Ab1…  entry 1
+  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2…  entry 2
+pin it in .config/timber.toml:
+  [roots.local]
+  domain = "sha256:9be0c1…"
+```
+
+While one key signs as an owner, timber warns, since a lost key leaves
+no owner who can sign:
+
+```text
+warning: one key signs as an owner; a lost key leaves no owner who can sign
+  add a second security key: timber init --second-key <file> --key <file>
+```
+
+`timber init` reads no repository and writes no file of one. Add the
+table it prints to `.config/timber.toml` and land it through the merge
+gate like any change to the policy, so your git remote witnesses the
+pin. Run again, `timber init` answers the domain the host has and
+writes nothing. A key that is no security key, the same key twice, a
+third owner key, or a `--key` that is no standing owner key is refused
+before any key signs.
+
 ## Adding one
 
 A signer profile implements the one signer interface and nothing of the
