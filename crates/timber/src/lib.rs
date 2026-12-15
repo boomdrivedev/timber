@@ -131,6 +131,11 @@ pub enum Command {
     /// owner's second key; or answer the domain the host has. It prints
     /// the [roots] table that pins the domain.
     Init(commands::init::InitArgs),
+    /// Every key of every principal of the host's local trust domain, the
+    /// owner's and each machine's, each with the entry that registered it
+    /// and any that revoked it, and the warning while fewer than two keys
+    /// sign as an owner.
+    Keys(commands::keys::KeysArgs),
     /// The host's one serving process: every repository a checkout named,
     /// each as a page and as JSON, at the core's address, until idle.
     Serve(commands::serve::ServeArgs),
@@ -192,6 +197,12 @@ impl Command {
                 Command::Init(_) => return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
                     "binding, since init binds the trust domain's ledger itself and no repository",
+                )),
+                // Keys reads no repository and takes no drive, as init: it
+                // binds the trust domain's ledger, ledger_local, itself.
+                Command::Keys(_) => return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since keys binds the trust domain's ledger itself and no repository",
                 )),
             };
         bindings::load(at, command, drive)
@@ -257,6 +268,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Prune(args) => commands::prune::run(args, binding, at, out),
         Command::Serve(args) => commands::serve::run(args, out),
         Command::Init(args) => commands::init::run(args, out),
+        Command::Keys(args) => commands::keys::run(args, out),
     }
 }
 

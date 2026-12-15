@@ -1186,6 +1186,31 @@ pub const ONE_KEY_SIGNS: &str = "one key signs as an owner; a lost key leaves no
 pub const NO_OWNER_KEY: &str =
     "no key signs as an owner; no owner can sign a change of the domain's keys";
 
+/// What `timber keys` answers: the domain as its ledger gives it, every
+/// key of every principal and each entry that counts for nothing, and
+/// the warning while fewer than two standing keys sign as an owner.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    pub domain: Domain,
+    pub warning: Option<String>,
+}
+
+/// `timber keys` over the trust domain's ledger `ledger`: the domain read
+/// from every entry, each counted only with its proof; absent, naming
+/// `timber init`, where the ledger holds no entry
+/// (timber-manages-every-key-of-every-principal,
+/// a-key-event-counts-only-with-its-domains-proof).
+pub fn keys(ledger: &dyn Ledger) -> SeamResult<Listed> {
+    let domain = domain_now(ledger)?.ok_or_else(|| {
+        SeamError::absent(
+            &source(),
+            "a trust domain: the host has none; make one with timber init --key <file>",
+        )
+    })?;
+    let warning = owner_keys_warning(&domain);
+    Ok(Listed { domain, warning })
+}
+
 /// What `timber init` is asked: the file of the owner's key, `--key`, the
 /// file of the owner's second key, `--second-key`, each as weir-sign's
 /// signer takes it, its public half beside it, and the moment each entry
