@@ -21,9 +21,11 @@
 //! domain's first entry and registers the owner's second key, or answers
 //! the domain the host has.
 //!
-//! Each message is the one that the published event of the ledger's
-//! version 2 describes, over the event's fields and the head read
-//! (a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger),
+//! Each message is the one that the published stable schema's event of
+//! the ledger's version 2 describes, over the event's fields and the
+//! head read
+//! (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
+//! a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger),
 //! its lines each ending in a newline: the first
 //! entry's, [`domain_made`]; a later key's, signed by a standing owner key,
 //! [`owner_registered`]; and the new key's own, [`holds`].
