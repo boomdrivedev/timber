@@ -166,6 +166,7 @@ pub fn chuck() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        machines: None,
     }
 }
 

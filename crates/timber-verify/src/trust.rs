@@ -211,6 +211,7 @@ pub fn signer(
         kinds,
         checks: list(name, table, "checks")?,
         root,
+        machines: None,
     })
 }
 

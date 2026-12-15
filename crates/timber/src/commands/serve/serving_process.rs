@@ -778,6 +778,7 @@ fn srv_behind(world: &World) -> Revision {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                machines: None,
             }],
         },
     );
@@ -1021,6 +1022,7 @@ fn promoted_by_ci() -> RequiredClaim {
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: None,
+            machines: None,
         }],
         asked_of: AskedOf::Every,
     }

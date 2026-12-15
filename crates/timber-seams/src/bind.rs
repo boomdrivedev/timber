@@ -11,7 +11,9 @@ use crate::{
 };
 
 /// Exactly one store written, one build asked, one landing read, one
-/// policy and one ledger appended to; the signers bound for the host; any
+/// policy and one ledger appended to; the host's copy of its trust
+/// domain's ledger, reached through that ledger's interface alone; the
+/// signers bound for the host; any
 /// number of projections, by ecosystem, and targets, by the adapter each
 /// is bound as, which an installation's target names
 /// (the-host-binds-its-seams-in-one-file); and one maker of targets from
@@ -24,6 +26,10 @@ pub struct Seams {
     pub landing: Box<dyn Landing>,
     pub policy: Box<dyn Policy>,
     pub ledger: Box<dyn Ledger>,
+    /// The host's copy of its trust domain's ledger, which the core reads
+    /// only to count a report of an installation that a roster gives a
+    /// machine (a-policy-signer-names-every-machine-of-its-domain-for-reports).
+    pub domain: Box<dyn crate::domain::Ledger>,
     pub signers: Vec<Box<dyn Signer>>,
     pub projections: BTreeMap<Ecosystem, Box<dyn Projection>>,
     pub targets: BTreeMap<TargetProfile, Box<dyn Target>>,

@@ -145,6 +145,24 @@
 //! domain makes the file unreadable naming the signer's table and the
 //! root (143).
 //!
+//! A `[signers.<name>]` table may name `machines`, a root that pins a
+//! trust domain, in place of a key: its signer is every machine principal
+//! of that domain, answered with the root's name and the domain's digest
+//! as the revision read pins them, and it claims a report alone
+//! (a-policy-signer-names-every-machine-of-its-domain-for-reports,
+//! only-an-owner-adds-or-revokes-a-machines-key):
+//!
+//! ```toml
+//! [signers.machines]
+//! machines = "local"
+//! kinds = ["report"]
+//! ```
+//!
+//! A root no table names, a root of a trusted root's file, a kind but
+//! `report`, a `checks`, or a `require` of `[acceptance]`, `[layout]` or
+//! a channel that names the signer makes the file unreadable naming the
+//! table and what it names.
+//!
 //! Each claim `[acceptance]` or a channel requires is answered with the
 //! artifacts it is asked of, read from its kind alone
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool): a provenance,
@@ -310,9 +328,9 @@ use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, PinnedDomain, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SeamError,
-    SeamResult, SignerId, Source, TargetProfile, TargetTable,
+    InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
+    PinnedDomain, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root,
+    Seam, SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable,
 };
 use timber_verify::trust::PASSKEY;
 use toml::Spanned;
@@ -335,6 +353,12 @@ const TRUSTED_ROOT: &str = "trusted_root";
 /// domain's digest, the leaf of its first entry
 /// (a-policy-pins-its-trust-domain-by-its-first-entry).
 const DOMAIN: &str = "domain";
+
+/// The key of a `[signers.<name>]` table that names every machine
+/// principal of the trust domain a `[roots.<name>]` table pins, by that
+/// table's name, in place of a key
+/// (a-policy-signer-names-every-machine-of-its-domain-for-reports).
+const MACHINES: &str = "machines";
 
 /// What a `[roots.<name>]` table names: a trusted root's file, read, or
 /// the trust domain it pins.
@@ -764,8 +788,11 @@ impl AtRevision {
         let mut written = Vec::new();
         for (name, table) in &file.signers {
             no_member_under_a_domain(name.as_ref(), table, &domains).map_err(unreadable)?;
-            let named =
-                timber_verify::trust::signer(name.as_ref(), table, &roots).map_err(unreadable)?;
+            let named = match table.get(MACHINES) {
+                Some(value) => every_machine(name.as_ref(), table, value, &roots, &domains),
+                None => timber_verify::trust::signer(name.as_ref(), table, &roots),
+            }
+            .map_err(unreadable)?;
             written.push((name.span().start, named));
         }
         written.sort_by_key(|(at, _)| *at);
@@ -1900,8 +1927,9 @@ fn after(
 /// The claims `entries` require, each signer as `[signers]` names it and
 /// each asked of the artifacts `asked` answers for its kind, for `table`;
 /// the words that make the file unreadable where one names a signer it
-/// does not hold, or is a report, which names its installation and is
-/// required by an `after` alone.
+/// does not hold or a signer of every machine, which claims a report
+/// alone, or is a report, which names its installation and is required
+/// by an `after` alone.
 fn claims_of(
     table: &str,
     entries: &[Entry],
@@ -1927,6 +1955,12 @@ fn claims_of(
                     "{table} requires a claim of the signer {id}, which [signers] does not name"
                 )
             })?;
+            if let Some(machines) = &held.machines {
+                return Err(format!(
+                    "{table} requires a claim of the signer {id}, every machine of the root {}, which claims a report alone, and no require names a report: a report is required of the installations an after names, by the channel it makes (C.10)",
+                    machines.root
+                ));
+            }
             named.push(held.clone());
         }
         claims.push(RequiredClaim {
@@ -2148,6 +2182,83 @@ fn trusted_root(
             bytes,
         })
         .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
+}
+
+/// `[signers.<name>]`, `table`, read as the signer of every machine
+/// principal of the trust domain that the root its `machines`, `value`,
+/// names pins: its table's name, the root's name as what verifies it, the
+/// kinds its table names, and the root and the domain's digest, as the
+/// revision read pins it
+/// (a-policy-signer-names-every-machine-of-its-domain-for-reports).
+/// Why it cannot be read otherwise: another key beside `machines` and
+/// `kinds`; a root no `[roots]` table holds, or one of a trusted root's
+/// file (`roots`), since only a root of `domains` pins a trust domain;
+/// `checks`, or a kind but `report`, since a machine's key signs only for
+/// its machine (only-an-owner-adds-or-revokes-a-machines-key).
+fn every_machine(
+    name: &str,
+    table: &toml::Table,
+    value: &toml::Value,
+    roots: &BTreeMap<String, Root>,
+    domains: &[PinnedDomain],
+) -> Result<NamedSigner, String> {
+    let header = format!("[signers.{name}]");
+    let mut others: Vec<&str> = table
+        .keys()
+        .map(String::as_str)
+        .filter(|key| !matches!(*key, MACHINES | "kinds" | "checks"))
+        .collect();
+    if !others.is_empty() {
+        others.insert(0, MACHINES);
+        others.sort_unstable();
+        return Err(format!(
+            "{header} names {}, and a signer is verified by one key",
+            others.join(", ")
+        ));
+    }
+    let root = value
+        .as_str()
+        .ok_or_else(|| format!("{header} {MACHINES} is not a string"))?;
+    let Some(pinned) = domains.iter().find(|pinned| pinned.root == root) else {
+        let why = if roots.contains_key(root) {
+            format!("[roots.{root}] names a trusted root's file and pins no trust domain")
+        } else {
+            "no [roots] table holds it".to_string()
+        };
+        return Err(format!(
+            "{header} names every machine of the root {root}, and {why}: a signer of every machine is named under a root that pins a trust domain, [roots.{root}] {DOMAIN}"
+        ));
+    };
+    if table.contains_key("checks") {
+        return Err(format!(
+            "{header} names checks, and a signer of every machine claims a report alone, which names no check"
+        ));
+    }
+    let kinds: Vec<ClaimKind> = match table.get("kinds") {
+        Some(kinds) => kinds
+            .clone()
+            .try_into()
+            .map_err(|e: toml::de::Error| format!("{header} kinds: {e}"))?,
+        None => Vec::new(),
+    };
+    if let Some(other) = kinds.iter().find(|kind| **kind != ClaimKind::Report) {
+        return Err(format!(
+            "{header} names {} among its kinds, and a signer of every machine claims a report alone: a machine's key signs only for its machine",
+            other.name()
+        ));
+    }
+    Ok(NamedSigner {
+        id: SignerId::new(name),
+        verified_by: root.to_string(),
+        kinds,
+        checks: Vec::new(),
+        root: None,
+        machines: Some(Machines {
+            root: root.to_string(),
+            domain: pinned.domain.clone(),
+            machine: None,
+        }),
+    })
 }
 
 /// Why `[signers.<name>]`, `table`, cannot be read where it lists a

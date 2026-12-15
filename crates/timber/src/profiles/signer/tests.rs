@@ -536,6 +536,7 @@ mod own {
                 kinds: vec![],
                 checks: vec![],
                 root: None,
+                machines: None,
             }))
         );
     }
@@ -552,6 +553,7 @@ mod own {
                 kinds: vec![],
                 checks: vec![],
                 root: None,
+                machines: None,
             }))
         );
     }

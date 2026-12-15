@@ -685,6 +685,7 @@ fn deployer() -> timber_seams::NamedSigner {
         kinds: vec![timber_seams::ClaimKind::Report],
         checks: vec![],
         root: None,
+        machines: None,
     }
 }
 

@@ -34,6 +34,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        machines: None,
     }
 }
 
@@ -739,6 +740,7 @@ mod on_publish {
             kinds: kinds.to_vec(),
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
             root: None,
+            machines: None,
         }
     }
 

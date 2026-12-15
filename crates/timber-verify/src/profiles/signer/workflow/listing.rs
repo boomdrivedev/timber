@@ -123,6 +123,7 @@ mod tests {
             kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
             checks: vec![],
             root: None,
+            machines: None,
         }
     }
 

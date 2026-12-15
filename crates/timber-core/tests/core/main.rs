@@ -16,6 +16,7 @@ mod follow;
 mod history;
 mod in_force;
 mod ledger;
+mod machines;
 mod notes;
 mod prune;
 mod publish;
