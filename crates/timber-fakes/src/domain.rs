@@ -238,6 +238,28 @@ impl SoftKey {
         KeyLine::new(weir_sign::key_line(&self.public_key()))
     }
 
+    /// `text` as a C2SP signed note by a plain key: the text, a blank
+    /// line, and one signature line under the key name that is the text's
+    /// first line, its key hash the first four bytes of the SHA-256 of
+    /// that name, a newline, the byte 1 and the key's 32 bytes, and its
+    /// signature Ed25519 over the text; none for a security key, whose
+    /// signature covers an authenticator's data and no note.
+    pub fn sign_note(&self, text: &str) -> Option<String> {
+        if self.made != SoftType::Plain {
+            return None;
+        }
+        let name = text.lines().next().unwrap_or_default();
+        let key = self.ed25519();
+        let mut hashed = Sha256::new();
+        hashed.update(name.as_bytes());
+        hashed.update(b"\n\x01");
+        hashed.update(key.verifying_key().as_bytes());
+        let mut signature = hashed.finalize()[..4].to_vec();
+        signature.extend_from_slice(&key.sign(text.as_bytes()).to_bytes());
+        let encoded = base64::engine::general_purpose::STANDARD.encode(signature);
+        Some(format!("{text}\n\u{2014} {name} {encoded}\n"))
+    }
+
     /// The armored SSH signature of `act` in `namespace`, hashed with
     /// SHA-512, written byte by byte as `ssh-keygen -Y sign` writes a
     /// security key's (PROTOCOL.sshsig, PROTOCOL.u2f); refused with the

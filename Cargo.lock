@@ -5668,6 +5668,7 @@ dependencies = [
  "timber-core",
  "timber-fakes",
  "timber-seams",
+ "timber-verify",
  "weir-sign",
 ]
 

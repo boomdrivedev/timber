@@ -10,6 +10,9 @@ publish = false
 timber-seams = { path = "../timber-seams" }
 timber-core = { path = "../timber-core" }
 timber-fakes = { path = "../timber-fakes" }
+# The check of a signed note by its key, the one the check of a drive's
+# export reads a head by, so a note a signer signs is held to it.
+timber-verify = { path = "../timber-verify" }
 anyhow.workspace = true
 git2.workspace = true
 serde_json.workspace = true

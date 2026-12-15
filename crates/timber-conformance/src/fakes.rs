@@ -359,6 +359,10 @@ impl FakeSignerRig {
             .signer
             .in_run(&SignerId::new(Self::HOST), Some(&Branch::new(Self::BRANCH)));
         fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
+        fakes.signer.note_with(timber_fakes::SoftKey::new(
+            timber_fakes::SoftType::Plain,
+            21,
+        ));
         FakeSignerRig {
             fakes,
             member: None,
@@ -375,6 +379,10 @@ impl FakeSignerRig {
         fakes.signer.hold(&host);
         fakes.signer.member(&host, &member, &root);
         fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
+        fakes.signer.note_with(timber_fakes::SoftKey::new(
+            timber_fakes::SoftType::Plain,
+            21,
+        ));
         FakeSignerRig {
             fakes,
             member: Some((member, root)),
@@ -474,6 +482,10 @@ impl SignerRig for FakeSignerRig {
 
     fn stranger(&self) -> NamedSigner {
         named(&SignerId::new("a stranger"))
+    }
+
+    fn signs_notes(&self) -> bool {
+        true
     }
 
     fn no_identity(&self) {

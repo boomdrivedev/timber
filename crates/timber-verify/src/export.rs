@@ -409,6 +409,47 @@ impl HeadKey {
     pub fn verifier_key(&self, origin: &str) -> String {
         signed_note::new_ed25519_verifier_key(origin, &self.0)
     }
+
+    /// The key whose public half `line` writes in OpenSSH's form,
+    /// `ssh-ed25519` and the base64 of its wire form, a comment after it
+    /// or none, as a machine's key stands in a trust domain's ledger; or
+    /// the words why it is none: a key of another type, or no such form.
+    pub fn from_openssh(line: &str) -> Result<HeadKey, String> {
+        const TYPE: &str = "ssh-ed25519";
+        let mut words = line.split_whitespace();
+        let (Some(kind), Some(blob)) = (words.next(), words.next()) else {
+            return Err(format!("`{line}` is no OpenSSH public key"));
+        };
+        if kind != TYPE {
+            return Err(format!(
+                "its key is of type {kind}, and a C2SP note is signed by an {TYPE} key alone"
+            ));
+        }
+        let wire = STANDARD
+            .decode(blob)
+            .map_err(|e| format!("`{line}`'s key is no base64: {e}"))?;
+        let mut rest = wire.as_slice();
+        let mut field = || -> Result<Vec<u8>, String> {
+            let (length, after) = rest
+                .split_first_chunk::<4>()
+                .ok_or_else(|| format!("`{line}`'s key ends early"))?;
+            let length = u32::from_be_bytes(*length) as usize;
+            let (value, after) = after
+                .split_at_checked(length)
+                .ok_or_else(|| format!("`{line}`'s key ends early"))?;
+            rest = after;
+            Ok(value.to_vec())
+        };
+        if field()? != TYPE.as_bytes() {
+            return Err(format!("`{line}`'s key names another type than {TYPE}"));
+        }
+        HeadKey::parse(&STANDARD.encode(field()?))
+    }
+
+    /// The key's 32 bytes.
+    pub fn bytes(&self) -> [u8; 32] {
+        self.0.to_bytes()
+    }
 }
 
 /// A head read: its checkpoint's size and root, where it reads as a
@@ -1470,6 +1511,25 @@ mod tests {
     fn head(origin: &str, size: u64, root: TreeHash, seed: [u8; 32]) -> String {
         let root = STANDARD.encode(root.0);
         signed(&format!("{origin}\n{size}\n{root}\n"), seed, origin)
+    }
+
+    /// An `ssh-ed25519` key line reads as the head key of its 32 bytes,
+    /// with a comment or none, and a key of another type or form is none.
+    #[test]
+    fn head_key_from_an_openssh_line() {
+        let key = signer(STAGE, TIMBER).0;
+        let mut wire = Vec::new();
+        for field in [&b"ssh-ed25519"[..], &key.bytes()[..]] {
+            wire.extend_from_slice(&(field.len() as u32).to_be_bytes());
+            wire.extend_from_slice(field);
+        }
+        let line = format!("ssh-ed25519 {}", STANDARD.encode(&wire));
+        assert_eq!(HeadKey::from_openssh(&line), Ok(key));
+        assert_eq!(HeadKey::from_openssh(&format!("{line} deneb")), Ok(key));
+        let other = HeadKey::from_openssh("ecdsa-sha2-nistp256 AAAAE2VjZHNh").unwrap_err();
+        assert!(other.contains("ecdsa-sha2-nistp256"), "{other}");
+        assert!(HeadKey::from_openssh("ssh-ed25519 AAAA").is_err());
+        assert!(HeadKey::from_openssh("ssh-ed25519").is_err());
     }
 
     /// The root that `tree_root` folds over the first n leaves of a run is
