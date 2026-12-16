@@ -481,6 +481,7 @@ mod tests {
                         definition: None,
                     }),
                     applied_by: None,
+                    setup: vec![],
                     address: None,
                     agents: AgentRules::default(),
                 },
