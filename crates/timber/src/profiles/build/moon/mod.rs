@@ -16,6 +16,9 @@
 //! or the operating system's words, before any answer of absent or refused
 //! (absent-refused-and-unreadable-are-three-answers).
 
+// Its callers, report, left and restore, take it up in the next task.
+#[allow(dead_code)]
+mod archive;
 mod checkout;
 mod report;
 
