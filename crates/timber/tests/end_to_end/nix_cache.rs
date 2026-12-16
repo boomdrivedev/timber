@@ -16,8 +16,20 @@
 //! cache's address alone, trusting only the cache's key, and holds the
 //! leaf after. Then the target group runs over a rig of the profile
 //! against the same server, holding no marker, its foreign settings a
-//! `token` key (absent-refused-and-unreadable-are-three-answers). Needs
-//! attic, atticd and atticadm, which the devenv shell pins, and the
+//! `token` key (absent-refused-and-unreadable-are-three-answers).
+//!
+//! A second proof makes a flake at a revision: a scratch repository of
+//! the test's own, under the scratch home, commits a flake of no input
+//! whose `packages` for the host's system give one package, `root`, made
+//! as the closure's root is, with a nonce of the test's own; the version
+//! publishes that root, read by `nix eval` without building, and names
+//! the commit as its revision; and the apply with `build = "packages"`
+//! makes the root in the revision's worktree, checks it is the list, and
+//! pushes it, so a fresh Nix store realises it and its leaf from the
+//! cache alone
+//! (the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies).
+//!
+//! Needs attic, atticd and atticadm, which the devenv shell pins, and the
 //! host's Nix, so it is in the tools layer.
 
 use std::cell::Cell;
@@ -33,6 +45,8 @@ use base64::Engine;
 use serde_json::json;
 use ssh_key::rand_core::{OsRng, RngCore};
 use tempfile::TempDir;
+
+use crate::scratch::{self, Repo};
 use timber::bindings::Credentials;
 use timber::profiles::projection::file::FileProjection;
 use timber::profiles::store::layout::Layout;
@@ -42,8 +56,8 @@ use timber_conformance::Rig;
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, IndexMeta,
-    Installation, InstallationName, Manifest, Output, OutputName, PackAt, Projection, Store,
-    Target, Verified, Version,
+    Installation, InstallationName, Manifest, Output, OutputName, PackAt, Projection, Revision,
+    Store, Target, Verified, Version,
 };
 
 /// The server as the installation's attic configuration names it, and the
@@ -70,6 +84,34 @@ const CLOSURE: &str = r#"let
 in
 sh "timber-nix-cache-root" "echo ${leaf} > $out"
 "#;
+
+/// The flake of no input the second proof commits: `packages.<system>`
+/// gives one package, `root`, made as [`CLOSURE`] makes its root, which
+/// refers to its leaf, each named with `nonce`, so neither is in any store
+/// before the test makes it; the leaf rides beside the root as
+/// `root.leaf`, so the test reads its path without building, and is no
+/// package of its own.
+fn flake(system: &str, nonce: &str) -> String {
+    format!(
+        r#"{{
+  outputs = {{ self }}:
+    let
+      sh = name: script: derivation {{
+        inherit name;
+        system = "{system}";
+        builder = "/bin/sh";
+        args = [ "-c" script ];
+      }};
+      leaf = sh "timber-nix-cache-leaf-{nonce}" "echo timber-nix-cache-leaf-{nonce} > $out";
+    in
+    {{
+      packages.{system}.root =
+        sh "timber-nix-cache-root-{nonce}" "echo ${{leaf}} > $out" // {{ inherit leaf; }};
+    }};
+}}
+"#
+    )
+}
 
 /// How long atticd is given to answer once started.
 const STARTING: Duration = Duration::from_secs(30);
@@ -287,10 +329,49 @@ struct Fleet {
     leaf: String,
     layout: PathBuf,
     verified: Verified,
+    /// The checkout the target makes a version's revision from.
+    checkout: PathBuf,
+}
+
+/// What the build host's part made under the test's folder: the closure's
+/// root and its leaf, the layout store and the version publishing the
+/// root, and the checkout the target makes a revision from.
+struct Made {
+    root: String,
+    leaf: String,
+    layout: PathBuf,
+    verified: Verified,
+    checkout: PathBuf,
 }
 
 impl Fleet {
+    /// The fleet whose closure the host's Nix builds here, its checkout
+    /// the test's own folder.
     fn new() -> Fleet {
+        Fleet::making(|at| {
+            let (root, leaf) = build(&at.join("build"));
+            let layout = at.join("layout");
+            let verified = publish(&layout, &at.join("build/closure"), &root, None);
+            Made {
+                root,
+                leaf,
+                layout,
+                verified,
+                checkout: at.to_path_buf(),
+            }
+        })
+    }
+
+    /// The fleet whose version names a revision of a flake, made by
+    /// [`made_at_a_revision`] and built by nothing before the apply.
+    fn at_a_revision() -> Fleet {
+        Fleet::making(made_at_a_revision)
+    }
+
+    /// The server, its cache, the installation's token and attic as the
+    /// host runs it, then the build host's part, `closure` under the
+    /// test's folder.
+    fn making(closure: impl FnOnce(&Path) -> Made) -> Fleet {
         let dir = TempDir::new().expect("a temporary directory");
         // Nix refuses a store under a path through a link, as macOS's
         // temporary directory is.
@@ -345,9 +426,13 @@ impl Fleet {
         .unwrap();
         fs::set_permissions(&attic, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let (root, leaf) = build(&at.join("build"));
-        let layout = at.join("layout");
-        let verified = publish(&layout, &at.join("build/closure"), &root);
+        let Made {
+            root,
+            leaf,
+            layout,
+            verified,
+            checkout,
+        } = closure(&at);
         Fleet {
             dir,
             server,
@@ -358,6 +443,7 @@ impl Fleet {
             leaf,
             layout,
             verified,
+            checkout,
         }
     }
 
@@ -366,13 +452,13 @@ impl Fleet {
     }
 
     /// The Nix cache target over a store binding of its own, opened and
-    /// never made, its checkout the test's own folder, running attic as
-    /// this host runs it and the host's nix and nix-store.
+    /// never made, over the fleet's checkout, running attic as this host
+    /// runs it and the host's nix and nix-store.
     fn target(&self) -> NixCache {
         let store = Layout::open(&self.layout).expect("the layout the test published into");
         NixCache::with_programs(
             Box::new(store),
-            &self.at(),
+            &self.checkout,
             &Credentials::default(),
             &self.attic,
             "cachix",
@@ -429,13 +515,85 @@ fn build(dir: &Path) -> (String, String) {
     (root, leaf.to_string())
 }
 
+/// nix as the build host runs it on the second proof's flake: under the
+/// scratch home, so none of this host's own configuration is read but its
+/// system's, with nix-command and flakes enabled and no variable pointing
+/// git at another repository.
+fn flake_nix() -> Command {
+    let mut nix = Command::new("nix");
+    for (name, dir) in scratch::HOME_ENV {
+        nix.env(name, scratch::home().join(dir));
+    }
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+    ] {
+        nix.env_remove(name);
+    }
+    nix.args(["--extra-experimental-features", "nix-command flakes"]);
+    nix
+}
+
+/// The second proof's build host part under `at`: a scratch repository at
+/// `at/flake`, made with the scratch git, holding [`flake`] for the host's
+/// system, as `nix eval` reads it, and a nonce of the test's own; locked
+/// by `nix flake lock`, which writes no lock file for a flake of no input,
+/// and committed. The root's path and its leaf's are read by `nix eval`
+/// of their `outPath`, as a list's check reads them, building nothing;
+/// the version publishes the root alone, its index naming the commit as
+/// its revision; and the checkout is the repository.
+fn made_at_a_revision(at: &Path) -> Made {
+    let repository = Repo {
+        path: at.join("flake"),
+    };
+    fs::create_dir_all(&repository.path).unwrap();
+    repository.git(&["init", "-q", "-b", scratch::MAIN]);
+    let system = succeeds(flake_nix().args([
+        "eval",
+        "--raw",
+        "--impure",
+        "--expr",
+        "builtins.currentSystem",
+    ]));
+    let mut nonce = [0u8; 8];
+    OsRng.fill_bytes(&mut nonce);
+    let nonce: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+    repository.write("flake.nix", &flake(&system, &nonce));
+    repository.git(&["add", "flake.nix"]);
+    succeeds(flake_nix().arg("flake").arg("lock").arg(&repository.path));
+    let revision = repository.commit("feat: a flake of one package");
+    let package = format!("{}#packages.{system}.root", repository.path.display());
+    let root = succeeds(flake_nix().args(["eval", "--raw", &format!("{package}.outPath")]));
+    let leaf = succeeds(flake_nix().args(["eval", "--raw", &format!("{package}.leaf.outPath")]));
+    assert!(
+        root.ends_with(&format!("-timber-nix-cache-root-{nonce}")),
+        "{root}"
+    );
+    assert!(
+        leaf.ends_with(&format!("-timber-nix-cache-leaf-{nonce}")),
+        "{leaf}"
+    );
+    fs::create_dir_all(at.join("build")).unwrap();
+    let layout = at.join("layout");
+    let verified = publish(&layout, &at.join("build/closure"), &root, Some(&revision));
+    Made {
+        root,
+        leaf,
+        layout,
+        verified,
+        checkout: repository.path,
+    }
+}
+
 /// The closure file naming `root`, written at `file` as the machine's
 /// build task leaves it, packed by the file projection at [`VERSION`] and
 /// put in a layout store made at `layout` as a publish puts it: its
-/// bytes, its artifact and the version's index naming it; the version
-/// verified, as the core makes it after its verify
-/// (a-reconciler-verifies-before-every-apply).
-fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
+/// bytes, its artifact and the version's index naming it, and `revision`
+/// where one is given; the version verified, as the core makes it after
+/// its verify (a-reconciler-verifies-before-every-apply).
+fn publish(layout: &Path, file: &Path, root: &str, revision: Option<&str>) -> Verified {
     fs::write(file, format!("{root}\n")).unwrap();
     let store = Layout::create(layout).expect("a layout made");
     let output = Output {
@@ -476,7 +634,8 @@ fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
         version.clone(),
         vec![Artifact { digest, meta }],
     )
-    .unwrap();
+    .unwrap()
+    .with(revision.map(Revision::new), None);
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let tag = format!("{}{version}", component.prefix);
     Verified::new(index, version, tag)
@@ -579,14 +738,20 @@ fn realised_from_the_cache_alone(fleet: &Fleet) {
         }
     }
 
-    // Another host's part: a fresh store, the cache its only source and
-    // the cache's key the only one it trusts.
+    realised_by_another_host(fleet);
+}
+
+/// Another host's part: a fresh store, the cache its only source and the
+/// cache's key the only one it trusts, realises the root and holds its
+/// leaf, with the bytes this host's store holds.
+fn realised_by_another_host(fleet: &Fleet) {
+    let at = fleet.at();
     let fresh = at.join("fresh");
     succeeds(
         fresh_nix(&at)
             .args(["copy", "--option", "substituters", ""])
             .args(["--option", "trusted-public-keys", &fleet.key])
-            .args(["--from", &server.cache_address()])
+            .args(["--from", &fleet.server.cache_address()])
             .arg("--to")
             .arg(format!("local?root={}", fresh.display()))
             .arg(&fleet.root),
@@ -693,4 +858,41 @@ fn a_closure_built_here_is_realised_from_the_cache_alone_and_the_target_group_pa
     report.assert();
     let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
     assert_eq!(inapplicable, ["converged and reported"], "{report}");
+}
+
+/// The second proof: the version of a flake's revision applied with
+/// `build = "packages"`; the target makes the root in the revision's
+/// worktree, which the checkout's own head need not be, checks it is the
+/// list, and pushes it; then a fresh Nix store realises the root and its
+/// leaf from the cache alone
+/// (the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies).
+#[test]
+fn a_closure_made_at_the_revision_is_realised_from_the_cache_alone() {
+    let fleet = Fleet::at_a_revision();
+    let server = &fleet.server;
+    assert!(
+        !server.holds(&fleet.root) && !server.holds(&fleet.leaf),
+        "the cache held the closure before the apply"
+    );
+    let mut installation = fleet.installation("cache");
+    installation.settings["build"] = json!("packages");
+    fleet
+        .target()
+        .apply(&installation, &fleet.verified)
+        .unwrap_or_else(|not| panic!("the apply: {not}"));
+    assert!(
+        server.holds(&fleet.root) && server.holds(&fleet.leaf),
+        "the cache holds the root and its leaf after the apply"
+    );
+    let (args, _) = fleet.attic_ran();
+    assert_eq!(
+        args,
+        [
+            "push".to_string(),
+            format!("{SERVER}:{CACHE}"),
+            fleet.root.clone()
+        ],
+        "attic was given another command line"
+    );
+    realised_by_another_host(&fleet);
 }
