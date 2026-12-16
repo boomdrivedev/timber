@@ -108,7 +108,7 @@ bound to the policy file at the landed revision (C.10).
 #### Scenario: The bindings file names no build
 
 - **WHEN** the bindings file names a store, a landing and a signer and nothing else
-- **THEN** publish asks moon to ensure the outputs the policy file declares, and packs each with the projection the policy file names for it
+- **THEN** publish asks moon to ensure the outputs the policy file declares where the landing carries no verdicts, and to restore them from their entries where it carries verdicts, and packs each with the projection the policy file names for it
 
 #### Scenario: A build named in the host's file
 
