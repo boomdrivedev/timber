@@ -1,5 +1,6 @@
 //! The policy's group: the claims an audience requires, the channels and
-//! the installations a policy declares, each at its address or none
+//! the installations a policy declares, each with its setup or none
+//! (an-installation-applied-in-ci-names-its-setup), at its address or none
 //! (an-installations-address-is-declared-in-its-policy) and with its rules
 //! for agents' acts (an-agents-act-passes-its-installations-rules), and its
 //! components
@@ -21,7 +22,7 @@ use timber_seams::{
     ChannelName, Check, ClaimKind, Component, ComponentName, Declarations, DeclaredChannel,
     DeclaredInstallation, Ecosystem, HeldChannel, InstallationAddress, InstallationName, MemberId,
     NamedSigner, OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim,
-    Revision, Root, Seam, SignerId, TargetProfile, TargetTable, Team,
+    Revision, Root, Seam, SetupName, SignerId, TargetProfile, TargetTable, Team,
 };
 
 use crate::seams::{absent, unreadable};
@@ -117,7 +118,9 @@ pub trait PolicyRig: Rig {
 /// An installation as a repository declares it: its name, the channel it
 /// names, the signers it waits on where it waits, none where it moves on
 /// its own, its target, what runs its apply, none where it names none
-/// (an-apply-runs-wherever-the-operator-binds-it), its address, none
+/// (an-apply-runs-wherever-the-operator-binds-it), its setup in the order
+/// of its install, none where it names none
+/// (an-installation-applied-in-ci-names-its-setup), its address, none
 /// where it names none (an-installations-address-is-declared-in-its-policy),
 /// and the rules for agents' acts it writes, none where it writes none
 /// (an-agents-act-passes-its-installations-rules).
@@ -128,6 +131,7 @@ pub struct Declares {
     pub waits_on: Option<Vec<Team>>,
     pub target: Option<TargetTable>,
     pub applied_by: Option<AppliedBy>,
+    pub setup: Vec<SetupName>,
     pub address: Option<InstallationAddress>,
     pub agents: Option<AgentRules>,
 }
@@ -137,7 +141,7 @@ impl Declares {
     /// names where it moves on its own, and where it waits the channel
     /// made for it, named for it, waiting on its signers
     /// (an-environment-that-waits-converges-only-by-a-promotion), what
-    /// runs its apply and its address as declared, and its rules for
+    /// runs its apply, its setup and its address as declared, and its rules for
     /// agents' acts as written or, where it writes none, `manual` waiting
     /// on its signers, naming none where it moves on its own
     /// (an-agents-act-passes-its-installations-rules).
@@ -153,7 +157,7 @@ impl Declares {
             approvers: self.waits_on.clone().unwrap_or_default(),
             target: self.target.clone(),
             applied_by: self.applied_by.clone(),
-            setup: vec![],
+            setup: self.setup.clone(),
             address: self.address.clone(),
             agents: self.agents.clone().unwrap_or_else(|| AgentRules {
                 policy: PromotionPolicy::Manual,
@@ -304,6 +308,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[136],
             run: installations_rules_for_agents_acts,
+        },
+        Scenario {
+            name: "each installation's setup",
+            plays: None,
+            cites: &[136],
+            run: installations_setup,
         },
     ]
 }
@@ -678,6 +688,7 @@ fn installations_declared(rig: &dyn PolicyRig) {
             json!({ "at": "a place of its own", "outputs": ["site", "docs"], "tries": 3 }),
         ),
         applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+        setup: vec![],
         address: Some(InstallationAddress::new("https://cache.acme.example")),
         agents: None,
     };
@@ -687,6 +698,7 @@ fn installations_declared(rig: &dyn PolicyRig) {
         waits_on: Some(vec![Team::new("@release")]),
         target: target("pulled", json!({ "at": { "place": "another" } })),
         applied_by: None,
+        setup: vec![],
         address: None,
         agents: None,
     };
@@ -711,6 +723,7 @@ fn a_channels_followers_see_its_installations(rig: &dyn PolicyRig) {
         waits_on: None,
         target: None,
         applied_by: None,
+        setup: vec![],
         address: None,
         agents: None,
     };
@@ -751,6 +764,7 @@ fn installations_rules_for_agents_acts(rig: &dyn PolicyRig) {
         waits_on,
         target: None,
         applied_by: None,
+        setup: vec![],
         address: None,
         agents: None,
     };
@@ -788,6 +802,34 @@ fn installations_rules_for_agents_acts(rig: &dyn PolicyRig) {
     assert_eq!(
         answer[1].agents, manual_on_release,
         "prod, writing no rules, answered other rules for agents' acts than manual on @release: {rules:?}"
+    );
+}
+
+/// Each installation is answered with its setup as declared, its names
+/// in the order of their install, and none where it names none
+/// (an-installation-applied-in-ci-names-its-setup).
+fn installations_setup(rig: &dyn PolicyRig) {
+    let in_ci = |name: &str, channel: &str, waits_on: Option<Vec<Team>>, setup: &[&str]| Declares {
+        name: InstallationName::new(name),
+        channel: ChannelName::new(channel),
+        waits_on,
+        target: None,
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: setup.iter().map(|n| SetupName::new(*n)).collect(),
+        address: None,
+        agents: None,
+    };
+    let cache = in_ci("cache", "beta", None, &["proto"]);
+    let stage = in_ci("stage", "beta", None, &["mise", "proto"]);
+    let prod = in_ci("prod", "stable", Some(vec![Team::new("@release")]), &[]);
+    let at = rig.installations(&[cache.clone(), stage.clone(), prod.clone()]);
+    let answer = ok(rig.policy().installations(&at), "installations");
+    let setups: Vec<(&InstallationName, &Vec<SetupName>)> =
+        answer.iter().map(|i| (&i.name, &i.setup)).collect();
+    assert_eq!(
+        answer,
+        [cache.answered(), prod.answered(), stage.answered()],
+        "the policy answered other setups than each installation declares, or not in the order of their install: {setups:?}"
     );
 }
 
