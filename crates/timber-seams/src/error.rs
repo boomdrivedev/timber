@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
-    Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran,
-    RepositoryName, RequiredClaim, Revision, SignerId, Team,
+    ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check, ClaimKind,
+    ComponentName, Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests,
+    PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -331,6 +331,16 @@ pub enum Why {
         output: OutputName,
         build: BuildId,
         carried: Vec<BuildId>,
+    },
+    /// No verdict of the landing is of the check that makes `output`:
+    /// `task` the check the policy names for it, none where it names none,
+    /// and `checks` every check the verdicts are of
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+    /// a-publish-with-verdicts-asks-the-build-seam-for-nothing).
+    Unchecked {
+        output: OutputName,
+        task: Option<BuildTask>,
+        checks: Vec<Check>,
     },
     /// `component` declares `output` and names no projection to pack
     /// it.
@@ -734,6 +744,24 @@ impl fmt::Display for Why {
                 f,
                 "{output} came from build {build}, which no verdict names; the verdicts name {}",
                 list(carried)
+            ),
+            Why::Unchecked {
+                output,
+                task: Some(task),
+                checks,
+            } => write!(
+                f,
+                "{output}'s task {task} is the check of no verdict; the verdicts are of {}",
+                list(checks)
+            ),
+            Why::Unchecked {
+                output,
+                task: None,
+                checks,
+            } => write!(
+                f,
+                "the policy names no task for {output}, so no verdict is of it; the verdicts are of {}",
+                list(checks)
             ),
             Why::NoProjection { component, output } => {
                 write!(f, "{component} names no projection for {output}")

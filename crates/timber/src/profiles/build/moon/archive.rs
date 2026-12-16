@@ -79,16 +79,23 @@ pub(super) fn restore(checkout: &Path, build: &BuildId) -> SeamResult<Option<Vec
     Ok(Some(files))
 }
 
-/// Where the archive of `build` is in `checkout`, refused naming `build`
-/// where it is not a task hash, a non-empty string of lower-case
-/// hexadecimal digits, so no build identity names a path.
-fn archive(checkout: &Path, build: &BuildId) -> SeamResult<PathBuf> {
+/// `build`, refused naming it where it is not a task hash, a non-empty
+/// string of lower-case hexadecimal digits, so no build identity names a
+/// path.
+pub(super) fn checked(build: &BuildId) -> SeamResult<&str> {
     let hash = build.as_str();
     if hash.is_empty() || !hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return Err(refused(format!(
             "the build identity {hash} is not a task hash"
         )));
     }
+    Ok(hash)
+}
+
+/// Where the archive of `build` is in `checkout`, refused naming `build`
+/// where it is not a task hash.
+fn archive(checkout: &Path, build: &BuildId) -> SeamResult<PathBuf> {
+    let hash = checked(build)?;
     Ok(checkout.join(OUTPUTS).join(format!("{hash}.tar.gz")))
 }
 

@@ -14,8 +14,10 @@
 //! moon runs in ensure alone (a-publish-runs-no-build-tool,
 //! the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout):
 //! report and left read where a task's files land from its archive in the
-//! checkout, through `archive`, and run no moon, so a host with no moon
-//! reads a checkout.
+//! checkout, through `archive`, and restore writes an output's files from
+//! the archive of the build identity it is given into the revision's
+//! checkout; none of the three runs moon, so a host with no moon reads a
+//! checkout and restores an output from an entry rendered there.
 //!
 //! Every operation begins by reading the repository's common git
 //! directory, and ensure then reads moon's version, so a repository that
@@ -24,8 +26,6 @@
 //! system's words, before any answer of absent or refused
 //! (absent-refused-and-unreadable-are-three-answers).
 
-// Its restore's caller, the build's restore, comes with the seam's.
-#[allow(dead_code)]
 mod archive;
 mod checkout;
 mod report;
@@ -324,6 +324,43 @@ impl Build for Moon {
             });
         }
         Ok(left)
+    }
+
+    /// `build`, a pass, and the files moon's archive of `build` holds
+    /// outside `.moon/`, each written from the archive into the revision's
+    /// checkout over what is there, as its path in the checkout; the
+    /// checkout made and its outputs shared where it is missing, as ensure
+    /// makes it, so the archive a projection rendered in the bound
+    /// repository's outputs directory is the one read. Absent naming the
+    /// output where the directory holds no archive of `build` or the
+    /// archive holds no file; refused, before the checkout is made, where
+    /// `build` is not a task hash. No moon runs
+    /// (a-publish-with-verdicts-asks-the-build-seam-for-nothing,
+    /// the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout).
+    fn restore(
+        &self,
+        revision: &Revision,
+        output: &OutputTask,
+        build: &BuildId,
+    ) -> SeamResult<Report> {
+        let common = self.common()?;
+        archive::checked(build)?;
+        let commit = self.commit(revision)?;
+        let checkout = self.checkout(&common, &commit)?;
+        let name = &output.output;
+        let absent = || SeamError::absent(self.source(), format!("output {name} at {commit}"));
+        let files = match archive::restore(&checkout, build)? {
+            Some(files) if !files.is_empty() => files,
+            _ => return Err(absent()),
+        };
+        Ok(Report {
+            build: build.clone(),
+            outcome: Outcome::Pass,
+            files: files
+                .iter()
+                .map(|file| checkout.join(file).display().to_string())
+                .collect(),
+        })
     }
 }
 
@@ -749,6 +786,10 @@ pub(super) mod tests {
             moon.left(checkout.to_str().unwrap()).unwrap()[0].build,
             report.build
         );
+        assert_eq!(
+            moon.restore(&landed, &site, &report.build).map(|r| r.files),
+            Ok(report.files)
+        );
         assert_eq!(stub.asked(), ensured, "a read ran moon");
     }
 
@@ -857,6 +898,8 @@ pub(super) mod tests {
             moon.ensure(&revision, std::slice::from_ref(&site)),
             moon.report(&revision, &site).map(|_| ()),
             moon.left(gone.to_str().unwrap()).map(|_| ()),
+            moon.restore(&revision, &site, &BuildId::new(WEB_BUILD))
+                .map(|_| ()),
         ] {
             match answer {
                 Err(SeamError::Unreadable(u)) => {
@@ -865,6 +908,173 @@ pub(super) mod tests {
                 other => panic!("answered {other:?}"),
             }
         }
+        assert_eq!(stub.asked(), Vec::<String>::new());
+    }
+
+    // Requirement: Restore takes an output from its rendered archive
+
+    /// A repository whose landed commit holds `web/dist/site.txt` as
+    /// `older`, and the commit.
+    fn landed_with_an_older_site(older: &str) -> (Repo, Revision) {
+        let repo = Repo::new();
+        repo.write("web/dist/site.txt", older);
+        let landed = Revision::new(repo.commit("landed"));
+        (repo, landed)
+    }
+
+    #[test]
+    fn restore_writes_the_archives_files_into_the_revisions_checkout_and_runs_no_moon() {
+        let _git = git();
+        let (repo, landed) = landed_with_an_older_site("an older site");
+        archived(
+            repo.path(),
+            WEB_BUILD,
+            &[
+                ("web/dist/site.txt", b"the site"),
+                (".moon/cache/states/web/build/stdout.log", b"a log"),
+            ],
+        );
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        let checkout = moon
+            .common()
+            .unwrap()
+            .join("timber/builds")
+            .join(landed.as_str());
+        assert_eq!(
+            moon.restore(
+                &landed,
+                &handed("site", Some("web:build")),
+                &BuildId::new(WEB_BUILD)
+            ),
+            Ok(Report {
+                build: BuildId::new(WEB_BUILD),
+                outcome: Outcome::Pass,
+                files: vec![checkout.join("web/dist/site.txt").display().to_string()],
+            })
+        );
+        assert_eq!(
+            fs::read_to_string(checkout.join("web/dist/site.txt")).unwrap(),
+            "the site"
+        );
+        assert!(!checkout.join(".moon/cache/states").exists());
+        assert_eq!(stub.asked(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn restore_of_a_hash_with_no_archive_is_absent_and_writes_nothing() {
+        let _git = git();
+        let repo = Repo::new();
+        repo.write("web/index.html", "landed");
+        let landed = Revision::new(repo.commit("landed"));
+        archived(repo.path(), "b7e1", &[("web/dist/site.txt", b"the site")]);
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        assert_eq!(
+            moon.restore(
+                &landed,
+                &handed("site", Some("web:build")),
+                &BuildId::new(WEB_BUILD)
+            ),
+            Err(SeamError::absent(
+                &source(),
+                format!("output site at {landed}")
+            ))
+        );
+        let checkout = moon.made(&moon.common().unwrap(), landed.as_str()).unwrap();
+        assert!(!checkout.join("web/dist").exists());
+        assert_eq!(stub.asked(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn restore_of_an_archive_of_logs_alone_is_absent() {
+        let _git = git();
+        let repo = Repo::new();
+        repo.write("web/index.html", "landed");
+        let landed = Revision::new(repo.commit("landed"));
+        archived(
+            repo.path(),
+            WEB_BUILD,
+            &[(".moon/cache/states/web/lint/stdout.log", b"a log")],
+        );
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        assert_eq!(
+            moon.restore(
+                &landed,
+                &handed("site", Some("web:lint")),
+                &BuildId::new(WEB_BUILD)
+            ),
+            Err(SeamError::absent(
+                &source(),
+                format!("output site at {landed}")
+            ))
+        );
+        assert_eq!(stub.asked(), Vec::<String>::new());
+    }
+
+    // Requirement: Restore writes nothing outside the checkout
+
+    #[test]
+    fn restore_of_a_build_identity_with_a_path_is_refused() {
+        let _git = git();
+        let (repo, landed) = landed_with_an_older_site("an older site");
+        let at = archived(
+            repo.path(),
+            WEB_BUILD,
+            &[("web/dist/site.txt", b"the site")],
+        );
+        fs::copy(&at, repo.path().join(".moon/cache/escape.tar.gz")).unwrap();
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        match moon.restore(
+            &landed,
+            &handed("site", Some("web:build")),
+            &BuildId::new("../escape"),
+        ) {
+            Err(SeamError::Refused(r)) => assert_eq!(
+                r.said.as_deref(),
+                Some("the build identity ../escape is not a task hash")
+            ),
+            other => panic!("answered {other:?}"),
+        }
+        assert_eq!(moon.made(&moon.common().unwrap(), landed.as_str()), None);
+        assert_eq!(stub.asked(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn restore_of_an_entry_leaving_the_checkout_is_refused() {
+        let _git = git();
+        let (repo, landed) = landed_with_an_older_site("an older site");
+        archived(
+            repo.path(),
+            WEB_BUILD,
+            &[
+                ("web/dist/site.txt", b"the site"),
+                ("../outside.txt", b"outside"),
+            ],
+        );
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        match moon.restore(
+            &landed,
+            &handed("site", Some("web:build")),
+            &BuildId::new(WEB_BUILD),
+        ) {
+            Err(SeamError::Refused(r)) => assert!(
+                r.said
+                    .as_deref()
+                    .is_some_and(|s| s.contains("the entry ../outside.txt,")),
+                "{r:?}"
+            ),
+            other => panic!("answered {other:?}"),
+        }
+        let checkout = moon.made(&moon.common().unwrap(), landed.as_str()).unwrap();
+        assert!(!checkout.parent().unwrap().join("outside.txt").exists());
+        assert_eq!(
+            fs::read_to_string(checkout.join("web/dist/site.txt")).unwrap(),
+            "an older site"
+        );
         assert_eq!(stub.asked(), Vec::<String>::new());
     }
 

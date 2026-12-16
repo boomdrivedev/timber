@@ -354,6 +354,16 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 carried,
             }
         ),
+        (
+            output(),
+            of(word().prop_map(BuildTask::new)),
+            prop::collection::vec(check(), 0..3)
+        )
+            .prop_map(|(output, task, checks)| Why::Unchecked {
+                output,
+                task,
+                checks
+            }),
         (component(), output())
             .prop_map(|(component, output)| Why::NoProjection { component, output }),
         (digest(), digest())
