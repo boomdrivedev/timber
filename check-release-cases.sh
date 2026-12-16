@@ -115,12 +115,11 @@ expect "$named" "it names not bolt/* and cli:dist-x86_64-linux: $out" \
 
 named="Two timbers"
 fresh
-publishes=$(sed -n 's/^ *TIMBER: *//p' "$tree/.github/workflows/ci.yml" | head -n 1)
-edit .github/workflows/sluice.yml '{ sub(/TIMBER: github:boomdrivedev\/timber\/v[0-9.]*$/, "TIMBER: github:boomdrivedev/timber/v0.16.0"); print }'
+edit .github/workflows/sluice.yml '{ sub(/TIMBER: .*$/, "TIMBER: github:boomdrivedev/timber/v0.16.1"); print }'
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not both: $out" \
-  says "$out" "release: TIMBER: sluice.yml's run job runs timber at github:boomdrivedev/timber/v0.16.0, and ci.yml's publish job at $publishes"
+expect "$named" "it names not the run job and both timbers: $out" \
+  says "$out" "release: sluice.yml: the run job's push runs timber at github:boomdrivedev/timber/v0.16.1, where it runs the timber of the combination its checks ran, github:boomdrivedev/timber/\${{ inputs.combination }}"
 
 named="Another workflow as the verdicts' signer"
 fresh
@@ -140,6 +139,14 @@ check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not fast: $out" \
   says "$out" "release: fast: is granted id-token: write, which only publish is"
+
+named="A publish at a release"
+fresh
+edit .github/workflows/ci.yml '{ sub(/TIMBER: .*$/, "TIMBER: github:boomdrivedev/timber/v0.16.1"); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not publish and both timbers: $out" \
+  says "$out" 'release: publish: runs timber at github:boomdrivedev/timber/v0.16.1, where it runs the timber of the commit it publishes, github:boomdrivedev/timber/${{ github.sha }}'
 
 named="A release that follows beta"
 fresh
