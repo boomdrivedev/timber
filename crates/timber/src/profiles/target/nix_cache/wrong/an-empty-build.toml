@@ -1,0 +1,5 @@
+# A build that names nothing.
+cachix = "boomdrive"
+credential = "cachix-boomdrive"
+closures = ["set-aarch64-darwin"]
+build = ""

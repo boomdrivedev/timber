@@ -1,0 +1,5 @@
+# A build beginning with a digit, which no Nix identifier does.
+cachix = "boomdrive"
+credential = "cachix-boomdrive"
+closures = ["set-aarch64-darwin"]
+build = "1packages"
