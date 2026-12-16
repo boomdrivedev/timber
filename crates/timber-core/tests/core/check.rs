@@ -68,13 +68,14 @@ fn channel(claims: Vec<RequiredClaim>) -> Required {
 }
 
 /// A world whose `lib` was published at its head, each output's build
-/// carrying the landing's passing `test`, the claims each version
-/// requires being `each_version`.
+/// carrying the landing's passing `test` and its task's passing verdict,
+/// the claims each version requires being `each_version`.
 fn published(each_version: Vec<RequiredClaim>) -> (World, Published) {
     let world = World::new();
     for o in ["lib-pack", "lib-docs"] {
         world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
     }
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
     world.fakes.policy.require(
         Audience::Acceptance,
         Required::Acceptance {
@@ -339,6 +340,7 @@ fn a_claim_counts_only_through_a_signer_named_for_it() {
         world.verdict("test", &build, Outcome::Pass, LANDING);
         world.verdict("lint", &build, Outcome::Pass, LANDING);
     }
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
     world.fakes.policy.require(
         Audience::Acceptance,
         Required::Acceptance {
