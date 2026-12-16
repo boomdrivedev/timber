@@ -53,6 +53,7 @@ mod policy_signed;
 mod pool_run_publish;
 mod promote;
 mod prune;
+mod publish_no_outputs;
 mod push_after_landing;
 mod registry_store;
 mod serve;
