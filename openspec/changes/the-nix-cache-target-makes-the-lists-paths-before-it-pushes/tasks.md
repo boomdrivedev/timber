@@ -25,7 +25,7 @@ each task's check is its own.
 
 ## 5. The specs
 
-- [ ] 5.1 Read the delta spec of `nix-cache-target` against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate the-nix-cache-target-makes-the-lists-paths-before-it-pushes --strict` and `devenv shell -- moon run root:changes`.
+- [x] 5.1 Read the delta spec of `nix-cache-target` against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate the-nix-cache-target-makes-the-lists-paths-before-it-pushes --strict` and `devenv shell -- moon run root:changes`.
 
 ## Workflow follow-up
 

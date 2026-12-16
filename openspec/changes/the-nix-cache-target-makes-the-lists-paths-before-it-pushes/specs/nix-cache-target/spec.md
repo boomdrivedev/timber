@@ -124,7 +124,7 @@ SHALL be the answer, unreadable, verbatim (59).
 #### Scenario: Every package made for the machine's system
 
 - **WHEN** the table names `build = "packages"`, the machine's Nix answers the system `aarch64-darwin`, and the revision's flake gives `flume` and `launcher` under `packages.aarch64-darwin`
-- **THEN** nix build is run once, with `--no-link`, `--print-out-paths`, `--accept-flake-config`, `--no-update-lock-file`, and the worktree's flake at `packages.aarch64-darwin` for `flume` and for `launcher`
+- **THEN** nix build is run once, with `nix-command` and `flakes` enabled, `--no-link`, `--print-out-paths`, `--accept-flake-config`, `--no-update-lock-file`, and the worktree's flake at `packages.aarch64-darwin` for `flume` and for `launcher`
 
 #### Scenario: No package for the machine's system
 

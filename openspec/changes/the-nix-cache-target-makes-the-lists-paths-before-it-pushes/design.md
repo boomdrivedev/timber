@@ -121,6 +121,12 @@ roots are read, and the revision's worktree is made, apply runs:
    a `.` is one attribute. Nix prints the path of each output that it
    made, one on each line.
 
+Each run begins `--extra-experimental-features "nix-command flakes"`,
+as the clan push target's runs of nix do, so a Nix that does not enable
+them by its own configuration runs them, and each runs with the
+variables that point git at another repository removed
+(`GIT_REPOSITORY_ENV`).
+
 `--accept-flake-config` takes the flake's own `nixConfig`, so Nix fetches
 a path from the family's cache where the cache holds it, and builds only
 what it does not hold (`the-set-reaches-a-host-from-the-familys-cache`).
