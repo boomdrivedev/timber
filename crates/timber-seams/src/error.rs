@@ -324,14 +324,6 @@ pub enum Why {
         build: BuildId,
         outcome: Outcome,
     },
-    /// `output` came from `build`, which none of the landing's verdicts
-    /// names; `carried` is every build identity they name
-    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
-    Unnamed {
-        output: OutputName,
-        build: BuildId,
-        carried: Vec<BuildId>,
-    },
     /// No verdict of the landing is of the check that makes `output`:
     /// `task` the check the policy names for it, none where it names none,
     /// and `checks` every check the verdicts are of
@@ -735,15 +727,6 @@ impl fmt::Display for Why {
                 f,
                 "{output} came from build {build}, whose outcome is {}",
                 outcome_name(*outcome)
-            ),
-            Why::Unnamed {
-                output,
-                build,
-                carried,
-            } => write!(
-                f,
-                "{output} came from build {build}, which no verdict names; the verdicts name {}",
-                list(carried)
             ),
             Why::Unchecked {
                 output,
