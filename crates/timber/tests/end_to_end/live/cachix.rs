@@ -321,15 +321,17 @@ impl Proof {
     }
 
     /// The Nix cache target over a store binding of its own, opened and
-    /// never made, running the cachix the tree pins and the host's
-    /// nix-store.
+    /// never made, its checkout the test's own folder, running the cachix
+    /// the tree pins and the host's nix and nix-store.
     fn target(&self) -> NixCache {
         let store = Layout::open(&self.layout).expect("the layout the test published into");
         NixCache::with_programs(
             Box::new(store),
+            &self.at(),
             &self.credentials,
             "attic",
             cli(),
+            "nix",
             "nix-store",
         )
     }

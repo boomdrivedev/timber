@@ -60,16 +60,16 @@ mod table;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Digest, Head, IndexMeta, Installation, RepositoryName, Revision, Running, Seam, SeamError,
-    SeamResult, Source, Store, Target, Verified, Why,
+    Digest, Head, IndexMeta, Installation, RepositoryName, Running, Seam, SeamError, SeamResult,
+    Source, Store, Target, Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
-use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
+use super::super::worktree;
+use crate::profiles::run::Tool;
 use fleet::{Clan, Fleet};
 use marker::{Marker, MarkerPath, Read};
 use table::{Named, Table};
@@ -229,62 +229,6 @@ impl ClanPush {
             ))),
         }
     }
-
-    /// git run in the checkout with `args`, answering when it exits with
-    /// one of `allowed`.
-    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> SeamResult<Ran> {
-        let mut all = vec![OsStr::new("-C"), self.checkout.as_os_str()];
-        all.extend(args.iter().map(AsRef::as_ref));
-        self.git
-            .output(None, &all, GIT_REPOSITORY_ENV, &[], allowed)
-    }
-
-    /// The checkout of `revision`: a detached worktree under the
-    /// checkout's common git directory, `<common>/timber/fleet/<commit>`,
-    /// made by `git worktree add --detach` the first time and reused
-    /// after; absent where the checkout holds no such revision.
-    fn worktree(&self, revision: &Revision) -> SeamResult<PathBuf> {
-        let common = self.git(
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-            &[0],
-        )?;
-        let common = PathBuf::from(String::from_utf8_lossy(&common.stdout).trim_end_matches('\n'));
-        let commit = self.git(
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("{revision}^{{commit}}"),
-            ],
-            &[0, 1],
-        )?;
-        if commit.code != Some(0) {
-            return Err(SeamError::absent(
-                &self.source,
-                format!(
-                    "revision {revision} in the checkout at {}",
-                    self.checkout.display()
-                ),
-            ));
-        }
-        let commit = String::from_utf8_lossy(&commit.stdout).trim().to_string();
-        let at = common.join("timber").join("fleet").join(&commit);
-        if !at.join(".git").is_file() {
-            self.git(
-                &[
-                    OsStr::new("worktree"),
-                    OsStr::new("add"),
-                    OsStr::new("--quiet"),
-                    OsStr::new("--detach"),
-                    OsStr::new("--force"),
-                    at.as_os_str(),
-                    OsStr::new(&commit),
-                ],
-                &[0],
-            )?;
-        }
-        Ok(at)
-    }
 }
 
 /// The words `not` carries: its source's own where it gave any, else what
@@ -336,7 +280,7 @@ impl Target for ClanPush {
                 version.version()
             ))
         })?;
-        let worktree = self.worktree(revision)?;
+        let worktree = worktree::at(&self.git, &self.checkout, revision, "fleet", &self.source)?;
         let machine = &table.machine;
         let evaluated = self.fleet.eval_toplevel(&worktree, machine)?;
         if evaluated != root.as_str() {

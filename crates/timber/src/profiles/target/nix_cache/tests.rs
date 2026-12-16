@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use serde_json::{json, Value};
@@ -9,7 +9,7 @@ use tempfile::TempDir;
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    IndexMeta, InstallationName, Manifest, Version,
+    IndexMeta, InstallationName, Manifest, Revision, Version,
 };
 
 use super::*;
@@ -18,6 +18,12 @@ use crate::profiles::run::{under_env, Call, Ran};
 
 const VERSION: &str = "0.4.0";
 const COMPONENT: &str = "swancloud-srv";
+
+/// The one commit the checkout holds.
+const COMMIT: &str = "4f2a9c1d8e0b7a6c5f4e3d2c1b0a998877665544";
+
+/// The system the machine's Nix answers.
+const SYSTEM: &str = "aarch64-darwin";
 
 /// A root of the machine's closure, under this host's store directory.
 fn root() -> String {
@@ -60,19 +66,103 @@ struct Kept {
     lines: BTreeMap<&'static str, Vec<String>>,
     invalid: String,
     fails: BTreeMap<String, String>,
+    /// Every run of nix's arguments, in the order they ran.
+    nix: Vec<Vec<String>>,
+    /// What nix answers: the system, the names of the packages as JSON,
+    /// and the paths `nix build` prints.
+    system: String,
+    names: String,
+    made: Vec<String>,
 }
 
-/// Stand-ins for attic, cachix and nix-store, as the target names them,
-/// each keeping the arguments it was given, and its name in `ran` in the
-/// order they ran; attic and cachix keep their environment, and cachix
-/// whether the file its `--config` names exists and what that file's
-/// folder holds, as the run finds them; nix-store prints the paths of
-/// `invalid` as `--print-invalid` does; and each fails with the words of
-/// its `fails` where the test sets one
+/// Stand-ins for attic, cachix, git, nix and nix-store, as the target
+/// names them, each keeping the arguments it was given, and its name in
+/// `ran` in the order they ran; attic and cachix keep their environment,
+/// and cachix whether the file its `--config` names exists and what that
+/// file's folder holds, as the run finds them; nix-store prints the paths
+/// of `invalid` as `--print-invalid` does; git plays the checkout, which
+/// holds the one commit [`COMMIT`]; nix keeps every run's arguments and
+/// answers the system, the names and the paths the test sets; and each
+/// fails with the words of its `fails` where the test sets one, nix's
+/// build by `nix build`
 /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
 struct Programs {
     kept: Rc<RefCell<Kept>>,
-    _stand_ins: [StandIn; 3],
+    /// The test's own folder, the target's checkout.
+    checkout: TempDir,
+    _stand_ins: [StandIn; 5],
+}
+
+/// git played by a stand-in for the checkout at `checkout`, which holds
+/// the one commit [`COMMIT`], as the clan push target's tests play it: it
+/// answers the checkout's common directory, its `.git`; verifies `COMMIT`
+/// and no other revision; and makes a revision's worktree by writing the
+/// `.git` file git writes there. What git makes of a worktree is proved
+/// in the binary tier.
+fn git(checkout: &Path, kept: Rc<RefCell<Kept>>) -> StandIn {
+    let checkout = checkout.to_path_buf();
+    StandIn::new("git", move |call| {
+        kept.borrow_mut().ran.push("git".into());
+        let args = call.args_text();
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        let ["-C", dir, rest @ ..] = words.as_slice() else {
+            panic!("git was run in no checkout: {words:?}");
+        };
+        assert_eq!(Path::new(dir), checkout, "git was run in another checkout");
+        let common = checkout.join(".git");
+        match rest {
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"] => {
+                Ok(Ran::exited(0, format!("{}\n", common.display()), ""))
+            }
+            ["rev-parse", "--verify", "--quiet", revision] => {
+                if *revision == format!("{COMMIT}^{{commit}}") {
+                    Ok(Ran::exited(0, format!("{COMMIT}\n"), ""))
+                } else {
+                    Ok(Ran::exited(1, "", ""))
+                }
+            }
+            ["worktree", "add", "--quiet", "--detach", "--force", at, commit]
+                if *commit == COMMIT =>
+            {
+                fs::create_dir_all(at)?;
+                let gitdir = common.join("worktrees").join(COMMIT);
+                fs::write(
+                    Path::new(at).join(".git"),
+                    format!("gitdir: {}\n", gitdir.display()),
+                )?;
+                Ok(Ran::exited(0, "", ""))
+            }
+            other => panic!("the stand-in git answers no {other:?}"),
+        }
+    })
+}
+
+/// nix played by a stand-in: it keeps every run's arguments, and answers
+/// `--expr builtins.currentSystem` with the system, `--apply
+/// builtins.attrNames` with the names, and `build` with the paths made,
+/// one to a line, or fails with the words of `fails`' `nix build`.
+fn nix(kept: Rc<RefCell<Kept>>) -> StandIn {
+    StandIn::new("nix", move |call| {
+        let mut kept = kept.borrow_mut();
+        kept.ran.push("nix".into());
+        let args = call.args_text();
+        kept.nix.push(args.clone());
+        let has = |word: &str| args.iter().any(|arg| arg == word);
+        if has("build") {
+            if let Some(words) = kept.fails.get("nix build") {
+                return Ok(Ran::exited(1, "", words.clone()));
+            }
+            let mut printed = kept.made.join("\n");
+            printed.push('\n');
+            Ok(Ran::exited(0, printed, ""))
+        } else if has("--apply") {
+            Ok(Ran::exited(0, kept.names.clone(), ""))
+        } else if has("--expr") {
+            Ok(Ran::exited(0, kept.system.clone(), ""))
+        } else {
+            panic!("the stand-in nix answers no {args:?}")
+        }
+    })
 }
 
 /// Each variable of `call`'s environment, `NAME=value`.
@@ -128,9 +218,14 @@ impl Programs {
             kept.lines.insert("cachix.folder", names);
         });
         let nix_store = stand_in("nix-store", |_, _| {});
+        let checkout = TempDir::new().unwrap();
+        fs::create_dir_all(checkout.path().join(".git")).unwrap();
+        let git = git(checkout.path(), kept.clone());
+        let nix = nix(kept.clone());
         Programs {
             kept,
-            _stand_ins: [attic, cachix, nix_store],
+            checkout,
+            _stand_ins: [attic, cachix, git, nix, nix_store],
         }
     }
 
@@ -138,10 +233,11 @@ impl Programs {
         self.target_with(store, &Credentials::default())
     }
 
-    /// The target over `store`, the host's credentials `credentials`,
-    /// running the programs as [`NixCache::new`] names them.
+    /// The target over `store`, its checkout the test's own temporary
+    /// folder, the host's credentials `credentials`, running the programs
+    /// as [`NixCache::new`] names them.
     fn target_with(&self, store: &FakeStore, credentials: &Credentials) -> NixCache {
-        NixCache::new(Box::new(store.clone()), credentials)
+        NixCache::new(Box::new(store.clone()), self.checkout.path(), credentials)
     }
 
     /// The programs that ran, in the order they ran.
@@ -177,6 +273,31 @@ impl Programs {
         self.kept.borrow().args.get(program).cloned()
     }
 
+    /// nix answers the system `system`, the packages `names` under the
+    /// attribute, and the paths `made` printed by its build.
+    fn nix_answers(&self, system: &str, names: &[&str], made: &[String]) {
+        let mut kept = self.kept.borrow_mut();
+        kept.system = system.into();
+        kept.names = serde_json::to_string(names).unwrap();
+        kept.made = made.to_vec();
+    }
+
+    /// Every run of nix's arguments, in the order they ran.
+    fn nix_runs(&self) -> Vec<Vec<String>> {
+        self.kept.borrow().nix.clone()
+    }
+
+    /// The checkout, as the target is handed it.
+    fn checkout(&self) -> &Path {
+        self.checkout.path()
+    }
+
+    /// Where the revision's worktree is made: under the checkout's common
+    /// git directory, `<common>/timber/cache/<commit>`.
+    fn worktree(&self) -> PathBuf {
+        self.checkout().join(".git/timber/cache").join(COMMIT)
+    }
+
     /// The names of the variables attic ran with.
     fn attic_env(&self) -> BTreeSet<String> {
         self.lines("attic.env")
@@ -191,6 +312,12 @@ impl Programs {
 /// a manifest naming one layer of the file's bytes; and the version
 /// verified, as the core makes it.
 fn publish(store: &FakeStore, files: &[(&str, &str, &str)]) -> Verified {
+    publish_at(store, files, None)
+}
+
+/// A version as [`publish`] makes it, its index naming `revision` where
+/// one is given.
+fn publish_at(store: &FakeStore, files: &[(&str, &str, &str)], revision: Option<&str>) -> Verified {
     let mut artifacts = Vec::new();
     for (ecosystem, name, text) in files {
         let layer = store.put_bytes(text.as_bytes()).unwrap().digest;
@@ -212,7 +339,8 @@ fn publish(store: &FakeStore, files: &[(&str, &str, &str)]) -> Verified {
         Version::new(VERSION),
         artifacts,
     )
-    .unwrap();
+    .unwrap()
+    .with(revision.map(Revision::new), None);
     let digest = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     Verified::new(
         digest,
@@ -315,6 +443,295 @@ fn a_root_this_host_does_not_hold_is_refused_naming_it_and_the_host_and_attic_ne
     assert_eq!(programs.args("attic"), None, "attic ran");
 }
 
+// The applies with a build (the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies).
+
+/// Boomdrive's cache for one system: a Cachix cache, its credential, the
+/// closure output, and `build = "packages"`.
+fn boomdrive_build() -> Installation {
+    cache(json!({
+        "cachix": "boomdrive",
+        "credential": cachix::CREDENTIAL,
+        "closures": [COMPONENT],
+        "build": "packages",
+    }))
+}
+
+/// The flake installable of the worktree at `attribute`.
+fn installable(programs: &Programs, attribute: &str) -> String {
+    format!("{}#{attribute}", programs.worktree().display())
+}
+
+/// The first words of every run of nix.
+fn nix_features() -> Vec<String> {
+    vec![
+        "--extra-experimental-features".into(),
+        "nix-command flakes".into(),
+    ]
+}
+
+/// The absent answer's words, naming what is not there.
+fn absent_what(answer: SeamResult<()>) -> String {
+    match answer {
+        Err(SeamError::Absent(a)) => {
+            assert_eq!(a.source, NixCache::source());
+            a.what
+        }
+        other => panic!("answered {other:?}, not absent"),
+    }
+}
+
+// Requirement: Apply with a build makes the flake at the version's
+// revision
+
+#[test]
+fn build_refuses_an_index_naming_no_revision() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
+    let target = programs.target_with(&store, &cachix::host(&dir));
+    let said = refused_said(target.apply(&boomdrive_build(), &version));
+    assert_eq!(
+        said,
+        format!(
+            "the index {} of version {VERSION} names no revision, so the flake whose packages \
+             the nix_cache target makes cannot be checked out where it was published",
+            version.index()
+        )
+    );
+    assert_eq!(programs.ran(), Vec::<String>::new(), "a program ran");
+}
+
+#[test]
+fn build_answers_absent_for_a_revision_the_checkout_lacks() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let missing = "0123456789abcdef0123456789abcdef01234567";
+    let version = publish_at(
+        &store,
+        &[("file", COMPONENT, &closure_of(&[root()]))],
+        Some(missing),
+    );
+    let target = programs.target_with(&store, &cachix::host(&dir));
+    let what = absent_what(target.apply(&boomdrive_build(), &version));
+    assert_eq!(
+        what,
+        format!(
+            "revision {missing} in the checkout at {}",
+            programs.checkout().display()
+        )
+    );
+    assert_eq!(programs.ran(), ["git", "git"]);
+}
+
+#[test]
+fn build_makes_the_flake_of_the_revisions_worktree_and_not_the_checkouts_own() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let version = publish_at(
+        &store,
+        &[("file", COMPONENT, &closure_of(&[root()]))],
+        Some(COMMIT),
+    );
+    programs.nix_answers(SYSTEM, &["flume"], &[root()]);
+    let target = programs.target_with(&store, &cachix::host(&dir));
+    assert_eq!(target.apply(&boomdrive_build(), &version), Ok(()));
+    assert!(
+        programs.worktree().join(".git").is_file(),
+        "no worktree was made at {}",
+        programs.worktree().display()
+    );
+    let own = format!("{}#", programs.checkout().display());
+    let flakes: Vec<String> = programs
+        .nix_runs()
+        .into_iter()
+        .flatten()
+        .filter(|arg| arg.contains('#'))
+        .collect();
+    assert_eq!(flakes.len(), 2, "{flakes:?}");
+    for flake in &flakes {
+        assert!(
+            flake.starts_with(&installable(&programs, "packages.")),
+            "{flake} is not the worktree's flake"
+        );
+        assert!(!flake.starts_with(&own), "{flake} is the checkout's own");
+    }
+}
+
+// Requirement: Apply with a build makes every package of the attribute
+// for the machine's system
+
+#[test]
+fn build_runs_one_nix_build_of_every_package_for_the_machines_system() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let version = publish_at(
+        &store,
+        &[("file", COMPONENT, &closure_of(&[root(), other_root()]))],
+        Some(COMMIT),
+    );
+    programs.nix_answers(SYSTEM, &["flume", "launcher"], &[root(), other_root()]);
+    let target = programs.target_with(&store, &cachix::host(&dir));
+    assert_eq!(target.apply(&boomdrive_build(), &version), Ok(()));
+    let attribute = installable(&programs, "packages.aarch64-darwin");
+    let run = |rest: &[&str]| -> Vec<String> {
+        let mut args = nix_features();
+        args.extend(rest.iter().map(|arg| arg.to_string()));
+        args
+    };
+    assert_eq!(
+        programs.nix_runs(),
+        [
+            run(&[
+                "eval",
+                "--raw",
+                "--impure",
+                "--expr",
+                "builtins.currentSystem"
+            ]),
+            run(&[
+                "eval",
+                "--json",
+                "--accept-flake-config",
+                "--no-update-lock-file",
+                &attribute,
+                "--apply",
+                "builtins.attrNames",
+            ]),
+            run(&[
+                "build",
+                "--no-link",
+                "--print-out-paths",
+                "--accept-flake-config",
+                "--no-update-lock-file",
+                &format!("{attribute}.\"flume\""),
+                &format!("{attribute}.\"launcher\""),
+            ]),
+        ]
+    );
+}
+
+#[test]
+fn build_refuses_an_attribute_with_no_package_for_the_system() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let version = publish_at(
+        &store,
+        &[("file", COMPONENT, &closure_of(&[root()]))],
+        Some(COMMIT),
+    );
+    programs.nix_answers(SYSTEM, &[], &[]);
+    let target = programs.target_with(&store, &cachix::host(&dir));
+    let said = refused_said(target.apply(&boomdrive_build(), &version));
+    assert_eq!(
+        said,
+        format!(
+            "the flake at revision {COMMIT} gives no package under packages.aarch64-darwin, so \
+             the nix_cache target makes nothing and pushes nothing"
+        )
+    );
+    assert_eq!(programs.ran(), ["git", "git", "git", "nix", "nix"]);
+}
+
+#[test]
+fn build_answers_nixs_words_on_a_failed_make() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let version = publish_at(
+        &store,
+        &[("file", COMPONENT, &closure_of(&[root()]))],
+        Some(COMMIT),
+    );
+    programs.nix_answers(SYSTEM, &["launcher"], &[]);
+    let words = "error: builder for '/nix/store/3x1zq-launcher.drv' failed with exit code 1";
+    programs.fails("nix build", words);
+    let target = programs.target_with(&store, &cachix::host(&dir));
+    let (what, said) = unreadable(target.apply(&boomdrive_build(), &version));
+    assert!(
+        what.starts_with("nix --extra-experimental-features nix-command flakes build "),
+        "{what}"
+    );
+    assert_eq!(said, words);
+    assert_eq!(programs.args("cachix"), None, "cachix ran");
+}
+
+// Requirement: Apply with a build pushes only the version's list, made
+
+#[test]
+fn build_pushes_the_made_list_to_cachix_after_the_token_with_no_nix_store_check() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let version = publish_at(
+        &store,
+        &[
+            ("file", COMPONENT, &closure_of(&[root()])),
+            ("file", "tools", &closure_of(&[other_root(), root()])),
+        ],
+        Some(COMMIT),
+    );
+    let installation = cache(json!({
+        "cachix": "boomdrive",
+        "credential": cachix::CREDENTIAL,
+        "closures": [COMPONENT, "tools"],
+        "build": "packages",
+    }));
+    programs.nix_answers(SYSTEM, &["flume", "launcher"], &[other_root(), root()]);
+    let target = programs.target_with(&store, &cachix::host(&dir));
+    assert_eq!(target.apply(&installation, &version), Ok(()));
+    assert_eq!(
+        programs.ran(),
+        ["git", "git", "git", "nix", "nix", "nix", "cachix"]
+    );
+    let args = programs.args("cachix").unwrap();
+    assert_eq!(args[2..], ["push", "boomdrive", &root(), &other_root()]);
+    assert!(
+        programs
+            .lines("cachix.env")
+            .contains(&format!("CACHIX_AUTH_TOKEN={}", cachix::TOKEN)),
+        "cachix was not handed the token"
+    );
+    assert_eq!(programs.args("nix-store"), None, "nix-store ran");
+}
+
+#[test]
+fn build_refuses_a_root_nix_did_not_make_and_reads_no_token() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let version = publish_at(
+        &store,
+        &[("file", COMPONENT, &closure_of(&[root(), other_root()]))],
+        Some(COMMIT),
+    );
+    programs.nix_answers(SYSTEM, &["hello"], &[other_root()]);
+    // A token's file that is not there: had apply read it, it would answer
+    // unreadable naming it.
+    let gone = dir.path().join("no-such-file");
+    let target = programs.target_with(&store, &cachix::credentials(&[(cachix::CREDENTIAL, &gone)]));
+    let said = refused_said(target.apply(&boomdrive_build(), &version));
+    assert_eq!(
+        said,
+        format!(
+            "{}: the version's list names it, and Nix did not make it at revision {COMMIT} \
+             for {SYSTEM}, so nothing is pushed",
+            root()
+        )
+    );
+    assert_eq!(programs.args("cachix"), None, "cachix ran");
+}
+
+#[test]
+fn build_refuses_a_made_path_the_list_does_not_name() {
+    let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
+    let version = publish_at(
+        &store,
+        &[("file", COMPONENT, &closure_of(&[root()]))],
+        Some(COMMIT),
+    );
+    programs.nix_answers(SYSTEM, &["flume", "hello"], &[root(), other_root()]);
+    let target = programs.target_with(&store, &cachix::host(&dir));
+    let said = refused_said(target.apply(&boomdrive_build(), &version));
+    assert_eq!(
+        said,
+        format!(
+            "{}: Nix made it at revision {COMMIT} for {SYSTEM}, and the version's list does \
+             not name it, so nothing is pushed",
+            other_root()
+        )
+    );
+    assert_eq!(programs.args("cachix"), None, "cachix ran");
+}
+
 mod cachix {
     //! Requirements: Apply pushes each root with its closure through
     //! cachix; the Cachix token is the host's, read at the moment of use;
@@ -325,8 +742,8 @@ mod cachix {
 
     use super::*;
 
-    const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.cachix-boomdrive";
-    const CREDENTIAL: &str = "cachix-boomdrive";
+    pub(super) const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.cachix-boomdrive";
+    pub(super) const CREDENTIAL: &str = "cachix-boomdrive";
     const BINDINGS: &str = "/home/fleet/.config/timber/config.toml";
 
     /// The words Cachix refuses a push to a cache it holds none of in.

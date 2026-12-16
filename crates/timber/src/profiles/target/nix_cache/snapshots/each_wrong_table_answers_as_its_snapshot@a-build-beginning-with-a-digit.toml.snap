@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/nix_cache/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/nix_cache/wrong/a-build-beginning-with-a-digit.toml
+---
+read: the target (nix_cache) could not read setting build of installation cache of swancloud-srv; it said: build is "1packages", and is the name of one attribute of the flake whose packages are keyed by system, such as `packages`: one or more letters, digits, `_`, `-` and `'`, beginning with a letter or `_`: it begins '1', which is no letter and no `_`
