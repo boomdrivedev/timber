@@ -153,6 +153,7 @@ impl Declares {
             approvers: self.waits_on.clone().unwrap_or_default(),
             target: self.target.clone(),
             applied_by: self.applied_by.clone(),
+            setup: vec![],
             address: self.address.clone(),
             agents: self.agents.clone().unwrap_or_else(|| AgentRules {
                 policy: PromotionPolicy::Manual,

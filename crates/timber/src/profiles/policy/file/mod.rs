@@ -1482,6 +1482,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 approvers,
                 target,
                 applied_by,
+                setup: vec![],
                 address,
                 agents,
             });
