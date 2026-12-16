@@ -1,22 +1,30 @@
 //! The build seam bound to moon: each output is handed with the moon task
 //! that makes it, which the core takes from the policy's declarations at
 //! the revision, and this profile reads no policy
-//! (`the-policy-seam-answers-the-repositorys-declarations`); ensure is one
-//! moon run of those tasks in a checkout of exactly that revision, sharing
-//! the outputs directory of the repository the build is bound over, as
-//! every checkout on a host shares it, so an archive any of them holds is
-//! replayed; and report reads moon's own record of the run, the task's
-//! hash its build identity. Left reads a checkout's own run report and the
-//! archives moon's outputs directory holds, and runs no task
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+//! (`the-policy-seam-answers-the-repositorys-declarations`). Ensure, the
+//! one operation that makes or replays an output, is one moon run of those
+//! tasks in a checkout of exactly that revision, sharing the outputs
+//! directory of the repository the build is bound over, as every checkout
+//! on a host shares it, so an archive any of them holds is replayed.
+//! Report reads moon's own record of the run, the task's hash its build
+//! identity, and the task's files from moon's archive of that hash. Left
+//! reads a checkout's own run report and the archives moon's outputs
+//! directory holds (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+//!
+//! moon runs in ensure alone (a-publish-runs-no-build-tool,
+//! the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout):
+//! report and left read where a task's files land from its archive in the
+//! checkout, through `archive`, and run no moon, so a host with no moon
+//! reads a checkout.
 //!
 //! Every operation begins by reading the repository's common git
-//! directory and then moon's version, so a repository or a moon that
-//! cannot be reached answers every operation unreadable with the tool's
-//! or the operating system's words, before any answer of absent or refused
+//! directory, and ensure then reads moon's version, so a repository that
+//! cannot be reached answers every operation unreadable, and a moon that
+//! cannot run answers ensure unreadable, with the tool's or the operating
+//! system's words, before any answer of absent or refused
 //! (absent-refused-and-unreadable-are-three-answers).
 
-// Its callers, report, left and restore, take it up in the next task.
+// Its restore's caller, the build's restore, comes with the seam's.
 #[allow(dead_code)]
 mod archive;
 mod checkout;
@@ -29,12 +37,12 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Build, BuildId, BuildTask, Left, OutputName, OutputTask, Report, Revision, Seam, SeamError,
-    SeamResult, Source, Why,
+    Build, BuildId, BuildTask, Left, Outcome, OutputName, OutputTask, Report, Revision, Seam,
+    SeamError, SeamResult, Source, Why,
 };
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
-use report::{Declared, RunReport, OUTPUTS, RUN_REPORT};
+use report::{Declared, RunReport, RUN_REPORT};
 
 /// The build seam bound to moon over the repository at a path.
 #[derive(Clone, Debug)]
@@ -99,17 +107,16 @@ impl Moon {
         ))
     }
 
-    /// The opening read of every operation: the repository's common git
-    /// directory, then moon's version in the repository, so neither
-    /// absent nor refused is answered by a build that cannot run moon.
-    fn open(&self) -> SeamResult<PathBuf> {
-        let common = self.common()?;
+    /// moon's version in the repository, read by ensure before anything
+    /// is made, so neither absent nor refused is answered by an ensure
+    /// that cannot run moon.
+    fn version(&self) -> SeamResult<()> {
         let args = ["--version"];
         let ran = self.moon(&self.repository, &args)?;
         if ran.code != Some(0) {
             return Err(self.moon.failed(&args, &ran));
         }
-        Ok(common)
+        Ok(())
     }
 
     /// The commit `revision` names, resolved before anything is read at
@@ -144,7 +151,8 @@ impl Moon {
     }
 
     /// Where `target` says its outputs are, from `moon task <target>
-    /// --json` in `checkout`.
+    /// --json` in `checkout`, for ensure's check that a task left its
+    /// declared files; no read but ensure's runs it.
     fn declared(&self, checkout: &Path, target: &str) -> SeamResult<Declared> {
         let args = ["task", target, "--json"];
         let ran = self.moon(checkout, &args)?;
@@ -180,7 +188,8 @@ impl Build for Moon {
     /// action in the run report, or when the files its task declares are
     /// not there.
     fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> SeamResult<()> {
-        let common = self.open()?;
+        let common = self.common()?;
+        self.version()?;
         let commit = self.commit(revision)?;
         let checkout = self.checkout(&common, &commit)?;
         let left = checkout.join(RUN_REPORT);
@@ -236,12 +245,15 @@ impl Build for Moon {
     }
 
     /// The hash of the task `output` is handed with as the build
-    /// identity, its status as the outcome, and the files its declared
-    /// outputs name in the checkout, from what moon recorded of the last
-    /// ensure at the revision; absent naming the output where it is
-    /// handed no task or moon recorded nothing of its task.
+    /// identity, its status as the outcome, and, for a pass, the files
+    /// moon's archive of that hash holds that are in the checkout, from
+    /// what moon recorded of the last ensure at the revision; a fail
+    /// names no files, since moon archives no task that fails. Absent
+    /// naming the output where it is handed no task, moon recorded
+    /// nothing of its task, or its passing task left no archive. No moon
+    /// runs.
     fn report(&self, revision: &Revision, output: &OutputTask) -> SeamResult<Report> {
-        let common = self.open()?;
+        let common = self.common()?;
         let commit = self.commit(revision)?;
         let name = &output.output;
         let absent = || SeamError::absent(self.source(), format!("output {name} at {commit}"));
@@ -251,7 +263,6 @@ impl Build for Moon {
         let Some(checkout) = self.made(&common, &commit) else {
             return Err(absent());
         };
-        let declared = self.declared(&checkout, target)?;
         let Some(report) = self.run_report(&checkout)? else {
             return Err(absent());
         };
@@ -261,71 +272,70 @@ impl Build for Moon {
         let (Some(hash), Some(outcome)) = (&action.hash, action.outcome()) else {
             return Err(absent());
         };
+        let build = BuildId::new(hash.clone());
+        let files = match outcome {
+            Outcome::Fail => Vec::new(),
+            Outcome::Pass => match archive::files(&checkout, &build)? {
+                Some(files) => there(&checkout, &files),
+                None => return Err(absent()),
+            },
+        };
         Ok(Report {
-            build: BuildId::new(hash.clone()),
+            build,
             outcome,
-            files: declared
-                .files_in(&checkout)
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect(),
+            files,
         })
     }
 
     /// Each task the run report in the checkout at `at` records with a
     /// hash and an outcome, whose archive moon's outputs directory there
     /// holds, grouped by hash in the report's order: the hash as the build
-    /// identity, the tasks with it, its outcome, and the files they
-    /// declare that are there
+    /// identity, the tasks with it, its outcome, and the files the archive
+    /// holds that are there
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). moon
     /// archives a task that passes, with declared outputs or none, and
     /// never one that fails, so a failed task is never named. A checkout
-    /// with no run report ran nothing and answers an empty list. No task
-    /// is run.
+    /// with no run report ran nothing and answers an empty list. No moon
+    /// runs.
     fn left(&self, at: &str) -> SeamResult<Vec<Left>> {
-        self.open()?;
+        self.common()?;
         let checkout = Path::new(at);
         let Some(report) = self.run_report(checkout)? else {
             return Ok(Vec::new());
         };
-        let outputs = checkout.join(OUTPUTS);
         let mut left: Vec<Left> = Vec::new();
         for (target, action) in report.tasks() {
             let (Some(hash), Some(outcome)) = (&action.hash, action.outcome()) else {
                 continue;
             };
-            let archive = outputs.join(format!("{hash}.tar.gz"));
-            match fs::metadata(&archive) {
-                Ok(meta) if meta.is_file() => {}
-                Ok(_) => continue,
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Err(e) => return Err(self.unreadable_file(&archive, e.to_string())),
+            if let Some(same) = left.iter_mut().find(|l| l.build.as_str() == hash) {
+                same.tasks.push(target.to_string());
+                continue;
             }
-            let files: Vec<String> = self
-                .declared(checkout, target)?
-                .files_in(checkout)
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect();
-            match left.iter_mut().find(|l| l.build.as_str() == hash) {
-                Some(same) => {
-                    same.tasks.push(target.to_string());
-                    for file in files {
-                        if !same.files.contains(&file) {
-                            same.files.push(file);
-                        }
-                    }
-                }
-                None => left.push(Left {
-                    build: BuildId::new(hash.clone()),
-                    tasks: vec![target.to_string()],
-                    outcome,
-                    files,
-                }),
-            }
+            let build = BuildId::new(hash.clone());
+            let Some(files) = archive::files(checkout, &build)? else {
+                continue;
+            };
+            left.push(Left {
+                build,
+                tasks: vec![target.to_string()],
+                outcome,
+                files: there(checkout, &files),
+            });
         }
         Ok(left)
     }
+}
+
+/// Each of `files`, paths from `checkout`'s root, that is a file there, as
+/// its path in the checkout.
+fn there(checkout: &Path, files: &[PathBuf]) -> Vec<String> {
+    files
+        .iter()
+        .map(|file| checkout.join(file))
+        .filter(|path| path.is_file())
+        .map(|path| path.display().to_string())
+        .collect()
 }
 
 #[cfg(test)]
@@ -339,6 +349,7 @@ pub(super) mod tests {
     use tempfile::TempDir;
     use timber_seams::Outcome;
 
+    use super::archive::tests::archived;
     use super::report::tests::{APP_TEST, RAN, WEB_BUILD};
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
@@ -402,7 +413,8 @@ pub(super) mod tests {
     /// own process with libgit2: the common git directory, a revision
     /// resolved to its commit or exit 1 where the repository holds none,
     /// and a detached checkout of a commit, its files and its `.git` file
-    /// written where `worktree add` writes them
+    /// written where `worktree add` writes them; where the directory `-C`
+    /// names is not there, git's exit and words for it
     /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
     pub(in crate::profiles::build::moon) fn git() -> StandIn {
         StandIn::new("git", |call| {
@@ -411,6 +423,13 @@ pub(super) mod tests {
             let ["-C", at, ref rest @ ..] = asked[..] else {
                 panic!("git {} names no repository", args.join(" "));
             };
+            if !Path::new(at).exists() {
+                return Ok(Ran::exited(
+                    128,
+                    "",
+                    format!("fatal: cannot change to '{at}': No such file or directory\n"),
+                ));
+            }
             let repo = Repository::open(at).unwrap();
             let common = repo.commondir().to_path_buf();
             let common = common.to_str().unwrap().trim_end_matches('/');
@@ -459,16 +478,33 @@ pub(super) mod tests {
         OutputName::new(name)
     }
 
+    /// What a stub moon's `moon exec` of one task does in the checkout it
+    /// runs in: the hash and status its run report records, the files it
+    /// writes, and whether moon archives them, with a log under `.moon/`,
+    /// as moon archives a task that passes.
+    struct Runs {
+        target: &'static str,
+        hash: &'static str,
+        status: &'static str,
+        writes: &'static [(&'static str, &'static str)],
+        archived: bool,
+    }
+
     /// A moon that runs nothing, answering in the test's own process: it
-    /// prints its version, and for `moon task <target> --json` the
-    /// outputs `declared` gives the target, none for any other; every
-    /// asking is kept, so a test sees no task run.
+    /// prints its version; for `moon task <target> --json` the outputs
+    /// `declared` gives the target, none for any other; and for `moon
+    /// exec` of targets, what `runs` scripts of each, in the checkout it
+    /// runs in. Every asking is kept, so a test sees what was asked.
     struct StubMoon {
         moon: StandIn,
     }
 
     impl StubMoon {
         fn new(declared: &[(&str, &str)]) -> StubMoon {
+            StubMoon::running(declared, Vec::new())
+        }
+
+        fn running(declared: &[(&str, &str)], runs: Vec<Runs>) -> StubMoon {
             let declared: BTreeMap<String, String> = declared
                 .iter()
                 .map(|(target, json)| ((*target).to_string(), (*json).to_string()))
@@ -483,6 +519,36 @@ pub(super) mod tests {
                             .get(*target)
                             .map_or(r#"{"outputFiles":null,"outputGlobs":null}"#, String::as_str);
                         Ran::exited(0, format!("{json}\n"), "")
+                    }
+                    ["exec", targets @ ..] => {
+                        let dir = call.dir.as_deref().expect("moon exec runs in a checkout");
+                        let ran: Vec<&Runs> = runs
+                            .iter()
+                            .filter(|run| targets.contains(&run.target))
+                            .collect();
+                        for run in &ran {
+                            for (path, text) in run.writes {
+                                let at = dir.join(path);
+                                fs::create_dir_all(at.parent().unwrap()).unwrap();
+                                fs::write(at, text).unwrap();
+                            }
+                            if run.archived {
+                                let mut entries: Vec<(&str, &[u8])> = run
+                                    .writes
+                                    .iter()
+                                    .map(|(path, text)| (*path, text.as_bytes()))
+                                    .collect();
+                                entries.push((".moon/cache/states/stdout.log", b"a log"));
+                                archived(dir, run.hash, &entries);
+                            }
+                        }
+                        let report: Vec<(&str, &str, &str)> = ran
+                            .iter()
+                            .map(|run| (run.target, run.hash, run.status))
+                            .collect();
+                        fs::create_dir_all(dir.join(RUN_REPORT).parent().unwrap()).unwrap();
+                        fs::write(dir.join(RUN_REPORT), self::ran(&report)).unwrap();
+                        Ran::exited(0, "", "")
                     }
                     _ => Ran::exited(1, "", ""),
                 })
@@ -521,13 +587,17 @@ pub(super) mod tests {
         serde_json::json!({ "actions": actions }).to_string()
     }
 
-    /// `report` left as the run report of the checkout at `at`, and an
-    /// archive in its outputs directory for each of `archived`.
-    fn left_by_a_run(at: &Path, report: &str, archived: &[&str]) {
-        fs::create_dir_all(at.join(OUTPUTS)).unwrap();
+    /// `report` left as the run report of the checkout at `at`, and for
+    /// each of `archived` a hash and the files its archive holds beside
+    /// moon's log, written in moon's outputs directory there.
+    fn left_by_a_run(at: &Path, report: &str, archived: &[(&str, &[&str])]) {
+        fs::create_dir_all(at.join(RUN_REPORT).parent().unwrap()).unwrap();
         fs::write(at.join(RUN_REPORT), report).unwrap();
-        for hash in archived {
-            fs::write(at.join(OUTPUTS).join(format!("{hash}.tar.gz")), hash).unwrap();
+        for (hash, files) in archived {
+            let mut entries: Vec<(&str, &[u8])> =
+                files.iter().map(|file| (*file, file.as_bytes())).collect();
+            entries.push((".moon/cache/states/stdout.log", b"a log"));
+            self::archived(at, hash, &entries);
         }
     }
 
@@ -539,13 +609,10 @@ pub(super) mod tests {
     fn a_run_that_passed_one_task_and_failed_another() {
         let repo = Repo::new();
         let _git = git();
-        let stub = StubMoon::new(&[(
-            "web:build",
-            r#"{"outputFiles":{"web/dist/site.txt":{"optional":false}},"outputGlobs":null}"#,
-        )]);
+        let stub = StubMoon::new(&[]);
         repo.write("web/dist/site.txt", "site");
         repo.write("app/out/app.txt", "app");
-        left_by_a_run(repo.path(), RAN, &[WEB_BUILD]);
+        left_by_a_run(repo.path(), RAN, &[(WEB_BUILD, &["web/dist/site.txt"])]);
         let moon = repo.moon().moon_program(stub.program());
         assert_eq!(
             moon.left(at(&repo)),
@@ -564,29 +631,14 @@ pub(super) mod tests {
                 .any(|l| l.build.as_str() == APP_TEST),
             "the failed task is named"
         );
-        assert!(
-            stub.asked()
-                .iter()
-                .all(|a| a == "--version" || a == "task web:build --json"),
-            "{:?}",
-            stub.asked()
-        );
+        assert_eq!(stub.asked(), Vec::<String>::new());
     }
 
     #[test]
     fn tasks_of_one_hash_are_one_build_in_the_reports_order() {
         let repo = Repo::new();
         let _git = git();
-        let stub = StubMoon::new(&[
-            (
-                "web:build",
-                r#"{"outputFiles":{"web/dist/site.txt":{}},"outputGlobs":null}"#,
-            ),
-            (
-                "web:copy",
-                r#"{"outputFiles":{"web/dist/site.txt":{},"web/dist/copy.txt":{}},"outputGlobs":null}"#,
-            ),
-        ]);
+        let stub = StubMoon::new(&[]);
         repo.write("web/dist/site.txt", "site");
         repo.write("web/dist/copy.txt", "copy");
         left_by_a_run(
@@ -596,7 +648,10 @@ pub(super) mod tests {
                 ("app:lint", "a1", "cached"),
                 ("web:copy", "b2", "cached"),
             ]),
-            &["a1", "b2"],
+            &[
+                ("a1", &[]),
+                ("b2", &["web/dist/site.txt", "web/dist/copy.txt"]),
+            ],
         );
         let left = repo
             .moon()
@@ -621,10 +676,10 @@ pub(super) mod tests {
         let repo = Repo::new();
         let _git = git();
         let stub = StubMoon::new(&[]);
-        left_by_a_run(repo.path(), RAN, &[WEB_BUILD]);
+        left_by_a_run(repo.path(), RAN, &[(WEB_BUILD, &["web/dist/site.txt"])]);
         fs::remove_file(
             repo.path()
-                .join(OUTPUTS)
+                .join(report::OUTPUTS)
                 .join(format!("{WEB_BUILD}.tar.gz")),
         )
         .unwrap();
@@ -635,16 +690,182 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_moon_that_cannot_run_is_unreadable_before_the_report_is_read() {
+    fn left_with_no_moon_answers_from_the_checkout() {
         let repo = Repo::new();
         let _git = git();
-        left_by_a_run(repo.path(), "not a run report", &[]);
+        repo.write("web/dist/site.txt", "site");
+        left_by_a_run(repo.path(), RAN, &[(WEB_BUILD, &["web/dist/site.txt"])]);
         let gone = StandIn::missing(repo.path().join("no-moon"));
         let moon = repo.moon().moon_program(gone.program());
-        match moon.left(at(&repo)) {
-            Err(SeamError::Unreadable(u)) => assert!(!u.what.contains(RUN_REPORT), "{u:?}"),
+        assert_eq!(
+            moon.left(at(&repo)),
+            Ok(vec![Left {
+                build: BuildId::new(WEB_BUILD),
+                tasks: vec!["web:build".into()],
+                outcome: Outcome::Pass,
+                files: vec![repo.path().join("web/dist/site.txt").display().to_string()],
+            }])
+        );
+        assert!(gone.calls().is_empty(), "{:?}", gone.calls());
+    }
+
+    /// The site's output, `web/dist/site.txt`, declared by `web:build`.
+    const SITE: &str =
+        r#"{"outputFiles":{"web/dist/site.txt":{"optional":false}},"outputGlobs":null}"#;
+
+    /// `web:build` passing, writing the site and a file it does not
+    /// declare, and archived with `status` and `archived` as given.
+    fn site_build(status: &'static str, archived: bool) -> Vec<Runs> {
+        vec![Runs {
+            target: "web:build",
+            hash: WEB_BUILD,
+            status,
+            writes: &[("web/dist/site.txt", "the site")],
+            archived,
+        }]
+    }
+
+    #[test]
+    fn the_reads_run_no_moon() {
+        let repo = Repo::new();
+        let _git = git();
+        let landed = Revision::new(repo.commit("landed"));
+        let stub = StubMoon::running(&[("web:build", SITE)], site_build("passed", true));
+        let moon = repo.moon().moon_program(stub.program());
+        let site = handed("site", Some("web:build"));
+        assert_eq!(moon.ensure(&landed, std::slice::from_ref(&site)), Ok(()));
+        let ensured = stub.asked();
+        assert_eq!(ensured[0], "--version");
+        assert!(
+            ensured.iter().any(|a| a.starts_with("exec web:build ")),
+            "{ensured:?}"
+        );
+
+        let report = moon.report(&landed, &site).unwrap();
+        assert_eq!(report.build, BuildId::new(WEB_BUILD));
+        let common = moon.common().unwrap();
+        let checkout = moon.made(&common, landed.as_str()).unwrap();
+        assert_eq!(
+            moon.left(checkout.to_str().unwrap()).unwrap()[0].build,
+            report.build
+        );
+        assert_eq!(stub.asked(), ensured, "a read ran moon");
+    }
+
+    #[test]
+    fn ensure_reads_the_version_first() {
+        let repo = Repo::new();
+        let _git = git();
+        let landed = repo.commit("landed");
+        let broken = StandIn::new("moon", |call| {
+            Ok(if call.args_text() == ["--version"] {
+                Ran::exited(1, "", "moon: the toolchain is broken\n")
+            } else {
+                Ran::exited(0, "", "")
+            })
+        });
+        let moon = repo.moon().moon_program(broken.program());
+        match moon.ensure(
+            &Revision::new(landed.clone()),
+            &[handed("site", Some("web:build"))],
+        ) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("moon: the toolchain is broken"));
+            }
             other => panic!("answered {other:?}"),
         }
+        let asked: Vec<Vec<String>> = broken.calls().iter().map(|c| c.args_text()).collect();
+        assert_eq!(asked, [vec!["--version".to_string()]]);
+        let common = moon.common().unwrap();
+        assert_eq!(moon.made(&common, &landed), None, "the checkout was made");
+    }
+
+    #[test]
+    fn a_failed_tasks_report_names_no_files() {
+        let repo = Repo::new();
+        let _git = git();
+        let landed = Revision::new(repo.commit("landed"));
+        let stub = StubMoon::running(&[("web:build", SITE)], site_build("failed", false));
+        let moon = repo.moon().moon_program(stub.program());
+        let site = handed("site", Some("web:build"));
+        moon.ensure(&landed, std::slice::from_ref(&site)).unwrap();
+        assert_eq!(
+            moon.report(&landed, &site),
+            Ok(Report {
+                build: BuildId::new(WEB_BUILD),
+                outcome: Outcome::Fail,
+                files: vec![],
+            })
+        );
+    }
+
+    #[test]
+    fn a_passing_tasks_report_names_its_archived_files_alone() {
+        let repo = Repo::new();
+        let _git = git();
+        let landed = Revision::new(repo.commit("landed"));
+        let stub = StubMoon::running(&[("web:build", SITE)], site_build("passed", true));
+        let moon = repo.moon().moon_program(stub.program());
+        let site = handed("site", Some("web:build"));
+        moon.ensure(&landed, std::slice::from_ref(&site)).unwrap();
+        let common = moon.common().unwrap();
+        let checkout = moon.made(&common, landed.as_str()).unwrap();
+        fs::write(checkout.join("web/dist/notes.txt"), "not declared").unwrap();
+        assert_eq!(
+            moon.report(&landed, &site),
+            Ok(Report {
+                build: BuildId::new(WEB_BUILD),
+                outcome: Outcome::Pass,
+                files: vec![checkout.join("web/dist/site.txt").display().to_string()],
+            })
+        );
+    }
+
+    #[test]
+    fn a_passing_task_with_no_archive_is_absent() {
+        let repo = Repo::new();
+        let _git = git();
+        let landed = repo.commit("landed");
+        let stub = StubMoon::running(&[("web:build", SITE)], site_build("passed", false));
+        let moon = repo.moon().moon_program(stub.program());
+        let site = handed("site", Some("web:build"));
+        moon.ensure(&Revision::new(landed.clone()), std::slice::from_ref(&site))
+            .unwrap();
+        assert_eq!(
+            moon.report(&Revision::new(landed.clone()), &site),
+            Err(SeamError::absent(
+                &source(),
+                format!("output site at {landed}")
+            ))
+        );
+    }
+
+    #[test]
+    fn a_missing_repository_is_unreadable_for_ensure_report_and_left() {
+        let root = TempDir::new().unwrap();
+        let gone = root.path().join("gone");
+        let _git = git();
+        let stub = StubMoon::new(&[]);
+        let moon = Moon::new(&gone).moon_program(stub.program());
+        let revision = Revision::new("0000000000000000000000000000000000000001");
+        let site = handed("site", Some("web:build"));
+        let words = format!(
+            "fatal: cannot change to '{}': No such file or directory",
+            gone.display()
+        );
+        for answer in [
+            moon.ensure(&revision, std::slice::from_ref(&site)),
+            moon.report(&revision, &site).map(|_| ()),
+            moon.left(gone.to_str().unwrap()).map(|_| ()),
+        ] {
+            match answer {
+                Err(SeamError::Unreadable(u)) => {
+                    assert_eq!(u.said.as_deref(), Some(words.as_str()));
+                }
+                other => panic!("answered {other:?}"),
+            }
+        }
+        assert_eq!(stub.asked(), Vec::<String>::new());
     }
 
     // Requirement: The repository names the task that makes each output
