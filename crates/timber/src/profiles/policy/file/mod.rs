@@ -12,7 +12,9 @@
 //! repository's definition of that adapter, its `[adapters.<name>]`, as
 //! written and judged in no part
 //! (timber-meets-each-system-through-an-adapter), `runs`, what runs
-//! its apply (an-apply-runs-wherever-the-operator-binds-it), and
+//! its apply (an-apply-runs-wherever-the-operator-binds-it), `setup`,
+//! the setup of its job where its apply runs in CI
+//! (an-installation-applied-in-ci-names-its-setup), and
 //! `address`, the one https URL where it answers
 //! (an-installations-address-is-declared-in-its-policy). It leaves every
 //! other reader's keys alone. The file is read with git and parsed once at a revision, and
@@ -198,8 +200,8 @@
 //! cycle. Installations
 //! are `[installations.<name>]` or `[installations.<component>.<name>]`
 //! alike, each holding the file's own words and no others: `channel`,
-//! `policy`, `after`, `target`, `runs`, `address`, and `approvers` where it
-//! is manual, a target's own settings sitting in the target's table. `target` is a
+//! `policy`, `after`, `target`, `runs`, `setup`, `address`, and `approvers`
+//! where it is manual, a target's own settings sitting in the target's table. `target` is a
 //! table of exactly one key, the profile of the installation's target, whose
 //! value is a table, that target's own settings, which this profile carries
 //! as written, a date or a time as its text, and reads nothing of
@@ -209,13 +211,20 @@
 //! kind, carried as written for flume to read; or a scheduler, carried as
 //! written for a person to read. It names no workflow, token or host, and
 //! an installation that writes none names nothing that runs its apply
-//! (an-apply-runs-wherever-the-operator-binds-it). `address` is text, one
+//! (an-apply-runs-wherever-the-operator-binds-it). `setup` is one name or a
+//! list of names in the order of their install, each named once, `[]`
+//! naming none, carried as written and judged by its form alone, and only
+//! an installation whose `runs` names `ci` names one, since a kind's host
+//! and a scheduler's machine keep their own tools
+//! (an-installation-applied-in-ci-names-its-setup). `address` is text, one
 //! https URL with a host and no user or password, carried as written and
 //! never put into another form; an installation that writes none has none
 //! (an-installations-address-is-declared-in-its-policy). A file that breaks
 //! any of it is unreadable naming the table, a `target` of no key, of two,
 //! or whose key names no table naming `target` too, a `runs` outside its
-//! form naming `runs` or its key, an `address` outside its form naming
+//! form naming `runs` or its key, a `setup` outside its form or on an
+//! installation not applied in CI naming `setup`, an `address` outside its
+//! form naming
 //! `address` and never repeating it, as a password written there would be
 //! a credential (no-credential-in-the-repository), and `approvers` on an
 //! installation whose policy is auto, which names no one who could be
@@ -226,7 +235,7 @@
 //! installation by component and then name, with the channel it follows, the
 //! one made for it where it is manual or names `after`, whether it waits,
 //! its approvers where it is manual, its target or none, what runs its
-//! apply or none, and its address or none. A revision
+//! apply or none, its setup or none, and its address or none. A revision
 //! with no file, or a file with no installation, answers an empty list.
 //!
 //! The policy for a given or made channel requires its line's claims
@@ -305,7 +314,7 @@ use timber_seams::{
     ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, DeclaredChannel,
     DeclaredInstallation, Digest, HeldChannel, InstallationAddress, InstallationName, Keeping,
     NamedSigner, OutputName, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim,
-    Revision, Root, RootFile, Seam, SeamError, SeamResult, SignedOver, SignerId, Source,
+    Revision, Root, RootFile, Seam, SeamError, SeamResult, SetupName, SignedOver, SignerId, Source,
     TargetProfile, TargetTable, Team,
 };
 use toml::Spanned;
@@ -476,7 +485,8 @@ struct ChannelTable {
 /// An installation's table, the file's own words and no others: the
 /// channel it names, its policy, the installations it comes after, its
 /// target, as written until [`target_of`] reads its one key, what runs its
-/// apply, as written until [`applied_by_of`] reads it, its address, as
+/// apply, as written until [`applied_by_of`] reads it, its setup, as
+/// written until [`setup_of`] reads it, its address, as
 /// written until [`address_of`] reads it, its rules for agents' acts, as
 /// written until [`agents_of`] reads them, and, where it is manual, who
 /// may say yes to it; any other key is kept to be refused.
@@ -488,6 +498,7 @@ struct InstallationTable {
     after: Vec<String>,
     target: Option<toml::Value>,
     runs: Option<toml::Value>,
+    setup: Option<toml::Value>,
     address: Option<toml::Value>,
     agents: Option<toml::Value>,
     approvers: Option<Vec<String>>,
@@ -1402,6 +1413,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             "after",
             "target",
             "runs",
+            "setup",
             "address",
             "agents",
             "approvers",
@@ -1420,7 +1432,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         for (name, (inst_table, inst)) in &of {
             if let Some(key) = inst.other.keys().next() {
                 return Err(format!(
-                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address, agents and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
+                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, setup, address, agents and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
                 ));
             }
             let channel = inst
@@ -1443,6 +1455,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             }
             let target = target_of(inst_table, &inst.target, &adapters)?;
             let applied_by = applied_by_of(inst_table, &inst.runs)?;
+            let setup = setup_of(inst_table, &inst.setup, &applied_by)?;
             let address = address_of(inst_table, &inst.address)?;
             follows.push(((*inst_table).clone(), scope.clone(), channel.clone()));
             let approvers = approvers_of(inst_table, &inst.approvers)?;
@@ -1482,7 +1495,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 approvers,
                 target,
                 applied_by,
-                setup: vec![],
+                setup,
                 address,
                 agents,
             });
@@ -1855,6 +1868,71 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
         "kind" => AppliedBy::Kind(name.to_string()),
         _ => AppliedBy::Schedule(name.to_string()),
     }))
+}
+
+/// The form an installation's `setup` takes, as an answer that refuses one
+/// says it, the form a sluice pool's `setup` takes
+/// (a-pool-names-the-setup-of-its-machines).
+const SETUP_FORM: &str =
+    "a setup is one name or a list of names in the order of their install, each named once";
+
+/// The setup of the installation whose table `table` names `setup`, the
+/// names in the order of their install, each as written; none where it
+/// names no `setup` or `setup = []`
+/// (an-installation-applied-in-ci-names-its-setup). It judges a name by
+/// its form alone, since timber's action, which installs each setup,
+/// knows which it installs. A `setup` that is no name and no list, an
+/// empty name, a list holding anything but a name, or one naming a setup
+/// twice is the words that make the file unreadable, naming the table
+/// and `setup`, and the name where it is named twice; and names on an
+/// installation whose `applied_by` is no `ci` binding are refused, as a
+/// kind's host and a scheduler's machine keep their own tools.
+fn setup_of(
+    table: &str,
+    setup: &Option<toml::Value>,
+    applied_by: &Option<AppliedBy>,
+) -> Result<Vec<SetupName>, String> {
+    let Some(setup) = setup else {
+        return Ok(vec![]);
+    };
+    let written: Vec<&str> = match setup {
+        toml::Value::String(name) => vec![name.as_str()],
+        toml::Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item.as_str().ok_or_else(|| {
+                    format!("{table} names setup holding what is no name, and {SETUP_FORM}")
+                })
+            })
+            .collect::<Result<_, _>>()?,
+        _ => {
+            return Err(format!(
+                "{table} names setup, which is no name and no list of names, and {SETUP_FORM}"
+            ))
+        }
+    };
+    let mut names: Vec<SetupName> = Vec::new();
+    for name in written {
+        if name.is_empty() {
+            return Err(format!(
+                "{table} names setup with an empty name, and {SETUP_FORM}"
+            ));
+        }
+        let name = SetupName::new(name);
+        if names.contains(&name) {
+            return Err(format!(
+                "{table} names setup with {} twice, and {SETUP_FORM}",
+                name.as_str()
+            ));
+        }
+        names.push(name);
+    }
+    if !names.is_empty() && !matches!(applied_by, Some(AppliedBy::Ci(_))) {
+        return Err(format!(
+            "{table} names setup, and only an installation whose runs names ci names a setup: a kind's host and a scheduler's machine keep their own tools"
+        ));
+    }
+    Ok(names)
 }
 
 /// The form an installation's `address` takes, as an answer that refuses

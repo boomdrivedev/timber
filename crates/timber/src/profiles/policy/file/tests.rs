@@ -1817,6 +1817,126 @@ fn an_address_beside_a_key_of_no_installation_refuses_that_key() {
     );
 }
 
+// Requirement: An installation applied in CI names its setup
+
+/// `installation`, applied by the CI service `github-actions`, with the
+/// setup `names` in the order of their install
+/// (an-installation-applied-in-ci-names-its-setup).
+fn in_ci(installation: DeclaredInstallation, names: &[&str]) -> DeclaredInstallation {
+    DeclaredInstallation {
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: names.iter().map(|n| SetupName::new(*n)).collect(),
+        ..installation
+    }
+}
+
+#[test]
+fn setup_one_for_staging_of_a_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.control-plane.staging]\nchannel = \"beta\"\n\
+         runs = {{ ci = \"github-actions\" }}\nsetup = \"proto\"\n",
+        component("control-plane")
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(Some("control-plane"), "staging", "beta", false, &[], None),
+            &["proto"],
+        )])
+    );
+}
+
+#[test]
+fn setup_two_in_the_order_of_their_install() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = [\"mise\", \"proto\"]\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &["mise", "proto"],
+        )])
+    );
+}
+
+#[test]
+fn setup_a_name_the_profile_does_not_know_is_carried_as_written() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = \"acme-tools\"\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &["acme-tools"],
+        )])
+    );
+}
+
+// Requirement: An installation that writes no `setup` names none
+
+#[test]
+fn setup_unwritten_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\n");
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(
+        answered,
+        vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &[]
+        )]
+    );
+    assert_eq!(answered[0].setup, Vec::<SetupName>::new());
+}
+
+#[test]
+fn setup_an_empty_list_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = []\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &[]
+        )])
+    );
+}
+
+// Requirement: Only an installation applied in CI names a setup
+
+#[test]
+fn setup_an_empty_list_on_a_schedulers_installation_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.close]\nchannel = \"stable\"\n\
+         runs = { schedule = \"dagu\" }\nsetup = []\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![DeclaredInstallation {
+            applied_by: Some(AppliedBy::Schedule("dagu".into())),
+            ..installation(None, "close", "stable", false, &[], None)
+        }])
+    );
+}
+
+// Requirement: The installations' words are read
+
+#[test]
+fn setup_beside_ci_makes_no_channel() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = \"proto\"\n");
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(sorted(givens(None))),
+        "site makes no channel"
+    );
+}
+
 // Requirement: An installation's `agents` holds its rules for agents'
 // acts
 
