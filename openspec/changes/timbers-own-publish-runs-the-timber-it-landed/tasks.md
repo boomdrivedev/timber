@@ -16,4 +16,4 @@ each task's check is its own.
 
 ## 3. The specs
 
-- [ ] 3.1 Read the `releases` delta spec of this change against what was built, and amend any requirement or scenario that the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- moon run root:changes`.
+- [x] 3.1 Read the `releases` delta spec of this change against what was built, and amend any requirement or scenario that the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- moon run root:changes`.
