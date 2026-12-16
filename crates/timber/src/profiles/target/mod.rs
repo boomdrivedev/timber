@@ -5,7 +5,8 @@
 //! every installation that names it, each handed its own settings as the
 //! policy answers them. Every profile reads a version's files through
 //! [`file_artifact`], the Nix profiles a closure's form through
-//! [`nix_closure`], and the targets whose tool takes a token only in a
+//! [`nix_closure`] and a version's revision as a tree through
+//! [`worktree`], and the targets whose tool takes a token only in a
 //! variable, the GitHub release target and the Nix cache target on
 //! Cachix, read that token at use through [`token`], which they share, so
 //! none calls another (each-seam-is-reached-through-one-interface).
@@ -24,6 +25,7 @@ pub mod nix_cache;
 pub mod nix_closure;
 pub mod nix_fleet;
 pub mod token;
+pub mod worktree;
 
 use std::collections::BTreeMap;
 use std::path::Path;

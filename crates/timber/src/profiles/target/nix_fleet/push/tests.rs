@@ -11,13 +11,13 @@ use timber_conformance::Rig;
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, Held, InstallationName, Manifest, Name, Put, Version,
+    Envelope, Held, InstallationName, Manifest, Name, Put, Revision, Version,
 };
 
 use super::scripted::{Asked, Scripted, BEFORE, CLOCK};
 use super::*;
 use crate::profiles::run::stand_in::StandIn;
-use crate::profiles::run::Call;
+use crate::profiles::run::{Call, Ran};
 
 const VERSION: &str = "0.4.0";
 const COMPONENT: &str = "swancloud-srv";
