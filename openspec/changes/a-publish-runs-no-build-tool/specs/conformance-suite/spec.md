@@ -11,8 +11,8 @@ an entry another host made while the build's tool is out of reach.
 
 #### Scenario: Outputs ensured and reported
 
-- **WHEN** every declared output of a revision is ensured in one asking and each is reported
-- **THEN** each report names a build identity, a pass and where the output's files are
+- **WHEN** every declared output of a revision is ensured in one asking, one of them by a build that fails, and each is reported
+- **THEN** each report names a build identity and the build's outcome, and each that passed names where the output's files are
 
 #### Scenario: Outputs the build could not make
 

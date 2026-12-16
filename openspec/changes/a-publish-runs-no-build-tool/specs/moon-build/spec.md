@@ -47,9 +47,10 @@ output.
 ### Requirement: Restore writes nothing outside the checkout
 
 Restore SHALL refuse a build identity that is not a task hash, a
-non-empty string of lower-case hexadecimal digits, naming it, and an
-archive whose entry's path leaves the checkout, naming the entry; it
-SHALL write nothing for either.
+non-empty string of lower-case hexadecimal digits, naming it, before the
+checkout is made, and an archive whose entry's path is absolute, leaves
+the checkout or leads through a link in it, naming the entry; it SHALL
+write nothing for either.
 
 #### Scenario: A build identity with a path in it
 
@@ -67,9 +68,9 @@ SHALL write nothing for either.
 
 Report SHALL answer, for an output at a revision, the hash moon gave its
 task as the build identity, a pass where moon ran it to success or from
-its cache and a fail where it failed, and the files that the archive of
-that hash holds outside `.moon/`, read in the revision's checkout with no
-run of moon (75, C.3). An output whose task moon has no record of there,
+its cache and a fail where it failed, and for a pass the files that the
+archive of that hash holds outside `.moon/` and the revision's checkout
+holds, with no run of moon (75, C.3). An output whose task moon has no record of there,
 or whose passing task left no archive, SHALL be answered absent naming
 the output.
 
