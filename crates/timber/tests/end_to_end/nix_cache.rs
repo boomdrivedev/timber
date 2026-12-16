@@ -366,15 +366,17 @@ impl Fleet {
     }
 
     /// The Nix cache target over a store binding of its own, opened and
-    /// never made, running attic as this host runs it and the host's
-    /// nix-store.
+    /// never made, its checkout the test's own folder, running attic as
+    /// this host runs it and the host's nix and nix-store.
     fn target(&self) -> NixCache {
         let store = Layout::open(&self.layout).expect("the layout the test published into");
         NixCache::with_programs(
             Box::new(store),
+            &self.at(),
             &Credentials::default(),
             &self.attic,
             "cachix",
+            "nix",
             "nix-store",
         )
     }

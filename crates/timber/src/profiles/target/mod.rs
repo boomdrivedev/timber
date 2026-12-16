@@ -53,7 +53,9 @@ use nix_fleet::push::{self, ClanPush};
 /// takes no file; the Nix cache, which pushes to a Cachix cache with the
 /// token `credentials` names, read when apply pushes, since `cachix`
 /// takes no file either
-/// (the-nix-cache-target-pushes-to-cachix-and-to-attic); and the clan
+/// (the-nix-cache-target-pushes-to-cachix-and-to-attic), and makes a
+/// version's revision from `checkout`, the checkout's path, where its
+/// table names a `build`; and the clan
 /// push profile, which runs the fleet's own tools against `checkout`, the
 /// checkout's path, and keeps its markers under `repository`. A profile
 /// whose repository is unread answers why at every operation that needs
@@ -137,7 +139,7 @@ fn code(
         ),
         (
             TargetProfile::new(nix_cache::PROFILE),
-            Box::new(NixCache::new(store()?, credentials)) as Box<dyn Target>,
+            Box::new(NixCache::new(store()?, checkout, credentials)) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(push::PROFILE),
