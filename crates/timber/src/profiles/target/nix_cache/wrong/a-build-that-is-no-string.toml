@@ -1,0 +1,5 @@
+# A build that is no string, and so no attribute's name.
+cachix = "boomdrive"
+credential = "cachix-boomdrive"
+closures = ["set-aarch64-darwin"]
+build = true

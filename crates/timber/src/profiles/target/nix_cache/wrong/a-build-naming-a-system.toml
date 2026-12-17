@@ -1,0 +1,5 @@
+# A build naming a system, which is the applying machine's own.
+cachix = "boomdrive"
+credential = "cachix-boomdrive"
+closures = ["set-aarch64-darwin"]
+build = "packages.aarch64-darwin"

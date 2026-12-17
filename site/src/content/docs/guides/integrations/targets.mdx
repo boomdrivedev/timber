@@ -479,7 +479,8 @@ the cache; a machine that misses a path the cache has collected builds
 it again (54).
 
 The installation's `nix_cache` table names one cache, by `attic`, or by
-`cachix` with `credential`, and `closures`, and no other key:
+`cachix` with `credential`, and `closures`; where its apply makes the
+list's paths, `build`; and no other key:
 
 | key | what |
 |---|---|
@@ -487,6 +488,7 @@ The installation's `nix_cache` table names one cache, by `attic`, or by
 | `cachix` | a cache on Cachix, by its name, as `cachix push` takes it: one or more lowercase letters, digits and `-`, beginning with no `-`, and never its address |
 | `credential` | with `cachix` alone: the name of the host's credential, which its bindings file's `[credentials]` gives the path of, a file holding a token that may push to that cache |
 | `closures` | one or more of the component's outputs whose artifacts name closures |
+| `build` | the flake attribute whose packages apply makes, keyed by system: one name, such as `packages`, of letters, digits, `_`, `-` and `'`, beginning with a letter or `_`, and never a system, which is the applying machine's own |
 
 Boomdrive's cache on Cachix, for one system:
 
@@ -496,11 +498,22 @@ channel = "beta"
 target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["boomdrive-x86_64-linux"] }
 ```
 
+The family's cache for `aarch64-darwin`, which makes the version's list
+on a machine of that system and then pushes it:
+
+```toml
+[installations.flake.cache-aarch64-darwin-beta]
+channel = "beta"
+target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["set-aarch64-darwin"], build = "packages" }
+```
+
 Any other key, both caches or neither, a `credential` beside `attic`, a
 `cachix` with no `credential`, an empty `closures`, an `attic` that is
-not `<server>:<cache>`, or a `cachix` or `credential` of another form is
-unreadable naming the installation and the key, or the table where it
-names no cache, and nothing is pushed. There is no key for a token.
+not `<server>:<cache>`, a `cachix` or `credential` of another form, or
+a `build` of another form, one naming a system such as
+`packages.aarch64-darwin` among them, is unreadable naming the
+installation and the key, or the table where it names no cache, and
+nothing is made or pushed. There is no key for a token.
 
 ### Attic
 
@@ -531,7 +544,8 @@ cachix-boomdrive = "~/.local/share/secrets/cachix-boomdrive"
 
 `cachix` reads no token file, so apply looks the credential up once the
 table is read, before the store is asked anything, reads the file when
-it pushes, once every root is held, trims its trailing whitespace, and
+it pushes, once every root is held or made and checked against the
+list, trims its trailing whitespace, and
 hands the token to that one run of `cachix` alone, in
 `CACHIX_AUTH_TOKEN`: in no argument, no answer and no file (64). A
 credential the host's file does not name is unreadable, naming it and
@@ -564,10 +578,12 @@ A cache whose owner holds its signing key, rather than Cachix, also
 wants that key, which the table has no key for: such a cache is not
 pushed to, and cachix refuses the push in its own words.
 
-A host pushes only the closures it holds, so a repository releasing for
-several systems declares a cache installation per system, each naming
-that system's closure output, and applies each from a host of that
-system.
+A repository releasing for several systems declares a cache
+installation for each system, each naming that system's closure output.
+With `build`, each makes its own list on a machine of that system, from
+the version's revision, so the machine needs to hold nothing before the
+apply. With no `build`, a host pushes only the closures it holds, so
+each is applied from a host of that system that built them.
 
 ### Apply
 
@@ -590,16 +606,47 @@ refusal of the apply, and the target is asked nothing. A claim a move
 counted keeps counting though its signer has since expired. It moves no
 name and no channel.
 
-Run it from the host that built the closure. The target reads the
-version's index and each closure's file through the store by digest,
-checks every root valid in this host's Nix store with `nix-store
---check-validity`, and only then runs `attic push <server>:<cache>
-<roots…>`, or `cachix push` as above, which pushes each root with its
-closure and skips what the cache holds already. A root this host's store
-does not hold refuses the apply, naming the root and the host, and
-nothing is pushed: the target builds nothing, substitutes nothing and
-fetches nothing (15). attic's or cachix's words on a failure are the
-answer, unread, as the tool wrote them.
+With no `build`, run it from the host that built the closure. The
+target reads the version's index and each closure's file through the
+store by digest, checks every root valid in this host's Nix store with
+`nix-store --check-validity`, and only then runs `attic push
+<server>:<cache> <roots…>`, or `cachix push` as above, which pushes each
+root with its closure and skips what the cache holds already. A root
+this host's store does not hold refuses the apply, naming the root and
+the host, and nothing is pushed: the target builds nothing, substitutes
+nothing and fetches nothing (15). attic's or cachix's words on a failure
+are the answer, unread, as the tool wrote them.
+
+With `build`, run it on a machine of the system the list is for, in a
+checkout of the repository that holds the version's revision. The
+target reads the version's index and each closure's file by digest, as
+above, then, in this order:
+
+1. The index's revision; an index that names none refuses the apply,
+   naming the index and the version.
+2. The revision's detached worktree, under the checkout's common git
+   directory, `<common>/timber/cache/<commit>`, made once and used
+   again; a revision the checkout lacks is absent, naming the revision
+   and the checkout. The checkout's own head may be any commit.
+3. The machine's own system, `nix eval --raw --impure --expr
+   builtins.currentSystem`, such as `aarch64-darwin`, and the names of
+   the packages of `<build>.<system>` in the worktree's flake; an
+   attribute with no package for the system refuses the apply, naming it
+   and the revision.
+4. One `nix build --no-link --print-out-paths --accept-flake-config
+   --no-update-lock-file` of every package, with the flake's own
+   `nixConfig` and the revision's lock file as it is, so a path the
+   family's cache holds is fetched and not built, and only what it lacks
+   is built here.
+5. The check: unless the paths Nix printed are the version's list, the
+   roots of every closure the table names, the apply is refused naming
+   the first path that differs, a root Nix did not make before a path
+   the list does not name, with the revision and the system. Nothing is
+   pushed, and no token is read. No `nix-store` check runs, since Nix
+   made every path in this host's store.
+6. The Cachix token, read from its file, and the push, as above.
+
+nix's words on a failure are the answer, unread, as Nix wrote them.
 
 ```sh
 timber apply cache --component example-srv

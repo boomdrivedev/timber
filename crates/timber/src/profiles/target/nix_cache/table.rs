@@ -2,8 +2,12 @@
 //! target: the cache, named once, by `attic`, the cache as attic's own
 //! command names it, or by `cachix`, the cache's name on Cachix, with
 //! `credential`, the name of the host's credential holding its token;
-//! and `closures`, the outputs whose artifacts name closures; and no
-//! other key, so no credential sits in the repository's file
+//! `closures`, the outputs whose artifacts name closures; where its
+//! apply makes the list's paths, `build`, the one attribute of the flake
+//! whose packages are keyed by system, such as `packages`, never a
+//! system, which is the applying machine's own
+//! (the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies);
+//! and no other key, so no credential sits in the repository's file
 //! (timber-keeps-no-credential, the-host-binds-its-seams-in-one-file).
 
 use std::collections::BTreeSet;
@@ -26,8 +30,11 @@ const CREDENTIAL: &str = "credential";
 /// The key naming the closure outputs.
 const CLOSURES: &str = "closures";
 
+/// The key naming the flake attribute whose packages apply makes.
+const BUILD: &str = "build";
+
 /// Every key the table reads.
-const KEYS: [&str; 4] = [ATTIC, CACHIX, CREDENTIAL, CLOSURES];
+const KEYS: [&str; 5] = [ATTIC, CACHIX, CREDENTIAL, CLOSURES, BUILD];
 
 /// The form attic's own command names a cache in.
 pub(super) const CACHE_FORM: &str = "<server>:<cache>";
@@ -54,12 +61,14 @@ impl fmt::Display for Cache {
     }
 }
 
-/// What an installation's table names: the cache, and one or more closure
-/// outputs, each once.
+/// What an installation's table names: the cache, one or more closure
+/// outputs, each once, and the flake attribute whose packages apply
+/// makes, where it names one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Table {
     pub cache: Cache,
     pub closures: Vec<OutputName>,
+    pub build: Option<String>,
 }
 
 /// An installation as an answer names it: by its name and its component.
@@ -83,9 +92,9 @@ impl Table {
     /// does not read; both caches, naming `cachix`; a `credential` beside
     /// `attic`; an `attic` that is not `<server>:<cache>`; a `cachix`
     /// that is no cache's name, or one with no `credential`; a
-    /// `credential` that is no credential's name; or a `closures` that
-    /// names no output, or one twice. A table naming no cache is
-    /// unreadable naming the table.
+    /// `credential` that is no credential's name; a `closures` that
+    /// names no output, or one twice; or a `build` that is no attribute's
+    /// name. A table naming no cache is unreadable naming the table.
     pub fn read(installation: &Installation, source: &Source) -> SeamResult<Table> {
         let named = Named(installation);
         let table = || format!("the {PROFILE} table of {named}");
@@ -98,7 +107,8 @@ impl Table {
                 table(),
                 Some(format!(
                     "it is {}, and the {PROFILE} target reads a table naming its cache, by \
-                     {ATTIC} or by {CACHIX} with {CREDENTIAL}, and {CLOSURES}",
+                     {ATTIC} or by {CACHIX} with {CREDENTIAL}, and {CLOSURES}, and {BUILD} where \
+                     its apply makes the list's paths",
                     installation.settings
                 )),
             ));
@@ -108,7 +118,8 @@ impl Table {
                 key,
                 format!(
                     "the {PROFILE} target reads {ATTIC}, or {CACHIX} with {CREDENTIAL}, and \
-                     {CLOSURES}, and no setting {key}; attic reads the cache's token from its \
+                     {CLOSURES}, and {BUILD} where its apply makes the list's paths, and no \
+                     setting {key}; attic reads the cache's token from its \
                      own configuration on the host that pushes, and a Cachix cache's token is \
                      in the host's credential {CREDENTIAL} names"
                 ),
@@ -175,11 +186,70 @@ impl Table {
             }
             outputs.push(OutputName::new(name.as_str()));
         }
+        let build = settings
+            .get(BUILD)
+            .map(|build| build_of(build, &wanting))
+            .transpose()?;
         Ok(Table {
             cache,
             closures: outputs,
+            build,
         })
     }
+}
+
+/// `build`, the name of one attribute of the flake whose packages are
+/// keyed by system, such as `packages`: one or more letters, digits, `_`,
+/// `-` and `'`, beginning with a letter or `_`, a Nix identifier and
+/// never a path. One holding a `.` names a system too, which is the
+/// applying machine's own.
+fn build_of(build: &Value, wanting: &dyn Fn(&str, String) -> SeamError) -> SeamResult<String> {
+    const BUILD_FORM: &str = "the name of one attribute of the flake whose packages are keyed by \
+                              system, such as `packages`: one or more letters, digits, `_`, `-` \
+                              and `'`, beginning with a letter or `_`";
+    let build = match build {
+        Value::String(build) => build,
+        other => {
+            return Err(wanting(
+                BUILD,
+                format!("{BUILD} is {other}, and is {BUILD_FORM}"),
+            ))
+        }
+    };
+    if build.contains('.') {
+        return Err(wanting(
+            BUILD,
+            format!(
+                "{BUILD} is {build:?}, and the system is the applying machine's own, so {BUILD} \
+                 names one attribute of the flake, such as `packages`, and no system"
+            ),
+        ));
+    }
+    if let Some(problem) = build_problem(build) {
+        return Err(wanting(
+            BUILD,
+            format!("{BUILD} is {build:?}, and is {BUILD_FORM}: {problem}"),
+        ));
+    }
+    Ok(build.clone())
+}
+
+/// What keeps `build` from being a Nix identifier: nothing, a first
+/// character that is no letter and no `_`, or a character that is no
+/// letter, digit, `_`, `-` or `'`.
+fn build_problem(build: &str) -> Option<String> {
+    let mut chars = build.chars();
+    let Some(first) = chars.next() else {
+        return Some("it is empty".into());
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Some(format!(
+            "it begins {first:?}, which is no letter and no `_`"
+        ));
+    }
+    chars
+        .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '\'')))
+        .map(|c| format!("it holds {c:?}, which is no letter, digit, `_`, `-` or `'`"))
 }
 
 /// An attic cache, `attic`, as `<server>:<cache>`, with no `credential`
@@ -339,6 +409,62 @@ mod tests {
             waits: false,
             settings,
         }
+    }
+
+    // Requirement: The table's build is one attribute of the flake
+
+    /// The scenarios "Boomdrive's cache for one system" and "A build
+    /// beside attic": `build` is read beside `cachix` and beside `attic`,
+    /// and a table naming none reads none.
+    #[test]
+    fn a_build_is_read_beside_cachix_and_beside_attic() {
+        let cachix = Table::read(
+            &cache(serde_json::json!({
+                "cachix": "boomdrive",
+                "credential": "cachix-boomdrive",
+                "closures": ["set-aarch64-darwin"],
+                "build": "packages",
+            })),
+            &source(),
+        )
+        .unwrap();
+        assert_eq!(
+            cachix,
+            Table {
+                cache: Cache::Cachix {
+                    name: "boomdrive".into(),
+                    credential: "cachix-boomdrive".into(),
+                },
+                closures: vec![OutputName::new("set-aarch64-darwin")],
+                build: Some("packages".into()),
+            }
+        );
+        let attic = Table::read(
+            &cache(serde_json::json!({
+                "attic": "fleet:swancloud",
+                "closures": ["swancloud-srv"],
+                "build": "packages",
+            })),
+            &source(),
+        )
+        .unwrap();
+        assert_eq!(
+            attic,
+            Table {
+                cache: Cache::Attic("fleet:swancloud".into()),
+                closures: vec![OutputName::new("swancloud-srv")],
+                build: Some("packages".into()),
+            }
+        );
+        let none = Table::read(
+            &cache(serde_json::json!({
+                "attic": "fleet:swancloud",
+                "closures": ["swancloud-srv"],
+            })),
+            &source(),
+        )
+        .unwrap();
+        assert_eq!(none.build, None);
     }
 
     // Requirement: A table that breaks its form is unreadable, naming the
