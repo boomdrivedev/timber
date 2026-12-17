@@ -224,7 +224,7 @@ otherwise.
 
 ## 6. Boom
 
-- [ ] 6.1 Propose to Boom, through the `boom:proposing-claims` skill, the
+- [x] 6.1 Propose to Boom, through the `boom:proposing-claims` skill, the
   decision
   `a-draft-release-tables-current-is-the-version-its-highest-major-tag-names`.
   It holds design decisions 1 to 7, each with the paths not taken, and
