@@ -56,7 +56,7 @@ otherwise.
   that the run's folder is of its own, as `of_their_own` checks. Check:
   `devenv shell -- moon run cli:test-files -- --lib
   profiles::target::github_release::gh::tests::a_draft_is_written`.
-- [ ] 2.2 In `gh.rs`, add `Reference { repository: String, oid:
+- [x] 2.2 In `gh.rs`, add `Reference { repository: String, oid:
   Option<Revision> }`, `Backend::reference(at, name)` and
   `Backend::set(at, reference, name, to)`, with their `Gh` runs, as
   design decision 5 gives. The read is one `gh api graphql --hostname

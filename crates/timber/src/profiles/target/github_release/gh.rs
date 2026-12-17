@@ -21,7 +21,8 @@
 //!
 //! so no sign-in, host, alias or repository of the host's own `gh` is
 //! read. Each run names the host: `--repo github.com/<owner>/<name>` for
-//! `gh release`, and `--hostname github.com` for `gh api`. A run that
+//! `gh release`, and `--hostname github.com` for `gh api`, GraphQL's
+//! among them. A run that
 //! exits other than as its operation allows is unreadable, naming the
 //! command run and carrying `gh`'s stderr verbatim
 //! (absent-refused-and-unreadable-are-three-answers); the command holds no
@@ -53,6 +54,26 @@ const API_NOT_FOUND: &str = "gh: Not Found (HTTP 404)";
 /// How many tag objects a tag is peeled through before its commit.
 const PEELS: usize = 8;
 
+/// The object id GitHub's `updateRefs` reads as no ref: a `beforeOid` of
+/// it makes the ref only where the repository holds none of its name.
+pub(super) const NO_OBJECT: &str = "0000000000000000000000000000000000000000";
+
+/// GitHub's GraphQL query for a repository's node id and the object id a
+/// ref of it names, the ref's own: a tag object's where it is one, never
+/// the commit it peels to.
+const REFERENCE: &str = "query($owner: String!, $name: String!, $ref: String!) { \
+                         repository(owner: $owner, name: $name) { id ref(qualifiedName: $ref) \
+                         { target { oid } } } }";
+
+/// GitHub's GraphQL mutation that sets one ref only where it names the
+/// object `$before` names, or is not there where `$before` is
+/// [`NO_OBJECT`]; GitHub refuses it otherwise, and it may move a ref
+/// whatever the commits' order.
+const SET: &str = "mutation($repository: ID!, $name: GitRefname!, $before: GitObjectID!, \
+                   $after: GitObjectID!) { updateRefs(input: { repositoryId: $repository, \
+                   refUpdates: [{ name: $name, beforeOid: $before, afterOid: $after, force: \
+                   true }] }) { clientMutationId } }";
+
 /// Where an operation reaches GitHub: the checkout's repository on
 /// github.com, and the token it is handed.
 #[derive(Clone, Copy, Debug)]
@@ -83,6 +104,14 @@ pub(super) struct Release {
 pub(super) struct Latest {
     pub tag: String,
     pub updated_at: Option<String>,
+}
+
+/// A ref read on GitHub: the repository's node id, which a move names, and
+/// the object id the ref names, none where GitHub holds no such ref.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Reference {
+    pub repository: String,
+    pub oid: Option<Revision>,
 }
 
 /// An asset to upload: the output it is, whose name it takes, and its
@@ -128,6 +157,32 @@ pub(super) trait Backend {
         )
     )]
     fn write(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()>;
+
+    /// The tag `name` as GitHub holds it now, by the object id it names,
+    /// and the repository's node id, for a move from it.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "a draft table's apply runs it once mod.rs calls it"
+        )
+    )]
+    fn reference(&self, at: &At<'_>, name: &str) -> SeamResult<Reference>;
+
+    /// The tag `name` set to the commit `to` in one call that names the
+    /// object `reference` read, or none, so GitHub refuses it where the tag
+    /// moved since; a refusal is the answer, and no second move is run
+    /// (a-name-moves-only-from-the-digest-it-is-expected-at). The one tag a
+    /// run sets is an Action's `v<major>`
+    /// (a-github-release-is-made-only-for-its-versions-tag).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "a draft table's apply runs it once mod.rs calls it"
+        )
+    )]
+    fn set(&self, at: &At<'_>, reference: &Reference, name: &str, to: &Revision) -> SeamResult<()>;
 
     /// The release GitHub marks latest; none where it marks none.
     fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>>;
@@ -183,6 +238,45 @@ struct Object {
     #[serde(rename = "type")]
     kind: String,
 }
+
+/// What `gh api graphql` prints where GitHub answers: its `data`.
+#[derive(Deserialize)]
+struct Graphed<T> {
+    data: T,
+}
+
+/// [`REFERENCE`]'s `data`.
+#[derive(Deserialize)]
+struct Referenced {
+    repository: Repository,
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    id: String,
+    #[serde(rename = "ref")]
+    reference: Option<Ref>,
+}
+
+#[derive(Deserialize)]
+struct Ref {
+    target: Oid,
+}
+
+#[derive(Deserialize)]
+struct Oid {
+    oid: String,
+}
+
+/// [`SET`]'s `data`, whose payload the profile reads nothing of.
+#[derive(Deserialize)]
+struct Moved {
+    #[serde(rename = "updateRefs")]
+    _update_refs: Payload,
+}
+
+#[derive(Deserialize)]
+struct Payload {}
 
 /// What `gh api …/releases/latest` prints.
 #[derive(Deserialize)]
@@ -315,6 +409,37 @@ impl Gh {
             )
         })
     }
+
+    /// `gh api graphql --hostname github.com` of `query` with `fields`, each
+    /// a variable's name and its text, and its `data` read as `T`. A run
+    /// that `gh` fails, GraphQL's `errors` among them, is unreadable
+    /// carrying `gh`'s words; JSON that is not GitHub's answer is
+    /// unreadable naming the run, as `asking` says what it asked.
+    fn graphql<T: for<'de> Deserialize<'de>>(
+        &self,
+        folder: &Folder,
+        at: &At<'_>,
+        query: &str,
+        fields: &[(&str, &str)],
+        asking: &str,
+    ) -> SeamResult<T> {
+        let mut args: Vec<OsString> = ["api", "graphql", "--hostname", HOST]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        for (name, text) in [("query", query)].iter().chain(fields) {
+            args.extend(["-f".into(), format!("{name}={text}").into()]);
+        }
+        let ran = self.run(folder, at, &args)?;
+        serde_json::from_slice::<Graphed<T>>(&ran.stdout)
+            .map(|graphed| graphed.data)
+            .map_err(|e| {
+                self.unreadable(
+                    format!("what gh api graphql --hostname {HOST} printed for {asking}"),
+                    format!("it is not the JSON GitHub answers there: {e}"),
+                )
+            })
+    }
 }
 
 impl Backend for Gh {
@@ -440,6 +565,41 @@ impl Backend for Gh {
         args.extend(["--verify-tag", "--title", tag, "--notes-file"].map(OsString::from));
         args.push(notes.into());
         self.run(&folder, at, &args).map(drop)
+    }
+
+    fn reference(&self, at: &At<'_>, name: &str) -> SeamResult<Reference> {
+        let folder = self.folder()?;
+        let repository = at.repository;
+        let qualified = format!("refs/tags/{name}");
+        let fields = [
+            ("owner", repository.owner.as_str()),
+            ("name", repository.name.as_str()),
+            ("ref", qualified.as_str()),
+        ];
+        let asking = format!("a read of the tag {name} in {repository}");
+        let read: Referenced = self.graphql(&folder, at, REFERENCE, &fields, &asking)?;
+        Ok(Reference {
+            repository: read.repository.id,
+            oid: read
+                .repository
+                .reference
+                .map(|r| Revision::new(r.target.oid)),
+        })
+    }
+
+    fn set(&self, at: &At<'_>, reference: &Reference, name: &str, to: &Revision) -> SeamResult<()> {
+        let folder = self.folder()?;
+        let qualified = format!("refs/tags/{name}");
+        let before = reference.oid.as_ref().map_or(NO_OBJECT, Revision::as_str);
+        let fields = [
+            ("repository", reference.repository.as_str()),
+            ("name", qualified.as_str()),
+            ("before", before),
+            ("after", to.as_str()),
+        ];
+        let asking = format!("a move of the tag {name} in {} to {to}", at.repository);
+        self.graphql::<Moved>(&folder, at, SET, &fields, &asking)
+            .map(drop)
     }
 
     fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>> {
@@ -926,6 +1086,217 @@ mod tests {
             );
         }
         of_their_own(&runs);
+    }
+
+    // Requirement: A draft table's apply sets v<major> to the version's
+    // commit
+
+    const MAJOR: &str = "v0";
+    const NODE: &str = "R_kgDOJx0abc";
+    const OBJECT: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+
+    fn graphql_args(query: &str, fields: &[(&str, &str)]) -> Vec<String> {
+        let mut args: Vec<String> = ["api", "graphql", "--hostname", "github.com"]
+            .map(str::to_string)
+            .to_vec();
+        for (name, text) in [("query", query)].iter().chain(fields) {
+            args.extend(["-f".to_string(), format!("{name}={text}")]);
+        }
+        args
+    }
+
+    fn referenced(oid: Option<&str>) -> String {
+        let reference = match oid {
+            Some(oid) => serde_json::json!({ "target": { "oid": oid } }),
+            None => serde_json::Value::Null,
+        };
+        serde_json::json!({ "data": { "repository": { "id": NODE, "ref": reference } } })
+            .to_string()
+    }
+
+    const MOVED: &str = "{\"data\":{\"updateRefs\":{\"clientMutationId\":null}}}";
+
+    #[test]
+    fn major_tag_is_read_with_the_repositorys_id() {
+        let played = Played::new();
+        played.answers(0, &referenced(Some(OBJECT)), "", 0);
+        let (repository, token) = (repository(), token());
+        let read = played.gh().reference(&at(&repository, &token), MAJOR);
+        assert_eq!(
+            read,
+            Ok(Reference {
+                repository: NODE.into(),
+                oid: Some(Revision::new(OBJECT)),
+            })
+        );
+        let runs = played.runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            args(&runs[0]),
+            graphql_args(
+                REFERENCE,
+                &[
+                    ("owner", "boomdrivedev"),
+                    ("name", "flume"),
+                    ("ref", "refs/tags/v0")
+                ]
+            )
+        );
+        of_their_own(&runs);
+    }
+
+    #[test]
+    fn major_tag_github_does_not_hold_is_none() {
+        let played = Played::new();
+        played.answers(0, &referenced(None), "", 0);
+        let (repository, token) = (repository(), token());
+        let read = played.gh().reference(&at(&repository, &token), MAJOR);
+        assert_eq!(
+            read,
+            Ok(Reference {
+                repository: NODE.into(),
+                oid: None,
+            })
+        );
+    }
+
+    /// The fields the one run of `played` was handed, by name.
+    fn fields_of(played: &Played) -> BTreeMap<String, String> {
+        let runs = played.runs();
+        assert_eq!(runs.len(), 1);
+        let args = args(&runs[0]);
+        assert_eq!(args[..4], ["api", "graphql", "--hostname", "github.com"]);
+        args[4..]
+            .chunks(2)
+            .map(|pair| {
+                assert_eq!(pair[0], "-f", "{args:?}");
+                let (name, text) = pair[1].split_once('=').unwrap();
+                (name.to_string(), text.to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn major_tag_is_moved_from_the_object_read() {
+        let played = Played::new();
+        played.answers(0, MOVED, "", 0);
+        let (repository, token) = (repository(), token());
+        let read = Reference {
+            repository: NODE.into(),
+            oid: Some(Revision::new(OBJECT)),
+        };
+        let moved = played.gh().set(
+            &at(&repository, &token),
+            &read,
+            MAJOR,
+            &Revision::new(COMMIT),
+        );
+        assert_eq!(moved, Ok(()));
+        let fields = fields_of(&played);
+        assert_eq!(fields["query"], SET);
+        assert!(SET.contains("updateRefs") && SET.contains("force: true"));
+        assert_eq!(fields["repository"], NODE);
+        assert_eq!(fields["name"], "refs/tags/v0");
+        assert_eq!(fields["before"], OBJECT);
+        assert_eq!(fields["after"], COMMIT);
+        assert_eq!(fields.len(), 5, "{fields:?}");
+        of_their_own(&played.runs());
+    }
+
+    #[test]
+    fn major_tag_is_made_from_no_object() {
+        let played = Played::new();
+        played.answers(0, MOVED, "", 0);
+        let (repository, token) = (repository(), token());
+        let read = Reference {
+            repository: NODE.into(),
+            oid: None,
+        };
+        let made = played.gh().set(
+            &at(&repository, &token),
+            &read,
+            MAJOR,
+            &Revision::new(COMMIT),
+        );
+        assert_eq!(made, Ok(()));
+        let fields = fields_of(&played);
+        assert_eq!(fields["before"], "0".repeat(40));
+        assert_eq!(fields["after"], COMMIT);
+    }
+
+    #[test]
+    fn major_tag_move_github_refuses_is_unreadable_in_its_words() {
+        let played = Played::new();
+        let words = "GraphQL: refs/tags/v0 is not at 1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d \
+                     (updateRefs)";
+        played.answers(
+            0,
+            "{\"data\":{\"updateRefs\":null}}",
+            &format!("{words}\n"),
+            1,
+        );
+        let (repository, token) = (repository(), token());
+        let read = Reference {
+            repository: NODE.into(),
+            oid: Some(Revision::new(OBJECT)),
+        };
+        let at = at(&repository, &token);
+        match played.gh().set(&at, &read, MAJOR, &Revision::new(COMMIT)) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.source, source());
+                assert_eq!(u.said.as_deref(), Some(words));
+                assert!(
+                    u.what.starts_with("gh api graphql --hostname github.com"),
+                    "{}",
+                    u.what
+                );
+                assert!(!u.what.contains(TOKEN), "{}", u.what);
+            }
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+        assert_eq!(played.runs().len(), 1, "a second move was run");
+    }
+
+    #[test]
+    fn major_tag_answer_that_is_not_githubs_is_unreadable_naming_the_run() {
+        let played = Played::new();
+        played.answers(0, "{\"data\":{\"repository\":null}}", "", 0);
+        played.answers(1, "{\"data\":{\"updateRefs\":null}}", "", 0);
+        let (repository, token) = (repository(), token());
+        let at = at(&repository, &token);
+        let gh = played.gh();
+        let read = Reference {
+            repository: NODE.into(),
+            oid: None,
+        };
+        for (answer, asking) in [
+            (
+                gh.reference(&at, MAJOR).map(drop),
+                "a read of the tag v0 in boomdrivedev/flume",
+            ),
+            (
+                gh.set(&at, &read, MAJOR, &Revision::new(COMMIT)),
+                "a move of the tag v0 in boomdrivedev/flume to",
+            ),
+        ] {
+            match answer {
+                Err(SeamError::Unreadable(u)) => {
+                    assert!(
+                        u.what.starts_with(&format!(
+                            "what gh api graphql --hostname github.com printed for {asking}"
+                        )),
+                        "{}",
+                        u.what
+                    );
+                    let said = u.said.unwrap();
+                    assert!(
+                        said.starts_with("it is not the JSON GitHub answers there"),
+                        "{said}"
+                    );
+                }
+                other => panic!("answered {other:?}, not unreadable"),
+            }
+        }
     }
 
     // Requirement: current is the version of the release GitHub marks
