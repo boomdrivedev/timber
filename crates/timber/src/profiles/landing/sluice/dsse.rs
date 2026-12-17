@@ -1,13 +1,37 @@
-//! A DSSE envelope as sluice writes a run record: the payload and each
-//! signature in base64, the standard alphabet with padding, read into
-//! the seams' envelope whole and written back in DSSE's own form, so
+//! A run record as sluice writes it, in either of its two forms, read
+//! into the seams' envelope whole and written back as sluice wrote it, so
 //! every byte sluice wrote is carried
-//! (timber-signs-only-what-its-own-party-observed).
+//! (timber-signs-only-what-its-own-party-observed,
+//! a-run-record-is-an-in-toto-statement-in-a-dsse-envelope):
+//!
+//! - A host's record is a bare DSSE envelope: the payload and each
+//!   signature in base64, the standard alphabet with padding. It is
+//!   written back in DSSE's own form.
+//! - A pool's record is a Sigstore bundle of [`BUNDLE`], whose
+//!   `dsseEnvelope` holds the statement and its one signature, and whose
+//!   verification material holds the job's certificate and the log's
+//!   entry. The envelope is read from the bundle, and its signature
+//!   carries the bundle whole as its material, every byte of it, so it is
+//!   written back as the bundle sluice wrote and never as the envelope
+//!   alone.
+//!
+//! The reader verifies no signature, a keyless one least of all. sluice
+//! owns the verifier of its bundles: where timber must verify one, it
+//! calls sluice's verifier at a named revision and keeps no rule of its
+//! own (a-rule-two-tools-apply-has-one-owner).
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use timber_seams::{Envelope, Signature, SignerId};
+
+/// The media type of the one form of Sigstore bundle sluice writes.
+pub(super) const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
+
+/// The key under which a bundle's signature carries the bundle, as
+/// sluice wrote it, in its material.
+const CARRIED: &str = "bundle";
 
 /// The envelope's JSON, its fields in the order sluice writes them.
 #[derive(Serialize, Deserialize)]
@@ -26,11 +50,67 @@ struct DsseSignature {
     sig: String,
 }
 
+/// What this reader takes of a Sigstore bundle: its media type, which
+/// tells a bundle from a bare envelope, and its DSSE envelope. The rest
+/// is carried whole, unread.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Bundle {
+    media_type: Option<Value>,
+    dsse_envelope: Option<Value>,
+}
+
 /// The envelope `bytes` hold, each signature found under `signer`; or
-/// why they hold none, naming what is not a DSSE envelope or not base64.
+/// why they hold none, naming what is not a DSSE envelope, not a bundle
+/// sluice writes, or not base64.
 pub(super) fn read(bytes: &[u8], signer: &SignerId) -> Result<Envelope, String> {
+    if let Ok(Bundle {
+        media_type: Some(media_type),
+        dsse_envelope,
+    }) = serde_json::from_slice(bytes)
+    {
+        return bundled(bytes, &media_type, dsse_envelope, signer);
+    }
     let dsse: Dsse = serde_json::from_slice(bytes)
         .map_err(|e| format!("the record is not a DSSE envelope: {e}"))?;
+    opened(dsse, signer)
+}
+
+/// The envelope the bundle `bytes` holds, of `media_type`, its one
+/// signature carrying the bundle whole; or why it holds none.
+fn bundled(
+    bytes: &[u8],
+    media_type: &Value,
+    dsse_envelope: Option<Value>,
+    signer: &SignerId,
+) -> Result<Envelope, String> {
+    if media_type.as_str() != Some(BUNDLE) {
+        let named = media_type
+            .as_str()
+            .map_or_else(|| media_type.to_string(), str::to_string);
+        return Err(format!("the record is a bundle of {named}, not {BUNDLE}"));
+    }
+    let Some(dsse) = dsse_envelope else {
+        return Err("the bundle holds no DSSE envelope".into());
+    };
+    let dsse: Dsse = serde_json::from_value(dsse)
+        .map_err(|e| format!("the bundle's envelope is not a DSSE envelope: {e}"))?;
+    let written =
+        std::str::from_utf8(bytes).map_err(|e| format!("the bundle is not UTF-8: {e}"))?;
+    let mut envelope = opened(dsse, signer)?;
+    let held = envelope.signatures.len();
+    let [signature] = envelope.signatures.as_mut_slice() else {
+        return Err(format!(
+            "the bundle's envelope holds {held} signatures, not one"
+        ));
+    };
+    signature.material = Some(json!({ CARRIED: written }));
+    Ok(envelope)
+}
+
+/// The seams' envelope of `dsse`, each signature found under `signer`;
+/// or why it is none, naming what is not base64.
+fn opened(dsse: Dsse, signer: &SignerId) -> Result<Envelope, String> {
     let payload = STANDARD
         .decode(&dsse.payload)
         .map_err(|e| format!("the envelope's payload is not base64: {e}"))?;
@@ -56,8 +136,12 @@ pub(super) fn read(bytes: &[u8], signer: &SignerId) -> Result<Envelope, String> 
     })
 }
 
-/// `envelope` in DSSE's form, as sluice writes it.
+/// `envelope` as sluice wrote it: the bundle its one signature carries,
+/// byte for byte, for a pool's record; DSSE's own form for a host's.
 pub(super) fn write(envelope: &Envelope) -> Vec<u8> {
+    if let Some(bundle) = carried(envelope) {
+        return bundle.as_bytes().to_vec();
+    }
     serde_json::to_vec(&Dsse {
         payload: STANDARD.encode(&envelope.payload),
         payload_type: envelope.payload_type.clone(),
@@ -73,11 +157,18 @@ pub(super) fn write(envelope: &Envelope) -> Vec<u8> {
     .expect("an envelope is plain data")
 }
 
+/// The bundle `envelope`'s one signature carries whole, where it
+/// carries one.
+fn carried(envelope: &Envelope) -> Option<&str> {
+    envelope.sole()?.material.as_ref()?.get(CARRIED)?.as_str()
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use timber_seams::IN_TOTO;
+    use timber_seams::{Digest, IN_TOTO};
 
+    use super::super::fixtures::{HOST, POOL};
     use super::*;
 
     /// An envelope of a payload type and a payload, with up to three
@@ -121,14 +212,9 @@ mod tests {
         }
     }
 
-    /// A run record in sluice v0.37.0's shape: an in-toto statement of one
-    /// result, signed by `ssh-keygen -Y sign -n sluice-run` over DSSE's
-    /// pre-authentication encoding, the key named by its fingerprint.
-    const RECORD: &str = r#"{"payload":"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoiYXBwOnRlc3RAbGludXgteDY0IiwiZGlnZXN0Ijp7InNoYTI1NiI6IjQ4NjNhOWFmIn19XSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vYWdlbnRwbG90LmdpdGh1Yi5pby9zbHVpY2UvcnVuL3YxIiwicHJlZGljYXRlIjp7InJlc3VsdHMiOlt7ImNoZWNrIjoiYXBwOnRlc3QiLCJrZXkiOiI0ODYzYTlhZiIsIm91dGNvbWUiOiJwYXNzIn1dLCJjbGFpbXMiOnsiZXhlY3V0b3IiOiJwcm9jZXNzIiwiY29uZmluZWQiOmZhbHNlLCJzeXN0ZW0iOiJsaW51eC14NjQifSwiYnJhbmNoIjoibWFpbiIsImNvbWJpbmF0aW9uIjoiYzBmZmVlIiwiYXQiOiIyMDI2LTEwLTE5VDEyOjAwOjAwWiJ9fQ==","payloadType":"application/vnd.in-toto+json","signatures":[{"keyid":"SHA256:CdVlctE2MfRT0SW66nFxbFKlCYivo5gE7QtIXVFsRxI","sig":"LS0tLS1CRUdJTiBTU0ggU0lHTkFUVVJFLS0tLS0KVTFOSVUwbEhBQUFBQVFBQUFETUFBQUFMYzNOb0xXVmtNalUxTVRrQUFBQWdYaGYrRnZZdFJnbkh0cjFGWTJCa2YrZEhUTQppRlJUeTVIclR1dEI4d2VVd0FBQUFLYzJ4MWFXTmxMWEoxYmdBQUFBQUFBQUFHYzJoaE5URXlBQUFBVXdBQUFBdHpjMmd0ClpXUXlOVFV4T1FBQUFFQnVuZ0ljbm52TVdUbVlnVGszcVN2K2RDYmI5UEdEVHFzZDFLdkIwVStyUGo1WW5vU0tXVHB3ZTgKSURWMTA0MXZyelUzMUtSeng0TkJvS0pMbXhId01DCi0tLS0tRU5EIFNTSCBTSUdOQVRVUkUtLS0tLQo="}]}"#;
-
     #[test]
     fn a_record_reads_whole_and_writes_back_byte_for_byte() {
-        let envelope = read(RECORD.as_bytes(), &SignerId::new("box")).unwrap();
+        let envelope = read(HOST.as_bytes(), &SignerId::new("box")).unwrap();
         assert_eq!(envelope.payload_type, IN_TOTO);
         let statement: serde_json::Value = serde_json::from_slice(&envelope.payload).unwrap();
         assert_eq!(
@@ -144,7 +230,26 @@ mod tests {
         assert!(signature
             .sig
             .starts_with(b"-----BEGIN SSH SIGNATURE-----\n"));
-        assert_eq!(write(&envelope), RECORD.as_bytes());
+        assert_eq!(write(&envelope), HOST.as_bytes());
+    }
+
+    /// A pool's record is read from its bundle, and its signature carries
+    /// the bundle whole, the newline sluice wrote after it among its bytes,
+    /// so it is written back byte for byte and never as the envelope alone
+    /// (timber-signs-only-what-its-own-party-observed).
+    #[test]
+    fn a_bundle_is_kept_whole() {
+        // sluice names a record by its digest: the fixture is the file
+        // `df32f393ebcd5fc4.json`, as the pool wrote it.
+        assert!(Digest::of(POOL.as_bytes())
+            .hex()
+            .starts_with("df32f393ebcd5fc4"));
+        let envelope = read(POOL.as_bytes(), &SignerId::new("forge")).unwrap();
+        assert_eq!(envelope.payload_type, IN_TOTO);
+        let [signature] = <[Signature; 1]>::try_from(envelope.signatures.clone()).unwrap();
+        assert_eq!(signature.signer, SignerId::new("forge"));
+        assert_eq!(signature.material, Some(json!({ "bundle": POOL })));
+        assert_eq!(write(&envelope), POOL.as_bytes());
     }
 
     #[test]

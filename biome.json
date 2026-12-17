@@ -12,7 +12,8 @@
       "!site/mock",
       "!plugins/herdr/tests/docs",
       "!nix/tests/files",
-      "!crates/timber-verify/tests/exports"
+      "!crates/timber-verify/tests/exports",
+      "!crates/timber/src/profiles/landing/sluice/fixtures"
     ]
   },
   "formatter": {

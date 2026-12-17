@@ -24,6 +24,24 @@ mod dsse;
 mod log;
 mod records;
 
+/// sluice's run records as its signers wrote them, each in one of its two
+/// forms, kept byte for byte.
+#[cfg(test)]
+mod fixtures {
+    /// A host's record in sluice v0.37.0's shape, a bare DSSE envelope: an
+    /// in-toto statement of one result, signed by `ssh-keygen -Y sign -n
+    /// sluice-run` over DSSE's pre-authentication encoding, the key named
+    /// by its fingerprint.
+    pub const HOST: &str = include_str!("fixtures/host-record-linux-x64.json");
+
+    /// A pool's record, a Sigstore bundle, as sluice's GitHub Actions pool
+    /// signed it for timber's main on 2026-12-17: the file
+    /// `7e96a39b4169f63c9da4733a544925a65a9270d1/linux-arm64/df32f393ebcd5fc4.json`
+    /// of `refs/sluice/runs/forge` at bf3c5deb7e76, which timber v0.16.1's
+    /// publish refused as no DSSE envelope.
+    pub const POOL: &str = include_str!("fixtures/pool-record-linux-arm64.json");
+}
+
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -84,9 +102,10 @@ fn source() -> Source {
     Source::new(Seam::Landing, "sluice")
 }
 
-/// `envelope` in DSSE's own form, as sluice writes a run record: for a
-/// verdict's envelope, the bytes of the record it was found in
-/// (timber-signs-only-what-its-own-party-observed).
+/// `envelope` as sluice wrote its run record: for a verdict's envelope,
+/// the bytes of the record it was found in, a host's bare DSSE envelope
+/// in DSSE's own form and a pool's Sigstore bundle as its signature
+/// carries it (timber-signs-only-what-its-own-party-observed).
 pub fn as_written(envelope: &Envelope) -> Vec<u8> {
     dsse::write(envelope)
 }
