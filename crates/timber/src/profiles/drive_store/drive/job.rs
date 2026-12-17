@@ -81,7 +81,7 @@ pub fn cloud_source() -> Source {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobRegistry {
     /// The drive's whole path in its account's registry, `<host>/<path>`,
-    /// as a registry store takes a registry's host and root, such as
+    /// as `[store] registry` takes a registry's host and root, such as
     /// `registry.timber.dev/acme/shop`.
     Named(String),
     /// `null`: the drive's account names no registry.
