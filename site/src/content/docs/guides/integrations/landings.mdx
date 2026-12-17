@@ -27,7 +27,7 @@ names.
 
 | member | profile | how | status |
 |---|---|---|---|
-| sluice | C.5 | a revision is landed when sluice's log for the branch holds its landing; verdicts are the signed results under `refs/sluice/runs/<signer>` for the combination that landed it, each an in-toto statement in a DSSE envelope with the test's key and system as its subject and moon's hash as its digest; a result sluice replayed is carried as the signed pass that ran on the same key and system, and every envelope is carried whole, each signature with its key id, as sluice wrote it | built |
+| sluice | C.5 | a revision is landed when sluice's log for the branch holds its landing; verdicts are the signed results under `refs/sluice/runs/<signer>` for the combination that landed it, each an in-toto statement in a DSSE envelope with the test's key and system as its subject and moon's hash as its digest, bare from a host or in a Sigstore bundle from a pool; a result sluice replayed is carried as the signed pass that ran on the same key and system, and every record is carried whole as sluice wrote it, a host's envelope with each signature and its key id, a pool's bundle with its certificate and log entry | built |
 | a plain git branch | C.6 | where sluice does not run a branch, a revision is landed when the branch's history contains it, and there are no verdicts | built |
 
 The landing is bound for a host by its bindings file (see
