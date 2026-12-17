@@ -50,8 +50,12 @@ accepted version binds work. A design or a commit that relies on a claim
 names it. One that departs from a claim names it and says why. Where a
 claim and any other document disagree, the claim wins.
 
-A new rule or decision is proposed to Boom as a claim, with
-`boom propose` and its provenance. A change to one is a new version of
+A new rule or decision that guides other work in its scope (the whole
+system, a context or this repository) is proposed to Boom as a claim,
+with `boom propose` and its provenance; what one change builds stays in
+its OpenSpec change
+(`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`).
+A change to one is a new version of
 the claim that covers it. A claim cites another claim by its name, never
 by a number (`claims-cite-claims-by-name`). The claim stays proposed
 until the person accepts it in Boom. No one writes a rule or a decision
