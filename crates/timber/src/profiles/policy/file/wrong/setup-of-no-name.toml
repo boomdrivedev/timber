@@ -1,0 +1,5 @@
+# A setup of no name.
+[installations.site]
+channel = "stable"
+runs = { ci = "github-actions" }
+setup = ""

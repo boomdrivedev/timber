@@ -120,6 +120,7 @@ fn installation(
             definition: None,
         }),
         applied_by,
+        setup: vec![],
         address: None,
         agents: AgentRules::default(),
     }
