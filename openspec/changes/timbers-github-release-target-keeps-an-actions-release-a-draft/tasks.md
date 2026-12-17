@@ -172,7 +172,7 @@ otherwise.
   and `draft_current_of_several_versions_at_the_commit_is_unread_naming_each`.
   Check: `devenv shell -- moon run cli:test-files -- --lib
   profiles::target::github_release::tests::draft_reads::draft_current_`.
-- [ ] 4.2 In `mod.rs`, report for a table with `draft` answers current's
+- [x] 4.2 In `mod.rs`, report for a table with `draft` answers current's
   digest, with `converged_at` the `updated_at` of the release that
   `releases` lists under that version's tag, as design decision 7
   gives. It is unread naming the tag where the tag has no release, and

@@ -85,7 +85,11 @@
 //! no such version is tagged there, a tag made by hand, and where several
 //! are, naming each, and never guesses: what GitHub holds is the marker,
 //! and timber keeps none of its own
-//! (a-github-release-target-runs-gh-with-a-token-read-at-use).
+//! (a-github-release-target-runs-gh-with-a-token-read-at-use). report
+//! answers the same index, and when GitHub says that version's release,
+//! a draft or published, was last updated, read from the list of the
+//! repository's releases, since GitHub finds no draft by its tag; it is
+//! unread where the tag has no release, or GitHub answers no time.
 //!
 //! desired answers the head the core hands it.
 
@@ -315,6 +319,34 @@ impl GithubRelease {
                 ),
             )),
         }
+    }
+
+    /// When GitHub says the release of `tag` was last updated, a draft or
+    /// published, read from the list of the repository's releases, since
+    /// GitHub finds no draft by its tag; unread naming the tag where it has
+    /// no release, and where GitHub answers no time.
+    fn updated(&self, installation: &Installation, at: &At<'_>, tag: &str) -> SeamResult<String> {
+        let when = |said: String| {
+            SeamError::unreadable(
+                &self.source,
+                format!("when {} converged", Named(installation)),
+                Some(said),
+            )
+        };
+        let releases = self.backend.releases(at)?;
+        let Some(release) = releases.into_iter().find(|release| release.tag == tag) else {
+            return Err(when(format!(
+                "{HOST}/{} holds no release of the tag {tag}, whose version its highest major \
+                 version tag names",
+                at.repository
+            )));
+        };
+        release.updated_at.ok_or_else(|| {
+            when(format!(
+                "GitHub answered the release of the tag {tag} with no updated_at, so when it was \
+                 last written is not known"
+            ))
+        })
     }
 
     /// The release GitHub marks latest in the checkout's repository, and
@@ -562,13 +594,23 @@ impl Target for GithubRelease {
     }
 
     /// The index of the version the release GitHub marks latest is of, and
-    /// when GitHub says that release was last updated.
+    /// when GitHub says that release was last updated; for a draft table,
+    /// of the version its highest major version tag names, and when GitHub
+    /// says that version's release was last updated.
     fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        let (_, repository, token) = self.opened(installation)?;
+        let (table, repository, token) = self.opened(installation)?;
         let at = At {
             repository: &repository,
             token: &token,
         };
+        if table.draft {
+            let (digest, tag) = self.majored(installation, &at)?;
+            let converged_at = self.updated(installation, &at, &tag)?;
+            return Ok(Running {
+                digest,
+                converged_at,
+            });
+        }
         let (digest, latest) = self.running(installation, &at)?;
         let converged_at = latest.updated_at.ok_or_else(|| {
             SeamError::unreadable(

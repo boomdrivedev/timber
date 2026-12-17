@@ -134,13 +134,6 @@ pub(super) struct Tagged {
 /// A release of the repository, a draft or published, by its tag, and
 /// when GitHub says it was last updated, where it says.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "a draft table's report reads it once mod.rs calls releases"
-    )
-)]
 pub(super) struct Listed {
     pub tag: String,
     pub updated_at: Option<String>,
@@ -201,13 +194,6 @@ pub(super) trait Backend {
 
     /// Every release of the repository, drafts among them, each by its
     /// tag and when GitHub last updated it, read page by page in one run.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "a draft table's report runs it once mod.rs calls it"
-        )
-    )]
     fn releases(&self, at: &At<'_>) -> SeamResult<Vec<Listed>>;
 
     /// The release GitHub marks latest; none where it marks none.

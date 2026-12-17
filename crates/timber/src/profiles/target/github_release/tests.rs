@@ -563,6 +563,68 @@ mod draft_reads {
     }
 
     #[test]
+    fn draft_report_answers_the_index_and_its_releases_updated_at() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        world.target.apply(&action(), &verified).unwrap();
+        let draft = world.github.release_of("v1.4.0").unwrap();
+        assert!(draft.draft);
+        let when = "2026-12-17T10:00:00Z";
+        world.github.holds_release("v1.4.0", draft.updated(when));
+        assert_eq!(
+            world.target.report(&action()),
+            Ok(Running {
+                digest: verified.index().clone(),
+                converged_at: when.into(),
+            })
+        );
+        let ran = world.github.ran();
+        assert_eq!(ran[ran.len() - 2..], ["tags", "releases"]);
+    }
+
+    #[test]
+    fn draft_report_of_a_version_with_no_release_is_unread_naming_its_tag() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        world.github.holds_major("v1", &commit("1.4.0"));
+        let (what, said) = unreadable(world.target.report(&action()));
+        assert_eq!(what, "when installation action of flume converged");
+        assert!(
+            said.starts_with("github.com/boomdrivedev/flume holds no release of the tag v1.4.0"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_report_of_a_release_with_no_updated_at_is_unread_naming_its_tag() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        world.github.holds_major("v1", &commit("1.4.0"));
+        world
+            .github
+            .holds_release("v1.4.0", Held::of("v1.4.0", &notes("1.4.0"), true));
+        let (what, said) = unreadable(world.target.report(&action()));
+        assert_eq!(what, "when installation action of flume converged");
+        assert!(
+            said.starts_with("GitHub answered the release of the tag v1.4.0 with no updated_at"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_report_where_current_is_unread_is_unread_with_its_reason() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        let current = world.target.current(&action());
+        assert!(current.is_err(), "{current:?}");
+        assert_eq!(
+            world.target.report(&action()),
+            current.map(|_| unreachable!())
+        );
+        assert!(!world.github.ran().contains(&"releases"));
+    }
+
+    #[test]
     fn draft_current_of_several_versions_at_the_commit_is_unread_naming_each() {
         let world = World::new();
         world.version_at("1.4.0");
