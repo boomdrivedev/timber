@@ -53,6 +53,9 @@
     # (wrong-input-is-one-table-of-cases-for-each-input).
     "crates/*/src/**/wrong/**"
     "crates/*/src/**/snapshots/*.snap"
+    # The snapshots insta writes of an integration test's answers, such as
+    # the core's whole workflow text, compared byte for byte.
+    "crates/*/tests/**/snapshots/*.snap"
     # timber-verify's example exports, a document that does not read among
     # them, which the crate's tests, bun's test of the module and the
     # binary's test compare byte for byte with each answer.

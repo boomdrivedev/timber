@@ -10,10 +10,10 @@ use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, 
 use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp, Times};
 use timber_seams::{
     channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, DeclaredInstallation, Digest, DriveStore, Envelope, Head,
-    Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName, Report, Required,
-    RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store,
-    Target, TargetProfile, TargetTable, Verified, Version, Why,
+    ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
+    Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName, Report,
+    Required, RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
+    Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -356,6 +356,10 @@ impl Target for ReadsItself {
     fn report(&self, installation: &Installation) -> SeamResult<Running> {
         self.inner.report(installation)
     }
+
+    fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Ok(vec![])
+    }
 }
 
 /// A target whose report answers `reports`, whatever it applied, and
@@ -382,6 +386,10 @@ impl Target for ReportsOther {
         let mut running = self.inner.report(installation)?;
         running.digest = self.reports.clone();
         Ok(running)
+    }
+
+    fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Ok(vec![])
     }
 }
 

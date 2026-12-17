@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, Check, ClaimKind, Declarations, Digest, InstallationName, NamedSigner,
-    PolicyDigests, Revision, RootFile, SeamResult,
+    ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
+    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -386,6 +386,39 @@ pub struct PolicyChannels {
     /// ordered by name and then component, each with how it would move
     /// and the line that switches it on; never a channel in force.
     pub held: Vec<HeldChannel>,
+    /// Every channel pattern the policy declares, once each, ordered by
+    /// name and then component, each with its component and the branches
+    /// whose merges move it; never a channel in force or held, and none
+    /// where an answer written before patterns carries none
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    #[serde(default)]
+    pub patterns: Vec<ChannelPattern>,
+}
+
+text! {
+    /// The branches whose merges move a channel pattern, as the policy
+    /// writes `branches`: `<prefix>/*`, such as `bolt/*`
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    BranchPattern
+}
+
+impl BranchPattern {
+    /// The text before the pattern's `/*`: `bolt` of `bolt/*`. A text made
+    /// other than as the policy writes it, with no `/*`, is its own
+    /// prefix.
+    pub fn prefix(&self) -> &str {
+        self.0.strip_suffix("/*").unwrap_or(&self.0)
+    }
+}
+
+/// A channel pattern, such as `alpha/*`, of its component, and the
+/// branches whose merges move it. It is no channel: no channel in force
+/// or held is named by it (each-bolt-moves-an-alpha-channel-of-its-own).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelPattern {
+    pub component: Option<ComponentName>,
+    pub name: String,
+    pub branches: BranchPattern,
 }
 
 text! {
@@ -826,6 +859,51 @@ mod tests {
         .unwrap();
         assert_eq!(before, none);
         assert!(before.followers_see.is_empty());
+    }
+
+    /// The channels answer writes each channel pattern as `patterns`,
+    /// apart from the channels in force, and reads back the same answer
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    #[test]
+    fn channel_patterns_are_written_and_read_back() {
+        let channel = |name: &str, policy, bound_to: Option<&str>| DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new(name)),
+            policy,
+            bound_to: bound_to.map(ChannelName::new),
+            after: vec![],
+            prereleases: false,
+            followers_see: vec![],
+        };
+        let answer = PolicyChannels {
+            in_force: vec![
+                channel("beta", PromotionPolicy::Auto, None),
+                channel("stable", PromotionPolicy::Manual, Some("beta")),
+            ],
+            held: vec![],
+            patterns: vec![ChannelPattern {
+                component: None,
+                name: "alpha/*".into(),
+                branches: BranchPattern::new("bolt/*"),
+            }],
+        };
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(
+            json["patterns"],
+            json!([{ "component": null, "name": "alpha/*", "branches": "bolt/*" }]),
+            "{json}"
+        );
+        assert_eq!(answer.patterns[0].branches.prefix(), "bolt");
+        round_trip(answer);
+    }
+
+    /// A channels answer written before patterns reads as one with no
+    /// pattern (each-bolt-moves-an-alpha-channel-of-its-own).
+    #[test]
+    fn channel_patterns_absent_from_an_answer_read_as_none() {
+        let read: PolicyChannels =
+            serde_json::from_value(json!({ "in_force": [], "held": [] })).unwrap();
+        assert_eq!(read, PolicyChannels::default());
+        assert!(read.patterns.is_empty());
     }
 
     #[test]

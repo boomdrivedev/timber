@@ -1,0 +1,4 @@
+# A channel pattern whose branches are a list, where a pattern names one
+# string.
+[channels."alpha/*"]
+branches = ["bolt/*"]

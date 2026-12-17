@@ -902,11 +902,23 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
 pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
     let held =
         (declared_channel(), words()).prop_map(|(channel, switch)| HeldChannel { channel, switch });
+    let pattern = (prop::option::of(component()), "[a-z]{1,8}", "[a-z]{1,8}").prop_map(
+        |(component, name, prefix)| ChannelPattern {
+            component,
+            name: format!("{name}/*"),
+            branches: BranchPattern::new(format!("{prefix}/*")),
+        },
+    );
     (
         prop::collection::vec(declared_channel(), 0..3),
         prop::collection::vec(held, 0..2),
+        prop::collection::vec(pattern, 0..2),
     )
-        .prop_map(|(in_force, held)| PolicyChannels { in_force, held })
+        .prop_map(|(in_force, held, patterns)| PolicyChannels {
+            in_force,
+            held,
+            patterns,
+        })
 }
 
 pub(crate) fn keeping() -> impl Strategy<Value = Keeping> {

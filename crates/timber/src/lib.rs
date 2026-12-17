@@ -129,6 +129,10 @@ pub enum Command {
     /// The host's one serving process: every repository a checkout named,
     /// each as a page and as JSON, at the core's address, until idle.
     Serve(commands::serve::ServeArgs),
+    /// Write what a repository runs timber by: `init actions` writes
+    /// `.github/workflows/timber.yml` from the policy at the branch's
+    /// landed head, one job whose one step is timber's action.
+    Init(commands::init::InitArgs),
 }
 
 impl Command {
@@ -176,6 +180,7 @@ impl Command {
             Command::Status(_) => For::Status,
             Command::Policy(_) => For::Policy,
             Command::Prune(_) => For::Prune,
+            Command::Init(_) => For::Init,
             Command::Serve(_) => {
                 return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
@@ -251,6 +256,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Policy(args) => commands::policy::run(args, binding, at, out),
         Command::Prune(args) => commands::prune::run(args, binding, at, out),
         Command::Serve(args) => commands::serve::run(args, out),
+        Command::Init(args) => commands::init::run(args, binding, at, out),
     }
 }
 
