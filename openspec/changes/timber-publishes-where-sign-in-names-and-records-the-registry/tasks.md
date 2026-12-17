@@ -18,7 +18,7 @@ change's deltas are written already.
 
 ## 1. A recorded store's opener
 
-- [ ] 1.1 Make the seam that opens a recorded store, as design 5 says.
+- [x] 1.1 Make the seam that opens a recorded store, as design 5 says.
   - In `timber-seams`, add
     `trait Stores { fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>>; }`
     and the field `stores: Box<dyn Stores>` of `Seams`.

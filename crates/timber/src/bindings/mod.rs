@@ -1254,6 +1254,9 @@ pub fn bind_in(
                 drive_store: client,
                 named: named.clone(),
             }),
+            stores: Box::new(profiles::store::recorded::Recorded::new(
+                named_repository.clone(),
+            )),
         },
         store: named,
         signer: signing.map(Signing::signer),

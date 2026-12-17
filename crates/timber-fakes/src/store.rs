@@ -4,15 +4,18 @@
 //! build identity, its bytes kept
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use serde_json::json;
 use timber_seams::{
     artifact_name, cache_name, canonical, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
-    Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Store, Version, Why, CACHE,
+    Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Source, Store, Stores, Version,
+    Why, CACHE,
 };
 
-use crate::{Fake, NOW};
+use crate::{Fake, NOW, PROFILE};
 
 /// The fake store's operations, as its record and its faults name them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +78,12 @@ impl Default for FakeStore {
 impl FakeStore {
     pub fn new() -> Self {
         Fake::with(Seam::Store, StoreState::default())
+    }
+
+    /// A store holding nothing that answers as `name` in place of
+    /// [`PROFILE`], as a second store a version's record names does.
+    pub fn named(name: &str) -> Self {
+        Fake::with_profile(Seam::Store, name, StoreState::default())
     }
 
     /// `bytes`, not its own, held under `digest`, so read answers them
@@ -301,5 +310,69 @@ impl Store for FakeStore {
                 }
             },
         )
+    }
+}
+
+/// The opener of the stores a version's record names, in memory: each
+/// store by the name a record keeps it under, the binding's own store as
+/// [`PROFILE`] and every other a test adds by its name, answering as that
+/// name; a name it holds no store of answered unreadable naming it
+/// (a-published-version-stays-where-it-was-published). Every clone is a
+/// view of the same stores.
+#[derive(Clone)]
+pub struct FakeStores {
+    stores: Rc<RefCell<BTreeMap<String, FakeStore>>>,
+}
+
+impl FakeStores {
+    /// The opener holding `own`, the binding's own store, as
+    /// [`PROFILE`].
+    pub fn new(own: FakeStore) -> Self {
+        let stores = FakeStores {
+            stores: Rc::new(RefCell::new(BTreeMap::new())),
+        };
+        stores.bind(PROFILE, own);
+        stores
+    }
+
+    /// A store holding nothing, answering as `name`, opened for a record
+    /// naming `name` from now on; the store already held where `name`
+    /// names one.
+    pub fn add(&self, name: &str) -> FakeStore {
+        self.stores
+            .borrow_mut()
+            .entry(name.to_string())
+            .or_insert_with(|| FakeStore::named(name))
+            .clone()
+    }
+
+    /// `store` opened for a record naming `name` from now on, as a host
+    /// whose bindings name one store by two names opens it.
+    pub fn bind(&self, name: &str, store: FakeStore) {
+        self.stores.borrow_mut().insert(name.to_string(), store);
+    }
+
+    /// The store a record naming `name` opens, where one is held.
+    pub fn get(&self, name: &str) -> Option<FakeStore> {
+        self.stores.borrow().get(name).cloned()
+    }
+}
+
+impl Stores for FakeStores {
+    fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        match self
+            .get(&store.profile)
+            .filter(|_| store.seam == Seam::Store)
+        {
+            Some(held) => Ok(Box::new(held)),
+            None => Err(SeamError::unreadable(
+                &Source::new(Seam::Store, "fake stores"),
+                format!("the store {}", store.profile),
+                Some(format!(
+                    "no fake store is held as {}, which the record names",
+                    store.profile
+                )),
+            )),
+        }
     }
 }

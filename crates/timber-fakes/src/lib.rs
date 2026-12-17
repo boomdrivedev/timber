@@ -7,6 +7,7 @@
 //! | seam | fake | holds |
 //! |---|---|---|
 //! | the store | [`FakeStore`] | bytes and manifests by digest, attestations, names |
+//! | the opener of a record's store | [`FakeStores`] | the binding's own store, and each other a test adds, by name |
 //! | the build | [`FakeBuild`] | what each revision left of each output, what each checkout's run left |
 //! | the landing | [`FakeLanding`] | revisions landed per branch, verdicts per revision |
 //! | the signer | [`FakeSigner`] | the identity at hand, the identities expired |
@@ -80,6 +81,7 @@ pub struct Fakes {
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
     pub adapters: FakeAdapters,
     pub roots: FakeRoots,
+    pub stores: FakeStores,
 }
 
 impl Default for Fakes {
@@ -92,8 +94,10 @@ impl Fakes {
     /// One fake of each seam holding nothing, with no projection, no
     /// target and no root bound, and a maker that makes no adapter.
     pub fn new() -> Self {
+        let store = FakeStore::new();
         Fakes {
-            store: FakeStore::new(),
+            stores: FakeStores::new(store.clone()),
+            store,
             build: FakeBuild::new(),
             landing: FakeLanding::new(),
             signer: FakeSigner::new(),
@@ -141,6 +145,7 @@ impl Fakes {
                 .collect(),
             adapters: Box::new(self.adapters.clone()),
             roots: Box::new(self.roots.clone()),
+            stores: Box::new(self.stores.clone()),
         }
     }
 }
