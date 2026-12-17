@@ -272,12 +272,15 @@ section says the same. Its publish workflow, which sets `TIMBER_DRIVE`,
 writes no `[store]`. `nix/modules/options.nix`'s `settings.store` says
 that it binds drives of no account.
 
-### 12. The decision claim
+### 12. The claims these decisions serve
 
-A decision claim, `timber-binds-a-jobs-registry-from-its-trade-and-reads-each-version-by-its-record`,
-binding timber, gives decisions 1, 2, 3, 5, 6, 7, 8 and 9 as built, with
-the paths not taken. Its sources are the three claims of the proposal.
-It stays proposed until the person accepts it in Boom.
+Decisions 1, 2, 3, 5, 6, 7, 8 and 9, with the paths not taken, are
+timber's construction choices. They stay in this design
+(`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work@4d6946a8e551`).
+They serve the accepted registry claims:
+`timber-binds-the-registry-of-the-checkouts-drive@172500e05fa2`,
+`a-published-version-stays-where-it-was-published@34e1ca977684` and
+`a-change-of-registry-takes-effect-at-the-next-publish@e9edcb58c069`.
 
 ## Risks / Trade-offs
 
