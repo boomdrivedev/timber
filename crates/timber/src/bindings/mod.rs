@@ -1292,6 +1292,8 @@ pub fn bind_in(
         let bound = open(false, None, false)?;
         let targets = profiles::target::bound(
             &recorded,
+            Box::new(client.clone()),
+            open(false, None, false)?,
             repository,
             named_repository.clone(),
             &bindings.credentials,

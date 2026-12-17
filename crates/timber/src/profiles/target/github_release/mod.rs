@@ -55,10 +55,13 @@
 //! (a-github-release-is-made-only-for-its-versions-tag).
 //!
 //! current and report read the release GitHub marks latest, and answer the
-//! index the store resolves the installation's component's version of its
-//! tag to, and report when GitHub says it was last updated; they answer
-//! unread where GitHub marks none latest, or where its tag names no
-//! version of the component, and never guess. desired answers the head the
+//! index the record of the installation's component's version of its tag
+//! names, read in the store the record names, or, where no record names
+//! it, the index the bound store resolves the tag to
+//! (a-published-version-stays-where-it-was-published), and report when
+//! GitHub says it was last updated; they answer unread where GitHub marks
+//! none latest, or where its tag names no version of the component, and
+//! never guess. desired answers the head the
 //! core hands it.
 
 mod gh;
@@ -70,9 +73,10 @@ mod tests;
 
 use std::path::PathBuf;
 
+use timber_core::stored::{self, Reach};
 use timber_seams::{
-    version_name, Digest, Head, Held, IndexMeta, Installation, Manifest, RepositoryName, Revision,
-    Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why, BOUND,
+    Digest, DriveStore, Head, Held, IndexMeta, Installation, Manifest, RepositoryName, Revision,
+    Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -100,11 +104,14 @@ const NOTES: Words = Words {
 const UPLOADED: &str = "uploaded";
 
 /// The GitHub release target, reading each version in the store its
-/// record names, and the bound store as [`BOUND`] names it, each opened
-/// through the binding's opener and never made, and running `gh`
+/// record names, opened through the binding's opener and never made, the
+/// latest release's version found by its record in the drive store, or in
+/// the bound store where no record names it, and running `gh`
 /// (a-published-version-stays-where-it-was-published).
 pub struct GithubRelease {
     stores: Box<dyn Stores>,
+    drive_store: Box<dyn DriveStore>,
+    store: Box<dyn Store>,
     repository: SeamResult<RepositoryName>,
     credentials: Credentials,
     backend: Box<dyn Backend>,
@@ -119,28 +126,36 @@ struct Read {
 }
 
 impl GithubRelease {
-    /// The target reading through `stores`, its releases made in
+    /// The target reading through `stores`, finding the latest release's
+    /// version through `drive_store` and `store`, the bound one, its
+    /// releases made in
     /// `repository`, the checkout's, with the token of each installation
     /// the file of `credentials` names, and running `gh` as found on
     /// `PATH`.
     pub fn new(
         stores: Box<dyn Stores>,
+        drive_store: Box<dyn DriveStore>,
+        store: Box<dyn Store>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
     ) -> GithubRelease {
-        GithubRelease::with_program(stores, repository, credentials, "gh")
+        GithubRelease::with_program(stores, drive_store, store, repository, credentials, "gh")
     }
 
     /// The target as [`GithubRelease::new`] makes it, running `gh` as
     /// `program`.
     pub fn with_program(
         stores: Box<dyn Stores>,
+        drive_store: Box<dyn DriveStore>,
+        store: Box<dyn Store>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         program: impl Into<PathBuf>,
     ) -> GithubRelease {
         GithubRelease::with_backend(
             stores,
+            drive_store,
+            store,
             repository,
             credentials,
             Box::new(Gh::new(program, &GithubRelease::source())),
@@ -149,12 +164,16 @@ impl GithubRelease {
 
     fn with_backend(
         stores: Box<dyn Stores>,
+        drive_store: Box<dyn DriveStore>,
+        store: Box<dyn Store>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         backend: Box<dyn Backend>,
     ) -> GithubRelease {
         GithubRelease {
             stores,
+            drive_store,
+            store,
             repository,
             credentials: credentials.clone(),
             backend,
@@ -192,8 +211,11 @@ impl GithubRelease {
     }
 
     /// The release GitHub marks latest in the checkout's repository, and
-    /// the index the store resolves the installation's component's version
-    /// of its tag to; unread naming why where GitHub marks none latest,
+    /// the index the record of the installation's component's version of
+    /// its tag names, read in the store the record names, or the bound
+    /// store's where no record names it ([`stored::of_tag_in`]); unread
+    /// naming why where GitHub marks none latest, where the recorded store
+    /// serves no such index, in its words,
     /// where its tag names no version of the component, and where GitHub
     /// holds the tag at no commit or at another than the index names,
     /// since the index is answered only once GitHub's tag is read and
@@ -219,21 +241,29 @@ impl GithubRelease {
             )));
         };
         let component = installation.channel.component_name();
-        let name = version_name(&component, &latest.tag);
-        let store = self.stores.open(&Source::new(Seam::Store, BOUND))?;
-        let digest = match store.resolve(&name) {
-            Ok(digest) => digest,
+        let reach = Reach {
+            drive_store: self.drive_store.as_ref(),
+            stores: self.stores.as_ref(),
+            store: self.store.as_ref(),
+        };
+        let found = match stored::of_tag_in(reach, &component, &latest.tag) {
+            Ok(found) => found,
             Err(SeamError::Absent(_)) => {
                 return Err(unread(format!(
                     "the release {HOST}/{repository} marks latest is of the tag {}, which names \
-                     no version of {component} in the store: a release made by hand, or another \
-                     component's",
+                     no version of {component} that the drive store records or the store \
+                     holds: a release made by hand, or another component's",
                     latest.tag
                 )))
             }
             Err(not) => return Err(not),
         };
-        let revision = match store.read(&digest)? {
+        let digest = found.index.clone();
+        let held = found.store().read(&digest).map_err(|not| match not {
+            not @ SeamError::Absent(_) if found.recorded() => unread(not.to_string()),
+            not => not,
+        })?;
+        let revision = match held {
             Held::Manifest(Manifest::Index(meta)) => meta.revision().cloned(),
             _ => None,
         };

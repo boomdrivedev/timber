@@ -265,6 +265,8 @@ impl Proof {
         };
         let target = GithubRelease::with_program(
             Box::new(timber_fakes::OneStore(store.clone())),
+            Box::new(timber_fakes::FakeDriveStore::new()),
+            Box::new(store.clone()),
             Ok(setting.repository.clone()),
             &credentials,
             gh,

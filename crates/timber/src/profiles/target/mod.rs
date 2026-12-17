@@ -29,7 +29,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use timber_seams::{
-    RepositoryName, Seam, SeamError, SeamResult, Source, Stores, Target, TargetProfile,
+    DriveStore, RepositoryName, Seam, SeamError, SeamResult, Source, Store, Stores, Target,
+    TargetProfile,
 };
 
 use crate::bindings::Credentials;
@@ -49,7 +50,9 @@ use nix_fleet::push::{self, ClanPush};
 /// path of the token `credentials`, the host's, names; the GitHub release
 /// target, which makes its releases in `repository` on github.com, and
 /// reads the token `credentials` names at the moment of use, since `gh`
-/// takes no file; the Nix cache, which pushes to a Cachix cache with the
+/// takes no file, and finds the latest release's version by its record in
+/// `drive_store`, the binding's, or in `store`, the bound one, where no
+/// record names it; the Nix cache, which pushes to a Cachix cache with the
 /// token `credentials` names, read when apply pushes, since `cachix`
 /// takes no file either
 /// (the-nix-cache-target-pushes-to-cachix-and-to-attic); and the clan
@@ -68,12 +71,21 @@ use nix_fleet::push::{self, ClanPush};
 /// (timber-meets-each-system-through-an-adapter).
 pub fn bound<R: Stores + Clone + 'static>(
     stores: &R,
+    drive_store: Box<dyn DriveStore>,
+    store: Box<dyn Store>,
     checkout: &Path,
     repository: SeamResult<RepositoryName>,
     credentials: &Credentials,
     adapters: &[Definition],
 ) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
-    let mut bound = code(stores, checkout, repository, credentials)?;
+    let mut bound = code(
+        stores,
+        drive_store,
+        store,
+        checkout,
+        repository,
+        credentials,
+    )?;
     for definition in shipped()?.iter().chain(adapters) {
         bound.insert(
             TargetProfile::new(definition.name.as_str()),
@@ -117,6 +129,8 @@ pub fn shipped() -> SeamResult<Vec<Definition>> {
 /// The four target profiles timber holds in code, by their names.
 fn code<R: Stores + Clone + 'static>(
     stores: &R,
+    drive_store: Box<dyn DriveStore>,
+    store: Box<dyn Store>,
     checkout: &Path,
     repository: SeamResult<RepositoryName>,
     credentials: &Credentials,
@@ -134,6 +148,8 @@ fn code<R: Stores + Clone + 'static>(
             TargetProfile::new(github_release::PROFILE),
             Box::new(GithubRelease::new(
                 Box::new(stores.clone()),
+                drive_store,
+                store,
                 repository.clone(),
                 credentials,
             )) as Box<dyn Target>,
@@ -191,6 +207,8 @@ mod tests {
         };
         let bound = bound(
             &stores(),
+            Box::new(timber_fakes::FakeDriveStore::new()),
+            Box::new(timber_fakes::FakeStore::new()),
             Path::new("/work/checkout"),
             repository(),
             &credentials,

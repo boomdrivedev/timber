@@ -283,7 +283,7 @@ change's deltas are written already.
   - Specs: `github-release-target`, "Apply reads the notes and the assets
     by digest".
   - Check: `devenv shell -- moon run cli:test-files -- --lib profiles::target::`.
-- [ ] 4.2 Make the GitHub release target find the latest release's
+- [x] 4.2 Make the GitHub release target find the latest release's
   version through `stored::of_tag`.
   - Build the target with a clone of the binding's drive store, and the
     bound store.
