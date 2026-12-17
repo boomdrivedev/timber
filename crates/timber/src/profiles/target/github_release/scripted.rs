@@ -197,6 +197,13 @@ impl Scripted {
         self.release_of(tag).is_some_and(|release| !release.draft)
     }
 
+    /// The tag of each release GitHub holds published, none of them drafts.
+    pub fn published_tags(&self) -> Vec<String> {
+        let state = self.state.borrow();
+        let published = state.releases.iter().filter(|(_, held)| !held.draft);
+        published.map(|(tag, _)| tag.clone()).collect()
+    }
+
     /// GitHub holds `release` of `tag`, as a hand or an earlier apply left
     /// it.
     pub fn holds_release(&self, tag: &str, release: Held) {

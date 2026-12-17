@@ -182,7 +182,7 @@ otherwise.
   and `draft_report_where_current_is_unread_is_unread_with_its_reason`.
   Check: `devenv shell -- moon run cli:test-files -- --lib
   profiles::target::github_release::tests::draft_reads::draft_report_`.
-- [ ] 4.3 In `tests.rs`, give `GithubRig` the table it writes (design
+- [x] 4.3 In `tests.rs`, give `GithubRig` the table it writes (design
   decision 8). Add
   `the_target_group_passes_over_the_scripted_github_holding_a_marker_for_a_draft_table`,
   whose rig writes `draft = true` in every installation's table, the

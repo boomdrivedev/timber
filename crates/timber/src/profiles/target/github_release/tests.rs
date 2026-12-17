@@ -1197,18 +1197,21 @@ mod group {
     const REFUSED: &str = "ghp_revoked";
     const WORDS: &str = "HTTP 401: Bad credentials (https://api.github.com/repos/boomdrivedev/flume/releases/latest)";
 
-    /// The target group's rig over the profile and the scripted GitHub:
-    /// the target holds a marker, the release GitHub marks latest; each
-    /// installation is one of its own over the one repository, the
-    /// unreadable one naming a credential whose token GitHub refuses, and
-    /// the foreign settings add a `token` (timber-keeps-no-credential).
+    /// The target group's rig over the profile and the scripted GitHub,
+    /// each installation's table written by `table`: the target holds a
+    /// marker, the release GitHub marks latest, or `v<major>` for a table
+    /// that sets `draft = true`; each installation is one of its own over
+    /// the one repository, the unreadable one naming a credential whose
+    /// token GitHub refuses, and the foreign settings add a `token`
+    /// (timber-keeps-no-credential).
     struct GithubRig {
         world: World,
+        table: fn(&[&str]) -> Value,
         installations: Cell<u32>,
     }
 
     impl GithubRig {
-        fn new() -> GithubRig {
+        fn new(table: fn(&[&str]) -> Value) -> GithubRig {
             let dir = TempDir::new().unwrap();
             let token = dir.path().join("flume-releases");
             fs::write(&token, format!("{TOKEN}\n")).unwrap();
@@ -1219,6 +1222,7 @@ mod group {
             world.github.refuses(REFUSED, WORDS);
             GithubRig {
                 world,
+                table,
                 installations: Cell::new(0),
             }
         }
@@ -1263,16 +1267,17 @@ mod group {
         /// The target is pushed to, handed the head at desired, so `head`
         /// is left unread.
         fn installation(&self, _head: Option<&Digest>) -> Installation {
-            self.next(table(&[LINUX, DARWIN]))
+            self.next((self.table)(&[LINUX, DARWIN]))
         }
 
         fn unreadable_installation(&self) -> (Installation, String) {
-            let settings = json!({ "credential": "revoked", "assets": [LINUX] });
+            let mut settings = (self.table)(&[LINUX]);
+            settings["credential"] = json!("revoked");
             (self.next(settings), WORDS.into())
         }
 
         fn foreign_settings(&self) -> (Installation, String) {
-            let mut installation = self.next(table(&[LINUX]));
+            let mut installation = self.next((self.table)(&[LINUX]));
             installation.settings["token"] = json!(TOKEN);
             (installation, "token".into())
         }
@@ -1281,7 +1286,7 @@ mod group {
     #[test]
     fn the_target_group_passes_over_the_scripted_github_holding_a_marker() {
         let report = timber_conformance::run(target::GROUP, &target::scenarios(), &|| {
-            Box::new(GithubRig::new()) as Box<dyn TargetRig>
+            Box::new(GithubRig::new(table)) as Box<dyn TargetRig>
         });
         report.assert();
         let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
@@ -1290,5 +1295,27 @@ mod group {
             ["applied where no marker is held"],
             "{report}"
         );
+    }
+
+    #[test]
+    fn the_target_group_passes_over_the_scripted_github_holding_a_marker_for_a_draft_table() {
+        let githubs: RefCell<Vec<Scripted>> = RefCell::default();
+        let report = timber_conformance::run(target::GROUP, &target::scenarios(), &|| {
+            let rig = GithubRig::new(draft_table);
+            githubs.borrow_mut().push(rig.world.github.clone());
+            Box::new(rig) as Box<dyn TargetRig>
+        });
+        report.assert();
+        let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
+        assert_eq!(
+            inapplicable,
+            ["applied where no marker is held"],
+            "{report}"
+        );
+        let githubs = githubs.into_inner();
+        assert!(!githubs.is_empty());
+        for github in githubs {
+            assert_eq!(github.published_tags(), Vec::<String>::new());
+        }
     }
 }
