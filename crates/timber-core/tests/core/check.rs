@@ -6,15 +6,16 @@ use crate::world::{build_of, chuck, version_of, World, CHUCK, HOST, LANDING, MEM
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
+use timber_core::provenance::{Carried, Provenance};
 use timber_core::{Landed, Published};
 use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp};
 use timber_seams::{
-    Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName,
-    Check, Claim, ClaimKind, Component, ComponentName, DeclaredChannel, DeclaredInstallation,
-    Digest, DriveStore, InstallationName, InstallationReport, MemberId, Moved, NamedSigner,
-    Outcome, Promotion, PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, Signer, SignerId, SoakTime, Source, Store, Suite, Team, TestOutcome,
-    TestResult, Unbuilt, Version, Why,
+    Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask, Cause,
+    ChannelId, ChannelName, Check, Claim, ClaimKind, Component, ComponentName, DeclaredChannel,
+    DeclaredInstallation, Digest, DriveStore, InstallationName, InstallationReport, MemberId,
+    Moved, NamedSigner, Outcome, OutputName, Promotion, PromotionPolicy, Ran, Record, Required,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, SoakTime, Source,
+    Store, Suite, Team, TestOutcome, TestResult, Unbuilt, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -699,6 +700,162 @@ fn a_tasks_verdict_whose_output_no_artifact_is_told_as_is_asked_of_each() {
     ));
     assert_eq!(artifact, artifacts(&published)[0]);
     assert_eq!(claim, task_verdict("lib-extra:make"));
+}
+
+/// The fake policy's declarations made the world's, with `lib`'s outputs
+/// `outputs` and each of `tasks` an output made by its task.
+fn redeclared(world: &World, outputs: &[&str], tasks: &[(&str, &str)]) {
+    let mut declared = world.declared.clone();
+    let lib = declared
+        .components
+        .iter_mut()
+        .find(|c| c.name == ComponentName::new("lib"))
+        .unwrap();
+    lib.outputs = outputs.iter().map(|o| OutputName::new(*o)).collect();
+    for (output, task) in tasks {
+        declared
+            .tasks
+            .insert(OutputName::new(*output), BuildTask::new(*task));
+    }
+    world.fakes.policy.declares(declared);
+}
+
+/// The host's provenance of `artifact`, the version's own, as `signer`
+/// signs it again of `to`, naming `output` and `build` and carrying
+/// `carried` in place of its own verdicts; attached to `to`.
+fn provenance_again(
+    world: &World,
+    artifact: &Digest,
+    to: &Digest,
+    signer: &str,
+    (output, build): (&str, BuildId),
+    carried: Vec<Carried>,
+) {
+    let own = world
+        .fakes
+        .store
+        .claims_of(artifact)
+        .unwrap()
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .find(|c| c.kind == ClaimKind::Provenance)
+        .unwrap();
+    let mut provenance = Provenance::of(&own).unwrap();
+    provenance.output = OutputName::new(output);
+    provenance.carried = carried;
+    let claim = provenance.claim(to.clone(), world.head.clone(), build);
+    let theirs = FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    let envelope = theirs.sign(&claim, &SignerId::new(signer)).unwrap();
+    world.fakes.store.attach(to, &envelope).unwrap();
+}
+
+/// A task that the policy names for two outputs, `lib-pack` and
+/// `lib-extra`, is asked of each built artifact where the version lacks
+/// `lib-extra`'s, though `lib-pack`'s carries it: the fallback works per
+/// output, so `lib-docs`'s artifact is asked it and lacks it.
+#[test]
+fn a_tasks_verdict_is_asked_of_each_where_one_of_its_outputs_is_lacking() {
+    let (world, published) = published(vec![
+        provenance(),
+        task_verdict("lib-pack:make"),
+        task_verdict("lib-docs:make"),
+    ]);
+    redeclared(
+        &world,
+        &["lib-pack", "lib-extra", "lib-docs"],
+        &[("lib-extra", "lib-pack:make")],
+    );
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, artifacts(&published)[1]);
+    assert_eq!(claim, task_verdict("lib-pack:make"));
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+/// An artifact whose counted provenance names an output the policy does
+/// not declare is asked every output's task verdict, so `lib-docs`'s
+/// artifact, told as no output of `lib`, lacks `lib-pack:make`'s.
+#[test]
+fn an_artifact_told_as_an_undeclared_output_is_asked_every_tasks_verdict() {
+    let (world, published) = published(vec![provenance(), task_verdict("lib-pack:make")]);
+    redeclared(&world, &["lib-pack"], &[]);
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, artifacts(&published)[1]);
+    assert_eq!(claim, task_verdict("lib-pack:make"));
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+/// Two counted provenances of one artifact that name different outputs
+/// tell none: `lib-pack`'s artifact, also told as `lib-docs` by a second
+/// provenance of the host's, is asked every task's verdict and lacks
+/// `lib-docs:make`'s.
+#[test]
+fn provenances_that_name_different_outputs_tell_none() {
+    let (world, published) = published(vec![
+        provenance(),
+        task_verdict("lib-pack:make"),
+        task_verdict("lib-docs:make"),
+    ]);
+    let all = artifacts(&published);
+    provenance_again(
+        &world,
+        &all[1],
+        &all[0],
+        HOST,
+        ("lib-docs", build_of("lib-docs", &world.head)),
+        vec![],
+    );
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, all[0]);
+    assert_eq!(claim, task_verdict("lib-docs:make"));
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+/// The verdict of a told output's task counts carried only in the
+/// provenances that told it: a provenance from a signer the policy does
+/// not name, carrying the landing's verdict of `lib-pack:make` on another
+/// build, counts for neither artifact, so `lib-pack`'s, whose own carries
+/// that task's verdict from a signer the policy does not name either,
+/// lacks it.
+#[test]
+fn a_told_outputs_verdict_counts_only_in_the_provenances_that_told_it() {
+    let world = World::new();
+    world.verdict(
+        "lib-pack:make",
+        &build_of("lib-pack", &world.head),
+        Outcome::Pass,
+        "elsewhere",
+    );
+    world.tasks_passed(&["lib-docs"]);
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![
+                provenance(),
+                task_verdict("lib-pack:make"),
+                task_verdict("lib-docs:make"),
+            ],
+        },
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let all = artifacts(&published);
+    let other = build_of("lib-pack-other", &world.head);
+    let theirs = world.verdict("lib-pack:make", &other, Outcome::Pass, LANDING);
+    for artifact in &all {
+        provenance_again(
+            &world,
+            &all[0],
+            artifact,
+            "mallory",
+            ("lib-pack", other.clone()),
+            vec![Carried::from_landing(&theirs, &world.head)],
+        );
+    }
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, all[0]);
+    assert_eq!(claim, task_verdict("lib-pack:make"));
+    assert_eq!(why, WhyWanting::Missing);
 }
 
 // Requirement: A version is counted or refused whole

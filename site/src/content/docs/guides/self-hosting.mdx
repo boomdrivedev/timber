@@ -1104,13 +1104,18 @@ whose only build-less provenance comes from a signer named for none, is
 judged as built and asked every claim.
 
 The same counted provenance names the output a built artifact was
-packed from. A required verdict whose check is the task that
+packed from, where every counted provenance of it that names a build
+names that one output. A required verdict whose check is the task that
 `[build.outputs]` names for an output is asked of that output's
-artifact alone, so each archive carries its own task's verdict and
-never another's. Where no artifact's counted provenance names that
-output, as where `[acceptance]` asks no provenance, the verdict is
-asked of every built artifact. A policy that requires each output's
-task verdict therefore requires the publisher's provenance too:
+artifact, so each archive carries its own task's verdict and never
+another's, and it counts there only carried in the provenance that
+named the output. A built artifact whose counted provenances name no
+output the component declares, none, one it does not list, or two that
+differ, is asked every such verdict. Where an output of the task has no
+artifact told as it, as where `[acceptance]` asks no provenance, the
+verdict is asked of every built artifact. A policy that requires each
+output's task verdict therefore requires the publisher's provenance
+too:
 
 ```toml
 [acceptance]
