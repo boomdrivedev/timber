@@ -26,4 +26,4 @@ on boomdrive-design's review of 2026-12-17, and proposes no other claim.
 
 ## 5. The gate
 
-- [ ] 5.1 Run the gate's layer over the change. Check: `sluice exec main`. On deneb, `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` pack nothing and fail, since each is built on its own Linux system on timber's pool by main's gate.
+- [x] 5.1 Run the gate's layer over the change. Check: `sluice exec main`. On deneb, `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` pack nothing and fail, since each is built on its own Linux system on timber's pool by main's gate.
