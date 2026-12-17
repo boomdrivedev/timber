@@ -3,22 +3,22 @@
 ## Context
 
 See proposal.md, Why. The workflow's shape is the accepted decision's
-(`every-merge-and-each-deploy-runs-one-timber-workflow`, its narrative
-`how-every-merge-runs-one-timber-workflow`): one file, one job, one step,
-`boomdrivedev/timber-action@v1`. This change writes it. Today:
+(`every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`,
+its narrative `how-every-merge-runs-one-timber-workflow`): one file, one
+job, one step, `boomdrivedev/timber-action@v1`, whose credentials are
+the one secret `TIMBER_CREDENTIALS` of the dispatch's installation, and
+whose job asks GitHub for no deployment record. This change writes it.
+Today:
 
 - timber has no `init` command. `sluice init actions` writes sluice's
-  workflows (`sluice-runs-in-a-workflow-by-its-own-action`), and its
-  run job leaves a room between two `# sluice:` lines for the
-  repository's own steps, read against what sluice writes by its text
-  and by its parse as YAML, and carried over by `--force` (sluice's spec
-  `repository-steps`, its code `crates/sluice/src/own_steps.rs`).
+  workflows (`sluice-runs-in-a-workflow-by-its-own-action`). Its run job
+  runs the repository's own tasks, so it leaves a room between two
+  `# sluice:` lines for the repository's own steps, read against what
+  sluice writes by its text and by its parse as YAML, and carried over
+  by `--force` (sluice's spec `repository-steps`).
 - timber-action takes `credentials` as lines `<name>=<value>`, each
-  becoming a file that timber's `[credentials]` names for the one run.
-  It skips a blank line, and refuses a line with no value, naming its
-  credential. GitHub gives a secret the job cannot read as an empty
-  string, so a line for every credential on every run would be refused
-  on each run that is not that credential's installation's.
+  becoming a file that timber's `[credentials]` names for the one run,
+  and skips a blank input.
 - The policy file reads no channel pattern. A table
   `[channels."alpha/*"]` is read today as a channel named `alpha/*`,
   auto where it writes no `policy`, which main's follow would move. The
@@ -33,8 +33,9 @@ See proposal.md, Why. The workflow's shape is the accepted decision's
 - An installation's `runs` takes one key, `ci`, `kind` or `schedule`;
   `ci` names `github-actions` alone (`CI_SERVICES`).
 - Boom's write hook refuses the old word for an installation in any
-  file written, the dispatch's input name among them. A line that holds
-  it passes when the same line holds `boom: allow` and the word.
+  file written, the dispatch's input name and GitHub's job key among
+  them. A line that holds it passes when the same line holds
+  `boom: allow` and the word.
 
 ## Goals / Non-Goals
 
@@ -42,10 +43,12 @@ See proposal.md, Why. The workflow's shape is the accepted decision's
 
 - One command writes the workflow from the policy at a landed head, the
   same bytes for the same policy, and reads a file already there against
-  them without losing the repository's one own step.
+  them.
 - Every credential an installation applied in CI names reaches timber's
-  action on that installation's dispatch alone, and no workflow holds a
-  credential.
+  action on that installation's dispatch alone, through its one secret,
+  and no workflow names a credential.
+- The command names, for each installation applied in CI, the
+  credentials its secret holds, so the operator knows what to set.
 - A channel pattern can be declared, so the workflow's triggers come
   from the policy.
 
@@ -53,8 +56,11 @@ See proposal.md, Why. The workflow's shape is the accepted decision's
 
 - No channel is made from a pattern, moved, closed or shown; no
   publish, follow or apply reads a pattern (proposal.md, Out of scope).
-- The action's handling of a bolt's push, a deletion, `channel` and
-  `machine` is timber-action's.
+- The command makes no GitHub environment and sets no secret <!-- boom: allow environment -->
+  (proposal.md, Out of scope).
+- The action's handling of a bolt's push, a deletion, `channel`,
+  `machine`, `credentials` and each apply's record on GitHub is
+  timber-action's.
 - No conformance group changes: the patterns and the credentials answers
   are held by the seams' own tests and each profile's.
 
@@ -70,19 +76,21 @@ installation whose `applied_by` is `Ci("github-actions")` its target's
 credentials, the target found as apply finds it: made from the
 repository's definition where the table carries one, else the bound
 profile by its name. It answers `ActionsWorkflow { branch, revision,
-branches, credentials, text }`, `text` the file's bytes. A refused,
-unreadable or absent answer of any of these is the answer, and nothing
-after it is asked.
+branches, installations, text }`: `installations` each installation
+applied in CI with its credentials (decision 6), and `text` the file's
+bytes. A refused, unreadable or absent answer of any of these is the
+answer, and nothing after it is asked.
 
 `timber init actions` (`crates/timber/src/commands/init.rs`, a
 subcommand `Init` holding `Actions`) renders that answer: it reads the
 file at `.github/workflows/timber.yml`, reads it against `text`
-(decision 8), and writes or leaves it. The binding is a new `For::Init`:
-the landing and the policy as `For::Policy` binds them, every target
-profile as `For::Apply` builds them, and the adapters' maker, with the
-store `Unopened` and no signer bound to sign. Building a target opens no
-credential (host-bindings' "The file names the credentials a target's
-tool reads"), so the command reads none.
+(decision 8), writes or leaves it, and names each installation's
+credentials. The binding is `For::Init`: the landing and the policy as
+`For::Policy` binds them, every target profile as `For::Apply` builds
+them, and the adapters' maker, with the store `Unopened` and no signer
+bound to sign. Building a target opens no credential (host-bindings'
+"The file names the credentials a target's tool reads"), so the command
+reads none.
 
 timber reads the policy at a landed revision, never from a checkout
 (`the-policy-is-read-from-a-landed-revision`). `sluice init actions`
@@ -91,8 +99,8 @@ reading of its own file, and this change keeps timber's invariant. A
 repository lands its policy before it writes its workflow.
 
 - Not taken: the command reads the checkout's policy file, as sluice's
-  does. It breaks timber's invariant, and the workflow would name
-  installations the governed branch does not hold.
+  does. It breaks timber's invariant, and the workflow would follow
+  patterns the governed branch does not hold.
 - Not taken: the YAML made in the command. Every surface renders the
   one core's answer (`every-surface-renders-the-one-cores-answer`), and
   the core's tests over the fakes hold the workflow for every policy.
@@ -109,11 +117,10 @@ naming `bolt/*`, and the installation `cache-darwin` run by
 # a push of main or of a branch that a channel pattern names, the
 # deletion of such a branch, and the cloud's dispatch each run this one
 # job, whose one step is timber's action
-# (every-merge-and-each-deploy-runs-one-timber-workflow). Between its two
-# `# timber:` lines the job keeps one step of your own, such as one that
-# sets the job's variable TIMBER_<NAME> for a credential; name an action
-# there at its full commit. `timber init actions --force` writes this
-# file again and keeps that step.
+# (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads
+# each credential from the secret TIMBER_CREDENTIALS that GitHub gives
+# the dispatch's installation, as `timber init actions` names them, and
+# `timber init actions --force` writes this file again.
 name: timber
 on:
   push:
@@ -132,43 +139,46 @@ jobs:
   timber:
     if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))
     runs-on: ${{ inputs.machine || 'ubuntu-latest' }}
-    environment: ${{ inputs.environment }} # boom: allow environment
+    environment: # boom: allow environment
+      name: ${{ inputs.environment }} # boom: allow environment
+      deployment: false
     concurrency:
       group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }} # boom: allow environment
       cancel-in-progress: false
     permissions:
       contents: write
+      deployments: write
       id-token: write
       packages: write
     steps:
-      # timber: your own step, before timber's action
-      # timber: end of your own step
       - uses: boomdrivedev/timber-action@v1
         with:
           drive: ${{ vars.TIMBER_DRIVE }}
-          credentials: |
-            ${{ (inputs.environment == 'cache-darwin') && format('cachix-boomdrive={0}', env.TIMBER_CACHIX_BOOMDRIVE || secrets.TIMBER_CACHIX_BOOMDRIVE) || '' }} # boom: allow environment
+          credentials: ${{ secrets.TIMBER_CREDENTIALS }}
 ```
 
 The `# boom: allow environment` comments above are this document's, for
 Boom's hook; the file timber writes holds none. The header names the
 governed branch in place of `main` where `--branch` names another, and
 `main` is that branch in `push`. With no pattern, `push` names the
-branch alone, `on` names no `delete`, and the job no `if`. With no
-credential, the step names no `credentials`. The text is built in Rust,
-line by line, in a fixed order, never from a template file: a line that
-holds the dispatch's input name carries `// boom: allow environment` in
-the source, so the hook passes it and the file written holds no marker.
+branch alone, `on` names no `delete`, and the job no `if`. Nothing else
+of the file depends on the policy: the installations and their
+credentials are named by the command's answer, never in the file. The
+text is built in Rust, line by line, in a fixed order, never from a
+template file: a line that holds the dispatch's input name or GitHub's
+job key carries `// boom: allow environment` in the source, so the hook
+passes it and the file written holds no marker.
 
 The step names no `registry`, and reads no `TIMBER_REGISTRY` variable:
 a job learns its registry when it signs in
-(`timber-binds-the-registry-of-the-checkouts-drive`,
-`every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`).
-`drive` comes from the repository's variable `TIMBER_DRIVE`, so the file
-names no host's registry or drive (actions-workflow, "The same policy
-writes the same file"). The dispatch names its drive too, and the action
-takes the two only where they name the same. The workflows that
-repositories already pin keep what they pass.
+(`timber-binds-the-registry-of-the-checkouts-drive`). `drive` comes from
+the repository's variable `TIMBER_DRIVE`, so the file names no host's
+registry or drive (actions-workflow, "The same policy writes the same
+file"). The dispatch names its drive too, and the action takes the two
+only where they name the same.
+
+`actionlint` 1.7.12, the shell's, passes the file, the job's
+`deployment: false` among it.
 
 ### 3. A channel pattern is read, and kept apart from the channels
 
@@ -205,16 +215,24 @@ does.
   The decision names the channel pattern, and timber reads sluice's
   landings, never its policy (`timber-reads-sluice-and-moon-and-neither-knows-timber`).
 
-### 4. The dispatch, the runner and the GitHub environment <!-- boom: allow environment -->
+### 4. The dispatch, the runner and the installation's secrets
 
 The inputs are the cloud's dispatch's, `drive`, `component`, the
 installation's name, `channel`, `after` and `machine`, and no other,
 since GitHub refuses a dispatch that sends an input the workflow does
 not declare. `runs-on` takes `machine`, else `ubuntu-latest`
 (`the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies`,
-point 3). The job's GitHub environment is the installation's name, so a <!-- boom: allow environment -->
-dispatch's job reads that installation's secrets alone, and a push's
-names none (`timber-runs-in-a-ci-job-by-its-own-action`, point 4).
+point 3); the accepted decision's example names `ubuntu-latest` alone,
+and `machine` is the later claim's input.
+
+The job names the GitHub environment of the dispatch's installation by <!-- boom: allow environment -->
+its name, with `deployment: false`
+(`every-merge-and-each-deploy-runs-one-timber-workflow`, point 6;
+`timbers-action-records-each-deploy-on-github`). The job then reads
+that installation's secrets and variables alone, and a push's or a
+deletion's, which names no installation, reads none. GitHub records no
+deployment of the job's: timber's action records each apply by the
+version's tag, for which the job holds `deployments: write`.
 
 ### 5. Concurrency
 
@@ -229,139 +247,114 @@ run waiting in a group, and a newer one replaces it: the replaced
 publish's merge is published with the next head's, as timber's own
 `ci.yml` says of its publish job. No GitHub setting queues more than one.
 
-### 6. Credentials
+### 6. Credentials: one secret, named by the command
 
-The credentials are those of each installation whose `runs` names
-`ci = "github-actions"`: the cloud starts this job for those alone, and
-a host's apply reads its own `[credentials]`. Each comes from the
-target's new `credentials(installation)` on the `Target` trait
-(seam-contracts' "A target answers the credentials its installation
-names"): the GitHub release, Dash0 and Nix cache targets answer their
-table's `credential` where it names one, read as their other operations
-read the table; an adapter answers the values of its installation's
-`credentials` map, read by the definition's reader; the clan push
-answers none; the fake answers what a test sets.
+The step passes `credentials: ${{ secrets.TIMBER_CREDENTIALS }}` on every
+run (`every-merge-and-each-deploy-runs-one-timber-workflow`, point 6).
+On a dispatch it is the secret of the installation the dispatch names,
+a line `<name>=<value>` for each credential that installation names; on
+a push or a deletion no installation's secrets are read, the input is
+blank, and the action skips it. The file names no credential, no
+installation and no value, so the same patterns write the same bytes
+whatever the installations name.
 
-Each credential is one line, in order by name:
+The command names what each secret holds. The installations are those
+whose `runs` names `ci = "github-actions"`: the cloud starts this job
+for those alone, and a host's apply reads its own `[credentials]`. Each
+one's credentials come from the target's `credentials(installation)` on
+the `Target` trait (seam-contracts' "A target answers the credentials
+its installation names"): the GitHub release, Dash0 and Nix cache
+targets answer their table's `credential` where it names one, read as
+their other operations read the table; an adapter answers the values of
+its installation's `credentials` map, read by the definition's reader;
+the clan push answers none; the fake answers what a test sets. The
+answer is `WorkflowInstallation { component, name, credentials }`, by
+component and then name, each credential once in order by name, none
+where the installation names no target:
 
-```text
-${{ (<condition>) && format('<name>={0}', env.TIMBER_<NAME> || secrets.TIMBER_<NAME>) || '' }}
+```console
+$ timber init actions
+wrote .github/workflows/timber.yml: from the policy at main's landed head, 3f2a9c1…
+  cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive
 ```
 
-`<condition>` names each installation that names the credential,
-joined by `||`: its name compared with the dispatch's installation
-input, and, where the policy declares two or more components, its
-component compared with `inputs.component` too. Each name is written as
-an expression string, a `'` doubled; a component or installation name
-holding a control character is refused. On any other run the line is
-blank, and the action skips it. `<NAME>` is the name in capitals with
-each `-` as `_`. The `TIMBER_` before it keeps every secret's name from
-starting with a digit or `GITHUB_`, which GitHub refuses. The job's
-variable comes first, so a step of the repository's own before timber's
-can give the value (decision 7); else the secret. A secret that is not
-set gives `<name>=` on that installation's dispatch, and the action
-refuses it naming the credential.
+The job names its set of secrets by the installation's name alone, and
+GitHub keeps one of a name in a repository. Two installations applied in
+CI of one name, of two components, would read one secret, so the core
+refuses them, naming each and the name, before the file is made.
 
-- Not taken: a line for every credential on every run. The action
-  refuses each empty value, so every push and every other
-  installation's dispatch would fail.
+- Not taken: a line in the file for each credential, given on the
+  dispatch of each installation that names it and read from
+  `env.TIMBER_<NAME> || secrets.TIMBER_<NAME>`. It departs from the
+  accepted decision's one secret, its file changes with each credential
+  an installation names, and it gives a step before timber's a way to
+  pass a value.
+- Not taken: a workflow that names nothing of the credentials, and a
+  command that names none. The operator would learn each credential an
+  installation lacks only from its first apply's refusal.
 - Not taken: every installation's credentials. A host's apply never
   runs here, and its credential would be a secret no job reads.
-- Not taken: the job's `env:` mapping each secret. Every step of the
-  job, the repository's own among them, would hold every secret.
-- Not taken: the init command reading `credential` and `credentials`
-  from the target tables itself. A target's settings are its own to
-  read, and a profile that names its credential another way would be
-  missed.
 
-### 7. The repository's one own step: a room, not a step timber writes
+### 7. The job runs no step but timber's action
 
-The brief gave the builder the choice: the command writes a 1Password
-step for an installation that names a 1Password credential, or keeps a
-hand-kept step. This change keeps it: two lines open and close a room
-before timber's action, as sluice's run job does, and the repository
-writes at most one step there. boomdrive's step, for its cache's token:
+The job's steps are timber's action alone, as the accepted decision
+writes them ("Its one job runs one step"),
+`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action` and point
+8 of `timber-runs-in-a-ci-job-by-its-own-action` ("it runs no step but
+the action's") say. The change departs from none of them.
 
-```yaml
-      # timber: your own step, before timber's action
-      - uses: 1password/load-secrets-action@<40-hex commit> # v2
-        with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          TIMBER_CACHIX_BOOMDRIVE: op://<vault>/<item>/<field>
-      # timber: end of your own step
-```
+The person allowed one step of the repository's own on 2026-12-16, such
+as boomdrive's 1Password step that loads its cache's token, until an
+elaboration on credentials in CI. Point 6 of the accepted decision is
+that elaboration: the step reads every credential from the
+installation's one secret, which timber's setup sets from the operator's
+bound files. A step before timber's action can then give it nothing,
+since the action reads no job variable, and the job's
+`id-token: write` and `deployments: write` would be that step's too.
+boomdrive's cache token moves into `cache-darwin`'s
+`TIMBER_CREDENTIALS` as `cachix-boomdrive=<token>`.
 
-`export-env` sets the job's variable `TIMBER_CACHIX_BOOMDRIVE`, which
-the credential's line takes before the secret.
+- Not taken: a room between two `# timber:` lines for one step of the
+  repository's own, read and carried over as sluice's room is. It
+  departs from the three claims above, and its step has no credential
+  to give.
+- Not taken: the command writes a 1Password step for an installation
+  that names a 1Password credential. It needs a policy form for a
+  vault's reference and a pinned vault action in timber's file, and the
+  one secret takes its place.
 
-timber names no vault: a policy form for a vault's reference, and a
-pinned vault action in timber's file, are the elaboration on
-credentials in CI that the person named. The room holds one step, the
-one the person allowed, and its action is named at a full commit, since
-the step runs in a job that may ask the forge's identity token.
-
-This departs, for that one step, from
-`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action` and from
-`every-merge-and-each-deploy-runs-one-timber-workflow` ("whose one job
-runs one step"), which the person allowed on 2026-12-16 until an
-elaboration on credentials in CI. The same step departs from
-`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`
-(every job runs family tools' actions alone) and from point 8 of
-`timber-runs-in-a-ci-job-by-its-own-action` ("it runs no step but the
-action's"); the departure is one, and the person's allowance is for that
-step. A workflow whose room is empty departs from none.
-
-- Not taken: the command writes the 1Password step. It needs a policy
-  form naming a vault's item and a pinned vault action in timber, which
-  the elaboration on credentials in CI decides.
-- Not taken: any number of steps, as sluice's room takes. The person
-  allowed one step.
+sluice's run job keeps its room because it runs the repository's own
+tasks, a checkout and the tree's toolchain among them; timber's job runs
+the action alone, which installs timber and each setup the policy names
+(`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action`).
+The two tools' writers share the form of a header and of a file left
+naming its line, and differ only where their jobs do.
 
 ### 8. Reading a file against what timber writes
 
-`crates/timber/src/commands/init/own_step.rs` reads a file against
-`text` in sluice's two ways (`repository-steps`): by its text, the
-room's lines taken out and the rest compared line for line, naming the
-first line that differs, what it holds and what timber writes there;
-and by its parse with `yaml-rust2`, the room's entries taken out of
-`jobs.timber.steps`, the two parses equal, so nothing in the room
-reaches beyond the steps. Then the room holds one entry at most, and a
-`uses` in it is `./…` or ends `@` and 40 hexadecimal digits. Its answer
-is: as timber writes it, with or without the own step; differs, at a
-line; or left for a line of the room, naming it. `--force` writes `text`
-with the room's lines carried between its two lines, unless the room is
-left for a line.
+`crates/timber/src/commands/init/reading.rs` reads a file against
+`text` by its bytes: equal, it is as timber writes it; else it differs
+at its first line that differs, numbered from 1, naming what the file
+holds there and what timber writes there, nothing past either's end.
+`--force` writes `text` in its place. A file that differs only by a step
+of the repository's own differs at that step's first line.
 
-The form is sluice's; the code is timber's own. sluice's
-`own_steps` lives in sluice's binary crate, which timber cannot take
-without taking all of sluice, and sluice knows nothing of timber
-(`timber-reads-sluice-and-moon-and-neither-knows-timber`). A crate of
-sluice's that holds the reading would let timber take it at a named
-revision, as timber takes sluice's setup list. That is sluice's change
-to make; until then timber's reading keeps sluice's lines' form and its
-two readings.
-
-`yaml-rust2` 0.11.1 is in `Cargo.lock` through `config`; the `timber`
-crate takes it as a workspace dependency of its own, at that version,
-dual-licensed MIT or Apache-2.0, which `deny.toml` allows.
+- Not taken: sluice's reading by text and by parse as YAML. It exists
+  to take a room's lines out before comparing, and timber's file has no
+  room; the bytes decide, with no YAML reader.
 
 ### 9. Boom
 
-A decision is proposed to Boom for decisions 1 to 8:
-`timber-init-actions-writes-timber-yml-from-the-landed-policy`, citing
-the four sources and the claims it departs from, with this change's
-design as its provenance and the person's allowance of 2026-12-16 as
-the brief gives it.
+The change proposes no claim to Boom. Each choice above is timber's
+alone, made for this command, and lives in this design; Boom holds an
+invariant, or a decision for the whole system or a context
+(`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`).
+The OpenSpec configuration's rule that a change proposes each of its
+decisions to Boom gives way to that claim, which the person accepted
+after it.
 
 ## Risks / Trade-offs
 
-- [The room's step runs in a job granted `id-token: write`, so it can
-  ask the forge's identity token and sign as timber's workflow] → the
-  room takes one step, its action named at a full commit; the job's
-  token signs only what timber's checks count for the run's branch; the
-  elaboration on credentials in CI replaces the step.
 - [GitHub replaces a run waiting in a group with a newer one] → named in
   decision 5; the next head's publish publishes the replaced merge with
   its own, as timber's own publish job does today.
@@ -371,14 +364,27 @@ the brief gives it.
   bolt's push (proposal.md, Out of scope).
 - [A dispatch's job holds `contents: write`, which only a publish
   needs] → the accepted decision's own Bad; unchanged.
-- [A secret not set fails that installation's apply] → the action's
-  refusal names the credential, and the site names each secret the
-  workflow reads.
+- [A push's job reads a repository's or an organization's secret named
+  `TIMBER_CREDENTIALS`, since it names no installation] → the site says
+  to keep the secret in each installation's set alone.
+- [An installation's set of secrets with a custom deployment protection
+  rule fails a job with `deployment: false`] → the accepted decision's
+  own Bad, said on the site.
+- [An installation's secret not set, or lacking a credential] → the
+  command names each credential the secret holds, and the site says how
+  to set it.
+- [A repository that keeps a step of its own in `timber.yml`, as
+  boomdrive's 1Password step] → the command leaves the file naming the
+  step's line; `--force` writes timber's file once the step's credential
+  is in the installation's secret.
 
 ## Migration Plan
 
 Nothing moves on its own. A repository lands its policy, runs
-`timber init actions`, sets the variable `TIMBER_DRIVE` and a secret `TIMBER_<NAME>` for each credential, in the
-GitHub environment of the installation that names it, and removes any <!-- boom: allow environment -->
-`release.yml` or publish job of its own by hand. A rollback is the file
-removed.
+`timber init actions`, sets the variable `TIMBER_DRIVE`, makes a GitHub <!-- boom: allow environment -->
+environment named for each installation that the command names and sets <!-- boom: allow environment -->
+in it the secret `TIMBER_CREDENTIALS`, a line `<name>=<value>` for each
+credential the command names for it, and removes any `release.yml` or
+publish job of its own by hand. boomdrive moves its cache's token from
+its 1Password step into `cache-darwin`'s secret before it runs
+`timber init actions --force`. A rollback is the file removed.

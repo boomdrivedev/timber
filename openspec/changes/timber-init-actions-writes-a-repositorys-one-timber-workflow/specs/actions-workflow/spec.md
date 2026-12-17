@@ -13,17 +13,23 @@ run, made from the policy alone
 ### Requirement: The workflow is one job of one step, timber's action
 
 The workflow SHALL be named `timber`, grant the workflow no permission,
-and hold one job, `timber`, granted `contents: write`, `id-token: write`
-and `packages: write` alone, whose one step is
-`boomdrivedev/timber-action@v1` with `drive` read from the variable
-`TIMBER_DRIVE` and no `registry`, which a job learns when it signs in
+and hold one job, `timber`, granted `contents: write`,
+`deployments: write`, `id-token: write` and `packages: write` alone,
+whose one step is `boomdrivedev/timber-action@v1`, with `drive` from the
+variable `TIMBER_DRIVE`, `credentials` from the secret
+`TIMBER_CREDENTIALS` and no `registry`, and no other step
 (`every-merge-and-each-deploy-runs-one-timber-workflow`,
 `timber-binds-the-registry-of-the-checkouts-drive`).
 
 #### Scenario: A policy of no installation and no pattern
 
 - **WHEN** `timber init actions` runs at a landed head whose policy declares no installation and no channel pattern
-- **THEN** the workflow holds `name: timber`, `permissions: {}` and the one job `timber`, whose permissions are `contents: write`, `id-token: write` and `packages: write`, and whose one step is `uses: boomdrivedev/timber-action@v1` with `drive: ${{ vars.TIMBER_DRIVE }}`, no `registry` and no `credentials`
+- **THEN** the workflow holds `name: timber`, `permissions: {}` and the one job `timber`, whose permissions are `contents: write`, `deployments: write`, `id-token: write` and `packages: write`, and whose one step is `uses: boomdrivedev/timber-action@v1` with `drive: ${{ vars.TIMBER_DRIVE }}` and `credentials: ${{ secrets.TIMBER_CREDENTIALS }}`, and no `registry`
+
+#### Scenario: No step but timber's action
+
+- **WHEN** the policy declares an installation applied in CI that names a credential
+- **THEN** the job's `steps:` is followed at once by `- uses: boomdrivedev/timber-action@v1`, and the job holds no other step and no line for a step of the repository's own
 
 ### Requirement: The workflow runs on a push of the governed branch and of each branch a channel pattern names
 
@@ -76,16 +82,28 @@ dispatch sends and no other: `drive`, required, and, each optional,
 ### Requirement: The job runs on the machine the dispatch names
 
 The job SHALL run on the machine that the dispatch's `machine` names, and
-on `ubuntu-latest` where it names none, as on a push or a deletion; and
-in the GitHub environment named for the dispatch's installation, which <!-- boom: allow environment -->
-holds its secrets, none on a push or a deletion
-(`the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies`,
-`timber-runs-in-a-ci-job-by-its-own-action`).
+on `ubuntu-latest` where it names none, as on a push or a deletion
+(`the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies`).
 
-#### Scenario: The job's runner and its secrets' set
+#### Scenario: The job's runner
 
 - **WHEN** `timber init actions` writes the workflow
-- **THEN** the job names `runs-on: ${{ inputs.machine || 'ubuntu-latest' }}` and `environment: ${{ inputs.environment }}` <!-- boom: allow environment -->
+- **THEN** the job names `runs-on: ${{ inputs.machine || 'ubuntu-latest' }}`
+
+### Requirement: The job reads the dispatch's installation's secrets and records no deployment
+
+The job SHALL name the GitHub environment named for the dispatch's <!-- boom: allow environment -->
+installation, with `deployment: false`, so it reads that installation's
+secrets alone, none on a push or a deletion, and GitHub records no
+deployment of the job's; its `deployments: write` is for timber's action,
+which records each apply
+(`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`timbers-action-records-each-deploy-on-github`).
+
+#### Scenario: The job's secrets' set
+
+- **WHEN** `timber init actions` writes the workflow
+- **THEN** the job's `environment:` names `name: ${{ inputs.environment }}` and `deployment: false`, and nothing else <!-- boom: allow environment -->
 
 ### Requirement: Each branch publishes and each installation applies one run at a time
 
@@ -100,104 +118,57 @@ is cancelled (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 - **WHEN** `timber init actions` writes the workflow
 - **THEN** the job's `concurrency` names `group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}` and `cancel-in-progress: false` <!-- boom: allow environment -->
 
-### Requirement: The step passes each credential an installation applied in CI names
+### Requirement: The step reads every credential from one secret
 
-The step SHALL take `credentials`, one line for each credential that an
-installation whose `runs` names `ci = "github-actions"` names through its
-target, once each, in order by name; none where no such installation
-names one. A line SHALL give its credential only on a dispatch of an
-installation that names it, of its component where the policy declares
-two or more, and be blank on every other run.
+The step SHALL take `credentials: ${{ secrets.TIMBER_CREDENTIALS }}` on
+every run: the one secret that the dispatch's installation's secrets
+hold, a line `<name>=<value>` for each credential that installation
+names. The answer SHALL name each installation whose `runs` names
+`ci = "github-actions"`, by component and then name, with the
+credentials its target names, once each, in order by name; the workflow
+names none of them (`timber-keeps-no-credential`).
 
 #### Scenario: One installation's credential
 
 - **WHEN** the policy declares the one component `flake`, and its installation `cache-darwin` names `runs = { ci = "github-actions" }` and `target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["set-aarch64-darwin"] }`
-- **THEN** the step's `credentials` is one line, `${{ (inputs.environment == 'cache-darwin') && format('cachix-boomdrive={0}', env.TIMBER_CACHIX_BOOMDRIVE || secrets.TIMBER_CACHIX_BOOMDRIVE) || '' }}` <!-- boom: allow environment -->
+- **THEN** the step's `credentials` is `${{ secrets.TIMBER_CREDENTIALS }}`, the workflow holds no `cachix-boomdrive` and no `cache-darwin`, and the answer names `cache-darwin` with the credential `cachix-boomdrive`
 
-#### Scenario: Two components, two installations naming one credential
+#### Scenario: Two installations, each its credentials
 
-- **WHEN** the policy declares `site` and `api`, and `site`'s `live` and `api`'s `live`, each run by `ci = "github-actions"`, each name `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }` through an adapter that takes credentials
-- **THEN** the step's `credentials` is one line for `cf-production`, given where the dispatch names `api` and `live` or `site` and `live`
+- **WHEN** the policy declares `site` and `api`, `site`'s `live` names `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }` and `api`'s `preview` names `credentials = { CLOUDFLARE_API_TOKEN = "cf-production", AWS_SHARED_CREDENTIALS_FILE = "aws-staging" }`, each through an adapter that takes credentials and each run by `ci = "github-actions"`
+- **THEN** the answer names `api`'s `preview` with `aws-staging` and `cf-production`, then `site`'s `live` with `cf-production`
 
 #### Scenario: An installation a host applies
 
 - **WHEN** the policy's only installation names `runs = { kind = "timber/apply" }` and a target naming `credential = "dash0-dashboards"`
-- **THEN** the step names no `credentials`
+- **THEN** the answer names no installation, and the step's `credentials` is `${{ secrets.TIMBER_CREDENTIALS }}`
 
-### Requirement: A credential's value is the job's variable or the repository's secret
+### Requirement: Two installations applied in CI of one name are refused
 
-A credential's line SHALL give `<name>=` and the value of the job's
-variable `TIMBER_<NAME>` where a step before timber's set it, else of
-the secret `TIMBER_<NAME>`, where `<NAME>` is the credential's name in
-capitals with each `-` as `_`. timber writes no value: the line reads
-both when the job runs (`no-credential-in-the-repository`,
-`timber-keeps-no-credential`).
+Where two installations whose `runs` names `ci = "github-actions"` have
+one name, of two components, the command SHALL refuse naming each and
+the name, and write nothing: the job names its set of secrets by the
+installation's name alone, and GitHub keeps one of a name in a
+repository (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 
-#### Scenario: A name with a dash
+#### Scenario: Two installations of one name
 
-- **WHEN** an installation applied in CI names the credential `gh-release`
-- **THEN** its line reads `env.TIMBER_GH_RELEASE || secrets.TIMBER_GH_RELEASE`, and the workflow holds no token
-
-### Requirement: A credential the workflow cannot pass is refused
-
-Where two credentials' names give one `TIMBER_<NAME>`, or a credential's
-name holds a character other than letters, digits, `-` and `_`, the
-command SHALL refuse, naming each such credential and the installations
-that name it, and write nothing.
-
-#### Scenario: Two names, one secret
-
-- **WHEN** one installation applied in CI names the credential `cf-prod` and another `cf_prod`
-- **THEN** `timber init actions` exits 1 naming `cf-prod`, `cf_prod`, `TIMBER_CF_PROD` and each installation, and the workflow is not written
+- **WHEN** the policy declares `site` and `api`, and each declares the installation `live` run by `ci = "github-actions"`
+- **THEN** `timber init actions` is refused naming `live` of `site`, `live` of `api` and the name `live`, and the workflow is not written
 
 ### Requirement: The same policy writes the same file
 
-The workflow SHALL be made, byte for byte, from the policy's answers at
-the landed head, the governed branch and the targets' credentials alone:
-it names no revision, host, drive, bindings file or timber version.
+The workflow SHALL be made, byte for byte, from the governed branch and
+the channel patterns at the landed head alone: it names no revision,
+host, drive, registry, bindings file, installation, credential or timber
+version.
 
 #### Scenario: Two heads of one policy
 
 - **WHEN** `timber init actions` writes the workflow at one landed head, and runs again at a later landed head whose policy answers the same, on another host
 - **THEN** the second run finds the file as timber writes it, leaves it and exits 0
 
-### Requirement: The job leaves room for one step of the repository's own
+#### Scenario: Credentials leave the file as it is
 
-The job's steps SHALL begin with `# timber: your own step, before
-timber's action` and `# timber: end of your own step`, at the steps'
-indentation, nothing between them as timber writes them, before timber's
-action. The repository MAY write one step between them, and timber SHALL
-write nothing there and name no tool there.
-
-#### Scenario: The room as written
-
-- **WHEN** `timber init actions` writes the workflow
-- **THEN** the job's `steps:` is followed by the two `# timber:` lines, at six spaces, with nothing between, and then by `- uses: boomdrivedev/timber-action@v1`
-
-### Requirement: The room holds one step of the job's, pinned by its commit
-
-The lines between the two `# timber:` lines SHALL read as one entry of
-the job's steps at most, reaching nothing beyond that list, and a `uses`
-among them SHALL name a local action, `./…`, or an action at a full
-commit hash, `@` and 40 hexadecimal digits. A file whose room breaks any
-of this SHALL be left, `--force` or not, its line named.
-
-#### Scenario: Two steps in the room
-
-- **WHEN** the room holds two steps
-- **THEN** `timber init actions --force` leaves the file, names the second step's first line as a second step of the repository's own, and exits 1
-
-#### Scenario: A line that leaves the steps
-
-- **WHEN** the room's lines end with `    environment: production`, at the job's indentation <!-- boom: allow environment -->
-- **THEN** `timber init actions --force` leaves the file, names that line as leaving the job's steps, and exits 1
-
-#### Scenario: An action at a tag
-
-- **WHEN** the room holds `- uses: 1password/load-secrets-action@v2`
-- **THEN** `timber init actions` leaves the file, names the line and says the action is named at a full commit hash, and exits 1
-
-#### Scenario: An action at its commit
-
-- **WHEN** the room holds one step, `- uses: 1password/load-secrets-action@` and 40 hexadecimal digits, with its `with` and `env`
-- **THEN** `timber init actions` says the file is as timber writes it, with the repository's own step, and exits 0
+- **WHEN** two policies declare the same channel patterns, and one names an installation applied in CI with a credential where the other names none
+- **THEN** the two workflows' bytes are the same

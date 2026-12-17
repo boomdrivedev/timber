@@ -20,7 +20,7 @@ Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
 
 - **`timber init actions` writes `.github/workflows/timber.yml`** from
   the policy at the governed branch's landed head: one job of one step,
-  `boomdrivedev/timber-action@v1`.
+  `boomdrivedev/timber-action@v1`, and no other step.
 - **The triggers come from the policy.** The workflow runs on a push of
   `main` and of each branch that a channel pattern names, on the deletion
   of such a branch, and on the cloud's dispatch, whose inputs are
@@ -28,24 +28,26 @@ Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
   `machine`.
 - **The job runs on the dispatch's machine**, and on `ubuntu-latest`
   where the dispatch names none, as on a push or a deletion.
+- **The job reads the dispatch's installation's secrets and records no
+  deployment.** It names the GitHub environment of that installation <!-- boom: allow environment -->
+  with `deployment: false`, and holds `deployments: write`, with which
+  timber's action records each apply.
 - **One at a time, none cancelled.** Each branch publishes one merge at a
   time, each installation applies one at a time, and no run is
   cancelled.
-- **The step passes each credential that the installations applied in
-  CI name**, each line given only to the dispatch of an installation that
-  names it, its value the repository's secret `TIMBER_<NAME>`, or the
-  value that the repository's own step put in the job's variable of that
-  name.
+- **The step reads every credential from one secret**,
+  `credentials: ${{ secrets.TIMBER_CREDENTIALS }}`, and names `drive`
+  from the repository's variable `TIMBER_DRIVE` and no `registry`. The
+  file names no credential, no installation and no value.
+- **The command names what each installation's secret holds**: for each
+  installation applied in CI, the credentials its target names, each a
+  line `<name>=<value>` of its `TIMBER_CREDENTIALS`, never a value. Two
+  such installations of one name, which GitHub would give one set of
+  secrets, are refused.
 - **The same policy writes the same file.** Run again on the same policy,
-  the command leaves the file as it is and says so.
-- **One hand-kept step survives a rewrite.** The job leaves room, between
-  two `# timber:` lines before timber's action, for one step of the
-  repository's own, such as boomdrive's 1Password step that loads the
-  cache's token for its apply. `--force` writes timber's file again and
-  carries that step over. This departs from
-  `a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action` and
-  `every-merge-and-each-deploy-runs-one-timber-workflow`, which the person
-  allowed on 2026-12-16 until an elaboration on credentials in CI.
+  the command leaves the file as it is and says so. A file that differs
+  is left, naming its first line that differs; `--force` writes timber's
+  file in its place.
 - **A channel pattern names its branches.** The policy file reads a
   channel table whose name ends in `/*`, such as `[channels."alpha/*"]`,
   as a channel pattern, with `branches = "bolt/*"`, the branches whose
@@ -55,9 +57,8 @@ Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
 - **A target answers the credentials its installation names**, read from
   its own settings alone.
 - **The site** says how `timber init actions` writes the workflow, what
-  each part does, and how a repository gives it its secrets and its own
-  step.
-- **Boom** takes a decision for how timber writes the workflow.
+  each part does, and how a repository sets its variable and each
+  installation's secret.
 
 ## Capabilities
 
@@ -65,14 +66,14 @@ Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
 
 - `actions-workflow`: the workflow `timber init actions` writes,
   `.github/workflows/timber.yml`: its triggers, its dispatch's inputs,
-  its runner, its concurrency, its one step and the credentials it
-  passes, the room for the repository's own step, and how a file already
-  there is read against it.
+  its runner, the installation's secrets it reads, its concurrency, its
+  one step and the one secret its credentials come from.
 
 ### Modified Capabilities
 
 - `command-line`: the command `timber init actions`, its arguments, its
-  binding, what it writes and its exits.
+  binding, what it writes, what it names of each installation's secret,
+  and its exits.
 - `policy-file`: a channel pattern and the branches it names, kept apart
   from the channels in force.
 - `seam-contracts`: the channels answer carries the channel patterns
@@ -89,13 +90,12 @@ Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
 - Each target profile in `crates/timber/src/profiles/target/` and
   `timber-fakes`' target: their `credentials`.
 - `crates/timber-core/src/actions.rs`: the workflow, made from the
-  policy's answers and the targets' credentials.
-- `crates/timber/src/commands/init.rs` and the command line in
-  `crates/timber/src/lib.rs`; the bindings' `For::Init`.
-- The `timber` crate takes `yaml-rust2`, already in `Cargo.lock`, as a
-  dependency of its own.
+  policy's answers, and each installation applied in CI with its
+  targets' credentials.
+- `crates/timber/src/commands/init.rs`, `init/reading.rs` and the command
+  line in `crates/timber/src/lib.rs`; the bindings' `For::Init`.
 - `site/src/content/docs/guides/self-hosting.mdx`.
-- No schema, no event and no store changes.
+- No dependency, schema, event or store changes.
 
 ## Out of scope
 
@@ -109,6 +109,16 @@ Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
   channel pattern sees its bolts' runs refused.
 - **`timber policy`, `timber status` and the page** show no channel
   pattern. The change that makes channels from a pattern shows them.
+- **Making each installation's GitHub environment and setting its** <!-- boom: allow environment -->
+  **`TIMBER_CREDENTIALS`.** timber's setup does it
+  (`timbers-setup-makes-each-installations-github-environment`), a <!-- boom: allow environment -->
+  proposed decision that a later change builds once the person accepts
+  it. Until then the operator makes each one and sets its secret by
+  hand, from what the command names.
+- **The record of each apply on GitHub** is timber-action's
+  (`timbers-action-records-each-deploy-on-github`, proposed), in
+  timber-action's change; this change grants the job
+  `deployments: write` for it.
 - **A stuck release's fix build.** The policy names no action's commit
   for a workflow yet
   (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`), so
@@ -117,6 +127,3 @@ Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
 - **timber's own repository** keeps its `ci.yml` publish job. It moves to
   the written `timber.yml` once timber-action publishes on a push of a
   bolt and closes a bolt's channel at its deletion.
-- **Credentials in CI beyond one step.** How a job reads a credential
-  from a vault is the elaboration on credentials in CI that the person
-  named on 2026-12-16; until it decides, the room holds one step.

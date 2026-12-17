@@ -26,12 +26,25 @@ write `.github/workflows/timber.yml` under the checkout's root, making
 - **WHEN** the working tree's policy file declares a channel pattern that the file at the landed head does not
 - **THEN** the workflow's `push` names the landed head's branches alone
 
+### Requirement: Init actions names what each installation's secret holds
+
+Where it writes the file or leaves it as timber writes it, `timber init
+actions` SHALL name each installation applied in CI, by component and
+then name, with each credential that its secret `TIMBER_CREDENTIALS`
+holds a line `<name>=<value>` of, or that it holds none, and print no
+value (`every-merge-and-each-deploy-runs-one-timber-workflow`,
+`timber-keeps-no-credential`).
+
+#### Scenario: The cache's credential named
+
+- **WHEN** the policy's installation `cache-darwin`, run by `ci = "github-actions"`, names a Nix cache target with `credential = "cachix-boomdrive"`
+- **THEN** it names `cache-darwin` and `cachix-boomdrive` with `TIMBER_CREDENTIALS`, and its words hold no value of the credential
+
 ### Requirement: Init actions leaves a workflow as timber writes it
 
-Where the file is as timber writes it, its room empty or holding one
-step of the repository's own, `timber init actions` SHALL leave it, say
-it is as timber writes it, and with the repository's own step where its
-room holds one, and exit 0, with `--force` or without.
+Where the file's bytes are those timber writes, `timber init actions`
+SHALL leave it, say it is as timber writes it, and exit 0, with
+`--force` or without.
 
 #### Scenario: Run again on the same policy
 
@@ -40,20 +53,25 @@ room holds one, and exit 0, with `--force` or without.
 
 ### Requirement: Init actions leaves a workflow that differs, unless forced
 
-Where the file differs from what timber writes outside its room, `timber
-init actions` SHALL leave it, name the first line that differs, what it
-holds there and what timber writes there, and exit 1. With `--force` it
-SHALL write timber's file with the room's step carried over, and exit 0.
+Where the file differs from what timber writes, `timber init actions`
+SHALL leave it, name the first line that differs, what it holds there
+and what timber writes there, and exit 1. With `--force` it SHALL write
+timber's file in its place and exit 0.
 
 #### Scenario: A workflow kept by hand
 
 - **WHEN** `.github/workflows/timber.yml` holds a workflow that timber did not write
 - **THEN** `timber init actions` leaves it, names its first line that differs, says `--force` writes it, and exits 1
 
-#### Scenario: A rewrite keeps the repository's own step
+#### Scenario: A rewrite after the policy changes
 
-- **WHEN** the file names `branches: [main]`, the policy at the landed head now declares `alpha/*` naming `bolt/*`, and the room holds one step of the repository's own pinned by its commit
-- **THEN** `timber init actions --force` writes the file naming `branches: [main, 'bolt/**']` with that step between its `# timber:` lines, says it is written with the repository's own step, and exits 0
+- **WHEN** the file names `branches: [main]`, and the policy at the landed head now declares `alpha/*` naming `bolt/*`
+- **THEN** `timber init actions` leaves it naming that line and exits 1, and `timber init actions --force` writes the file naming `branches: [main, 'bolt/**']`, says it is written, and exits 0
+
+#### Scenario: A file with a step of its own
+
+- **WHEN** the file is as timber writes it but for one step of the repository's own before timber's action
+- **THEN** `timber init actions` leaves it naming that step's first line and exits 1, and `timber init actions --force` writes timber's file, whose job holds no step but timber's action
 
 ### Requirement: Init actions is bound to the landing, the policy and the targets alone
 
@@ -88,14 +106,15 @@ source's own words, and exit as that answer does.
 
 With `--json`, `timber init actions` SHALL print one JSON document
 naming which of the four answers it is: for an answer, the file's path,
-whether it was written or left as timber writes it, and whether its room
-holds a step of the repository's own; for a refusal, its words, a file
-left as it is naming its path and the line it is left for.
+whether it was written or left as timber writes it, and each
+installation applied in CI with the credentials its secret holds; for a
+refusal, its words, a file left as it is naming its path and the line it
+is left for.
 
 #### Scenario: A written file as JSON
 
-- **WHEN** `timber init actions --json` writes the file
-- **THEN** it prints one JSON document naming ok, the path `.github/workflows/timber.yml`, that it was written, and that its room holds no step
+- **WHEN** `timber init actions --json` writes the file for a policy whose installation `cache-darwin` applied in CI names `cachix-boomdrive`
+- **THEN** it prints one JSON document naming ok, the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `cachix-boomdrive`
 
 #### Scenario: A file left as JSON
 
