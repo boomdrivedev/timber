@@ -268,6 +268,12 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
             };
             text.push_str(&format!("runs = {{ {key} = {} }}\n", quoted(name)));
         }
+        if !installation.setup.is_empty() {
+            text.push_str(&format!(
+                "setup = {}\n",
+                list(installation.setup.iter().map(|s| s.as_str()))
+            ));
+        }
         if let Some(address) = &installation.address {
             text.push_str(&format!("address = {}\n", quoted(address.as_str())));
         }
