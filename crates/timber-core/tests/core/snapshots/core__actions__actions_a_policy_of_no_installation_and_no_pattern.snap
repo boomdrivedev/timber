@@ -1,5 +1,6 @@
 ---
 source: crates/timber-core/tests/core/actions.rs
+description: "The job's group is that of every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a, proposed, which ends it with the component. It departs from the accepted @cd1675e7209f until the person accepts @7f26827cd36a."
 expression: text
 ---
 # Written by `timber init actions` from the policy at main's landed head:
@@ -30,7 +31,7 @@ jobs:
       name: ${{ inputs.environment }}
       deployment: false
     concurrency:
-      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}
+      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}
       cancel-in-progress: false
     permissions:
       contents: write

@@ -217,6 +217,25 @@ tasks:
     inputs: ['$TIMBER_TOOLS_GITHUB_RELEASE', '$TIMBER_TOOLS_GH_CLI', '$TIMBER_TOOLS_GIT']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/github-release'}
     tags: [check-github-release]
+  # The workflow `timber init actions` writes, run on GitHub on a real push
+  # and a real dispatch in the repository of boomdrivedev the host names
+  # in devenv.local.nix (env.TIMBER_TOOLS_ACTIONS_WORKFLOW, as
+  # `boomdrivedev/<name>#<token file>`), a repository that no channel
+  # depends on, with the gh the tree pins (TIMBER_TOOLS_GH_CLI), behind
+  # the `tools` feature; it prints what GitHub did with each run, and
+  # whether GitHub took the job's blank name for its set of secrets on the
+  # push, and refuses to run, naming the setting, on a host that names
+  # none. That answer gates any repository taking timber.yml. Its token
+  # is a file a person makes, which writes that repository's contents and
+  # workflows and runs its actions, so it runs outside the gate under a
+  # tag of its own, by hand with `moon run ':#check-actions-workflow'`
+  # (no-gate-check-needs-a-persons-sign-in).
+  actions-workflow:
+    extends: 'end-to-end'
+    script: 'cargo test -p timber --features tools --test end_to_end live::actions_workflow:: -- --nocapture'
+    inputs: ['$TIMBER_TOOLS_ACTIONS_WORKFLOW', '$TIMBER_TOOLS_GH_CLI', '$TIMBER_TOOLS_GIT']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/actions-workflow'}
+    tags: [check-actions-workflow]
   # The Nix cache target's proof against Cachix: a closure new to the
   # throwaway public cache the host names in devenv.local.nix
   # (env.TIMBER_TOOLS_CACHIX, as `<cache>#<token file>`) pushed through the

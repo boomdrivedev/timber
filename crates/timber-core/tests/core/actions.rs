@@ -22,6 +22,13 @@ const NIX_CACHE: &str = "nix_cache";
 /// The step's line that passes every credential.
 const CREDENTIALS: &str = "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}";
 
+/// The description of each snapshot of the whole text: the version whose
+/// group the text holds.
+const GROUP: &str = "The job's group is that of \
+    every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a, proposed, \
+    which ends it with the component. It departs from the accepted @cd1675e7209f \
+    until the person accepts @7f26827cd36a.";
+
 /// What the repository declares: each of `components`, by name.
 fn declaring(components: &[&str]) -> Declarations {
     Declarations {
@@ -203,7 +210,9 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
         ]
     );
     assert!(!text.contains("registry"), "{text}");
-    insta::assert_snapshot!(text);
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(text);
+    });
 }
 
 #[test]
@@ -351,7 +360,7 @@ fn actions_the_jobs_concurrency() {
     assert_eq!(
         under(&text, "    concurrency:", "      "),
         [
-            "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
+            "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}", // boom: allow environment
             "      cancel-in-progress: false",
         ]
     );
@@ -377,7 +386,9 @@ fn actions_one_installations_credential() {
         !text.contains("cachix-boomdrive") && !text.contains("cache-darwin"),
         "{text}"
     );
-    insta::assert_snapshot!(workflow.text);
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(workflow.text);
+    });
 }
 
 #[test]

@@ -316,49 +316,28 @@ refuses them, naming each and the name, before the file is made.
   vault's reference and a pinned vault action in timber's file, and the
   one secret takes its place.
 
-### 7. A step of the repository's own: the person's open choice
+### 7. The job runs timber's step alone
 
-Whether the job keeps a room for one step of the repository's own is
-the person's to choose, and waits on their answer: they asked how
-credentials reach the job before choosing. Decision 6 is how they reach
-it, and it stands either way: the step reads every credential from one
-input, the secret `TIMBER_CREDENTIALS` of the dispatch's installation,
-and the file names no credential.
+The job's steps are timber's action alone, as the accepted decision
+writes them ("Its one job runs one step"), and as
+`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action` and
+point 8 of `timber-runs-in-a-ci-job-by-its-own-action` ("it runs no
+step but the action's") say. The person chose one secret, as design
+relayed it: timber's setup copies each credential into the
+installation's one secret, `TIMBER_CREDENTIALS`, which the step reads
+as its one `credentials` input (decision 6). No step before timber's
+action hands it a credential, and the job's `id-token: write` and
+`deployments: write` are the action's alone. boomdrive's cache token
+goes into `cache-darwin`'s `TIMBER_CREDENTIALS` as
+`cachix-boomdrive=<token>`.
 
-- **No room.** The job's steps are timber's action alone, as the
-  accepted decision writes them ("Its one job runs one step"), and as
-  `a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action` and
-  point 8 of `timber-runs-in-a-ci-job-by-its-own-action` ("it runs no
-  step but the action's") say. A step of the repository's own makes the
-  file differ at that step's first line (decision 8). A step before
-  timber's action can hand it no credential, since the action reads no
-  job variable, and the job's `id-token: write` and
-  `deployments: write` would be that step's too. boomdrive's cache token
-  moves into `cache-darwin`'s `TIMBER_CREDENTIALS` as
-  `cachix-boomdrive=<token>`.
-- **The room.** Between two `# timber:` lines before timber's action,
-  one step of the repository's own, which timber never writes, its
-  action named at a full commit, read against timber's file by text and
-  by parse as YAML and carried over by `--force`, as sluice's room is
-  (sluice's spec `repository-steps`). The person allowed it on
-  2026-12-16, such as boomdrive's 1Password step that loads its cache's
-  token, until an elaboration on credentials in CI. boomdrive's step
-  stays as it is. It departs from the three claims above, each of which
-  a new version would amend.
-
-sluice's run job keeps its room because it runs the repository's own
-tasks, a checkout and the tree's toolchain among them; timber's job runs
-the action alone, which installs timber and each setup the policy names
-(`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action`). With
-the room, the two tools' writers share its form; with none, they share
-the form of a header and of a file left naming its line.
-
-Until the person answers, the branch builds no room: the file timber
-writes holds none, a file is read by its bytes (decision 8), and the
-specs' scenarios "No step but timber's action" and "A file with a step
-of its own" hold it. Nothing more is built on either option. The room,
-if chosen, needs its two lines in the core's text, a reading by text and
-by parse in the command, and those two scenarios changed.
+sluice's run job keeps a room for the repository's own steps because it
+runs the repository's own tasks, a checkout and the tree's toolchain
+among them; timber's job runs the action alone, which installs timber
+and each setup the policy names
+(`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action`). The
+two tools' writers share the form of a header and of a file left naming
+its line.
 
 ### 8. Reading a file against what timber writes
 
@@ -366,15 +345,7 @@ by parse in the command, and those two scenarios changed.
 `text` by its bytes: equal, it is as timber writes it; else it differs
 at its first line that differs, numbered from 1, naming what the file
 holds there and what timber writes there, nothing past either's end.
-`--force` writes `text` in its place. A file that differs only by a step
-of the repository's own differs at that step's first line. This is the
-reading with no room (decision 7); with the room, a file is read as
-sluice reads its own, by text with the room's lines taken out and by
-parse as YAML.
-
-- Not taken, with no room: sluice's reading by text and by parse as
-  YAML. It exists to take a room's lines out before comparing; with no
-  room the bytes decide, with no YAML reader.
+`--force` writes `text` in its place.
 
 ### 9. Boom
 
@@ -412,19 +383,20 @@ after it.
   command names each credential the secret holds, and the site says how
   to set it.
 - [A repository that keeps a step of its own in `timber.yml`, as
-  boomdrive's 1Password step] → with no room (decision 7), the command
-  leaves the file naming the step's line, and `--force` writes timber's
-  file once the step's credential is in the installation's secret; with
-  the room, the step stays between its lines.
+  boomdrive's 1Password step] → the command leaves the file naming the
+  step's line, and `--force` writes timber's file once timber's setup
+  has copied the step's credential into the installation's secret
+  (decision 7).
 
 ## Migration Plan
 
 Nothing moves on its own. A repository lands its policy, runs
-`timber init actions`, sets the variable `TIMBER_DRIVE`, makes a GitHub <!-- boom: allow environment -->
-environment named for each installation that the command names and sets <!-- boom: allow environment -->
-in it the secret `TIMBER_CREDENTIALS`, a line `<name>=<value>` for each
-credential the command names for it, and removes any `release.yml` or
-publish job of its own by hand. With no room (decision 7), boomdrive
-moves its cache's token from its 1Password step into `cache-darwin`'s
-secret before it runs `timber init actions --force`; with the room, its
-step moves between the room's lines. A rollback is the file removed.
+`timber init actions`, sets the variable `TIMBER_DRIVE`, and removes
+any `release.yml` or publish job of its own by hand. timber's setup
+makes a GitHub environment named for each installation that the command <!-- boom: allow environment -->
+names, and copies into its secret `TIMBER_CREDENTIALS` a line
+`<name>=<value>` for each credential the command names for it.
+boomdrive's cache token goes from its 1Password step into
+`cache-darwin`'s secret that way before boomdrive runs
+`timber init actions --force` (decision 7). A rollback is the file
+removed.
