@@ -967,7 +967,7 @@ required, and no others:
 |---|---|
 | `credential` | the name of the host's credential, which its bindings file's `[credentials]` gives the path of: a token that may write the repository's releases |
 | `assets` | the component's outputs the release carries, each once, `[]` for a release of notes alone |
-| `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see "An Action's release", below) |
+| `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
 
 ```toml
 [installations.flume.github]
@@ -1053,8 +1053,11 @@ steps, and stops at the first that fails, answering it:
    title, not a prerelease, and marked latest: `gh release edit <tag>
    --verify-tag --draft=false --prerelease=false --latest`.
 
-No step makes, moves or deletes a tag: step 4 refuses before any write,
-and `--verify-tag` stops `gh` making one. The release stays a draft
+No step makes, moves or deletes a version's tag: step 4 refuses before
+any write, and `--verify-tag` stops `gh` making one. The one tag an
+apply makes or moves is `v<major>`, and only a table that sets
+`draft = true` does that, in place of step 8's publish (see
+[An Action's release](#an-actions-release)). The release stays a draft
 until its assets are attached, so a reader of the repository's latest
 release never sees one without them, and an apply that stops after
 making the draft leaves it for the next apply to find by its tag and
@@ -1086,10 +1089,54 @@ release installation would read the first's release as current.
 
 ### Nothing is removed
 
-An apply removes no asset, no release and no tag. A release is one
-version's, so an asset the version does not name was put there by hand
-or by an apply under an earlier `assets`, and it stays. A release's
-text or title edited by hand is written back by the next apply.
+An apply removes no asset, no release and no tag, and moves no
+version's tag; a table that sets `draft = true` moves `v<major>` alone,
+and deletes it never. A release is one version's, so an asset the
+version does not name was put there by hand or by an apply under an
+earlier `assets`, and it stays. A release's text or title edited by
+hand is written back by the next apply.
+
+### An Action's release
+
+A GitHub Action's release is listed in the GitHub Marketplace only when
+a person publishes it from the release's page, and the Action's callers
+name it by its major version tag, as `uses: <owner>/<action>@v1`. A
+table that sets `draft = true` holds such a release:
+
+```toml
+[installations.timber-action.marketplace]
+channel = "stable"
+target.github_release = { credential = "timber-action-releases", assets = [], draft = true }
+```
+
+Its apply runs steps 1 to 7 as for any table, then two steps of its own
+in place of the publish, and stops at the first that fails:
+
+8. It writes the release's title as the tag and its text as the notes,
+   and nothing more: `gh release edit <tag> --verify-tag --title <tag>
+   --notes-file <notes>`, naming no `--draft`, `--prerelease` or
+   `--latest`. A draft stays a draft for a maintainer to publish, and a
+   release a maintainer published stays published, marked latest or not
+   as they left it. The apply never publishes the release, never marks
+   it latest or a prerelease, and never makes a published release a
+   draft again.
+9. It sets `v<major>`, `v` and the version's major number whatever the
+   component's prefix, to the version's commit. It reads the tag on
+   GitHub, and where the tag names another object, or GitHub holds
+   none, sets it in one GraphQL `updateRefs` call that names the object
+   it read, or none, as the tag's value before. GitHub refuses the call
+   where the tag moved after the read; that refusal is the answer, in
+   GitHub's words, and no second move runs. Where the tag names the
+   version's commit already, nothing runs.
+
+`v<major>` is set last, so an apply that stops at an earlier step
+leaves it where it was, and a caller of `@v<major>` never takes a
+version whose release lacks its assets. A move of the channel back
+within a major moves `v<major>` back; a version of another major sets
+its own major's tag and leaves every other where it is. The version's
+own tag is never made, moved or deleted. A version that is no semantic
+version has no major number, so its apply is refused before anything
+reaches GitHub.
 
 ## Adding one
 

@@ -137,7 +137,7 @@ otherwise.
   moon run cli:test-files -- --lib
   profiles::target::github_release::tests::`, the profile's tests,
   since the task changes three of their modules.
-- [ ] 3.2 In `site/src/content/docs/guides/integrations/targets.mdx`, add
+- [x] 3.2 In `site/src/content/docs/guides/integrations/targets.mdx`, add
   after "Nothing is removed" the section "An Action's release" (design
   decisions 2 to 5). A GitHub Action's release is listed in the
   Marketplace only when a person publishes it from its page, and its
