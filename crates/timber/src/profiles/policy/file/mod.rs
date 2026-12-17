@@ -2590,6 +2590,7 @@ impl AtRevision {
                 .map(|(channel, entry)| entry.declared(channel))
                 .collect(),
             held,
+            patterns: Vec::new(),
         })
     }
 

@@ -394,7 +394,11 @@ impl Policy for FakePolicy {
                     switch: switch.clone(),
                 })
                 .collect();
-            Ok(PolicyChannels { in_force, held })
+            Ok(PolicyChannels {
+                in_force,
+                held,
+                patterns: Vec::new(),
+            })
         })
     }
 

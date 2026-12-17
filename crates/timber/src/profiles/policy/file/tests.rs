@@ -776,6 +776,7 @@ fn a_revision_with_no_file_answers_the_givens_alone() {
         Ok(PolicyChannels {
             in_force: givens(None),
             held: vec![],
+            patterns: vec![],
         })
     );
     assert_eq!(
@@ -1325,6 +1326,7 @@ fn the_shipped_fragment_gives_beta_auto_and_stable_manual() {
             Ok(PolicyChannels {
                 in_force: givens(None),
                 held: vec![],
+                patterns: vec![],
             })
         );
     }
@@ -1367,6 +1369,7 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
                     "[channels.web.extended]"
                 ),
             ],
+            patterns: vec![],
         })
     );
     assert_eq!(
