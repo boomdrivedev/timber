@@ -1073,7 +1073,8 @@ latest, which is how a move back converges (34).
 
 ### The release marked latest
 
-current and report read the release GitHub marks latest, `gh api
+For a table without `draft`, current and report read the release GitHub
+marks latest, `gh api
 repos/<owner>/<name>/releases/latest`, and answer the index the store
 names the component's version of its tag at; report answers when GitHub
 says that release was last updated too. They answer unread, never a
@@ -1137,6 +1138,31 @@ its own major's tag and leaves every other where it is. The version's
 own tag is never made, moved or deleted. A version that is no semantic
 version has no major number, so its apply is refused before anything
 reaches GitHub.
+
+A draft table's current is the version that `v<major>` names, read from
+what GitHub holds, with no marker of timber's own. current lists the
+repository's tags in one paginated GraphQL query, and takes the highest
+major version tag, `v0` or `v` and a number with no leading zero, by its
+number. It answers the index of the component's version whose tag
+GitHub holds at that tag's commit, where the store names that index at
+the version and the index names that commit and that major. It answers
+unread, never a digest, where GitHub holds no major version tag, naming
+the repository; where no version of that major is tagged at its commit,
+a tag made by hand or another component's, naming the tag and the
+commit; and where several are, naming each (89, 119).
+
+report answers the same index, and when GitHub says that version's
+release was last updated, a draft or published, read from the list of
+the repository's releases, `gh api repos/<owner>/<name>/releases`, since
+GitHub finds no draft by its tag. It answers unread where the version's
+tag has no release, naming the tag, or GitHub answers no time, and with
+current's reason where current is unread (91, 119).
+
+A move of the channel back across majors does not converge. Say
+`stable` moves from 2.0.0 back to 1.9.0: the apply sets `v1` and leaves
+`v2` where it is, so current still answers 2.0.0, what callers of `@v2`
+run, and each later apply runs again. A person settles it by moving the
+channel forward again, or by deleting `v2` by hand.
 
 ## Adding one
 

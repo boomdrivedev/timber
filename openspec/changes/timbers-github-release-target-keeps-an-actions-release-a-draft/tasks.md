@@ -192,7 +192,7 @@ otherwise.
   published release at its end. Check: `devenv shell -- moon run
   cli:test-files -- --lib
   profiles::target::github_release::tests::group::the_target_group_passes_over_the_scripted_github`.
-- [ ] 4.4 In `site/src/content/docs/guides/integrations/targets.mdx`,
+- [x] 4.4 In `site/src/content/docs/guides/integrations/targets.mdx`,
   under "An Action's release", say what current and report read for a
   draft table (design decisions 6 and 7). current takes the highest
   major version tag and the component's version tagged at its commit.
