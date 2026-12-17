@@ -4003,3 +4003,306 @@ fn promote_signed_names_the_change_that_waits_beneath_the_move() {
         "{printed}"
     );
 }
+
+// Requirement: Init actions writes the workflow from the policy at a
+// landed head
+
+/// The workflow's path in `host`'s checkout.
+fn workflow(host: &Host) -> PathBuf {
+    host.repo.join(".github/workflows/timber.yml")
+}
+
+/// The workflow the core makes over `host`'s fakes at main's landed head.
+fn core_workflow(host: &Host) -> String {
+    timber_core::actions(
+        &host.fakes.seams(),
+        &host.history(),
+        &timber_core::ActionsAsk {
+            branch: Branch::new("main"),
+        },
+    )
+    .unwrap()
+    .text
+}
+
+/// `text` with `lines` in the room the job leaves for the repository's
+/// own step.
+fn in_the_room(text: &str, lines: &str) -> String {
+    let open = format!("{}\n", timber_core::ROOM_OPEN);
+    text.replacen(&open, &format!("{open}{lines}"), 1)
+}
+
+/// One step of the repository's own, its action at a full commit.
+const OWN_STEP: &str = "      - uses: 1password/load-secrets-action@8d0f2d5c1b7e4a6f9c3b2a1d0e9f8a7b6c5d4e3f # v2\n        with:\n          export-env: true\n";
+
+/// The installation `github` of the one component, run by
+/// `github-actions`, its target the profile `profile` with `settings`.
+fn github_in_ci(profile: &str, settings: Value) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new("github"),
+        channel: ChannelId::new(None, ChannelName::new("stable")),
+        waits: false,
+        approvers: vec![],
+        target: Some(TargetTable {
+            profile: TargetProfile::new(profile),
+            settings,
+            definition: None,
+        }),
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        address: None,
+        agents: AgentRules::default(),
+    }
+}
+
+#[test]
+fn init_actions_no_workflow_yet() {
+    let host = Host::new();
+    assert!(!host.repo.join(".github").exists());
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        fs::read_to_string(workflow(&host)).unwrap(),
+        core_workflow(&host)
+    );
+    assert!(
+        printed.starts_with(&format!(
+            "wrote .github/workflows/timber.yml: from the policy at main's landed head, {}",
+            host.head
+        )),
+        "{printed}"
+    );
+}
+
+#[test]
+fn init_actions_a_head_not_landed() {
+    let host = Host::new();
+    fs::write(host.repo.join("site/index.html"), "<p>again</p>").unwrap();
+    let unlanded = host.commit_all("feat: the site again");
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("main") && printed.contains(unlanded.as_str()),
+        "{printed}"
+    );
+    assert!(
+        host.fakes.policy.calls().is_empty(),
+        "the policy was asked of a head not landed"
+    );
+    assert!(!workflow(&host).exists());
+}
+
+/// The working tree's policy file declares a channel pattern the file at
+/// the landed head does not, and the workflow is made from the policy
+/// seam's answer at the landed head alone.
+#[test]
+fn init_actions_a_checkouts_policy_is_not_read() {
+    let host = Host::new();
+    fs::write(
+        host.repo.join(".config/timber.toml"),
+        format!("{POLICY}\n[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n"),
+    )
+    .unwrap();
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 0, "{printed}");
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    assert!(
+        written.lines().any(|l| l == "    branches: [main]"),
+        "{written}"
+    );
+    assert!(!written.contains("bolt"), "{written}");
+}
+
+// Requirement: Init actions leaves a workflow as timber writes it
+
+#[test]
+fn init_actions_run_again_on_the_same_policy() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let first = fs::read(workflow(&host)).unwrap();
+    for args in [&["init", "actions"][..], &["init", "actions", "--force"]] {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed
+                .starts_with(".github/workflows/timber.yml is as timber writes it, left as it is:"),
+            "{printed}"
+        );
+        assert_eq!(fs::read(workflow(&host)).unwrap(), first);
+    }
+}
+
+// Requirement: Init actions leaves a workflow that differs, unless forced
+
+#[test]
+fn init_actions_a_workflow_kept_by_hand() {
+    let host = Host::new();
+    let by_hand = "name: release\non: push\njobs: {}\n";
+    fs::create_dir_all(host.repo.join(".github/workflows")).unwrap();
+    fs::write(workflow(&host), by_hand).unwrap();
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.starts_with(
+            "left .github/workflows/timber.yml as it is: line 1 holds \"name: release\", where timber writes"
+        ),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("timber init actions --force writes"),
+        "{printed}"
+    );
+    assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), by_hand);
+}
+
+#[test]
+fn init_actions_a_rewrite_keeps_the_repositorys_own_step() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let first = fs::read_to_string(workflow(&host)).unwrap();
+    assert!(
+        first.lines().any(|l| l == "    branches: [main]"),
+        "{first}"
+    );
+    fs::write(workflow(&host), in_the_room(&first, OWN_STEP)).unwrap();
+    host.fakes.policy.pattern(timber_seams::ChannelPattern {
+        component: None,
+        name: "alpha/*".into(),
+        branches: timber_seams::BranchPattern::new("bolt/*"),
+    });
+    assert_eq!(host.run(&["init", "actions"]).0, 1);
+    let (code, printed) = host.run(&["init", "actions", "--force"]);
+    assert_eq!(code, 0, "{printed}");
+    let rewritten = fs::read_to_string(workflow(&host)).unwrap();
+    assert!(
+        rewritten
+            .lines()
+            .any(|l| l == "    branches: [main, 'bolt/**']"),
+        "{rewritten}"
+    );
+    assert_eq!(rewritten, in_the_room(&core_workflow(&host), OWN_STEP));
+    assert!(
+        rewritten.contains(&format!(
+            "{}\n{OWN_STEP}{}\n",
+            timber_core::ROOM_OPEN,
+            timber_core::ROOM_CLOSE
+        )),
+        "{rewritten}"
+    );
+    assert!(
+        printed.starts_with(
+            "wrote .github/workflows/timber.yml, with the repository's own step: from the policy"
+        ),
+        "{printed}"
+    );
+}
+
+// Requirement: Init actions writes nothing where an answer it needs is
+// missing
+
+#[test]
+fn init_actions_a_target_that_cannot_read_its_settings() {
+    let mut host = Host::new();
+    let target = host.fakes.target(&TargetProfile::new("github_release"));
+    target.reads(["credential", "assets"]);
+    host.fakes.policy.declares_at(
+        &host.head,
+        github_in_ci(
+            "github_release",
+            json!({ "credential": "gh-release", "assets": [], "token": "ghp_abc" }),
+        ),
+    );
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 3, "{printed}");
+    assert!(
+        printed.contains("github") && printed.contains("token"),
+        "{printed}"
+    );
+    assert!(!printed.contains("ghp_abc"), "{printed}");
+    assert!(!workflow(&host).exists());
+}
+
+#[test]
+fn init_actions_a_target_profile_not_bound() {
+    let host = Host::new();
+    host.fakes
+        .policy
+        .declares_at(&host.head, github_in_ci("nowhere", json!({})));
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 4, "{printed}");
+    assert!(printed.contains("target profile nowhere"), "{printed}");
+    assert!(!workflow(&host).exists());
+}
+
+// Requirement: Init actions' answer is readable by a program
+
+#[test]
+fn init_actions_a_written_file_as_json() {
+    let host = Host::new();
+    let (code, printed) = host.run(&["init", "actions", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "ok", "{printed}");
+    assert_eq!(
+        (
+            &printed["value"]["path"],
+            &printed["value"]["written"],
+            &printed["value"]["own_step"],
+        ),
+        (
+            &json!(".github/workflows/timber.yml"),
+            &json!(true),
+            &json!(false)
+        ),
+        "{printed}"
+    );
+}
+
+#[test]
+fn init_actions_a_file_left_as_json() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    let mut lines: Vec<&str> = written.lines().collect();
+    let wants = lines[2].to_string();
+    lines[2] = "# a line of the repository's own";
+    fs::write(workflow(&host), lines.join("\n") + "\n").unwrap();
+    let (code, printed) = host.run(&["init", "actions", "--json"]);
+    assert_eq!(code, 1, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "refused", "{printed}");
+    assert_eq!(
+        printed["left"],
+        json!({
+            "path": ".github/workflows/timber.yml",
+            "line": 3,
+            "holds": "# a line of the repository's own",
+            "timber_writes": wants,
+        }),
+        "{printed}"
+    );
+}
+
+// Requirement: The room holds one step of the job's, pinned by its commit
+
+#[test]
+fn init_actions_two_steps_in_the_room() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    let two = in_the_room(&written, &format!("{OWN_STEP}      - run: echo second\n"));
+    fs::write(workflow(&host), &two).unwrap();
+    let second = two
+        .lines()
+        .position(|l| l == "      - run: echo second")
+        .unwrap()
+        + 1;
+    let (code, printed) = host.run(&["init", "actions", "--force"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.starts_with(&format!(
+            "left .github/workflows/timber.yml as it is: line {second}, \"- run: echo second\", which begins a second step of the repository's own"
+        )),
+        "{printed}"
+    );
+    assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), two);
+}
