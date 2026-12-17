@@ -5677,6 +5677,7 @@ dependencies = [
  "git-cliff-core",
  "git2",
  "glob",
+ "insta",
  "proptest",
  "regex",
  "semver",

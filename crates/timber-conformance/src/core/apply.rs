@@ -22,9 +22,9 @@ use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
-    ComponentName, DeclaredInstallation, Digest, Head, Installation, InstallationName, MemberId,
-    NamedSigner, Required, RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target,
-    TargetProfile, TargetTable, Verified, Version, Why,
+    ComponentName, CredentialName, DeclaredInstallation, Digest, Head, Installation,
+    InstallationName, MemberId, NamedSigner, Required, RequiredClaim, Running, Seam, SeamError,
+    SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -154,6 +154,7 @@ fn cache_on(channel: ChannelId, profile: &str) -> DeclaredInstallation {
             definition: None,
         }),
         applied_by: None,
+        setup: vec![],
         address: None,
         agents: AgentRules::default(),
     }
@@ -259,6 +260,10 @@ impl Target for Watched {
 
     fn report(&self, installation: &Installation) -> SeamResult<Running> {
         self.inner.report(installation)
+    }
+
+    fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Ok(vec![])
     }
 }
 

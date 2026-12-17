@@ -126,18 +126,8 @@ jobs:
   # cancels none" in one case, as sluice's does: GitHub keeps one waiting
   # in a group, and a later push takes its place; the next publish names a
   # version from every commit since the newest tag, the replaced landing's
-  # among them. timber runs at the commit it publishes, built from that
-  # commit's flake, so a fix to publish releases itself and timber's
-  # release never waits on its last release
-  # (timbers-own-publish-runs-the-timber-it-landed). In timber's repository
-  # alone, this departs from
-  # a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action and
-  # timbers-action-pushes-a-checks-jobs-cache-entries, since timber's
-  # action installs a release and no release holds the commit's timber,
-  # and from
-  # nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages,
-  # since the job builds that timber's Nix package to run it. Its bindings
-  # name the store, the registry the repository's
+  # among them. timber runs at the release the pool's run job names, from
+  # its flake. Its bindings name the store, the registry the repository's
   # variable TIMBER_REGISTRY names, which the job's own token reaches, and
   # the drive is the variable TIMBER_DRIVE's; ops set both as the
   # repository is registered with its drive
@@ -154,7 +144,7 @@ jobs:
       group: timber-publish
       cancel-in-progress: false
     env:
-      TIMBER: github:boomdrivedev/timber/${{ github.sha }}
+      TIMBER: github:boomdrivedev/timber/v0.16.1
       TIMBER_DRIVE: ${{ vars.TIMBER_DRIVE }}
     steps:
       - uses: actions/checkout@v5

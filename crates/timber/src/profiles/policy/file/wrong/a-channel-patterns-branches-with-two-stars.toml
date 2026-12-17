@@ -1,0 +1,4 @@
+# A channel pattern whose branches end in two stars, bolt/**, where a
+# pattern names one <prefix>/*.
+[channels."alpha/*"]
+branches = "bolt/**"

@@ -61,40 +61,17 @@ jobs:
       # Each build that the checks ran left with a pass, an archive among
       # them, pushed to timber's store from the checkout they ran in, so a
       # publish after the landing takes its cache entry and builds nothing
-      # (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`), as
-      # boomdrivedev/sluice's sluice.yml pushes at 2cdd1e225. timber runs
-      # at the combination the checks ran, built from its flake: the tree
-      # whose landing ci.yml's publish job publishes with that landing's
-      # own timber, so the push and the publish of one landing run one
-      # tree's timber (timbers-own-publish-runs-the-timber-it-landed). In
-      # timber's repository alone, this departs from
-      # timbers-action-pushes-a-checks-jobs-cache-entries and
-      # a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action,
-      # since timber's action installs a release, and from
-      # nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages:
-      # sluice's action installs no Nix, so the step before the push
-      # installs it to build that timber's Nix package. Its bindings name
-      # the store, the registry the repository's variable TIMBER_REGISTRY
-      # names, which the job's own token, given packages: write, reaches
-      # through a Docker configuration of the job's own.
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-        if: ${{ !cancelled() && env.SLUICE_CHECKOUT != '' }}
-      - name: Push each build's cache entry to timber's store
-        if: ${{ !cancelled() && env.SLUICE_CHECKOUT != '' }}
-        working-directory: ${{ env.SLUICE_CHECKOUT }}
-        run: |
-          bindings="$RUNNER_TEMP/timber/config/timber"
-          docker="$RUNNER_TEMP/timber/docker"
-          mkdir -p "$bindings" "$docker"
-          printf '[store]\nregistry = "%s"\n' "$TIMBER_REGISTRY" > "$bindings/config.toml"
-          auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$GITHUB_TOKEN" | base64 | tr -d '\n')
-          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "${TIMBER_REGISTRY%%/*}" "$auth" > "$docker/config.json"
-          XDG_CONFIG_HOME="$RUNNER_TEMP/timber/config" DOCKER_CONFIG="$docker" \
-            nix run "$TIMBER" -- push --left --json
-        env:
-          TIMBER: github:boomdrivedev/timber/${{ inputs.combination }}
-          TIMBER_REGISTRY: ${{ vars.TIMBER_REGISTRY }}
-          GITHUB_TOKEN: ${{ github.token }}
+      # (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`), by
+      # timber's own action, which installs the timber release its v1 names
+      # (`timbers-action-pushes-a-checks-jobs-cache-entries`). Its bindings
+      # name the store, the registry the repository's variable
+      # TIMBER_REGISTRY names, which the job's own token, given packages:
+      # write, reaches through a Docker configuration of the step's own.
+      - uses: boomdrivedev/timber-action/push@v1
+        if: ${{ !cancelled() && steps.sluice.outputs.checkout != '' }}
+        with:
+          checkout: ${{ steps.sluice.outputs.checkout }}
+          registry: ${{ vars.TIMBER_REGISTRY }}
           # sluice: end of your own steps
   sign:
     needs: run

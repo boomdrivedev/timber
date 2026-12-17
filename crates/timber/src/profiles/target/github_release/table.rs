@@ -2,11 +2,15 @@
 //! the target: `credential`, the name of the host's credential its
 //! `[credentials]` gives the path of; and `assets`, the component's
 //! outputs whose file artifacts the release carries, each under its
-//! output's name, possibly none. Both are required, and no other key is
-//! read, so no token, path, host or repository sits in the table
-//! (timber-keeps-no-credential). A key found wanting is named with the
-//! two the table reads, and a value that may be a credential is in no
-//! words.
+//! output's name, possibly none; and `draft`, whether the release is a
+//! GitHub Action's, which an apply leaves a draft for a person to publish
+//! and whose major version tag, `v<major>`, it sets
+//! (a-github-release-target-runs-gh-with-a-token-read-at-use). The first
+//! two are required; `draft` is optional, and false where it is not
+//! written. No other key is read, so no token, path, host or repository
+//! sits in the table (timber-keeps-no-credential). A key found wanting is
+//! named with the three the table reads, and a value that may be a
+//! credential is in no words.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -22,11 +26,15 @@ pub(super) const CREDENTIAL: &str = "credential";
 /// The key naming the outputs the release carries as its assets.
 pub(super) const ASSETS: &str = "assets";
 
+/// The key marking a GitHub Action's release.
+pub(super) const DRAFT: &str = "draft";
+
 /// What an installation's table names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Table {
     pub credential: String,
     pub assets: Vec<OutputName>,
+    pub draft: bool,
 }
 
 /// An installation as an answer names it: by its name and its component.
@@ -46,14 +54,14 @@ impl fmt::Display for Named<'_> {
 
 /// The words every refusal of the table ends with.
 fn reads() -> String {
-    format!("the {PROFILE} target reads {CREDENTIAL} and {ASSETS}")
+    format!("the {PROFILE} target reads {CREDENTIAL}, {ASSETS} and {DRAFT}")
 }
 
 impl Table {
     /// `installation`'s settings read as the table, or unreadable naming
-    /// the installation, the first key found wanting and the two the table
-    /// reads: one the target does not read, or a required one missing or
-    /// of another form.
+    /// the installation, the first key found wanting and the three the
+    /// table reads: one the target does not read, a required one missing,
+    /// or one of another form.
     pub fn read(installation: &Installation, source: &Source) -> SeamResult<Table> {
         let named = Named(installation);
         let wanting = |key: &str, said: String| {
@@ -70,7 +78,7 @@ impl Table {
                 Some(format!("the settings are no table, and {}", reads())),
             ));
         };
-        let known = [CREDENTIAL, ASSETS];
+        let known = [CREDENTIAL, ASSETS, DRAFT];
         if let Some(key) = settings.keys().find(|k| !known.contains(&k.as_str())) {
             return Err(wanting(
                 key,
@@ -119,7 +127,24 @@ impl Table {
             Some(value) => assets(value)
                 .map_err(|problem| wanting(ASSETS, format!("{ASSETS} is no {what}: {problem}")))?,
         };
-        Ok(Table { credential, assets })
+        let draft = match settings.get(DRAFT) {
+            None => false,
+            Some(Value::Bool(draft)) => *draft,
+            Some(_) => {
+                return Err(wanting(
+                    DRAFT,
+                    format!(
+                        "{DRAFT} is no boolean: it marks an Action's release, whose apply leaves \
+                         it a draft and sets v<major>"
+                    ),
+                ))
+            }
+        };
+        Ok(Table {
+            credential,
+            assets,
+            draft,
+        })
     }
 }
 
@@ -223,19 +248,25 @@ mod tests {
         /// A table naming a credential and assets GitHub keeps as they
         /// are named, none among them for a release of notes alone, reads
         /// as each name was written, so the release carries each asset
-        /// under its output's name and an apply finds it held again
+        /// under its output's name and an apply finds it held again; its
+        /// `draft` reads as written, and false where it is not
         /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
         #[test]
-        fn a_table_reads_as_its_credential_and_assets_were_written(
+        fn a_table_reads_as_its_credential_assets_and_draft_were_written(
             credential in "[!-~]{1,24}",
             assets in kept_names(),
+            draft in proptest::option::of(any::<bool>()),
         ) {
-            let settings = json!({ "credential": credential, "assets": assets });
+            let mut settings = json!({ "credential": credential, "assets": assets });
+            if let Some(draft) = draft {
+                settings[DRAFT] = json!(draft);
+            }
             prop_assert_eq!(
                 Table::read(&github(settings), &source()),
                 Ok(Table {
                     credential,
                     assets: assets.iter().map(|a| OutputName::new(a.as_str())).collect(),
+                    draft: draft.unwrap_or(false),
                 })
             );
         }

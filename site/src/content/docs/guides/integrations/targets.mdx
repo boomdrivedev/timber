@@ -51,11 +51,36 @@ kind's name and a scheduler's are carried as written: flume reads a
 kind's name when the cloud offers its launch, and a scheduler's name is
 for a person to read.
 
+An installation whose `runs` names `ci` names the setup of its job with
+`setup`: one name, or a list of names in the order of their install,
+each named once. `setup = []` names none, as a `setup` left out does.
+The job runs on a GitHub-hosted runner, which has none of the
+repository's tools, so an apply that needs, say, the `bun` that
+`.prototools` pins names `proto`:
+
+```toml
+[installations.control-plane.staging]
+channel = "beta"
+runs = { ci = "github-actions" }
+setup = "proto"
+```
+
+timber's action installs each setup from its own pinned release, checked
+by its digest, before the apply, and refuses a name that it does not
+know, naming the setups that it knows. Only a `ci` binding takes a
+setup: a kind's host and a scheduler's machine keep their own tools.
+timber carries the names as written and judges only their form, and
+`timber apply` reads nothing of them.
+
 A binding names no workflow, token or host: there is no key to write one
 under. A `runs` that is no table, that names no key or two, that names a
 key but `ci`, `kind` and `schedule`, or whose value is no name or is
 empty, makes the policy unreadable, naming the installation's table and
-the key; so does a `ci` that names another service. An installation that
+the key; so does a `ci` that names another service. A `setup` that is no
+name and no list, an empty name, a list holding anything but names or
+naming one setup twice, and a `setup` beside a binding that is no `ci`
+or beside no `runs` make it unreadable too, naming the installation's
+table and `setup`. An installation that
 writes no `runs` names nothing that runs its apply, and converges when
 someone runs `timber apply`.
 
@@ -193,7 +218,7 @@ credential has nowhere in the repository's file to sit (45).
 | a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
-| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; see below | built, `github_release` |
+| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
 
 A target's credential is the installation's, reached at the moment of
 use; timber keeps none. Where a target's own tool reads its credential
@@ -960,13 +985,14 @@ carry its binaries declares each binary as an output, packed by the
 file projection as any file is, and an installation that follows the
 channel the authors promote releases to.
 
-The installation's `github_release` table names two keys, both required,
-and no others:
+The installation's `github_release` table names three keys, two of them
+required, and no others:
 
 | key | what |
 |---|---|
 | `credential` | the name of the host's credential, which its bindings file's `[credentials]` gives the path of: a token that may write the repository's releases |
 | `assets` | the component's outputs the release carries, each once, `[]` for a release of notes alone |
+| `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
 
 ```toml
 [installations.flume.github]
@@ -980,7 +1006,7 @@ An asset's name is letters, digits, `.`, `-` and `_`, neither beginning
 nor ending with `.`, since GitHub renames any other, and a later apply
 finds each asset by the name it asked for. Any other key, a key
 missing, or one of another form is unreadable at every operation,
-naming the installation, the key and the two the table reads, and
+naming the installation, the key and the three the table reads, and
 nothing runs. There is no key for a token, a path, a host or a
 repository (45).
 
@@ -1052,8 +1078,11 @@ steps, and stops at the first that fails, answering it:
    title, not a prerelease, and marked latest: `gh release edit <tag>
    --verify-tag --draft=false --prerelease=false --latest`.
 
-No step makes, moves or deletes a tag: step 4 refuses before any write,
-and `--verify-tag` stops `gh` making one. The release stays a draft
+No step makes, moves or deletes a version's tag: step 4 refuses before
+any write, and `--verify-tag` stops `gh` making one. The one tag an
+apply makes or moves is `v<major>`, and only a table that sets
+`draft = true` does that, in place of step 8's publish (see
+[An Action's release](#an-actions-release)). The release stays a draft
 until its assets are attached, so a reader of the repository's latest
 release never sees one without them, and an apply that stops after
 making the draft leaves it for the next apply to find by its tag and
@@ -1069,7 +1098,8 @@ latest, which is how a move back converges (34).
 
 ### The release marked latest
 
-current and report read the release GitHub marks latest, `gh api
+For a table without `draft`, current and report read the release GitHub
+marks latest, `gh api
 repos/<owner>/<name>/releases/latest`, and answer the index the store
 names the component's version of its tag at; report answers when GitHub
 says that release was last updated too. They answer unread, never a
@@ -1085,10 +1115,79 @@ release installation would read the first's release as current.
 
 ### Nothing is removed
 
-An apply removes no asset, no release and no tag. A release is one
-version's, so an asset the version does not name was put there by hand
-or by an apply under an earlier `assets`, and it stays. A release's
-text or title edited by hand is written back by the next apply.
+An apply removes no asset, no release and no tag, and moves no
+version's tag; a table that sets `draft = true` moves `v<major>` alone,
+and deletes it never. A release is one version's, so an asset the
+version does not name was put there by hand or by an apply under an
+earlier `assets`, and it stays. A release's text or title edited by
+hand is written back by the next apply.
+
+### An Action's release
+
+A GitHub Action's release is listed in the GitHub Marketplace only when
+a person publishes it from the release's page, and the Action's callers
+name it by its major version tag, as `uses: <owner>/<action>@v1`. A
+table that sets `draft = true` holds such a release:
+
+```toml
+[installations.timber-action.marketplace]
+channel = "stable"
+target.github_release = { credential = "timber-action-releases", assets = [], draft = true }
+```
+
+Its apply runs steps 1 to 7 as for any table, then two steps of its own
+in place of the publish, and stops at the first that fails:
+
+8. It writes the release's title as the tag and its text as the notes,
+   and nothing more: `gh release edit <tag> --verify-tag --title <tag>
+   --notes-file <notes>`, naming no `--draft`, `--prerelease` or
+   `--latest`. A draft stays a draft for a maintainer to publish, and a
+   release a maintainer published stays published, marked latest or not
+   as they left it. The apply never publishes the release, never marks
+   it latest or a prerelease, and never makes a published release a
+   draft again.
+9. It sets `v<major>`, `v` and the version's major number whatever the
+   component's prefix, to the version's commit. It reads the tag on
+   GitHub, and where the tag names another object, or GitHub holds
+   none, sets it in one GraphQL `updateRefs` call that names the object
+   it read, or none, as the tag's value before. GitHub refuses the call
+   where the tag moved after the read; that refusal is the answer, in
+   GitHub's words, and no second move runs. Where the tag names the
+   version's commit already, nothing runs.
+
+`v<major>` is set last, so an apply that stops at an earlier step
+leaves it where it was, and a caller of `@v<major>` never takes a
+version whose release lacks its assets. A move of the channel back
+within a major moves `v<major>` back; a version of another major sets
+its own major's tag and leaves every other where it is. The version's
+own tag is never made, moved or deleted. A version that is no semantic
+version has no major number, so its apply is refused before anything
+reaches GitHub.
+
+A draft table's current is the version that `v<major>` names, read from
+what GitHub holds, with no marker of timber's own. current lists the
+repository's tags in one paginated GraphQL query, and takes the highest
+major version tag, `v0` or `v` and a number with no leading zero, by its
+number. It answers the index of the component's version whose tag
+GitHub holds at that tag's commit, where the store names that index at
+the version and the index names that commit and that major. It answers
+unread, never a digest, where GitHub holds no major version tag, naming
+the repository; where no version of that major is tagged at its commit,
+a tag made by hand or another component's, naming the tag and the
+commit; and where several are, naming each (89, 119).
+
+report answers the same index, and when GitHub says that version's
+release was last updated, a draft or published, read from the list of
+the repository's releases, `gh api repos/<owner>/<name>/releases`, since
+GitHub finds no draft by its tag. It answers unread where the version's
+tag has no release, naming the tag, or GitHub answers no time, and with
+current's reason where current is unread (91, 119).
+
+A move of the channel back across majors does not converge. Say
+`stable` moves from 2.0.0 back to 1.9.0: the apply sets `v1` and leaves
+`v2` where it is, so current still answers 2.0.0, what callers of `@v2`
+run, and each later apply runs again. A person settles it by moving the
+channel forward again, or by deleting `v2` by hand.
 
 ## Adding one
 
