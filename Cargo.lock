@@ -5678,6 +5678,7 @@ dependencies = [
  "git2",
  "glob",
  "insta",
+ "jiff",
  "proptest",
  "regex",
  "semver",

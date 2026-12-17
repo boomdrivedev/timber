@@ -43,6 +43,8 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
         kind,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -682,6 +684,45 @@ fn two_channels_after_srv_one_moves_and_the_other_is_refused_naming_the_review()
     assert!(chain_of(&world, &of("third")).is_empty());
 }
 
+// Requirement: A channel wanting a requirement waits
+
+/// `eu`, after `us` with no soak time and requiring a passed test of
+/// `smoke` on `us`, waits on `us`'s report naming the version and the
+/// test, since `us` may yet pass it; nothing is signed, appended or
+/// recorded (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn eu_wanting_the_smoke_check_on_us_waits_on_reports_naming_the_version_and_the_test() {
+    let Two { world, first, .. } = two();
+    declares(&world, "us");
+    let smoke = RequiredClaim {
+        installation: Some(inst("us")),
+        suite: Some(timber_seams::Suite::new("smoke")),
+        ..wanted(ClaimKind::Test, vec![named(DEPLOYER, &[ClaimKind::Test])])
+    };
+    after(
+        &world,
+        "eu",
+        &["us"],
+        bound(vec![smoke.clone()], &[gate()], &[]),
+    );
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "us", ("0.1.0", &first), AT + HOUR);
+    let before = counts(&world);
+    let answer = only(followed(&world, AT + HOUR), "eu");
+    assert_eq!(
+        answer,
+        Ok(After::Waits(timber_seams::Waits {
+            version: Version::new("0.1.0"),
+            index: first,
+            wanting: smoke,
+            ran: None,
+        }))
+    );
+    assert_eq!(written_since(&world, before), (0, 0));
+    assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+    assert!(chain_of(&world, &of("eu")).is_empty());
+}
+
 // Requirement: Follow prints one line for each channel its answer names
 
 #[test]
@@ -773,6 +814,8 @@ mod on_publish {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("test")),
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![named(LANDING, &[ClaimKind::Verdict], &["test"])],
             asked_of: AskedOf::Built,
         }
@@ -783,6 +826,8 @@ mod on_publish {
             kind: ClaimKind::Review,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![named("reviewer", &[ClaimKind::Review], &[])],
             asked_of: AskedOf::Built,
         }
@@ -826,6 +871,8 @@ mod on_publish {
                         kind: ClaimKind::Provenance,
                         check: None,
                         installation: None,
+                        suite: None,
+                        soak_time: None,
                         signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
                         asked_of: AskedOf::Every,
                     },
@@ -1164,6 +1211,8 @@ mod on_publish {
                     kind: ClaimKind::Provenance,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
                     asked_of: AskedOf::Every,
                 }],
@@ -1314,6 +1363,58 @@ mod on_publish {
             ),
             "{r:?}"
         );
+        assert!(chain_of(&world, &stable).is_empty());
+    }
+
+    /// `beta` moves, and an auto `stable` bound to it, requiring a soak of
+    /// `staging` that no report started, waits naming the version and the
+    /// soak, with no refusal recorded and no promotion appended
+    /// (a-soak-counts-the-versions-after-it).
+    #[test]
+    fn beta_moves_and_stable_wanting_staging_s_soak_waits_recording_nothing() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        world.fakes.policy.declares_at(
+            &world.head,
+            timber_seams::DeclaredInstallation {
+                name: timber_seams::InstallationName::new("staging"),
+                channel: beta(),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by: None,
+                setup: vec![],
+                address: None,
+                agents: timber_seams::AgentRules::default(),
+            },
+        );
+        let soak = RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(timber_seams::InstallationName::new("staging")),
+            suite: None,
+            soak_time: Some(timber_seams::SoakTime::parse("48h").unwrap()),
+            signers: vec![named("deployer", &[ClaimKind::Report], &[])],
+            asked_of: AskedOf::Every,
+        };
+        let stable = of("lib", "stable");
+        bound_to(&world, &stable, "beta", true, vec![soak.clone()]);
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(answer[0].0, beta());
+        assert!(moved(&answer[0].1), "{answer:?}");
+        assert_eq!(
+            answer[1],
+            (
+                stable.clone(),
+                Ok(After::Waits(timber_seams::Waits {
+                    version: Version::new("0.2.0"),
+                    index: index.clone(),
+                    wanting: soak,
+                    ran: None,
+                }))
+            )
+        );
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
         assert!(chain_of(&world, &stable).is_empty());
     }
 
@@ -1799,5 +1900,611 @@ mod drive_store_first {
         let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
         assert_eq!(recorded.act, Act::Promote);
         assert_eq!(recorded.channel, Some(ChannelName::new("beta")));
+    }
+}
+
+/// The policy's move on requirements over the fakes: each auto channel
+/// bound to another moved to the newest version its bound channel held
+/// whose every requirement holds, as of the act's moment
+/// (stable-moves-once-every-requirement-of-its-policy-holds,
+/// a-soak-counts-the-versions-after-it).
+mod on_requirements {
+    use super::*;
+    use timber_seams::{Cause, Envelope, Moved, SoakTime, Suite, TestOutcome, TestResult};
+
+    const DAY: u64 = 24 * HOUR;
+
+    /// A published version of `lib`: its version, index and revision.
+    #[derive(Clone, Debug)]
+    struct Held {
+        version: String,
+        index: Digest,
+        revision: timber_seams::Revision,
+    }
+
+    impl Held {
+        fn moved(&self) -> Moved {
+            Moved {
+                version: Version::new(&self.version),
+                index: self.index.clone(),
+            }
+        }
+    }
+
+    /// [`two`]'s world with `more` versions of `lib` published after
+    /// 0.2.0, each one feature on, by the gate in a run on `main`: every
+    /// version, oldest first.
+    fn grown(more: usize) -> (World, Vec<Held>) {
+        let Two {
+            world,
+            first,
+            second,
+        } = two();
+        let mut held = vec![
+            Held {
+                version: "0.1.0".into(),
+                index: first,
+                revision: world.start.clone(),
+            },
+            Held {
+                version: "0.2.0".into(),
+                index: second,
+                revision: world.head.clone(),
+            },
+        ];
+        for n in 0..more {
+            let revision = world.next(&format!("feat: lib grows again, {n}"));
+            let published = world
+                .publish_one(&timber_core::Ask {
+                    revision: revision.clone(),
+                    signer: SignerId::new(GATE),
+                    ..world.ask_for("lib")
+                })
+                .unwrap();
+            let (version, index) = version_of(&published);
+            held.push(Held {
+                version: version.to_string(),
+                index: index.clone(),
+                revision,
+            });
+        }
+        (world, held)
+    }
+
+    /// `name` declared at `main`'s head as it is now, following `channel`.
+    fn declared_on(world: &World, name: &str, channel: &str) {
+        let head = world.history().head(&world.main).unwrap();
+        world.fakes.policy.declares_at(
+            &head,
+            DeclaredInstallation {
+                name: inst(name),
+                channel: of(channel),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by: None,
+                setup: vec![],
+                address: None,
+                agents: AgentRules::default(),
+            },
+        );
+    }
+
+    /// `channel` moved to `to` at `at` by the policy's move, appended at
+    /// the head of its chain unchecked, as a host holding the drive store's
+    /// credential appends it; its envelope.
+    fn moved_on(world: &World, channel: &str, to: &Held, at: u64) -> Envelope {
+        let chain = match world.fakes.drive_store.chain(&of(channel)) {
+            Ok(chain) => chain.claims,
+            Err(SeamError::Absent(_)) => vec![],
+            Err(not) => panic!("{channel}'s chain answered {not:?}"),
+        };
+        let last = chain.last();
+        let before = last.map(|e| Promotion::of(&Claim::from_envelope(e).unwrap()).unwrap());
+        let promotion = Promotion {
+            channel: ChannelName::new(channel),
+            component: lib(),
+            to: to.moved(),
+            from: before.map(|p| p.to),
+            predecessor: last.map(Envelope::digest),
+            asked_by: Some(SignerId::new(GATE)),
+            asker: Some(timber_seams::Asker::Ci),
+            cause: Some(Cause::Publish {
+                revision: to.revision.clone(),
+                index: to.index.clone(),
+            }),
+            policy: timber_seams::Satisfied {
+                revision: world.head.clone(),
+                claims: vec![],
+            },
+            at,
+        };
+        let gate = FakeSigner::new();
+        gate.hold(&SignerId::new(GATE));
+        let envelope = gate
+            .sign(&promotion.claim(to.revision.clone()), &SignerId::new(GATE))
+            .unwrap();
+        DriveStore::append(
+            &world.fakes.drive_store,
+            &of(channel),
+            &envelope,
+            promotion.predecessor.as_ref(),
+        )
+        .unwrap();
+        envelope
+    }
+
+    /// `installation`, following `channel`, reported it runs `version`,
+    /// its target converged at `converged` and its apply five minutes
+    /// before, signed by the deployer, recorded through the drive store and
+    /// attached beside the index, as an apply makes it.
+    fn ran(
+        world: &World,
+        installation: &str,
+        channel: &str,
+        version: &Held,
+        converged: u64,
+    ) -> Newest {
+        let deployer = FakeSigner::new();
+        deployer.hold(&SignerId::new(DEPLOYER));
+        let report = Reported {
+            installation: inst(installation),
+            component: lib(),
+            channel: ChannelName::new(channel),
+            version: Version::new(&version.version),
+            index: version.index.clone(),
+            runs: version.index.clone(),
+            converged_at: timber_seams::utc(converged),
+            at: converged - 300,
+        };
+        let envelope = deployer
+            .sign(
+                &report.claim(version.revision.clone()),
+                &SignerId::new(DEPLOYER),
+            )
+            .unwrap();
+        DriveStore::record(
+            &world.fakes.drive_store,
+            &timber_seams::Record::Report(timber_seams::InstallationReport {
+                installation: inst(installation),
+                component: lib(),
+                channel: ChannelName::new(channel),
+                index: version.index.clone(),
+                envelope: envelope.clone(),
+            }),
+        )
+        .unwrap();
+        world.fakes.store.attach(&version.index, &envelope).unwrap();
+        Newest {
+            claim: envelope.digest(),
+            report,
+        }
+    }
+
+    /// A soak of `installation` for `soak_time` by the deployer.
+    fn soak_of(installation: &str, soak_time: &str) -> RequiredClaim {
+        RequiredClaim {
+            installation: Some(inst(installation)),
+            soak_time: Some(SoakTime::parse(soak_time).unwrap()),
+            ..wanted(ClaimKind::Report, vec![deployer()])
+        }
+    }
+
+    /// A passed test of `suite` on `installation` by `qa`.
+    fn test_of(suite: &str, installation: &str) -> RequiredClaim {
+        RequiredClaim {
+            installation: Some(inst(installation)),
+            suite: Some(Suite::new(suite)),
+            asked_of: AskedOf::Built,
+            ..wanted(ClaimKind::Test, vec![named("qa", &[ClaimKind::Test])])
+        }
+    }
+
+    /// `qa`'s test of `suite` on `installation` that passed, attached to
+    /// `version`'s index; its envelope's digest.
+    fn passed(world: &World, version: &Held, suite: &str, installation: &str) -> Digest {
+        let qa = FakeSigner::new();
+        qa.hold(&SignerId::new("qa"));
+        let claim = TestResult {
+            result: TestOutcome::Passed,
+            suite: Some(Suite::new(suite)),
+            installation: Some(inst(installation)),
+        }
+        .claim(version.index.clone(), version.revision.clone(), None);
+        let envelope = qa.sign(&claim, &SignerId::new("qa")).unwrap();
+        world.fakes.store.attach(&version.index, &envelope).unwrap();
+        envelope.digest()
+    }
+
+    /// `stable` auto, bound to `beta`, requiring `claims` and promoted by
+    /// the gate; `staging` declared following `beta`.
+    fn stable_on(world: &World, claims: Vec<RequiredClaim>, auto: bool) {
+        world.fakes.policy.require(
+            Audience::Channel(of("stable")),
+            Required::Channel {
+                claims,
+                bound_to: Some(ChannelName::new("beta")),
+                promoted_by: vec![gate()],
+                approvers: Approvers::NoneNamed(vec![gate()]),
+            },
+        );
+        if auto {
+            world.fakes.policy.auto(&of("stable"), false);
+        }
+        declared_on(world, "staging", "beta");
+    }
+
+    /// `beta` moved to each of `versions` a day apart from [`AT`], and
+    /// `staging` reporting each converged as `beta` moved to it: the
+    /// promotions' envelopes and the reports.
+    fn a_day_apart(world: &World, versions: &[Held]) -> (Vec<Envelope>, Vec<Newest>) {
+        let mut moves = Vec::new();
+        let mut reports = Vec::new();
+        for (day, version) in versions.iter().enumerate() {
+            let at = AT + day as u64 * DAY;
+            moves.push(moved_on(world, "beta", version, at - HOUR));
+            reports.push(ran(world, "staging", "beta", version, at));
+        }
+        (moves, reports)
+    }
+
+    /// `eu` made by an `after` of `installations`, naming `soak_time`,
+    /// requiring `claims` of its own, bound to `stable`; each installation
+    /// declared following `stable`.
+    fn eu_after(
+        world: &World,
+        installations: &[&str],
+        soak_time: &str,
+        claims: Vec<RequiredClaim>,
+    ) {
+        for installation in installations {
+            declared_on(world, installation, "stable");
+        }
+        let installations: Vec<InstallationName> = installations.iter().map(|i| inst(i)).collect();
+        world.fakes.policy.after_soaking(
+            &of("eu"),
+            &installations,
+            &SoakTime::parse(soak_time).unwrap(),
+            &[deployer()],
+            bound(claims, &[gate()], &[]),
+        );
+    }
+
+    fn the_one(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
+        let follows = follows.expect("follow answered");
+        follows
+            .channels
+            .into_iter()
+            .find(|(c, _)| *c == of(channel))
+            .unwrap_or_else(|| panic!("{channel} is not answered"))
+            .1
+    }
+
+    fn cause_of(world: &World, channel: &str) -> Option<Cause> {
+        chain_of(world, &of(channel)).pop().and_then(|p| p.cause)
+    }
+
+    /// `stable`, auto, bound to `beta` and requiring a soak of `staging`
+    /// for 48h, moves to 0.1.0 on Wednesday's run, the newest version
+    /// `beta` held whose soak holds: 0.1.0 ran from Monday, 0.2.0 from
+    /// Tuesday and 0.3.0 from Wednesday.
+    #[test]
+    fn stable_moves_one_soak_behind_beta() {
+        let (world, held) = grown(1);
+        stable_on(&world, vec![soak_of("staging", "48h")], true);
+        let (moves, reports) = a_day_apart(&world, &held);
+        let answer = the_one(followed(&world, AT + 2 * DAY), "stable");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.1.0"), held[0].index.clone())
+        );
+        assert_eq!(
+            cause_of(&world, "stable"),
+            Some(Cause::Requirements(vec![
+                moves[0].digest(),
+                reports[0].claim.clone()
+            ]))
+        );
+        let made = chain_of(&world, &of("stable")).pop().unwrap();
+        assert_eq!(made.asker, Some(timber_seams::Asker::Ci));
+        assert!(made.policy.claims.contains(&reports[0].claim), "{made:?}");
+    }
+
+    /// Thursday's run, `staging` reporting 0.4.0, moves `stable` from 0.1.0
+    /// to 0.2.0.
+    #[test]
+    fn thursdays_run_moves_stable_one_version_on() {
+        let (world, held) = grown(2);
+        stable_on(&world, vec![soak_of("staging", "48h")], true);
+        a_day_apart(&world, &held[..3]);
+        moved_to(&the_one(followed(&world, AT + 2 * DAY), "stable"));
+        a_day_apart_from(&world, &held[3], AT + 3 * DAY);
+        let answer = the_one(followed(&world, AT + 3 * DAY), "stable");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.2.0"), held[1].index.clone())
+        );
+        assert_eq!(chain_of(&world, &of("stable")).len(), 2);
+    }
+
+    /// `beta` moved to `version` an hour before `at`, which `staging`
+    /// reports converged at `at`.
+    fn a_day_apart_from(world: &World, version: &Held, at: u64) {
+        moved_on(world, "beta", version, at - HOUR);
+        ran(world, "staging", "beta", version, at);
+    }
+
+    /// `stable` at 0.2.0, `beta` moved back from 0.2.0 to 0.1.0, whose soak
+    /// holds, and `beta` holding nothing newer than 0.2.0: `stable` is
+    /// there already, never moved back on its requirements.
+    #[test]
+    fn a_version_older_than_the_one_stable_is_at_moves_nothing() {
+        let (world, held) = grown(0);
+        stable_on(&world, vec![soak_of("staging", "1h")], true);
+        a_day_apart(&world, &held);
+        moved_on(&world, "stable", &held[1], AT + DAY);
+        moved_on(&world, "beta", &held[0], AT + DAY + HOUR);
+        ran(&world, "staging", "beta", &held[0], AT + DAY + 2 * HOUR);
+        let before = counts(&world);
+        let answer = the_one(followed(&world, AT + 2 * DAY), "stable");
+        assert!(
+            matches!(answer, Ok(After::Promoted(Promoted::There { .. }))),
+            "{answer:?}"
+        );
+        assert_eq!(written_since(&world, before), (0, 0));
+    }
+
+    /// A manual `stable` is no move on requirements: it is not answered.
+    #[test]
+    fn a_manual_channel_is_no_move_on_requirements() {
+        let (world, held) = grown(0);
+        stable_on(&world, vec![soak_of("staging", "1h")], false);
+        a_day_apart(&world, &held);
+        let follows = followed(&world, AT + 3 * DAY).unwrap();
+        assert!(
+            !follows.channels.iter().any(|(c, _)| *c == of("stable")),
+            "{follows:?}"
+        );
+    }
+
+    /// `staging` has run 0.3.0 for 20h: `stable` waits naming 0.3.0, the
+    /// soak of `staging`, 48h and 20h, and nothing is appended or
+    /// recorded.
+    #[test]
+    fn stable_waits_on_stagings_soak() {
+        let (world, held) = grown(1);
+        stable_on(&world, vec![soak_of("staging", "48h")], true);
+        for version in &held {
+            moved_on(&world, "beta", version, AT - HOUR);
+        }
+        ran(&world, "staging", "beta", &held[2], AT);
+        let before = counts(&world);
+        let answer = the_one(followed(&world, AT + 20 * HOUR), "stable");
+        assert_eq!(
+            answer,
+            Ok(After::Waits(timber_seams::Waits {
+                version: Version::new("0.3.0"),
+                index: held[2].index.clone(),
+                wanting: soak_of("staging", "48h"),
+                ran: Some(20 * HOUR),
+            }))
+        );
+        assert_eq!(written_since(&world, before), (0, 0));
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+    }
+
+    /// `stable` requiring a review no version `beta` held carries waits on
+    /// the move on requirements naming the newest version and the review,
+    /// and no refusal is recorded.
+    #[test]
+    fn stable_waits_on_a_review_recording_no_refusal() {
+        let (world, held) = grown(0);
+        let review = wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]);
+        stable_on(&world, vec![review.clone()], true);
+        a_day_apart(&world, &held);
+        let answer = the_one(followed(&world, AT + 2 * DAY), "stable");
+        let Ok(After::Waits(waits)) = answer else {
+            panic!("stable answered {answer:?}")
+        };
+        assert_eq!(
+            (waits.version, waits.wanting),
+            (Version::new("0.2.0"), review)
+        );
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+    }
+
+    /// `eu`, after `us` with a soak time of 1h and requiring a passed test
+    /// of `smoke` on `us`, moves to 0.2.0 once `us` has run it for two
+    /// hours and its index carries that test.
+    #[test]
+    fn eu_moves_on_uss_soak_and_smoke_check() {
+        let (world, held) = grown(0);
+        eu_after(&world, &["us"], "1h", vec![test_of("smoke", "us")]);
+        moved_on(&world, "stable", &held[1], AT - HOUR);
+        let report = ran(&world, "us", "stable", &held[1], AT);
+        let smoke = passed(&world, &held[1], "smoke", "us");
+        let answer = the_one(followed(&world, AT + 2 * HOUR), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.2.0"), held[1].index.clone())
+        );
+        let stables = chain_of(&world, &of("stable"));
+        let Some(Cause::Requirements(cause)) = cause_of(&world, "eu") else {
+            panic!("eu's move names another cause")
+        };
+        assert_eq!(cause.len(), 3, "{cause:?}");
+        assert_eq!(&cause[1..], [smoke, report.claim]);
+        assert_eq!(stables.len(), 1);
+    }
+
+    /// `eu`, which soaks for 1h, is no move on reports: `us` reported
+    /// 0.2.0 ten minutes ago, and `eu` waits naming the soak of `us`.
+    #[test]
+    fn a_channel_that_soaks_is_no_move_on_reports() {
+        let (world, held) = grown(0);
+        eu_after(&world, &["us"], "1h", vec![]);
+        moved_on(&world, "stable", &held[1], AT - HOUR);
+        ran(&world, "us", "stable", &held[1], AT);
+        let answer = the_one(followed(&world, AT + 600), "eu");
+        assert_eq!(
+            answer,
+            Ok(After::Waits(timber_seams::Waits {
+                version: Version::new("0.2.0"),
+                index: held[1].index.clone(),
+                wanting: soak_of("us", "1h"),
+                ran: Some(600),
+            }))
+        );
+        assert!(chain_of(&world, &of("eu")).is_empty());
+    }
+
+    /// `us` reported 0.1.0 two hours ago and 0.2.0 ten minutes ago: `eu`
+    /// moves to 0.1.0, whose soak holds, and not to 0.2.0.
+    #[test]
+    fn a_soak_of_the_version_before_the_newest() {
+        let (world, held) = grown(0);
+        eu_after(&world, &["us"], "1h", vec![]);
+        moved_on(&world, "stable", &held[0], AT - 3 * HOUR);
+        moved_on(&world, "stable", &held[1], AT - HOUR);
+        ran(&world, "us", "stable", &held[0], AT - 2 * HOUR);
+        ran(&world, "us", "stable", &held[1], AT - 600);
+        let answer = the_one(followed(&world, AT), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.1.0"), held[0].index.clone())
+        );
+    }
+
+    /// `us` has run 0.1.0 or later for two hours and last reported 0.2.0,
+    /// while `asia` has run 0.1.0 for two hours: `eu`, after both, moves to
+    /// 0.1.0, whose soak holds on both.
+    #[test]
+    fn two_installations_that_disagree_each_soaked() {
+        let (world, held) = grown(0);
+        eu_after(&world, &["us", "asia"], "1h", vec![]);
+        moved_on(&world, "stable", &held[0], AT - 3 * HOUR);
+        moved_on(&world, "stable", &held[1], AT - HOUR);
+        ran(&world, "us", "stable", &held[0], AT - 2 * HOUR);
+        ran(&world, "us", "stable", &held[1], AT - 600);
+        ran(&world, "asia", "stable", &held[0], AT - 2 * HOUR);
+        let answer = the_one(followed(&world, AT), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.1.0"), held[0].index.clone())
+        );
+    }
+
+    /// `eu`, which soaks, at 0.2.0, follows `us` back to 0.1.0 at once,
+    /// when `us`'s channel is moved back and `us` reports 0.1.0, its cause
+    /// `us`'s report (a-soak-counts-the-versions-after-it).
+    #[test]
+    fn eu_follows_us_back_at_once() {
+        let (world, held) = grown(0);
+        eu_after(&world, &["us"], "1h", vec![]);
+        moved_on(&world, "stable", &held[0], AT - 4 * HOUR);
+        moved_on(&world, "stable", &held[1], AT - 3 * HOUR);
+        ran(&world, "us", "stable", &held[1], AT - 2 * HOUR);
+        let answer = the_one(followed(&world, AT), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.2.0"), held[1].index.clone())
+        );
+        moved_on(&world, "stable", &held[0], AT + HOUR);
+        let back = ran(&world, "us", "stable", &held[0], AT + HOUR + 600);
+        let answer = the_one(followed(&world, AT + HOUR + 900), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.1.0"), held[0].index.clone())
+        );
+        assert_eq!(
+            cause_of(&world, "eu"),
+            Some(Cause::Reports(vec![back.claim]))
+        );
+    }
+
+    /// `eu`, after `us` with no soak time, moves on `us`'s reports, but its
+    /// own soak of `us` for 2h is judged as a soak on a move forward: `eu`
+    /// waits naming 0.2.0 and the soak while `us` has run 0.2.0 ten
+    /// minutes, signing, appending and recording nothing; moves to 0.2.0
+    /// once `us` has run it three hours; and follows `us` back to 0.1.0 at
+    /// once, the soak judged as `us`'s report on a move back
+    /// (a-soak-counts-the-versions-after-it).
+    #[test]
+    fn a_canary_on_reports_waits_on_a_soak_of_its_own_and_follows_back_at_once() {
+        let (world, held) = grown(0);
+        declared_on(&world, "us", "stable");
+        world.fakes.policy.after(
+            &of("eu"),
+            &[inst("us")],
+            &[deployer()],
+            bound(vec![soak_of("us", "2h")], &[gate()], &[]),
+        );
+        moved_on(&world, "stable", &held[0], AT - 4 * HOUR);
+        moved_on(&world, "stable", &held[1], AT - HOUR);
+        ran(&world, "us", "stable", &held[1], AT);
+        let before = counts(&world);
+        let answer = the_one(followed(&world, AT + 600), "eu");
+        assert_eq!(
+            answer,
+            Ok(After::Waits(timber_seams::Waits {
+                version: Version::new("0.2.0"),
+                index: held[1].index.clone(),
+                wanting: soak_of("us", "2h"),
+                ran: Some(600),
+            }))
+        );
+        assert_eq!(written_since(&world, before), (0, 0));
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+        assert!(chain_of(&world, &of("eu")).is_empty());
+
+        let answer = the_one(followed(&world, AT + 3 * HOUR), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.2.0"), held[1].index.clone())
+        );
+
+        moved_on(&world, "stable", &held[0], AT + 4 * HOUR);
+        let back = ran(&world, "us", "stable", &held[0], AT + 4 * HOUR + 600);
+        let answer = the_one(followed(&world, AT + 4 * HOUR + 900), "eu");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.1.0"), held[0].index.clone())
+        );
+        assert_eq!(
+            cause_of(&world, "eu"),
+            Some(Cause::Reports(vec![back.claim]))
+        );
+    }
+
+    /// `stable`'s move on a passed test of e2e on staging and a soak of
+    /// staging names `ci` and as its cause `beta`'s promotion to the
+    /// version, the test and the report that started the soak, in the
+    /// policy's order.
+    #[test]
+    fn stables_cause_names_betas_promotion_the_test_and_the_report() {
+        let (world, held) = grown(0);
+        stable_on(
+            &world,
+            vec![test_of("e2e", "staging"), soak_of("staging", "1h")],
+            true,
+        );
+        let promotion = moved_on(&world, "beta", &held[1], AT - HOUR);
+        let report = ran(&world, "staging", "beta", &held[1], AT);
+        let test = passed(&world, &held[1], "e2e", "staging");
+        let answer = the_one(followed(&world, AT + 2 * HOUR), "stable");
+        assert_eq!(
+            moved_to(&answer),
+            (Version::new("0.2.0"), held[1].index.clone())
+        );
+        let made = chain_of(&world, &of("stable")).pop().unwrap();
+        assert_eq!(made.asker, Some(timber_seams::Asker::Ci));
+        assert_eq!(
+            made.cause,
+            Some(Cause::Requirements(vec![
+                promotion.digest(),
+                test,
+                report.claim
+            ]))
+        );
     }
 }

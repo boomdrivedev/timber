@@ -478,6 +478,8 @@ mod tests {
             kind: ClaimKind::Promotion,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![NamedSigner {
                 id: SignerId::new(CI),
                 verified_by: format!("{CI}'s key"),

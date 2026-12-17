@@ -237,22 +237,64 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
         })
 }
 
+/// A soak time in its form: a whole number from 1, kept to six digits so
+/// its seconds are held, and `m`, `h` or `d`.
+pub(crate) fn soak_time() -> impl Strategy<Value = SoakTime> {
+    "[1-9][0-9]{0,5}[mhd]".prop_map(|text| SoakTime::parse(&text).expect("a soak time's form"))
+}
+
+pub(crate) fn suite() -> impl Strategy<Value = Suite> {
+    word().prop_map(Suite::new)
+}
+
+/// A test's body: any result, with or without its suite and its
+/// installation.
+pub(crate) fn test_result() -> impl Strategy<Value = TestResult> {
+    let result = prop_oneof![
+        Just(TestOutcome::Passed),
+        Just(TestOutcome::Warned),
+        Just(TestOutcome::Failed),
+    ];
+    (
+        result,
+        proptest::option::of(suite()),
+        proptest::option::of(installation()),
+    )
+        .prop_map(|(result, suite, installation)| TestResult {
+            result,
+            suite,
+            installation,
+        })
+}
+
+/// A required claim in a shape the policy profile answers: a suite on a
+/// test alone, an installation on a test or a report alone, and a soak
+/// time on a report naming an installation alone.
 pub(crate) fn required_claim() -> impl Strategy<Value = RequiredClaim> {
     let asked_of = prop_oneof![Just(AskedOf::Every), Just(AskedOf::Built)];
     (
         kind(),
         proptest::option::of(check()),
         proptest::option::of(installation()),
+        proptest::option::of(suite()),
+        proptest::option::of(soak_time()),
         prop::collection::vec(named_signer(), 0..2),
         asked_of,
     )
         .prop_map(
-            |(kind, check, installation, signers, asked_of)| RequiredClaim {
-                kind,
-                check,
-                installation,
-                signers,
-                asked_of,
+            |(kind, check, installation, suite, soak_time, signers, asked_of)| {
+                let tested = kind == ClaimKind::Test;
+                let reported = kind == ClaimKind::Report;
+                let installation = installation.filter(|_| tested || reported);
+                RequiredClaim {
+                    kind,
+                    check,
+                    suite: suite.filter(|_| tested),
+                    soak_time: soak_time.filter(|_| reported && installation.is_some()),
+                    installation,
+                    signers,
+                    asked_of,
+                }
             },
         )
 }
@@ -277,7 +319,25 @@ pub(crate) fn cause() -> impl Strategy<Value = Cause> {
     prop_oneof![
         (revision(), digest()).prop_map(|(revision, index)| Cause::Publish { revision, index }),
         prop::collection::vec(digest(), 0..3).prop_map(Cause::Reports),
+        prop::collection::vec(digest(), 0..3).prop_map(Cause::Requirements),
     ]
+}
+
+/// A channel that waits: any version and index, a required claim, and a
+/// soak's time run where it ran.
+pub(crate) fn waits() -> impl Strategy<Value = Waits> {
+    (
+        version(),
+        digest(),
+        required_claim(),
+        proptest::option::of(any::<u64>()),
+    )
+        .prop_map(|(version, index, wanting, ran)| Waits {
+            version,
+            index,
+            wanting,
+            ran,
+        })
 }
 
 pub(crate) fn ran() -> impl Strategy<Value = Ran> {
@@ -381,6 +441,31 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 check,
                 installation,
                 signers,
+                suite: None,
+                soak_time: None,
+                ran: None,
+            }
+        ),
+        (of(suite()), of(installation()), signers()).prop_map(|(suite, installation, signers)| {
+            Why::Wanting {
+                kind: ClaimKind::Test,
+                check: None,
+                installation,
+                signers,
+                suite,
+                soak_time: None,
+                ran: None,
+            }
+        }),
+        (installation(), soak_time(), signers(), of(any::<u64>())).prop_map(
+            |(installation, soak_time, signers, ran)| Why::Wanting {
+                kind: ClaimKind::Report,
+                check: None,
+                installation: Some(installation),
+                signers,
+                suite: None,
+                soak_time: Some(soak_time),
+                ran,
             }
         ),
         (channel(), of(moved())).prop_map(|(channel, at)| Why::ChannelAt { channel, at }),
@@ -865,24 +950,38 @@ pub(crate) fn required() -> impl Strategy<Value = Required> {
 }
 
 /// A declared channel in a shape the policy profile answers:
-/// `prereleases` only on an auto channel bound to none, and `after` only
-/// on an auto channel bound to another.
+/// `prereleases` only on an auto channel bound to none, `after` only on
+/// an auto channel bound to another, and a soak time only on a channel an
+/// `after` makes.
 pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
     let shape = prop_oneof![
-        any::<bool>().prop_map(|prereleases| (PromotionPolicy::Auto, None, vec![], prereleases)),
-        Just((PromotionPolicy::Manual, None, vec![], false)),
+        any::<bool>().prop_map(|prereleases| (
+            PromotionPolicy::Auto,
+            None,
+            vec![],
+            None,
+            prereleases
+        )),
+        Just((PromotionPolicy::Manual, None, vec![], None, false)),
         (promotion_policy(), channel_name()).prop_map(|(policy, to)| (
             policy,
             Some(to),
             vec![],
+            None,
             false
         )),
-        (channel_name(), prop::collection::vec(installation(), 1..3)).prop_map(|(to, after)| (
-            PromotionPolicy::Auto,
-            Some(to),
-            after,
-            false
-        )),
+        (
+            channel_name(),
+            prop::collection::vec(installation(), 1..3),
+            proptest::option::of(soak_time())
+        )
+            .prop_map(|(to, after, soak_time)| (
+                PromotionPolicy::Auto,
+                Some(to),
+                after,
+                soak_time,
+                false
+            )),
     ];
     // Zero to two installations its followers see, each once: of two,
     // a repeat is the one neighbour `dedup` drops.
@@ -891,13 +990,16 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
         seen
     });
     (channel(), shape, followers_see).prop_map(
-        |(channel, (policy, bound_to, after, prereleases), followers_see)| DeclaredChannel {
-            channel,
-            policy,
-            bound_to,
-            after,
-            prereleases,
-            followers_see,
+        |(channel, (policy, bound_to, after, soak_time, prereleases), followers_see)| {
+            DeclaredChannel {
+                channel,
+                policy,
+                bound_to,
+                after,
+                soak_time,
+                prereleases,
+                followers_see,
+            }
         },
     )
 }
