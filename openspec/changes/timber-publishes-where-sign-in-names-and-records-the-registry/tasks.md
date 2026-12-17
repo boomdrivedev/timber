@@ -244,7 +244,7 @@ change's deltas are written already.
     - `version-stores`, "A recorded store that no longer serves the
       version refuses it", its apply scenario.
   - Check: `devenv shell -- moon run core:test-files -- --test core apply::`.
-- [ ] 3.6 Make verify take the version's index from its record, through
+- [x] 3.6 Make verify take the version's index from its record, through
   `of_version`.
   - A version neither recorded nor named in the bound store answers
     absent, naming its name.

@@ -13,12 +13,13 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    version_name, Artifact, Audience, Branch, Check, Claim, ClaimKind, Component, ComponentName,
-    Declarations, Digest, Envelope, Held, InstallationName, Made, Manifest, NamedSigner, Required,
-    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
+    Artifact, Audience, Branch, Check, Claim, ClaimKind, Component, ComponentName, Declarations,
+    Digest, Envelope, Held, InstallationName, Made, Manifest, NamedSigner, Required, Revision,
+    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
 };
 
 use crate::promotion::listed;
+use crate::stored;
 use crate::{
     answer_json, declared, policy_at, History, Landed, Provenance, Reported, BOUND, LOCAL, NOTES,
 };
@@ -100,7 +101,9 @@ fn local() -> Source {
     Source::history(LOCAL)
 }
 
-/// The version `ask` names, resolved to its index, each attestation on
+/// The version `ask` names, its index taken from its record and read in
+/// the store the record names, or resolved in the bound store where no
+/// record names it, each attestation on
 /// it told by the signer that made it under the policy at the version's
 /// own landed revision (the-policy-is-read-from-a-landed-revision,
 /// every-act-resolves-a-name-to-a-digest-first,
@@ -114,9 +117,14 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 
-    // The name resolved in the store
-    // (every-act-resolves-a-name-to-a-digest-first).
-    let index = seams.store.resolve(&version_name(&component.name, &tag))?;
+    // The index taken from the version's record, and read in the store
+    // the record names; where no record names it, its name resolved in
+    // the bound store, absent naming it where that holds none
+    // (every-act-resolves-a-name-to-a-digest-first,
+    // a-published-version-stays-where-it-was-published).
+    let stored = stored::of_version(seams, component, &ask.version)?;
+    let store = stored.store();
+    let index = stored.index.clone();
 
     // The tag's revision, landed, and the policy at it
     // (the-policy-is-read-from-a-landed-revision).
@@ -148,7 +156,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     let signers = merged(&required);
 
     // The index and each artifact, each attestation told.
-    let Held::Manifest(Manifest::Index(meta)) = seams.store.read(&index)? else {
+    let Held::Manifest(Manifest::Index(meta)) = store.read(&index)? else {
         return Err(SeamError::unreadable(
             &Source::new(Seam::Store, BOUND),
             format!("{index} as an index"),
@@ -159,7 +167,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     let subjects =
         std::iter::once(index.clone()).chain(meta.artifacts().iter().map(|a| a.digest.clone()));
     for subject in subjects {
-        for envelope in seams.store.claims_of(&subject)? {
+        for envelope in store.claims_of(&subject)? {
             let claim = Claim::from_envelope(&envelope);
             let told = tell(
                 seams,
@@ -194,7 +202,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         .artifacts()
         .iter()
         .find(|a| a.meta.ecosystem().as_str() == NOTES)
-        .map(|a| notes_at(seams, &a.digest));
+        .map(|a| notes_at(store, &a.digest));
 
     Ok(Verified {
         component: component.name.clone(),
@@ -209,15 +217,15 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     })
 }
 
-/// The notes whose artifact is `digest`, its one layer read from the
-/// store as text; unreadable naming the digest when the store holds no
+/// The notes whose artifact is `digest`, its one layer read from `read`,
+/// the version's store, as text; unreadable naming the digest when the store holds no
 /// artifact of one layer there, or bytes that are not text
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn notes_at(seams: &Seams, digest: &Digest) -> SeamResult<VerifiedNotes> {
+fn notes_at(read: &dyn Store, digest: &Digest) -> SeamResult<VerifiedNotes> {
     let store = Source::new(Seam::Store, BOUND);
     let what = format!("the notes {digest}");
-    let layer = match seams.store.read(digest)? {
+    let layer = match read.read(digest)? {
         Held::Manifest(Manifest::Artifact { layers, .. }) if layers.len() == 1 => layers[0].clone(),
         _ => {
             return Err(SeamError::unreadable(
@@ -227,7 +235,7 @@ fn notes_at(seams: &Seams, digest: &Digest) -> SeamResult<VerifiedNotes> {
             ))
         }
     };
-    let Held::Bytes(bytes) = seams.store.read(&layer)? else {
+    let Held::Bytes(bytes) = read.read(&layer)? else {
         return Err(SeamError::unreadable(
             &store,
             what,
