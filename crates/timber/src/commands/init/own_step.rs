@@ -353,7 +353,7 @@ jobs:
       # timber: end of your own step
       - uses: boomdrivedev/timber-action@v1
         with:
-          registry: ${{ vars.TIMBER_REGISTRY }}
+          drive: ${{ vars.TIMBER_DRIVE }}
           credentials: |
             ${{ (inputs.channel == 'beta') && format('gh-release={0}', env.TIMBER_GH_RELEASE || secrets.TIMBER_GH_RELEASE) || '' }}
 ";

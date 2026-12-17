@@ -145,7 +145,6 @@ jobs:
       # timber: end of your own step
       - uses: boomdrivedev/timber-action@v1
         with:
-          registry: ${{ vars.TIMBER_REGISTRY }}
           drive: ${{ vars.TIMBER_DRIVE }}
           credentials: |
             ${{ (inputs.environment == 'cache-darwin') && format('cachix-boomdrive={0}', env.TIMBER_CACHIX_BOOMDRIVE || secrets.TIMBER_CACHIX_BOOMDRIVE) || '' }} # boom: allow environment
@@ -161,11 +160,15 @@ line by line, in a fixed order, never from a template file: a line that
 holds the dispatch's input name carries `// boom: allow environment` in
 the source, so the hook passes it and the file written holds no marker.
 
-`registry` and `drive` come from the repository's variables, as the
-accepted decision's example writes them, so the file names no host's
-registry or drive (actions-workflow, "The same policy writes the same
-file"). The dispatch names its drive too, and the action takes the two
-only where they name the same.
+The step names no `registry`, and reads no `TIMBER_REGISTRY` variable:
+a job learns its registry when it signs in
+(`timber-binds-the-registry-of-the-checkouts-drive`,
+`every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`).
+`drive` comes from the repository's variable `TIMBER_DRIVE`, so the file
+names no host's registry or drive (actions-workflow, "The same policy
+writes the same file"). The dispatch names its drive too, and the action
+takes the two only where they name the same. The workflows that
+repositories already pin keep what they pass.
 
 ### 3. A channel pattern is read, and kept apart from the channels
 
@@ -375,8 +378,7 @@ the brief gives it.
 ## Migration Plan
 
 Nothing moves on its own. A repository lands its policy, runs
-`timber init actions`, sets the variables `TIMBER_REGISTRY` and
-`TIMBER_DRIVE` and a secret `TIMBER_<NAME>` for each credential, in the
+`timber init actions`, sets the variable `TIMBER_DRIVE` and a secret `TIMBER_<NAME>` for each credential, in the
 GitHub environment of the installation that names it, and removes any <!-- boom: allow environment -->
 `release.yml` or publish job of its own by hand. A rollback is the file
 removed.

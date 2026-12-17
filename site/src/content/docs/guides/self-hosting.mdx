@@ -1288,7 +1288,6 @@ export const timberWorkflow = [
   "      # timber: end of your own step",
   "      - uses: boomdrivedev/timber-action@v1",
   "        with:",
-  "          registry: ${{ vars.TIMBER_REGISTRY }}",
   "          drive: ${{ vars.TIMBER_DRIVE }}",
   "          credentials: |",
   "            ${{ (inputs.environment == 'cache-darwin') && format('cachix-boomdrive={0}', env.TIMBER_CACHIX_BOOMDRIVE || secrets.TIMBER_CACHIX_BOOMDRIVE) || '' }}", // boom: allow environment
@@ -1317,8 +1316,9 @@ run in progress is cancelled. GitHub keeps one run waiting in a group,
 and a newer run takes its place: the merge of a publish replaced so is
 published with the next head's.
 
-**Its variables and secrets.** The repository sets the variables
-`TIMBER_REGISTRY` and `TIMBER_DRIVE`, which the step hands the action.
+**Its variables and secrets.** The repository sets the variable
+`TIMBER_DRIVE`, which the step hands the action. The step names no
+registry: the job learns its registry when it signs in.
 For each credential an installation applied by `ci = "github-actions"`
 names, through its target's table, the step passes one line, given only
 on a dispatch of an installation that names it: the credential's name and

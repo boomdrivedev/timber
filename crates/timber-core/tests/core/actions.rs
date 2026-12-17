@@ -150,12 +150,12 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
         "      id-token: write",
         "      packages: write",
         "      - uses: boomdrivedev/timber-action@v1",
-        "          registry: ${{ vars.TIMBER_REGISTRY }}",
         "          drive: ${{ vars.TIMBER_DRIVE }}",
     ] {
         assert!(holds_line(text, line), "{line} is not in\n{text}");
     }
     assert!(!text.contains("credentials:"), "{text}");
+    assert!(!text.contains("registry"), "{text}");
     insta::assert_snapshot!(text);
 }
 

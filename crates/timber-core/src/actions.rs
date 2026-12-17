@@ -9,9 +9,11 @@
 //! channel patterns (each-bolt-moves-an-alpha-channel-of-its-own), and the
 //! credentials its step passes from the targets of the installations
 //! applied in CI, each asked of its target, which reads its own settings
-//! and opens no credential (timber-keeps-no-credential). The file names no
-//! revision, host, drive or timber version, so the same policy writes the
-//! same bytes.
+//! and opens no credential (timber-keeps-no-credential). The step names no
+//! registry, since a job learns its registry when it signs in
+//! (timber-binds-the-registry-of-the-checkouts-drive). The file names no
+//! revision, host, registry, drive or timber version, so the same policy
+//! writes the same bytes.
 //!
 //! It asks the landing, the policy and the targets' credentials, and
 //! writes nothing: the command writes the file the answer carries, and
@@ -372,7 +374,6 @@ fn text(
     line(ROOM_CLOSE);
     line(&format!("      - uses: {ACTION}"));
     line("        with:");
-    line("          registry: ${{ vars.TIMBER_REGISTRY }}");
     line("          drive: ${{ vars.TIMBER_DRIVE }}");
     if !credentials.is_empty() {
         line("          credentials: |");

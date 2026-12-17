@@ -15,15 +15,15 @@ run, made from the policy alone
 The workflow SHALL be named `timber`, grant the workflow no permission,
 and hold one job, `timber`, granted `contents: write`, `id-token: write`
 and `packages: write` alone, whose one step is
-`boomdrivedev/timber-action@v1`, its `registry` and `drive` read from the
-repository's variables `TIMBER_REGISTRY` and `TIMBER_DRIVE`
+`boomdrivedev/timber-action@v1` with `drive` read from the variable
+`TIMBER_DRIVE` and no `registry`, which a job learns when it signs in
 (`every-merge-and-each-deploy-runs-one-timber-workflow`,
-`timber-runs-in-a-ci-job-by-its-own-action`).
+`timber-binds-the-registry-of-the-checkouts-drive`).
 
 #### Scenario: A policy of no installation and no pattern
 
 - **WHEN** `timber init actions` runs at a landed head whose policy declares no installation and no channel pattern
-- **THEN** the workflow holds `name: timber`, `permissions: {}` and the one job `timber`, whose permissions are `contents: write`, `id-token: write` and `packages: write`, and whose one step is `uses: boomdrivedev/timber-action@v1` with `registry: ${{ vars.TIMBER_REGISTRY }}` and `drive: ${{ vars.TIMBER_DRIVE }}` and no `credentials`
+- **THEN** the workflow holds `name: timber`, `permissions: {}` and the one job `timber`, whose permissions are `contents: write`, `id-token: write` and `packages: write`, and whose one step is `uses: boomdrivedev/timber-action@v1` with `drive: ${{ vars.TIMBER_DRIVE }}`, no `registry` and no `credentials`
 
 ### Requirement: The workflow runs on a push of the governed branch and of each branch a channel pattern names
 

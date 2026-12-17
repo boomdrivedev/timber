@@ -10,7 +10,8 @@ timber has no command that writes it. Each repository keeps a workflow by
 hand, so its triggers, its credentials and its runner drift from the
 policy, and no two repositories run the same job.
 
-Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@276ae140ca77`;
+Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
+`timber-binds-the-registry-of-the-checkouts-drive@172500e05fa2`;
 `timber-runs-in-a-ci-job-by-its-own-action@0c68e560ce61`;
 `timber-signs-in-a-ci-job-by-its-workflow-identity@35cbbb36cbfa`;
 `a-github-release-target-runs-gh-with-a-token-read-at-use@da70db01bf2f`.
