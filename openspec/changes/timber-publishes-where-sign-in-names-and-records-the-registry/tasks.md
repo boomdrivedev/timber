@@ -255,7 +255,7 @@ change's deltas are written already.
   - Specs: `attestation-verification`, "Verify finds the version's index
     by its record first".
   - Check: `devenv shell -- moon run core:test-files -- --test core verify::`.
-- [ ] 3.7 Run the `version-stores` scenarios in the conformance suite, as
+- [x] 3.7 Run the `version-stores` scenarios in the conformance suite, as
   design 10 says.
   - `FakeWorld` gains a publish into a store of another name. Its
     record names that store, and its bytes go there.

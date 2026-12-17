@@ -4,7 +4,7 @@
 
 use timber_conformance::core::{
     after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record, status,
-    verify, version,
+    verify, version, version_stores,
 };
 use timber_conformance::fakes::{
     named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDriveStoreRig, FakeLandingRig,
@@ -311,6 +311,14 @@ fn the_fakes_bound_keep_the_bindings_contract() {
 #[test]
 fn the_core_publishes_over_the_fakes() {
     run(publish::GROUP, &publish::scenarios(), &|| {
+        Box::new(FakeWorld::new())
+    })
+    .assert();
+}
+
+#[test]
+fn the_core_reads_each_version_where_its_record_names_over_the_fakes() {
+    run(version_stores::GROUP, &version_stores::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })
     .assert();
