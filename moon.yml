@@ -124,8 +124,9 @@ tasks:
     inputs: ['/deny.toml', '/check-licenses-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
-  # openspec the release devenv.nix pins, on whichever host runs the gate
+  # rustc, cargo, clippy and rustfmt are the build .prototools pins, zig
+  # and cargo-zigbuild the releases it pins beside them, and openspec the
+  # release devenv.nix pins, on whichever host runs the gate
   # (tools-at-their-pinned-versions;
   # timbers-shell-declares-and-approves-its-mcp-servers). It reads the
   # tools it checks from outside the tree, so it never replays, and reads
