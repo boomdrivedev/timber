@@ -23,5 +23,6 @@ mod push;
 mod record;
 mod render;
 mod status;
+mod stored;
 mod verify;
 mod version;

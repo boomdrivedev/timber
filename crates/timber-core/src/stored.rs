@@ -1,0 +1,144 @@
+//! Where a version is read, and where a later claim about it is written:
+//! the store its publish record names, opened through the binding's
+//! opener for the checkout's repository, never the store the command
+//! binds for writing (a-published-version-stays-where-it-was-published).
+//! A version is found by its record three ways, by its version, by its
+//! index and by its tag. Where the drive store holds no record of it, the
+//! bound store is read in its place, as before records: a drive of no
+//! account binds the file's store, and an account's drive binds none, its
+//! store `unbound` holding nothing, so its answer is absent naming the
+//! version's name. The core needs no test of the drive's kind.
+
+use timber_seams::{
+    version_name, Component, ComponentName, Digest, Name, Publish, Seam, SeamError, SeamResult,
+    Seams, Source, Store, Version, BOUND,
+};
+
+/// A version as its record finds it: its index, the store its record
+/// names as the record keeps it, and that store opened; or, for a version
+/// with no record, the index the bound store names or was given, and the
+/// bound store, named [`BOUND`].
+pub struct Stored<'a> {
+    pub index: Digest,
+    pub name: Source,
+    store: Held<'a>,
+}
+
+/// The store a [`Stored`] reads: the one its record names, opened, or the
+/// binding's own.
+enum Held<'a> {
+    Opened(Box<dyn Store>),
+    Bound(&'a dyn Store),
+}
+
+impl Stored<'_> {
+    /// The store the version is read in, and each later claim about it
+    /// attached in.
+    pub fn store(&self) -> &dyn Store {
+        match &self.store {
+            Held::Opened(store) => store.as_ref(),
+            Held::Bound(store) => *store,
+        }
+    }
+
+    /// Whether the version was found by its record, and not in the bound
+    /// store.
+    pub fn recorded(&self) -> bool {
+        matches!(self.store, Held::Opened(_))
+    }
+}
+
+/// The bound store's name, as the core names it, which each opener opens
+/// as the binding's own store.
+fn bound() -> Source {
+    Source::new(Seam::Store, BOUND)
+}
+
+/// The record of `component`'s that `matches` finds, the newest where it
+/// holds several; none where the drive store holds no publish of it, and
+/// the drive store's answer where it cannot be read.
+fn record(
+    seams: &Seams,
+    component: &ComponentName,
+    matches: impl Fn(&Publish) -> bool,
+) -> SeamResult<Option<Publish>> {
+    match seams.drive_store.published(Some(component)) {
+        Ok(publishes) => Ok(publishes.into_iter().rev().find(|p| matches(p))),
+        Err(SeamError::Absent(_)) => Ok(None),
+        Err(not) => Err(not),
+    }
+}
+
+/// `record` found: its index, and the store it names opened through the
+/// binding's opener; unreadable naming that store where the opener binds
+/// none of its name.
+fn opened<'a>(seams: &Seams, record: Publish) -> SeamResult<Stored<'a>> {
+    let store = seams.stores.open(&record.store)?;
+    Ok(Stored {
+        index: record.index,
+        name: record.store,
+        store: Held::Opened(store),
+    })
+}
+
+/// `name` resolved in the bound store, for a version no record names: its
+/// absent answer naming `name`, whatever the store's own words name, so
+/// an account's drive's store, `unbound`, answers absent naming the
+/// version's name (every-act-resolves-a-name-to-a-digest-first).
+fn resolved<'a>(seams: &'a Seams, name: &Name) -> SeamResult<Stored<'a>> {
+    let index = seams.store.resolve(name).map_err(|not| match not {
+        SeamError::Absent(a) if !a.what.contains(name.as_str()) => {
+            SeamError::absent(&a.source, format!("name {name}; {}", a.what))
+        }
+        not => not,
+    })?;
+    Ok(Stored {
+        index,
+        name: bound(),
+        store: Held::Bound(seams.store.as_ref()),
+    })
+}
+
+/// `version` of `component` found by its record, the record whose version
+/// it is; where none is, its name, the component's prefix followed by the
+/// version, resolved in the bound store.
+pub fn of_version<'a>(
+    seams: &'a Seams,
+    component: &Component,
+    version: &Version,
+) -> SeamResult<Stored<'a>> {
+    match record(seams, &component.name, |p| p.version == *version)? {
+        Some(record) => opened(seams, record),
+        None => {
+            let tag = format!("{}{}", component.prefix, version);
+            resolved(seams, &version_name(&component.name, &tag))
+        }
+    }
+}
+
+/// The version of `component` whose index is `index` found by its record;
+/// where none is, the index as given, in the bound store.
+pub fn of_index<'a>(
+    seams: &'a Seams,
+    component: &ComponentName,
+    index: &Digest,
+) -> SeamResult<Stored<'a>> {
+    match record(seams, component, |p| p.index == *index)? {
+        Some(record) => opened(seams, record),
+        None => Ok(Stored {
+            index: index.clone(),
+            name: bound(),
+            store: Held::Bound(seams.store.as_ref()),
+        }),
+    }
+}
+
+/// The version of `component` whose tag is `tag` found by its record;
+/// where none is, the tag's name resolved in the bound store, absent
+/// naming it where the store holds none.
+pub fn of_tag<'a>(seams: &'a Seams, component: &Component, tag: &str) -> SeamResult<Stored<'a>> {
+    match record(seams, &component.name, |p| p.tag == tag)? {
+        Some(record) => opened(seams, record),
+        None => resolved(seams, &version_name(&component.name, tag)),
+    }
+}

@@ -12,7 +12,7 @@ use serde_json::json;
 use timber_seams::{
     artifact_name, cache_name, canonical, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
     Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Source, Store, Stores, Version,
-    Why, CACHE,
+    Why, BOUND, CACHE,
 };
 
 use crate::{Fake, NOW, PROFILE};
@@ -315,7 +315,8 @@ impl Store for FakeStore {
 
 /// The opener of the stores a version's record names, in memory: each
 /// store by the name a record keeps it under, the binding's own store as
-/// [`PROFILE`] and every other a test adds by its name, answering as that
+/// [`PROFILE`] and as [`BOUND`], the core's name of the bound store, and
+/// every other a test adds by its name, answering as that
 /// name; a name it holds no store of answered unreadable naming it
 /// (a-published-version-stays-where-it-was-published). Every clone is a
 /// view of the same stores.
@@ -326,11 +327,12 @@ pub struct FakeStores {
 
 impl FakeStores {
     /// The opener holding `own`, the binding's own store, as
-    /// [`PROFILE`].
+    /// [`PROFILE`] and [`BOUND`].
     pub fn new(own: FakeStore) -> Self {
         let stores = FakeStores {
             stores: Rc::new(RefCell::new(BTreeMap::new())),
         };
+        stores.bind(BOUND, own.clone());
         stores.bind(PROFILE, own);
         stores
     }

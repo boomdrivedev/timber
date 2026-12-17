@@ -133,7 +133,7 @@ change's deltas are written already.
 
 ## 3. Each version read where its record names
 
-- [ ] 3.1 Add `crates/timber-core/src/stored.rs`, as design 6 says.
+- [x] 3.1 Add `crates/timber-core/src/stored.rs`, as design 6 says.
   - It has `Stored { index, name, store }`, and `of_version`, `of_index`
     and `of_tag` over `seams.drive_store.published(component)` and
     `seams.stores`.

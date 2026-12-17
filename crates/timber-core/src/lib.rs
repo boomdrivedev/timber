@@ -81,6 +81,7 @@ pub mod repair;
 pub mod served;
 pub mod shared;
 pub mod status;
+pub mod stored;
 pub mod verify;
 pub mod version;
 
