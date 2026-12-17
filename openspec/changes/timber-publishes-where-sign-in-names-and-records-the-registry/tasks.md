@@ -152,7 +152,7 @@ change's deltas are written already.
   - Specs: `version-stores`, "A version is read in the store its record
     names" and "A version with no record is read as its drive allows".
   - Check: `devenv shell -- moon run core:test-files -- --test core stored::`.
-- [ ] 3.2 Make `check::Judging::read` read the version through `stored`.
+- [x] 3.2 Make `check::Judging::read` read the version through `stored`.
   - `Subject::Named` goes through `of_version`, and `Subject::At`
     through `of_index`.
   - Where the record's store answers the index absent, a move is

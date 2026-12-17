@@ -18,12 +18,13 @@
 use serde::Serialize;
 use serde_json::Value;
 use timber_seams::{
-    version_name, Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind,
-    Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Held, Manifest, Moved,
+    Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, Component,
+    ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Held, Manifest, Moved,
     NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, Seams, SignerId, Source, Unbuilt, Version, Why, REPOSITORY_COMPONENT,
 };
 
+use crate::stored::{self, Stored};
 use crate::verify::tell_run;
 use crate::{merged, policy_at, tell, History, Landed, Provenance, BOUND, LOCAL};
 
@@ -543,6 +544,11 @@ pub struct Judging {
     pub version: Version,
     pub revision: Revision,
     pub index: Digest,
+    /// The store the version was read in: the one its record names, as
+    /// the record keeps it, or the bound store, named [`BOUND`], for a
+    /// version no record names
+    /// (a-published-version-stays-where-it-was-published).
+    pub store: Source,
     pub policy_at: Revision,
     each_version: Vec<RequiredClaim>,
     on_index: Vec<Envelope>,
@@ -564,6 +570,25 @@ pub struct Asked<'a> {
     pub counted: &'a [Digest],
 }
 
+/// The index `stored` found, read in its store: where the store a record
+/// names answers it absent, refused [`Why::Unserved`] naming that store
+/// and the index, since the store no longer serves the version its record
+/// names (a-published-version-stays-where-it-was-published); the bound
+/// store's own answer otherwise.
+pub fn served(stored: &Stored<'_>) -> SeamResult<Held> {
+    match stored.store().read(&stored.index) {
+        Err(SeamError::Absent(_)) if stored.recorded() => Err(SeamError::refused(
+            &stored.name,
+            Why::Unserved {
+                store: stored.name.profile.clone(),
+                index: stored.index.clone(),
+            },
+            None,
+        )),
+        read => read,
+    }
+}
+
 /// What `asked` names judged under the policy for `channel`, in this
 /// order: the version's name resolved where it is named, its tag's
 /// revision landed, the claims each version requires read at the head,
@@ -583,9 +608,15 @@ pub fn judge(
 
 impl Judging {
     /// What `asked` names read for judging at its landed head: the
-    /// version's name resolved in the store first where it is
-    /// named, absent naming its tag where the store holds none
-    /// (every-act-resolves-a-name-to-a-digest-first); the tag's revision
+    /// version's index taken from its record first, the version by its
+    /// version where it is named and by its index otherwise, and read in
+    /// the store the record names; where no record names it, its name
+    /// resolved in the bound store where it is named, absent naming its
+    /// tag where the store holds none, and the index as given otherwise
+    /// (every-act-resolves-a-name-to-a-digest-first,
+    /// a-published-version-stays-where-it-was-published); a recorded
+    /// store that serves no such index refused [`Why::Unserved`] naming
+    /// the store and the index; the tag's revision
     /// found from the head and landed on `branch`, refused naming both
     /// otherwise (publish-refuses-a-revision-that-has-not-landed); the
     /// claims each version requires read at the head, never at the
@@ -605,10 +636,11 @@ impl Judging {
             Subject::Named(version) | Subject::At(Moved { version, .. }) => version,
         };
         let tag = format!("{}{}", component.prefix, version);
-        let index = match subject {
-            Subject::Named(_) => seams.store.resolve(&version_name(&component.name, &tag))?,
-            Subject::At(moved) => moved.index.clone(),
+        let stored = match subject {
+            Subject::Named(version) => stored::of_version(seams, component, version)?,
+            Subject::At(moved) => stored::of_index(seams, &component.name, &moved.index)?,
         };
+        let index = stored.index.clone();
         let head = at_head.revision();
         let revision = history
             .tags(at_head, &component.prefix)?
@@ -627,17 +659,17 @@ impl Judging {
             Err(SeamError::Absent(_)) => Vec::new(),
             Err(not) => return Err(not),
         };
-        let Held::Manifest(Manifest::Index(meta)) = seams.store.read(&index)? else {
+        let Held::Manifest(Manifest::Index(meta)) = served(&stored)? else {
             return Err(SeamError::unreadable(
                 &Source::new(Seam::Store, BOUND),
                 format!("{index} as an index"),
                 Some(format!("{index} holds no index")),
             ));
         };
-        let on_index = seams.store.claims_of(&index)?;
+        let on_index = stored.store().claims_of(&index)?;
         let mut artifacts = Vec::new();
         for artifact in meta.artifacts() {
-            let claims = seams.store.claims_of(&artifact.digest)?;
+            let claims = stored.store().claims_of(&artifact.digest)?;
             let made = made(
                 seams,
                 &each_version,
@@ -653,6 +685,7 @@ impl Judging {
             version: version.clone(),
             revision,
             index,
+            store: stored.name.clone(),
             policy_at: head.clone(),
             each_version,
             on_index,

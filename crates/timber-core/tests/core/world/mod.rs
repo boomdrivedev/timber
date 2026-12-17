@@ -384,10 +384,12 @@ impl World {
     /// Fakes as the world first bound them: the head landed on `main`,
     /// every output built and passing, the host's identity at hand,
     /// signing as main's CI job does in a run on `main`, both ecosystems
-    /// bound, and the world's declarations the policy's; nothing asked of
-    /// them yet.
+    /// bound, the world's declarations the policy's, and the bound store
+    /// opened for a record naming [`store`], the store the world's publishes
+    /// record; nothing asked of them yet.
     pub fn fakes_alike(&self) -> Fakes {
         let mut fakes = Fakes::new();
+        fakes.stores.bind(&store().profile, fakes.store.clone());
         fakes.policy.declares(self.declared.clone());
         fakes.landing.land(&self.main, &self.head);
         fakes.signer.hold(&SignerId::new(HOST));

@@ -109,7 +109,15 @@ struct Two {
 /// the policy for `stable` requiring both, and the host's signer holding
 /// the gate's identity.
 fn two() -> Two {
+    two_recorded_as(&world::store().profile)
+}
+
+/// [`two`], each publish recorded as made into the store `name`, which
+/// the fakes open as their bound store, where the bytes went.
+fn two_recorded_as(name: &str) -> Two {
     let world = World::new();
+    world.fakes.stores.bind(name, world.fakes.store.clone());
+    let recorded = timber_seams::Source::new(Seam::Store, name);
     world.fakes.landing.land(&world.main, &world.start);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
@@ -124,10 +132,15 @@ fn two() -> Two {
     }
     let at_start = timber_core::Ask {
         revision: world.start.clone(),
+        store: recorded.clone(),
+        ..world.ask_for("lib")
+    };
+    let at_head = timber_core::Ask {
+        store: recorded,
         ..world.ask_for("lib")
     };
     let first = index_of(&world.publish_one(&at_start).unwrap(), "0.1.0");
-    let second = index_of(&world.publish_one(&world.ask_for("lib")).unwrap(), "0.2.0");
+    let second = index_of(&world.publish_one(&at_head).unwrap(), "0.2.0");
     for index in [&first, &second] {
         attach(&world, index, GATE, ClaimKind::Acceptance, json!({}));
         attach(
@@ -1268,8 +1281,8 @@ fn after_first(reporters: Vec<NamedSigner>) -> Required {
 }
 
 /// The one check of a move judging `required` of 0.2.0 at `index` over
-/// `store`, as read from a chain, with no name resolved: the claims that
-/// satisfied it.
+/// `store`, bound and opened for the store the world's record names, as
+/// read from a chain, with no name resolved: the claims that satisfied it.
 fn judged_at(
     world: &World,
     store: &FakeStore,
@@ -1278,6 +1291,9 @@ fn judged_at(
 ) -> SeamResult<Vec<Digest>> {
     let mut seams = world.fakes.seams();
     seams.store = Box::new(store.clone());
+    let stores = timber_fakes::FakeStores::new(store.clone());
+    stores.bind(&crate::world::store().profile, store.clone());
+    seams.stores = Box::new(stores);
     let history = world.history();
     let at_head = timber_core::Landed::check(seams.landing.as_ref(), &world.main, &world.head)?;
     let component = world
@@ -2127,4 +2143,107 @@ fn an_attached_move_by_an_approver_of_the_head_alone_counts_for_nothing() {
     }
     refused_waiting(&world, answer);
     assert_eq!(appended(&world), 0, "the drive store was appended to");
+}
+
+// Requirement: A promotion finds its channel and its version's record first
+// Requirement: A recorded store that no longer serves the version refuses it
+
+/// The fakes as one binding whose bound store is `second`, a store of its
+/// own holding nothing, the record's store opened as `stores` opens it.
+fn bound_to_second(world: &World, second: &FakeStore) -> timber_seams::Seams {
+    let mut seams = world.fakes.seams();
+    seams.store = Box::new(second.clone());
+    seams
+}
+
+/// Whether `store` was asked to read a version to judge it since
+/// `before`: its index, or a version's name resolved. The claims the
+/// store holds beside an index are asked as a later claim is attached,
+/// which is the store's the record names, as a move's own claim's
+/// scenarios say.
+fn read_a_version(store: &FakeStore, before: usize) -> bool {
+    store.calls()[before..].iter().any(|c| match c.op {
+        StoreOp::Read => true,
+        StoreOp::Resolve => c.given["name"]
+            .as_str()
+            .is_some_and(|name| name.contains("-v")),
+        _ => false,
+    })
+}
+
+/// The digests whose claims `store` was asked for since `before`.
+fn claims_asked(store: &FakeStore, before: usize) -> Vec<Digest> {
+    store.calls()[before..]
+        .iter()
+        .filter(|c| c.op == StoreOp::ClaimsOf)
+        .map(|c| serde_json::from_value(c.given["digest"].clone()).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_persons_move_to_a_version_recorded_in_first_reads_its_claims_in_first_alone() {
+    let Two { world, first, .. } = two_recorded_as("first");
+    let second = FakeStore::named("second");
+    let seams = bound_to_second(&world, &second);
+    let before = world.fakes.store.calls().len();
+    let answer = world::person_moves(&seams, &world.history(), &ask(to("0.1.0")), world::CHUCK);
+    claim_of(answer);
+    assert!(
+        claims_asked(&world.fakes.store, before).contains(&first),
+        "0.1.0's claims were not read in first"
+    );
+    assert!(
+        !read_a_version(&second, 0),
+        "second was asked of 0.1.0: {:?}",
+        second.calls()
+    );
+}
+
+#[test]
+fn a_signed_move_judges_its_index_in_the_store_the_indexs_record_names() {
+    let Two { world, second, .. } = two_recorded_as("first");
+    let asked_move = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let signed = world::signed_move(&asked_move, world::CHUCK);
+    let bound = FakeStore::named("second");
+    let before = world.fakes.store.calls().len();
+    claim_of(record_signed(
+        &bound_to_second(&world, &bound),
+        &world.history(),
+        &RecordAsk {
+            branch: Branch::new("main"),
+            envelope: signed,
+            at: AT,
+        },
+    ));
+    assert!(
+        claims_asked(&world.fakes.store, before).contains(&second),
+        "the signed move's index was not judged in first"
+    );
+    assert!(!read_a_version(&bound, 0), "{:?}", bound.calls());
+}
+
+#[test]
+fn a_move_whose_recorded_store_serves_no_index_is_refused_naming_both_and_recorded() {
+    let Two { world, second, .. } = two_recorded_as("first");
+    let emptied = FakeStore::named("first");
+    let mut seams = world.fakes.seams();
+    let stores = timber_fakes::FakeStores::new(world.fakes.store.clone());
+    stores.bind("first", emptied.clone());
+    seams.stores = Box::new(stores);
+    let (before, refusals) = (
+        counts(&world),
+        world.fakes.drive_store.refusals_recorded().len(),
+    );
+    let answer = world::person_moves(&seams, &world.history(), &ask(to("0.2.0")), world::CHUCK);
+    let words = answer.as_ref().map(drop).unwrap_err().to_string();
+    assert_eq!(
+        refused(answer),
+        Why::Unserved {
+            store: "first".into(),
+            index: second.clone(),
+        }
+    );
+    assert!(words.contains("first"), "{words}");
+    assert!(words.contains(&second.to_string()), "{words}");
+    nothing_appended(&world, before, refusals);
 }
