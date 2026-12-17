@@ -147,6 +147,7 @@ fn kept() -> Kept {
             approvers: vec![],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: AgentRules::default(),
         },

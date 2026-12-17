@@ -606,3 +606,27 @@ mod group {
         assert_eq!(inapplicable, ["converged and reported"], "{report}");
     }
 }
+
+// Requirement: A target answers the credentials its installation names
+
+/// An attic cache names no credential of the host's: attic reads its own
+/// token on the host. A Cachix cache answers its `credential`. Neither
+/// opens a file or runs a program (timber-keeps-no-credential).
+#[test]
+fn credentials_of_an_attic_cache_are_none() {
+    let target = NixCache::new(
+        Box::new(OneStore(FakeStore::new())),
+        &Credentials::default(),
+    );
+    let attic = cache(json!({ "attic": "fleet:site", "closures": ["site"] }));
+    assert_eq!(target.credentials(&attic), Ok(vec![]));
+    let cachix = cache(json!({
+        "cachix": "boomdrive",
+        "credential": "cachix-boomdrive",
+        "closures": ["site"],
+    }));
+    assert_eq!(
+        target.credentials(&cachix),
+        Ok(vec![CredentialName::new("cachix-boomdrive")])
+    );
+}

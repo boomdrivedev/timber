@@ -1559,7 +1559,7 @@ made (30).
 #### Scenario: Judged by the claims, the landing and the policy alone
 
 - **WHEN** a move of `beta` to a version is checked
-- **THEN** the fake store is asked for the index and the claims on each digest and never for an artifact's bytes, and no seam but the landing, the policy, the store and the signer is asked
+- **THEN** the fake store is asked for the index and the claims on each digest and never for an artifact's bytes, the fake drive store is asked for the version's record alone, and no other seam but the landing, the policy and the signer is asked
 
 #### Scenario: One artifact wanting refuses the version
 
@@ -1573,7 +1573,7 @@ made (30).
 
 #### Scenario: Each artifact by its making
 
-- **WHEN** the claims each version requires ask the landing's verdict of built artifacts alone and the publisher's provenance of every artifact, a version's notes carry that provenance and no verdict, and a move to the version is checked, then checked again over a store that answers no claim of the notes' provenance
+- **WHEN** the claims each version requires ask the landing's verdict of built artifacts alone and the publisher's provenance of every artifact, a version's notes carry that provenance and no verdict, and a move to the version is checked, then checked again where the store that the version's record names answers no claim of the notes' provenance
 - **THEN** the first check counts the version, and the second is refused naming the notes and the publisher's provenance
 
 #### Scenario: An independent rebuild
@@ -2306,3 +2306,16 @@ cite 136.
 
 - **WHEN** the rig declares `cache`, following `beta`, its agents' acts `auto`; `stage`, following `beta`, its agents' acts `manual`, waiting on `@ops`, with the access `30m`; and `prod`, manual and following `stable`, approved by `@release`, writing no rules for agents' acts, at a landed revision
 - **THEN** installations answers `cache` with its agents' acts `auto`, naming no approver and no access; `stage` with its agents' acts `manual`, waiting on `@ops`, with the access `30m`; and `prod` with its agents' acts `manual`, waiting on `@release`, with no access
+
+### Requirement: The policy's group holds each installation's setup
+
+The policy's group SHALL hold a policy to carrying each installation's
+setup as declared, its rig declaring at a landed revision one
+installation applied in CI with one setup, one with two setups in the
+order of their install, and one applied in CI naming none, over the
+fake policy and over the policy file; its scenario SHALL cite 136.
+
+#### Scenario: Three installations' setups
+
+- **WHEN** the rig declares `cache`, following `beta`, applied by the CI service `github-actions` with the setup `proto`; `stage`, following `beta`, applied by the CI service `github-actions` with the setup `mise` and then `proto`; and `prod`, manual and following `stable`, applied by the CI service `github-actions` and naming no setup, at a landed revision
+- **THEN** installations answers `cache` with the setup `proto`, `stage` with the setup `mise` and then `proto`, and `prod` naming no setup

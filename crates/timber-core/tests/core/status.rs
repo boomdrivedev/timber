@@ -16,8 +16,8 @@ use timber_fakes::{DriveStoreOp, FakeSigner, Fault, LandingOp, StoreOp, Times, N
 use timber_seams::{
     AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
     DriveStore, Envelope, Held, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
-    Required, Revision, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Source, Store,
-    TargetProfile, Version, Why,
+    Required, Revision, Satisfied, Seam, SeamError, SeamResult, SetupName, Signer, SignerId,
+    Source, Store, TargetProfile, Version, Why,
 };
 
 fn entry(component: &str, version: &str, revision: &str) -> Publish {
@@ -738,6 +738,7 @@ fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approve
                 .collect(),
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: timber_seams::AgentRules::default(),
         },
@@ -756,6 +757,7 @@ fn declares_applied_by(world: &World, name: &str, channel: &ChannelId, applied_b
             approvers: vec![],
             target: None,
             applied_by: Some(applied_by),
+            setup: vec![],
             address: None,
             agents: timber_seams::AgentRules::default(),
         },
@@ -849,6 +851,53 @@ fn status_carries_what_runs_each_installations_apply() {
         "{json}"
     );
     assert!(named("desk").get("applied_by").is_none(), "{json}");
+}
+
+/// Status carries each installation's setup as the policy answers it,
+/// read from the policy alone, and reaches nothing it names
+/// (an-installation-applied-in-ci-names-its-setup).
+#[test]
+fn status_carries_each_installations_setup() {
+    let mut world = World::new();
+    let production = world.fakes.target(&TargetProfile::new("fake"));
+    declare(&world, &stable(), None);
+    world.fakes.policy.declares_at(
+        &world.history().head(&world.main).unwrap(),
+        timber_seams::DeclaredInstallation {
+            name: inst("srv"),
+            channel: stable(),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: Some(AppliedBy::Ci("github-actions".into())),
+            setup: vec![SetupName::new("proto")],
+            address: None,
+            agents: timber_seams::AgentRules::default(),
+        },
+    );
+    declares(&world, "desk", &stable(), false, &[]);
+
+    let answer = asked(&world, &ask(&world));
+    assert_eq!(one(&answer, "srv").setup, vec![SetupName::new("proto")]);
+    assert_eq!(one(&answer, "desk").setup, Vec::<SetupName>::new());
+    assert!(production.calls().is_empty(), "status asked the target");
+    let json = serde_json::to_value(&answer).unwrap();
+    let installations = &json["installations"]["value"]["installations"];
+    let named = |name: &str| {
+        installations
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["installation"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {json}"))
+            .clone()
+    };
+    assert_eq!(
+        named("srv")["setup"],
+        serde_json::json!(["proto"]),
+        "{json}"
+    );
+    assert!(named("desk").get("setup").is_none(), "{json}");
 }
 
 /// Each channel carries the installations its followers see as the

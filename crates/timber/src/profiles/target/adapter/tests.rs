@@ -655,3 +655,36 @@ mod group {
         .assert();
     }
 }
+
+// Requirement: A target answers the credentials its installation names
+
+/// A target over a definition that takes credentials answers the host's
+/// name of each its installation's `credentials` maps a variable to, in
+/// order by name; over one that takes none, a table naming credentials
+/// is unreadable as desired is (timber-keeps-no-credential).
+#[test]
+fn credentials_are_the_installations_map_in_order() {
+    let world = World::new(&format!("credentials = \"value\"\n{READS}"));
+    let installation = installation(json!({
+        "state": "the-state",
+        "credentials": {
+            "CLOUDFLARE_API_TOKEN": "cf-production",
+            "AWS_SHARED_CREDENTIALS_FILE": "aws-staging",
+        },
+    }));
+    assert_eq!(
+        world.target.credentials(&installation),
+        Ok(vec![
+            CredentialName::new("aws-staging"),
+            CredentialName::new("cf-production"),
+        ])
+    );
+    assert_eq!(world.target.credentials(&production()), Ok(vec![]));
+
+    let none = World::new(READS);
+    let head = || Ok(index(1));
+    assert_eq!(
+        unread(none.target.credentials(&installation)),
+        unread(none.target.desired(&installation, &head))
+    );
+}

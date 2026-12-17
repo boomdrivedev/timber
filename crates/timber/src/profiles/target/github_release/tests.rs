@@ -55,6 +55,24 @@ fn github() -> Installation {
     installation("github", table(&[LINUX, DARWIN]))
 }
 
+/// The table attaching the outputs `assets` to a GitHub Action's release,
+/// setting `draft = true`.
+fn draft_table(assets: &[&str]) -> Value {
+    json!({ "credential": CREDENTIAL, "assets": assets, "draft": true })
+}
+
+/// `action`, a GitHub Action's release carrying the Linux and Darwin
+/// binaries, its table setting `draft = true`.
+fn action() -> Installation {
+    installation("action", draft_table(&[LINUX, DARWIN]))
+}
+
+/// The commit version `version` of the component was published from, one
+/// of its own.
+fn commit(version: &str) -> String {
+    format!("{:0<40}", version.replace('.', ""))
+}
+
 /// The tag version `version` of the component was claimed under.
 fn tag(version: &str) -> String {
     format!("v{version}")
@@ -250,6 +268,18 @@ impl World {
     fn version(&self, version: &str) -> Verified {
         let verified = self.publish(Publishing::of(version));
         self.github.holds_tag(verified.tag(), REVISION);
+        verified
+    }
+
+    /// Version `version` of the component published from a commit of its
+    /// own, [`commit`]'s, and GitHub holding its tag there.
+    fn version_at(&self, version: &str) -> Verified {
+        let commit = commit(version);
+        let verified = self.publish(Publishing {
+            revision: Some(&commit),
+            ..Publishing::of(version)
+        });
+        self.github.holds_tag(verified.tag(), &commit);
         verified
     }
 }
@@ -539,6 +569,177 @@ mod reads {
     }
 }
 
+mod draft_reads {
+    //! Requirements: A draft table's current is the version that its
+    //! highest major version tag names; A draft table's current is unread
+    //! where no major version tag names a version; A draft table's report
+    //! is the version that v<major> names and when its release was
+    //! updated.
+
+    use super::*;
+
+    /// What a draft table's current answers unread, once it names what
+    /// `action` runs; its words.
+    fn unread_current(world: &World) -> String {
+        let (what, said) = unreadable(world.target.current(&action()));
+        assert_eq!(what, "what installation action of flume runs");
+        said
+    }
+
+    #[test]
+    fn draft_current_after_a_converged_apply_answers_the_index() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        world.target.apply(&action(), &verified).unwrap();
+        assert_eq!(
+            world.target.current(&action()),
+            Ok(verified.index().clone())
+        );
+        let asked = world.github.asked();
+        assert_eq!(asked.last(), Some(&Asked::Tags), "{asked:?}");
+    }
+
+    #[test]
+    fn draft_current_of_two_majors_answers_the_highest() {
+        let world = World::new();
+        world.version_at("1.5.0");
+        let second = world.version_at("2.0.0");
+        world.github.holds_major("v1", &commit("1.5.0"));
+        world.github.holds_major("v2", &commit("2.0.0"));
+        assert_eq!(world.target.current(&action()), Ok(second.index().clone()));
+        // By number, not by the names' order.
+        let tenth = world.version_at("10.0.0");
+        world.github.holds_major("v10", &commit("10.0.0"));
+        assert_eq!(world.target.current(&action()), Ok(tenth.index().clone()));
+    }
+
+    #[test]
+    fn draft_current_with_no_major_tag_is_unread_naming_the_repository() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        // Neither a leading zero nor a suffix makes a major version tag.
+        world.github.holds_tag("v01", &commit("1.4.0"));
+        world.github.holds_tag("v1-rc", &commit("1.4.0"));
+        let said = unread_current(&world);
+        assert!(
+            said.starts_with("github.com/boomdrivedev/flume holds no major version tag"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_current_of_a_major_tag_made_by_hand_is_unread_naming_it_and_the_commit() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        let elsewhere = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d";
+        world.github.holds_major("v1", elsewhere);
+        let said = unread_current(&world);
+        assert!(
+            said.starts_with(&format!(
+                "github.com/boomdrivedev/flume holds the major version tag v1 at {elsewhere}, \
+                 where no version 1 of flume that the drive store records or the store \
+                 holds is tagged"
+            )),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_current_of_a_version_of_another_major_at_the_commit_is_unread() {
+        let world = World::new();
+        world.version_at("2.0.0");
+        world.github.holds_major("v1", &commit("2.0.0"));
+        let said = unread_current(&world);
+        assert!(
+            said.contains(
+                "where no version 1 of flume that the drive store records or the store \
+                 holds is tagged"
+            ),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_report_answers_the_index_and_its_releases_updated_at() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        world.target.apply(&action(), &verified).unwrap();
+        let draft = world.github.release_of("v1.4.0").unwrap();
+        assert!(draft.draft);
+        let when = "2026-12-17T10:00:00Z";
+        world.github.holds_release("v1.4.0", draft.updated(when));
+        assert_eq!(
+            world.target.report(&action()),
+            Ok(Running {
+                digest: verified.index().clone(),
+                converged_at: when.into(),
+            })
+        );
+        let ran = world.github.ran();
+        assert_eq!(ran[ran.len() - 2..], ["tags", "releases"]);
+    }
+
+    #[test]
+    fn draft_report_of_a_version_with_no_release_is_unread_naming_its_tag() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        world.github.holds_major("v1", &commit("1.4.0"));
+        let (what, said) = unreadable(world.target.report(&action()));
+        assert_eq!(what, "when installation action of flume converged");
+        assert!(
+            said.starts_with("github.com/boomdrivedev/flume holds no release of the tag v1.4.0"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_report_of_a_release_with_no_updated_at_is_unread_naming_its_tag() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        world.github.holds_major("v1", &commit("1.4.0"));
+        world
+            .github
+            .holds_release("v1.4.0", Held::of("v1.4.0", &notes("1.4.0"), true));
+        let (what, said) = unreadable(world.target.report(&action()));
+        assert_eq!(what, "when installation action of flume converged");
+        assert!(
+            said.starts_with("GitHub answered the release of the tag v1.4.0 with no updated_at"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_report_where_current_is_unread_is_unread_with_its_reason() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        let current = world.target.current(&action());
+        assert!(current.is_err(), "{current:?}");
+        assert_eq!(
+            world.target.report(&action()),
+            current.map(|_| unreachable!())
+        );
+        assert!(!world.github.ran().contains(&"releases"));
+    }
+
+    #[test]
+    fn draft_current_of_several_versions_at_the_commit_is_unread_naming_each() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        let at = commit("1.4.0");
+        world.publish(Publishing {
+            revision: Some(&at),
+            ..Publishing::of("1.4.1")
+        });
+        world.github.holds_tag("v1.4.1", &at);
+        world.github.holds_major("v1", &at);
+        let said = unread_current(&world);
+        assert!(
+            said.contains("several versions 1 of flume are tagged, v1.4.0, v1.4.1"),
+            "{said}"
+        );
+    }
+}
+
 mod refusals {
     //! Requirements: The release is the checkout's repository's; Apply
     //! reads the notes and the assets by digest; Apply releases only the
@@ -622,19 +823,33 @@ mod refusals {
 
     #[test]
     fn a_tag_at_another_revision_is_refused_naming_it_and_both_revisions() {
-        let world = World::new();
-        let verified = world.publish(Publishing::of("0.31.0"));
-        let other = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d";
-        world.github.holds_tag("v0.31.0", other);
-        let said = refused_after(&world, &verified, &["tag"]);
-        assert_eq!(
-            said,
-            format!(
-                "github.com/boomdrivedev/flume holds the tag v0.31.0 at {other}, and the index \
-                 of version 0.31.0 names the revision {REVISION}"
-            )
-        );
-        assert!(world.github.release_of("v0.31.0").is_none());
+        for installation in [github(), action()] {
+            let world = World::new();
+            let verified = world.publish(Publishing::of("0.31.0"));
+            let other = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d";
+            world.github.holds_tag("v0.31.0", other);
+            let said = refused_said(world.target.apply(&installation, &verified));
+            assert_eq!(world.github.ran(), ["tag"], "{said}");
+            assert_eq!(
+                said,
+                format!(
+                    "github.com/boomdrivedev/flume holds the tag v0.31.0 at {other}, and the \
+                     index of version 0.31.0 names the revision {REVISION}"
+                )
+            );
+            assert!(world.github.release_of("v0.31.0").is_none());
+            // No tag is made or moved, v<major> among them.
+            assert!(
+                !world
+                    .github
+                    .ran()
+                    .iter()
+                    .any(|op| ["reference", "set"].contains(op)),
+                "{:?}",
+                world.github.ran()
+            );
+            assert_eq!(world.github.major("v0"), None);
+        }
     }
 }
 
@@ -819,6 +1034,16 @@ mod applies {
             notes("0.30.0")
         );
         assert_eq!(world.target.current(&github()), Ok(earlier.index().clone()));
+        // A table without draft makes or moves no tag.
+        assert!(
+            !world
+                .github
+                .ran()
+                .iter()
+                .any(|op| ["reference", "set"].contains(op)),
+            "{:?}",
+            world.github.ran()
+        );
     }
 
     #[test]
@@ -848,6 +1073,213 @@ mod applies {
     }
 }
 
+mod draft_applies {
+    //! Requirements: The table's draft holds an Action's release; A draft
+    //! table's apply leaves the release as a person left it; A draft
+    //! table's apply sets v<major> to the version's commit.
+
+    use super::*;
+
+    #[test]
+    fn draft_apply_of_a_first_version_leaves_a_draft_with_its_assets_unmarked() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        assert_eq!(world.target.apply(&action(), &verified), Ok(()));
+        let release = world.github.release_of("v1.4.0").unwrap();
+        assert!(release.draft && !release.prerelease, "{release:?}");
+        assert_eq!(release.title, "v1.4.0");
+        assert_eq!(release.notes, notes("1.4.0"));
+        assert_eq!(
+            release.assets.keys().collect::<Vec<_>>(),
+            [DARWIN, LINUX],
+            "{release:?}"
+        );
+        assert!(!world.github.published("v1.4.0"));
+        assert_eq!(world.github.latest_tag(), None);
+    }
+
+    #[test]
+    fn draft_apply_leaves_a_release_a_person_published_as_they_left_it() {
+        // Marked latest by the person, or another release marked latest.
+        for latest in ["v1.4.0", "v1.3.0"] {
+            let world = World::new();
+            let verified = world.version_at("1.4.0");
+            let mut theirs = Held::of("v1.4.0", "edited by hand", false)
+                .with(LINUX, &binary(LINUX, "1.4.0"))
+                .with(DARWIN, &binary(DARWIN, "1.4.0"));
+            theirs.title = "Version 1.4.0".into();
+            world.github.holds_release("v1.4.0", theirs);
+            world.github.marks_latest(latest);
+            assert_eq!(world.target.apply(&action(), &verified), Ok(()), "{latest}");
+            let release = world.github.release_of("v1.4.0").unwrap();
+            assert!(world.github.published("v1.4.0"), "{latest}: {release:?}");
+            assert!(!release.prerelease, "{latest}: {release:?}");
+            assert_eq!(world.github.latest_tag().as_deref(), Some(latest));
+            assert_eq!(release.title, "v1.4.0", "{latest}");
+            assert_eq!(release.notes, notes("1.4.0"), "{latest}");
+            assert!(!world.github.ran().contains(&"publish"), "{latest}");
+        }
+    }
+
+    #[test]
+    fn draft_apply_makes_the_major_tag_where_github_holds_none() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        world.target.apply(&action(), &verified).unwrap();
+        assert_eq!(world.github.major("v1"), Some(commit("1.4.0")));
+        let asked = world.github.asked();
+        assert_eq!(
+            asked[asked.len() - 2..],
+            [
+                Asked::Reference("v1".into()),
+                Asked::Set {
+                    tag: "v1".into(),
+                    before: None,
+                    after: commit("1.4.0"),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn draft_apply_moves_the_major_tag_back_within_a_major() {
+        let world = World::new();
+        let earlier = world.version_at("1.4.0");
+        world.version_at("1.5.0");
+        world.github.holds_major("v1", &commit("1.5.0"));
+        world.target.apply(&action(), &earlier).unwrap();
+        assert_eq!(world.github.major("v1"), Some(commit("1.4.0")));
+        assert!(world.github.asked().contains(&Asked::Set {
+            tag: "v1".into(),
+            before: Some(commit("1.5.0")),
+            after: commit("1.4.0"),
+        }));
+        // The versions' own tags stay where their publishes pushed them.
+        assert_eq!(world.github.major("v1.4.0"), Some(commit("1.4.0")));
+        assert_eq!(world.github.major("v1.5.0"), Some(commit("1.5.0")));
+    }
+
+    #[test]
+    fn draft_apply_of_another_major_leaves_the_major_tag_where_it_is() {
+        let world = World::new();
+        world.version_at("1.5.0");
+        world.github.holds_major("v1", &commit("1.5.0"));
+        let next = world.version_at("2.0.0");
+        world.target.apply(&action(), &next).unwrap();
+        assert_eq!(world.github.major("v2"), Some(commit("2.0.0")));
+        assert_eq!(world.github.major("v1"), Some(commit("1.5.0")));
+        assert!(!world
+            .github
+            .asked()
+            .contains(&Asked::Reference("v1".into())));
+    }
+
+    #[test]
+    fn draft_apply_at_the_major_tags_commit_sets_nothing() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        world.github.holds_major("v1", &commit("1.4.0"));
+        world.target.apply(&action(), &verified).unwrap();
+        assert_eq!(world.github.ran().last(), Some(&"reference"));
+        assert!(!world.github.ran().contains(&"set"));
+        assert_eq!(world.github.major("v1"), Some(commit("1.4.0")));
+    }
+
+    #[test]
+    fn draft_apply_whose_major_tag_moved_after_its_read_is_unreadable_and_tries_no_second_move() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        world.github.holds_major("v1", &commit("1.5.0"));
+        world.github.moves_after_read("v1", &commit("1.6.0"));
+        let (_, said) = unreadable(world.target.apply(&action(), &verified));
+        assert_eq!(
+            said,
+            format!(
+                "GraphQL: Expected refs/tags/v1 to point to {}, and it does not (updateRefs)",
+                commit("1.5.0")
+            )
+        );
+        let sets = world.github.ran().iter().filter(|op| **op == "set").count();
+        assert_eq!(sets, 1, "{:?}", world.github.ran());
+        assert_eq!(world.github.major("v1"), Some(commit("1.6.0")));
+    }
+
+    #[test]
+    fn draft_apply_runs_its_steps_in_order() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        world.target.apply(&action(), &verified).unwrap();
+        assert_eq!(
+            world.github.ran(),
+            [
+                "tag",
+                "release",
+                "create",
+                "upload",
+                "write",
+                "reference",
+                "set"
+            ]
+        );
+    }
+
+    #[test]
+    fn draft_apply_of_a_table_that_does_not_write_draft_publishes_marked_latest() {
+        let unwritten = installation("github", table(&[LINUX, DARWIN]));
+        let mut written = table(&[LINUX, DARWIN]);
+        written["draft"] = json!(false);
+        for installation in [unwritten, installation("github", written)] {
+            let world = World::new();
+            let verified = world.version_at("1.4.0");
+            world.target.apply(&installation, &verified).unwrap();
+            assert_eq!(
+                world.github.ran(),
+                ["tag", "release", "create", "upload", "publish"],
+                "{installation:?}"
+            );
+            assert!(world.github.published("v1.4.0"));
+            assert_eq!(world.github.latest_tag().as_deref(), Some("v1.4.0"));
+            assert_eq!(world.github.major("v1"), None);
+        }
+    }
+
+    #[test]
+    fn draft_apply_failure_at_each_step_is_the_answer_and_nothing_runs_after() {
+        let words = "HTTP 403: Resource not accessible by personal access token (https://api.github.com/graphql)";
+        let steps = [
+            "tag",
+            "release",
+            "create",
+            "upload",
+            "write",
+            "reference",
+            "set",
+        ];
+        for (at, step) in steps.iter().enumerate() {
+            let world = World::new();
+            let verified = world.version_at("1.4.0");
+            world.github.fails(step, words);
+            let (_, said) = unreadable(world.target.apply(&action(), &verified));
+            assert_eq!(said, words, "{step}");
+            assert_eq!(world.github.ran(), steps[..=at], "{step}");
+            assert_eq!(world.github.major("v1"), None, "{step}");
+            assert!(!world.github.published("v1.4.0"), "{step}");
+        }
+    }
+
+    #[test]
+    fn draft_apply_of_a_version_that_is_no_semantic_version_is_refused_with_nothing_run() {
+        let world = World::new();
+        let verified = world.version_at("nightly");
+        let said = refused_said(world.target.apply(&action(), &verified));
+        assert!(
+            said.starts_with("version nightly is no semantic version"),
+            "{said}"
+        );
+        assert_eq!(world.github.ran(), Vec::<&str>::new());
+    }
+}
+
 mod group {
     //! Requirement: The profile passes the target group.
 
@@ -862,18 +1294,21 @@ mod group {
     const REFUSED: &str = "ghp_revoked";
     const WORDS: &str = "HTTP 401: Bad credentials (https://api.github.com/repos/boomdrivedev/flume/releases/latest)";
 
-    /// The target group's rig over the profile and the scripted GitHub:
-    /// the target holds a marker, the release GitHub marks latest; each
-    /// installation is one of its own over the one repository, the
-    /// unreadable one naming a credential whose token GitHub refuses, and
-    /// the foreign settings add a `token` (timber-keeps-no-credential).
+    /// The target group's rig over the profile and the scripted GitHub,
+    /// each installation's table written by `table`: the target holds a
+    /// marker, the release GitHub marks latest, or `v<major>` for a table
+    /// that sets `draft = true`; each installation is one of its own over
+    /// the one repository, the unreadable one naming a credential whose
+    /// token GitHub refuses, and the foreign settings add a `token`
+    /// (timber-keeps-no-credential).
     struct GithubRig {
         world: World,
+        table: fn(&[&str]) -> Value,
         installations: Cell<u32>,
     }
 
     impl GithubRig {
-        fn new() -> GithubRig {
+        fn new(table: fn(&[&str]) -> Value) -> GithubRig {
             let dir = TempDir::new().unwrap();
             let token = dir.path().join("flume-releases");
             fs::write(&token, format!("{TOKEN}\n")).unwrap();
@@ -884,6 +1319,7 @@ mod group {
             world.github.refuses(REFUSED, WORDS);
             GithubRig {
                 world,
+                table,
                 installations: Cell::new(0),
             }
         }
@@ -933,16 +1369,17 @@ mod group {
         /// The target is pushed to, handed the head at desired, so `head`
         /// is left unread.
         fn installation(&self, _head: Option<&Digest>) -> Installation {
-            self.next(table(&[LINUX, DARWIN]))
+            self.next((self.table)(&[LINUX, DARWIN]))
         }
 
         fn unreadable_installation(&self) -> (Installation, String) {
-            let settings = json!({ "credential": "revoked", "assets": [LINUX] });
+            let mut settings = (self.table)(&[LINUX]);
+            settings["credential"] = json!("revoked");
             (self.next(settings), WORDS.into())
         }
 
         fn foreign_settings(&self) -> (Installation, String) {
-            let mut installation = self.next(table(&[LINUX]));
+            let mut installation = self.next((self.table)(&[LINUX]));
             installation.settings["token"] = json!(TOKEN);
             (installation, "token".into())
         }
@@ -951,7 +1388,7 @@ mod group {
     #[test]
     fn the_target_group_passes_over_the_scripted_github_holding_a_marker() {
         let report = timber_conformance::run(target::GROUP, &target::scenarios(), &|| {
-            Box::new(GithubRig::new()) as Box<dyn TargetRig>
+            Box::new(GithubRig::new(table)) as Box<dyn TargetRig>
         });
         report.assert();
         let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
@@ -961,6 +1398,69 @@ mod group {
             "{report}"
         );
     }
+
+    #[test]
+    fn the_target_group_passes_over_the_scripted_github_holding_a_marker_for_a_draft_table() {
+        let githubs: RefCell<Vec<Scripted>> = RefCell::default();
+        let report = timber_conformance::run(target::GROUP, &target::scenarios(), &|| {
+            let rig = GithubRig::new(draft_table);
+            githubs.borrow_mut().push(rig.world.github.clone());
+            Box::new(rig) as Box<dyn TargetRig>
+        });
+        report.assert();
+        let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
+        assert_eq!(
+            inapplicable,
+            ["applied where no marker is held"],
+            "{report}"
+        );
+        let githubs = githubs.into_inner();
+        assert!(!githubs.is_empty());
+        for github in githubs {
+            assert_eq!(github.published_tags(), Vec::<String>::new());
+        }
+    }
+}
+
+// Requirement: A target answers the credentials its installation names
+
+/// The GitHub release target answers its table's `credential`, read as
+/// its other operations read the table, and opens no file: the host's
+/// `[credentials]` names none here, and gh is never asked
+/// (timber-keeps-no-credential).
+#[test]
+fn credentials_are_the_tables_credential() {
+    let world = World::of(Ok(repository()), &credentials(&[]));
+    let installation = installation(
+        "github",
+        json!({ "credential": "gh-release", "assets": [] }),
+    );
+    assert_eq!(
+        world.target.credentials(&installation),
+        Ok(vec![CredentialName::new("gh-release")])
+    );
+    assert_eq!(world.github.ran(), Vec::<&str>::new(), "gh was asked");
+}
+
+/// A table naming `token` beside its two keys is unreadable naming
+/// `token`, as desired is, and its words hold no token's value
+/// (timber-keeps-no-credential).
+#[test]
+fn credentials_of_a_key_the_target_does_not_read() {
+    let world = World::new();
+    let mut installation = installation(
+        "github",
+        json!({ "credential": "gh-release", "assets": [] }),
+    );
+    installation.settings["token"] = json!("ghp_abc");
+    let answer = world.target.credentials(&installation);
+    let desired = world
+        .target
+        .desired(&installation, &|| Ok(Digest::of(b"head")));
+    let (what, said) = unreadable(answer.clone());
+    assert!(what.contains("token"), "{what}");
+    assert_eq!((what, said), unreadable(desired));
+    assert!(!words(&answer).contains("ghp_abc"), "{}", words(&answer));
 }
 
 mod stores {
