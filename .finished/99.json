@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 99,
+  "branch": "bolt/timbers-words-cite-only-standing-claims",
+  "head": "1bc7c90ede18e1b20638ce9f73a2bdb21ff629d9",
+  "from": {
+    "agent": "chore/timber-proposes-only-claims-that-guide-other-work",
+    "worktree": "chore/timber-proposes-only-claims-that-guide-other-work",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timber-proposes-only-claims-that-guide-other-work",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T21:35:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "896dc0efcb280cdb9410540680a705b7b2f9bfc3",
+    "on": "1aadc30bb630d38abc38632d7f7a600a62fc7c1c",
+    "submissions": [
+      99
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d1b47a7c2948d7876868dd3a42013f994cc0c0e6",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 136000,
+  "span": "00-27daeb4bd494098fed0e725384b500bf-9630bc94fffc2232-01"
+}

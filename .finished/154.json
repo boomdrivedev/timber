@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 154,
+  "branch": "bolt/timbers-words-cite-only-standing-claims",
+  "head": "8425f0c85b0cbe0fbd4f1788f49c04921344ad57",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T20:35:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 6,
+  "state": "landed",
+  "tested": {
+    "combination": "0a338f4ee2914d79e14cc052a220da57c66c0fcb",
+    "on": "26c00688b8f08b1ae0fe20eb699023681217eac6",
+    "submissions": [
+      154
+    ]
+  },
+  "result": "passed",
+  "landed_as": "31099af72d33b9716e5841dca9717190c805e058",
+  "under_test_ms": 296000,
+  "span": "00-b0cad78c9ba8d9f8e187d87bbaf60f1c-f0f4ff7981bd5138-01"
+}

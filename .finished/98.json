@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 98,
+  "branch": "bolt/timbers-words-cite-only-standing-claims",
+  "head": "73b5442e0821e98217c45f8999e3517a1f7381cd",
+  "from": {
+    "agent": "chore/timbers-license-exception-cites-the-claims-that-stand",
+    "worktree": "chore/timbers-license-exception-cites-the-claims-that-stand",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timbers-license-exception-cites-the-claims-that-stand",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T21:34:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "82e387749a1c7ff53d8231924553e8553c164813",
+    "on": "5438db1952296043b571a7eb776d56062da3ca07",
+    "submissions": [
+      98
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1aadc30bb630d38abc38632d7f7a600a62fc7c1c",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 142000,
+  "span": "00-d637de39ada023584fff8ec18d1a42a8-bc38a82200742ff1-01"
+}
