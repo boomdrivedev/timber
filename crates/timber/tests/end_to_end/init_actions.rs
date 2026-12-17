@@ -1,11 +1,14 @@
 //! `timber init actions` as the built binary, over a scratch repository
 //! whose landing is its own `main`, under a sealed home: the policy file
 //! at the landed head declares a channel pattern and an installation run
-//! by `github-actions` whose GitHub release target names its credential,
-//! and the workflow written is one the shell's actionlint passes, left as
-//! it is on a second run, and written again by `--force` with the
-//! repository's own step kept once the policy lands a change
-//! (every-merge-and-each-deploy-runs-one-timber-workflow).
+//! by `github-actions` whose GitHub release target names its credential.
+//! The workflow written is one the shell's actionlint passes, naming the
+//! one secret its step reads every credential from, and the command names
+//! the credential that secret holds a line for; a second run leaves its
+//! bytes; and once the policy lands a second pattern, a run leaves the
+//! file naming its line and `--force` writes it again
+//! (every-merge-and-each-deploy-runs-one-timber-workflow). The program
+//! writes no line of its own into the file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,9 +37,6 @@ runs = { ci = \"github-actions\" }
 credential = \"gh-release\"
 assets = []
 ";
-
-/// One step of the repository's own, its action at a full commit.
-const OWN_STEP: &str = "      - uses: 1password/load-secrets-action@8d0f2d5c1b7e4a6f9c3b2a1d0e9f8a7b6c5d4e3f # v2\n        with:\n          export-env: true\n        env:\n          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}\n          TIMBER_GH_RELEASE: op://ci/gh-release/token\n";
 
 /// A repository on `main` whose policy is landed, and a host's file naming
 /// its own branches as the landing, each under a scratch directory of the
@@ -126,21 +126,28 @@ fn init_actions_writes_and_keeps_the_workflow() {
     let (code, printed) = ran(&host.timber(&["init", "actions"]));
     assert_eq!(code, 0, "{printed}");
     assert!(
-        printed.starts_with(&format!("wrote {WORKFLOW}")),
+        printed.starts_with(&format!(
+            "wrote {WORKFLOW}: from the policy at main's landed head"
+        )),
+        "{printed}"
+    );
+    assert!(
+        printed
+            .lines()
+            .any(|l| l == "  github: its TIMBER_CREDENTIALS holds a line for gh-release"),
         "{printed}"
     );
     let first = fs::read_to_string(host.workflow()).unwrap();
-    assert!(
-        first
-            .lines()
-            .any(|l| l == "    branches: [main, 'bolt/**']"),
-        "{first}"
-    );
-    assert!(
-        first.lines().any(|l| l
-            == "            ${{ (inputs.environment == 'github') && format('gh-release={0}', env.TIMBER_GH_RELEASE || secrets.TIMBER_GH_RELEASE) || '' }}"), // boom: allow environment
-        "{first}"
-    );
+    for line in [
+        "    branches: [main, 'bolt/**']",
+        "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}",
+    ] {
+        assert!(
+            first.lines().any(|l| l == line),
+            "{line} is not in\n{first}"
+        );
+    }
+    assert!(!first.contains("gh-release"), "{first}");
     actionlint_passes(&host.workflow());
 
     let (code, printed) = ran(&host.timber(&["init", "actions"]));
@@ -148,22 +155,29 @@ fn init_actions_writes_and_keeps_the_workflow() {
     assert!(printed.contains("is as timber writes it"), "{printed}");
     assert_eq!(fs::read_to_string(host.workflow()).unwrap(), first);
 
-    let open = "      # timber: your own step, before timber's action\n";
-    fs::write(
-        host.workflow(),
-        first.replacen(open, &format!("{open}{OWN_STEP}"), 1),
-    )
-    .unwrap();
     host.land(
         &format!("{POLICY}\n[channels.\"lts/*\"]\nbranches = \"release/*\"\n"),
         "chore: an lts channel for each release branch",
     );
+    let line = first
+        .lines()
+        .position(|l| l == "    branches: [main, 'bolt/**']")
+        .unwrap()
+        + 1;
     let (code, printed) = ran(&host.timber(&["init", "actions"]));
     assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.starts_with(&format!(
+            "left {WORKFLOW} as it is: line {line} holds \"    branches: [main, 'bolt/**']\""
+        )),
+        "{printed}"
+    );
+    assert_eq!(fs::read_to_string(host.workflow()).unwrap(), first);
+
     let (code, printed) = ran(&host.timber(&["init", "actions", "--force"]));
     assert_eq!(code, 0, "{printed}");
     assert!(
-        printed.starts_with(&format!("wrote {WORKFLOW}, with the repository's own step")),
+        printed.starts_with(&format!("wrote {WORKFLOW}: from the policy")),
         "{printed}"
     );
     let rewritten = fs::read_to_string(host.workflow()).unwrap();
@@ -171,12 +185,6 @@ fn init_actions_writes_and_keeps_the_workflow() {
         rewritten
             .lines()
             .any(|l| l == "    branches: [main, 'bolt/**', 'release/**']"),
-        "{rewritten}"
-    );
-    assert!(
-        rewritten.contains(&format!(
-            "{open}{OWN_STEP}      # timber: end of your own step\n"
-        )),
         "{rewritten}"
     );
     actionlint_passes(&host.workflow());
