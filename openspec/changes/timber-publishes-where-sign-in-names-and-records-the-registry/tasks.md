@@ -50,7 +50,7 @@ change's deltas are written already.
 
 ## 2. The job's registry, and the store bound for each drive
 
-- [ ] 2.1 Read the registry from the job's trade, as design 1 says.
+- [x] 2.1 Read the registry from the job's trade, as design 1 says.
   - `Traded` gains `registry`.
   - `JobSync` keeps the newest answer's registry, written by
     `JobTokens` at each 200. Its value is

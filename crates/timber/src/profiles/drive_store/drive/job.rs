@@ -31,15 +31,22 @@
 //! and after each write, until the store's object has taken its events.
 //! Each wait is a function of the sync's health at each look, and the
 //! cloud's refusal ends it at once.
+//!
+//! A trade's 200 answer names the drive's registry too, its whole path in
+//! its account's registry, `<host>/<path>`, or `null` where the account
+//! names none; the job keeps the newest answer's, and no answer's registry
+//! fails the trade, so the store syncs whatever it names
+//! (timber-binds-the-registry-of-the-checkouts-drive).
 
 use std::fmt;
 use std::future::Future;
 use std::pin::{pin, Pin};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -50,6 +57,7 @@ use weir_resident::sync::{Given, Tokens};
 
 use super::live::read_of;
 use crate::profiles::signer::workflow::{Job, Unasked, WITHIN};
+use crate::profiles::store::registry::Registry;
 
 /// The setting GitHub Actions gives every step of a job, `true`.
 pub const GITHUB_ACTIONS: &str = "GITHUB_ACTIONS";
@@ -68,15 +76,51 @@ pub fn cloud_source() -> Source {
     Source::new(Seam::Host, "cloud")
 }
 
+/// The registry a job's trade answer names for its drive
+/// (timber-binds-the-registry-of-the-checkouts-drive).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JobRegistry {
+    /// The drive's whole path in its account's registry, `<host>/<path>`,
+    /// as a registry store takes a registry's host and root, such as
+    /// `registry.timber.dev/acme/shop`.
+    Named(String),
+    /// `null`: the drive's account names no registry.
+    None,
+    /// The cloud named none: its answer held no `registry`, or a value
+    /// that is not a registry's host and path, which is kept; and no
+    /// answer yet, before the job's first trade.
+    Unnamed(Option<String>),
+}
+
+impl JobRegistry {
+    /// The registry `answered` names, the `registry` of a trade's 200
+    /// answer, none where the answer holds no such key.
+    fn of(answered: Option<&Value>) -> JobRegistry {
+        match answered {
+            None => JobRegistry::Unnamed(None),
+            Some(Value::Null) => JobRegistry::None,
+            Some(Value::String(text)) if Registry::new(text).is_ok() => {
+                JobRegistry::Named(text.clone())
+            }
+            Some(Value::String(text)) => JobRegistry::Unnamed(Some(text.clone())),
+            Some(other) => JobRegistry::Unnamed(Some(other.to_string())),
+        }
+    }
+}
+
 /// A GitHub Actions job's sync of its drive's store: the cloud's origin,
 /// or the words that refuse `TIMBER_CLOUD`; the job's principal, or the
-/// words that name `GITHUB_REPOSITORY_ID`; and how the job's identity
-/// token is asked.
+/// words that name `GITHUB_REPOSITORY_ID`; how the job's identity token is
+/// asked; the registry the newest trade's answer named, which every clone
+/// and the job's source of tokens share; and whether its store syncs,
+/// which every job's does but a test's that stands in for its cloud.
 #[derive(Clone)]
 pub struct JobSync {
     cloud: Result<Origin, String>,
     principal: Result<String, String>,
     job: Job,
+    registry: Arc<Mutex<JobRegistry>>,
+    syncs: bool,
 }
 
 impl fmt::Debug for JobSync {
@@ -84,6 +128,7 @@ impl fmt::Debug for JobSync {
         f.debug_struct("JobSync")
             .field("cloud", &self.cloud)
             .field("principal", &self.principal)
+            .field("registry", &self.registry())
             .finish_non_exhaustive()
     }
 }
@@ -132,7 +177,42 @@ impl JobSync {
             cloud,
             principal,
             job,
+            registry: Arc::new(Mutex::new(JobRegistry::Unnamed(None))),
+            syncs: true,
         })
+    }
+
+    /// A job at timber's cloud whose trades answered `registry`, with no
+    /// cloud: its store syncs with none, so it is reached at once, for a
+    /// test of what a job binds by its registry.
+    #[cfg(test)]
+    pub(crate) fn answered(registry: JobRegistry) -> JobSync {
+        let job = JobSync::reading(|name| match name {
+            GITHUB_ACTIONS => Some("true".into()),
+            GITHUB_REPOSITORY_ID => Some("7".into()),
+            _ => None,
+        })
+        .expect("GITHUB_ACTIONS is true");
+        *job.registry.lock().unwrap_or_else(PoisonError::into_inner) = registry;
+        JobSync {
+            syncs: false,
+            ..job
+        }
+    }
+
+    /// The registry the newest trade's 200 answer named for the drive,
+    /// [`JobRegistry::Unnamed`] with no value before any trade.
+    pub fn registry(&self) -> JobRegistry {
+        self.registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Whether the job's store syncs with its cloud: every job's but a
+    /// test's that stands in with no cloud ([`JobSync::answered`]).
+    pub fn syncs(&self) -> bool {
+        self.syncs
     }
 
     /// The cloud's origin; refused naming `TIMBER_CLOUD`, the address and
@@ -163,6 +243,7 @@ impl JobSync {
         Ok(JobTokens {
             origin: self.cloud.clone()?,
             job: self.job.clone(),
+            registry: self.registry.clone(),
         })
     }
 
@@ -188,11 +269,13 @@ impl JobSync {
 pub const TRADE: &str = "/ci/v1/sync-token";
 
 /// A job's source of sync tokens: each ask a trade, at the cloud's origin,
-/// of an identity token the job is asked for then.
+/// of an identity token the job is asked for then, the registry each 200
+/// answer names kept where the job reads it.
 #[derive(Clone)]
 pub struct JobTokens {
     origin: Origin,
     job: Job,
+    registry: Arc<Mutex<JobRegistry>>,
 }
 
 impl fmt::Debug for JobTokens {
@@ -203,12 +286,21 @@ impl fmt::Debug for JobTokens {
     }
 }
 
-/// The cloud's answer to a trade it gives.
+/// The cloud's answer to a trade it gives: its token, its store, its end,
+/// and the drive's registry, `None` where the answer holds no `registry`
+/// and its value, `null` among them, otherwise.
 #[derive(Deserialize)]
 struct Traded {
     token: String,
     store: String,
     expires_at: String,
+    #[serde(default, deserialize_with = "present")]
+    registry: Option<Value>,
+}
+
+/// A key's value, held where the key is there, `null` among them.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// The cloud's refusal of a trade: the check that refused it and its
@@ -233,7 +325,8 @@ impl JobTokens {
     /// One trade for the store `store`, blocking: the job's identity token
     /// for the cloud's origin, sent as the bearer of the trade with the
     /// body `{"store": store}` within [`WITHIN`], and the answer read. A
-    /// 200 is the cloud's token, its store and its end in RFC 3339; 429,
+    /// 200 is the cloud's token, its store and its end in RFC 3339, and the
+    /// drive's registry, kept as the job's whatever it names; 429,
     /// 502, 503 and 504 are busy, whatever their body; any other status
     /// whose body is `{ refused, words }` is the cloud's refusal; no
     /// connection is unreached; and any other answer is unreadable. No
@@ -283,6 +376,8 @@ impl JobTokens {
                             traded.expires_at
                         ))
                     })?;
+                *self.registry.lock().unwrap_or_else(PoisonError::into_inner) =
+                    JobRegistry::of(traded.registry.as_ref());
                 Ok(SyncToken::new(&traded.token, &traded.store, ends))
             }
             429 | 502 | 503 | 504 => Err(self.failed(Failure::Busy { status, wait: None })),
@@ -599,6 +694,78 @@ mod tests {
         let body: Value = serde_json::from_slice(&traded[0].body).unwrap();
         assert_eq!(body, json!({ "store": "timber_d1" }));
         assert_eq!(cloud.asked().len(), 1, "the cloud was asked more");
+    }
+
+    // Requirement: A job's trade names its drive's registry
+
+    /// The job's registry after one trade for each of `answers`, the
+    /// stand-in cloud answering each 200 with a token and `registry` as
+    /// the answer gives it, none where it is `None`; each trade is given
+    /// its token.
+    fn registry_after(answers: &[Option<Value>]) -> JobRegistry {
+        let bodies: Vec<String> = answers
+            .iter()
+            .map(|registry| {
+                let mut answer = given();
+                if let Some(registry) = registry {
+                    answer["registry"] = registry.clone();
+                }
+                answer.to_string()
+            })
+            .collect();
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let cloud = crate::profiles::loopback::Loopback::start(move |_| {
+            let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (200, bodies[n.min(bodies.len() - 1)].clone())
+        });
+        let endpoint = token_endpoint();
+        let job = standing_in(&endpoint, &cloud);
+        let tokens = job.tokens().unwrap();
+        for _ in answers {
+            let token = ask(&tokens, "timber_d1", &Halt::default()).unwrap();
+            assert_eq!(token.token(), "bdj1.the-clouds-token");
+        }
+        assert_eq!(cloud.asked_at(TRADE).len(), answers.len());
+        job.registry()
+    }
+
+    #[test]
+    fn a_trades_registry_is_kept_as_the_jobs_and_names_no_failure() {
+        assert_eq!(
+            registry_after(&[Some(json!("registry.timber.dev/acme/shop"))]),
+            JobRegistry::Named("registry.timber.dev/acme/shop".into())
+        );
+        assert_eq!(registry_after(&[Some(Value::Null)]), JobRegistry::None);
+        assert_eq!(registry_after(&[None]), JobRegistry::Unnamed(None));
+        assert_eq!(
+            registry_after(&[Some(json!("https://ghcr.io"))]),
+            JobRegistry::Unnamed(Some("https://ghcr.io".into()))
+        );
+    }
+
+    #[test]
+    fn a_job_a_test_stands_in_answers_its_registry_and_syncs_with_no_cloud() {
+        let named = JobRegistry::Named("localhost:5000/acme/shop".into());
+        let job = JobSync::answered(named.clone());
+        assert_eq!(job.registry(), named);
+        assert!(!job.syncs());
+        assert!(in_a_job(&[]).syncs());
+        assert_eq!(in_a_job(&[]).registry(), JobRegistry::Unnamed(None));
+    }
+
+    #[test]
+    fn a_second_trades_registry_replaces_the_firsts() {
+        assert_eq!(
+            registry_after(&[
+                Some(json!("registry.timber.dev/acme/shop")),
+                Some(json!("registry.timber.dev/acme/store")),
+            ]),
+            JobRegistry::Named("registry.timber.dev/acme/store".into())
+        );
+        assert_eq!(
+            registry_after(&[Some(json!("registry.timber.dev/acme/shop")), None]),
+            JobRegistry::Unnamed(None)
+        );
     }
 
     #[test]
