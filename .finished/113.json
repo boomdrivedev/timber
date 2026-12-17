@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 113,
+  "branch": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release",
+  "head": "2bca88ca726156e108f6bb6271939530f28d6901",
+  "from": {
+    "agent": "change/timber-init-actions-writes-a-repositorys-one-timber-workflow",
+    "worktree": "change/timber-init-actions-writes-a-repositorys-one-timber-workflow",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-init-actions-writes-a-repositorys-one-timber-workflow",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T18:05:07Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "64b525b71fc6b46187d26f274fd823d7f6f34490",
+    "on": "945965fb4bc8d3ba122ebdbc4d0f47af74d949fc",
+    "submissions": [
+      113
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7cb5e25aeda18bbc4fa385ab74edd2f18f775506",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 118000,
+  "span": "00-877283aa1dc55603705c15c059c9da30-cafea15b99504486-01"
+}

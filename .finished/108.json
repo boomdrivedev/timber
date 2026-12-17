@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 108,
+  "branch": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release",
+  "head": "a24d62707d43d467dcceadecf920b71ba6bfe7cd",
+  "from": {
+    "agent": "fix/timber-writes-an-actions-workflow-and-drafts-its-release--draft-decision-stays-in-its-design",
+    "worktree": "fix/timber-writes-an-actions-workflow-and-drafts-its-release--draft-decision-stays-in-its-design",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-writes-an-actions-workflow-and-drafts-its-release--draft-decision-stays-in-its-design",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T17:37:42Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b481dc95e436ea1f0fc59b9406a448ccff4ac48e",
+    "on": "c3503180b5fc944a5a9f0f3baf950a6dec47e664",
+    "submissions": [
+      108
+    ]
+  },
+  "result": "passed",
+  "landed_as": "945965fb4bc8d3ba122ebdbc4d0f47af74d949fc",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 107000,
+  "span": "00-e9c090738f980010e00b3c3fef341980-837012cd02029ee9-01"
+}

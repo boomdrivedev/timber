@@ -1,0 +1,33 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 109,
+  "branch": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release",
+  "head": "5d0b4a1d9ed550d9b624266a98d7a3cb2b0d9e05",
+  "from": {
+    "agent": "change/timber-init-actions-writes-a-repositorys-one-timber-workflow",
+    "worktree": "change/timber-init-actions-writes-a-repositorys-one-timber-workflow",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-init-actions-writes-a-repositorys-one-timber-workflow",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T17:47:54Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber/src/profiles/target/github_release/mod.rs"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T18:05:07Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "span": "00-157b7681cb8fd69ee9e747d541ef7175-68f77273b1ff9a9e-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T17:47:57Z"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 127,
+  "branch": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release",
+  "head": "990a8d9e20bb466f2503bab005c486090e50a6db",
+  "from": {
+    "agent": "fix/timber-writes-an-actions-workflow-and-drafts-its-release--workflow-group-ends-with-its-component",
+    "worktree": "fix/timber-writes-an-actions-workflow-and-drafts-its-release--workflow-group-ends-with-its-component",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-writes-an-actions-workflow-and-drafts-its-release--workflow-group-ends-with-its-component",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T18:51:26Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f663abe36e3d949f1db19c27bfde3c4293152223",
+    "on": "6d36bb6691e05ae678e0457fce3e069d490b8795",
+    "submissions": [
+      127
+    ]
+  },
+  "result": "passed",
+  "landed_as": "149d53c5e259450417eb92aa9d560e705f9967af",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 151000,
+  "span": "00-9a829cecca197f0effe9d252bd58754b-e8e4dad892b8874b-01"
+}

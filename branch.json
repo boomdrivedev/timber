@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release",
+  "log": "sluice/log@1",
+  "base": "7b52aa70ba681fc307d6f8265bc1d1a317d4ed32",
+  "verified": true,
+  "covered_by": {
+    "at": "7b52aa70ba681fc307d6f8265bc1d1a317d4ed32",
+    "result": "passed",
+    "ran": 15,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 7,
+  "next_candidate": 7,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "7b52aa70ba681fc307d6f8265bc1d1a317d4ed32",
+  "made_from": "main",
+  "kept": "2026-12-17T19:15:15Z"
+}

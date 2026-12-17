@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 133,
+  "branch": "bolt/timber-writes-an-actions-workflow-and-drafts-its-release",
+  "head": "5407f20333c7ac59fe7dcf36ba7e87cc6155b667",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T19:06:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber/src/profiles/policy/file/mod.rs",
+      "openspec/specs/policy-file/spec.md",
+      "openspec/specs/seam-contracts/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-57f9d3618b8090e0dfa194082369ec12-d32766531784bde0-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T19:08:37Z"
+  }
+}
