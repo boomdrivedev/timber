@@ -25,4 +25,4 @@ and `a-rule-two-tools-apply-has-one-owner@9141538ac2c2`.
 
 ## 4. The gate
 
-- [ ] 4.1 Run the gate's layer over the change. Check: `sluice exec main`.
+- [x] 4.1 Run the gate's layer over the change. Check: `sluice exec main`. On deneb, `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` pack nothing and fail, since each is built on its own Linux system on timber's pool by main's gate.
