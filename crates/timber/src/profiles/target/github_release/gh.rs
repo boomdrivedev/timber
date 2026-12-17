@@ -188,24 +188,10 @@ pub(super) trait Backend {
     /// a release that a person published as they published it: an Action's
     /// release is listed only by a maintainer's publish of its draft
     /// (a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "a draft table's apply runs it once mod.rs calls it"
-        )
-    )]
     fn write(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()>;
 
     /// The tag `name` as GitHub holds it now, by the object id it names,
     /// and the repository's node id, for a move from it.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "a draft table's apply runs it once mod.rs calls it"
-        )
-    )]
     fn reference(&self, at: &At<'_>, name: &str) -> SeamResult<Reference>;
 
     /// The tag `name` set to the commit `to` in one call that names the
@@ -214,13 +200,6 @@ pub(super) trait Backend {
     /// (a-name-moves-only-from-the-digest-it-is-expected-at). The one tag a
     /// run sets is an Action's `v<major>`
     /// (a-github-release-is-made-only-for-its-versions-tag).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "a draft table's apply runs it once mod.rs calls it"
-        )
-    )]
     fn set(&self, at: &At<'_>, reference: &Reference, name: &str, to: &Revision) -> SeamResult<()>;
 
     /// Every tag of the repository, each peeled to its commit, read a page

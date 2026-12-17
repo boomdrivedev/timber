@@ -5,8 +5,9 @@
 //! write the repository's releases.
 //!
 //! An installation names it in its `target` table, which names the host's
-//! credential and the component's outputs the release carries, and nothing
-//! else (timber-keeps-no-credential):
+//! credential, the component's outputs the release carries and, for a
+//! GitHub Action's release, `draft = true`, and nothing else
+//! (timber-keeps-no-credential):
 //!
 //! ```toml
 //! [installations.flume.github]
@@ -26,9 +27,11 @@
 //! Apply runs these steps, and stops at the first that fails, answering
 //! it:
 //!
-//! 1. The table; the verified version's index, read through the profile's
-//!    own store by digest, refused where it names another publishing
-//!    repository than the checkout's, or none, or no revision
+//! 1. The table, and for a draft table the version's major version tag,
+//!    `v` and its major number, the version refused where it is no
+//!    semantic version; the verified version's index, read through the
+//!    profile's own store by digest, refused where it names another
+//!    publishing repository than the checkout's, or none, or no revision
 //!    (an-artifacts-name-points-at-its-versions-index).
 //! 2. The version's notes and the file of each output `assets` names, read
 //!    by digest through [`file_artifact`]
@@ -48,10 +51,24 @@
 //! 7. Each named asset the release holds in no uploaded asset of its
 //!    name with its bytes' digest uploaded, in one run; none where every
 //!    one is held, and none removed.
-//! 8. The release published last, not a prerelease, marked latest, titled
-//!    by its tag and its text the notes.
+//! 8. For a table without `draft`, the release published last, not a
+//!    prerelease, marked latest, titled by its tag and its text the notes.
+//!    For a table that sets `draft = true`, the release titled by its tag
+//!    and its text the notes, and nothing more of it written: it stays a
+//!    draft for a maintainer to publish, or stays as the maintainer who
+//!    published it left it
+//!    (a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft).
+//! 9. For a table that sets `draft = true`, `v<major>` read on GitHub and,
+//!    where it names another object than the index's revision or none,
+//!    set to the revision in one call from the object read, so GitHub
+//!    refuses it where the tag moved since; that refusal is the answer,
+//!    and no second move runs
+//!    (a-name-moves-only-from-the-digest-it-is-expected-at). It is set
+//!    last, so an apply that stops before leaves it where it was, and
+//!    current reads no version whose release is unfinished.
 //!
-//! No step makes, moves or deletes a tag
+//! No step makes, moves or deletes a version's tag. A draft table's apply
+//! makes or moves `v<major>` alone, and no other major's
 //! (a-github-release-is-made-only-for-its-versions-tag).
 //!
 //! current and report read the release GitHub marks latest, and answer the
@@ -325,6 +342,32 @@ impl GithubRelease {
         Ok(read)
     }
 
+    /// `v<major>`, the major version tag of `version`: `v` and its major
+    /// number, whatever the component's prefix, as an Action's callers
+    /// name it; refused where the version is no semantic version.
+    fn major(&self, version: &Verified) -> SeamResult<String> {
+        let number = version.version();
+        semver::Version::parse(number.as_str())
+            .map(|parsed| format!("v{}", parsed.major))
+            .map_err(|e| {
+                self.refused(format!(
+                    "version {number} is no semantic version, so the major version tag a \
+                     {PROFILE} table with draft = true sets cannot be named: {e}"
+                ))
+            })
+    }
+
+    /// `major` set to `revision` where GitHub holds it at another object or
+    /// none, in one call from the object read; nothing run where it names
+    /// `revision` already (a-name-moves-only-from-the-digest-it-is-expected-at).
+    fn set_major(&self, at: &At<'_>, major: &str, revision: &Revision) -> SeamResult<()> {
+        let read = self.backend.reference(at, major)?;
+        if read.oid.as_ref() == Some(revision) {
+            return Ok(());
+        }
+        self.backend.set(at, &read, major, revision)
+    }
+
     /// The version refused where GitHub holds its tag at no commit or at
     /// another than `revision`, the index's, naming the tag and each
     /// revision
@@ -362,9 +405,12 @@ impl Target for GithubRelease {
     }
 
     /// The version's release made or updated on its tag, a draft until its
-    /// assets are attached, and published last, marked latest.
+    /// assets are attached, and published last, marked latest; for a draft
+    /// table, left a draft with its title and text written, and
+    /// `v<major>` set to the version's revision last.
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
+        let major = table.draft.then(|| self.major(version)).transpose()?;
         let repository = self.repository.clone()?;
         let (index, revision) = self.index(&repository, version)?;
         let notes = self.notes(&index, version)?;
@@ -400,7 +446,11 @@ impl Target for GithubRelease {
         if !lacking.is_empty() {
             self.backend.upload(&at, tag, &lacking)?;
         }
-        self.backend.publish(&at, tag, notes.as_bytes())
+        let Some(major) = major else {
+            return self.backend.publish(&at, tag, notes.as_bytes());
+        };
+        self.backend.write(&at, tag, notes.as_bytes())?;
+        self.set_major(&at, &major, &revision)
     }
 
     /// The index of the version the release GitHub marks latest is of, and

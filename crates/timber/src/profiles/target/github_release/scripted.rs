@@ -173,7 +173,6 @@ impl Scripted {
 
     /// GitHub holds the major version tag `name` at `commit`, a plain ref,
     /// as an earlier apply or a hand set it.
-    #[expect(dead_code, reason = "the draft table's tests hold one")]
     pub fn holds_major(&self, name: &str, commit: &str) {
         self.holds_tag(name, commit);
     }
@@ -181,14 +180,12 @@ impl Scripted {
     /// The tag `name` moves to `commit` once a read of its ref has
     /// answered, before any move the reader runs, as a hand or another
     /// apply may move it.
-    #[expect(dead_code, reason = "the draft table's tests move one")]
     pub fn moves_after_read(&self, name: &str, commit: &str) {
         let mut state = self.state.borrow_mut();
         state.moves.insert(name.into(), Revision::new(commit));
     }
 
     /// The commit the tag `name` names, where GitHub holds it.
-    #[expect(dead_code, reason = "the draft table's tests read one")]
     pub fn major(&self, name: &str) -> Option<String> {
         let state = self.state.borrow();
         state.tags.get(name).map(|held| held.commit.to_string())
@@ -196,7 +193,6 @@ impl Scripted {
 
     /// Whether `tag`'s release is published; false where it is a draft or
     /// there is none.
-    #[expect(dead_code, reason = "the draft table's tests read one")]
     pub fn published(&self, tag: &str) -> bool {
         self.release_of(tag).is_some_and(|release| !release.draft)
     }

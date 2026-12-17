@@ -109,7 +109,7 @@ otherwise.
 
 ## 3. A draft table's apply
 
-- [ ] 3.1 In `mod.rs`, after the uploads, a table with `draft` runs
+- [x] 3.1 In `mod.rs`, after the uploads, a table with `draft` runs
   `write` in place of `publish`, then sets `v<major>` as design decisions
   3 to 5 give. It reads `reference(at, "v<major>")`, runs nothing more
   where the ref's id is the index's revision, and otherwise runs `set`
