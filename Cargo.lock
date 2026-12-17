@@ -5654,6 +5654,7 @@ dependencies = [
  "weir-resident",
  "weir-schema",
  "x509-cert",
+ "yaml-rust2",
 ]
 
 [[package]]
