@@ -68,13 +68,18 @@ task runs it (`no-gate-check-needs-a-persons-sign-in`).
   with `drive`, `component` and the installation's name each
   `timber-proof`, and `channel` `stable`.
 - **What it says.** For each run it prints the run's address, status and
-  conclusion, each job with its runner and its steps, and GitHub's
-  annotations. For the push it says that GitHub took the blank name,
-  where the job reached a runner, since GitHub resolves a job's
-  `environment` before a runner takes the job. Where the job reached no <!-- boom: allow environment -->
-  runner, it says so and points at GitHub's words. It passes with
-  either answer, and fails only where GitHub gives none within its
-  waits. Nothing in the tree says which answer GitHub gives.
+  conclusion, each job with its runner and its steps, and what GitHub
+  wrote of it: each check run's title, summary and annotations. For the
+  push it says that GitHub took the blank name where the job reached a
+  runner, since GitHub resolves a job's `environment` before a runner <!-- boom: allow environment -->
+  takes the job, and that GitHub did not take it where the job reached
+  no runner and GitHub's words name the key, printing those words. It
+  passes with either answer. It fails where it has neither: a run that
+  GitHub does not start or complete within its waits, or a job that
+  reached no runner while GitHub's words name no such key. After the
+  dispatch it says whether its job reached a runner, and whether the
+  repository held the set of secrets `timber-proof` before the push and
+  holds it after. Nothing in the tree says which answer GitHub gives.
 - **What it leaves.** It pushes a commit that removes the two files.
   It removes the set of secrets `timber-proof` where the dispatch made
   it, and says so where the token may not.

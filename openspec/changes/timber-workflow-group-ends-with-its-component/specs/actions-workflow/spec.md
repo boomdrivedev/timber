@@ -35,4 +35,4 @@ setting, naming it. No gate task SHALL run it
 #### Scenario: A push and a dispatch
 
 - **WHEN** `moon run cli:actions-workflow` runs naming a repository of boomdrivedev that no channel depends on
-- **THEN** it prints each run's conclusion, its job's runner and steps and GitHub's annotations, says whether the push's job reached a runner with its blank name, and pushes a commit that removes the files it added
+- **THEN** it prints each run's conclusion, its job's runner and steps and GitHub's words, says whether GitHub took the job's blank name on the push, and pushes a commit that removes the files it added
