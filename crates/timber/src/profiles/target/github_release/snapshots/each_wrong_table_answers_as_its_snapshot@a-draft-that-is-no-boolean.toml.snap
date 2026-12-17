@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/github_release/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/github_release/wrong/a-draft-that-is-no-boolean.toml
+---
+read: the target (github_release) could not read setting draft of installation github of flume; it said: draft is no boolean: it marks an Action's release, whose apply leaves it a draft and sets v<major>; the github_release target reads credential, assets and draft

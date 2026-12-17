@@ -17,17 +17,22 @@
 #   task on its own system, which only the pool has a runner for and
 #   deneb's signer does not claim; no bolt's gate requires them
 #   (`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`);
-# - the pool's run job pushes each build's cache entry, `timber push
-#   --left`, as the repository's own step in $SLUICE_CHECKOUT, with the
-#   timber of the combination its checks ran;
+# - the pool's run job pushes each build's cache entry as the
+#   repository's own step, by `boomdrivedev/timber-action/push` at any
+#   ref, whose input `checkout` is the output `checkout` of the job's step
+#   of `boomdrivedev/sluice-action`, so it runs `timber push --left` in
+#   the checkout the checks ran in
+#   (`timbers-action-pushes-a-checks-jobs-cache-entries@d03bba119e99`); a
+#   step that runs timber by hand is no such push
+#   (`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@f003ba29d660`),
+#   and which timber the push runs is the action's, which the check reads
+#   nothing of;
 # - timber's acceptance requires the verdict of each archive's task by
 #   `forge`, the workflow identity sluice's [signers.forge] names, and
 #   `main` is ci.yml's on main, claiming provenance and promotion alone;
 # - ci.yml's `publish` runs on a landing alone, publishes and then
 #   follows, one at a time with none cancelled, builds and tests nothing,
-#   and is ci.yml's one job granted the workflow's identity, with the
-#   timber of the commit it publishes
-#   (`timbers-own-publish-runs-the-timber-it-landed`);
+#   and is ci.yml's one job granted the workflow's identity;
 # - the installation `github` follows stable, applied by GitHub Actions,
 #   to a GitHub release with the credential `timber-releases` whose assets
 #   are the archives
@@ -233,26 +238,61 @@ jobs() {
     on && /^  [a-z][a-z0-9_-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }
   ' "$1"
 }
-# The timber that the lines $1 name as TIMBER, a flake reference.
-timber_of() {
-  printf '%s\n' "$1" | sed -n 's/^ *TIMBER: *//p' | head -n 1
+# The steps of the job lines $1, one line each, tab-separated: 1 where
+# the step is among the repository's own steps, between sluice's
+# `# sluice:` lines, else 0; then its uses, its id and its input
+# checkout, each empty where the step names none. Comments and quotes
+# aside.
+steps() {
+  printf '%s\n' "$1" | awk '
+    function value(line) {
+      sub(/^ *[a-z_-]+: */, "", line)
+      sub(/ +#.*$/, "", line)
+      gsub(/^["'\'']|["'\'']$/, "", line)
+      return line
+    }
+    function out() {
+      if (open) printf "%d\t%s\t%s\t%s\n", mine, uses, id, checkout
+    }
+    /# sluice: your own steps/ { own = 1 }
+    /# sluice: end of your own steps/ { own = 0 }
+    /^ *#/ { next }
+    /^      - / {
+      out()
+      open = 1; mine = own; uses = ""; id = ""; checkout = ""; with = 0
+      sub(/^      - /, "        ")
+    }
+    !open { next }
+    /^        [a-z_-]+:/ { with = ($0 ~ /^        with:/) }
+    /^        uses:/ { uses = value($0) }
+    /^        id:/ { id = value($0) }
+    with && /^          checkout:/ { checkout = value($0) }
+    END { out() }
+  '
 }
 
-# The pool's run job: its own step pushes each build's cache entry.
-own=$(job "$pool" run | awk '
-  /# sluice: your own steps/ { on = 1; next }
-  /# sluice: end of your own steps/ { exit }
-  on { print }
-')
-printf '%s\n' "$own" | grep -q -- '-- push --left' ||
-  fail "sluice.yml: the run job's own steps run no timber push --left"
-printf '%s\n' "$own" | grep -Fq 'working-directory: ${{ env.SLUICE_CHECKOUT }}' ||
-  fail "sluice.yml: the run job's push runs in no \$SLUICE_CHECKOUT"
-pushes=$(timber_of "$own")
-pushes_at='github:boomdrivedev/timber/${{ inputs.combination }}'
-[ -n "$pushes" ] || fail "sluice.yml: the run job's push names no TIMBER"
-[ -z "$pushes" ] || [ "$pushes" = "$pushes_at" ] ||
-  fail "sluice.yml: the run job's push runs timber at $pushes, where it runs the timber of the combination its checks ran, $pushes_at"
+# The pool's run job: after sluice's action, the repository's own step
+# pushes each build's cache entry by timber's action, from the checkout
+# sluice's action names, the one the checks ran in.
+run=$(steps "$(job "$pool" run)")
+sluice_step=$(printf '%s\n' "$run" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
+sluice_id=$(printf '%s\n' "$sluice_step" | awk -F '\t' '{ print $3 }')
+push=$(printf '%s\n' "$run" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
+checkout=$(printf '%s\n' "$push" | awk -F '\t' '{ print $4 }')
+if [ -z "$sluice_step" ]; then
+  fail "sluice.yml: the run job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
+elif [ -z "$sluice_id" ]; then
+  fail "sluice.yml: the run job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
+fi
+want="\${{ steps.${sluice_id:-<the sluice step>}.outputs.checkout }}"
+if [ -z "$push" ]; then
+  fail "sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+elif [ -z "$checkout" ]; then
+  fail "sluice.yml: the run job's push names no checkout, where it takes the sluice step's $want"
+elif [ -n "$sluice_id" ] &&
+  [ "$(printf '%s' "$checkout" | tr -d ' ')" != "$(printf '%s' "$want" | tr -d ' ')" ]; then
+  fail "sluice.yml: the run job's push takes the checkout $checkout, where it takes the sluice step's $want"
+fi
 
 # ci.yml's publish job.
 publish=$(job "$ci" publish)
@@ -279,14 +319,6 @@ else
   if printf '%s\n' "$publish" | grep -Eq 'moon run|cargo |nix build|devenv shell'; then
     fail "publish: runs a step of the build or of its tests"
   fi
-  # The two jobs name their timbers differently, and they run one tree's
-  # timber through the landing, whose tree is the combination's: no read
-  # of the text sees that, so each job is held to its own name alone.
-  publishes=$(timber_of "$publish")
-  publishes_at='github:boomdrivedev/timber/${{ github.sha }}'
-  [ -n "$publishes" ] || fail "publish: names no TIMBER"
-  [ -z "$publishes" ] || [ "$publishes" = "$publishes_at" ] ||
-    fail "publish: runs timber at $publishes, where it runs the timber of the commit it publishes, $publishes_at"
 fi
 for name in $(jobs "$ci"); do
   [ "$name" = publish ] && continue

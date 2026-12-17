@@ -901,3 +901,18 @@ mod group {
         );
     }
 }
+
+// Requirement: A target answers the credentials its installation names
+
+/// The Dash0 target answers its table's `credential`, read as its other
+/// operations read the table, and opens no file: the host's
+/// `[credentials]` names none here (timber-keeps-no-credential).
+#[test]
+fn credentials_are_the_dashboards_credential() {
+    let world = World::of(Ok(repository()), &Credentials::default());
+    assert_eq!(
+        world.target.credentials(&deneb()),
+        Ok(vec![CredentialName::new(CREDENTIAL)])
+    );
+    assert!(world.dash0.asked().is_empty(), "Dash0 was asked");
+}
