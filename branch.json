@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/an-environment-names-the-setup-its-ci-runs",
+  "log": "sluice/log@1",
+  "base": "5dbfcc561ac9540657cdd7ec0ecf725cf49d2bf9",
+  "verified": true,
+  "covered_by": {
+    "at": "5dbfcc561ac9540657cdd7ec0ecf725cf49d2bf9",
+    "result": "passed",
+    "ran": 15,
+    "replayed": 5
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "5dbfcc561ac9540657cdd7ec0ecf725cf49d2bf9",
+  "made_from": "main",
+  "kept": "2026-12-17T18:15:15Z"
+}

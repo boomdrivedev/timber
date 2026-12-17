@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 94,
+  "branch": "bolt/an-environment-names-the-setup-its-ci-runs",
+  "head": "b0cf00c4c43f510d2fe0c7539780bbd4c2ed393a",
+  "from": {
+    "agent": "change/an-environments-binding-names-its-setup",
+    "worktree": "change/an-environments-binding-names-its-setup",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--an-environments-binding-names-its-setup",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T09:36:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "67fa3346cd36d795418604987275d496220e97d1",
+    "on": "c062e7596f53741a22a29ef980df206f061dcb7f",
+    "submissions": [
+      94
+    ]
+  },
+  "result": "passed",
+  "landed_as": "cb25e681cef8838a0e02b12167146a25f8f7ec97",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 122000,
+  "span": "00-98df07b3e570dc43db41f36a6f29ec12-6e6910fd4cb7e5e6-01"
+}
