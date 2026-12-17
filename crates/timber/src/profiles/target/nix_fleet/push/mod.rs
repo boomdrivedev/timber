@@ -64,8 +64,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Digest, Head, IndexMeta, Installation, RepositoryName, Revision, Running, Seam, SeamError,
-    SeamResult, Source, Store, Stores, Target, Verified, Why,
+    CredentialName, Digest, Head, IndexMeta, Installation, RepositoryName, Revision, Running, Seam,
+    SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
@@ -311,6 +311,14 @@ impl Target for ClanPush {
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(installation, &self.source)?;
         head()
+    }
+
+    /// None, once the table is read: the push reaches its machine over
+    /// SSH as the host's own user, and takes no credential of the host's
+    /// `[credentials]`.
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Table::read(installation, &self.source)?;
+        Ok(vec![])
     }
 
     /// The marker's index, where the machine runs the closure the

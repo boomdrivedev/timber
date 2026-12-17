@@ -1,0 +1,299 @@
+//! `timber init actions`: the one workflow, `.github/workflows/timber.yml`,
+//! that every merge into the governed branch or into a branch a channel
+//! pattern names, the deletion of such a branch, and each deploy the
+//! cloud asks for run: one job whose one step is timber's action, and no
+//! other step (every-merge-and-each-deploy-runs-one-timber-workflow,
+//! timber-runs-in-a-ci-job-by-its-own-action,
+//! a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action).
+//!
+//! The text is made from the governed branch and the channel patterns at
+//! its landed head alone (the-policy-is-read-from-a-landed-revision,
+//! each-bolt-moves-an-alpha-channel-of-its-own). The step reads every
+//! credential from the one secret `TIMBER_CREDENTIALS` that GitHub gives
+//! the dispatch's installation, so the file names no credential, no
+//! installation and no value; it names no registry, since a job learns
+//! its registry when it signs in
+//! (timber-binds-the-registry-of-the-checkouts-drive), and no revision,
+//! host, drive or timber version, so the same policy writes the same
+//! bytes.
+//!
+//! The answer names, beside the text, each installation applied in CI
+//! with the credentials its target names, each a line `<name>=<value>` of
+//! that installation's `TIMBER_CREDENTIALS`: asked of its target, which
+//! reads its own settings and opens no credential
+//! (timber-keeps-no-credential). It asks the landing, the policy and the
+//! targets, and writes nothing: the command writes the file the answer
+//! carries, and every surface renders this one answer
+//! (every-surface-renders-the-one-cores-answer).
+
+use serde::{Deserialize, Serialize};
+use timber_seams::{
+    AppliedBy, Branch, BranchPattern, ComponentName, CredentialName, DeclaredInstallation,
+    Installation, InstallationName, Revision, Seam, SeamError, SeamResult, Seams, Source, Why,
+};
+
+use crate::apply::target_of;
+use crate::{declared, policy_channels_at, History, Landed, BOUND};
+
+/// Where the workflow is written, under the checkout's root.
+pub const WORKFLOW: &str = ".github/workflows/timber.yml";
+
+/// The CI service whose installations' applies this workflow runs: the
+/// cloud dispatches this job for them alone.
+pub const GITHUB_ACTIONS: &str = "github-actions";
+
+/// timber's action, the job's one step
+/// (timber-runs-in-a-ci-job-by-its-own-action).
+pub const ACTION: &str = "boomdrivedev/timber-action@v1";
+
+/// What the workflow is asked: the branch whose landed head holds the
+/// policy it is made from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionsAsk {
+    pub branch: Branch,
+}
+
+/// One installation whose apply runs in `github-actions`, of its
+/// component where it is one's, and the credentials its target names,
+/// each once in order by name: each a line `<name>=<value>` of the secret
+/// `TIMBER_CREDENTIALS` in the GitHub set of secrets named for it; none
+/// where it names no target.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowInstallation {
+    pub component: Option<ComponentName>,
+    pub name: InstallationName,
+    pub credentials: Vec<CredentialName>,
+}
+
+/// The workflow made from the policy at `revision`, the branch's landed
+/// head: the branch patterns its push and deletion triggers name, each
+/// once in order by prefix; each installation applied in CI, by component
+/// and then name, with the credentials its `TIMBER_CREDENTIALS` holds a
+/// line for; and `text`, the file's bytes, made from the branch and the
+/// patterns alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionsWorkflow {
+    pub branch: Branch,
+    pub revision: Revision,
+    pub branches: Vec<BranchPattern>,
+    pub installations: Vec<WorkflowInstallation>,
+    pub text: String,
+}
+
+fn policy() -> Source {
+    Source::new(Seam::Policy, BOUND)
+}
+
+/// The workflow made from the policy at `ask.branch`'s head, in this
+/// order: the head, once the landing says the branch landed it, refused
+/// naming the branch and the revision before the policy is asked where it
+/// has not (the-policy-is-read-from-a-landed-revision); the channels
+/// answer, its patterns; the installations; the components declared; and,
+/// for each installation whose apply runs in `github-actions` and that
+/// names a target, the credentials its target answers, the target found
+/// as an apply finds it. A refused, unreadable or absent answer of any of
+/// these is the answer, and nothing after it is asked. Two installations
+/// applied in CI of one name are refused naming each and the name, before
+/// any target is asked: the job names its set of secrets by the
+/// installation's name alone, and GitHub keeps one of a name in a
+/// repository.
+pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult<ActionsWorkflow> {
+    let head = history.head(&ask.branch)?;
+    let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    let channels = policy_channels_at(seams.policy.as_ref(), &landed)?;
+    let declared_installations = seams.policy.installations(landed.revision())?;
+    declared(seams, &landed)?;
+
+    let mut branches: Vec<BranchPattern> = channels
+        .patterns
+        .into_iter()
+        .map(|pattern| pattern.branches)
+        .collect();
+    branches.sort_by(|a, b| a.prefix().cmp(b.prefix()));
+    branches.dedup_by(|a, b| a.prefix() == b.prefix());
+
+    let mut in_ci: Vec<_> = declared_installations
+        .into_iter()
+        .filter(|declared| declared.applied_by == Some(AppliedBy::Ci(GITHUB_ACTIONS.into())))
+        .collect();
+    in_ci.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
+    one_of_each_name(&in_ci)?;
+
+    let mut installations = Vec::with_capacity(in_ci.len());
+    for declared in in_ci {
+        let component = declared.channel.component.clone();
+        let name = declared.name.clone();
+        let mut credentials = match declared.target {
+            None => Vec::new(),
+            Some(table) => {
+                let found = target_of(seams, &table)?;
+                let installation = Installation {
+                    name: declared.name,
+                    channel: declared.channel,
+                    waits: declared.waits,
+                    settings: table.settings,
+                };
+                found.target().credentials(&installation)?
+            }
+        };
+        credentials.sort();
+        credentials.dedup();
+        installations.push(WorkflowInstallation {
+            component,
+            name,
+            credentials,
+        });
+    }
+
+    let text = text(&ask.branch, &branches);
+    Ok(ActionsWorkflow {
+        branch: ask.branch.clone(),
+        revision: head,
+        branches,
+        installations,
+        text,
+    })
+}
+
+/// `component`'s installation `name` as an answer names it.
+fn installation_named(component: &Option<ComponentName>, name: &InstallationName) -> String {
+    match component {
+        None => format!("installation {name}"),
+        Some(component) => format!("installation {name} of {component}"),
+    }
+}
+
+/// Refused where two of `in_ci`, ordered by component and then name, have
+/// one name, naming each and the name.
+fn one_of_each_name(in_ci: &[DeclaredInstallation]) -> SeamResult<()> {
+    let mut names: Vec<&InstallationName> = in_ci.iter().map(|i| &i.name).collect();
+    names.sort();
+    let Some(shared) = names.windows(2).find(|w| w[0] == w[1]).map(|w| w[0]) else {
+        return Ok(());
+    };
+    let each = in_ci
+        .iter()
+        .filter(|i| &i.name == shared)
+        .map(|i| installation_named(&i.channel.component, &i.name))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    Err(SeamError::refused(
+        &policy(),
+        Why::Said,
+        Some(format!(
+            "the {each} are each applied in CI under the name {shared}, and the job reads the GitHub set of secrets named for its installation, of which a repository keeps one of a name: name them apart"
+        )),
+    ))
+}
+
+/// `text` as a string of a GitHub expression: in `'`, each `'` doubled.
+fn expression_string(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+/// The governed branch in the push trigger's list: as written where it
+/// is letters, digits, `.`, `_`, `-` and `/` and begins with a letter or
+/// a digit, and otherwise in `'`, each `'` doubled.
+fn branch_entry(branch: &Branch) -> String {
+    let text = branch.as_str();
+    let plain = text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'));
+    if plain {
+        text.to_string()
+    } else {
+        expression_string(text)
+    }
+}
+
+/// The workflow's bytes, line by line in a fixed order: the header naming
+/// the governed branch; the triggers, a push of the branch and of each
+/// branch a pattern names, their deletion where a pattern is declared,
+/// and the cloud's dispatch with its six inputs; no permission for the
+/// workflow; and the one job, its condition on a deletion where a pattern
+/// is declared, its machine, the set of secrets named for the dispatch's
+/// installation with no deployment of its own, its concurrency, its four
+/// permissions, and its one step, timber's action, reading the drive from
+/// the repository's variable and every credential from the one secret.
+fn text(branch: &Branch, patterns: &[BranchPattern]) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = |text: &str| lines.push(text.to_string());
+    line(&format!(
+        "# Written by `timber init actions` from the policy at {branch}'s landed head:"
+    ));
+    line(&format!(
+        "# a push of {branch} or of a branch that a channel pattern names, the"
+    ));
+    line("# deletion of such a branch, and the cloud's dispatch each run this one");
+    line("# job, whose one step is timber's action");
+    line("# (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads");
+    line("# each credential from the secret TIMBER_CREDENTIALS that GitHub gives");
+    line("# the dispatch's installation, as `timber init actions` names them, and");
+    line("# `timber init actions --force` writes this file again.");
+    line("name: timber");
+    line("on:");
+    line("  push:");
+    let pushed: Vec<String> = std::iter::once(branch_entry(branch))
+        .chain(
+            patterns
+                .iter()
+                .map(|p| expression_string(&format!("{}/**", p.prefix()))),
+        )
+        .collect();
+    line(&format!("    branches: [{}]", pushed.join(", ")));
+    if !patterns.is_empty() {
+        line("  delete:");
+    }
+    line("  workflow_dispatch:");
+    line("    inputs:");
+    line("      drive: {required: true}");
+    line("      component: {}");
+    line("      environment: {}"); // boom: allow environment
+    line("      channel: {}");
+    line("      after: {}");
+    line("      machine: {}");
+    line("permissions: {}");
+    line("jobs:");
+    line("  timber:");
+    if !patterns.is_empty() {
+        let starts = patterns
+            .iter()
+            .map(|p| {
+                format!(
+                    "startsWith(github.event.ref, {})",
+                    expression_string(&format!("{}/", p.prefix()))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" || ");
+        line(&format!(
+            "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && ({starts}))"
+        ));
+    }
+    line("    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}");
+    line("    environment:"); // boom: allow environment
+    line("      name: ${{ inputs.environment }}"); // boom: allow environment
+    line("      deployment: false");
+    line("    concurrency:");
+    // The group of every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a
+    // (proposed): a deletion runs in its own branch's group, and the group
+    // ends with the component, so one component's follow never takes the
+    // place of another's. It departs from the accepted @cd1675e7209f until
+    // the person accepts @7f26827cd36a.
+    line("      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}"); // boom: allow environment
+    line("      cancel-in-progress: false");
+    line("    permissions:");
+    line("      contents: write");
+    line("      deployments: write");
+    line("      id-token: write");
+    line("      packages: write");
+    line("    steps:");
+    line(&format!("      - uses: {ACTION}"));
+    line("        with:");
+    line("          drive: ${{ vars.TIMBER_DRIVE }}");
+    line("          credentials: ${{ secrets.TIMBER_CREDENTIALS }}");
+    let mut text = lines.join("\n");
+    text.push('\n');
+    text
+}

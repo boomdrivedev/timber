@@ -270,6 +270,7 @@ fn applying_into(world: &FakeWorld, name: &str) -> Digest {
             }),
             applied_by: None,
             address: None,
+            setup: vec![],
             agents: AgentRules::default(),
         },
     );

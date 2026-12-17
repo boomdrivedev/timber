@@ -228,7 +228,7 @@ use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, Branch, BuildId, Chain, ChannelId, Digest, DriveStore, Ecosystem, EcosystemName,
     Envelope, Held, IsLanded, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision,
-    RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target,
+    RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Stores, Target,
     TargetProfile, Upstream, Verdicts, Version, Why,
 };
 
@@ -756,7 +756,13 @@ fn credential(
 /// opened and never made, and no drive store, projection, target or signer
 /// reached
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
-/// a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+/// a-host-pushes-only-the-cache-entries-of-its-own-tasks); or init, which
+/// asks the landing, the policy and each target the credentials its
+/// installation names: the landing and the policy bound as policy binds
+/// them, every target profile and the adapters' maker as apply binds
+/// them, each over no store, and no store, drive store or signer to sign
+/// (every-merge-and-each-deploy-runs-one-timber-workflow,
+/// timber-keeps-no-credential).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum For {
     Publish,
@@ -779,6 +785,9 @@ pub enum For {
     /// writes
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     Prune,
+    /// `init actions`, which writes the workflow from the policy and the
+    /// targets' credentials, and opens no store and no credential.
+    Init,
 }
 
 /// A store not opened: the policy command's, which asks none, every
@@ -802,6 +811,25 @@ impl Unopened {
     /// Every operation answering `not`, what opening the store answered.
     fn answering(not: SeamError) -> Box<dyn Store> {
         Box::new(Unopened { not })
+    }
+}
+
+/// The opener of init, which reads no version: every store it opens one
+/// never opened, each operation absent naming the binding
+/// (timber-keeps-no-credential).
+#[derive(Clone)]
+struct NoStores;
+
+impl NoStores {
+    /// A store never opened, as init binds every store.
+    fn unopened() -> Box<dyn Store> {
+        Unopened::absent("binding of the store, which timber init binds none".into())
+    }
+}
+
+impl Stores for NoStores {
+    fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
+        Ok(NoStores::unopened())
     }
 }
 
@@ -926,62 +954,66 @@ impl For {
             For::Policy => "policy",
             For::Apply => "apply",
             For::Prune => "prune",
+            For::Init => "init actions",
         }
     }
 }
 
-/// The drive store of prune, which asks none: every operation absent naming
-/// the binding
+/// The drive store of prune or init, which ask none: every operation
+/// absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-struct NoDriveStore;
+struct NoDriveStore(For);
 
 impl NoDriveStore {
-    fn absent() -> SeamError {
+    fn absent(&self) -> SeamError {
         SeamError::absent(
             &Source::new(Seam::DriveStore, "unbound"),
-            "binding of the drive store, which timber prune binds none",
+            format!(
+                "binding of the drive store, which timber {} binds none",
+                self.0.word()
+            ),
         )
     }
 }
 
 impl DriveStore for NoDriveStore {
     fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
 
     fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
     fn record(&self, _: &timber_seams::Record) -> SeamResult<()> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
     fn published(
         &self,
         _: Option<&timber_seams::ComponentName>,
     ) -> SeamResult<Vec<timber_seams::Publish>> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
     fn reports(
         &self,
         _: &timber_seams::InstallationName,
         _: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
     fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
     fn read(&self) -> SeamResult<timber_seams::Read> {
-        Err(NoDriveStore::absent())
+        Err(self.absent())
     }
 }
 
@@ -1008,7 +1040,11 @@ impl DriveStore for NoDriveStore {
 /// profile's cache repository, opened and never made, one that cannot be opened
 /// answering every operation with the opening's words, and no drive store,
 /// projection or target, the drive store absent naming the binding
-/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); every
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); init
+/// binds its signers as status does, no store and no drive store, each
+/// absent naming the binding, and every target profile and the adapters'
+/// maker over a store never opened, handed `[credentials]` as paths and
+/// opening none (timber-keeps-no-credential); every
 /// other command binds every signer profile verify-only. A sync trusts the host's own
 /// signer, the one `[signing]` names, before the signers `[trust]` names, what
 /// verifies it read before the store is bound. An apply binds every target
@@ -1129,7 +1165,7 @@ pub fn bind_in(
     // a-member-signs-with-a-short-lived-key-on-their-device).
     let given_signing;
     let signing = match (&bindings.signing, command) {
-        (_, For::Status | For::Policy | For::Prune | For::Promote) => None,
+        (_, For::Status | For::Policy | For::Prune | For::Promote | For::Init) => None,
         (Some(signing), _) => Some(signing),
         (None, For::Publish | For::Follow | For::Apply) => {
             let data = data(xdg_data_home, home).ok_or_else(|| {
@@ -1246,7 +1282,7 @@ pub fn bind_in(
         None => signed_in_registry(file, drive, place, &client)?,
     };
     let named = match (&bound_store, command) {
-        (_, For::Policy) | (Err(_), _) => Source::new(Seam::Store, "unbound"),
+        (_, For::Policy | For::Init) | (Err(_), _) => Source::new(Seam::Store, "unbound"),
         (Ok(table), _) => profiles::store::named(table)?,
     };
     // The opener of the store each version's record names, for the
@@ -1280,11 +1316,28 @@ pub fn bind_in(
         // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
         let build = Some(profiles::build::name());
         let bound = open(false, build, true).unwrap_or_else(Unopened::answering);
-        let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore);
+        let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore(For::Prune));
         (bound, drive_store, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Policy {
         let bound = Unopened::absent("binding of the store, which timber policy binds none".into());
         (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
+    } else if command == For::Init {
+        // Init asks each target the credentials its installation names,
+        // which it reads from its own settings alone: every target is
+        // bound as apply binds it, over a store never opened, and
+        // `[credentials]` is handed on as paths, no file opened
+        // (timber-keeps-no-credential).
+        let targets = profiles::target::bound(
+            &NoStores,
+            Box::new(NoDriveStore(For::Init)),
+            NoStores::unopened(),
+            repository,
+            named_repository.clone(),
+            &bindings.credentials,
+            &bindings.adapters,
+        )?;
+        let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore(For::Init));
+        (NoStores::unopened(), drive_store, BTreeMap::new(), targets)
     } else if command == For::Apply {
         // Apply judges the claims attached to the head's index, and each
         // target reads through a store of its own; neither is made
@@ -1329,6 +1382,14 @@ pub fn bind_in(
             repository,
             &bindings.credentials,
         ))
+    } else if command == For::Init {
+        // Init asks a target made from a definition its credentials alone,
+        // over a store never opened.
+        Box::new(profiles::target::adapter::Made::new(
+            NoStores,
+            repository,
+            &bindings.credentials,
+        ))
     } else {
         Box::new(NoAdapters(command))
     };
@@ -1341,7 +1402,9 @@ pub fn bind_in(
             policy: profiles::policy::bind(repository),
             drive_store,
             signers: match command {
-                For::Status | For::Policy | For::Prune => profiles::signer::unreaching(&instance),
+                For::Status | For::Policy | For::Prune | For::Init => {
+                    profiles::signer::unreaching(&instance)
+                }
                 _ => profiles::signer::bind(signing, &instance),
             },
             projections,

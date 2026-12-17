@@ -49,13 +49,13 @@ jobs:
       contents: read
       packages: write
     steps:
-      # sluice's action at 3217d4a, by its full hash: it installs
+      # sluice's action at ae218a1, by its full hash: it installs
       # sluice-a70d071, checked by its digest, and proto, since the pool
       # names no setup, and runs the claimed run on the run's own machine
       # (`a-pools-runner-holds-the-sandbox-as-the-runs-own-machine`). Its
       # post step releases the checkout and keeps the run's report as the
       # artifact sluice-run, which the sign job signs.
-      - uses: boomdrivedev/sluice-action@3217d4a7832c5a5e63489f9e8e9877a9ee6f0a1d
+      - uses: boomdrivedev/sluice-action@ae218a1a1987d3c624a27e5053c9cc7a3e5c6050
         id: sluice
       # sluice: your own steps, after the checks, in $SLUICE_CHECKOUT
       # Each build that the checks ran left with a pass, an archive among
@@ -88,7 +88,7 @@ jobs:
       # This step installs a build of a70d071, a commit of sluice that has
       # not landed, published as the prerelease sluice-a70d071 and given no
       # version (`a-versions-tag-names-the-commit-that-main-landed`), the
-      # build sluice's action at 3217d4a installs in the run job. sluice's
+      # build sluice's action at ae218a1 installs in the run job. sluice's
       # release is stuck, and its fix lands only through sluice's own pool,
       # so this workflow runs the fix build, its SHA-256 checked before it
       # is extracted
@@ -169,7 +169,7 @@ jobs:
       # This step installs a build of a70d071, a commit of sluice that has
       # not landed, published as the prerelease sluice-a70d071 and given no
       # version (`a-versions-tag-names-the-commit-that-main-landed`), the
-      # build sluice's action at 3217d4a installs in the run job. sluice's
+      # build sluice's action at ae218a1 installs in the run job. sluice's
       # release is stuck, and its fix lands only through sluice's own pool,
       # so this workflow runs the fix build, its SHA-256 checked before it
       # is extracted
