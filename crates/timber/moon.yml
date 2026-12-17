@@ -245,7 +245,14 @@ tasks:
   # timber's policy names the same paths as the component's
   # (.config/timber.toml), so each landing that changes a version builds
   # the archives again. Each builds in a target folder of its own
-  # (root:targets).
+  # (root:targets). A machine that proto alone set up runs them, as
+  # timber's pool does: of the inputs, .prototools and rust-toolchain.toml
+  # are the whole toolchain they build with, the Rust, zig and
+  # cargo-zigbuild that proto installs and the musl targets rustup adds at
+  # the first cargo
+  # (`the-linux-archives-build-with-zig-from-the-trees-pins@abbffdfad5ef`).
+  # devenv.nix and devenv.lock are among the inputs as the component's
+  # paths: a pool runs the tasks with no devenv shell.
   dist-x86_64-linux:
     command: 'sh crates/timber/dist.sh x86_64-linux'
     inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
