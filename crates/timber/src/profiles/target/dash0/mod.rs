@@ -64,8 +64,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Digest, Head, Installation, RepositoryName, Running, Seam, SeamError, SeamResult, Source,
-    Store, Target, Verified, Why,
+    CredentialName, Digest, Head, Installation, RepositoryName, Running, Seam, SeamError,
+    SeamResult, Source, Store, Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -379,6 +379,13 @@ impl Target for Dash0 {
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(installation, &self.source)?;
         head()
+    }
+
+    /// The table's `credential`, read as every other operation reads the
+    /// table; no credential is opened.
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(vec![CredentialName::new(table.credential)])
     }
 
     /// The index the marker names as applied in full.

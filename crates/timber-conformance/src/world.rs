@@ -20,11 +20,11 @@ use timber_fakes::{
     FakeStore, Fakes, StoreOp, TargetOp,
 };
 use timber_seams::{
-    Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
-    Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
-    EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName, Layout,
-    Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
-    Projection, Range, Rendered, Report, Request, Requirement, Response, Revision, Seam,
+    Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
+    ChannelName, Check, Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest,
+    Ecosystem, EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName,
+    Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
+    Pinned, Projection, Range, Rendered, Report, Request, Requirement, Response, Revision, Seam,
     SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream, Verdict, Version,
 };
 
@@ -49,15 +49,22 @@ pub const TARGET: &str = "fake";
 pub const STABLE: &str = "stable";
 
 /// One component, the repository, with two outputs: the site's files and
-/// the server's image.
+/// the server's image, each made by the task `<output>:make`.
 pub const POLICY: &str = r#"outputs = ["site", "server"]
 
 [projections]
 site = "file"
 server = "image"
+
+[build.outputs.site]
+task = "site:make"
+
+[build.outputs.server]
+task = "server:make"
 "#;
 
-/// Two components, each with its own paths, tag prefix and one output.
+/// Two components, each with its own paths, tag prefix and one output,
+/// made by the task `<output>:make`.
 pub const TWO_COMPONENTS: &str = r#"[[component]]
 name = "lib"
 outputs = ["library"]
@@ -71,14 +78,21 @@ outputs = ["server"]
 paths = ["app/**"]
 prefix = "app-v"
 projections = { server = "image" }
+
+[build.outputs.library]
+task = "library:make"
+
+[build.outputs.server]
+task = "server:make"
 "#;
 
 /// What [`POLICY`] declares, as the policy seam answers it: the one
 /// component, the repository, over every path, its outputs `site` packed
-/// as `file` and `server` as `image`.
+/// as `file` and `server` as `image`, each made by `<output>:make`.
 pub fn one_component_declared() -> Declarations {
     let mut one = Declarations::one_component();
     one.components[0].outputs = vec![OutputName::new("site"), OutputName::new("server")];
+    one.tasks = made_by(&["site", "server"]);
     one.projections.insert(
         ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
         std::collections::BTreeMap::from([
@@ -89,7 +103,17 @@ pub fn one_component_declared() -> Declarations {
     one
 }
 
-/// What [`TWO_COMPONENTS`] declares, as the policy seam answers it.
+/// Each of `outputs` made by the task `<output>:make`, the check a
+/// landing's verdict of it is of.
+pub fn made_by(outputs: &[&str]) -> std::collections::BTreeMap<OutputName, BuildTask> {
+    outputs
+        .iter()
+        .map(|o| (OutputName::new(*o), BuildTask::new(format!("{o}:make"))))
+        .collect()
+}
+
+/// What [`TWO_COMPONENTS`] declares, as the policy seam answers it, each
+/// output made by `<output>:make`.
 pub fn two_components_declared() -> Declarations {
     let component = |name: &str, output: &str, ecosystem: &str| {
         (
@@ -113,6 +137,7 @@ pub fn two_components_declared() -> Declarations {
     Declarations {
         components: vec![lib, app],
         projections: std::collections::BTreeMap::from([lib_packed, app_packed]),
+        tasks: made_by(&["library", "server"]),
         ..Declarations::one_component()
     }
 }

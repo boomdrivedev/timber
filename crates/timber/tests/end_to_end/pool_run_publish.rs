@@ -5,16 +5,19 @@
 //! --left` there, bound by a file naming a layout and nothing else,
 //! writes what the run left; the clone is deleted; sluice lands the
 //! candidate; and a fresh clone bound to the same layout, sluice and a
-//! key publishes the landed revision, offering the bytes the first
-//! clone's tasks wrote, with moon running none of them, and moving no
-//! channel. A run whose archive is gone before the push is the moon
-//! profile's unit tests', and the publish's refusal of an output the
-//! store does not hold the core's. The tasks write random bytes, so bytes
-//! a task made again would differ. The hosts are homes, configuration
-//! directories and state directories in the scratch directory, and the
-//! binary runs with none of the `SLUICE_*` or `MOON_*` variables of a
-//! gate that may be running these tests. Needs moon, sluice and
-//! ssh-keygen, so it is in the tools layer.
+//! key publishes the landed revision with no moon on its `PATH`, offering
+//! the bytes the first clone's tasks wrote, restored from their cache
+//! entries, and moving no channel (a-publish-runs-no-build-tool). It holds
+//! for two outputs of the one component a repository is, and for timber's
+//! own shape: one component `timber` and its two Linux archives, each an
+//! output whose name holds dots. A run whose archive is gone before the
+//! push is the moon profile's unit tests', and the publish's refusal of an
+//! output the store does not hold the core's. The tasks write random
+//! bytes, so bytes a task made again would differ. The hosts are homes,
+//! configuration directories and state directories in the scratch
+//! directory, and the binary runs with none of the `SLUICE_*` or `MOON_*`
+//! variables of a gate that may be running these tests. Needs moon, sluice
+//! and ssh-keygen, so it is in the tools layer.
 
 use crate::scratch;
 
@@ -25,7 +28,9 @@ use std::process::Command;
 
 use scratch::gate::Gate;
 use scratch::recorder::Recorder;
-use scratch::{git_command, moon_exec, named_origin, policy_file, ssh_keygen, Repo, Scratch};
+use scratch::{
+    build_outputs, git_command, moon_exec, named_origin, ssh_keygen, Repo, Scratch, POLICY_FILE,
+};
 use serde_json::Value;
 use timber::profiles::store::layout::Layout;
 use timber_seams::{Digest, Held, Manifest, Store};
@@ -33,20 +38,79 @@ use timber_seams::{Digest, Held, Manifest, Store};
 /// The identity the publisher signs as.
 const PUBLISHER: &str = "publisher";
 
-/// The two outputs, the project and the task that makes each, and the
-/// file it leaves; each is packed as a file.
-const OUTPUTS: [(&str, &str, &str); 2] = [
-    ("notes", "notes:build", "notes/dist/notes.txt"),
-    ("site", "site:make", "site/dist/site.txt"),
-];
+/// A repository's shape for the pool: moon's projects, each a name and
+/// its directory; each output, the task that makes it and the file it
+/// leaves, from the repository's root, which the task writes in its
+/// project's `dist`; the policy file's declaration of the outputs, beside
+/// the table naming their tasks; and the file a candidate adds.
+struct Shape {
+    projects: &'static [(&'static str, &'static str)],
+    outputs: &'static [(&'static str, &'static str, &'static str)],
+    declared: String,
+    adds: &'static str,
+}
+
+impl Shape {
+    /// The one component the repository is, its two outputs `notes` and
+    /// `site` each of a project of its own and packed as a file.
+    fn notes_and_site() -> Shape {
+        Shape {
+            projects: &[("notes", "notes"), ("site", "site")],
+            outputs: &[
+                ("notes", "notes:build", "notes/dist/notes.txt"),
+                ("site", "site:make", "site/dist/site.txt"),
+            ],
+            declared: "outputs = [\"notes\", \"site\"]\n\n\
+                       [projections]\nnotes = \"file\"\nsite = \"file\"\n"
+                .into(),
+            adds: "notes/x.txt",
+        }
+    }
+
+    /// timber's own shape: the one component `timber`, prefix `v`, its
+    /// two Linux archives packed as files, made by
+    /// `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` of the project
+    /// `cli` at `crates/timber`.
+    fn timbers() -> Shape {
+        Shape {
+            projects: &[("cli", "crates/timber")],
+            outputs: &[
+                (
+                    "timber-x86_64-linux.tar.gz",
+                    "cli:dist-x86_64-linux",
+                    "crates/timber/dist/timber-x86_64-linux.tar.gz",
+                ),
+                (
+                    "timber-aarch64-linux.tar.gz",
+                    "cli:dist-aarch64-linux",
+                    "crates/timber/dist/timber-aarch64-linux.tar.gz",
+                ),
+            ],
+            declared: "[[component]]\nname = \"timber\"\n\
+                       outputs = [\"timber-x86_64-linux.tar.gz\", \"timber-aarch64-linux.tar.gz\"]\n\
+                       paths = [\"crates/**\"]\nprefix = \"v\"\n\
+                       projections = { \"timber-x86_64-linux.tar.gz\" = \"file\", \
+                       \"timber-aarch64-linux.tar.gz\" = \"file\" }\n"
+                .into(),
+            adds: "crates/timber/x.txt",
+        }
+    }
+
+    /// Each task the gate requires.
+    fn tasks(&self) -> Vec<&'static str> {
+        self.outputs.iter().map(|(_, task, _)| *task).collect()
+    }
+}
 
 /// A host as the binary sees it: a home, a configuration directory and
 /// a state directory of its own, in the scratch directory, so its drive's
-/// store is its own and no other test's binary holds it.
+/// store is its own and no other test's binary holds it; and the `PATH`
+/// the binary runs with, the test's own where it names none.
 struct Host {
     home: PathBuf,
     config: PathBuf,
     state: PathBuf,
+    path: Option<PathBuf>,
 }
 
 impl Host {
@@ -55,6 +119,7 @@ impl Host {
             home: scratch.path().join(format!("{name}-home")),
             config: scratch.path().join(format!("{name}-config")),
             state: scratch.path().join(format!("{name}-state")),
+            path: None,
         };
         fs::create_dir_all(&host.home).unwrap();
         host
@@ -84,6 +149,9 @@ impl Host {
                 Some(value) => command.env(name, value),
                 None => command.env_remove(name),
             };
+        }
+        if let Some(path) = &self.path {
+            command.env("PATH", path);
         }
         let out = command
             .args(args)
@@ -116,87 +184,90 @@ fn keygen(path: &Path, comment: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-/// The status moon gave `target` in the run report at `report`.
-fn status(report: &Path, target: &str) -> String {
-    let report: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    report["actions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|a| a["label"] == format!("RunTask({target})"))
-        .and_then(|a| a["status"].as_str())
-        .unwrap_or_else(|| panic!("moon's run report holds no run of {target}: {report}"))
-        .to_string()
-}
-
-/// The scratch world: a repository sluice gates on both tasks, a
-/// candidate not yet submitted, and the layout every host binds.
+/// The scratch world: a repository of `shape` sluice gates on every
+/// output's task, a candidate not yet submitted, and the layout every host
+/// binds.
 struct Pool {
     scratch: Scratch,
+    shape: Shape,
     gate: Gate,
     candidate: Repo,
     layout: PathBuf,
 }
 
 impl Pool {
-    /// The repository's two tasks, each writing random bytes to the file
-    /// it declares, and the policy file declaring their outputs, packed
-    /// as files, committed and pushed; sluice gating `main` on both; and
-    /// a candidate unit off `main`.
-    fn new() -> Pool {
+    /// The repository's tasks, each writing random bytes to the file it
+    /// declares, and the policy file declaring their outputs, committed
+    /// and pushed; sluice gating `main` on every task; and a candidate
+    /// unit off `main` adding a file of the component.
+    fn new(shape: Shape) -> Pool {
         let scratch = Scratch::new();
         let repo = &scratch.repo;
         repo.git(&["config", "branch.main.remote", "origin"]);
         repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
         let recorder = Recorder::new(repo, true, &scratch.path().join("keys"));
+        let projects: String = shape
+            .projects
+            .iter()
+            .map(|(name, dir)| format!("  {name}: '{dir}'\n"))
+            .collect();
         repo.write(
             ".moon/workspace.yml",
-            "projects:\n  notes: 'notes'\n  site: 'site'\n\
-             vcs:\n  client: 'git'\n  defaultBranch: 'main'\ntelemetry: false\n",
+            &format!(
+                "projects:\n{projects}\
+                 vcs:\n  client: 'git'\n  defaultBranch: 'main'\ntelemetry: false\n"
+            ),
         );
-        for (_, target, file) in OUTPUTS {
-            let (project, task) = target.split_once(':').unwrap();
-            let name = Path::new(file).file_name().unwrap().to_str().unwrap();
-            repo.write(
-                &format!("{project}/moon.yml"),
-                &format!(
-                    "tasks:\n  {task}:\n    command: 'sh -c \"mkdir -p dist && \
+        for (project, dir) in shape.projects {
+            let mut config = String::from("tasks:\n");
+            for (_, target, file) in shape.outputs {
+                let (of, task) = target.split_once(':').unwrap();
+                if of != *project {
+                    continue;
+                }
+                let name = Path::new(file).file_name().unwrap().to_str().unwrap();
+                config.push_str(&format!(
+                    "  {task}:\n    command: 'sh -c \"mkdir -p dist && \
                      od -An -N16 -tx1 /dev/urandom > dist/{name}\"'\n    \
                      inputs: ['moon.yml']\n    outputs: ['dist/{name}']\n    options: {{shell: false}}\n"
-                ),
-            );
+                ));
+            }
+            repo.write(&format!("{dir}/moon.yml"), &config);
         }
-        let projections: String = OUTPUTS
+        let tasks: Vec<(&str, &str)> = shape
+            .outputs
             .iter()
-            .map(|(output, _, _)| format!("{output} = \"file\"\n"))
+            .map(|(output, task, _)| (*output, *task))
             .collect();
-        policy_file(
-            repo,
-            &OUTPUTS.map(|(output, task, _)| (output, task)),
-            &format!("\n[projections]\n{projections}"),
+        repo.write(
+            POLICY_FILE,
+            &format!("{}{}", shape.declared, build_outputs(&tasks)),
         );
-        repo.commit("feat: the notes and the site");
+        repo.commit("feat: the outputs and their tasks");
         repo.push();
-        let gate = Gate::new(&scratch, &recorder, &OUTPUTS.map(|(_, task, _)| task));
-        let candidate = gate.unit("x", &[("notes/x.txt", "x")]);
+        let gate = Gate::new(&scratch, &recorder, &shape.tasks());
+        let candidate = gate.unit("x", &[(shape.adds, "x")]);
         let layout = scratch.path().join("layouts/shared");
         Pool {
             scratch,
+            shape,
             gate,
             candidate,
             layout,
         }
     }
 
-    /// A clone at the candidate, both tasks run there in one `moon exec`,
+    /// A clone at the candidate, every task run there in one `moon exec`,
     /// as a pool's run job runs the checks; the clone, and the bytes each
     /// output's task wrote, by output.
     fn job(&self) -> (Repo, Vec<(String, Vec<u8>)>) {
         let job = self.scratch.clone_as("job");
         job.git(&["fetch", "-q", self.candidate.path.to_str().unwrap(), "HEAD"]);
         job.git(&["checkout", "-q", "--detach", "FETCH_HEAD"]);
-        moon_exec(&job.path, &OUTPUTS.map(|(_, task, _)| task));
-        let wrote = OUTPUTS
+        moon_exec(&job.path, &self.shape.tasks());
+        let wrote = self
+            .shape
+            .outputs
             .iter()
             .map(|(output, _, file)| (output.to_string(), fs::read(job.path.join(file)).unwrap()))
             .collect();
@@ -218,13 +289,16 @@ impl Pool {
     /// keeps its records by that name
     /// (timbers-records-are-events-of-its-store-for-each-drive), bound to
     /// the layout, sluice on `origin` and a key of its own, publishing
-    /// `landed`, which offers the version and moves no channel
+    /// `landed` with a `PATH` holding git alone, the one program a publish
+    /// runs, and no moon (a-publish-runs-no-build-tool), which offers the
+    /// version and moves no channel
     /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing); the
     /// clone, and the publish's exit and answer.
     fn publish(&self, landed: &str) -> (Repo, Option<i32>, Value) {
         let clone = self.scratch.clone_as("publisher");
         named_origin(&clone, &self.scratch.remote, "agentplot/pool");
-        let host = Host::new(&self.scratch, PUBLISHER);
+        let mut host = Host::new(&self.scratch, PUBLISHER);
+        host.path = Some(self.scratch.path_of("publisher-path", &["git"]));
         keygen(&host.home.join(".config/timber/signing"), "host@publisher");
         host.bind(&format!(
             "[store]\nlayout = {:?}\n\n\
@@ -245,14 +319,17 @@ fn component(json: &Value) -> &Value {
     &components[0]
 }
 
-#[test]
-fn a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone() {
-    let pool = Pool::new();
+/// The pool's check job run and pushed with `--left`, the job's clone
+/// deleted, the candidate landed, and a fresh clone's publish with no
+/// moon: each output offered with the bytes the job's task wrote, read
+/// from the store, and no moon run in the revision's checkout.
+fn published_from_the_store_with_no_moon(pool: &Pool) {
+    let outputs = pool.shape.outputs.len();
     let (job, wrote) = pool.job();
     let (code, pushed) = pool.push_left(&job);
     assert_eq!(code, Some(0), "{pushed}");
     let entries = pushed["value"]["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), OUTPUTS.len(), "{pushed}");
+    assert_eq!(entries.len(), outputs, "{pushed}");
     for entry in entries {
         assert_eq!(entry["answer"], "ok", "{pushed}");
         assert_eq!(entry["value"]["held_at"], Value::Null, "{pushed}");
@@ -266,10 +343,10 @@ fn a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone() {
     assert_eq!(component["answer"], "ok", "{published}");
     assert!(component.get("gate").is_none(), "{published}");
     let artifacts = component["value"]["artifacts"].as_array().unwrap();
-    assert_eq!(artifacts.len(), OUTPUTS.len(), "{published}");
+    assert_eq!(artifacts.len(), outputs, "{published}");
 
     // Each artifact's bytes are what the job's task wrote, read from the
-    // store, and moon on the fresh clone ran no task's command.
+    // store, and moon ran nothing in the revision's checkout.
     let layout = Layout::open(&pool.layout).unwrap();
     for artifact in artifacts {
         let output = artifact["output"].as_str().unwrap();
@@ -294,7 +371,15 @@ fn a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone() {
         .join(".git/timber/builds")
         .join(&landed)
         .join(".moon/cache/runReport.json");
-    for (_, task, _) in OUTPUTS {
-        assert_eq!(status(&report, task), "cached", "{task}");
-    }
+    assert!(!report.exists(), "moon ran in the revision's checkout");
+}
+
+#[test]
+fn a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone() {
+    published_from_the_store_with_no_moon(&Pool::new(Shape::notes_and_site()));
+}
+
+#[test]
+fn timbers_two_archives_are_published_from_their_cache_entries_with_no_moon() {
+    published_from_the_store_with_no_moon(&Pool::new(Shape::timbers()));
 }

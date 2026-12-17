@@ -12,7 +12,9 @@
 //! repository's definition of that adapter, its `[adapters.<name>]`, as
 //! written and judged in no part
 //! (timber-meets-each-system-through-an-adapter), `runs`, what runs
-//! its apply (an-apply-runs-wherever-the-operator-binds-it),
+//! its apply (an-apply-runs-wherever-the-operator-binds-it), `setup`,
+//! the setup of its job where its apply runs in CI
+//! (an-installation-applied-in-ci-names-its-setup),
 //! `address`, the one https URL where it answers
 //! (an-installations-address-is-declared-in-its-policy), and `require`
 //! and `soak_time`, what the channel it makes requires
@@ -240,10 +242,10 @@
 //! cycle. Installations
 //! are `[installations.<name>]` or `[installations.<component>.<name>]`
 //! alike, each holding the file's own words and no others: `channel`,
-//! `policy`, `after`, `target`, `runs`, `address`, `approvers` where it is
-//! manual, `require` where it makes a channel, the claims that channel
-//! requires before its line's, in a channel's form, and `soak_time` where
-//! it names `after`, in a soak time's form
+//! `policy`, `after`, `target`, `runs`, `setup`, `address`, `approvers`
+//! where it is manual, `require` where it makes a channel, the claims that
+//! channel requires before its line's, in a channel's form, and `soak_time`
+//! where it names `after`, in a soak time's form
 //! (a-canary-waits-for-the-first-installations-smoke-check-and-soak), a
 //! target's own settings sitting in the target's table. `target` is a
 //! table of exactly one key, the profile of the installation's target, whose
@@ -255,13 +257,20 @@
 //! kind, carried as written for flume to read; or a scheduler, carried as
 //! written for a person to read. It names no workflow, token or host, and
 //! an installation that writes none names nothing that runs its apply
-//! (an-apply-runs-wherever-the-operator-binds-it). `address` is text, one
+//! (an-apply-runs-wherever-the-operator-binds-it). `setup` is one name or a
+//! list of names in the order of their install, each named once, `[]`
+//! naming none, carried as written and judged by its form alone, and only
+//! an installation whose `runs` names `ci` names one, since a kind's host
+//! and a scheduler's machine keep their own tools
+//! (an-installation-applied-in-ci-names-its-setup). `address` is text, one
 //! https URL with a host and no user or password, carried as written and
 //! never put into another form; an installation that writes none has none
 //! (an-installations-address-is-declared-in-its-policy). A file that breaks
 //! any of it is unreadable naming the table, a `target` of no key, of two,
 //! or whose key names no table naming `target` too, a `runs` outside its
-//! form naming `runs` or its key, an `address` outside its form naming
+//! form naming `runs` or its key, a `setup` outside its form or on an
+//! installation not applied in CI naming `setup`, an `address` outside its
+//! form naming
 //! `address` and never repeating it, as a password written there would be
 //! a credential (no-credential-in-the-repository), `approvers` on an
 //! installation whose policy is auto, which names no one who could be
@@ -274,7 +283,7 @@
 //! installation by component and then name, with the channel it follows, the
 //! one made for it where it is manual or names `after`, whether it waits,
 //! its approvers where it is manual, its target or none, what runs its
-//! apply or none, and its address or none. A revision
+//! apply or none, its setup or none, and its address or none. A revision
 //! with no file, or a file with no installation, answers an empty list.
 //!
 //! The policy for a given or made channel requires its installation's
@@ -355,11 +364,11 @@ use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     given_upstream, AccessRefusal, AccessTime, AgentRules, AppliedBy, Approvers, AskedOf, Audience,
-    ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, DeclaredChannel,
-    DeclaredInstallation, Digest, HeldChannel, InstallationAddress, InstallationName, Keeping,
-    NamedSigner, OutputName, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim,
-    Revision, Root, RootFile, Seam, SeamError, SeamResult, SignedOver, SignerId, SoakTime, Source,
-    Suite, TargetProfile, TargetTable, Team,
+    BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, ComponentName,
+    Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, InstallationAddress,
+    InstallationName, Keeping, NamedSigner, OutputName, Policy, PolicyChannels, PromotionPolicy,
+    Required, RequiredClaim, Revision, Root, RootFile, Seam, SeamError, SeamResult, SetupName,
+    SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile, TargetTable, Team,
 };
 use toml::Spanned;
 
@@ -412,8 +421,10 @@ const GIVEN_KEYS: [&str; 6] = [
 /// them
 /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
 /// `followers_see` is among them and not among [`GIVEN_KEYS`]: a fragment
-/// knows no repository's installations.
-const CHANNEL_KEYS: [&str; 9] = [
+/// knows no repository's installations. `branches` marks a channel
+/// pattern's table, and is refused on any other
+/// (each-bolt-moves-an-alpha-channel-of-its-own).
+const CHANNEL_KEYS: [&str; 10] = [
     "require",
     "policy",
     "bound_to",
@@ -423,6 +434,7 @@ const CHANNEL_KEYS: [&str; 9] = [
     "held",
     "on",
     "followers_see",
+    "branches",
 ];
 
 /// The policy seam bound to the policy file of the repository at a path,
@@ -510,8 +522,11 @@ const UPSTREAM: &str = "[upstream]";
 /// takes prereleases, who may ask for it, and `followers_see`, the
 /// installations its followers see, as written until [`followers_of`]
 /// reads it (a-follow-carries-where-the-publisher-runs-each-version);
-/// `on_each_publish`, `held` and `on` are read only to refuse them. Its
-/// other keys are its readers'.
+/// `on_each_publish`, `held` and `on` are read only to refuse them; and
+/// `branches`, as written until [`pattern_of`] reads it, the branches
+/// whose merges move a channel pattern, which only a pattern's table
+/// names (each-bolt-moves-an-alpha-channel-of-its-own). Its other keys
+/// are its readers'.
 #[derive(Clone, Deserialize)]
 struct ChannelTable {
     #[serde(default)]
@@ -524,12 +539,14 @@ struct ChannelTable {
     held: Option<bool>,
     on: Option<bool>,
     followers_see: Option<toml::Value>,
+    branches: Option<toml::Value>,
 }
 
 /// An installation's table, the file's own words and no others: the
 /// channel it names, its policy, the installations it comes after, its
 /// target, as written until [`target_of`] reads its one key, what runs its
-/// apply, as written until [`applied_by_of`] reads it, its address, as
+/// apply, as written until [`applied_by_of`] reads it, its setup, as
+/// written until [`setup_of`] reads it, its address, as
 /// written until [`address_of`] reads it, its rules for agents' acts, as
 /// written until [`agents_of`] reads them, where it is manual, who may say
 /// yes to it, where it makes a channel, the claims that channel requires
@@ -545,6 +562,7 @@ struct InstallationTable {
     after: Vec<String>,
     target: Option<toml::Value>,
     runs: Option<toml::Value>,
+    setup: Option<toml::Value>,
     address: Option<toml::Value>,
     agents: Option<toml::Value>,
     approvers: Option<Vec<String>>,
@@ -723,6 +741,7 @@ impl Made {
 struct Resolution {
     channels: BTreeMap<ChannelId, Resolved>,
     installations: Vec<DeclaredInstallation>,
+    patterns: Vec<ChannelPattern>,
 }
 
 fn source() -> Source {
@@ -1446,7 +1465,10 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         &components,
     )?;
 
-    // 3: each table in force moves as it says
+    // 3: a table whose name ends in `/*` is a channel pattern, read for
+    // its branches alone and never a channel
+    // (each-bolt-moves-an-alpha-channel-of-its-own); every other table
+    // in force names no branches, moves as it says
     // (a-channel-is-its-component-and-its-name), names no key that would
     // switch a channel on or off, and names as approvers only teams
     // (every-gate-names-its-approvers-as-members).
@@ -1463,7 +1485,17 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         Movement,
         Vec<InstallationName>,
     )> = Vec::new();
+    let mut patterns: Vec<ChannelPattern> = Vec::new();
     for (component, name, full, keys) in written {
+        if name.ends_with(PATTERN_END) {
+            patterns.push(pattern_of(component, &name, &keys.branches)?);
+            continue;
+        }
+        if keys.branches.is_some() {
+            return Err(format!(
+                "{full} names branches, and only a channel pattern, a table whose name ends in /*, names branches"
+            ));
+        }
         let key = match (keys.held, keys.on) {
             (Some(_), _) => Some("held"),
             (None, Some(_)) => Some("on"),
@@ -1503,6 +1535,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             "after",
             "target",
             "runs",
+            "setup",
             "address",
             "agents",
             "approvers",
@@ -1523,7 +1556,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         for (name, (inst_table, inst)) in &of {
             if let Some(key) = inst.other.keys().next() {
                 return Err(format!(
-                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address, agents, approvers where it is manual, require where it makes a channel and soak_time where it names after: a target's own settings sit in the target's table (C.10)"
+                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, setup, address, agents, approvers where it is manual, require where it makes a channel and soak_time where it names after: a target's own settings sit in the target's table (C.10)"
                 ));
             }
             let channel = inst
@@ -1546,6 +1579,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             }
             let target = target_of(inst_table, &inst.target, &adapters)?;
             let applied_by = applied_by_of(inst_table, &inst.runs)?;
+            let setup = setup_of(inst_table, &inst.setup, &applied_by)?;
             let address = address_of(inst_table, &inst.address)?;
             follows.push(((*inst_table).clone(), scope.clone(), channel.clone()));
             let approvers = approvers_of(inst_table, &inst.approvers)?;
@@ -1605,6 +1639,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 approvers,
                 target,
                 applied_by,
+                setup,
                 address,
                 agents,
             });
@@ -1861,9 +1896,70 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         ));
     }
     declared.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
+    patterns.sort_by(|a, b| (&a.name, &a.component).cmp(&(&b.name, &b.component)));
     Ok(Resolution {
         channels: resolved,
         installations: declared,
+        patterns,
+    })
+}
+
+/// The end of a channel pattern's name, such as `alpha/*`, and of the
+/// branches it names, such as `bolt/*`
+/// (each-bolt-moves-an-alpha-channel-of-its-own).
+const PATTERN_END: &str = "/*";
+
+/// The form a channel pattern's `branches` takes, as an answer that
+/// refuses one says it.
+const BRANCHES_FORM: &str = "a channel pattern names in branches the branches whose merges move it, one string <prefix>/* such as \"bolt/*\", whose prefix is one or more segments of letters, digits, -, _ and ., none . or .., joined by /";
+
+/// The channel pattern `name` of `component`, a name ending in `/*`, and
+/// the branches its table's `branches` names: one string `<prefix>/*`
+/// whose prefix is one or more segments of letters, digits, `-`, `_` and
+/// `.`, none `.` or `..`, joined by `/`
+/// (each-bolt-moves-an-alpha-channel-of-its-own). A name holding a `*`
+/// before its `/*`, no `branches`, or `branches` of another form are the
+/// words that make the file unreadable, naming the pattern's table.
+fn pattern_of(
+    component: Option<ComponentName>,
+    name: &str,
+    branches: &Option<toml::Value>,
+) -> Result<ChannelPattern, String> {
+    let full = table_name("channels", &component, &format!("\"{name}\""));
+    let stem = name.strip_suffix(PATTERN_END).unwrap_or(name);
+    if stem.contains('*') {
+        return Err(format!(
+            "{full} names a channel pattern with a * before its /*, and a channel pattern's name is a name and /*, such as alpha/*"
+        ));
+    }
+    let Some(branches) = branches else {
+        return Err(format!("{full} names no branches, and {BRANCHES_FORM}"));
+    };
+    let text = branches
+        .as_str()
+        .filter(|text| branch_pattern(text))
+        .ok_or_else(|| format!("{full} names branches = {branches}, and {BRANCHES_FORM}"))?;
+    Ok(ChannelPattern {
+        component,
+        name: name.to_string(),
+        branches: BranchPattern::new(text),
+    })
+}
+
+/// Whether `text` is in a channel pattern's `branches` form: a prefix of
+/// one or more segments of ASCII letters, digits, `-`, `_` and `.`, none
+/// `.` or `..`, joined by `/`, and then `/*`.
+fn branch_pattern(text: &str) -> bool {
+    let Some(prefix) = text.strip_suffix(PATTERN_END) else {
+        return false;
+    };
+    prefix.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     })
 }
 
@@ -2020,6 +2116,71 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
         "kind" => AppliedBy::Kind(name.to_string()),
         _ => AppliedBy::Schedule(name.to_string()),
     }))
+}
+
+/// The form an installation's `setup` takes, as an answer that refuses one
+/// says it, the form a sluice pool's `setup` takes
+/// (a-pool-names-the-setup-of-its-machines).
+const SETUP_FORM: &str =
+    "a setup is one name or a list of names in the order of their install, each named once";
+
+/// The setup of the installation whose table `table` names `setup`, the
+/// names in the order of their install, each as written; none where it
+/// names no `setup` or `setup = []`
+/// (an-installation-applied-in-ci-names-its-setup). It judges a name by
+/// its form alone, since timber's action, which installs each setup,
+/// knows which it installs. A `setup` that is no name and no list, an
+/// empty name, a list holding anything but a name, or one naming a setup
+/// twice is the words that make the file unreadable, naming the table
+/// and `setup`, and the name where it is named twice; and names on an
+/// installation whose `applied_by` is no `ci` binding are refused, as a
+/// kind's host and a scheduler's machine keep their own tools.
+fn setup_of(
+    table: &str,
+    setup: &Option<toml::Value>,
+    applied_by: &Option<AppliedBy>,
+) -> Result<Vec<SetupName>, String> {
+    let Some(setup) = setup else {
+        return Ok(vec![]);
+    };
+    let written: Vec<&str> = match setup {
+        toml::Value::String(name) => vec![name.as_str()],
+        toml::Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item.as_str().ok_or_else(|| {
+                    format!("{table} names setup holding what is no name, and {SETUP_FORM}")
+                })
+            })
+            .collect::<Result<_, _>>()?,
+        _ => {
+            return Err(format!(
+                "{table} names setup, which is no name and no list of names, and {SETUP_FORM}"
+            ))
+        }
+    };
+    let mut names: Vec<SetupName> = Vec::new();
+    for name in written {
+        if name.is_empty() {
+            return Err(format!(
+                "{table} names setup with an empty name, and {SETUP_FORM}"
+            ));
+        }
+        let name = SetupName::new(name);
+        if names.contains(&name) {
+            return Err(format!(
+                "{table} names setup with {} twice, and {SETUP_FORM}",
+                name.as_str()
+            ));
+        }
+        names.push(name);
+    }
+    if !names.is_empty() && !matches!(applied_by, Some(AppliedBy::Ci(_))) {
+        return Err(format!(
+            "{table} names setup, and only an installation whose runs names ci names a setup: a kind's host and a scheduler's machine keep their own tools"
+        ));
+    }
+    Ok(names)
 }
 
 /// The form an installation's `address` takes, as an answer that refuses
@@ -2859,6 +3020,7 @@ impl AtRevision {
                 .map(|(channel, entry)| entry.declared(channel))
                 .collect(),
             held,
+            patterns: resolved.patterns,
         })
     }
 

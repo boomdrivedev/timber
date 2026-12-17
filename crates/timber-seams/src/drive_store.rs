@@ -844,6 +844,7 @@ mod tests {
             approvers: vec![],
             target: None,
             applied_by,
+            setup: vec![],
             address: None,
             agents: AgentRules::default(),
         }
@@ -965,6 +966,7 @@ mod tests {
                 channel: declared("nightly", PromotionPolicy::Auto, Some("beta")),
                 switch: "nightly = {}".into(),
             }],
+            patterns: vec![],
         }
     }
 

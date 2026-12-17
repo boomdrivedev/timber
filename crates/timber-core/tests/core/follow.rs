@@ -170,6 +170,7 @@ fn declares(world: &World, name: &str) {
             approvers: vec![],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: AgentRules::default(),
         },
@@ -854,12 +855,14 @@ mod on_publish {
     }
 
     /// `world`'s `lib` published at its head, each output's build
-    /// carrying the landing's passing `test`, the claims each version
-    /// requires the host's provenance and that verdict.
+    /// carrying the landing's passing `test` and its task's passing
+    /// verdict, the claims each version requires the host's provenance
+    /// and the verdict of `test`.
     fn published_in(world: World) -> (World, Published) {
         for o in ["lib-pack", "lib-docs"] {
             world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
         }
+        world.tasks_passed(&["lib-pack", "lib-docs"]);
         world.fakes.policy.require(
             Audience::Acceptance,
             Required::Acceptance {
@@ -1380,6 +1383,7 @@ mod on_publish {
                 approvers: vec![],
                 target: None,
                 applied_by: None,
+                setup: vec![],
                 address: None,
                 agents: timber_seams::AgentRules::default(),
             },
@@ -1979,6 +1983,7 @@ mod on_requirements {
                 approvers: vec![],
                 target: None,
                 applied_by: None,
+                setup: vec![],
                 address: None,
                 agents: AgentRules::default(),
             },

@@ -3,17 +3,22 @@
 # for each landing on timber's pool
 # (`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier`),
 # copied from boomdrivedev/sluice's crates/sluice/dist.sh at 024439c75, for
-# timber's one binary and the two Linux systems: `timber`, built by cargo
-# for the system's musl target, --release --locked, in the target folder
-# the task names, and packed alone into
+# timber's one binary and the two Linux systems: `timber`, built by
+# `cargo zigbuild` for the system's musl target, --release --locked, in
+# the target folder the task names, and packed alone into
 # crates/timber/dist/timber-<system>.tar.gz, the task's one output, which
-# timber's publish takes from the cache entry the pool pushed. The binary
-# is static, so it runs on a GitHub-hosted runner with no Nix
-# (`a-timber-release-runs-on-a-runner-with-no-nix`): rust-toolchain.toml
-# lists the targets, and devenv.nix gives their C compiler on Linux. It
-# refuses a host of another system, naming both, and packs nothing; and
-# fails unless the binary it built names its revision and asks for no
-# program interpreter.
+# timber's publish takes from the cache entry the pool pushed. zig
+# compiles the C code of timber's crates and links the static binary: the
+# zig and cargo-zigbuild that .prototools pins, on a host and on a pool
+# set up by proto alike
+# (`the-linux-archives-build-with-zig-from-the-trees-pins`), for the
+# targets rust-toolchain.toml lists. The binary is static, so it runs on a
+# GitHub-hosted runner with no Nix
+# (`a-timber-release-runs-on-a-runner-with-no-nix`). It refuses a host of
+# another system, naming both, and packs nothing; fails unless the zig and
+# cargo-zigbuild it runs are the pinned releases
+# (`tools-at-their-pinned-versions`); and fails unless the binary it built
+# names its revision and asks for no program interpreter.
 #
 # Usage: sh crates/timber/dist.sh x86_64-linux|aarch64-linux
 set -eu
@@ -45,7 +50,40 @@ esac
   fail "the archive for $system is built on $system alone, and this host is $host; it packed nothing"
 
 : "${CARGO_TARGET_DIR:?the task names its target folder}"
-cargo build --release --locked -p timber --target "$target"
+
+# The zig and cargo-zigbuild that .prototools pins. The cargo-zigbuild
+# asked is the one `cargo zigbuild` runs: cargo finds a subcommand in its
+# home's bin before PATH, where a host's own may stand in for the pin.
+pinned() {
+  sed -n "s/^$1 *= *\"\(.*\)\"\$/\1/p" .prototools
+}
+zig_pin=$(pinned zig)
+zigbuild_pin=$(pinned '"cargo:cargo-zigbuild"')
+[ -n "$zig_pin" ] || fail ".prototools pins no zig"
+[ -n "$zigbuild_pin" ] || fail ".prototools pins no cargo-zigbuild"
+
+# cargo-zigbuild runs zig by its own path. Where proto's shim stands for
+# zig on PATH, as on a pool, the cc crate runs the compiler from a folder
+# outside the tree, where the shim finds no .prototools to read the
+# version from: `zig env`, run here, names the pinned zig's own file. And
+# cargo-zigbuild would take a Python ziglang package before it, so it is
+# given no Python.
+said=$(zig env 2>&1) || fail "zig did not answer zig env: $said"
+zig=$(printf '%s\n' "$said" | sed -n 's/^ *\.zig_exe = "\(.*\)",$/\1/p')
+[ -x "$zig" ] || fail "zig env names no zig_exe: $said"
+said=$("$zig" version 2>&1) || fail "$zig did not answer zig version: $said"
+[ "$said" = "$zig_pin" ] || fail "zig is $said, where .prototools pins $zig_pin"
+CARGO_ZIGBUILD_ZIG_PATH=$zig
+CARGO_ZIGBUILD_PYTHON_PATH=/dev/null/no-python
+export CARGO_ZIGBUILD_ZIG_PATH CARGO_ZIGBUILD_PYTHON_PATH
+
+zigbuild=${CARGO_HOME:-$HOME/.cargo}/bin/cargo-zigbuild
+[ -e "$zigbuild" ] || zigbuild=cargo-zigbuild
+said=$("$zigbuild" --version 2>&1) || fail "$zigbuild did not answer --version: $said"
+[ "$said" = "cargo-zigbuild $zigbuild_pin" ] ||
+  fail "$zigbuild is $said, where .prototools pins $zigbuild_pin"
+
+cargo zigbuild --release --locked -p timber --target "$target"
 built=$CARGO_TARGET_DIR/$target/release
 
 line=$("$built/timber" --version)

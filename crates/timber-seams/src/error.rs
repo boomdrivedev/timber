@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
-    Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran,
-    RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
+    ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check, ClaimKind,
+    ComponentName, Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests,
+    PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -324,13 +324,15 @@ pub enum Why {
         build: BuildId,
         outcome: Outcome,
     },
-    /// `output` came from `build`, which none of the landing's verdicts
-    /// names; `carried` is every build identity they name
-    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
-    Unnamed {
+    /// No verdict of the landing is of the check that makes `output`:
+    /// `task` the check the policy names for it, none where it names none,
+    /// and `checks` every check the verdicts are of
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+    /// a-publish-with-verdicts-asks-the-build-seam-for-nothing).
+    Unchecked {
         output: OutputName,
-        build: BuildId,
-        carried: Vec<BuildId>,
+        task: Option<BuildTask>,
+        checks: Vec<Check>,
     },
     /// `component` declares `output` and names no projection to pack
     /// it.
@@ -786,14 +788,23 @@ impl fmt::Display for Why {
                 "{output} came from build {build}, whose outcome is {}",
                 outcome_name(*outcome)
             ),
-            Why::Unnamed {
+            Why::Unchecked {
                 output,
-                build,
-                carried,
+                task: Some(task),
+                checks,
             } => write!(
                 f,
-                "{output} came from build {build}, which no verdict names; the verdicts name {}",
-                list(carried)
+                "{output}'s task {task} is the check of no verdict; the verdicts are of {}",
+                list(checks)
+            ),
+            Why::Unchecked {
+                output,
+                task: None,
+                checks,
+            } => write!(
+                f,
+                "the policy names no task for {output}, so no verdict is of it; the verdicts are of {}",
+                list(checks)
             ),
             Why::NoProjection { component, output } => {
                 write!(f, "{component} names no projection for {output}")

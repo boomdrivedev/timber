@@ -973,10 +973,10 @@ signer's table.
 
 ### Requirement: The installations' words are read
 
-An installation's keys SHALL be C.10's words, `runs`, `address` and
-`agents`: its `channel`, `policy` (`auto` where unwritten), `after`,
+An installation's keys SHALL be C.10's words, `runs`, `setup`, `address`
+and `agents`: its `channel`, `policy` (`auto` where unwritten), `after`,
 installations of its component, `target`, `runs` (`an-apply-runs-wherever-the-operator-binds-it`),
-`address`, `agents`, `approvers` where it is manual, read as a
+`setup`, `address`, `agents`, `approvers` where it is manual, read as a
 channel's are, `require` where it makes a channel, and `soak_time` where
 it names `after`
 (`a-canary-waits-for-the-first-installations-smoke-check-and-soak`).
@@ -999,6 +999,11 @@ it names `after`
 #### Scenario: An installation naming its rules for agents' acts
 
 - **WHEN** `[installations.site]` names `channel = "stable"`, and `[installations.site.agents]` names `policy = "auto"`
+- **THEN** the channels answer is read, and `site` makes no channel
+
+#### Scenario: An installation naming its setup
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }` and `setup = "proto"`
 - **THEN** the channels answer is read, and `site` makes no channel
 
 #### Scenario: An installation with a target's own key
@@ -1124,9 +1129,10 @@ Any `policy` but `auto` or `manual`, or a `channel` the file does not
 declare, give or make, SHALL be unreadable naming the table.
 `approvers` on an installation that is not manual SHALL be unreadable
 naming the table and the key. Any key but `channel`, `policy`, `after`,
-`target`, `runs`, `address`, `agents`, `approvers`, `require` and
-`soak_time` SHALL be unreadable naming the table and the key, since a
-target's own settings sit in the target's table and nowhere else (C.10).
+`target`, `runs`, `setup`, `address`, `agents`, `approvers`, `require`
+and `soak_time` SHALL be unreadable naming the table and the key, since
+a target's own settings sit in the target's table and nowhere else
+(C.10).
 
 #### Scenario: A channel the file does not give
 
@@ -1147,6 +1153,11 @@ target's own settings sit in the target's table and nowhere else (C.10).
 
 - **WHEN** `[installations.site]` names `channel = "stable"` and `access = "1h"`
 - **THEN** the channels are unreadable naming `[installations.site]` and `access`
+
+#### Scenario: A toolchain named beside the installation's setup
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }`, `setup = "proto"` and `toolchain = "devenv"`
+- **THEN** the channels are unreadable naming `[installations.site]` and `toolchain`
 
 ### Requirement: An installation is declared under its component
 
@@ -1851,3 +1862,172 @@ agent's act carries no artifact that a claim is required of.
 
 - **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `ttl = "1h"`
 - **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `ttl`, saying the rules hold `policy`, `approvers` and `access`
+
+### Requirement: A channel pattern names the branches whose merges move it
+
+A channel table whose name ends in `/*`, such as `[channels."alpha/*"]`,
+or `[channels.<component>."alpha/*"]` where components are declared,
+SHALL be read as a channel pattern of its component, naming in
+`branches` the branches whose merges move it, one pattern `<prefix>/*`
+(`each-bolt-moves-an-alpha-channel-of-its-own`,
+`a-channel-is-its-component-and-its-name`).
+
+#### Scenario: A pattern for each bolt
+
+- **WHEN** the file declares no component, and `[channels."alpha/*"]` names `branches = "bolt/*"` and `prereleases = true`
+- **THEN** the channels answer carries the pattern `alpha/*` naming `bolt/*`, and lists no channel `alpha/*`
+
+#### Scenario: A pattern of a component
+
+- **WHEN** the file declares `site` and `api`, and `[channels.site."alpha/*"]` names `branches = "bolt/*"`
+- **THEN** the channels answer carries the pattern `alpha/*` of `site` naming `bolt/*`, and none of `api`
+
+### Requirement: A channel pattern is no channel in force
+
+The channels answer SHALL carry each channel pattern apart from the
+channels in force and the held givens, once each, ordered by name and
+then component, with its component and its branches, and SHALL list no
+channel in force or held by a pattern's name. The profile SHALL read
+`branches` alone of a pattern's table.
+
+#### Scenario: beta and stable beside a pattern
+
+- **WHEN** the file writes `[channels."alpha/*"]` naming `branches = "bolt/*"` and no other channel
+- **THEN** the channels in force are `beta` and `stable`, the held givens are none, and the patterns are `alpha/*` alone
+
+#### Scenario: No pattern
+
+- **WHEN** the file at the revision declares no channel pattern, or the revision holds no policy file
+- **THEN** the channels answer carries no pattern
+
+### Requirement: A channel pattern outside its form is unreadable
+
+A pattern that names no `branches`; `branches` that is not one string
+`<prefix>/*` whose prefix is one or more segments of letters, digits,
+`-`, `_` and `.`, none `.` or `..`, joined by `/`; or a pattern's name
+holding a `*` before its `/*` SHALL make the channels and the
+installations unreadable, naming the table and `branches` or the name.
+
+#### Scenario: A pattern with no branches
+
+- **WHEN** `[channels."alpha/*"]` names `prereleases = true` alone
+- **THEN** the channels and the installations are unreadable naming `[channels."alpha/*"]` and `branches`
+
+#### Scenario: Branches of another form
+
+- **WHEN** `[channels."alpha/*"]` names `branches = "bolt/**"`, `branches = "bolt"` or `branches = ["bolt/*"]`
+- **THEN** the channels and the installations are unreadable naming `[channels."alpha/*"]` and `branches`
+
+#### Scenario: A star inside a pattern's name
+
+- **WHEN** the file writes `[channels."al*ha/*"]` naming `branches = "bolt/*"`
+- **THEN** the channels and the installations are unreadable naming `[channels."al*ha/*"]`
+
+### Requirement: Branches on a channel that is no pattern are unreadable
+
+A channel table whose name does not end in `/*` and that names
+`branches` SHALL make the channels and the installations unreadable,
+naming the table and `branches`, and saying that only a channel pattern,
+a table whose name ends in `/*`, names branches.
+
+#### Scenario: Branches under beta
+
+- **WHEN** `[channels.beta]` names `branches = "bolt/*"`
+- **THEN** the channels and the installations are unreadable naming `[channels.beta]` and `branches`, and saying only a channel pattern names branches
+
+### Requirement: An installation applied in CI names its setup
+
+An installation whose `runs` is a `ci` binding MAY name its setup with
+`setup`: one name, or a list of names in the order of their install.
+The profile SHALL answer the installation with each name in that order,
+as written, and SHALL judge no name but for its form: the action that
+installs a setup knows which it installs
+(`an-installation-applied-in-ci-names-its-setup`).
+
+#### Scenario: One setup
+
+- **WHEN** `[installations.control-plane.staging]` names `channel = "beta"`, `runs = { ci = "github-actions" }` and `setup = "proto"`
+- **THEN** the installations answer `staging` of `control-plane`, applied by the CI service `github-actions`, with the setup `proto`
+
+#### Scenario: Two setups in the order of their install
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = ["mise", "proto"]`
+- **THEN** the installations answer `site` with the setup `mise` and then `proto`
+
+#### Scenario: A name the profile does not know
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = "acme-tools"`
+- **THEN** the installations answer `site` with the setup `acme-tools`, as written
+
+### Requirement: An installation that writes no `setup` names none
+
+An installation whose table writes no `setup`, or writes `setup = []`,
+SHALL be answered naming no setup, never a setup the profile chose for
+it.
+
+#### Scenario: A file from before `setup`
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `runs = { ci = "github-actions" }`, and no `setup`
+- **THEN** the installations answer `site` applied by the CI service `github-actions`, naming no setup
+
+#### Scenario: An empty list
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = []`
+- **THEN** the installations answer `site` naming no setup
+
+### Requirement: A `setup` outside its form is unreadable
+
+A `setup` that is neither a name nor a list, an empty name, a list
+holding anything but names, or a list naming one setup twice SHALL make
+the channels and the installations unreadable, naming the
+installation's table and `setup`, and saying that a setup is one name
+or a list of names in the order of their install, each named once.
+
+#### Scenario: A setup that is a number
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = 1`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`, saying a setup is one name or a list of names, each named once
+
+#### Scenario: A setup given a table
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = { proto = "0.63.1" }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`
+
+#### Scenario: A setup of no name
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = ""`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`
+
+#### Scenario: A list holding a number
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = ["proto", 1]`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`
+
+#### Scenario: One setup named twice
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = ["proto", "proto"]`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]`, `setup` and `proto`
+
+### Requirement: Only an installation applied in CI names a setup
+
+A `setup` that names a setup, on an installation whose `runs` is a
+`kind` or a `schedule` binding or that writes no `runs`, SHALL make the
+channels and the installations unreadable, naming the installation's
+table and `setup`, and saying that only an installation whose `runs`
+names `ci` names a setup: a kind's host and a scheduler's machine keep
+their own tools (`an-installation-applied-in-ci-names-its-setup`).
+
+#### Scenario: A kind's installation naming a setup
+
+- **WHEN** `[installations.cache]` names `runs = { kind = "timber/apply" }` and `setup = "proto"`
+- **THEN** the channels and the installations are unreadable naming `[installations.cache]` and `setup`, saying only an installation whose `runs` names `ci` names a setup
+
+#### Scenario: An installation naming a setup and no `runs`
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `setup = "proto"`, and no `runs`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`
+
+#### Scenario: A scheduler's installation naming no setup
+
+- **WHEN** `[installations.close]` names `runs = { schedule = "dagu" }` and `setup = []`
+- **THEN** the installations answer `close` applied by the scheduler `dagu`, naming no setup

@@ -53,10 +53,18 @@
     # (wrong-input-is-one-table-of-cases-for-each-input).
     "crates/*/src/**/wrong/**"
     "crates/*/src/**/snapshots/*.snap"
+    # The snapshots insta writes of an integration test's answers, such as
+    # the core's whole workflow text, compared byte for byte.
+    "crates/*/tests/**/snapshots/*.snap"
     # timber-verify's example exports, a document that does not read among
     # them, which the crate's tests, bun's test of the module and the
     # binary's test compare byte for byte with each answer.
     "crates/timber-verify/tests/exports/**"
+    # sluice's run records, a host's bare envelope and a pool's Sigstore
+    # bundle, kept as sluice's signers wrote them: the sluice landing's
+    # tests compare each with what it writes back, byte for byte
+    # (timber-signs-only-what-its-own-party-observed).
+    "crates/timber/src/profiles/landing/sluice/fixtures/**"
     # timber's events as `weir schema gen` writes them from the published
     # schema set the shell pins, laid
     # out by weir's own printer: rustfmt would lay them out again, and

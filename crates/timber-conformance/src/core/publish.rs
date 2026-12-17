@@ -243,8 +243,9 @@ const OUTPUTS: [&str; 2] = ["site", "server"];
 pub(crate) const VERSION: &str = "0.2.0";
 pub(crate) const TAG: &str = "v0.2.0";
 
-/// `revision` landed with a passing verdict of `test` naming each
-/// output's build, each output built and passing, and each build's cache
+/// `revision` landed with a passing verdict of each output's task,
+/// `<output>:make`, naming its build, each output built and passing, and
+/// each build's cache
 /// entry pushed before the landing, as a publish of it reads them
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); the
 /// verdicts.
@@ -257,19 +258,59 @@ pub(crate) fn passing(world: &FakeWorld, revision: &Revision) -> Vec<Verdict> {
 /// `revision` landed as [`passing`] lands it, with no cache entry pushed;
 /// the verdicts.
 pub(crate) fn landed(world: &FakeWorld, revision: &Revision) -> Vec<Verdict> {
-    let verdicts: Vec<Verdict> = OUTPUTS
+    let verdicts = tasks_passed(world, revision);
+    world.land(revision, &verdicts);
+    world.outputs(
+        revision,
+        &[("site", Outcome::Pass), ("server", Outcome::Pass)],
+    );
+    verdicts
+}
+
+/// A passing verdict of each output's task, `<output>:make`, on its
+/// build at `revision`, by the landing's signer, as the checks that made
+/// them record it; not landed
+/// (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
+pub(crate) fn tasks_passed(world: &FakeWorld, revision: &Revision) -> Vec<Verdict> {
+    OUTPUTS
         .iter()
         .map(|o| {
             world.verdict(
                 revision,
-                "test",
+                &format!("{o}:make"),
                 &build_of(o, revision),
                 Outcome::Pass,
                 LANDING,
             )
         })
+        .collect()
+}
+
+/// `revision` landed as [`passing`] lands it, with a passing verdict of
+/// each of `checks` on each output's build beside each output's task's,
+/// and each build's cache entry pushed; the verdicts, the tasks' last.
+pub(crate) fn passing_with(
+    world: &FakeWorld,
+    revision: &Revision,
+    checks: &[&str],
+) -> Vec<Verdict> {
+    let mut verdicts: Vec<Verdict> = OUTPUTS
+        .iter()
+        .flat_map(|o| {
+            checks.iter().map(move |check| {
+                world.verdict(
+                    revision,
+                    check,
+                    &build_of(o, revision),
+                    Outcome::Pass,
+                    LANDING,
+                )
+            })
+        })
         .collect();
+    verdicts.extend(tasks_passed(world, revision));
     world.land(revision, &verdicts);
+    world.pushed(&verdicts);
     world.outputs(
         revision,
         &[("site", Outcome::Pass), ("server", Outcome::Pass)],
@@ -788,20 +829,8 @@ fn an_output_that_did_not_pass(world: &FakeWorld) {
     let server = || timber_seams::OutputName::new("server");
     let built = |w: &FakeWorld| build_of("server", &w.head);
 
-    // The server never built.
-    let verdicts: Vec<Verdict> = OUTPUTS
-        .iter()
-        .map(|o| {
-            world.verdict(
-                &world.head,
-                "test",
-                &build_of(o, &world.head),
-                Outcome::Pass,
-                LANDING,
-            )
-        })
-        .collect();
-    world.land(&world.head, &verdicts);
+    // On a landing with no verdicts, the server never built.
+    world.land(&world.head, &[]);
     world.outputs(&world.head, &[("site", Outcome::Pass)]);
     let r = refused(
         one(world.publish(&world.ask(&world.head))),
@@ -815,21 +844,9 @@ fn an_output_that_did_not_pass(world: &FakeWorld) {
     );
     nothing_offered(world, "an output unmade");
 
-    // The server's build failed, though a passing verdict names it.
+    // On a landing with no verdicts, the server's build failed.
     let failed = FakeWorld::new();
-    let verdicts: Vec<Verdict> = OUTPUTS
-        .iter()
-        .map(|o| {
-            failed.verdict(
-                &failed.head,
-                "test",
-                &build_of(o, &failed.head),
-                Outcome::Pass,
-                LANDING,
-            )
-        })
-        .collect();
-    failed.land(&failed.head, &verdicts);
+    failed.land(&failed.head, &[]);
     failed.outputs(
         &failed.head,
         &[("site", Outcome::Pass), ("server", Outcome::Fail)],
@@ -849,19 +866,19 @@ fn an_output_that_did_not_pass(world: &FakeWorld) {
     assert_eq!(r.source.seam, Seam::Build);
     nothing_offered(&failed, "a build that failed");
 
-    // Only a failing verdict names the server's build, which passed.
+    // Only a failing verdict is of the server's task.
     let judged = FakeWorld::new();
     let verdicts = [
         judged.verdict(
             &judged.head,
-            "test",
+            "site:make",
             &build_of("site", &judged.head),
             Outcome::Pass,
             LANDING,
         ),
         judged.verdict(
             &judged.head,
-            "test",
+            "server:make",
             &built(&judged),
             Outcome::Fail,
             LANDING,
@@ -889,13 +906,23 @@ fn an_output_that_did_not_pass(world: &FakeWorld) {
 }
 
 fn a_build_no_verdict_names(world: &FakeWorld) {
-    let elsewhere = BuildId::new("elsewhere");
-    let site = build_of("site", &world.head);
     world.land(
         &world.head,
         &[
-            world.verdict(&world.head, "test", &site, Outcome::Pass, LANDING),
-            world.verdict(&world.head, "test", &elsewhere, Outcome::Pass, LANDING),
+            world.verdict(
+                &world.head,
+                "site:make",
+                &build_of("site", &world.head),
+                Outcome::Pass,
+                LANDING,
+            ),
+            world.verdict(
+                &world.head,
+                "test",
+                &build_of("server", &world.head),
+                Outcome::Pass,
+                LANDING,
+            ),
         ],
     );
     world.outputs(
@@ -908,10 +935,13 @@ fn a_build_no_verdict_names(world: &FakeWorld) {
     );
     assert_eq!(
         r.why,
-        Why::Unnamed {
+        Why::Unchecked {
             output: timber_seams::OutputName::new("server"),
-            build: build_of("server", &world.head),
-            carried: vec![site, elsewhere],
+            task: Some(timber_seams::BuildTask::new("server:make")),
+            checks: vec![
+                timber_seams::Check::new("site:make"),
+                timber_seams::Check::new("test")
+            ],
         }
     );
     nothing_offered(world, "a build no verdict names");
@@ -1708,6 +1738,7 @@ fn srv() -> DeclaredInstallation {
         approvers: vec![],
         target: None,
         applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: vec![],
         address: None,
         agents: AgentRules::default(),
     }

@@ -113,14 +113,64 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not bolt/* and cli:dist-x86_64-linux: $out" \
   says "$out" "release: bolt/*: requires cli:dist-x86_64-linux, which only main's gate runs"
 
-named="Two timbers"
+# The run job's push step, from its uses line to the line after its
+# checkout, as the tree's sluice.yml writes it.
+push_step='/^      - uses: boomdrivedev\/timber-action\/push@/'
+
+named="A push through timber's action at another ref"
 fresh
-publishes=$(sed -n 's/^ *TIMBER: *//p' "$tree/.github/workflows/ci.yml" | head -n 1)
-edit .github/workflows/sluice.yml '{ sub(/TIMBER: github:boomdrivedev\/timber\/v[0-9.]*$/, "TIMBER: github:boomdrivedev/timber/v0.16.0"); print }'
+edit .github/workflows/sluice.yml '{ sub(/timber-action\/push@v1$/, "timber-action/push@df8c1a0fa2e01a708757adfd89c756ad00ee8292"); print }'
+check
+expect "$named" "check-release.sh exits $status: $out" [ "$status" -eq 0 ]
+expect "$named" "it says not that the release is wired: $out" \
+  says "$out" "are wired as the releases spec has them"
+
+named="A push with no checkout"
+fresh
+edit .github/workflows/sluice.yml '$0 !~ /^          checkout: \$\{\{ steps\.sluice\.outputs\.checkout \}\}$/ { print }'
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not both: $out" \
-  says "$out" "release: TIMBER: sluice.yml's run job runs timber at github:boomdrivedev/timber/v0.16.0, and ci.yml's publish job at $publishes"
+expect "$named" "it names not the push and checkout: $out" \
+  says "$out" 'release: sluice.yml: the run job'"'"'s push names no checkout, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
+
+named="A checkout that is not the sluice step's"
+fresh
+edit .github/workflows/sluice.yml '{ sub(/^          checkout: \$\{\{ steps\.sluice\.outputs\.checkout \}\}$/, "          checkout: ${{ github.workspace }}"); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not both checkouts: $out" \
+  says "$out" 'release: sluice.yml: the run job'"'"'s push takes the checkout ${{ github.workspace }}, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
+
+named="No push"
+fresh
+edit .github/workflows/sluice.yml "
+  $push_step { skip = 1; next }
+  skip && /^      - |^  [a-z]/ { skip = 0 }
+  !skip { print }
+"
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not the push: $out" \
+  says "$out" "release: sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+
+named="A push that runs timber by hand"
+fresh
+edit .github/workflows/sluice.yml "
+  $push_step {
+    print \"      - name: Push each build's cache entry to timber's store\"
+    print \"        working-directory: \${{ steps.sluice.outputs.checkout }}\"
+    print \"        run: nix run \\\"\$TIMBER\\\" -- push --left --json\"
+    print \"        env:\"
+    print \"          TIMBER: github:boomdrivedev/timber/v0.16.1\"
+    skip = 1; next
+  }
+  skip && /^      - |^  [a-z]/ { skip = 0 }
+  !skip { print }
+"
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not the push: $out" \
+  says "$out" "release: sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
 
 named="Another workflow as the verdicts' signer"
 fresh

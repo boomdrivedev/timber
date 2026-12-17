@@ -643,6 +643,7 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
                 approvers: vec![],
                 target: None,
                 applied_by: None,
+                setup: vec![],
                 address: None,
                 agents: AgentRules::default(),
             },
