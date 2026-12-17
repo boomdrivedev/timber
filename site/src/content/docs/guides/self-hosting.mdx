@@ -1351,15 +1351,11 @@ wrote .github/workflows/timber.yml: from the policy at main's landed head, 3f2a9
   cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive
 ```
 
-For each installation it names, the operator makes a GitHub environment {/* boom: allow environment */}
-of the installation's name, and sets in it the secret
-`TIMBER_CREDENTIALS`, a line `<name>=<value>` for each credential the
-command names for it:
-
-```sh
-printf 'cachix-boomdrive=%s\n' "$CACHIX_TOKEN" |
-  gh secret set TIMBER_CREDENTIALS --env cache-darwin
-```
+For each installation it names, timber's setup makes a GitHub {/* boom: allow environment */}
+environment of the installation's name, and copies each credential the {/* boom: allow environment */}
+command names for it into that set's one secret, `TIMBER_CREDENTIALS`,
+a line `<name>=<value>` each. The step takes that secret as its one
+`credentials` input, and the file holds no line for any one credential.
 
 Keep no repository's or organization's secret named
 `TIMBER_CREDENTIALS`: a push's job, which names no installation, would
@@ -1369,15 +1365,9 @@ two installations applied in CI of one name, of two components, are
 refused, naming each, and the file is not written.
 
 **Running it again.** A second run leaves a file as timber writes it and
-says so. A file that differs, a step of the repository's own among it,
-is left, naming its first line that differs, what it holds and what
-timber writes there; `timber init actions --force` writes timber's file
-in its place. A credential a step of your own loaded from a vault goes
-into the installation's `TIMBER_CREDENTIALS` instead.
-
-A repository whose job needs steps the action does not take, a checkout
-and the repository's own toolchain among them, keeps a workflow of its
-own in place of this one, as the next section shows.
+says so. A file that differs is left, naming its first line that
+differs, what it holds and what timber writes there;
+`timber init actions --force` writes timber's file in its place.
 
 ### The publish workflow
 
