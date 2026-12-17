@@ -193,7 +193,7 @@ credential has nowhere in the repository's file to sit (45).
 | a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
-| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; see below | built, `github_release` |
+| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
 
 A target's credential is the installation's, reached at the moment of
 use; timber keeps none. Where a target's own tool reads its credential
@@ -960,13 +960,14 @@ carry its binaries declares each binary as an output, packed by the
 file projection as any file is, and an installation that follows the
 channel the authors promote releases to.
 
-The installation's `github_release` table names two keys, both required,
-and no others:
+The installation's `github_release` table names three keys, two of them
+required, and no others:
 
 | key | what |
 |---|---|
 | `credential` | the name of the host's credential, which its bindings file's `[credentials]` gives the path of: a token that may write the repository's releases |
 | `assets` | the component's outputs the release carries, each once, `[]` for a release of notes alone |
+| `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see "An Action's release", below) |
 
 ```toml
 [installations.flume.github]
@@ -980,7 +981,7 @@ An asset's name is letters, digits, `.`, `-` and `_`, neither beginning
 nor ending with `.`, since GitHub renames any other, and a later apply
 finds each asset by the name it asked for. Any other key, a key
 missing, or one of another form is unreadable at every operation,
-naming the installation, the key and the two the table reads, and
+naming the installation, the key and the three the table reads, and
 nothing runs. There is no key for a token, a path, a host or a
 repository (45).
 

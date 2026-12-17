@@ -31,7 +31,7 @@ otherwise.
   under `snapshots/`, which now name the three keys, and read each
   snapshot before keeping it. Check: `devenv shell -- moon run
   cli:test-files -- --lib profiles::target::github_release::table::tests`.
-- [ ] 1.2 In `site/src/content/docs/guides/integrations/targets.mdx`,
+- [x] 1.2 In `site/src/content/docs/guides/integrations/targets.mdx`,
   under "A GitHub release": the table names three keys, two required.
   Add a `draft` row to the keys' table: optional, `false` where
   unwritten, `true` for a GitHub Action's release (see "An Action's
