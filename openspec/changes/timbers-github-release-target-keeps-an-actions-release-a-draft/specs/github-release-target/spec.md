@@ -40,13 +40,12 @@ make a published release a draft again
 
 ### Requirement: A draft table's apply sets v<major> to the version's commit
 
-Where the table sets `draft = true`, apply SHALL then read `v<major>`
-on GitHub: `v` followed by the version's major number. Where the tag is
-at another commit, or there is none, apply SHALL set it to the index's
-revision in one call. That call SHALL name the commit apply read, or
-none, so GitHub refuses it if the tag moved after the read. The refusal
-SHALL be the answer, and apply SHALL NOT try again. No other major's
-tag SHALL move
+Where the table sets `draft = true`, apply SHALL then read `v<major>`,
+`v` and the version's semantic major number, on GitHub. Where the tag
+names another object, or none, apply SHALL set it to the index's
+revision in one call naming the object read, or none, so GitHub refuses
+it where the tag moved. The refusal SHALL be the answer, with no second
+try. No other major's tag SHALL move
 (`a-name-moves-only-from-the-digest-it-is-expected-at`).
 
 #### Scenario: No major version tag yet
@@ -74,11 +73,17 @@ tag SHALL move
 - **WHEN** the table sets `draft = true`, apply reads `v1` at one commit, and GitHub refuses the move because `v1` is no longer there
 - **THEN** apply is unreadable carrying GitHub's words, and no second move of `v1` is run
 
+#### Scenario: A version that is no semantic version
+
+- **WHEN** the table sets `draft = true`, and apply of the version `nightly` runs
+- **THEN** apply is refused naming `nightly`, and `gh` is not run
+
 ### Requirement: A draft table's current is the version that its highest major version tag names
 
 Where the table sets `draft = true`, current SHALL read the
-repository's major version tags, `v` followed by a number alone, and
-SHALL take the one with the highest number, peeled to its commit. It
+repository's major version tags, `v0` or `v` and a number with no
+leading zero, and SHALL take the one with the highest number, peeled to
+its commit. It
 SHALL answer the index of the component's version whose tag GitHub holds
 at that commit, where the store names that index at the version and the
 index names that revision and that major (89, rule core.4).
@@ -265,13 +270,14 @@ and once over a table that sets `draft = true`, whose marker is
 
 ### Requirement: Against GitHub, by hand
 
-A test under its own tag, `check-github-release`, SHALL run the target
-group and apply three versions to a repository the operator names in
+A test tagged `check-github-release` SHALL run the target group and
+apply versions to a repository the operator names in
 `TIMBER_TOOLS_GITHUB_RELEASE`, with the `gh` the tree pins. It SHALL
 check each release's text, assets and mark, and, for a table that sets
-`draft = true`, that each release stays a draft and where `v<major>`
-is. It SHALL refuse to run without the setting, naming it. No gate task
-SHALL run it, since its token is a file a person makes (rule core.38).
+`draft = true`, that each release stays a draft or published as it was,
+and where `v<major>` is. It SHALL refuse to run without the setting,
+naming it. No gate task SHALL run it, since its token is a file a
+person makes (rule core.38).
 
 #### Scenario: Run without the setting
 
@@ -280,5 +286,5 @@ SHALL run it, since its token is a file a person makes (rule core.38).
 
 #### Scenario: A draft table against GitHub
 
-- **WHEN** the run applies its versions through a table that sets `draft = true`
-- **THEN** each release stays a draft, `v<major>` names each applied version's commit after its apply, and the run removes the `v<major>` tag that it made
+- **WHEN** the run applies two versions, and a version a person published, through a table that sets `draft = true`
+- **THEN** each draft stays a draft, the published release stays published, `v<major>` names each applied version's commit after its apply, and the run removes the `v<major>` tag that it set

@@ -239,7 +239,7 @@ otherwise.
 
 ## 7. The specs
 
-- [ ] 7.1 Read the change's delta spec against what was built. Amend
+- [x] 7.1 Read the change's delta spec against what was built. Amend
   any requirement or scenario that the build showed wrong, keeping each
   requirement to 500 characters or fewer. Check: `devenv shell -- moon
   run root:changes`.
