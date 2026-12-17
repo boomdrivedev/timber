@@ -93,7 +93,7 @@ otherwise.
   `listed_releases_are_read_on_every_page_drafts_among_them`. Check:
   `devenv shell -- moon run cli:test-files -- --lib
   profiles::target::github_release::gh::tests::listed_`.
-- [ ] 2.4 In `scripted.rs`, hold each tag as a ref with its own id and
+- [x] 2.4 In `scripted.rs`, hold each tag as a ref with its own id and
   its commit, and each release's `draft` state and `updated_at`, as
   design decision 8 gives. Answer `write`, `reference`, `set`, `tags` and
   `releases` from them. `write` sets the title and the text alone.
