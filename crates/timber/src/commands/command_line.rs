@@ -24,8 +24,8 @@ use timber_seams::{
     ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel,
     DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName, Held, IndexMeta,
     InstallationName, Left, Manifest, NamedSigner, Outcome, Output, OutputName, Pinned, Promotion,
-    PromotionPolicy, PushedRef, Report, Required, RequiredClaim, Revision, Seam, SharedHistory,
-    Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
+    PromotionPolicy, PushedRef, Report, Required, RequiredClaim, Revision, Seam, SetupName,
+    SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
@@ -1251,6 +1251,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
                     definition: None,
                 }),
                 applied_by: None,
+                setup: vec![],
                 address: None,
                 agents: AgentRules::default(),
             },
@@ -1909,6 +1910,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
             approvers: vec![],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: AgentRules::default(),
         },
@@ -1971,6 +1973,7 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
                 approvers: vec![],
                 target: None,
                 applied_by: None,
+                setup: vec![],
                 address: None,
                 agents: AgentRules::default(),
             },
@@ -2190,6 +2193,7 @@ fn what_runs_an_installations_apply_prints_on_its_line_and_in_its_json() {
                 approvers: vec![],
                 target: None,
                 applied_by,
+                setup: vec![],
                 address: None,
                 agents: AgentRules::default(),
             },
@@ -2228,6 +2232,70 @@ fn what_runs_an_installations_apply_prints_on_its_line_and_in_its_json() {
         "{json}"
     );
     assert!(named("desk").get("applied_by").is_none(), "{json}");
+}
+
+// Requirement: Each setup on the command line
+
+#[test]
+fn each_installations_setup_prints_on_its_line_and_in_its_json() {
+    let host = Host::new();
+    let (landed, _) = srv_behind(&host);
+    for (name, applied_by, setup) in [
+        (
+            "srv",
+            Some(AppliedBy::Ci("github-actions".into())),
+            vec![SetupName::new("mise"), SetupName::new("proto")],
+        ),
+        ("desk", None, vec![]),
+    ] {
+        host.fakes.policy.declares_at(
+            &landed,
+            DeclaredInstallation {
+                name: InstallationName::new(name),
+                channel: stable(),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by,
+                setup,
+                address: None,
+                agents: AgentRules::default(),
+            },
+        );
+    }
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let srv = srv_line(&lines, &printed);
+    assert!(
+        lines[srv].ends_with("; applied by ci github-actions; setup mise, proto"),
+        "{printed}"
+    );
+    let desk = lines
+        .iter()
+        .find(|l| l.starts_with("  desk  "))
+        .unwrap_or_else(|| panic!("no line for desk: {printed}"));
+    assert!(!desk.contains("setup"), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let installations = json["value"]["installations"]["value"]["installations"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no installations: {json}"));
+    let named = |name: &str| {
+        installations
+            .iter()
+            .find(|e| e["installation"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {json}"))
+    };
+    assert_eq!(
+        named("srv")["setup"],
+        serde_json::json!(["mise", "proto"]),
+        "{json}"
+    );
+    assert!(named("desk").get("setup").is_none(), "{json}");
 }
 
 // Requirement: The drive store answers the reports as it last read them
