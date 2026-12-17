@@ -8,6 +8,7 @@
 //! |---|---|---|
 //! | the store | [`FakeStore`] | bytes and manifests by digest, attestations, names |
 //! | the opener of a record's store | [`FakeStores`] | the binding's own store, and each other a test adds, by name |
+//! | an opener of one store | [`OneStore`] | any store, opened whatever a record names |
 //! | the build | [`FakeBuild`] | what each revision left of each output, what each checkout's run left |
 //! | the landing | [`FakeLanding`] | revisions landed per branch, verdicts per revision |
 //! | the signer | [`FakeSigner`] | the identity at hand, the identities expired |

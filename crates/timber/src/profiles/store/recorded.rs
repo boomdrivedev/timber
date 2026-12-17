@@ -3,14 +3,17 @@
 //! (a-published-version-stays-where-it-was-published): the record keeps
 //! the store as [`super::named`] wrote it, `registry <host>/<root>` or
 //! `layout <path>`, and each is bound as `[store]` binds that key, for the
-//! checkout's repository, opened and never made.
+//! checkout's repository, opened and never made. The core names the
+//! binding's own store [`BOUND`], for a version no record names, and the
+//! opener opens it as the binding bound it.
 
 use std::path::Path;
 
-use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source, Store, Stores};
+use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source, Store, Stores, BOUND};
 
 use super::layout::Layout;
 use super::registry::Registry;
+use crate::bindings::Table;
 
 /// The opener of each store a record names, for the repository the
 /// checkout is of as the binding answered it, its absent or unreadable
@@ -19,13 +22,27 @@ use super::registry::Registry;
 #[derive(Clone)]
 pub struct Recorded {
     repository: SeamResult<RepositoryName>,
+    own: Option<Result<Table, SeamError>>,
 }
 
 impl Recorded {
     /// The opener for `repository`, the checkout's as its binding
-    /// answered it.
+    /// answered it, binding no store of its own.
     pub fn new(repository: SeamResult<RepositoryName>) -> Recorded {
-        Recorded { repository }
+        Recorded {
+            repository,
+            own: None,
+        }
+    }
+
+    /// The opener opening [`BOUND`] as the binding's own store, `own`:
+    /// the `[store]` table it binds, opened and never made, or the answer
+    /// every act of a binding that binds none answers.
+    pub fn binding(self, own: Result<Table, SeamError>) -> Recorded {
+        Recorded {
+            own: Some(own),
+            ..self
+        }
     }
 }
 
@@ -33,10 +50,15 @@ impl Stores for Recorded {
     /// `registry <host>/<root>`, the registry and root it names, bound
     /// for the repository, which no binding makes; `layout <path>`, the
     /// layout at the path, opened and never made, so one that is not
-    /// there is unreadable naming it; and any other text unreadable
-    /// naming it, no other store asked.
+    /// there is unreadable naming it; [`BOUND`], the binding's own store,
+    /// opened and never made, where the opener binds one; and any other
+    /// text unreadable naming it, no other store asked.
     fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
         let text = store.profile.as_str();
+        if let (Seam::Store, BOUND, Some(own)) = (store.seam, text, &self.own) {
+            let table = own.as_ref().map_err(Clone::clone)?;
+            return super::bind(table, false, self.repository.clone());
+        }
         let other = |said: String| {
             SeamError::unreadable(
                 &Source::new(Seam::Store, "recorded"),

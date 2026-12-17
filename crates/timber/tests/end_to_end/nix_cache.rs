@@ -371,7 +371,7 @@ impl Fleet {
     fn target(&self) -> NixCache {
         let store = Layout::open(&self.layout).expect("the layout the test published into");
         NixCache::with_programs(
-            Box::new(store),
+            Box::new(timber_fakes::OneStore(store)),
             &Credentials::default(),
             &self.attic,
             "cachix",

@@ -84,7 +84,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Digest, Head, Installation, Running, Seam, SeamError, SeamResult, Source, Store, Target,
+    Digest, Head, Installation, Running, Seam, SeamError, SeamResult, Source, Stores, Target,
     Verified, Why,
 };
 
@@ -104,10 +104,12 @@ const CACHIX_ENV: &[&str] = &["CACHIX_*"];
 /// The variable cachix's run is handed the token in.
 const CACHIX_AUTH_TOKEN: &str = "CACHIX_AUTH_TOKEN";
 
-/// The Nix cache target, reading through a store binding of its own,
-/// opened and never made, and running attic, cachix and nix-store.
+/// The Nix cache target, reading each version in the store its record
+/// names, opened through the binding's opener and never made, and running
+/// attic, cachix and nix-store
+/// (a-published-version-stays-where-it-was-published).
 pub struct NixCache {
-    store: Box<dyn Store>,
+    stores: Box<dyn Stores>,
     credentials: Credentials,
     attic: Tool,
     cachix: Tool,
@@ -116,24 +118,24 @@ pub struct NixCache {
 }
 
 impl NixCache {
-    /// The target reading through `store`, with the token of each Cachix
-    /// cache the file of `credentials`, the host's, names, running
-    /// `attic`, `cachix` and `nix-store` as found on `PATH`.
-    pub fn new(store: Box<dyn Store>, credentials: &Credentials) -> NixCache {
-        NixCache::with_programs(store, credentials, "attic", "cachix", "nix-store")
+    /// The target reading each version through `stores`, with the token
+    /// of each Cachix cache the file of `credentials`, the host's, names,
+    /// running `attic`, `cachix` and `nix-store` as found on `PATH`.
+    pub fn new(stores: Box<dyn Stores>, credentials: &Credentials) -> NixCache {
+        NixCache::with_programs(stores, credentials, "attic", "cachix", "nix-store")
     }
 
     /// The target as [`NixCache::new`] makes it, running attic as
     /// `attic`, cachix as `cachix` and nix-store as `nix_store`.
     pub fn with_programs(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         credentials: &Credentials,
         attic: impl Into<PathBuf>,
         cachix: impl Into<PathBuf>,
         nix_store: impl Into<PathBuf>,
     ) -> NixCache {
         NixCache {
-            store,
+            stores,
             credentials: credentials.clone(),
             attic: Tool::new(attic, NixCache::source()),
             cachix: Tool::new(cachix, NixCache::source()),
@@ -326,12 +328,13 @@ impl Target for NixCache {
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
         let push = self.push_of(installation, &table.cache)?;
-        let index = nix_closure::index(self.store.as_ref(), version, &self.source)?;
+        let store = self.stores.open(version.store())?;
+        let index = nix_closure::index(store.as_ref(), version, &self.source)?;
         let store_dir = nix_closure::store_dir();
         let mut roots: Vec<StorePath> = Vec::new();
         for output in &table.closures {
             let artifact = nix_closure::artifact_of(&index, output, &self.source)?;
-            let bytes = nix_closure::bytes(self.store.as_ref(), artifact, &self.source)?;
+            let bytes = nix_closure::bytes(store.as_ref(), artifact, &self.source)?;
             for root in nix_closure::roots(artifact, &bytes, &store_dir, &self.source)? {
                 if !roots.contains(&root) {
                     roots.push(root);

@@ -297,7 +297,11 @@ impl Fleet {
             layout,
             aliases: Rc::default(),
         };
-        let target = ClanPush::new(Box::new(store.clone()), &checkout, Ok(repository()));
+        let target = ClanPush::new(
+            Box::new(timber_fakes::OneStore(store.clone())),
+            &checkout,
+            Ok(repository()),
+        );
         Fleet {
             _dir: dir,
             checkout,

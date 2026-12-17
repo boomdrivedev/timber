@@ -705,7 +705,7 @@ mod tests {
             json!({ "attic": "fleet:swancloud", "closures": [COMPONENT] }),
         );
         let mut binding = s.binding();
-        let store = || Ok(Box::new(s.fakes.store.clone()) as Box<dyn timber_seams::Store>);
+        let store = timber_fakes::OneStore(s.fakes.store.clone());
         let repository = timber_seams::RepositoryName {
             owner: "afterthought".into(),
             name: "swancloud".into(),

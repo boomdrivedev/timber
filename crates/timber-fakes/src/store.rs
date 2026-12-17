@@ -378,3 +378,16 @@ impl Stores for FakeStores {
         }
     }
 }
+
+/// An opener holding one store of any kind, opened for every record
+/// whatever store it names: a target's test's, whose versions all sit in
+/// that one store. A clone of the store is opened each time, every clone
+/// a view of the same store as a fake's is.
+#[derive(Clone)]
+pub struct OneStore<S>(pub S);
+
+impl<S: Store + Clone + 'static> Stores for OneStore<S> {
+    fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
+        Ok(Box::new(self.0.clone()))
+    }
+}

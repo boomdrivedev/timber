@@ -1249,6 +1249,11 @@ pub fn bind_in(
         (_, For::Policy) | (Err(_), _) => Source::new(Seam::Store, "unbound"),
         (Ok(table), _) => profiles::store::named(table)?,
     };
+    // The opener of the store each version's record names, for the
+    // checkout's repository, opening the binding's own as `bound`
+    // (a-published-version-stays-where-it-was-published).
+    let recorded = profiles::store::recorded::Recorded::new(named_repository.clone())
+        .binding(bound_store.clone());
     // The store bound: the table's, or, where the drive's account names no
     // registry, one whose every act answers so.
     let open = |make: bool, build: Option<&str>, push: bool| -> SeamResult<Box<dyn Store>> {
@@ -1286,7 +1291,7 @@ pub fn bind_in(
         // (a-reconciler-verifies-before-every-apply).
         let bound = open(false, None, false)?;
         let targets = profiles::target::bound(
-            &|| open(false, None, false),
+            &recorded,
             repository,
             named_repository.clone(),
             &bindings.credentials,
@@ -1317,12 +1322,8 @@ pub fn bind_in(
     // (timber-meets-each-system-through-an-adapter); every other command
     // binds no adapter.
     let adapters: Box<dyn Adapters> = if command == For::Apply {
-        let (store, named) = (bound_store.clone(), named_repository.clone());
         Box::new(profiles::target::adapter::Made::new(
-            Box::new(move || match &store {
-                Ok(table) => profiles::store::bind(table, false, named.clone()),
-                Err(not) => Ok(Unopened::answering(not.clone())),
-            }),
+            recorded.clone(),
             repository,
             &bindings.credentials,
         ))
@@ -1350,9 +1351,7 @@ pub fn bind_in(
                 drive_store: client,
                 named: named.clone(),
             }),
-            stores: Box::new(profiles::store::recorded::Recorded::new(
-                named_repository.clone(),
-            )),
+            stores: Box::new(recorded),
         },
         store: named,
         signer: signing.map(Signing::signer),

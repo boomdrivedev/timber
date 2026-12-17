@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use timber_seams::{
-    RepositoryName, Seam, SeamError, SeamResult, Source, Store, Target, TargetProfile,
+    RepositoryName, Seam, SeamError, SeamResult, Source, Stores, Target, TargetProfile,
 };
 
 use crate::bindings::Credentials;
@@ -42,8 +42,9 @@ use nix_fleet::push::{self, ClanPush};
 
 /// Every target profile built, by its profile name
 /// (the-host-binds-its-seams-in-one-file), each reading a version's index
-/// and its files through a store of its own, which `store` binds, since a
-/// store is not shared: the Dash0 target, which names its markers for
+/// and its files in the store the version's record names, which a clone
+/// of `stores`, the binding's opener, opens for it, since a store is not
+/// shared (a-published-version-stays-where-it-was-published): the Dash0 target, which names its markers for
 /// `repository`, the checkout's repository, and hands Dash0's CLI the
 /// path of the token `credentials`, the host's, names; the GitHub release
 /// target, which makes its releases in `repository` on github.com, and
@@ -61,25 +62,25 @@ use nix_fleet::push::{self, ClanPush};
 ///
 /// Beside them, each definition timber ships, read through the one reader
 /// of definitions, and then each of `adapters`, the host's, read from its
-/// bindings file, each an [`Adapter`] in `checkout` over a store of its
+/// bindings file, each an [`Adapter`] in `checkout` over an opener of its
 /// own: a definition of the host's stands over timber's own of its name,
 /// a code profile or a definition, whole
 /// (timber-meets-each-system-through-an-adapter).
-pub fn bound(
-    store: &dyn Fn() -> SeamResult<Box<dyn Store>>,
+pub fn bound<R: Stores + Clone + 'static>(
+    stores: &R,
     checkout: &Path,
     repository: SeamResult<RepositoryName>,
     credentials: &Credentials,
     adapters: &[Definition],
 ) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
-    let mut bound = code(store, checkout, repository, credentials)?;
+    let mut bound = code(stores, checkout, repository, credentials)?;
     for definition in shipped()?.iter().chain(adapters) {
         bound.insert(
             TargetProfile::new(definition.name.as_str()),
             Box::new(Adapter::new(
                 definition.clone(),
                 checkout,
-                store()?,
+                Box::new(stores.clone()),
                 credentials,
             )),
         );
@@ -114,8 +115,8 @@ pub fn shipped() -> SeamResult<Vec<Definition>> {
 }
 
 /// The four target profiles timber holds in code, by their names.
-fn code(
-    store: &dyn Fn() -> SeamResult<Box<dyn Store>>,
+fn code<R: Stores + Clone + 'static>(
+    stores: &R,
     checkout: &Path,
     repository: SeamResult<RepositoryName>,
     credentials: &Credentials,
@@ -123,23 +124,31 @@ fn code(
     Ok(BTreeMap::from([
         (
             TargetProfile::new(dash0::PROFILE),
-            Box::new(Dash0::new(store()?, repository.clone(), credentials)) as Box<dyn Target>,
+            Box::new(Dash0::new(
+                Box::new(stores.clone()),
+                repository.clone(),
+                credentials,
+            )) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(github_release::PROFILE),
             Box::new(GithubRelease::new(
-                store()?,
+                Box::new(stores.clone()),
                 repository.clone(),
                 credentials,
             )) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(nix_cache::PROFILE),
-            Box::new(NixCache::new(store()?, credentials)) as Box<dyn Target>,
+            Box::new(NixCache::new(Box::new(stores.clone()), credentials)) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(push::PROFILE),
-            Box::new(ClanPush::new(store()?, checkout, repository)) as Box<dyn Target>,
+            Box::new(ClanPush::new(
+                Box::new(stores.clone()),
+                checkout,
+                repository,
+            )) as Box<dyn Target>,
         ),
     ]))
 }
@@ -149,13 +158,13 @@ mod tests {
     use std::path::PathBuf;
 
     use serde_json::json;
-    use timber_fakes::FakeStore;
     use timber_seams::{ChannelId, ChannelName, ComponentName, Installation, InstallationName};
 
     use super::*;
+    use crate::profiles::store::recorded::Recorded;
 
-    fn store() -> SeamResult<Box<dyn Store>> {
-        Ok(Box::new(FakeStore::new()))
+    fn stores() -> Recorded {
+        Recorded::new(repository())
     }
 
     fn repository() -> SeamResult<RepositoryName> {
@@ -181,7 +190,7 @@ mod tests {
             paths: BTreeMap::new(),
         };
         let bound = bound(
-            &store,
+            &stores(),
             Path::new("/work/checkout"),
             repository(),
             &credentials,

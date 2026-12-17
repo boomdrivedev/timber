@@ -264,7 +264,7 @@ impl Proof {
             ]),
         };
         let target = GithubRelease::with_program(
-            Box::new(store.clone()),
+            Box::new(timber_fakes::OneStore(store.clone())),
             Ok(setting.repository.clone()),
             &credentials,
             gh,

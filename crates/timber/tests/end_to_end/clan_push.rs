@@ -126,7 +126,7 @@ impl Fleet {
         let nix_store = program(&bin.join("nix-store"), "#!/bin/sh\nexit 0\n");
         let store = FakeStore::new();
         let target = ClanPush::with_programs(
-            Box::new(store.clone()),
+            Box::new(timber_fakes::OneStore(store.clone())),
             &scratch.repo.path,
             Ok(repository()),
             clan,

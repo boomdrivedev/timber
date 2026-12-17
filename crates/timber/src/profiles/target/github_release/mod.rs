@@ -72,7 +72,7 @@ use std::path::PathBuf;
 
 use timber_seams::{
     version_name, Digest, Head, Held, IndexMeta, Installation, Manifest, RepositoryName, Revision,
-    Running, Seam, SeamError, SeamResult, Source, Store, Target, Verified, Why,
+    Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why, BOUND,
 };
 
 use super::file_artifact::{self, Words};
@@ -99,10 +99,12 @@ const NOTES: Words = Words {
 /// The state GitHub answers an asset in once its bytes are all there.
 const UPLOADED: &str = "uploaded";
 
-/// The GitHub release target, reading through a store binding of its
-/// own, opened and never made, and running `gh`.
+/// The GitHub release target, reading each version in the store its
+/// record names, and the bound store as [`BOUND`] names it, each opened
+/// through the binding's opener and never made, and running `gh`
+/// (a-published-version-stays-where-it-was-published).
 pub struct GithubRelease {
-    store: Box<dyn Store>,
+    stores: Box<dyn Stores>,
     repository: SeamResult<RepositoryName>,
     credentials: Credentials,
     backend: Box<dyn Backend>,
@@ -117,28 +119,28 @@ struct Read {
 }
 
 impl GithubRelease {
-    /// The target reading through `store`, its releases made in
+    /// The target reading through `stores`, its releases made in
     /// `repository`, the checkout's, with the token of each installation
     /// the file of `credentials` names, and running `gh` as found on
     /// `PATH`.
     pub fn new(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
     ) -> GithubRelease {
-        GithubRelease::with_program(store, repository, credentials, "gh")
+        GithubRelease::with_program(stores, repository, credentials, "gh")
     }
 
     /// The target as [`GithubRelease::new`] makes it, running `gh` as
     /// `program`.
     pub fn with_program(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         program: impl Into<PathBuf>,
     ) -> GithubRelease {
         GithubRelease::with_backend(
-            store,
+            stores,
             repository,
             credentials,
             Box::new(Gh::new(program, &GithubRelease::source())),
@@ -146,13 +148,13 @@ impl GithubRelease {
     }
 
     fn with_backend(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         backend: Box<dyn Backend>,
     ) -> GithubRelease {
         GithubRelease {
-            store,
+            stores,
             repository,
             credentials: credentials.clone(),
             backend,
@@ -218,7 +220,8 @@ impl GithubRelease {
         };
         let component = installation.channel.component_name();
         let name = version_name(&component, &latest.tag);
-        let digest = match self.store.resolve(&name) {
+        let store = self.stores.open(&Source::new(Seam::Store, BOUND))?;
+        let digest = match store.resolve(&name) {
             Ok(digest) => digest,
             Err(SeamError::Absent(_)) => {
                 return Err(unread(format!(
@@ -230,7 +233,7 @@ impl GithubRelease {
             }
             Err(not) => return Err(not),
         };
-        let revision = match self.store.read(&digest)? {
+        let revision = match store.read(&digest)? {
             Held::Manifest(Manifest::Index(meta)) => meta.revision().cloned(),
             _ => None,
         };
@@ -263,10 +266,11 @@ impl GithubRelease {
     /// (an-artifacts-name-points-at-its-versions-index).
     fn index(
         &self,
+        store: &dyn Store,
         repository: &RepositoryName,
         version: &Verified,
     ) -> SeamResult<(IndexMeta, Revision)> {
-        let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
+        let index = file_artifact::index(store, version, &self.source)?;
         let (digest, number) = (version.index(), version.version());
         match index.repository() {
             Some(named) if named == repository => {}
@@ -297,9 +301,14 @@ impl GithubRelease {
     /// The version's notes, read by digest through the family module and
     /// refused where the index names none or they are not UTF-8
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
-    fn notes(&self, index: &IndexMeta, version: &Verified) -> SeamResult<String> {
+    fn notes(
+        &self,
+        store: &dyn Store,
+        index: &IndexMeta,
+        version: &Verified,
+    ) -> SeamResult<String> {
         let artifact = file_artifact::notes_of(index, NOTES, &self.source)?;
-        let bytes = file_artifact::bytes(self.store.as_ref(), artifact, NOTES, &self.source)?;
+        let bytes = file_artifact::bytes(store, artifact, NOTES, &self.source)?;
         String::from_utf8(bytes).map_err(|e| {
             self.refused(format!(
                 "the notes of version {} are not UTF-8, and a release's text is: {e}",
@@ -311,11 +320,11 @@ impl GithubRelease {
     /// The file of each output the table names, read by digest through
     /// the family module (a-reconciler-verifies-before-every-apply,
     /// every-act-resolves-a-name-to-a-digest-first).
-    fn assets(&self, index: &IndexMeta, table: &Table) -> SeamResult<Vec<Read>> {
+    fn assets(&self, store: &dyn Store, index: &IndexMeta, table: &Table) -> SeamResult<Vec<Read>> {
         let mut read = Vec::new();
         for output in &table.assets {
             let artifact = file_artifact::artifact_of(index, output, ASSET, &self.source)?;
-            let bytes = file_artifact::bytes(self.store.as_ref(), artifact, ASSET, &self.source)?;
+            let bytes = file_artifact::bytes(store, artifact, ASSET, &self.source)?;
             read.push(Read {
                 output: output.clone(),
                 digest: Digest::of(&bytes),
@@ -366,9 +375,10 @@ impl Target for GithubRelease {
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
         let repository = self.repository.clone()?;
-        let (index, revision) = self.index(&repository, version)?;
-        let notes = self.notes(&index, version)?;
-        let assets = self.assets(&index, &table)?;
+        let store = self.stores.open(version.store())?;
+        let (index, revision) = self.index(store.as_ref(), &repository, version)?;
+        let notes = self.notes(store.as_ref(), &index, version)?;
+        let assets = self.assets(store.as_ref(), &index, &table)?;
         let token = self.token(installation, &table)?;
         let at = At {
             repository: &repository,

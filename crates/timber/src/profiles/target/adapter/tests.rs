@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use serde_json::{json, Value};
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
     IndexMeta, InstallationName, Manifest, Revision, Version,
@@ -71,7 +71,7 @@ impl World {
         let target = Adapter::new(
             definition(text),
             Path::new(CHECKOUT),
-            Box::new(store.clone()),
+            Box::new(OneStore(store.clone())),
             &Credentials::default(),
         );
         World { store, target }
@@ -499,7 +499,7 @@ mod group {
             let target = Adapter::new(
                 definition(text),
                 Path::new(CHECKOUT),
-                Box::new(store.clone()),
+                Box::new(OneStore(store.clone())),
                 &Credentials::default(),
             );
             AdapterRig {
@@ -601,7 +601,7 @@ mod group {
             let opened = store.clone();
             MadeRig {
                 made: Made::new(
-                    Box::new(move || Ok(Box::new(opened.clone()) as Box<dyn Store>)),
+                    OneStore(opened.clone()),
                     Path::new(CHECKOUT),
                     &Credentials::default(),
                 ),

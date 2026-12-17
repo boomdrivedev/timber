@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use serde_json::{json, Value};
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
+use timber_seams::Store;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
     Envelope, Held as Holds, IndexMeta, InstallationName, Manifest, Name, Put, Version,
@@ -148,7 +149,7 @@ impl World {
         let store = Aliased::default();
         let dash0 = Scripted::new(&Dash0::source());
         let target = Dash0::with_backend(
-            Box::new(store.clone()),
+            Box::new(OneStore(store.clone())),
             repository,
             credentials,
             Box::new(dash0.clone()),

@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
     Envelope, Held as Holds, InstallationName, Manifest, Name, Put, Version,
@@ -181,7 +181,7 @@ impl World {
         let store = Aliased::default();
         let github = Scripted::new(&GithubRelease::source());
         let target = GithubRelease::with_backend(
-            Box::new(store.clone()),
+            Box::new(OneStore(store.clone())),
             repository,
             credentials,
             Box::new(github.clone()),
@@ -871,6 +871,57 @@ mod group {
             inapplicable,
             ["applied where no marker is held"],
             "{report}"
+        );
+    }
+}
+
+mod stores {
+    //! Requirement: Apply reads the notes and the assets by digest
+
+    use super::*;
+
+    #[test]
+    fn apply_reads_the_version_in_the_store_it_is_handed_and_asks_the_bound_one_nothing() {
+        let world = World::new();
+        let published = world.version("0.31.0");
+        let first = world.store.store.clone();
+        let second = timber_fakes::FakeStore::named("second");
+        let stores = timber_fakes::FakeStores::new(second.clone());
+        stores.bind("first", first.clone());
+        let dir = TempDir::new().unwrap();
+        let token = dir.path().join("flume-releases");
+        fs::write(&token, format!("{TOKEN}\n")).unwrap();
+        let target = GithubRelease::with_backend(
+            Box::new(stores),
+            Ok(repository()),
+            &credentials(&[(CREDENTIAL, &token)]),
+            Box::new(world.github.clone()),
+        );
+        let handed = Verified::new(
+            published.index().clone(),
+            published.version().clone(),
+            published.tag(),
+            timber_seams::Source::new(timber_seams::Seam::Store, "first"),
+        );
+        let before = first.calls().len();
+        target.apply(&github(), &handed).unwrap();
+        let read: Vec<Value> = first.calls()[before..]
+            .iter()
+            .filter(|c| c.op == timber_fakes::StoreOp::Read)
+            .map(|c| c.given["digest"].clone())
+            .collect();
+        assert!(
+            read.contains(&json!(published.index())),
+            "the index was not read in first: {read:?}"
+        );
+        assert!(
+            read.len() >= 7,
+            "the notes and both assets were not read in first: {read:?}"
+        );
+        assert!(
+            second.calls().is_empty(),
+            "the bound store was asked: {:?}",
+            second.calls()
         );
     }
 }

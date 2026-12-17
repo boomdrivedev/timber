@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
     Envelope, Held, InstallationName, Manifest, Name, Put, Version,
@@ -196,7 +196,7 @@ impl World {
         let fleet = Scripted::new(&ClanPush::source());
         fleet.evaluates(MACHINE, &root());
         let target = ClanPush::with_fleet(
-            Box::new(store.clone()),
+            Box::new(OneStore(store.clone())),
             &checkout,
             repository,
             Box::new(fleet.clone()),

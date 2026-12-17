@@ -299,8 +299,12 @@ impl Proof {
                 (NO_TOKEN.to_string(), dir.path().join("no-token")),
             ]),
         };
-        let target =
-            Dash0::with_program(Box::new(store.clone()), Ok(repository()), &credentials, cli);
+        let target = Dash0::with_program(
+            Box::new(timber_fakes::OneStore(store.clone())),
+            Ok(repository()),
+            &credentials,
+            cli,
+        );
         Proof {
             dir,
             dataset,

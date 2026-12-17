@@ -270,7 +270,7 @@ change's deltas are written already.
 
 ## 4. The targets
 
-- [ ] 4.1 Make each target read the version in `Verified`'s store, as
+- [x] 4.1 Make each target read the version in `Verified`'s store, as
   design 9 says.
   - `profiles::target::bound` takes a clone of the binding's `Recorded`
     in place of the store closure.
