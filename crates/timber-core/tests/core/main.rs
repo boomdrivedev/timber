@@ -5,6 +5,7 @@
 mod common;
 mod world;
 
+mod actions;
 mod after;
 mod apply;
 mod cache;

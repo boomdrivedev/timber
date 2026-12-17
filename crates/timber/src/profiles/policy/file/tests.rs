@@ -776,6 +776,7 @@ fn a_revision_with_no_file_answers_the_givens_alone() {
         Ok(PolicyChannels {
             in_force: givens(None),
             held: vec![],
+            patterns: vec![],
         })
     );
     assert_eq!(
@@ -1325,6 +1326,7 @@ fn the_shipped_fragment_gives_beta_auto_and_stable_manual() {
             Ok(PolicyChannels {
                 in_force: givens(None),
                 held: vec![],
+                patterns: vec![],
             })
         );
     }
@@ -1367,6 +1369,7 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
                     "[channels.web.extended]"
                 ),
             ],
+            patterns: vec![],
         })
     );
     assert_eq!(
@@ -1382,6 +1385,111 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
         channel_policy(&policy, &at, &id(Some("web"), "canary")),
         "the channel web/canary",
     );
+}
+
+// Requirement: A channel pattern names the branches whose merges move it
+
+/// The channel pattern `name` of `component`, naming `branches`.
+fn pattern(component: Option<&str>, name: &str, branches: &str) -> ChannelPattern {
+    ChannelPattern {
+        component: component.map(ComponentName::new),
+        name: name.into(),
+        branches: BranchPattern::new(branches),
+    }
+}
+
+/// `[channels."alpha/*"]` naming `bolt/*` in a file of no component is
+/// the pattern `alpha/*`, its `prereleases` unread, and no channel
+/// `alpha/*` (each-bolt-moves-an-alpha-channel-of-its-own).
+#[test]
+fn channel_pattern_for_each_bolt() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n");
+    let channels = repo.policy().channels(&at).unwrap();
+    assert_eq!(channels.patterns, vec![pattern(None, "alpha/*", "bolt/*")]);
+    assert!(
+        channels
+            .in_force
+            .iter()
+            .chain(channels.held.iter().map(|h| &h.channel))
+            .all(|c| c.channel.name.as_str() != "alpha/*"),
+        "{channels:?}"
+    );
+    assert_eq!(channels.patterns[0].branches.prefix(), "bolt");
+}
+
+/// `[channels.site."alpha/*"]` where `site` and `api` are declared is the
+/// pattern `alpha/*` of `site`, and `api` has none
+/// (each-bolt-moves-an-alpha-channel-of-its-own,
+/// a-channel-is-its-component-and-its-name).
+#[test]
+fn channel_pattern_of_a_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[channels.site.\"alpha/*\"]\nbranches = \"bolt/*\"\n",
+        component("site"),
+        component("api"),
+    ));
+    let channels = repo.policy().channels(&at).unwrap();
+    assert_eq!(
+        channels.patterns,
+        vec![pattern(Some("site"), "alpha/*", "bolt/*")]
+    );
+    assert_eq!(
+        channels.in_force,
+        sorted([givens(Some("site")), givens(Some("api"))].concat())
+    );
+}
+
+// Requirement: A channel pattern is no channel in force
+
+/// A file whose one channel table is the pattern `alpha/*` has `beta`
+/// and `stable` in force, holds no given off, and carries `alpha/*`
+/// alone among its patterns; patterns of two components and two names
+/// are ordered by name and then component.
+#[test]
+fn channel_pattern_beside_beta_and_stable() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n");
+    assert_eq!(
+        repo.policy().channels(&at),
+        Ok(PolicyChannels {
+            in_force: givens(None),
+            held: vec![],
+            patterns: vec![pattern(None, "alpha/*", "bolt/*")],
+        })
+    );
+    let at = repo.at(&format!(
+        "{}{}[channels.web.\"lts/*\"]\nbranches = \"release/v1.x/*\"\n\n\
+         [channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+         [channels.lib.\"alpha/*\"]\nbranches = \"bolt/*\"\n",
+        component("lib"),
+        component("web"),
+    ));
+    assert_eq!(
+        repo.policy().channels(&at).map(|c| c.patterns),
+        Ok(vec![
+            pattern(Some("lib"), "alpha/*", "bolt/*"),
+            pattern(Some("web"), "alpha/*", "bolt/*"),
+            pattern(Some("web"), "lts/*", "release/v1.x/*"),
+        ])
+    );
+}
+
+/// A file that declares no channel pattern, and a revision with no
+/// file, carry no pattern.
+#[test]
+fn channel_pattern_none_declared() {
+    let repo = Repo::new();
+    let none = repo.commit();
+    let at = repo.at("[channels.edge]\npolicy = \"auto\"\n");
+    for revision in [none, at] {
+        assert_eq!(
+            repo.policy().channels(&revision).map(|c| c.patterns),
+            Ok(vec![]),
+            "{revision}"
+        );
+    }
 }
 
 // The installations' words

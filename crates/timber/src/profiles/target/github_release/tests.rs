@@ -1319,3 +1319,44 @@ mod group {
         }
     }
 }
+
+// Requirement: A target answers the credentials its installation names
+
+/// The GitHub release target answers its table's `credential`, read as
+/// its other operations read the table, and opens no file: the host's
+/// `[credentials]` names none here, and gh is never asked
+/// (timber-keeps-no-credential).
+#[test]
+fn credentials_are_the_tables_credential() {
+    let world = World::of(Ok(repository()), &credentials(&[]));
+    let installation = installation(
+        "github",
+        json!({ "credential": "gh-release", "assets": [] }),
+    );
+    assert_eq!(
+        world.target.credentials(&installation),
+        Ok(vec![CredentialName::new("gh-release")])
+    );
+    assert_eq!(world.github.ran(), Vec::<&str>::new(), "gh was asked");
+}
+
+/// A table naming `token` beside its two keys is unreadable naming
+/// `token`, as desired is, and its words hold no token's value
+/// (timber-keeps-no-credential).
+#[test]
+fn credentials_of_a_key_the_target_does_not_read() {
+    let world = World::new();
+    let mut installation = installation(
+        "github",
+        json!({ "credential": "gh-release", "assets": [] }),
+    );
+    installation.settings["token"] = json!("ghp_abc");
+    let answer = world.target.credentials(&installation);
+    let desired = world
+        .target
+        .desired(&installation, &|| Ok(Digest::of(b"head")));
+    let (what, said) = unreadable(answer.clone());
+    assert!(what.contains("token"), "{what}");
+    assert_eq!((what, said), unreadable(desired));
+    assert!(!words(&answer).contains("ghp_abc"), "{}", words(&answer));
+}

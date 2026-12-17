@@ -42,6 +42,7 @@ mod cli;
 mod follow;
 mod herdr_documents;
 mod host;
+mod init_actions;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;
