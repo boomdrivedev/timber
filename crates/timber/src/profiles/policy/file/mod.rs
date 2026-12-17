@@ -311,11 +311,11 @@ use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     given_upstream, AccessRefusal, AccessTime, AgentRules, AppliedBy, Approvers, AskedOf, Audience,
-    ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, DeclaredChannel,
-    DeclaredInstallation, Digest, HeldChannel, InstallationAddress, InstallationName, Keeping,
-    NamedSigner, OutputName, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim,
-    Revision, Root, RootFile, Seam, SeamError, SeamResult, SetupName, SignedOver, SignerId, Source,
-    TargetProfile, TargetTable, Team,
+    BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, ComponentName,
+    Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, InstallationAddress,
+    InstallationName, Keeping, NamedSigner, OutputName, Policy, PolicyChannels, PromotionPolicy,
+    Required, RequiredClaim, Revision, Root, RootFile, Seam, SeamError, SeamResult, SetupName,
+    SignedOver, SignerId, Source, TargetProfile, TargetTable, Team,
 };
 use toml::Spanned;
 
@@ -368,8 +368,10 @@ const GIVEN_KEYS: [&str; 6] = [
 /// them
 /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
 /// `followers_see` is among them and not among [`GIVEN_KEYS`]: a fragment
-/// knows no repository's installations.
-const CHANNEL_KEYS: [&str; 9] = [
+/// knows no repository's installations. `branches` marks a channel
+/// pattern's table, and is refused on any other
+/// (each-bolt-moves-an-alpha-channel-of-its-own).
+const CHANNEL_KEYS: [&str; 10] = [
     "require",
     "policy",
     "bound_to",
@@ -379,6 +381,7 @@ const CHANNEL_KEYS: [&str; 9] = [
     "held",
     "on",
     "followers_see",
+    "branches",
 ];
 
 /// The policy seam bound to the policy file of the repository at a path,
@@ -466,8 +469,11 @@ const UPSTREAM: &str = "[upstream]";
 /// takes prereleases, who may ask for it, and `followers_see`, the
 /// installations its followers see, as written until [`followers_of`]
 /// reads it (a-follow-carries-where-the-publisher-runs-each-version);
-/// `on_each_publish`, `held` and `on` are read only to refuse them. Its
-/// other keys are its readers'.
+/// `on_each_publish`, `held` and `on` are read only to refuse them; and
+/// `branches`, as written until [`pattern_of`] reads it, the branches
+/// whose merges move a channel pattern, which only a pattern's table
+/// names (each-bolt-moves-an-alpha-channel-of-its-own). Its other keys
+/// are its readers'.
 #[derive(Clone, Deserialize)]
 struct ChannelTable {
     #[serde(default)]
@@ -480,6 +486,7 @@ struct ChannelTable {
     held: Option<bool>,
     on: Option<bool>,
     followers_see: Option<toml::Value>,
+    branches: Option<toml::Value>,
 }
 
 /// An installation's table, the file's own words and no others: the
@@ -634,6 +641,7 @@ impl Made {
 struct Resolution {
     channels: BTreeMap<ChannelId, Resolved>,
     installations: Vec<DeclaredInstallation>,
+    patterns: Vec<ChannelPattern>,
 }
 
 fn source() -> Source {
@@ -1356,7 +1364,10 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         &components,
     )?;
 
-    // 3: each table in force moves as it says
+    // 3: a table whose name ends in `/*` is a channel pattern, read for
+    // its branches alone and never a channel
+    // (each-bolt-moves-an-alpha-channel-of-its-own); every other table
+    // in force names no branches, moves as it says
     // (a-channel-is-its-component-and-its-name), names no key that would
     // switch a channel on or off, and names as approvers only teams
     // (every-gate-names-its-approvers-as-members).
@@ -1373,7 +1384,17 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         Movement,
         Vec<InstallationName>,
     )> = Vec::new();
+    let mut patterns: Vec<ChannelPattern> = Vec::new();
     for (component, name, full, keys) in written {
+        if name.ends_with(PATTERN_END) {
+            patterns.push(pattern_of(component, &name, &keys.branches)?);
+            continue;
+        }
+        if keys.branches.is_some() {
+            return Err(format!(
+                "{full} names branches, and only a channel pattern, a table whose name ends in /*, names branches"
+            ));
+        }
         let key = match (keys.held, keys.on) {
             (Some(_), _) => Some("held"),
             (None, Some(_)) => Some("on"),
@@ -1709,9 +1730,70 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         ));
     }
     declared.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
+    patterns.sort_by(|a, b| (&a.name, &a.component).cmp(&(&b.name, &b.component)));
     Ok(Resolution {
         channels: resolved,
         installations: declared,
+        patterns,
+    })
+}
+
+/// The end of a channel pattern's name, such as `alpha/*`, and of the
+/// branches it names, such as `bolt/*`
+/// (each-bolt-moves-an-alpha-channel-of-its-own).
+const PATTERN_END: &str = "/*";
+
+/// The form a channel pattern's `branches` takes, as an answer that
+/// refuses one says it.
+const BRANCHES_FORM: &str = "a channel pattern names in branches the branches whose merges move it, one string <prefix>/* such as \"bolt/*\", whose prefix is one or more segments of letters, digits, -, _ and ., none . or .., joined by /";
+
+/// The channel pattern `name` of `component`, a name ending in `/*`, and
+/// the branches its table's `branches` names: one string `<prefix>/*`
+/// whose prefix is one or more segments of letters, digits, `-`, `_` and
+/// `.`, none `.` or `..`, joined by `/`
+/// (each-bolt-moves-an-alpha-channel-of-its-own). A name holding a `*`
+/// before its `/*`, no `branches`, or `branches` of another form are the
+/// words that make the file unreadable, naming the pattern's table.
+fn pattern_of(
+    component: Option<ComponentName>,
+    name: &str,
+    branches: &Option<toml::Value>,
+) -> Result<ChannelPattern, String> {
+    let full = table_name("channels", &component, &format!("\"{name}\""));
+    let stem = name.strip_suffix(PATTERN_END).unwrap_or(name);
+    if stem.contains('*') {
+        return Err(format!(
+            "{full} names a channel pattern with a * before its /*, and a channel pattern's name is a name and /*, such as alpha/*"
+        ));
+    }
+    let Some(branches) = branches else {
+        return Err(format!("{full} names no branches, and {BRANCHES_FORM}"));
+    };
+    let text = branches
+        .as_str()
+        .filter(|text| branch_pattern(text))
+        .ok_or_else(|| format!("{full} names branches = {branches}, and {BRANCHES_FORM}"))?;
+    Ok(ChannelPattern {
+        component,
+        name: name.to_string(),
+        branches: BranchPattern::new(text),
+    })
+}
+
+/// Whether `text` is in a channel pattern's `branches` form: a prefix of
+/// one or more segments of ASCII letters, digits, `-`, `_` and `.`, none
+/// `.` or `..`, joined by `/`, and then `/*`.
+fn branch_pattern(text: &str) -> bool {
+    let Some(prefix) = text.strip_suffix(PATTERN_END) else {
+        return false;
+    };
+    prefix.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     })
 }
 
@@ -2669,6 +2751,7 @@ impl AtRevision {
                 .map(|(channel, entry)| entry.declared(channel))
                 .collect(),
             held,
+            patterns: resolved.patterns,
         })
     }
 

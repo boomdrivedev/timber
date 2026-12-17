@@ -935,6 +935,7 @@ mod tests {
                 channel: declared("nightly", PromotionPolicy::Auto, Some("beta")),
                 switch: "nightly = {}".into(),
             }],
+            patterns: vec![],
         }
     }
 

@@ -1042,6 +1042,82 @@ fn the_policy_command_binds_no_store_and_no_signer_whatever_the_file_names() {
     assert_eq!(files(host.dir.path()), before, "binding policy made a file");
 }
 
+// Requirement: Init actions is bound to the landing, the policy and the
+// targets alone
+
+/// Init binds every target profile, each answering the credentials an
+/// installation names from its table alone, over no store, with no drive
+/// store and no signer to sign, whatever the file names: a credential's
+/// file no one may open is never opened, and nothing is made
+/// (timber-keeps-no-credential).
+#[test]
+fn init_binds_the_targets_and_no_store_and_no_signer() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let host = Host::new();
+    let repo = repository(&host);
+    let layout = host.dir.path().join("layout");
+    let secrets = TempDir::new().unwrap();
+    let sealed = secrets.path().join("gh-release");
+    fs::write(&sealed, "ghp_abc").unwrap();
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [signing]\nsigner = \"laptop\"\nkey = \"/keys/laptop\"\n\n\
+         [credentials]\ngh-release = \"{}\"\n",
+        layout.display(),
+        sealed.display()
+    ));
+    let before = files(host.dir.path());
+    let binding = host
+        .bind(&repo, For::Init)
+        .unwrap_or_else(|not| panic!("init bound nothing: {not}"));
+    assert_eq!(binding.signer, None);
+    assert_eq!(binding.store, Source::new(Seam::Store, "unbound"));
+    for signer in &binding.seams.signers {
+        match signer.sign(&claim(), &SignerId::new("laptop")) {
+            Err(SeamError::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer),
+            other => panic!("init's signer signed: {other:?}"),
+        }
+    }
+    match binding.seams.store.resolve(&Name::new("v0.1.0")) {
+        Err(SeamError::Absent(a)) => {
+            assert_eq!(a.source.seam, Seam::Store);
+            assert!(a.what.contains("timber init binds none"), "{a:?}");
+        }
+        other => panic!("init's store answered {other:?}"),
+    }
+    match binding
+        .seams
+        .drive_store
+        .chain(&ChannelId::new(None, ChannelName::new("stable")))
+    {
+        Err(SeamError::Absent(a)) => {
+            assert_eq!(a.source.seam, Seam::DriveStore);
+            assert!(a.what.contains("timber init actions binds none"), "{a:?}");
+        }
+        other => panic!("init's drive store answered {other:?}"),
+    }
+    assert!(binding.seams.projections.is_empty());
+    let github = binding
+        .seams
+        .target(&TargetProfile::new("github_release"))
+        .expect("the GitHub release target is bound");
+    let installation = timber_seams::Installation {
+        name: timber_seams::InstallationName::new("github"),
+        channel: ChannelId::new(None, ChannelName::new("stable")),
+        waits: false,
+        settings: serde_json::json!({ "credential": "gh-release", "assets": [] }),
+    };
+    assert_eq!(
+        github.credentials(&installation),
+        Ok(vec![timber_seams::CredentialName::new("gh-release")])
+    );
+    assert!(!layout.exists(), "init made {}", layout.display());
+    assert_eq!(files(host.dir.path()), before, "binding init made a file");
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
 /// `repo`'s index committed on its `HEAD`, after the commit `HEAD` names
 /// where it names one, by a fixed author at a fixed moment; the commit.
 fn commit(repo: &Path, message: &str) -> git2::Oid {

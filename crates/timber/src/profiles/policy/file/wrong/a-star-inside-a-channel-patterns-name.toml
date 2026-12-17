@@ -1,0 +1,3 @@
+# A channel pattern whose name holds a * before its /*.
+[channels."al*ha/*"]
+branches = "bolt/*"

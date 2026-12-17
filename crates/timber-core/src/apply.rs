@@ -46,7 +46,7 @@ use timber_seams::{
     Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
     ComponentName, Digest, Envelope, Held, Installation, InstallationName, InstallationReport,
     Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Target, Verified, Version, Why,
+    SignerId, Source, Target, TargetTable, Verified, Version, Why,
 };
 
 use crate::check::{self, Subject};
@@ -204,6 +204,47 @@ struct Head {
     before: Option<Promotion>,
 }
 
+/// An installation's target as an apply finds it: made by the binding's
+/// maker from the repository's definition of the table's adapter where
+/// the policy carries one, or bound by the adapter's name.
+pub(crate) enum FoundTarget<'a> {
+    Made(Box<dyn Target>),
+    Bound(&'a dyn Target),
+}
+
+impl FoundTarget<'_> {
+    pub(crate) fn target(&self) -> &dyn Target {
+        match self {
+            FoundTarget::Made(made) => made.as_ref(),
+            FoundTarget::Bound(bound) => *bound,
+        }
+    }
+}
+
+/// The target of an installation whose target table is `table`: the one
+/// the binding's maker makes from the repository's definition of the
+/// table's adapter where the policy carries one, what stops the maker the
+/// answer (timber-meets-each-system-through-an-adapter), and otherwise
+/// the one bound by the adapter's name, absent naming the profile where
+/// none is (the-host-binds-its-seams-in-one-file).
+pub(crate) fn target_of<'a>(seams: &'a Seams, table: &TargetTable) -> SeamResult<FoundTarget<'a>> {
+    match &table.definition {
+        Some(definition) => seams
+            .adapters
+            .defined(&table.profile, definition)
+            .map(FoundTarget::Made),
+        None => seams
+            .target(&table.profile)
+            .map(FoundTarget::Bound)
+            .ok_or_else(|| {
+                SeamError::absent(
+                    &Source::new(Seam::Target, BOUND),
+                    format!("target profile {}", table.profile),
+                )
+            }),
+    }
+}
+
 /// The installation `ask` names converged on its channel's head, in this
 /// order: the installation found among those the policy declares at the
 /// branch's landed head, with its target table and its target: the one
@@ -292,19 +333,8 @@ fn applying(
             ),
         )
     })?;
-    let made: Box<dyn Target>;
-    let target: &dyn Target = match &table.definition {
-        Some(definition) => {
-            made = seams.adapters.defined(&table.profile, definition)?;
-            made.as_ref()
-        }
-        None => seams.target(&table.profile).ok_or_else(|| {
-            SeamError::absent(
-                &Source::new(Seam::Target, BOUND),
-                format!("target profile {}", table.profile),
-            )
-        })?,
-    };
+    let found = target_of(seams, &table)?;
+    let target = found.target();
     let installation = Installation {
         name: declared_installation.name,
         channel: declared_installation.channel,

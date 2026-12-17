@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber/src/profiles/policy/file/wrong/a-channel-patterns-branches-with-two-stars.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, upstream packages, cache, declarations: answered
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels."alpha/*"] names branches = "bolt/**", and a channel pattern names in branches the branches whose merges move it, one string <prefix>/* such as "bolt/*", whose prefix is one or more segments of letters, digits, -, _ and ., none . or .., joined by /
