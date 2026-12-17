@@ -206,13 +206,16 @@ through the draft table, and A stays published. At its end the run
 removes D's and E's drafts and tags, and `v0` where its applies set
 it, through `gh` itself.
 
-### 10. The decision goes to Boom
+### 10. The rule is Boom's, and these choices stay in this design
 
-These choices are proposed to Boom as one decision claim,
-`a-draft-release-tables-current-is-the-version-its-highest-major-tag-names`.
-It cites `a-github-release-target-runs-gh-with-a-token-read-at-use`,
-`a-github-release-is-made-only-for-its-versions-tag` and
-`a-name-moves-only-from-the-digest-it-is-expected-at`. No rule or
+The rule these choices build is the accepted decision
+`a-github-release-target-runs-gh-with-a-token-read-at-use@da70db01bf2f`:
+with `draft = true`, an Action's release stays a draft, the apply sets
+`v<major>` to its commit, and current is what `v<major>` names. The
+choices themselves are timber's construction, and stay in this design
+(`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`).
+They also rest on `a-github-release-is-made-only-for-its-versions-tag`
+and `a-name-moves-only-from-the-digest-it-is-expected-at`. No rule or
 decision is written as a file.
 
 ## Risks / Trade-offs
