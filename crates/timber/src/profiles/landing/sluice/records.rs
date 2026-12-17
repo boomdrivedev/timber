@@ -1,7 +1,8 @@
 //! sluice's signed run records, as verdicts: a file in the tree of
 //! `refs/sluice/runs/<signer>` at `<combination>/<system or any>/<16
-//! hex>.json`, a DSSE envelope whose payload is an in-toto statement of one
-//! run, a subject `<check>@<system>` per result with the key as its sha256
+//! hex>.json`, a DSSE envelope, bare from a host or in a Sigstore bundle
+//! from a pool, whose payload is an in-toto statement of one run, a
+//! subject `<check>@<system>` per result with the key as its sha256
 //! digest, and a predicate holding each result, the signer's claims of the
 //! run, and its combination.
 //!
@@ -96,7 +97,8 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 
 /// The record `bytes` hold, found under `signer`'s ref at `path` on
 /// `remote`; unreadable naming the ref and the path, with the parser's
-/// words, when they are not a DSSE envelope holding a run's statement.
+/// words, when they are neither a bare DSSE envelope nor a bundle of
+/// [`dsse::BUNDLE`] holding one, or the envelope holds no run's statement.
 /// sluice writes no such file, so one is a record changed by hand, which
 /// is never answered as no verdict
 /// (absent-refused-and-unreadable-are-three-answers).
@@ -320,6 +322,7 @@ mod tests {
     use serde_json::{json, Value};
     use timber_seams::Seam;
 
+    use super::super::fixtures::POOL;
     use super::*;
 
     const REMOTE: &str = "origin";
@@ -537,22 +540,79 @@ mod tests {
         );
     }
 
+    /// A pool's bundle and a host's bare envelope of the same statement
+    /// and signature read to the same run and the same envelope, but for
+    /// the bundle that the pool's signature carries.
+    #[test]
+    fn both_forms_read_to_the_same_statement() {
+        let path = "7e96a39b4169f63c9da4733a544925a65a9270d1/linux-arm64/df32f393ebcd5fc4.json";
+        let bundle: Value = serde_json::from_str(POOL).unwrap();
+        let bare = serde_json::to_vec(&bundle["dsseEnvelope"]).unwrap();
+        let pool = record(&source(), REMOTE, "forge", path, POOL.as_bytes()).unwrap();
+        let host = record(&source(), REMOTE, "forge", path, &bare).unwrap();
+        assert_eq!(pool.run, host.run);
+        assert_eq!(
+            pool.run.combination,
+            "7e96a39b4169f63c9da4733a544925a65a9270d1"
+        );
+        let [result] = <[RunResult; 1]>::try_from(pool.run.results.clone()).unwrap();
+        assert_eq!(
+            (
+                result.check.as_str(),
+                result.outcome,
+                pool.run.claims.system.as_str()
+            ),
+            ("cli:dist-aarch64-linux", Outcome::Pass, "linux-arm64")
+        );
+        let mut unbundled = pool.envelope.clone();
+        unbundled.signatures[0].material = None;
+        assert_eq!(unbundled, host.envelope);
+    }
+
+    /// `POOL` with `change` made to its bundle.
+    fn pool_changed(change: impl FnOnce(&mut Value)) -> Vec<u8> {
+        let mut bundle: Value = serde_json::from_str(POOL).unwrap();
+        change(&mut bundle);
+        serde_json::to_vec(&bundle).unwrap()
+    }
+
     #[test]
     fn a_malformed_record_is_unreadable_naming_its_ref_and_path() {
         let path = "c0ffee/linux-x64/0123456789abcdef.json";
-        let cases: [(&[u8], &str); 3] = [
-            (b"changed by hand", "the record is not a DSSE envelope"),
+        let cases: Vec<(Vec<u8>, &str)> = vec![
+            (b"changed by hand".to_vec(), "the record is not a DSSE envelope"),
             (
-                br#"{"payload":"e30=","payloadType":"application/vnd.in-toto+json","signatures":[]}"#,
+                br#"{"payload":"e30=","payloadType":"application/vnd.in-toto+json","signatures":[]}"#.to_vec(),
                 "the envelope holds no run's statement",
             ),
             (
-                br#"{"payload":"e30=","payloadType":"text/plain","signatures":[]}"#,
+                br#"{"payload":"e30=","payloadType":"text/plain","signatures":[]}"#.to_vec(),
                 "the envelope holds text/plain",
+            ),
+            (
+                pool_changed(|b| {
+                    b["mediaType"] = json!("application/vnd.dev.sigstore.bundle.v0.2+json");
+                }),
+                "the record is a bundle of application/vnd.dev.sigstore.bundle.v0.2+json, \
+                 not application/vnd.dev.sigstore.bundle.v0.3+json",
+            ),
+            (
+                pool_changed(|b| {
+                    let envelope = b.as_object_mut().unwrap().remove("dsseEnvelope");
+                    b["messageSignature"] = envelope.unwrap();
+                }),
+                "the bundle holds no DSSE envelope",
+            ),
+            (
+                pool_changed(|b| {
+                    let signature = b["dsseEnvelope"]["signatures"][0].clone();
+                    b["dsseEnvelope"]["signatures"] = json!([signature.clone(), signature]);
+                }),
+                "the bundle's envelope holds 2 signatures, not one",
             ),
         ];
         for (bytes, why) in cases {
-            match record(&source(), REMOTE, "box", path, bytes) {
+            match record(&source(), REMOTE, "box", path, &bytes) {
                 Err(SeamError::Unreadable(u)) => {
                     assert_eq!(u.source, source());
                     assert_eq!(u.what, format!("origin refs/sluice/runs/box:{path}"));
