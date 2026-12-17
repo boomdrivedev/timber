@@ -1,13 +1,12 @@
 //! The workflow `timber init actions` writes, made by the core over the
 //! fakes from the policy at the branch's landed head: its triggers from
-//! the channel patterns, its dispatch, its job, and each credential an
-//! installation applied in CI names, asked of its target
+//! the channel patterns, its dispatch, its job and its one step; and,
+//! beside it, each installation applied in CI with the credentials its
+//! target names, which the one secret of its set holds
 //! (every-merge-and-each-deploy-runs-one-timber-workflow).
 
 use serde_json::{json, Value};
-use timber_core::{
-    actions, ActionsAsk, ActionsWorkflow, WorkflowCredential, ROOM_CLOSE, ROOM_OPEN,
-};
+use timber_core::{actions, ActionsAsk, ActionsWorkflow, WorkflowInstallation};
 use timber_fakes::FakeTarget;
 use timber_seams::{
     AgentRules, AppliedBy, BranchPattern, ChannelId, ChannelName, ChannelPattern, Component,
@@ -19,6 +18,9 @@ use crate::world::World;
 
 /// The Nix cache target's profile, as an installation's table names it.
 const NIX_CACHE: &str = "nix_cache";
+
+/// The step's line that passes every credential.
+const CREDENTIALS: &str = "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}";
 
 /// What the repository declares: each of `components`, by name.
 fn declaring(components: &[&str]) -> Declarations {
@@ -62,6 +64,16 @@ fn text(world: &World) -> String {
 /// Whether `text` holds `line` as one of its lines.
 fn holds_line(text: &str, line: &str) -> bool {
     text.lines().any(|l| l == line)
+}
+
+/// The lines under `heading`, the first line equal to it, as long as each
+/// is indented by `indent` or more.
+fn under<'t>(text: &'t str, heading: &str, indent: &str) -> Vec<&'t str> {
+    text.lines()
+        .skip_while(|l| *l != heading)
+        .skip(1)
+        .take_while(|l| l.starts_with(indent))
+        .collect()
 }
 
 fn pattern(component: Option<&str>, name: &str, branches: &str) -> ChannelPattern {
@@ -131,6 +143,35 @@ fn cache_darwin() -> World {
     world
 }
 
+/// The installation `name` of `component`, run by `github-actions`
+/// through the repository's adapter `cloudflare`, which takes
+/// credentials, its `credentials` map `map`.
+fn through_an_adapter(component: &str, name: &str, map: Value) -> DeclaredInstallation {
+    let mut declared = installation(
+        Some(component),
+        name,
+        "cloudflare",
+        json!({ "credentials": map }),
+        in_ci(),
+    );
+    if let Some(table) = declared.target.as_mut() {
+        table.definition = Some(json!({ "credentials": "value", "apply": [["wrangler"]] }));
+    }
+    declared
+}
+
+/// The words of a refusal by the core for the policy's names.
+fn refused_said(answer: SeamResult<ActionsWorkflow>) -> String {
+    match answer {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(r.source.seam, Seam::Policy);
+            assert_eq!(r.why, Why::Said);
+            r.said.expect("the words")
+        }
+        other => panic!("answered {other:?}, not refused"),
+    }
+}
+
 // Requirement: The workflow is one job of one step, timber's action
 
 #[test]
@@ -140,23 +181,50 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
     assert_eq!(workflow.branch, world.main);
     assert_eq!(workflow.revision, world.head);
     assert!(workflow.branches.is_empty());
-    assert!(workflow.credentials.is_empty());
+    assert!(workflow.installations.is_empty());
     let text = &workflow.text;
     for line in [
         "name: timber",
         "permissions: {}",
         "  timber:",
-        "      contents: write",
-        "      id-token: write",
-        "      packages: write",
         "      - uses: boomdrivedev/timber-action@v1",
         "          drive: ${{ vars.TIMBER_DRIVE }}",
+        CREDENTIALS,
     ] {
         assert!(holds_line(text, line), "{line} is not in\n{text}");
     }
-    assert!(!text.contains("credentials:"), "{text}");
+    assert_eq!(
+        under(text, "    permissions:", "      "),
+        [
+            "      contents: write",
+            "      deployments: write",
+            "      id-token: write",
+            "      packages: write",
+        ]
+    );
     assert!(!text.contains("registry"), "{text}");
     insta::assert_snapshot!(text);
+}
+
+#[test]
+fn actions_no_step_but_timbers_action() {
+    let text = text(&cache_darwin());
+    let steps: Vec<&str> = text
+        .lines()
+        .skip_while(|l| *l != "    steps:")
+        .skip(1)
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "      - uses: boomdrivedev/timber-action@v1",
+            "        with:",
+            "          drive: ${{ vars.TIMBER_DRIVE }}",
+            CREDENTIALS,
+        ],
+        "{text}"
+    );
+    assert!(!text.contains("# timber:"), "{text}");
 }
 
 // Requirement: The workflow runs on a push of the governed branch and of
@@ -231,14 +299,8 @@ fn actions_no_pattern_no_deletion() {
 #[test]
 fn actions_the_dispatchs_inputs() {
     let text = text(&world_of(&["flake"]));
-    let inputs: Vec<&str> = text
-        .lines()
-        .skip_while(|l| *l != "    inputs:")
-        .skip(1)
-        .take_while(|l| l.starts_with("      "))
-        .collect();
     assert_eq!(
-        inputs,
+        under(&text, "    inputs:", "      "),
         [
             "      drive: {required: true}",
             "      component: {}",
@@ -253,14 +315,31 @@ fn actions_the_dispatchs_inputs() {
 // Requirement: The job runs on the machine the dispatch names
 
 #[test]
-fn actions_the_jobs_runner_and_its_secrets_set() {
+fn actions_the_jobs_runner() {
     let text = text(&world_of(&["flake"]));
-    for line in [
-        "    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}",
-        "    environment: ${{ inputs.environment }}", // boom: allow environment
-    ] {
-        assert!(holds_line(&text, line), "{line} is not in\n{text}");
-    }
+    assert!(
+        holds_line(
+            &text,
+            "    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}"
+        ),
+        "{text}"
+    );
+}
+
+// Requirement: The job reads the dispatch's installation's secrets and
+// records no deployment
+
+#[test]
+fn actions_the_jobs_secrets_set() {
+    let text = text(&world_of(&["flake"]));
+    assert_eq!(
+        under(&text, "    environment:", "      "), // boom: allow environment
+        [
+            "      name: ${{ inputs.environment }}", // boom: allow environment
+            "      deployment: false",
+        ],
+        "{text}"
+    );
 }
 
 // Requirement: Each branch publishes and each installation applies one
@@ -269,79 +348,89 @@ fn actions_the_jobs_runner_and_its_secrets_set() {
 #[test]
 fn actions_the_jobs_concurrency() {
     let text = text(&world_of(&["flake"]));
-    for line in [
-        "    concurrency:",
-        "      group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
-        "      cancel-in-progress: false",
-    ] {
-        assert!(holds_line(&text, line), "{line} is not in\n{text}");
-    }
+    assert_eq!(
+        under(&text, "    concurrency:", "      "),
+        [
+            "      group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
+            "      cancel-in-progress: false",
+        ]
+    );
 }
 
-// Requirement: The step passes each credential an installation applied
-// in CI names
+// Requirement: The step reads every credential from one secret
 
 #[test]
 fn actions_one_installations_credential() {
     let world = cache_darwin();
     let workflow = asked(&world).unwrap();
     assert_eq!(
-        workflow.credentials,
-        [WorkflowCredential {
-            name: CredentialName::new("cachix-boomdrive"),
-            secret: "TIMBER_CACHIX_BOOMDRIVE".into(),
-            installations: vec![(
-                Some(ComponentName::new("flake")),
-                InstallationName::new("cache-darwin")
-            )],
+        workflow.installations,
+        [WorkflowInstallation {
+            component: Some(ComponentName::new("flake")),
+            name: InstallationName::new("cache-darwin"),
+            credentials: vec![CredentialName::new("cachix-boomdrive")],
         }]
     );
-    let lines: Vec<&str> = workflow
-        .text
-        .lines()
-        .skip_while(|l| *l != "          credentials: |")
-        .skip(1)
-        .collect();
-    assert_eq!(
-        lines,
-        ["            ${{ (inputs.environment == 'cache-darwin') && format('cachix-boomdrive={0}', env.TIMBER_CACHIX_BOOMDRIVE || secrets.TIMBER_CACHIX_BOOMDRIVE) || '' }}"] // boom: allow environment
+    let text = &workflow.text;
+    assert!(holds_line(text, CREDENTIALS), "{text}");
+    assert!(
+        !text.contains("cachix-boomdrive") && !text.contains("cache-darwin"),
+        "{text}"
     );
     insta::assert_snapshot!(workflow.text);
 }
 
 #[test]
-fn actions_two_components_two_installations_naming_one_credential() {
+fn actions_two_installations_each_its_credentials() {
     let world = world_of(&["site", "api"]);
     let adapter = FakeTarget::new();
     adapter.credentials(&InstallationName::new("live"), ["cf-production"]);
+    adapter.credentials(
+        &InstallationName::new("preview"),
+        ["cf-production", "aws-staging"],
+    );
     world
         .fakes
         .adapters
         .makes(&TargetProfile::new("cloudflare"), &adapter);
-    for component in ["site", "api"] {
-        let mut live = installation(
-            Some(component),
+    world.fakes.policy.declares_at(
+        &world.head,
+        through_an_adapter(
+            "site",
             "live",
-            "cloudflare",
-            json!({ "credentials": { "CLOUDFLARE_API_TOKEN": "cf-production" } }),
-            in_ci(),
-        );
-        if let Some(table) = live.target.as_mut() {
-            table.definition = Some(json!({ "credentials": "value", "apply": [["wrangler"]] }));
-        }
-        world.fakes.policy.declares_at(&world.head, live);
-    }
+            json!({ "CLOUDFLARE_API_TOKEN": "cf-production" }),
+        ),
+    );
+    world.fakes.policy.declares_at(
+        &world.head,
+        through_an_adapter(
+            "api",
+            "preview",
+            json!({
+                "CLOUDFLARE_API_TOKEN": "cf-production",
+                "AWS_SHARED_CREDENTIALS_FILE": "aws-staging",
+            }),
+        ),
+    );
     let workflow = asked(&world).unwrap();
     assert_eq!(world.fakes.adapters.handed().len(), 2);
-    let lines: Vec<&str> = workflow
-        .text
-        .lines()
-        .skip_while(|l| *l != "          credentials: |")
-        .skip(1)
-        .collect();
     assert_eq!(
-        lines,
-        ["            ${{ ((inputs.component == 'api' && inputs.environment == 'live') || (inputs.component == 'site' && inputs.environment == 'live')) && format('cf-production={0}', env.TIMBER_CF_PRODUCTION || secrets.TIMBER_CF_PRODUCTION) || '' }}"] // boom: allow environment
+        workflow.installations,
+        [
+            WorkflowInstallation {
+                component: Some(ComponentName::new("api")),
+                name: InstallationName::new("preview"),
+                credentials: vec![
+                    CredentialName::new("aws-staging"),
+                    CredentialName::new("cf-production"),
+                ],
+            },
+            WorkflowInstallation {
+                component: Some(ComponentName::new("site")),
+                name: InstallationName::new("live"),
+                credentials: vec![CredentialName::new("cf-production")],
+            },
+        ]
     );
 }
 
@@ -360,100 +449,32 @@ fn actions_an_installation_a_host_applies() {
         ),
     );
     let workflow = asked(&world).unwrap();
-    assert!(workflow.credentials.is_empty());
-    assert!(!workflow.text.contains("credentials:"), "{}", workflow.text);
+    assert!(workflow.installations.is_empty());
+    assert!(holds_line(&workflow.text, CREDENTIALS), "{}", workflow.text);
     assert!(target.calls().is_empty(), "the target was asked");
 }
 
-// Requirement: A credential's value is the job's variable or the
-// repository's secret
+// Requirement: Two installations applied in CI of one name are refused
 
 #[test]
-fn actions_a_name_with_a_dash() {
-    let mut world = world_of(&["flume"]);
-    world.fakes.policy.declares_at(
-        &world.head,
-        installation(
-            Some("flume"),
-            "github",
-            "github_release",
-            json!({ "credential": "gh-release", "assets": [] }),
-            in_ci(),
-        ),
-    );
-    naming(&mut world, "github_release", "github", &["gh-release"]);
-    let text = text(&world);
-    assert!(
-        text.contains(
-            "format('gh-release={0}', env.TIMBER_GH_RELEASE || secrets.TIMBER_GH_RELEASE)"
-        ),
-        "{text}"
-    );
-    assert!(!text.contains("ghp_"), "{text}");
-}
-
-// Requirement: A credential the workflow cannot pass is refused
-
-/// The words of a refusal by the core for the policy's names.
-fn refused_said(answer: SeamResult<ActionsWorkflow>) -> String {
-    match answer {
-        Err(SeamError::Refused(r)) => {
-            assert_eq!(r.source.seam, Seam::Policy);
-            assert_eq!(r.why, Why::Said);
-            r.said.expect("the words")
-        }
-        other => panic!("answered {other:?}, not refused"),
-    }
-}
-
-#[test]
-fn actions_two_names_one_secret() {
-    let mut world = world_of(&["web"]);
-    for (name, credential) in [("a", "cf-prod"), ("b", "cf_prod")] {
+fn actions_two_installations_of_one_name() {
+    let mut world = world_of(&["site", "api"]);
+    let target = naming(&mut world, "cloudflare", "live", &["cf-production"]);
+    for component in ["site", "api"] {
         world.fakes.policy.declares_at(
             &world.head,
-            installation(Some("web"), name, "cloudflare", json!({}), in_ci()),
+            installation(Some(component), "live", "cloudflare", json!({}), in_ci()),
         );
-        naming(&mut world, "cloudflare", name, &[credential]);
     }
     let said = refused_said(asked(&world));
     for named in [
-        "cf-prod",
-        "cf_prod",
-        "TIMBER_CF_PROD",
-        "installation a of web",
-        "installation b of web",
+        "installation live of site",
+        "installation live of api",
+        "the name live",
     ] {
         assert!(said.contains(named), "{said} does not name {named}");
     }
-}
-
-/// A credential's name of another form than letters, digits, `-` and
-/// `_`, or an installation's name holding a control character, cannot be
-/// written in the workflow, and is refused naming it.
-#[test]
-fn actions_a_name_the_workflow_cannot_write() {
-    let mut world = world_of(&["web"]);
-    world.fakes.policy.declares_at(
-        &world.head,
-        installation(Some("web"), "live", "cloudflare", json!({}), in_ci()),
-    );
-    naming(&mut world, "cloudflare", "live", &["cf.production"]);
-    let said = refused_said(asked(&world));
-    assert!(
-        said.contains("cf.production") && said.contains("installation live of web"),
-        "{said}"
-    );
-
-    let mut world = world_of(&["web"]);
-    world.fakes.policy.declares_at(
-        &world.head,
-        installation(Some("web"), "li\nve", "cloudflare", json!({}), in_ci()),
-    );
-    naming(&mut world, "cloudflare", "li\nve", &["cf-production"]);
-    let said = refused_said(asked(&world));
-    assert!(said.contains("li\\nve"), "{said}");
-    assert!(said.contains("control character"), "{said}");
+    assert!(target.calls().is_empty(), "a target was asked");
 }
 
 // Requirement: The same policy writes the same file
@@ -475,20 +496,21 @@ fn actions_two_heads_of_one_policy() {
     assert!(!first.text.contains(first.revision.as_str()));
 }
 
-// Requirement: The job leaves room for one step of the repository's own
-
 #[test]
-fn actions_the_room_as_written() {
-    let text = text(&world_of(&["flake"]));
-    let steps = format!(
-        "    steps:\n{ROOM_OPEN}\n{ROOM_CLOSE}\n      - uses: boomdrivedev/timber-action@v1\n"
-    );
-    assert!(text.contains(&steps), "{text}");
-    assert_eq!(
-        ROOM_OPEN,
-        "      # timber: your own step, before timber's action"
-    );
-    assert_eq!(ROOM_CLOSE, "      # timber: end of your own step");
+fn actions_credentials_leave_the_file_as_it_is() {
+    let named = cache_darwin();
+    named
+        .fakes
+        .policy
+        .pattern(pattern(Some("flake"), "alpha/*", "bolt/*"));
+    let none = world_of(&["flake"]);
+    none.fakes
+        .policy
+        .pattern(pattern(Some("flake"), "alpha/*", "bolt/*"));
+    let (named, none) = (asked(&named).unwrap(), asked(&none).unwrap());
+    assert_eq!(named.installations.len(), 1);
+    assert!(none.installations.is_empty());
+    assert_eq!(named.text, none.text);
 }
 
 // Requirement: Init actions writes nothing where an answer it needs is

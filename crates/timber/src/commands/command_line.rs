@@ -4025,21 +4025,14 @@ fn core_workflow(host: &Host) -> String {
     .text
 }
 
-/// `text` with `lines` in the room the job leaves for the repository's
-/// own step.
-fn in_the_room(text: &str, lines: &str) -> String {
-    let open = format!("{}\n", timber_core::ROOM_OPEN);
-    text.replacen(&open, &format!("{open}{lines}"), 1)
-}
-
 /// One step of the repository's own, its action at a full commit.
 const OWN_STEP: &str = "      - uses: 1password/load-secrets-action@8d0f2d5c1b7e4a6f9c3b2a1d0e9f8a7b6c5d4e3f # v2\n        with:\n          export-env: true\n";
 
-/// The installation `github` of the one component, run by
+/// The installation `name` of the one component, run by
 /// `github-actions`, its target the profile `profile` with `settings`.
-fn github_in_ci(profile: &str, settings: Value) -> DeclaredInstallation {
+fn in_ci(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
     DeclaredInstallation {
-        name: InstallationName::new("github"),
+        name: InstallationName::new(name),
         channel: ChannelId::new(None, ChannelName::new("stable")),
         waits: false,
         approvers: vec![],
@@ -4054,6 +4047,21 @@ fn github_in_ci(profile: &str, settings: Value) -> DeclaredInstallation {
     }
 }
 
+/// `host`, whose policy declares `cache-darwin`, run by `github-actions`,
+/// its Nix cache target naming the credential `cachix-boomdrive`.
+fn with_cache_darwin(host: &mut Host) {
+    let target = host.fakes.target(&TargetProfile::new("nix_cache"));
+    target.credentials(&InstallationName::new("cache-darwin"), ["cachix-boomdrive"]);
+    host.fakes.policy.declares_at(
+        &host.head,
+        in_ci(
+            "cache-darwin",
+            "nix_cache",
+            json!({ "cachix": "boomdrive", "credential": "cachix-boomdrive", "closures": ["set-aarch64-darwin"] }),
+        ),
+    );
+}
+
 #[test]
 fn init_actions_no_workflow_yet() {
     let host = Host::new();
@@ -4064,12 +4072,12 @@ fn init_actions_no_workflow_yet() {
         fs::read_to_string(workflow(&host)).unwrap(),
         core_workflow(&host)
     );
-    assert!(
-        printed.starts_with(&format!(
-            "wrote .github/workflows/timber.yml: from the policy at main's landed head, {}",
+    assert_eq!(
+        printed,
+        format!(
+            "wrote .github/workflows/timber.yml: from the policy at main's landed head, {}\n",
             host.head
-        )),
-        "{printed}"
+        )
     );
 }
 
@@ -4112,6 +4120,28 @@ fn init_actions_a_checkouts_policy_is_not_read() {
     assert!(!written.contains("bolt"), "{written}");
 }
 
+// Requirement: Init actions names what each installation's secret holds
+
+#[test]
+fn init_actions_the_caches_credential_named() {
+    let mut host = Host::new();
+    with_cache_darwin(&mut host);
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines[1..],
+        ["  cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive"],
+        "{printed}"
+    );
+    assert!(!printed.contains("cachix-boomdrive="), "{printed}");
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    assert!(
+        !written.contains("cachix-boomdrive") && !written.contains("cache-darwin"),
+        "{written}"
+    );
+}
+
 // Requirement: Init actions leaves a workflow as timber writes it
 
 #[test]
@@ -4148,30 +4178,42 @@ fn init_actions_a_workflow_kept_by_hand() {
         "{printed}"
     );
     assert!(
-        printed.contains("timber init actions --force writes"),
+        printed.contains("timber init actions --force writes timber's file in its place"),
         "{printed}"
     );
     assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), by_hand);
 }
 
 #[test]
-fn init_actions_a_rewrite_keeps_the_repositorys_own_step() {
+fn init_actions_a_rewrite_after_the_policy_changes() {
     let host = Host::new();
     assert_eq!(host.run(&["init", "actions"]).0, 0);
     let first = fs::read_to_string(workflow(&host)).unwrap();
-    assert!(
-        first.lines().any(|l| l == "    branches: [main]"),
-        "{first}"
-    );
-    fs::write(workflow(&host), in_the_room(&first, OWN_STEP)).unwrap();
+    let line = first
+        .lines()
+        .position(|l| l == "    branches: [main]")
+        .expect("the push's branches")
+        + 1;
     host.fakes.policy.pattern(timber_seams::ChannelPattern {
         component: None,
         name: "alpha/*".into(),
         branches: timber_seams::BranchPattern::new("bolt/*"),
     });
-    assert_eq!(host.run(&["init", "actions"]).0, 1);
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.starts_with(&format!(
+            "left .github/workflows/timber.yml as it is: line {line} holds \"    branches: [main]\", where timber writes \"    branches: [main, 'bolt/**']\""
+        )),
+        "{printed}"
+    );
+    assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), first);
     let (code, printed) = host.run(&["init", "actions", "--force"]);
     assert_eq!(code, 0, "{printed}");
+    assert!(
+        printed.starts_with("wrote .github/workflows/timber.yml: from the policy"),
+        "{printed}"
+    );
     let rewritten = fs::read_to_string(workflow(&host)).unwrap();
     assert!(
         rewritten
@@ -4179,21 +4221,41 @@ fn init_actions_a_rewrite_keeps_the_repositorys_own_step() {
             .any(|l| l == "    branches: [main, 'bolt/**']"),
         "{rewritten}"
     );
-    assert_eq!(rewritten, in_the_room(&core_workflow(&host), OWN_STEP));
+    assert_eq!(rewritten, core_workflow(&host));
+}
+
+#[test]
+fn init_actions_a_file_with_a_step_of_its_own() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    let own = written.replacen("    steps:\n", &format!("    steps:\n{OWN_STEP}"), 1);
+    fs::write(workflow(&host), &own).unwrap();
+    let line = own
+        .lines()
+        .position(|l| l == OWN_STEP.lines().next().unwrap())
+        .unwrap()
+        + 1;
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 1, "{printed}");
     assert!(
-        rewritten.contains(&format!(
-            "{}\n{OWN_STEP}{}\n",
-            timber_core::ROOM_OPEN,
-            timber_core::ROOM_CLOSE
+        printed.starts_with(&format!(
+            "left .github/workflows/timber.yml as it is: line {line} holds \"      - uses: 1password/load-secrets-action@"
         )),
-        "{rewritten}"
-    );
-    assert!(
-        printed.starts_with(
-            "wrote .github/workflows/timber.yml, with the repository's own step: from the policy"
-        ),
         "{printed}"
     );
+    assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), own);
+    let (code, printed) = host.run(&["init", "actions", "--force"]);
+    assert_eq!(code, 0, "{printed}");
+    let rewritten = fs::read_to_string(workflow(&host)).unwrap();
+    assert_eq!(rewritten, written);
+    let steps: Vec<&str> = rewritten
+        .lines()
+        .skip_while(|l| *l != "    steps:")
+        .skip(1)
+        .filter(|l| l.starts_with("      - "))
+        .collect();
+    assert_eq!(steps, ["      - uses: boomdrivedev/timber-action@v1"]);
 }
 
 // Requirement: Init actions writes nothing where an answer it needs is
@@ -4206,7 +4268,8 @@ fn init_actions_a_target_that_cannot_read_its_settings() {
     target.reads(["credential", "assets"]);
     host.fakes.policy.declares_at(
         &host.head,
-        github_in_ci(
+        in_ci(
+            "github",
             "github_release",
             json!({ "credential": "gh-release", "assets": [], "token": "ghp_abc" }),
         ),
@@ -4226,7 +4289,7 @@ fn init_actions_a_target_profile_not_bound() {
     let host = Host::new();
     host.fakes
         .policy
-        .declares_at(&host.head, github_in_ci("nowhere", json!({})));
+        .declares_at(&host.head, in_ci("github", "nowhere", json!({})));
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 4, "{printed}");
     assert!(printed.contains("target profile nowhere"), "{printed}");
@@ -4237,22 +4300,24 @@ fn init_actions_a_target_profile_not_bound() {
 
 #[test]
 fn init_actions_a_written_file_as_json() {
-    let host = Host::new();
+    let mut host = Host::new();
+    with_cache_darwin(&mut host);
     let (code, printed) = host.run(&["init", "actions", "--json"]);
     assert_eq!(code, 0, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(printed["answer"], "ok", "{printed}");
     assert_eq!(
-        (
-            &printed["value"]["path"],
-            &printed["value"]["written"],
-            &printed["value"]["own_step"],
-        ),
-        (
-            &json!(".github/workflows/timber.yml"),
-            &json!(true),
-            &json!(false)
-        ),
+        (&printed["value"]["path"], &printed["value"]["written"]),
+        (&json!(".github/workflows/timber.yml"), &json!(true)),
+        "{printed}"
+    );
+    assert_eq!(
+        printed["value"]["installations"],
+        json!([{
+            "component": null,
+            "name": "cache-darwin",
+            "credentials": ["cachix-boomdrive"],
+        }]),
         "{printed}"
     );
 }
@@ -4280,29 +4345,4 @@ fn init_actions_a_file_left_as_json() {
         }),
         "{printed}"
     );
-}
-
-// Requirement: The room holds one step of the job's, pinned by its commit
-
-#[test]
-fn init_actions_two_steps_in_the_room() {
-    let host = Host::new();
-    assert_eq!(host.run(&["init", "actions"]).0, 0);
-    let written = fs::read_to_string(workflow(&host)).unwrap();
-    let two = in_the_room(&written, &format!("{OWN_STEP}      - run: echo second\n"));
-    fs::write(workflow(&host), &two).unwrap();
-    let second = two
-        .lines()
-        .position(|l| l == "      - run: echo second")
-        .unwrap()
-        + 1;
-    let (code, printed) = host.run(&["init", "actions", "--force"]);
-    assert_eq!(code, 1, "{printed}");
-    assert!(
-        printed.starts_with(&format!(
-            "left .github/workflows/timber.yml as it is: line {second}, \"- run: echo second\", which begins a second step of the repository's own"
-        )),
-        "{printed}"
-    );
-    assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), two);
 }

@@ -3,16 +3,17 @@
 //! landed head, as the core makes it
 //! (every-merge-and-each-deploy-runs-one-timber-workflow,
 //! the-policy-is-read-from-a-landed-revision). A file already there is
-//! read against what timber writes ([`own_step`]): one as timber writes
-//! it, its room empty or holding one step of the repository's own, is
-//! left; one that differs is left naming its first line, and `--force`
-//! writes timber's file with the room's step carried over; one whose room
-//! holds what the room does not take is left naming the line, `--force`
-//! or not. It is bound to the landing, the policy and the targets alone,
-//! opens no store and no credential, signs nothing, and writes nothing but
-//! the workflow (timber-keeps-no-credential).
+//! read against what timber writes by its bytes ([`reading`]): one as
+//! timber writes it is left; one that differs, a step of the repository's
+//! own among it, is left naming its first line that differs, and
+//! `--force` writes timber's file in its place. Where it writes the file
+//! or leaves it as timber writes it, it names each installation applied
+//! in CI with each credential its secret `TIMBER_CREDENTIALS` holds a line
+//! for, and no value. It is bound to the landing, the policy and the
+//! targets alone, opens no store and no credential, signs nothing, and
+//! writes nothing but the workflow (timber-keeps-no-credential).
 
-mod own_step;
+mod reading;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -20,11 +21,11 @@ use std::path::Path;
 use clap::{Args, Subcommand};
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{actions, answer_json, ActionsAsk, WorkflowCredential, WORKFLOW};
+use timber_core::{actions, answer_json, ActionsAsk, WorkflowInstallation, WORKFLOW};
 use timber_seams::{Branch, Revision, Seam, SeamError, SeamResult, Source, Why};
 
 use crate::{render, Binding};
-use own_step::{Carry, Differs, Left, Reading};
+use reading::{Differs, Reading};
 
 #[derive(Debug, Args)]
 pub struct InitArgs {
@@ -44,8 +45,7 @@ pub struct ActionsArgs {
     /// The branch whose landed head holds the policy.
     #[arg(long, default_value = "main")]
     pub branch: String,
-    /// Write timber's file over one that differs, keeping the step
-    /// between its `# timber:` lines.
+    /// Write timber's file over one that differs.
     #[arg(long)]
     pub force: bool,
     /// Print the answer as one JSON document.
@@ -54,30 +54,22 @@ pub struct ActionsArgs {
 }
 
 /// The workflow as the command left it: its path under the checkout's
-/// root, whether it was written or left as timber writes it, whether its
-/// room holds a step of the repository's own, the policy's revision it is
-/// made from, and each credential its step reads, with its secret.
+/// root, whether it was written or left as timber writes it, the policy's
+/// branch and revision it is made from, and each installation applied in
+/// CI with the credentials its `TIMBER_CREDENTIALS` holds a line for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Initialized {
     pub path: String,
     pub written: bool,
-    pub own_step: bool,
     pub branch: Branch,
     pub revision: Revision,
-    pub credentials: Vec<WorkflowCredential>,
+    pub installations: Vec<WorkflowInstallation>,
 }
 
-/// A file left as it is: one that differs outside its room, or one whose
-/// room holds what the room does not take.
-enum Kept {
-    Differs(Differs),
-    Left(Left),
-}
-
-/// What the command did, or why it wrote nothing.
+/// What the command did, or the file it left because it differs.
 enum Done {
     Answered(Initialized),
-    Kept(Kept),
+    Left(Differs),
 }
 
 /// The source of what the command reads and writes in the checkout.
@@ -94,9 +86,9 @@ pub fn run(args: &InitArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut 
 
 /// The workflow written or left over `binding` in the repository at
 /// `at`: exit 0 where it is written or left as timber writes it, 1 where
-/// a refusal is the answer or a file is left as it is, 3 where an answer
-/// cannot be read and 4 where one is absent, writing nothing but the
-/// workflow.
+/// a refusal is the answer or a file that differs is left, 3 where an
+/// answer cannot be read and 4 where one is absent, writing nothing but
+/// the workflow.
 fn run_actions(
     args: &ActionsArgs,
     binding: &SeamResult<Binding>,
@@ -111,7 +103,7 @@ fn run_actions(
     };
     match &done {
         Ok(Done::Answered(_)) => render::OK,
-        Ok(Done::Kept(_)) => render::REFUSED,
+        Ok(Done::Left(_)) => render::REFUSED,
         Err(not) => render::code(not),
     }
 }
@@ -131,9 +123,7 @@ fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         .ok_or_else(|| SeamError::absent(&checkout(), "working tree to write the workflow in"))?;
     let path = root.join(WORKFLOW);
     let had = match std::fs::read(&path) {
-        Ok(bytes) => Some(String::from_utf8(bytes).map_err(|_| {
-            SeamError::unreadable(&checkout(), WORKFLOW, Some("it is not UTF-8".into()))
-        })?),
+        Ok(bytes) => Some(bytes),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => {
             return Err(SeamError::unreadable(
@@ -143,60 +133,66 @@ fn ask(args: &ActionsArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
             ))
         }
     };
-    let answered = |written: bool, own_step: bool| {
-        Done::Answered(Initialized {
-            path: WORKFLOW.into(),
-            written,
-            own_step,
-            branch: workflow.branch.clone(),
-            revision: workflow.revision.clone(),
-            credentials: workflow.credentials.clone(),
-        })
+    let wants = workflow.text.as_bytes();
+    let written = match had.map(|had| reading::read(&had, wants)) {
+        Some(Reading::AsWritten) => false,
+        Some(Reading::Differs(differs)) if !args.force => return Ok(Done::Left(differs)),
+        Some(Reading::Differs(_)) | None => {
+            write(&path, wants)?;
+            true
+        }
     };
-    let wants = &workflow.text;
-    let Some(had) = had else {
-        write(&path, wants)?;
-        return Ok(answered(true, false));
-    };
-    let unreadable =
-        |e: anyhow::Error| SeamError::unreadable(&checkout(), WORKFLOW, Some(e.to_string()));
-    match own_step::read(&had, wants).map_err(unreadable)? {
-        Reading::AsWritten { own_step } => Ok(answered(false, own_step)),
-        Reading::Left(left) => Ok(Done::Kept(Kept::Left(left))),
-        Reading::Differs(differs) if !args.force => Ok(Done::Kept(Kept::Differs(differs))),
-        Reading::Differs(_) => match own_step::carry(&had, wants).map_err(unreadable)? {
-            Carry::Carried { text, own_step } => {
-                write(&path, &text)?;
-                Ok(answered(true, own_step))
-            }
-            Carry::Left(left) => Ok(Done::Kept(Kept::Left(left))),
-        },
-    }
+    Ok(Done::Answered(Initialized {
+        path: WORKFLOW.into(),
+        written,
+        branch: workflow.branch,
+        revision: workflow.revision,
+        installations: workflow.installations,
+    }))
 }
 
-/// `text` written at `path`, its folders made where there are none.
-fn write(path: &Path, text: &str) -> SeamResult<()> {
+/// `bytes` written at `path`, its folders made where there are none.
+fn write(path: &Path, bytes: &[u8]) -> SeamResult<()> {
     let wrote = path
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(path, text));
+        .and_then(|()| std::fs::write(path, bytes));
     wrote.map_err(|e| SeamError::unreadable(&checkout(), WORKFLOW, Some(e.to_string())))
 }
 
-/// The words of a file left as it is.
-fn kept_words(kept: &Kept) -> String {
-    match kept {
-        Kept::Differs(d) => format!(
-            "left {WORKFLOW} as it is: {d}; timber init actions --force writes timber's file in its place, keeping the step between its # timber: lines"
-        ),
-        Kept::Left(l) => format!("left {WORKFLOW} as it is: {l}"),
-    }
+/// The words of a file left because it differs.
+fn left_words(differs: &Differs) -> String {
+    format!(
+        "left {WORKFLOW} as it is: {differs}; timber init actions --force writes timber's file in its place"
+    )
+}
+
+/// What one installation's `TIMBER_CREDENTIALS` holds, as a person reads
+/// it: `<name>` or `<name> of <component>`, and each credential it holds a
+/// line `<name>=<value>` for, or none.
+fn installation_words(installation: &WorkflowInstallation) -> String {
+    let named = match &installation.component {
+        Some(component) => format!("{} of {component}", installation.name),
+        None => installation.name.to_string(),
+    };
+    let names: Vec<&str> = installation
+        .credentials
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
+    let holds = match names.as_slice() {
+        [] => "holds no line: its target names no credential".to_string(),
+        [one] => format!("holds a line for {one}"),
+        [first @ .., last] => format!("holds a line for each of {} and {last}", first.join(", ")),
+    };
+    format!("{named}: its TIMBER_CREDENTIALS {holds}")
 }
 
 /// What the command did, as a person reads it: the file written or left
-/// as timber writes it, the policy's revision, and each credential the
-/// step reads with its secret; a file left as it is, naming its line; or
-/// the answer that was not one, with the source's own words.
+/// as timber writes it, the policy's revision, and each installation
+/// applied in CI with the credentials its secret holds a line for; a file
+/// left because it differs, naming its line; or the answer that was not
+/// one, with the source's own words.
 fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
     match done {
         Ok(Done::Answered(made)) => {
@@ -205,67 +201,36 @@ fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
             } else {
                 format!("{} is as timber writes it, left as it is", made.path)
             };
-            let own = if made.own_step {
-                ", with the repository's own step"
-            } else {
-                ""
-            };
             writeln!(
                 out,
-                "{did}{own}: from the policy at {}'s landed head, {}",
+                "{did}: from the policy at {}'s landed head, {}",
                 made.branch, made.revision
             )?;
-            for credential in &made.credentials {
-                let named: Vec<String> = credential
-                    .installations
-                    .iter()
-                    .map(|(component, name)| match component {
-                        Some(component) => format!("{name} of {component}"),
-                        None => name.to_string(),
-                    })
-                    .collect();
-                writeln!(
-                    out,
-                    "  the credential {} is read from the job's variable or the secret {}, for {}",
-                    credential.name,
-                    credential.secret,
-                    named.join(" and ")
-                )?;
+            for installation in &made.installations {
+                writeln!(out, "  {}", installation_words(installation))?;
             }
             Ok(())
         }
-        Ok(Done::Kept(kept)) => writeln!(out, "{}", kept_words(kept)),
+        Ok(Done::Left(differs)) => writeln!(out, "{}", left_words(differs)),
         Err(not) => render::not(out, "", not),
     }
 }
 
 /// What the command did as one JSON document: the answer in the core's
-/// one form, a file left as it is a refusal with its words, beside which
-/// `left` names the path and the line it is left for.
+/// one form, a file left a refusal with its words, beside which `left`
+/// names the path, the line, what it holds and what timber writes there.
 fn json_of(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {
     let value: Value = match done {
         Ok(Done::Answered(made)) => answer_json::<&Initialized>(&Ok(made)),
-        Ok(Done::Kept(kept)) => {
-            let refused = SeamError::refused(&checkout(), Why::Said, Some(kept_words(kept)));
+        Ok(Done::Left(differs)) => {
+            let refused = SeamError::refused(&checkout(), Why::Said, Some(left_words(differs)));
             let mut value = answer_json::<()>(&Err(refused));
-            value["left"] = match kept {
-                Kept::Differs(d) => json!({
-                    "path": WORKFLOW,
-                    "line": d.line,
-                    "holds": d.had,
-                    "timber_writes": d.wants,
-                }),
-                Kept::Left(l) => json!({
-                    "path": WORKFLOW,
-                    "line": l.line,
-                    "holds": l.text,
-                    "for": match l.why {
-                        own_step::LeftFor::LeavesTheSteps => "a line beyond the job's steps",
-                        own_step::LeftFor::SecondStep => "a second step of the repository's own",
-                        own_step::LeftFor::NotPinned => "an action at other than its full commit",
-                    },
-                }),
-            };
+            value["left"] = json!({
+                "path": WORKFLOW,
+                "line": differs.line,
+                "holds": differs.had,
+                "timber_writes": differs.wants,
+            });
             value
         }
         Err(not) => answer_json::<()>(&Err(not.clone())),

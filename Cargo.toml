@@ -100,10 +100,6 @@ sigstore-verify = { version = "0.18", default-features = false }
 # The tests' stand-in Sigstore instance writes its certificates, the
 # workflow identity signer's certificate authority's, in X.509's DER.
 x509-cert = "0.2"
-# `timber init actions` reads a workflow already written as YAML, so a
-# line of the repository's own step reaches nothing beyond the job's
-# steps: at the release already locked through config.
-yaml-rust2 = "0.11"
 # The passkey signer (143): passkey-rs's types for a recorded assertion's
 # client data and authenticator data, and coset for the credential's COSE
 # key, at exact versions; the tests' stand-in member's device makes its
