@@ -3,6 +3,8 @@ title: Self-hosting
 description: What a self-hosted timber is, what one laptop needs and what a team needs, and what stays yours.
 ---
 
+import { Code } from '@astrojs/starlight/components';
+
 timber is designed, not built, and this page says what running it
 yourself will be. There is no hosted timber: self-hosted is the only
 kind. Everything here follows
@@ -1232,6 +1234,133 @@ ECR makes a repository on push only through a creation template, so the
 operator makes the repository `timber/acme/site/cache/moon` once, or a
 template covering `timber/acme/site/`, before the first push, and the
 key needs no `ecr:CreateRepository` (C.1).
+
+### The timber workflow
+
+`timber init actions` writes `.github/workflows/timber.yml` from the
+policy at `main`'s landed head, so the repository lands its policy
+first, then runs the command in its checkout and commits the file it
+writes; `--branch` names another governed branch. The file is one job
+whose one step is timber's action, and the same policy writes the same
+bytes, naming no revision, host or drive. For a policy declaring the one
+component `flake`, the channel pattern `alpha/*` moved by each `bolt/*`,
+and the installation `cache-darwin` applied by `ci = "github-actions"`,
+whose Nix cache table names `credential = "cachix-boomdrive"`:
+
+export const timberWorkflow = [
+  "# Written by `timber init actions` from the policy at main's landed head:",
+  "# a push of main or of a branch that a channel pattern names, the",
+  "# deletion of such a branch, and the cloud's dispatch each run this one",
+  "# job, whose one step is timber's action",
+  "# (every-merge-and-each-deploy-runs-one-timber-workflow). Between its two",
+  "# `# timber:` lines the job keeps one step of your own, such as one that",
+  "# sets the job's variable TIMBER_<NAME> for a credential; name an action",
+  "# there at its full commit. `timber init actions --force` writes this",
+  "# file again and keeps that step.",
+  "name: timber",
+  "on:",
+  "  push:",
+  "    branches: [main, 'bolt/**']",
+  "  delete:",
+  "  workflow_dispatch:",
+  "    inputs:",
+  "      drive: {required: true}",
+  "      component: {}",
+  "      environment: {}", // boom: allow environment
+  "      channel: {}",
+  "      after: {}",
+  "      machine: {}",
+  "permissions: {}",
+  "jobs:",
+  "  timber:",
+  "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))",
+  "    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}",
+  "    environment: ${{ inputs.environment }}", // boom: allow environment
+  "    concurrency:",
+  "      group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
+  "      cancel-in-progress: false",
+  "    permissions:",
+  "      contents: write",
+  "      id-token: write",
+  "      packages: write",
+  "    steps:",
+  "      # timber: your own step, before timber's action",
+  "      # timber: end of your own step",
+  "      - uses: boomdrivedev/timber-action@v1",
+  "        with:",
+  "          registry: ${{ vars.TIMBER_REGISTRY }}",
+  "          drive: ${{ vars.TIMBER_DRIVE }}",
+  "          credentials: |",
+  "            ${{ (inputs.environment == 'cache-darwin') && format('cachix-boomdrive={0}', env.TIMBER_CACHIX_BOOMDRIVE || secrets.TIMBER_CACHIX_BOOMDRIVE) || '' }}", // boom: allow environment
+].join('\n');
+
+<Code code={timberWorkflow} lang="yaml" title=".github/workflows/timber.yml" />
+
+**What starts it.** A push of `main`, and of each branch a channel
+pattern names, its `branches = "bolt/*"` written `'bolt/**'`; the
+deletion of such a branch, which the job's `if` takes for those branches
+alone; and the cloud's dispatch, whose inputs are `drive`, `component`,
+the installation's name, `channel`, `after` and `machine`, and no other.
+With no channel pattern, the push names `main` alone and the workflow
+runs on no deletion. timber's action publishes a push of `main` today: a
+bolt's run waits on timber-action to publish a bolt's push, and is
+refused until then, so a repository declares a channel pattern once its
+bolts should publish.
+
+**The machine.** The job runs on the machine the dispatch names, and on
+`ubuntu-latest` on a push, a deletion or a dispatch that names none.
+
+**One run at a time.** The pushes and deletions of one branch share a
+concurrency group, a dispatch's apply of an installation and channel has
+one, and a channel an `after` names has one, each of its component; no
+run in progress is cancelled. GitHub keeps one run waiting in a group,
+and a newer run takes its place: the merge of a publish replaced so is
+published with the next head's.
+
+**Its variables and secrets.** The repository sets the variables
+`TIMBER_REGISTRY` and `TIMBER_DRIVE`, which the step hands the action.
+For each credential an installation applied by `ci = "github-actions"`
+names, through its target's table, the step passes one line, given only
+on a dispatch of an installation that names it: the credential's name and
+the value of the job's variable `TIMBER_<NAME>` where a step before
+timber's set it, else of the repository's secret `TIMBER_<NAME>`, where
+`<NAME>` is the name in capitals with each `-` as `_`. Keep each secret
+in the GitHub environment named for the installation that names it, so {/* boom: allow environment */}
+that installation's dispatch alone reads it, or set the job's variable
+in a step of your own. A secret that is not set gives the action an
+empty value, which it refuses naming the credential; the file names no
+credential's value. `timber init actions` prints each credential with
+the secret it is read from.
+
+**Your own step.** Between its two `# timber:` lines, before timber's
+action, the job keeps one step of the repository's own, which timber
+never writes: one that loads a credential from a vault into the job's
+variable, such as 1Password's for the cache's token. The job may ask the
+forge's identity token, so the step names its action at a full commit
+hash, `@` and 40 hexadecimal digits, or is a local action, `./…`:
+
+```yaml
+      # timber: your own step, before timber's action
+      - uses: 1password/load-secrets-action@<40-hex commit> # v2
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          TIMBER_CACHIX_BOOMDRIVE: op://<vault>/<item>/<field>
+      # timber: end of your own step
+```
+
+**Running it again.** A second run leaves a file as timber writes it,
+with your step or without, and says so. A file that differs outside the
+room is left, naming its first line that differs, what it holds and what
+timber writes there; `timber init actions --force` writes timber's file
+in its place and carries your step over. A room holding two steps, a
+line that reaches beyond the job's steps, or an action at a tag is left
+naming its line, `--force` or not.
+
+A repository whose job needs steps the action does not take, a checkout
+and the repository's own toolchain among them, keeps a workflow of its
+own in place of this one, as the next section shows.
 
 ### The publish workflow
 
