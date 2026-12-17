@@ -121,7 +121,7 @@ mod tests {
         Adapter::new(
             definition,
             Path::new(CHECKOUT),
-            Box::new(store.clone()),
+            Box::new(timber_fakes::OneStore(store.clone())),
             credentials,
         )
     }

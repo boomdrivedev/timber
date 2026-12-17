@@ -35,7 +35,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 use timber_seams::{
     Adapters, Digest, Head, IndexMeta, Installation, Running, Seam, SeamError, SeamResult, Source,
-    Store, Target, TargetProfile, Verified, Why,
+    Store, Stores, Target, TargetProfile, Verified, Why,
 };
 
 use crate::bindings::Credentials;
@@ -52,13 +52,15 @@ const WORDS: Words = Words {
 };
 
 /// The target over a definition: the definition, the checkout every run
-/// runs in, a store binding of its own, through which an apply reads the
-/// version's index and files by digest, and the host's credentials, which
-/// the binding opens none of (timber-keeps-no-credential).
+/// runs in, the opener of the store each version's record names, through
+/// which an apply reads the version's index and files by digest
+/// (a-published-version-stays-where-it-was-published), and the host's
+/// credentials, which the binding opens none of
+/// (timber-keeps-no-credential).
 pub struct Adapter {
     definition: Definition,
     checkout: PathBuf,
-    store: Box<dyn Store>,
+    stores: Box<dyn Stores>,
     credentials: Credentials,
     source: Source,
     git: Tool,
@@ -68,7 +70,7 @@ impl Adapter {
     pub fn new(
         definition: Definition,
         checkout: &Path,
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         credentials: &Credentials,
     ) -> Adapter {
         let source = Source::new(Seam::Target, definition.name.clone());
@@ -76,7 +78,7 @@ impl Adapter {
             git: Tool::new("git", source.clone()),
             definition,
             checkout: checkout.to_path_buf(),
-            store,
+            stores,
             credentials: credentials.clone(),
             source,
         }
@@ -202,7 +204,7 @@ impl Adapter {
     /// Each file artifact `index` holds, written under its name in
     /// `files`, its bytes read through the store by digest; unreadable
     /// naming the artifact where the store holds it not.
-    fn files(&self, index: &IndexMeta, files: &Path) -> SeamResult<()> {
+    fn files(&self, store: &dyn Store, index: &IndexMeta, files: &Path) -> SeamResult<()> {
         for artifact in index.artifacts() {
             if artifact.meta.ecosystem().as_str() != FILE {
                 continue;
@@ -218,7 +220,7 @@ impl Adapter {
                     file_artifact::Named(artifact, WORDS)
                 )));
             }
-            let bytes = file_artifact::bytes(self.store.as_ref(), artifact, WORDS, &self.source)?;
+            let bytes = file_artifact::bytes(store, artifact, WORDS, &self.source)?;
             fs::write(files.join(name), bytes).map_err(|e| {
                 SeamError::unreadable(
                     &self.source,
@@ -251,7 +253,8 @@ impl Target for Adapter {
         let table = Table::read(&self.definition, installation, &self.source)?;
         let runs = self.runs(&table, installation);
         let operation = runs.begin()?;
-        let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
+        let store = self.stores.open(version.store())?;
+        let index = file_artifact::index(store.as_ref(), version, &self.source)?;
         if self.definition.at_revision {
             self.at_revision(&index, version)?;
         }
@@ -265,7 +268,7 @@ impl Target for Adapter {
                     Some(e.to_string()),
                 )
             })?;
-        self.files(&index, files.path())?;
+        self.files(store.as_ref(), &index, files.path())?;
         let applying = Applying {
             version,
             files: files.path(),
@@ -283,25 +286,28 @@ impl Target for Adapter {
 /// it.
 pub const REPOSITORY: &str = "the repository's .config/timber.toml";
 
-/// A binding of the store, opened for each target made, since a store is
-/// not shared.
-pub type StoreBinder = Box<dyn Fn() -> SeamResult<Box<dyn Store>>>;
-
 /// The maker of targets from the repository's definitions, bound for
 /// apply: each definition the policy carries read through the one reader,
-/// and the [`Adapter`] over it, in the checkout, through a store binding
-/// of its own, with the host's credentials
-/// (timber-meets-each-system-through-an-adapter).
+/// and the [`Adapter`] over it, in the checkout, reading each version
+/// through the binding's opener, with the host's credentials
+/// (timber-meets-each-system-through-an-adapter,
+/// a-published-version-stays-where-it-was-published).
 pub struct Made {
-    store: StoreBinder,
+    stores: Box<dyn Fn() -> Box<dyn Stores>>,
     checkout: PathBuf,
     credentials: Credentials,
 }
 
 impl Made {
-    pub fn new(store: StoreBinder, checkout: &Path, credentials: &Credentials) -> Made {
+    /// The maker in `checkout`, each target made reading through a clone
+    /// of `stores`, the binding's opener, with `credentials`.
+    pub fn new(
+        stores: impl Stores + Clone + 'static,
+        checkout: &Path,
+        credentials: &Credentials,
+    ) -> Made {
         Made {
-            store,
+            stores: Box::new(move || Box::new(stores.clone()) as Box<dyn Stores>),
             checkout: checkout.to_path_buf(),
             credentials: credentials.clone(),
         }
@@ -326,7 +332,7 @@ impl Adapters for Made {
         Ok(Box::new(Adapter::new(
             definition,
             &self.checkout,
-            (self.store)()?,
+            (self.stores)(),
             &self.credentials,
         )))
     }

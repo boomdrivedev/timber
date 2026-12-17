@@ -438,7 +438,14 @@ impl FakeWorld {
     /// store's calls for it are the world's own, which
     /// [`FakeWorld::writes`] and [`FakeWorld::store_calls`] leave out.
     pub fn pushed(&self, verdicts: &[Verdict]) {
-        let store = &self.fakes.store;
+        self.pushed_into(&self.fakes.store, verdicts);
+    }
+
+    /// [`FakeWorld::pushed`] into `store`, a store of its own the world's
+    /// opener holds by another name, as a check job's push to that store
+    /// leaves each entry; the calls are the world's own only in its bound
+    /// store.
+    pub fn pushed_into(&self, store: &FakeStore, verdicts: &[Verdict]) {
         let mut done: Vec<&BuildId> = Vec::new();
         for verdict in verdicts {
             if verdict.outcome != Outcome::Pass || done.contains(&&verdict.build) {
@@ -454,7 +461,9 @@ impl FakeWorld {
             store
                 .name(&cache_name(&verdict.build), &digest, None)
                 .expect("the entry's name is made from nothing");
-            self.seeded.borrow_mut().extend(from..store.calls().len());
+            if store.source() == self.fakes.store.source() {
+                self.seeded.borrow_mut().extend(from..store.calls().len());
+            }
         }
     }
 
@@ -595,6 +604,22 @@ impl FakeWorld {
 
     pub fn verify(&self, ask: &VerifyAsk) -> SeamResult<Verified> {
         verify(&self.seams(), &self.history(), ask)
+    }
+
+    /// `ask` published into the store `name`, a store of its own the
+    /// world's opener holds by that name, made now where it holds none:
+    /// the publish's record names that store, and its bytes go there, as a
+    /// publish bound to another registry leaves them
+    /// (a-published-version-stays-where-it-was-published). The world's
+    /// bound store is asked nothing.
+    pub fn publish_into(&self, name: &str, ask: &Ask) -> SeamResult<Publish> {
+        let mut seams = self.seams();
+        seams.store = Box::new(self.fakes.stores.add(name));
+        let ask = Ask {
+            store: Source::new(Seam::Store, name),
+            ..ask.clone()
+        };
+        publish(&seams, &self.history(), &ask)
     }
 
     /// Every write the core asked of the store, in order: puts, attaches

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use serde_json::{json, Value};
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
     IndexMeta, InstallationName, Manifest, Revision, Version,
@@ -71,7 +71,7 @@ impl World {
         let target = Adapter::new(
             definition(text),
             Path::new(CHECKOUT),
-            Box::new(store.clone()),
+            Box::new(OneStore(store.clone())),
             &Credentials::default(),
         );
         World { store, target }
@@ -126,7 +126,12 @@ pub(super) fn publish(
         .unwrap()
         .with(revision.map(Revision::new), None);
     let digest = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-    Verified::new(digest, version, "web-v1.2.0")
+    Verified::new(
+        digest,
+        version,
+        "web-v1.2.0",
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// The reason an unreadable answer gives, and what it names.
@@ -425,7 +430,12 @@ mod group {
             self.aliases
                 .borrow_mut()
                 .insert(digest.clone(), published.index().clone());
-            Verified::new(digest.clone(), published.version().clone(), published.tag())
+            Verified::new(
+                digest.clone(),
+                published.version().clone(),
+                published.tag(),
+                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            )
         }
     }
 
@@ -489,7 +499,7 @@ mod group {
             let target = Adapter::new(
                 definition(text),
                 Path::new(CHECKOUT),
-                Box::new(store.clone()),
+                Box::new(OneStore(store.clone())),
                 &Credentials::default(),
             );
             AdapterRig {
@@ -591,7 +601,7 @@ mod group {
             let opened = store.clone();
             MadeRig {
                 made: Made::new(
-                    Box::new(move || Ok(Box::new(opened.clone()) as Box<dyn Store>)),
+                    OneStore(opened.clone()),
                     Path::new(CHECKOUT),
                     &Credentials::default(),
                 ),

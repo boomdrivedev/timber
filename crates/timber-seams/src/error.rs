@@ -560,6 +560,14 @@ pub enum Why {
         signer: SignerId,
         waiting: Vec<Waiting>,
     },
+    /// The account of the drive `drive` names no registry, so nothing of
+    /// the drive is written to any
+    /// (timber-binds-the-registry-of-the-checkouts-drive).
+    NoRegistry { drive: String },
+    /// The store `store`, as a version's record names it, serves no
+    /// `index`, which the record names
+    /// (a-published-version-stays-where-it-was-published).
+    Unserved { store: String, index: Digest },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -1006,6 +1014,14 @@ impl fmt::Display for Why {
                     ))
                     .collect::<Vec<_>>()
                     .join("; ")
+            ),
+            Why::NoRegistry { drive } => write!(
+                f,
+                "the account of the drive {drive} names no registry; an owner names one in the account's settings"
+            ),
+            Why::Unserved { store, index } => write!(
+                f,
+                "the store {store} serves no {index}, which the version's record names"
             ),
             Why::Said => write!(f, "it refused"),
         }

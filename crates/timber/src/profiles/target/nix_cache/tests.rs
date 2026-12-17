@@ -6,7 +6,8 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
+use timber_seams::Store;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
     IndexMeta, InstallationName, Manifest, Version,
@@ -141,7 +142,7 @@ impl Programs {
     /// The target over `store`, the host's credentials `credentials`,
     /// running the programs as [`NixCache::new`] names them.
     fn target_with(&self, store: &FakeStore, credentials: &Credentials) -> NixCache {
-        NixCache::new(Box::new(store.clone()), credentials)
+        NixCache::new(Box::new(OneStore(store.clone())), credentials)
     }
 
     /// The programs that ran, in the order they ran.
@@ -218,6 +219,7 @@ fn publish(store: &FakeStore, files: &[(&str, &str, &str)]) -> Verified {
         digest,
         Version::new(VERSION),
         format!("{COMPONENT}-v{VERSION}"),
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
     )
 }
 

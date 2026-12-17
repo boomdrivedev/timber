@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChannelId, Digest, SeamResult, TargetProfile, Version};
+use crate::{ChannelId, Digest, SeamResult, Source, TargetProfile, Version};
 
 text! {
     /// An installation, by name.
@@ -33,29 +33,40 @@ pub struct Installation {
 /// channel gives.
 pub type Head<'a> = &'a dyn Fn() -> SeamResult<Digest>;
 
-/// An index, its version, and the version's tag, which the core made
-/// once it verified the claims it was told to require
-/// (a-reconciler-verifies-before-every-apply); a profile is handed one
-/// and never makes one. The tag is the version's name in the shared
-/// history, the component's prefix followed by the version, as its
-/// publish claimed it
-/// (the-version-is-derived-and-claimed-before-anything-is-packed).
+/// An index, its version, the version's tag, and the store the index's
+/// record names, which the core made once it verified the claims it was
+/// told to require (a-reconciler-verifies-before-every-apply); a profile
+/// is handed one and never makes one. The tag is the version's name in
+/// the shared history, the component's prefix followed by the version, as
+/// its publish claimed it
+/// (the-version-is-derived-and-claimed-before-anything-is-packed). The
+/// store is the one the version is read in, as the record keeps it, which
+/// the target opens through the binding's opener
+/// (a-published-version-stays-where-it-was-published).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verified {
     index: Digest,
     version: Version,
     tag: String,
+    store: Source,
 }
 
 impl Verified {
     /// Made by the core alone, after its verify
     /// (a-reconciler-verifies-before-every-apply).
-    pub fn new(index: Digest, version: Version, tag: impl Into<String>) -> Self {
+    pub fn new(index: Digest, version: Version, tag: impl Into<String>, store: Source) -> Self {
         Verified {
             index,
             version,
             tag: tag.into(),
+            store,
         }
+    }
+
+    /// The store the index's record names, as the record keeps it, which
+    /// the version is read in.
+    pub fn store(&self) -> &Source {
+        &self.store
     }
 
     pub fn index(&self) -> &Digest {

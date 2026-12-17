@@ -107,9 +107,11 @@ upstream = "sparse+https://index.crates.io/"
 With no file, and for each table a file leaves out, the host is bound
 to the given ones (118):
 
-- **The store**: an OCI layout at `~/.local/share/timber/layout`, or
-  `timber/layout` under `$XDG_DATA_HOME` where it is set (C.2), named
-  in each publish recorded by that path in full.
+- **The store**: for a drive of no account, an OCI layout at
+  `~/.local/share/timber/layout`, or `timber/layout` under
+  `$XDG_DATA_HOME` where it is set (C.2), named in each publish recorded
+  by that path in full. An account's drive is bound as the next list
+  says, never to the file's `[store]` or the given layout.
 - **The landing**: sluice where the repository's `HEAD` commit holds
   `.config/sluice.toml`, read from the commit and never from the working
   tree, and a plain branch otherwise (C.5, C.6). Its remote is the
@@ -188,6 +190,23 @@ the repository's own refs. An empty file is no file.
   is the host's Docker configuration and the credential helper it names
   for the registry, ECR's `ecr-login` among them, reached when the
   registry asks for one and kept nowhere (64).
+- `[store]`, and the given layout in its place, bind a drive of no
+  account: the drive `local`, and, outside a GitHub Actions job, a
+  drive that no account's `host.toml` names. In a GitHub Actions job,
+  every other drive is an account's: publish, rebuild, push,
+  `push --left` and prune reach the drive's store in binding, so its
+  sync token is traded for the job's identity, and bind the registry the
+  cloud's answer to that trade names for the drive, `<host>/<path>`,
+  never reading the file's `[store]`. Where the account names no
+  registry, each is refused naming the drive and the account's setting;
+  where the cloud names none, each is unreadable naming it. On an
+  attached host, whose sign-in names no registry yet, each is unreadable
+  for an account's drive, naming it. timber reads no registry variable,
+  `TIMBER_REGISTRY` among them. For an account's drive, promote, follow,
+  apply, verify and status bind no store, and every command reads each
+  version, and writes its later claims and its channel's name, in the
+  store its record names (see
+  [where a version is read](/guides/integrations/stores/#where-a-version-is-read)).
 - `[signing] kms` names a key in AWS KMS by its key ARN, and nothing
   beside it: the signer's name is the ARN. The credential is never the
   file's: it is the host's AWS chain, the environment, the AWS profile
@@ -1247,7 +1266,10 @@ job grants `id-token: write`, writes `[signing]` naming `main` and
 issues for the job's ID token at that signature, logged in Sigstore's
 public log, which names the repository, the workflow, the ref and the
 revision for good; a private repository names another instance in
-`[sigstore]`.
+`[sigstore]`. The drive it names, `TIMBER_DRIVE`, is an account's, so
+the job writes no `[store]`: its publish binds the registry the job's
+sign-in names for the drive, and the role and the credential helper are
+the job's credential for that registry, reached at use.
 
 ```yaml
 name: timber
@@ -1294,9 +1316,6 @@ jobs:
           echo '{"credHelpers":{"123456789012.dkr.ecr.us-east-1.amazonaws.com":"ecr-login"}}' \
             > ~/.docker/config.json
           cat > ~/.config/timber/config.toml <<'EOF'
-          [store]
-          registry = "123456789012.dkr.ecr.us-east-1.amazonaws.com/timber"
-
           [landing]
           sluice = { remote = "origin" }
 

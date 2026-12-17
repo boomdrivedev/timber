@@ -257,7 +257,12 @@ fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
     .unwrap();
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let tag = format!("{}{version}", component.prefix);
-    Verified::new(index, version, tag)
+    Verified::new(
+        index,
+        version,
+        tag,
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// `nix` run as another host runs it: none of this host's configuration
@@ -326,7 +331,7 @@ impl Proof {
     fn target(&self) -> NixCache {
         let store = Layout::open(&self.layout).expect("the layout the test published into");
         NixCache::with_programs(
-            Box::new(store),
+            Box::new(timber_fakes::OneStore(store)),
             &self.credentials,
             "attic",
             cli(),

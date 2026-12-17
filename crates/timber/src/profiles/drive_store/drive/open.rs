@@ -509,7 +509,8 @@ pub enum SyncBy {
 /// synced as `sync` says: attached through the `host.toml` that names the
 /// drive, or with the job's sync, its origin, its principal and its
 /// source of tokens, for a drive other than `local`, whose source is
-/// never asked; with no backend otherwise. A job whose sync does not read
+/// never asked, and for a job a test stands in with no cloud
+/// ([`JobSync::syncs`]); with no backend otherwise. A job whose sync does not read
 /// opens nothing, and its words name the store's folder. Its end runs on
 /// `tasks`, when `stop` is cancelled or the store is shut.
 pub async fn open(
@@ -522,7 +523,7 @@ pub async fn open(
     let mut opening = Opening::new(state, STORE, drive.as_str(), schema(), spoken());
     match sync {
         Some(SyncBy::Host(attached)) => opening.attached = Some(attached),
-        Some(SyncBy::Job(_)) if drive.is_local() => {}
+        Some(SyncBy::Job(job)) if drive.is_local() || !job.syncs() => {}
         Some(SyncBy::Job(job)) => {
             opening.given = Some(job.given().map_err(|why| OpenError::Folder {
                 folder: folder(state, drive),

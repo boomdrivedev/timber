@@ -9,10 +9,10 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
-    Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, Held as Holds, InstallationName, Manifest, Name, Put, Version,
+    version_name, Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem,
+    EcosystemName, Envelope, Held as Holds, InstallationName, Manifest, Name, Put, Version,
 };
 
 use super::scripted::{Asked, Held, Scripted, CLOCK};
@@ -149,12 +149,14 @@ impl<'a> Publishing<'a> {
     }
 }
 
-/// A folder holding the token's file, a store, a scripted GitHub and the
-/// target over them.
+/// A folder holding the token's file, a store, a drive store holding no
+/// record until a test records one, a scripted GitHub and the target over
+/// them.
 struct World {
     /// Holds the token's file for the world's life.
     _dir: TempDir,
     store: Aliased,
+    drive_store: timber_fakes::FakeDriveStore,
     github: Scripted,
     target: GithubRelease,
 }
@@ -179,8 +181,11 @@ impl World {
         credentials: &Credentials,
     ) -> World {
         let store = Aliased::default();
+        let drive_store = timber_fakes::FakeDriveStore::new();
         let github = Scripted::new(&GithubRelease::source());
         let target = GithubRelease::with_backend(
+            Box::new(OneStore(store.clone())),
+            Box::new(drive_store.clone()),
             Box::new(store.clone()),
             repository,
             credentials,
@@ -189,6 +194,7 @@ impl World {
         World {
             _dir: dir,
             store,
+            drive_store,
             github,
             target,
         }
@@ -231,7 +237,12 @@ impl World {
         store
             .name(&version_name(&component, &tag), &digest, None)
             .unwrap();
-        Verified::new(digest, version, tag)
+        Verified::new(
+            digest,
+            version,
+            tag,
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        )
     }
 
     /// Version `version` of the component published, and GitHub holding
@@ -398,11 +409,93 @@ mod reads {
             assert!(
                 said.starts_with(
                     "the release github.com/boomdrivedev/flume marks latest is of the tag \
-                     v0.31.0, which names no version of flume in the store"
+                     v0.31.0, which names no version of flume that the drive store records or \
+                     the store holds"
                 ),
                 "{said}"
             );
         }
+    }
+
+    /// A target over `world`'s GitHub and drive store, opening each
+    /// record's store through `stores` and bound beside `bound`, its token
+    /// in a folder of its own, which the answer holds.
+    fn beside(
+        world: &World,
+        stores: timber_fakes::FakeStores,
+        bound: &FakeStore,
+    ) -> (TempDir, GithubRelease) {
+        let dir = TempDir::new().unwrap();
+        let token = dir.path().join(CREDENTIAL);
+        fs::write(&token, format!("{TOKEN}\n")).unwrap();
+        let target = GithubRelease::with_backend(
+            Box::new(stores),
+            Box::new(world.drive_store.clone()),
+            Box::new(bound.clone()),
+            Ok(repository()),
+            &credentials(&[(CREDENTIAL, &token)]),
+            Box::new(world.github.clone()),
+        );
+        (dir, target)
+    }
+
+    #[test]
+    fn the_latest_releases_version_recorded_in_first_is_read_there() {
+        let world = World::new();
+        let published = converged(&world, "0.31.0");
+        let first = world.store.store.clone();
+        let second = FakeStore::named("second");
+        let stores = timber_fakes::FakeStores::new(second.clone());
+        stores.bind("first", first.clone());
+        timber_seams::DriveStore::record(
+            &world.drive_store,
+            &timber_seams::Record::Publish(timber_seams::Publish {
+                component: ComponentName::new(COMPONENT),
+                version: published.version().clone(),
+                tag: published.tag().to_string(),
+                revision: Revision::new(REVISION),
+                branch: timber_seams::Branch::new("main"),
+                index: published.index().clone(),
+                store: Source::new(Seam::Store, "first"),
+                notes: None,
+                link: None,
+            }),
+        )
+        .unwrap();
+        let (_dir, target) = beside(&world, stores, &second);
+        let before = first.calls().len();
+        assert_eq!(target.current(&github()), Ok(published.index().clone()));
+        assert!(
+            first.calls()[before..]
+                .iter()
+                .any(|c| c.op == timber_fakes::StoreOp::Read
+                    && c.given["digest"] == json!(published.index())),
+            "the index was not read in first"
+        );
+        assert!(
+            second.calls().is_empty(),
+            "the bound store was asked: {:?}",
+            second.calls()
+        );
+    }
+
+    #[test]
+    fn a_tag_recorded_nowhere_and_named_in_no_store_is_unread_naming_it() {
+        let world = World::new();
+        world.github.marks_latest("nightly");
+        let second = FakeStore::named("second");
+        let (_dir, target) = beside(
+            &world,
+            timber_fakes::FakeStores::new(second.clone()),
+            &second,
+        );
+        let (what, said) = unreadable(target.current(&github()));
+        assert_eq!(what, "what installation github of flume runs");
+        assert!(said.contains("the tag nightly"), "{said}");
+        assert!(
+            said.contains("names no version of flume that the drive store records"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -829,7 +922,12 @@ mod group {
                 .insert(digest.clone(), published.index().clone());
             let name = version_name(&ComponentName::new(COMPONENT), published.tag());
             store.name(&name, digest, Some(published.index())).unwrap();
-            Verified::new(digest.clone(), published.version().clone(), published.tag())
+            Verified::new(
+                digest.clone(),
+                published.version().clone(),
+                published.tag(),
+                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            )
         }
 
         /// The target is pushed to, handed the head at desired, so `head`
@@ -861,6 +959,59 @@ mod group {
             inapplicable,
             ["applied where no marker is held"],
             "{report}"
+        );
+    }
+}
+
+mod stores {
+    //! Requirement: Apply reads the notes and the assets by digest
+
+    use super::*;
+
+    #[test]
+    fn apply_reads_the_version_in_the_store_it_is_handed_and_asks_the_bound_one_nothing() {
+        let world = World::new();
+        let published = world.version("0.31.0");
+        let first = world.store.store.clone();
+        let second = timber_fakes::FakeStore::named("second");
+        let stores = timber_fakes::FakeStores::new(second.clone());
+        stores.bind("first", first.clone());
+        let dir = TempDir::new().unwrap();
+        let token = dir.path().join("flume-releases");
+        fs::write(&token, format!("{TOKEN}\n")).unwrap();
+        let target = GithubRelease::with_backend(
+            Box::new(stores),
+            Box::new(world.drive_store.clone()),
+            Box::new(second.clone()),
+            Ok(repository()),
+            &credentials(&[(CREDENTIAL, &token)]),
+            Box::new(world.github.clone()),
+        );
+        let handed = Verified::new(
+            published.index().clone(),
+            published.version().clone(),
+            published.tag(),
+            timber_seams::Source::new(timber_seams::Seam::Store, "first"),
+        );
+        let before = first.calls().len();
+        target.apply(&github(), &handed).unwrap();
+        let read: Vec<Value> = first.calls()[before..]
+            .iter()
+            .filter(|c| c.op == timber_fakes::StoreOp::Read)
+            .map(|c| c.given["digest"].clone())
+            .collect();
+        assert!(
+            read.contains(&json!(published.index())),
+            "the index was not read in first: {read:?}"
+        );
+        assert!(
+            read.len() >= 7,
+            "the notes and both assets were not read in first: {read:?}"
+        );
+        assert!(
+            second.calls().is_empty(),
+            "the bound store was asked: {:?}",
+            second.calls()
         );
     }
 }

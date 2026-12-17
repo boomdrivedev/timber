@@ -371,7 +371,7 @@ impl Fleet {
     fn target(&self) -> NixCache {
         let store = Layout::open(&self.layout).expect("the layout the test published into");
         NixCache::with_programs(
-            Box::new(store),
+            Box::new(timber_fakes::OneStore(store)),
             &Credentials::default(),
             &self.attic,
             "cachix",
@@ -477,7 +477,12 @@ fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
     .unwrap();
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let tag = format!("{}{version}", component.prefix);
-    Verified::new(index, version, tag)
+    Verified::new(
+        index,
+        version,
+        tag,
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// Every file under `dir` but those under `except`, links unfollowed.

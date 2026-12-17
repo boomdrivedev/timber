@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use serde_json::{json, Value};
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
+use timber_seams::Store;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
     Envelope, Held as Holds, IndexMeta, InstallationName, Manifest, Name, Put, Version,
@@ -148,7 +149,7 @@ impl World {
         let store = Aliased::default();
         let dash0 = Scripted::new(&Dash0::source());
         let target = Dash0::with_backend(
-            Box::new(store.clone()),
+            Box::new(OneStore(store.clone())),
             repository,
             credentials,
             Box::new(dash0.clone()),
@@ -200,6 +201,7 @@ impl World {
             digest,
             Version::new(version),
             format!("{COMPONENT}-v{version}"),
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
         )
     }
 
@@ -865,7 +867,12 @@ mod group {
             let published = self.world.version("1.4.0", &["overview", "sluice"]);
             let mut aliases = self.world.store.aliases.borrow_mut();
             aliases.insert(digest.clone(), published.index().clone());
-            Verified::new(digest.clone(), published.version().clone(), published.tag())
+            Verified::new(
+                digest.clone(),
+                published.version().clone(),
+                published.tag(),
+                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            )
         }
 
         /// The target is pushed to, handed the head at desired, so `head`

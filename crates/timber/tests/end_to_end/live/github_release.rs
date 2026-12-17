@@ -264,6 +264,8 @@ impl Proof {
             ]),
         };
         let target = GithubRelease::with_program(
+            Box::new(timber_fakes::OneStore(store.clone())),
+            Box::new(timber_fakes::FakeDriveStore::new()),
             Box::new(store.clone()),
             Ok(setting.repository.clone()),
             &credentials,
@@ -403,7 +405,12 @@ impl Proof {
             panic!("version {n} was not published")
         };
         assert!(tag.starts_with(prefix), "{tag}");
-        let verified = Verified::new(index, version, tag);
+        let verified = Verified::new(
+            index,
+            version,
+            tag,
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        );
         let notes = notes(&fakes.store, &verified);
         Made {
             verified,
@@ -681,7 +688,12 @@ impl TargetRig for GithubRig {
             .borrow_mut()
             .insert(digest.clone(), version.index().clone());
         self.proof.named_at(n, digest);
-        Verified::new(digest.clone(), version.version().clone(), version.tag())
+        Verified::new(
+            digest.clone(),
+            version.version().clone(),
+            version.tag(),
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        )
     }
 
     fn installation(&self, _head: Option<&Digest>) -> Installation {
