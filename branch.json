@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-channel-moves-when-its-requirements-hold",
+  "log": "sluice/log@1",
+  "base": "dee2d5ec0c60dad37099f3bc35218f46f6a69274",
+  "verified": true,
+  "covered_by": {
+    "at": "dee2d5ec0c60dad37099f3bc35218f46f6a69274",
+    "result": "passed",
+    "ran": 2,
+    "replayed": 18
+  },
+  "window": 2,
+  "next_place": 5,
+  "next_candidate": 5,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "dee2d5ec0c60dad37099f3bc35218f46f6a69274",
+  "kept": "2026-12-17T21:13:26Z"
+}

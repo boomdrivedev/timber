@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 87,
+  "branch": "bolt/a-channel-moves-when-its-requirements-hold",
+  "head": "93cc221e8a0d7f3a0991d60756714839f46fbc0f",
+  "from": {
+    "agent": "fix/a-channel-moves-when-its-requirements-hold-1",
+    "worktree": "fix/a-channel-moves-when-its-requirements-hold-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--a-channel-moves-when-its-requirements-hold-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-15T23:25:15Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3096c310d39b3e3cb6f4affd78890923302128bd",
+    "on": "2d6e8e838abaea824d08436bcb42a5baeaefd724",
+    "submissions": [
+      87
+    ]
+  },
+  "result": "passed",
+  "landed_as": "cee48dc150939c4ad3e0f46846f5a48a8e7fcc8a",
+  "drive": "local",
+  "under_test_ms": 215000,
+  "span": "00-5603f04ae2e6d4038d5a77598942f152-78a967b638ef235f-01"
+}

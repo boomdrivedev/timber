@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 155,
+  "branch": "bolt/a-channel-moves-when-its-requirements-hold",
+  "head": "99faa677d3657189fd67c1265b38aeec965ccb61",
+  "from": {
+    "agent": "fix/a-channel-moves-when-its-requirements-hold--takes-main-after-the-zig-dist",
+    "worktree": "fix/a-channel-moves-when-its-requirements-hold--takes-main-after-the-zig-dist",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--a-channel-moves-when-its-requirements-hold--takes-main-after-the-zig-dist",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T21:11:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a9f970743b7cd13c63dffbf04010ebd330325f6c",
+    "on": "cee48dc150939c4ad3e0f46846f5a48a8e7fcc8a",
+    "submissions": [
+      155
+    ]
+  },
+  "result": "passed",
+  "landed_as": "dee2d5ec0c60dad37099f3bc35218f46f6a69274",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 110000,
+  "span": "00-fc17824b7fae3cd170cedc19fb130b27-fc15ee097d96f038-01"
+}
