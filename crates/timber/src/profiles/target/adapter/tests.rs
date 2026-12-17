@@ -126,7 +126,12 @@ pub(super) fn publish(
         .unwrap()
         .with(revision.map(Revision::new), None);
     let digest = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-    Verified::new(digest, version, "web-v1.2.0")
+    Verified::new(
+        digest,
+        version,
+        "web-v1.2.0",
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// The reason an unreadable answer gives, and what it names.
@@ -425,7 +430,12 @@ mod group {
             self.aliases
                 .borrow_mut()
                 .insert(digest.clone(), published.index().clone());
-            Verified::new(digest.clone(), published.version().clone(), published.tag())
+            Verified::new(
+                digest.clone(),
+                published.version().clone(),
+                published.tag(),
+                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            )
         }
     }
 

@@ -257,7 +257,12 @@ fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
     .unwrap();
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let tag = format!("{}{version}", component.prefix);
-    Verified::new(index, version, tag)
+    Verified::new(
+        index,
+        version,
+        tag,
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// `nix` run as another host runs it: none of this host's configuration

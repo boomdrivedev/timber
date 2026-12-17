@@ -218,6 +218,7 @@ fn publish(store: &FakeStore, files: &[(&str, &str, &str)]) -> Verified {
         digest,
         Version::new(VERSION),
         format!("{COMPONENT}-v{VERSION}"),
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
     )
 }
 

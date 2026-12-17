@@ -219,7 +219,7 @@ change's deltas are written already.
     - `promotion`, "The channel's name in the store is moved after the
       append".
   - Check: `devenv shell -- moon run core:test-files -- --test core promotion::`.
-- [ ] 3.5 Make apply judge, hand over and report in the head's recorded
+- [x] 3.5 Make apply judge, hand over and report in the head's recorded
   store.
   - `Verified` gains `store: Source`, which `Verified::new` takes.
   - The core's apply finds the head's record with `of_index`, judges the

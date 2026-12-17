@@ -231,7 +231,12 @@ impl World {
         store
             .name(&version_name(&component, &tag), &digest, None)
             .unwrap();
-        Verified::new(digest, version, tag)
+        Verified::new(
+            digest,
+            version,
+            tag,
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        )
     }
 
     /// Version `version` of the component published, and GitHub holding
@@ -829,7 +834,12 @@ mod group {
                 .insert(digest.clone(), published.index().clone());
             let name = version_name(&ComponentName::new(COMPONENT), published.tag());
             store.name(&name, digest, Some(published.index())).unwrap();
-            Verified::new(digest.clone(), published.version().clone(), published.tag())
+            Verified::new(
+                digest.clone(),
+                published.version().clone(),
+                published.tag(),
+                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            )
         }
 
         /// The target is pushed to, handed the head at desired, so `head`

@@ -162,3 +162,21 @@ pub fn of_tag<'a>(seams: &'a Seams, component: &Component, tag: &str) -> SeamRes
         None => resolved(seams, &version_name(&component.name, tag)),
     }
 }
+
+/// The version at `index` read in the store `name`, as a [`Stored`] found
+/// earlier named it: the bound store where it names [`BOUND`], and the
+/// store the binding's opener opens of that name otherwise.
+pub fn reopened<'a>(seams: &'a Seams, index: &Digest, name: &Source) -> SeamResult<Stored<'a>> {
+    if *name == bound() {
+        return Ok(Stored {
+            index: index.clone(),
+            name: name.clone(),
+            store: Held::Bound(seams.store.as_ref()),
+        });
+    }
+    Ok(Stored {
+        index: index.clone(),
+        name: name.clone(),
+        store: Held::Opened(seams.stores.open(name)?),
+    })
+}

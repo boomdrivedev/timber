@@ -176,7 +176,12 @@ impl Fleet {
             .put_artifact(&Manifest::Index(index))
             .unwrap()
             .digest;
-        Verified::new(index, version, format!("{COMPONENT}-v{VERSION}"))
+        Verified::new(
+            index,
+            version,
+            format!("{COMPONENT}-v{VERSION}"),
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        )
     }
 
     /// The directory the machine keeps the marker of `srv` in.

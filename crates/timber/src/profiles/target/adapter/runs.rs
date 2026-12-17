@@ -336,7 +336,12 @@ mod tests {
     }
 
     fn version() -> Verified {
-        Verified::new(Digest::of(b"i2"), Version::new("1.2.0"), "web-v1.2.0")
+        Verified::new(
+            Digest::of(b"i2"),
+            Version::new("1.2.0"),
+            "web-v1.2.0",
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        )
     }
 
     fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {

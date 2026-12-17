@@ -477,7 +477,12 @@ fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
     .unwrap();
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let tag = format!("{}{version}", component.prefix);
-    Verified::new(index, version, tag)
+    Verified::new(
+        index,
+        version,
+        tag,
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// Every file under `dir` but those under `except`, links unfollowed.

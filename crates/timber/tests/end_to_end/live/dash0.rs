@@ -201,7 +201,12 @@ fn publish(store: &Layout, dir: &Path, version: &str, ids: &[&str]) -> Verified 
     .published_from(Revision::new(revision), Some(repository()));
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let tag = format!("{}{version}", component.prefix);
-    Verified::new(index, version, tag)
+    Verified::new(
+        index,
+        version,
+        tag,
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// A layout that answers a read of a digest it was told stands for
@@ -443,7 +448,12 @@ impl TargetRig for Dash0Rig {
         let a = &self.proof.versions[0];
         let mut aliases = self.proof.store.aliases.borrow_mut();
         aliases.insert(digest.clone(), a.index().clone());
-        Verified::new(digest.clone(), a.version().clone(), a.tag())
+        Verified::new(
+            digest.clone(),
+            a.version().clone(),
+            a.tag(),
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        )
     }
 
     fn installation(&self, _head: Option<&Digest>) -> Installation {

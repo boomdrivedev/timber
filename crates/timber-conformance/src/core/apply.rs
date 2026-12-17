@@ -328,7 +328,12 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
                 waits: false,
                 settings: settings(),
             },
-            "version": Verified::new(second.clone(), Version::new("0.2.0"), "v0.2.0"),
+            "version": Verified::new(
+                second.clone(),
+                Version::new("0.2.0"),
+                "v0.2.0",
+                world.store(),
+            ),
         }),
         "the target was handed another installation or version"
     );
@@ -776,7 +781,12 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
     );
     assert_eq!(
         target.calls()[2].given["version"],
-        json!(Verified::new(second, Version::new("0.2.0"), "v0.2.0")),
+        json!(Verified::new(
+            second,
+            Version::new("0.2.0"),
+            "v0.2.0",
+            world.store()
+        )),
         "the target was handed another version than the head's"
     );
 }

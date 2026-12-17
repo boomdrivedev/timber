@@ -200,6 +200,7 @@ impl World {
             digest,
             Version::new(version),
             format!("{COMPONENT}-v{version}"),
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
         )
     }
 
@@ -865,7 +866,12 @@ mod group {
             let published = self.world.version("1.4.0", &["overview", "sluice"]);
             let mut aliases = self.world.store.aliases.borrow_mut();
             aliases.insert(digest.clone(), published.index().clone());
-            Verified::new(digest.clone(), published.version().clone(), published.tag())
+            Verified::new(
+                digest.clone(),
+                published.version().clone(),
+                published.tag(),
+                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            )
         }
 
         /// The target is pushed to, handed the head at desired, so `head`
