@@ -68,12 +68,17 @@ and since when, what it should run, and what its channel moves on. The
 line ends with what runs its apply, `applied by` then `ci`, `kind` or
 `schedule` and the name, where the installation's `runs` names one, and
 with nothing of it where it names none (see
-[what runs an installation's apply](/guides/integrations/targets/#what-runs-an-installations-apply)):
+[what runs an installation's apply](/guides/integrations/targets/#what-runs-an-installations-apply)).
+It then names the installation's setup, `setup` then its names in the
+order of their install, where it names one, and nothing of it where it
+names none. `--json` carries the setup as the installation's `setup`, a
+list of its names, the list timber's action reads to install each before
+the apply:
 
 ```text
 installations
   0 running what they should, 1 behind, 0 waiting, 0 unreadable
-  srv  behind on repository/stable: runs 0.2.0 (sha256:…) since 2026-11-05T09:00:00Z; should run 0.4.0 (sha256:…); applied by ci github-actions
+  srv  behind on repository/stable: runs 0.2.0 (sha256:…) since 2026-11-05T09:00:00Z; should run 0.4.0 (sha256:…); applied by ci github-actions; setup proto
        ahead, the versions between:
          0.3.0 at 4f2c…
            ## [0.3.0] - 2026-11-04
