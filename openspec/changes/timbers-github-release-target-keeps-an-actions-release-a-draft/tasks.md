@@ -153,7 +153,7 @@ otherwise.
 
 ## 4. A draft table's current and report
 
-- [ ] 4.1 In `mod.rs`, current for a table with `draft` reads `tags` and
+- [x] 4.1 In `mod.rs`, current for a table with `draft` reads `tags` and
   answers as design decision 6 gives: the highest major version tag; the
   candidates at its commit, each resolved by `version_name` in the
   store and kept where its index names that revision and that major;

@@ -126,13 +126,6 @@ pub(super) struct Reference {
 /// A tag of the repository, by its name, and the commit it peels to, none
 /// where it names a tree or a blob.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "a draft table's current reads it once mod.rs calls tags"
-    )
-)]
 pub(super) struct Tagged {
     pub name: String,
     pub commit: Option<Revision>,
@@ -204,13 +197,6 @@ pub(super) trait Backend {
 
     /// Every tag of the repository, each peeled to its commit, read a page
     /// of a hundred at a time in one run.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "a draft table's current runs it once mod.rs calls it"
-        )
-    )]
     fn tags(&self, at: &At<'_>) -> SeamResult<Vec<Tagged>>;
 
     /// Every release of the repository, drafts among them, each by its

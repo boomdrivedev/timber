@@ -476,6 +476,111 @@ mod reads {
     }
 }
 
+mod draft_reads {
+    //! Requirements: A draft table's current is the version that its
+    //! highest major version tag names; A draft table's current is unread
+    //! where no major version tag names a version; A draft table's report
+    //! is the version that v<major> names and when its release was
+    //! updated.
+
+    use super::*;
+
+    /// What a draft table's current answers unread, once it names what
+    /// `action` runs; its words.
+    fn unread_current(world: &World) -> String {
+        let (what, said) = unreadable(world.target.current(&action()));
+        assert_eq!(what, "what installation action of flume runs");
+        said
+    }
+
+    #[test]
+    fn draft_current_after_a_converged_apply_answers_the_index() {
+        let world = World::new();
+        let verified = world.version_at("1.4.0");
+        world.target.apply(&action(), &verified).unwrap();
+        assert_eq!(
+            world.target.current(&action()),
+            Ok(verified.index().clone())
+        );
+        let asked = world.github.asked();
+        assert_eq!(asked.last(), Some(&Asked::Tags), "{asked:?}");
+    }
+
+    #[test]
+    fn draft_current_of_two_majors_answers_the_highest() {
+        let world = World::new();
+        world.version_at("1.5.0");
+        let second = world.version_at("2.0.0");
+        world.github.holds_major("v1", &commit("1.5.0"));
+        world.github.holds_major("v2", &commit("2.0.0"));
+        assert_eq!(world.target.current(&action()), Ok(second.index().clone()));
+        // By number, not by the names' order.
+        let tenth = world.version_at("10.0.0");
+        world.github.holds_major("v10", &commit("10.0.0"));
+        assert_eq!(world.target.current(&action()), Ok(tenth.index().clone()));
+    }
+
+    #[test]
+    fn draft_current_with_no_major_tag_is_unread_naming_the_repository() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        // Neither a leading zero nor a suffix makes a major version tag.
+        world.github.holds_tag("v01", &commit("1.4.0"));
+        world.github.holds_tag("v1-rc", &commit("1.4.0"));
+        let said = unread_current(&world);
+        assert!(
+            said.starts_with("github.com/boomdrivedev/flume holds no major version tag"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_current_of_a_major_tag_made_by_hand_is_unread_naming_it_and_the_commit() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        let elsewhere = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d";
+        world.github.holds_major("v1", elsewhere);
+        let said = unread_current(&world);
+        assert!(
+            said.starts_with(&format!(
+                "github.com/boomdrivedev/flume holds the major version tag v1 at {elsewhere}, \
+                 where no version 1 of flume the store holds is tagged"
+            )),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_current_of_a_version_of_another_major_at_the_commit_is_unread() {
+        let world = World::new();
+        world.version_at("2.0.0");
+        world.github.holds_major("v1", &commit("2.0.0"));
+        let said = unread_current(&world);
+        assert!(
+            said.contains("where no version 1 of flume the store holds is tagged"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn draft_current_of_several_versions_at_the_commit_is_unread_naming_each() {
+        let world = World::new();
+        world.version_at("1.4.0");
+        let at = commit("1.4.0");
+        world.publish(Publishing {
+            revision: Some(&at),
+            ..Publishing::of("1.4.1")
+        });
+        world.github.holds_tag("v1.4.1", &at);
+        world.github.holds_major("v1", &at);
+        let said = unread_current(&world);
+        assert!(
+            said.contains("several versions 1 of flume are tagged, v1.4.0, v1.4.1"),
+            "{said}"
+        );
+    }
+}
+
 mod refusals {
     //! Requirements: The release is the checkout's repository's; Apply
     //! reads the notes and the assets by digest; Apply releases only the

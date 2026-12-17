@@ -71,12 +71,23 @@
 //! makes or moves `v<major>` alone, and no other major's
 //! (a-github-release-is-made-only-for-its-versions-tag).
 //!
-//! current and report read the release GitHub marks latest, and answer the
-//! index the store resolves the installation's component's version of its
-//! tag to, and report when GitHub says it was last updated; they answer
-//! unread where GitHub marks none latest, or where its tag names no
-//! version of the component, and never guess. desired answers the head the
-//! core hands it.
+//! For a table without `draft`, current and report read the release GitHub
+//! marks latest, and answer the index the store resolves the installation's
+//! component's version of its tag to, and report when GitHub says it was
+//! last updated; they answer unread where GitHub marks none latest, or
+//! where its tag names no version of the component, and never guess.
+//!
+//! For a table that sets `draft = true`, current reads the repository's
+//! tags and takes the highest major version tag, `v0` or `v` and a number
+//! with no leading zero, and answers the index of the one version of the
+//! component tagged at its commit whose index names that commit and that
+//! major. It answers unread where GitHub holds no major version tag, where
+//! no such version is tagged there, a tag made by hand, and where several
+//! are, naming each, and never guesses: what GitHub holds is the marker,
+//! and timber keeps none of its own
+//! (a-github-release-target-runs-gh-with-a-token-read-at-use).
+//!
+//! desired answers the head the core hands it.
 
 mod gh;
 #[cfg(test)]
@@ -206,6 +217,106 @@ impl GithubRelease {
         token::read(path, &credential, &self.source)
     }
 
+    /// The table, the checkout's repository and the token, which current
+    /// and report read before anything reaches GitHub.
+    fn opened(&self, installation: &Installation) -> SeamResult<(Table, RepositoryName, Token)> {
+        let table = Table::read(installation, &self.source)?;
+        let repository = self.repository.clone()?;
+        let token = self.token(installation, &table)?;
+        Ok((table, repository, token))
+    }
+
+    /// Unread naming what `installation` runs, for `said`.
+    fn unread(&self, installation: &Installation, said: String) -> SeamError {
+        SeamError::unreadable(
+            &self.source,
+            format!("what {} runs", Named(installation)),
+            Some(said),
+        )
+    }
+
+    /// For a draft table, the highest major version tag GitHub holds in
+    /// the checkout's repository, and the index of the one version of the
+    /// installation's component tagged at its commit whose index names
+    /// that commit and that major, with that version's tag; unread naming
+    /// why where GitHub holds no major version tag, where no such version
+    /// is tagged there, and where several are, naming each
+    /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
+    fn majored(&self, installation: &Installation, at: &At<'_>) -> SeamResult<(Digest, String)> {
+        let repository = at.repository;
+        let tags = self.backend.tags(at)?;
+        let highest = tags
+            .iter()
+            .filter_map(|tagged| major_number(&tagged.name).map(|number| (number, tagged)))
+            .max_by_key(|(number, _)| *number);
+        let Some((number, major)) = highest else {
+            return Err(self.unread(
+                installation,
+                format!(
+                    "{HOST}/{repository} holds no major version tag, v and a number, so no \
+                     version of an Action's release is named there"
+                ),
+            ));
+        };
+        let Some(commit) = &major.commit else {
+            return Err(self.unread(
+                installation,
+                format!(
+                    "{HOST}/{repository} holds the major version tag {} at no commit",
+                    major.name
+                ),
+            ));
+        };
+        let component = installation.channel.component_name();
+        let mut kept: Vec<(Digest, String)> = Vec::new();
+        let at_commit = tags
+            .iter()
+            .filter(|tagged| tagged.name != major.name && tagged.commit.as_ref() == Some(commit));
+        for candidate in at_commit {
+            let digest = match self
+                .store
+                .resolve(&version_name(&component, &candidate.name))
+            {
+                Ok(digest) => digest,
+                Err(SeamError::Absent(_)) => continue,
+                Err(not) => return Err(not),
+            };
+            let Held::Manifest(Manifest::Index(meta)) = self.store.read(&digest)? else {
+                continue;
+            };
+            let of_major = semver::Version::parse(meta.version().as_str())
+                .is_ok_and(|version| version.major == number);
+            if meta.revision() == Some(commit) && of_major {
+                kept.push((digest, candidate.name.clone()));
+            }
+        }
+        match kept.len() {
+            1 => Ok(kept.remove(0)),
+            0 => Err(self.unread(
+                installation,
+                format!(
+                    "{HOST}/{repository} holds the major version tag {} at {commit}, where no \
+                     version {number} of {component} the store holds is tagged: a tag made by \
+                     hand, or another component's",
+                    major.name
+                ),
+            )),
+            _ => Err(self.unread(
+                installation,
+                format!(
+                    "{HOST}/{repository} holds the major version tag {} at {commit}, where \
+                     several versions {number} of {component} are tagged, {}, so which one \
+                     runs is not known",
+                    major.name,
+                    kept.iter()
+                        .map(|(_, tag)| tag.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )),
+        }
+    }
+
     /// The release GitHub marks latest in the checkout's repository, and
     /// the index the store resolves the installation's component's version
     /// of its tag to; unread naming why where GitHub marks none latest,
@@ -213,22 +324,10 @@ impl GithubRelease {
     /// holds the tag at no commit or at another than the index names,
     /// since the index is answered only once GitHub's tag is read and
     /// peeled (a-github-release-is-made-only-for-its-versions-tag).
-    fn running(&self, installation: &Installation) -> SeamResult<(Digest, Latest)> {
-        let table = Table::read(installation, &self.source)?;
-        let repository = self.repository.clone()?;
-        let token = self.token(installation, &table)?;
-        let at = At {
-            repository: &repository,
-            token: &token,
-        };
-        let unread = |said: String| {
-            SeamError::unreadable(
-                &self.source,
-                format!("what {} runs", Named(installation)),
-                Some(said),
-            )
-        };
-        let Some(latest) = self.backend.latest(&at)? else {
+    fn running(&self, installation: &Installation, at: &At<'_>) -> SeamResult<(Digest, Latest)> {
+        let repository = at.repository;
+        let unread = |said: String| self.unread(installation, said);
+        let Some(latest) = self.backend.latest(at)? else {
             return Err(unread(format!(
                 "{HOST}/{repository} marks no release latest, so no version is released there"
             )));
@@ -259,7 +358,7 @@ impl GithubRelease {
                 latest.tag
             )));
         };
-        match self.backend.tag(&at, &latest.tag)? {
+        match self.backend.tag(at, &latest.tag)? {
             Some(held) if held == revision => Ok((digest, latest)),
             Some(held) => Err(unread(format!(
                 "{HOST}/{repository} holds the tag {} of its latest release at {held}, and the \
@@ -399,9 +498,18 @@ impl Target for GithubRelease {
         head()
     }
 
-    /// The index of the version the release GitHub marks latest is of.
+    /// The index of the version the release GitHub marks latest is of; for
+    /// a draft table, of the version its highest major version tag names.
     fn current(&self, installation: &Installation) -> SeamResult<Digest> {
-        self.running(installation).map(|(index, _)| index)
+        let (table, repository, token) = self.opened(installation)?;
+        let at = At {
+            repository: &repository,
+            token: &token,
+        };
+        if table.draft {
+            return self.majored(installation, &at).map(|(index, _)| index);
+        }
+        self.running(installation, &at).map(|(index, _)| index)
     }
 
     /// The version's release made or updated on its tag, a draft until its
@@ -456,7 +564,12 @@ impl Target for GithubRelease {
     /// The index of the version the release GitHub marks latest is of, and
     /// when GitHub says that release was last updated.
     fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        let (digest, latest) = self.running(installation)?;
+        let (_, repository, token) = self.opened(installation)?;
+        let at = At {
+            repository: &repository,
+            token: &token,
+        };
+        let (digest, latest) = self.running(installation, &at)?;
         let converged_at = latest.updated_at.ok_or_else(|| {
             SeamError::unreadable(
                 &self.source,
@@ -473,4 +586,15 @@ impl Target for GithubRelease {
             converged_at,
         })
     }
+}
+
+/// The number a major version tag names: `v0`, or `v` and a number with
+/// no leading zero, as an Action's callers write `@v1`; none for any other
+/// name.
+fn major_number(name: &str) -> Option<u64> {
+    let digits = name.strip_prefix('v')?;
+    let plain = !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && (digits == "0" || !digits.starts_with('0'));
+    plain.then(|| digits.parse().ok()).flatten()
 }
