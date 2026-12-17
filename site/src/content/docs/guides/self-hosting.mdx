@@ -1279,7 +1279,10 @@ export const timberWorkflow = [
   "      name: ${{ inputs.environment }}", // boom: allow environment
   "      deployment: false",
   "    concurrency:",
-  "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
+  // The group of every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a,
+  // proposed, which ends it with the component. It departs from the
+  // accepted @cd1675e7209f until the person accepts @7f26827cd36a.
+  "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}", // boom: allow environment
   "      cancel-in-progress: false",
   "    permissions:",
   "      contents: write",
@@ -1317,14 +1320,20 @@ deployment of the job's: timber's action records each apply itself,
 with the job's `deployments: write`. A custom deployment protection rule
 on that set of secrets fails the job.
 
+{/* As every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a,
+proposed, says. It departs from the accepted @cd1675e7209f until the
+person accepts @7f26827cd36a. */}
 **One run at a time.** The pushes and the deletion of one branch share
 a concurrency group, so a deleted branch's close runs after its last
-publish; a dispatch's apply of an installation and channel has one, and
-a follow of an `after` channel has one. No running publish is cancelled.
-GitHub keeps one waiting run in a group, and a newer run takes its
-place: a newer push of a branch takes the place of its waiting publish,
-and its publish covers the replaced one's commits; a newer deploy of an
-installation takes the place of its waiting apply, which ends cancelled.
+publish; a dispatch's apply of an installation, channel and component
+has one, and a follow of an `after` channel, channel and component has
+one, so each component's follow of a channel runs one at a time, and a
+follow of one component never takes the place of another's. No running
+publish is cancelled. GitHub keeps one waiting run in a group, and a
+newer run takes its place: a newer push of a branch takes the place of
+its waiting publish, and its publish covers the replaced one's commits;
+a newer deploy of an installation takes the place of its waiting apply,
+which ends cancelled.
 
 **Its variable.** The repository sets the variable `TIMBER_DRIVE`, which
 the step hands the action. The step names no registry: the job learns
