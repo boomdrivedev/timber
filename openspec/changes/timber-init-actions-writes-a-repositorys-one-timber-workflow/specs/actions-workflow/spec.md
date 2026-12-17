@@ -109,14 +109,16 @@ which records each apply
 
 The job SHALL be in one concurrency group for each branch a push or a
 deletion is of, one for each installation and channel a dispatch
-applies, and one for each channel an `after` of a dispatch names, each
-of its component, with `cancel-in-progress: false`, so no run in progress
-is cancelled (`every-merge-and-each-deploy-runs-one-timber-workflow`).
+applies, and one for each `after` channel and channel a dispatch
+follows, with `cancel-in-progress: false`, so no running publish is
+cancelled; GitHub gives a newer run in a group the place of its waiting
+one (`every-merge-and-each-deploy-runs-one-timber-workflow@928206ae2eb5`,
+proposed).
 
 #### Scenario: The job's concurrency
 
 - **WHEN** `timber init actions` writes the workflow
-- **THEN** the job's `concurrency` names `group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}` and `cancel-in-progress: false` <!-- boom: allow environment -->
+- **THEN** the job's `concurrency` names `group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}` and `cancel-in-progress: false` <!-- boom: allow environment -->
 
 ### Requirement: The step reads every credential from one secret
 

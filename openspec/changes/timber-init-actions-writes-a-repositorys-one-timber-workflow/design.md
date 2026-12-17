@@ -7,8 +7,9 @@ See proposal.md, Why. The workflow's shape is the accepted decision's
 its narrative `how-every-merge-runs-one-timber-workflow`): one file, one
 job, one step, `boomdrivedev/timber-action@v1`, whose credentials are
 the one secret `TIMBER_CREDENTIALS` of the dispatch's installation, and
-whose job asks GitHub for no deployment record. This change writes it.
-Today:
+whose job asks GitHub for no deployment record. Its concurrency group
+is that of the version proposed after it, `@928206ae2eb5` (decision 5).
+This change writes it. Today:
 
 - timber has no `init` command. `sluice init actions` writes sluice's
   workflows (`sluice-runs-in-a-workflow-by-its-own-action`). Its run job
@@ -143,7 +144,7 @@ jobs:
       name: ${{ inputs.environment }} # boom: allow environment
       deployment: false
     concurrency:
-      group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }} # boom: allow environment
+      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }} # boom: allow environment
       cancel-in-progress: false
     permissions:
       contents: write
@@ -236,16 +237,32 @@ version's tag, for which the job holds `deployments: write`.
 
 ### 5. Concurrency
 
-The group is the accepted example's, with the component and a deletion
-added: a push and a deletion of one branch share
-`timber--refs/heads/<branch>-`; an apply is
-`timber-<component>-<installation>-<channel>`; an `after`'s follow is
-`timber-<component>-<after>-`. A name shared by an installation and an
-`after` channel of one component only makes the two wait on each other.
-`cancel-in-progress: false` cancels no run in progress. GitHub keeps one
-run waiting in a group, and a newer one replaces it: the replaced
-publish's merge is published with the next head's, as timber's own
-`ci.yml` says of its publish job. No GitHub setting queues more than one.
+The group is that of
+`every-merge-and-each-deploy-runs-one-timber-workflow@928206ae2eb5`, a
+proposed version, in which a deletion runs in its own branch's group: a
+push and a deletion of one branch share `timber-refs/heads/<branch>-`; an
+apply is `timber-<installation>-<channel>`; a follow of an `after`
+channel is `timber-<after>-<channel>`. The group names no component: the
+command refuses two installations applied in CI of one name (decision
+6), so each installation's apply has a group of its own. Where an
+installation and an `after` channel, or two components' `after`
+channels, share a name and a channel, their runs share a group.
+
+What holds on GitHub is that version's point 5. `cancel-in-progress:
+false` cancels no running publish, and a deleted branch's close runs in
+its branch's group, after the branch's last publish. GitHub keeps one
+waiting run for each group, and no setting queues more: a newer push of
+a branch takes the place of its waiting publish, and its publish covers
+the replaced one's commits, since a publish derives its version from the
+branch's history; a newer deploy of an installation takes the place of
+its waiting apply, and the replaced run ends cancelled.
+
+The written group departs from the accepted `@cd1675e7209f`, whose point
+5 says that none is cancelled, until the person accepts `@928206ae2eb5`.
+Under the accepted version's group a deletion, which GitHub runs from
+the default branch, shared main's group, and GitHub replaces a waiting
+run in any group, so that none is cancelled cannot hold. Design brings
+the accept to the person after the first cycle.
 
 ### 6. Credentials: one secret, named by the command
 
@@ -355,9 +372,14 @@ after it.
 
 ## Risks / Trade-offs
 
-- [GitHub replaces a run waiting in a group with a newer one] → named in
-  decision 5; the next head's publish publishes the replaced merge with
-  its own, as timber's own publish job does today.
+- [GitHub keeps one waiting run in a group, and a newer one takes its
+  place] → named in decision 5: a newer publish covers the replaced
+  one's commits, and a replaced apply ends cancelled, the newer deploy
+  applying the installation.
+- [The group names no component, so two components' follows of one
+  `after` channel and channel share a group] → the two wait on each
+  other, and a newer one takes the place of a waiting one, as
+  `@928206ae2eb5` writes the group.
 - [A repository that declares a channel pattern runs the workflow on its
   bolts' pushes, which timber-action refuses] → the pattern is the
   repository's opt-in; the runs pass once timber-action publishes a

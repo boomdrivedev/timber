@@ -1279,7 +1279,7 @@ export const timberWorkflow = [
   "      name: ${{ inputs.environment }}", // boom: allow environment
   "      deployment: false",
   "    concurrency:",
-  "      group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
+  "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
   "      cancel-in-progress: false",
   "    permissions:",
   "      contents: write",
@@ -1317,12 +1317,14 @@ deployment of the job's: timber's action records each apply itself,
 with the job's `deployments: write`. A custom deployment protection rule
 on that set of secrets fails the job.
 
-**One run at a time.** The pushes and deletions of one branch share a
-concurrency group, a dispatch's apply of an installation and channel has
-one, and a channel an `after` names has one, each of its component; no
-run in progress is cancelled. GitHub keeps one run waiting in a group,
-and a newer run takes its place: the merge of a publish replaced so is
-published with the next head's.
+**One run at a time.** The pushes and the deletion of one branch share
+a concurrency group, so a deleted branch's close runs after its last
+publish; a dispatch's apply of an installation and channel has one, and
+a follow of an `after` channel has one. No running publish is cancelled.
+GitHub keeps one waiting run in a group, and a newer run takes its
+place: a newer push of a branch takes the place of its waiting publish,
+and its publish covers the replaced one's commits; a newer deploy of an
+installation takes the place of its waiting apply, which ends cancelled.
 
 **Its variable.** The repository sets the variable `TIMBER_DRIVE`, which
 the step hands the action. The step names no registry: the job learns

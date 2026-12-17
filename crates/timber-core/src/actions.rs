@@ -276,7 +276,9 @@ fn text(branch: &Branch, patterns: &[BranchPattern]) -> String {
     line("      name: ${{ inputs.environment }}"); // boom: allow environment
     line("      deployment: false");
     line("    concurrency:");
-    line("      group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}"); // boom: allow environment
+    // The group of every-merge-and-each-deploy-runs-one-timber-workflow@928206ae2eb5
+    // (proposed): a deletion runs in its own branch's group.
+    line("      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}"); // boom: allow environment
     line("      cancel-in-progress: false");
     line("    permissions:");
     line("      contents: write");

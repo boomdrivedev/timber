@@ -10,7 +10,8 @@ timber has no command that writes it. Each repository keeps a workflow by
 hand, so its triggers, its credentials and its runner drift from the
 policy, and no two repositories run the same job.
 
-Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
+Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`,
+and `@928206ae2eb5`, proposed, for the job's concurrency group;
 `timber-binds-the-registry-of-the-checkouts-drive@172500e05fa2`;
 `timber-runs-in-a-ci-job-by-its-own-action@0c68e560ce61`;
 `timber-signs-in-a-ci-job-by-its-workflow-identity@35cbbb36cbfa`;
@@ -32,9 +33,12 @@ Sources: `every-merge-and-each-deploy-runs-one-timber-workflow@cd1675e7209f`;
   deployment.** It names the GitHub environment of that installation <!-- boom: allow environment -->
   with `deployment: false`, and holds `deployments: write`, with which
   timber's action records each apply.
-- **One at a time, none cancelled.** Each branch publishes one merge at a
-  time, each installation applies one at a time, and no run is
-  cancelled.
+- **One at a time.** Each branch publishes one merge at a time, a
+  deleted branch closing after its last publish, and each installation
+  applies one at a time. No running publish is cancelled, and a newer
+  run takes the place of a waiting one, a replaced apply ending
+  cancelled (`every-merge-and-each-deploy-runs-one-timber-workflow@928206ae2eb5`,
+  proposed).
 - **The step reads every credential from one secret**,
   `credentials: ${{ secrets.TIMBER_CREDENTIALS }}`, and names `drive`
   from the repository's variable `TIMBER_DRIVE` and no `registry`. The

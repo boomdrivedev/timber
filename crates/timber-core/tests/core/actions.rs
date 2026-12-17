@@ -351,7 +351,7 @@ fn actions_the_jobs_concurrency() {
     assert_eq!(
         under(&text, "    concurrency:", "      "),
         [
-            "      group: timber-${{ inputs.component }}-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
+            "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}", // boom: allow environment
             "      cancel-in-progress: false",
         ]
     );
