@@ -316,7 +316,7 @@ change's deltas are written already.
 - [x] 5.2 In `nix/modules/options.nix`, make the `settings.store` option's
   description say that it binds the drives of no account.
   - Check: `devenv shell -- moon run nix:typecheck`.
-- [ ] 5.3 Load the skill `boom:proposing-claims`, and propose to Boom the
+- [x] 5.3 Load the skill `boom:proposing-claims`, and propose to Boom the
   decision
   `timber-binds-a-jobs-registry-from-its-trade-and-reads-each-version-by-its-record`.
   - It binds timber, as design 12 gives it: design decisions 1, 2, 3, 5,
