@@ -10,7 +10,7 @@ otherwise.
 
 ## 1. The table reads `draft`
 
-- [ ] 1.1 In `table.rs`, add `pub(super) const DRAFT: &str = "draft"`
+- [x] 1.1 In `table.rs`, add `pub(super) const DRAFT: &str = "draft"`
   and the field `draft: bool` to `Table`. Read it as design decision 1
   gives: an unwritten `draft` is `false`, a boolean is taken as written,
   and anything else is refused through `wanting(DRAFT, …)` with the words
