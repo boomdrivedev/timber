@@ -51,11 +51,36 @@ kind's name and a scheduler's are carried as written: flume reads a
 kind's name when the cloud offers its launch, and a scheduler's name is
 for a person to read.
 
+An installation whose `runs` names `ci` names the setup of its job with
+`setup`: one name, or a list of names in the order of their install,
+each named once. `setup = []` names none, as a `setup` left out does.
+The job runs on a GitHub-hosted runner, which has none of the
+repository's tools, so an apply that needs, say, the `bun` that
+`.prototools` pins names `proto`:
+
+```toml
+[installations.control-plane.staging]
+channel = "beta"
+runs = { ci = "github-actions" }
+setup = "proto"
+```
+
+timber's action installs each setup from its own pinned release, checked
+by its digest, before the apply, and refuses a name that it does not
+know, naming the setups that it knows. Only a `ci` binding takes a
+setup: a kind's host and a scheduler's machine keep their own tools.
+timber carries the names as written and judges only their form, and
+`timber apply` reads nothing of them.
+
 A binding names no workflow, token or host: there is no key to write one
 under. A `runs` that is no table, that names no key or two, that names a
 key but `ci`, `kind` and `schedule`, or whose value is no name or is
 empty, makes the policy unreadable, naming the installation's table and
-the key; so does a `ci` that names another service. An installation that
+the key; so does a `ci` that names another service. A `setup` that is no
+name and no list, an empty name, a list holding anything but names or
+naming one setup twice, and a `setup` beside a binding that is no `ci`
+or beside no `runs` make it unreadable too, naming the installation's
+table and `setup`. An installation that
 writes no `runs` names nothing that runs its apply, and converges when
 someone runs `timber apply`.
 

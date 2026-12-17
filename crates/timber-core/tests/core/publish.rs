@@ -957,6 +957,7 @@ fn installation(
         approvers: vec![],
         target: None,
         applied_by,
+        setup: vec![],
         address: None,
         agents: AgentRules::default(),
     }

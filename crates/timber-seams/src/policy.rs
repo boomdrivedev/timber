@@ -430,6 +430,14 @@ text! {
 }
 
 text! {
+    /// The name of a setup as the policy writes it under `setup`, carried
+    /// as written and judged by no list, which timber's action installs
+    /// before an apply in CI
+    /// (an-installation-applied-in-ci-names-its-setup).
+    SetupName
+}
+
+text! {
     /// The longest temporary access that an approver's yes may grant for
     /// an installation, as the policy writes `access`: a whole number from
     /// 1 with no leading zero, then `m` or `h`, at most one hour, the text
@@ -518,12 +526,14 @@ impl Default for AgentRules {
 /// (an-environment-that-waits-converges-only-by-a-promotion); whether it
 /// waits, and whom it waits on where it does; its target where it names
 /// one; what runs its apply where it names one
-/// (an-apply-runs-wherever-the-operator-binds-it); its address where it
-/// names one (an-installations-address-is-declared-in-its-policy); and
-/// its rules for agents' acts. The policy carries what runs its apply,
+/// (an-apply-runs-wherever-the-operator-binds-it); the setup of its job
+/// where it names one (an-installation-applied-in-ci-names-its-setup);
+/// its address where it names one
+/// (an-installations-address-is-declared-in-its-policy); and its rules
+/// for agents' acts. The policy carries what runs its apply, its setup,
 /// its address and its rules for agents' acts, and acts on none of them.
-/// An answer with no address writes no `address` key, and one written
-/// with none reads as none.
+/// An answer with no setup or no address writes no `setup` or `address`
+/// key, and one written with none reads as none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredInstallation {
     pub name: InstallationName,
@@ -533,6 +543,13 @@ pub struct DeclaredInstallation {
     pub target: Option<TargetTable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
+    /// The names of the installation's setup, in the order of their
+    /// install, none where the installation names none
+    /// (an-installation-applied-in-ci-names-its-setup). The policy carries
+    /// them and acts on none of them: no apply, publish, check or move
+    /// reads or installs them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setup: Vec<SetupName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
     /// The installation's rules for an agent's act through a connection
@@ -888,6 +905,7 @@ mod tests {
             approvers: vec![],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: Some(InstallationAddress::new("https://staging.acme.example")),
             agents: AgentRules::default(),
         };
@@ -922,6 +940,64 @@ mod tests {
             .is_none());
     }
 
+    /// An installation's setup is written under `setup` as a list of its
+    /// names in the order of their install, and read back the same; an
+    /// installation with no setup writes no `setup`, and one written
+    /// before setups reads as naming none
+    /// (an-installation-applied-in-ci-names-its-setup).
+    #[test]
+    fn setup_is_written_and_read_back() {
+        let staging = DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: ChannelId::new(
+                Some(ComponentName::new("control-plane")),
+                ChannelName::new("beta"),
+            ),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: Some(AppliedBy::Ci("github-actions".into())),
+            setup: vec![SetupName::new("proto")],
+            address: None,
+            agents: AgentRules::default(),
+        };
+        let json = serde_json::to_value(&staging).unwrap();
+        assert_eq!(json["setup"], json!(["proto"]), "{json}");
+        round_trip(staging.clone());
+
+        let two = DeclaredInstallation {
+            setup: vec![SetupName::new("mise"), SetupName::new("proto")],
+            ..staging.clone()
+        };
+        let json = serde_json::to_value(&two).unwrap();
+        assert_eq!(json["setup"], json!(["mise", "proto"]), "{json}");
+        round_trip(two);
+
+        let none = DeclaredInstallation {
+            setup: vec![],
+            ..staging.clone()
+        };
+        let json = serde_json::to_value(&none).unwrap();
+        assert!(json.get("setup").is_none(), "{json}");
+        round_trip(none.clone());
+
+        let before: DeclaredInstallation = serde_json::from_value(json!({
+            "name": "staging",
+            "channel": { "component": "control-plane", "name": "beta" },
+            "waits": false,
+            "approvers": [],
+            "target": null,
+            "applied_by": { "ci": "github-actions" },
+        }))
+        .unwrap();
+        assert_eq!(before.setup, Vec::<SetupName>::new());
+        assert_eq!(before, none);
+        assert!(serde_json::to_value(&before)
+            .unwrap()
+            .get("setup")
+            .is_none());
+    }
+
     /// An installation's rules for agents' acts are written under
     /// `agents`, `access` only where there is one, and read back the
     /// same; an installation written before them reads as `manual`,
@@ -942,6 +1018,7 @@ mod tests {
             approvers: vec![Team::new("@release")],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: AgentRules {
                 policy: PromotionPolicy::Manual,
