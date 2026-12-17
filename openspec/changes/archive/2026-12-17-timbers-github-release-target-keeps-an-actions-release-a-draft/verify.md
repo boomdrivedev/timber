@@ -54,15 +54,15 @@ Each requirement of the delta spec `github-release-target`, read against
 
 The site's `guides/integrations/targets.mdx` documents `draft` in the
 keys' table and the overview, and adds "An Action's release". The
-decision `a-draft-release-tables-current-is-the-version-its-highest-major-tag-names`
-is proposed in Boom (entry 6367), citing the four claims the task names.
+design cites the accepted decision
+`a-github-release-target-runs-gh-with-a-token-read-at-use@da70db01bf2f`
+as the rule its decisions 1 to 7 build, which stay in the design.
 
 ## Left for a person
 
 - `devenv shell -- moon run cli:github-release` with
   `TIMBER_TOOLS_GITHUB_RELEASE` set, which proves `updateRefs` against
   github.com. No gate task runs it.
-- Accepting the decision above in Boom.
 
 ## Outcome
 

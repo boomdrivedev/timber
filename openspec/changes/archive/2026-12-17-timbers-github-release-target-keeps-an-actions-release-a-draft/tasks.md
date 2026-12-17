@@ -224,18 +224,18 @@ otherwise.
 
 ## 6. Boom
 
-- [x] 6.1 Propose to Boom, through the `boom:proposing-claims` skill, the
-  decision
-  `a-draft-release-tables-current-is-the-version-its-highest-major-tag-names`.
-  It holds design decisions 1 to 7, each with the paths not taken, and
-  the risk of a move back across majors. It cites
-  `a-github-release-target-runs-gh-with-a-token-read-at-use`,
-  `a-github-release-is-made-only-for-its-versions-tag`,
+- [x] 6.1 Cite in the design the accepted decision
+  `a-github-release-target-runs-gh-with-a-token-read-at-use@da70db01bf2f`
+  as the rule that design decisions 1 to 7 build. The decisions, each
+  with the paths not taken, and the risk of a move back across majors
+  stay in this change's design
+  (`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`),
+  beside `a-github-release-is-made-only-for-its-versions-tag`,
   `a-name-moves-only-from-the-digest-it-is-expected-at` and
-  `a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft`
-  by name, and gives this change's design as its provenance. Check:
-  `boom show a-draft-release-tables-current-is-the-version-its-highest-major-tag-names`
-  prints the claim, proposed.
+  `a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft`.
+  Check:
+  `boom show a-github-release-target-runs-gh-with-a-token-read-at-use@da70db01bf2f`
+  prints the claim, accepted.
 
 ## 7. The specs
 
