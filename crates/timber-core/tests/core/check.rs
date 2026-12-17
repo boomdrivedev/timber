@@ -631,6 +631,76 @@ fn a_verdict_attached_on_its_own_does_not_count() {
     assert_eq!(claim, tested());
 }
 
+// Requirement: A verdict of an output's task is asked of that output's
+// artifact alone
+
+/// The landing's verdict of `task`, asked of built artifacts alone.
+fn task_verdict(task: &str) -> RequiredClaim {
+    RequiredClaim {
+        check: Some(Check::new(task)),
+        ..wanted(
+            ClaimKind::Verdict,
+            named(LANDING, &[ClaimKind::Verdict], &[task]),
+            AskedOf::Built,
+        )
+    }
+}
+
+/// Each output's artifact, told by the host's counted provenance, is
+/// asked the verdict of its own task alone, and carries it: the version
+/// counts though neither artifact carries the other's.
+#[test]
+fn each_artifact_is_asked_the_verdict_of_its_own_task_alone() {
+    let (world, _) = published(vec![
+        provenance(),
+        task_verdict("lib-pack:make"),
+        task_verdict("lib-docs:make"),
+    ]);
+    let counted = count(&world, &channel(vec![]));
+    assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
+}
+
+/// A policy that asks no provenance tells no artifact's output, so each
+/// built artifact is asked every task's verdict, and the first lacks the
+/// other's.
+#[test]
+fn with_no_provenance_asked_a_tasks_verdict_is_asked_of_each_built_artifact() {
+    let (world, published) = published(vec![
+        task_verdict("lib-pack:make"),
+        task_verdict("lib-docs:make"),
+    ]);
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, artifacts(&published)[0]);
+    assert_eq!(claim, task_verdict("lib-docs:make"));
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+/// The verdict of a task whose output no artifact of the version is told
+/// as is asked of each built artifact, so a version without that output
+/// is refused, naming its first artifact.
+#[test]
+fn a_tasks_verdict_whose_output_no_artifact_is_told_as_is_asked_of_each() {
+    let (world, published) = published(vec![provenance()]);
+    let mut declared = world.declared.clone();
+    let lib = declared
+        .components
+        .iter_mut()
+        .find(|c| c.name == ComponentName::new("lib"))
+        .unwrap();
+    lib.outputs.push(timber_seams::OutputName::new("lib-extra"));
+    declared.tasks.insert(
+        timber_seams::OutputName::new("lib-extra"),
+        timber_seams::BuildTask::new("lib-extra:make"),
+    );
+    world.fakes.policy.declares(declared);
+    let (artifact, claim, _) = wanting(count(
+        &world,
+        &channel(vec![task_verdict("lib-extra:make")]),
+    ));
+    assert_eq!(artifact, artifacts(&published)[0]);
+    assert_eq!(claim, task_verdict("lib-extra:make"));
+}
+
 // Requirement: A version is counted or refused whole
 
 #[test]

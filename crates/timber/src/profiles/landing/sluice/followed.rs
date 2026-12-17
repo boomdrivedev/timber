@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 
 use timber_conformance::fakes::named;
 use timber_conformance::world::{one_component_declared, FakeWorld, FILE, HOST};
-use timber_core::{follow_publish, publish, After, Provenance, Published, PublishedArtifact};
+use timber_core::{
+    follow_publish, publish, After, Promoted, Provenance, Published, PublishedArtifact,
+};
 use timber_seams::{
     Approvers, AskedOf, Audience, Branch, BuildTask, ChannelId, ChannelName, Check, Claim,
     ClaimKind, ComponentName, Declarations, Ecosystem, Envelope, Link, Made, NamedSigner, Outcome,
@@ -106,12 +108,24 @@ fn beta() -> ChannelId {
     ChannelId::new(None, ChannelName::new("beta"))
 }
 
+/// main's provenance of every artifact, the host's identity standing for
+/// main's CI job, through which a check tells each archive's output.
+fn mains_provenance() -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Provenance,
+        check: None,
+        signers: vec![named(&SignerId::new(HOST))],
+        asked_of: AskedOf::Every,
+        ..verdict_of(X64.1)
+    }
+}
+
 /// The world's head landed with `verdicts`, its archives built at it and
 /// the cache entry of each passing verdict's build pushed; each version
 /// requiring the pool's verdict of each archive's task, as sluice's
-/// `[acceptance]` does; `beta` following each publish, promoted by the
-/// host, whose identity stands for main's CI job.
-fn sluices_landing(verdicts: &[Verdict]) -> FakeWorld {
+/// `[acceptance]` does, beside `more`; `beta` following each publish,
+/// promoted by the host, whose identity stands for main's CI job.
+fn sluices_landing(verdicts: &[Verdict], more: Vec<RequiredClaim>) -> FakeWorld {
     let world = FakeWorld::new();
     world.fakes.policy.declares(sluices_archives());
     let head = world.head.clone();
@@ -121,7 +135,10 @@ fn sluices_landing(verdicts: &[Verdict]) -> FakeWorld {
     world.fakes.policy.require(
         Audience::Acceptance,
         Required::Acceptance {
-            claims: vec![verdict_of(X64.1), verdict_of(ARM64.1)],
+            claims: more
+                .into_iter()
+                .chain([verdict_of(X64.1), verdict_of(ARM64.1)])
+                .collect(),
         },
     );
     let host = named(&SignerId::new(HOST));
@@ -253,7 +270,7 @@ fn a_bundle_carried_beside_another_payload_is_refused() {
 #[test]
 fn a_publish_carries_each_verdict_whole_and_its_link_names_each() {
     let verdicts = landed_verdicts();
-    let world = sluices_landing(&verdicts);
+    let world = sluices_landing(&verdicts, vec![mains_provenance()]);
     let seams = seams(&world);
     let Published::Version {
         index, artifacts, ..
@@ -304,7 +321,7 @@ fn a_publish_carries_each_verdict_whole_and_its_link_names_each() {
 /// lacks.
 #[test]
 fn a_version_whose_archives_carry_no_verdict_is_refused_naming_the_archive_and_the_check() {
-    let world = sluices_landing(&[]);
+    let world = sluices_landing(&[], vec![mains_provenance()]);
     let seams = seams(&world);
     let Published::Version {
         version, artifacts, ..
@@ -328,6 +345,87 @@ fn a_version_whose_archives_carry_no_verdict_is_refused_naming_the_archive_and_t
     assert!(said.contains(artifacts[0].digest.as_str()), "{said}");
     assert!(
         said.contains("lacks verdict of cli:dist-x86_64-linux"),
+        "{said}"
+    );
+}
+
+// Requirement: A verdict of an output's task is asked of that output's
+// artifact alone
+
+/// sluice 0.135.0's version moves to `beta`: each archive is told by
+/// main's counted provenance as its output, and is asked the pool's
+/// verdict of its own task alone, which it carries; the notes, rendered,
+/// are asked no verdict
+/// (the-policy-names-the-artifacts-each-claim-is-asked-of,
+/// each-check-of-a-move-works-out-the-acceptance).
+#[test]
+fn beta_counts_each_archives_own_verdict_and_takes_sluices_version() {
+    let verdicts = landed_verdicts();
+    let world = sluices_landing(&verdicts, vec![mains_provenance()]);
+    let seams = seams(&world);
+    let Published::Version {
+        version,
+        index,
+        artifacts,
+        ..
+    } = published(&world, &seams)
+    else {
+        panic!("the head is a new version")
+    };
+    let Ok(After::Promoted(Promoted::Moved { to, policy, .. })) =
+        followed(&world, &seams, version.as_str())
+    else {
+        panic!("beta did not move")
+    };
+    assert_eq!(to.index, index);
+    // Both Linux verdicts of the pool are among the claims that satisfied
+    // the policy, and so is main's provenance of each archive.
+    for verdict in &verdicts {
+        assert!(
+            policy.claims.contains(&verdict.envelope.digest()),
+            "the verdict of {} did not count",
+            verdict.check
+        );
+    }
+    for artifact in &artifacts {
+        let provenance = world
+            .fakes
+            .store
+            .claims_of(&artifact.digest)
+            .unwrap()
+            .into_iter()
+            .find(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Provenance))
+            .expect("a provenance");
+        assert!(
+            policy.claims.contains(&provenance.digest()),
+            "the provenance of {} did not count",
+            artifact.output
+        );
+    }
+}
+
+/// A policy that asks no provenance tells no archive's output, so each
+/// built artifact, the notes among them, is asked every verdict, as the
+/// stricter reading: the first archive lacks the other's.
+#[test]
+fn with_no_provenance_asked_each_archive_is_asked_every_verdict() {
+    let verdicts = landed_verdicts();
+    let world = sluices_landing(&verdicts, vec![]);
+    let seams = seams(&world);
+    let Published::Version {
+        version, artifacts, ..
+    } = published(&world, &seams)
+    else {
+        panic!("the head is a new version")
+    };
+    let refusal = match followed(&world, &seams, version.as_str()) {
+        Err(SeamError::Refused(refusal)) => refusal,
+        other => panic!("beta was not refused: {other:?}"),
+    };
+    let said = refusal.said.unwrap_or_default();
+    assert!(said.contains(artifacts[0].digest.as_str()), "{said}");
+    assert!(
+        said.contains("lacks verdict of cli:dist-aarch64-linux"),
         "{said}"
     );
 }
