@@ -194,7 +194,7 @@ change's deltas are written already.
     record first".
   - Check: `devenv shell -- moon run core:test-files -- --test core follow::`
     and `devenv shell -- moon run core:test-files -- --test core after::`.
-- [ ] 3.4 Write each later claim and the channel's name in the version's
+- [x] 3.4 Write each later claim and the channel's name in the version's
   store, as design 8 says.
   - `promotion::mirror` attaches each claim of the chain beside its
     `to.index`, in the store that `of_index` gives.

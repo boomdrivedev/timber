@@ -30,7 +30,7 @@ use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved, Read, Required,
-    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
+    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
     IN_TOTO,
 };
 
@@ -40,6 +40,7 @@ use crate::attached;
 use crate::carry;
 use crate::check::{self, Judging, Subject};
 use crate::counted::{self, Counted, Waits};
+use crate::stored;
 use crate::{
     answer_json, channels_at, chosen, declared, follow, policy_at, recorded, Followed, History,
     Landed, Refusing, BOUND,
@@ -356,7 +357,7 @@ fn asking(
                 channel: channel.name.clone(),
                 component: m.component.name.clone(),
                 at,
-                store: mirror(seams.store.as_ref(), seams.drive_store.as_ref(), channel),
+                store: mirror(seams, channel),
                 waits: counted.waits,
             });
         }
@@ -577,7 +578,7 @@ fn recording(
     let claim = seams
         .drive_store
         .append(channel, envelope, promotion.predecessor.as_ref())?;
-    let store = mirror(seams.store.as_ref(), seams.drive_store.as_ref(), channel);
+    let store = mirror(seams, channel);
     Ok(Promoted::Moved {
         channel: promotion.channel,
         component: promotion.component,
@@ -879,7 +880,7 @@ pub(crate) fn moved(
                 channel: channel.name.clone(),
                 component: component.name.clone(),
                 at,
-                store: mirror(seams.store.as_ref(), seams.drive_store.as_ref(), channel),
+                store: mirror(seams, channel),
                 waits: None,
             });
         }
@@ -935,7 +936,7 @@ pub(crate) fn moved(
 
     // The store brought to the promotion chain, its answer beside
     // (a-store-profile-declares-whether-its-names-take-a-condition).
-    let store = mirror(seams.store.as_ref(), seams.drive_store.as_ref(), channel);
+    let store = mirror(seams, channel);
     Ok(Promoted::Moved {
         channel: promotion.channel,
         component: promotion.component,
@@ -1068,28 +1069,34 @@ pub(crate) fn kept(
     })
 }
 
-/// The store brought to `channel`'s chain as the drive store holds it: each
-/// claim of the chain not attached to the index it is about attached,
-/// then the channel's name moved to the head's index from the index the
-/// head moved from, a race lost on it reported and repaired
+/// The stores brought to `channel`'s chain as the drive store holds it:
+/// each claim of the chain not attached to the index it is about attached
+/// there, in the store the index's record names, and in no other
+/// (a-published-version-stays-where-it-was-published,
+/// an-attestation-is-kept-only-beside-its-digest); then the channel's name
+/// moved to the head's index in the store the head's record names, from
+/// the index the head moved from where that version's record names the
+/// same store, and from where that store names it otherwise, a race lost
+/// on it reported and repaired
 /// (a-name-moves-only-from-the-digest-it-is-expected-at,
-/// a-store-profile-declares-whether-its-names-take-a-condition). The
-/// drive store is written nothing, and a chain it answers as last read
-/// writes nothing to the store
+/// a-store-profile-declares-whether-its-names-take-a-condition). A store
+/// that takes no write answers in its own words, naming it, and nothing is
+/// written to another. The drive store is written nothing, and a chain it
+/// answers as last read writes nothing to any store
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-pub fn mirror(
-    store: &dyn Store,
-    drive_store: &dyn DriveStore,
-    channel: &ChannelId,
-) -> SeamResult<Mirrored> {
+pub fn mirror(seams: &Seams, channel: &ChannelId) -> SeamResult<Mirrored> {
+    let drive_store = seams.drive_store.as_ref();
+    let chain = held(drive_store, channel)?;
+    let records = stored::records(seams, &channel.component_name())?;
     let mut attached = Vec::new();
     let mut head = None;
-    for envelope in held(drive_store, channel)? {
+    for envelope in chain {
         let promotion = promotion_of(channel, &envelope)?;
         let digest = envelope.digest();
-        let on = store.claims_of(&promotion.to.index)?;
+        let to = stored::of_index_among(seams, &records, &promotion.to.index)?;
+        let on = to.store().claims_of(&promotion.to.index)?;
         if !on.iter().any(|e| e.digest() == digest) {
-            store.attach(&promotion.to.index, &envelope)?;
+            to.store().attach(&promotion.to.index, &envelope)?;
             attached.push(digest);
         }
         head = Some(promotion);
@@ -1100,14 +1107,20 @@ pub fn mirror(
             format!("chain of {channel}"),
         ));
     };
-    let expected = head.from.as_ref().map(|from| &from.index);
-    let name = follow(
-        store,
-        drive_store,
-        channel,
-        &channel_name(channel),
-        expected,
-    )?;
+    let name = channel_name(channel);
+    let at = stored::of_index_among(seams, &records, &head.to.index)?;
+    let expected = match &head.from {
+        None => None,
+        Some(from) if stored::of_index_among(seams, &records, &from.index)?.name == at.name => {
+            Some(from.index.clone())
+        }
+        Some(_) => match at.store().resolve(&name) {
+            Ok(there) => Some(there),
+            Err(SeamError::Absent(_)) => None,
+            Err(not) => return Err(not),
+        },
+    };
+    let name = follow(at.store(), drive_store, channel, &name, expected.as_ref())?;
     Ok(Mirrored { attached, name })
 }
 

@@ -115,9 +115,21 @@ fn two() -> Two {
 /// [`two`], each publish recorded as made into the store `name`, which
 /// the fakes open as their bound store, where the bytes went.
 fn two_recorded_as(name: &str) -> Two {
+    two_recorded_in(name, name)
+}
+
+/// [`two`], 0.1.0's publish recorded as made into the store `first` and
+/// 0.2.0's into `second`, each of which the fakes open as their bound
+/// store, where the bytes went, until a test binds another.
+fn two_recorded_in(first: &str, second: &str) -> Two {
     let world = World::new();
-    world.fakes.stores.bind(name, world.fakes.store.clone());
-    let recorded = timber_seams::Source::new(Seam::Store, name);
+    for name in [first, second] {
+        world.fakes.stores.bind(name, world.fakes.store.clone());
+    }
+    let (recorded, recorded_second) = (
+        timber_seams::Source::new(Seam::Store, first),
+        timber_seams::Source::new(Seam::Store, second),
+    );
     world.fakes.landing.land(&world.main, &world.start);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
@@ -136,7 +148,7 @@ fn two_recorded_as(name: &str) -> Two {
         ..world.ask_for("lib")
     };
     let at_head = timber_core::Ask {
-        store: recorded,
+        store: recorded_second,
         ..world.ask_for("lib")
     };
     let first = index_of(&world.publish_one(&at_start).unwrap(), "0.1.0");
@@ -2156,14 +2168,11 @@ fn bound_to_second(world: &World, second: &FakeStore) -> timber_seams::Seams {
     seams
 }
 
-/// Whether `store` was asked to read a version to judge it since
-/// `before`: its index, or a version's name resolved. The claims the
-/// store holds beside an index are asked as a later claim is attached,
-/// which is the store's the record names, as a move's own claim's
-/// scenarios say.
+/// Whether `store` was asked to read anything of a version since
+/// `before`: its index or its claims, or a version's name resolved.
 fn read_a_version(store: &FakeStore, before: usize) -> bool {
     store.calls()[before..].iter().any(|c| match c.op {
-        StoreOp::Read => true,
+        StoreOp::Read | StoreOp::ClaimsOf => true,
         StoreOp::Resolve => c.given["name"]
             .as_str()
             .is_some_and(|name| name.contains("-v")),
@@ -2246,4 +2255,129 @@ fn a_move_whose_recorded_store_serves_no_index_is_refused_naming_both_and_record
     assert!(words.contains("first"), "{words}");
     assert!(words.contains(&second.to_string()), "{words}");
     nothing_appended(&world, before, refusals);
+}
+
+// Requirement: A later claim is attached only in its version's store
+// Requirement: A channel's name is moved in the store of its version
+// Requirement: The channel's name in the store is moved after the append
+
+/// The promotion claims `store` holds beside `index`.
+fn promotions_on(store: &FakeStore, index: &Digest) -> Vec<Digest> {
+    match store.claims_of(index) {
+        Ok(_) => claims_of(store, index, ClaimKind::Promotion),
+        Err(_) => vec![],
+    }
+}
+
+#[test]
+fn a_promotions_claim_is_attached_in_its_versions_store_and_no_other() {
+    let Two { world, first, .. } = two_recorded_as("first");
+    let second = FakeStore::named("second");
+    let seams = bound_to_second(&world, &second);
+    let answer = world::person_moves(&seams, &world.history(), &ask(to("0.1.0")), world::CHUCK);
+    let (claim, mirrored) = moved(answer);
+    let mirrored = mirrored.unwrap_or_else(|not| panic!("the mirror answered {not}"));
+    assert_eq!(mirrored.attached, vec![claim.clone()]);
+    assert_eq!(promotions_on(&world.fakes.store, &first), vec![claim]);
+    assert!(
+        second.contents().attached.is_empty(),
+        "second holds a claim: {:?}",
+        second.contents().attached
+    );
+    assert!(second.contents().names.is_empty());
+}
+
+#[test]
+fn a_channel_moved_across_two_stores_is_named_in_each_versions_own() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two_recorded_in("first", "second");
+    let other = copy_of(&world.fakes.store);
+    world.fakes.stores.bind("second", other.clone());
+    let bound = FakeStore::named("bound");
+    let seams = bound_to_second(&world, &bound);
+    let history = world.history();
+    let one = claim_of(world::person_moves(
+        &seams,
+        &history,
+        &ask(to("0.1.0")),
+        world::CHUCK,
+    ));
+    let (two, mirrored) = moved(world::person_moves(
+        &seams,
+        &history,
+        &ask(to("0.2.0")),
+        world::CHUCK,
+    ));
+    let mirrored = mirrored.unwrap_or_else(|not| panic!("the mirror answered {not}"));
+    assert_eq!(mirrored.attached, vec![two.clone()]);
+    let name = channel_name(&stable());
+    assert_eq!(other.resolve(&name), Ok(second.clone()));
+    assert_eq!(world.fakes.store.resolve(&name), Ok(first.clone()));
+    assert_eq!(promotions_on(&world.fakes.store, &first), vec![one]);
+    assert_eq!(promotions_on(&other, &second), vec![two]);
+    assert!(promotions_on(&world.fakes.store, &second).is_empty());
+    assert!(bound.contents().names.is_empty());
+    assert!(bound.contents().attached.is_empty());
+}
+
+#[test]
+fn a_recorded_store_that_takes_no_write_leaves_the_promotion_in_the_chain_with_its_refusal() {
+    let Two { world, first, .. } = two_recorded_as("first");
+    for op in [StoreOp::Attach, StoreOp::Name] {
+        world.fakes.store.fault(
+            op,
+            timber_fakes::Fault::Refused("the store is read-only".into()),
+            timber_fakes::Times::UntilHealed,
+        );
+    }
+    let second = FakeStore::named("second");
+    let seams = bound_to_second(&world, &second);
+    let answer = world::person_moves(&seams, &world.history(), &ask(to("0.1.0")), world::CHUCK);
+    let (claim, mirrored) = moved(answer);
+    match mirrored {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(r.said.as_deref(), Some("the store is read-only"), "{r:?}");
+        }
+        other => panic!("the mirror answered {other:?}"),
+    }
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap();
+    assert_eq!(
+        chain
+            .claims
+            .iter()
+            .map(Envelope::digest)
+            .collect::<Vec<_>>(),
+        vec![claim]
+    );
+    assert!(second.contents().attached.is_empty());
+    world.fakes.store.heal(StoreOp::Attach);
+    assert!(promotions_on(&world.fakes.store, &first).is_empty());
+}
+
+#[test]
+fn an_accounts_drive_with_no_chain_and_an_unbound_store_walks_nothing() {
+    let Two { world, first, .. } = two_recorded_as("first");
+    let unbound = FakeStore::named("unbound");
+    let seams = bound_to_second(&world, &unbound);
+    let answer = world::person_moves(&seams, &world.history(), &ask(to("0.1.0")), world::CHUCK);
+    let (claim, mirrored) = moved(answer);
+    assert!(mirrored.is_ok(), "{mirrored:?}");
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap();
+    assert_eq!(
+        chain
+            .claims
+            .iter()
+            .map(Envelope::digest)
+            .collect::<Vec<_>>(),
+        vec![claim.clone()]
+    );
+    assert!(
+        unbound.calls().iter().all(|c| c.op == StoreOp::Resolve),
+        "the unbound store was asked other than the channel's name: {:?}",
+        unbound.calls()
+    );
+    assert_eq!(promotions_on(&world.fakes.store, &first), vec![claim]);
 }

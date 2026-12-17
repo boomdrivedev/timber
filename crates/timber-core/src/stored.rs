@@ -62,9 +62,19 @@ fn record(
     component: &ComponentName,
     matches: impl Fn(&Publish) -> bool,
 ) -> SeamResult<Option<Publish>> {
+    Ok(records(seams, component)?
+        .into_iter()
+        .rev()
+        .find(|p| matches(p)))
+}
+
+/// Every record of `component` the drive store holds, in the order
+/// recorded; none where it holds none, and the drive store's answer where
+/// it cannot be read. A reader of several versions reads them once.
+pub fn records(seams: &Seams, component: &ComponentName) -> SeamResult<Vec<Publish>> {
     match seams.drive_store.published(Some(component)) {
-        Ok(publishes) => Ok(publishes.into_iter().rev().find(|p| matches(p))),
-        Err(SeamError::Absent(_)) => Ok(None),
+        Ok(publishes) => Ok(publishes),
+        Err(SeamError::Absent(_)) => Ok(Vec::new()),
         Err(not) => Err(not),
     }
 }
@@ -123,8 +133,18 @@ pub fn of_index<'a>(
     component: &ComponentName,
     index: &Digest,
 ) -> SeamResult<Stored<'a>> {
-    match record(seams, component, |p| p.index == *index)? {
-        Some(record) => opened(seams, record),
+    of_index_among(seams, &records(seams, component)?, index)
+}
+
+/// [`of_index`] among `records`, the component's records as [`records`]
+/// read them.
+pub fn of_index_among<'a>(
+    seams: &'a Seams,
+    records: &[Publish],
+    index: &Digest,
+) -> SeamResult<Stored<'a>> {
+    match records.iter().rev().find(|p| p.index == *index) {
+        Some(record) => opened(seams, record.clone()),
         None => Ok(Stored {
             index: index.clone(),
             name: bound(),
