@@ -33,6 +33,7 @@
 //! | [`promotion`](mod@promotion) | a channel the policy lists for its component moved by a promotion the host's signer makes, where the channel's policy names it a promoter, judged under the channel's policy and its binding, held in the promotion chain before the store is written and undone by a promotion back; the store rewritten from the promotion chain; and a channel read from its chain alone | a-claim-counts-only-through-a-signer-the-policy-names, offering-is-never-trusting, a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved, a-channel-moves-only-from-the-version-it-is-at, a-channel-is-its-component-and-its-name, absent-refused-and-unreadable-are-three-answers, a-promotion-is-appended-only-after-its-predecessor-is-the-head, a-store-profile-declares-whether-its-names-take-a-condition, every-act-resolves-a-name-to-a-digest-first, a-name-moves-only-from-the-digest-it-is-expected-at |
 //! | [`after`](mod@after) | an installation's newest report: the reports of it the drive store holds, read apart from counting them, and counted through the signers the policy lets claim a report, the one whose apply came last told first and none older than the first that counts; absent where none counts, saying so where the policy lets no signer report, and unreadable naming the chain, the index or the report that could not be read or told; and each channel an `after` makes that comes after an installation, answered on its own: held naming each installation's newest report where they name two indexes or one cannot be found, refused naming the host's signer and the promoters where the host is none of them, and otherwise moved to the one index by the move a promotion makes, as the gate's own act | offering-is-never-trusting, a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved, a-channel-is-its-component-and-its-name, a-channel-moves-only-from-the-version-it-is-at, an-environment-that-waits-converges-only-by-a-promotion, absent-refused-and-unreadable-are-three-answers, status-reads-what-an-environment-runs-from-its-reports, a-claim-counts-only-through-a-signer-the-policy-names, the-asker-of-a-promotion-is-a-signer-the-gate-verified, a-promotion-is-appended-only-after-its-predecessor-is-the-head, a-listed-signer-that-cannot-be-read-is-unreadable, a-channels-head-is-read-from-its-chain, the-core-starts-nothing-after-an-offer-or-a-landing |
 //! | [`apply`](mod@apply) | one installation the policy declares at the branch's landed head converged on its channel's head, read from the drive store's chain: the target bound for its profile handed that head as desired, nothing applied where it runs it already, and the head's move checked before the target is asked anything, its signer for its kind, where it moves from and the claims its version carries, then the version handed to the target, verified; its report after, and what it ran before, each its own answer; once the report names the index applied, a report claim the host signs attached beside it, made again where the installation's newest report names another index or none and never twice; no name moved and nothing else written | timber-signs-only-what-its-own-party-observed, a-channel-moves-only-from-the-version-it-is-at, a-reconciler-verifies-before-every-apply, the-host-binds-its-seams-in-one-file, every-act-resolves-a-name-to-a-digest-first, every-claim-names-its-revision-and-its-build, absent-refused-and-unreadable-are-three-answers, an-attestation-is-kept-only-beside-its-digest, a-channels-head-is-read-from-its-chain |
+//! | [`actions`](mod@actions) | the one workflow every merge, each deploy the cloud asks for and the deletion of a branch a channel pattern names run, made from the policy at the branch's landed head alone: its triggers from the channel patterns, and each credential an installation applied in CI names, asked of its target, passed on that installation's dispatch alone; nothing written | every-merge-and-each-deploy-runs-one-timber-workflow, timber-runs-in-a-ci-job-by-its-own-action, the-policy-is-read-from-a-landed-revision, each-bolt-moves-an-alpha-channel-of-its-own, timber-keeps-no-credential, every-surface-renders-the-one-cores-answer |
 //!
 //! Every read and the claim take a [`Landed`], which only the landing
 //! seam's yes makes, and answer a `SeamResult`: absent, refused and unreadable
@@ -55,6 +56,7 @@
 //! answer through [`answer_json`]'s one form
 //! (every-surface-renders-the-one-cores-answer).
 
+pub mod actions;
 pub mod after;
 pub mod apply;
 pub mod attached;
@@ -84,6 +86,7 @@ pub mod status;
 pub mod verify;
 pub mod version;
 
+pub use actions::*;
 pub use after::*;
 pub use apply::*;
 pub use cache::*;
