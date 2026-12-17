@@ -347,13 +347,16 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             build,
             outcome: if pass { Outcome::Pass } else { Outcome::Fail },
         }),
-        (output(), build(), prop::collection::vec(build(), 0..3)).prop_map(
-            |(output, build, carried)| Why::Unnamed {
+        (
+            output(),
+            of(word().prop_map(BuildTask::new)),
+            prop::collection::vec(check(), 0..3)
+        )
+            .prop_map(|(output, task, checks)| Why::Unchecked {
                 output,
-                build,
-                carried,
-            }
-        ),
+                task,
+                checks
+            }),
         (component(), output())
             .prop_map(|(component, output)| Why::NoProjection { component, output }),
         (digest(), digest())
