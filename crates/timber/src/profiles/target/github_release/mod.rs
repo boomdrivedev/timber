@@ -71,8 +71,9 @@ mod tests;
 use std::path::PathBuf;
 
 use timber_seams::{
-    version_name, Digest, Head, Held, IndexMeta, Installation, Manifest, RepositoryName, Revision,
-    Running, Seam, SeamError, SeamResult, Source, Store, Target, Verified, Why,
+    version_name, CredentialName, Digest, Head, Held, IndexMeta, Installation, Manifest,
+    RepositoryName, Revision, Running, Seam, SeamError, SeamResult, Source, Store, Target,
+    Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -354,6 +355,13 @@ impl Target for GithubRelease {
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(installation, &self.source)?;
         head()
+    }
+
+    /// The table's `credential`, read as every other operation reads the
+    /// table; no credential is opened.
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(vec![CredentialName::new(table.credential)])
     }
 
     /// The index of the version the release GitHub marks latest is of.
