@@ -46,12 +46,12 @@ where an input of the tasks is not among the component's paths.
 
 ### Requirement: Each Linux archive is built on its own system
 
-`cli:dist-<system>` SHALL build `timber` with cargo, `--release
---locked`, for its system's musl target, in a target folder of its own,
-and pack it alone into `timber-<system>.tar.gz` as the task's output.
-Each task SHALL refuse to run on another system, naming both, and pack
-nothing. Each SHALL fail unless the binary prints its revision line and
-asks for no program interpreter
+`cli:dist-<system>` SHALL build `timber` with `cargo zigbuild`,
+`--release --locked`, for its system's musl target, in a target folder
+of its own, and pack it alone into `timber-<system>.tar.gz` as the
+task's output. Each task SHALL refuse to run on another system, naming
+both, and pack nothing. Each SHALL fail unless the binary prints its
+revision line and asks for no program interpreter
 (`a-timber-release-runs-on-a-runner-with-no-nix@333abd580bb6`).
 
 #### Scenario: Another system
@@ -61,7 +61,7 @@ asks for no program interpreter
 
 #### Scenario: A Linux archive
 
-- **WHEN** `cli:dist-x86_64-linux` runs on an `x86_64` Linux runner
+- **WHEN** `cli:dist-x86_64-linux` runs on an `x86_64` Linux runner that proto alone set up from `.prototools`
 - **THEN** `timber-x86_64-linux.tar.gz` holds `timber` alone, which asks for no program interpreter and whose `timber --version` begins `timber revision ` and the checkout's HEAD
 
 ### Requirement: Main's gate requires the archives, built on the pool
@@ -195,3 +195,23 @@ A step that runs timber by hand is no such push
 
 - **WHEN** the push ran timber 0.18.0 through `timber-action/push@v1`, the `publish` job runs timber v0.16.1, and the publish renders no cache entry of `timber-x86_64-linux.tar.gz`'s build from the store
 - **THEN** the publish refuses the version whole, naming the output and its build, and claims, packs and names nothing (`a-version-with-one-refused-artifact-is-refused-whole@9f2e272be4b5`; the conformance case "an entry missing from the store")
+
+### Requirement: The Linux archives link with the tree's zig
+
+`cli:dist-<system>` SHALL compile the C code of timber's crates and link
+the binary with the zig and cargo-zigbuild that `.prototools` pins, on
+a host and on a pool set up by proto alike, and SHALL fail, naming both
+releases, where the zig or the cargo-zigbuild it runs is another
+release. The devenv shell SHALL give no C compiler of its own for the
+archives
+(`the-linux-archives-build-with-zig-from-the-trees-pins@abbffdfad5ef`).
+
+#### Scenario: A zig other than the pin
+
+- **WHEN** the zig that `dist.sh` runs answers a release other than the one `.prototools` pins
+- **THEN** it exits non-zero, naming both releases, and builds nothing
+
+#### Scenario: The shell's tools
+
+- **WHEN** `moon run root:toolchain` runs in the devenv shell
+- **THEN** it names zig and cargo-zigbuild at their `.prototools` pins, and fails naming the tool where either is another release

@@ -556,7 +556,10 @@ fn counts(out: &mut dyn Write, counts: &InstallationCounts) -> io::Result<()> {
 /// runs with when it converged, what it should run, what its channel
 /// moves on, what runs its apply where it names one, `applied by` then
 /// `ci`, `kind` or `schedule` and the name
-/// (an-apply-runs-wherever-the-operator-binds-it), and where its reports
+/// (an-apply-runs-wherever-the-operator-binds-it), its setup where it
+/// names one, `setup` then the names in the order of their install joined
+/// by `, `, and nothing of it where it names none
+/// (an-installation-applied-in-ci-names-its-setup), and where its reports
 /// were read from the host's copy, when they were fetched; then, beneath, the store's words, each answer given
 /// in place of one of those with its source's words, once where several
 /// are one answer, and the notes of every version between
@@ -620,6 +623,10 @@ fn installation(
             AppliedBy::Kind(name) => format!("applied by kind {name}"),
             AppliedBy::Schedule(name) => format!("applied by schedule {name}"),
         });
+    }
+    if !installation.setup.is_empty() {
+        let names: Vec<&str> = installation.setup.iter().map(|s| s.as_str()).collect();
+        parts.push(format!("setup {}", names.join(", ")));
     }
     let kept = match &installation.runs {
         Ok(runs) => match &runs.read {

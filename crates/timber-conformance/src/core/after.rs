@@ -175,6 +175,7 @@ fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool) {
                 definition: None,
             }),
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: AgentRules::default(),
         },

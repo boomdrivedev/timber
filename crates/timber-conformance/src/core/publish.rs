@@ -1706,6 +1706,7 @@ fn srv() -> DeclaredInstallation {
         approvers: vec![],
         target: None,
         applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: vec![],
         address: None,
         agents: AgentRules::default(),
     }
