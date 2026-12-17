@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 137,
+  "branch": "bolt/a-publish-runs-no-build-tool",
+  "head": "b728271d73fa69ce967b25beec2374575e4c31e7",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T19:27:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 4,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "check-release-cases.sh",
+      "check-release.sh",
+      "openspec/specs/releases/spec.md",
+      "openspec/specs/seam-contracts/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-16135fcd9eb76f545335d351f3d4b6a7-e272b09a35649607-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T19:28:10Z"
+  }
+}

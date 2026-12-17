@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 91,
+  "branch": "bolt/a-publish-runs-no-build-tool",
+  "head": "fb5a6b1725c8fb96f471fbd8777295ae35401750",
+  "from": {
+    "agent": "change/timbers-own-publish-runs-the-timber-it-landed",
+    "worktree": "change/timbers-own-publish-runs-the-timber-it-landed",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-own-publish-runs-the-timber-it-landed",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-16T05:10:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b05fdce65a9eb830856a0dac590f04a6be989d27",
+    "on": "def3e451ee3b89fefba56f5ef8a7e1695b7bcd76",
+    "submissions": [
+      91
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b95c2c964fe6b8fe1c3512e4af254655e0ad24ec",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 138000,
+  "span": "00-c83a805e117775e35d38e407a1b04be9-81433e4642ab6202-01"
+}

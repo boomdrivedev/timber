@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 103,
+  "branch": "bolt/a-publish-runs-no-build-tool",
+  "head": "a95e3e9c8c27752e5467c3b9301a95756b8405a9",
+  "from": {
+    "agent": "fix/a-publish-runs-no-build-tool-3",
+    "worktree": "fix/a-publish-runs-no-build-tool-3",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--a-publish-runs-no-build-tool-3",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T16:15:12Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9420a558f638956a9cfb1513cfea615a2e9c4358",
+    "on": "b95c2c964fe6b8fe1c3512e4af254655e0ad24ec",
+    "submissions": [
+      103
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b244afa926af858f030495eee63aa3cc857df422",
+  "drive": "local",
+  "under_test_ms": 103000,
+  "span": "00-c670f8afc95992c793bb77981913b1d8-9f22fe91676493e5-01"
+}

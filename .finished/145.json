@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 145,
+  "branch": "bolt/a-publish-runs-no-build-tool",
+  "head": "ac03380445b28d6f45efd62322278d26cbc6612c",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T20:12:32Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 5,
+  "state": "landed",
+  "tested": {
+    "combination": "c6ac2395f87c7bd0c1292013528ed3f4cd1d4ec9",
+    "on": "ac9ecfa3d9afc8e81d43aae5c6c9473c477ef313",
+    "submissions": [
+      145
+    ]
+  },
+  "result": "passed",
+  "landed_as": "74d142664bfcc6c019e0e9a8bc0863559631a79f",
+  "under_test_ms": 184000,
+  "span": "00-a945c8855f3912a7734905e2806028c3-d7680bb867ce563f-01"
+}
