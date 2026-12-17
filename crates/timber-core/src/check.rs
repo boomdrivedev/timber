@@ -606,6 +606,64 @@ pub fn judge(
     Ok((judging, count))
 }
 
+/// A version found for a move: its index and the store it is read in, as
+/// its record names them ([`stored`]), its version, and its tag's revision,
+/// landed.
+pub struct Located<'a> {
+    pub stored: Stored<'a>,
+    pub version: Version,
+    pub revision: Revision,
+}
+
+/// What `asked` names found, reading nothing of the version itself: its
+/// index and store taken from its record, by its version where it is
+/// named and by its index otherwise, and where no record names it, its
+/// name resolved in the bound store, absent naming its tag where the
+/// store holds none, or the index as given
+/// (every-act-resolves-a-name-to-a-digest-first,
+/// a-published-version-stays-where-it-was-published); then its tag's
+/// revision found from the head and landed on the branch, refused naming
+/// both otherwise (publish-refuses-a-revision-that-has-not-landed).
+pub fn locate<'a>(
+    seams: &'a Seams,
+    history: &History,
+    asked: &Asked<'_>,
+) -> SeamResult<Located<'a>> {
+    let Asked {
+        branch,
+        at_head,
+        component,
+        subject,
+        ..
+    } = *asked;
+    let version = match subject {
+        Subject::Named(version) | Subject::At(Moved { version, .. }) => version,
+    };
+    let tag = format!("{}{}", component.prefix, version);
+    let stored = match subject {
+        Subject::Named(version) => stored::of_version(seams, component, version)?,
+        Subject::At(moved) => stored::of_index(seams, &component.name, &moved.index)?,
+    };
+    let head = at_head.revision();
+    let revision = history
+        .tags(at_head, &component.prefix)?
+        .into_iter()
+        .find(|t| t.name == tag)
+        .map(|t| t.revision)
+        .ok_or_else(|| {
+            SeamError::absent(
+                &Source::history(LOCAL),
+                format!("tag {tag} reached from {head}"),
+            )
+        })?;
+    Landed::check(seams.landing.as_ref(), branch, &revision)?;
+    Ok(Located {
+        stored,
+        version: version.clone(),
+        revision,
+    })
+}
+
 impl Judging {
     /// What `asked` names read for judging at its landed head: the
     /// version's index taken from its record first, the version by its
@@ -625,35 +683,19 @@ impl Judging {
     /// claims attached to it and to each artifact, and each artifact's
     /// making, told once. No artifact's bytes are read.
     pub fn read(seams: &Seams, history: &History, asked: &Asked<'_>) -> SeamResult<Judging> {
+        let Located {
+            stored,
+            version,
+            revision,
+        } = locate(seams, history, asked)?;
         let Asked {
-            branch,
             at_head,
             component,
-            subject,
             counted,
+            ..
         } = *asked;
-        let version = match subject {
-            Subject::Named(version) | Subject::At(Moved { version, .. }) => version,
-        };
-        let tag = format!("{}{}", component.prefix, version);
-        let stored = match subject {
-            Subject::Named(version) => stored::of_version(seams, component, version)?,
-            Subject::At(moved) => stored::of_index(seams, &component.name, &moved.index)?,
-        };
         let index = stored.index.clone();
         let head = at_head.revision();
-        let revision = history
-            .tags(at_head, &component.prefix)?
-            .into_iter()
-            .find(|t| t.name == tag)
-            .map(|t| t.revision)
-            .ok_or_else(|| {
-                SeamError::absent(
-                    &Source::history(LOCAL),
-                    format!("tag {tag} reached from {head}"),
-                )
-            })?;
-        Landed::check(seams.landing.as_ref(), branch, &revision)?;
         let each_version = match policy_at(seams.policy.as_ref(), at_head, &Audience::Acceptance) {
             Ok(required) => required.claims().to_vec(),
             Err(SeamError::Absent(_)) => Vec::new(),
@@ -682,7 +724,7 @@ impl Judging {
         }
         Ok(Judging {
             component: component.name.clone(),
-            version: version.clone(),
+            version,
             revision,
             index,
             store: stored.name.clone(),

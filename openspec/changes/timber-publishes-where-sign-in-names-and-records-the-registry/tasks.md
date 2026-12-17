@@ -178,7 +178,7 @@ change's deltas are written already.
       version refuses it".
   - Check: `devenv shell -- moon run core:test-files -- --test core check::`
     and `devenv shell -- moon run core:test-files -- --test core promotion::`.
-- [ ] 3.3 Read through `stored` in the policy's moves: `follow` with a
+- [x] 3.3 Read through `stored` in the policy's moves: `follow` with a
   version, and `after`, the move on reports.
   - Each takes its version's index and store from its record.
   - A store that does not serve the index refuses the channel's move
