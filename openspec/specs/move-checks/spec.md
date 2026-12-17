@@ -836,13 +836,13 @@ report, a move back or a failed apply another host recorded
 
 ### Requirement: A verdict of an output's task is asked of that output's artifact alone
 
-A check SHALL tell each artifact's output from the provenance that
-tells it built (29). A required verdict whose check is the task that
-the build declarations at the landed head name for an output SHALL be
-asked of the artifacts told as that output alone. Where no artifact is
-told as that output, it SHALL be asked of each built artifact. Every
-other required claim SHALL be asked as before
-(`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+A check SHALL tell an artifact's output where each counted provenance
+of it that names a build names that one output (29). A required verdict
+whose check is the task the policy names for outputs SHALL be asked of
+their artifacts and of each built artifact told as no output it
+declares; where one of them has no artifact told as it, of each built
+artifact. It SHALL count for a told artifact only in the provenances
+that told it (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
 
 #### Scenario: Each output's own task
 
@@ -858,6 +858,26 @@ other required claim SHALL be asked as before
 
 - **WHEN** the declarations at the head name a third output of `lib`, `lib-extra`, made by `lib-extra:make`, and a channel requires that task's verdict
 - **THEN** the move is refused naming the first output and the verdict of `lib-extra:make`
+
+#### Scenario: A task of two outputs, one lacking
+
+- **WHEN** the declarations at the head name a third output of `lib`, `lib-extra`, made by `lib-pack:make`, and the claims each version requires are provenance from `host` and the verdicts of both tasks
+- **THEN** the move is refused naming `lib-docs`'s artifact and the verdict of `lib-pack:make`
+
+#### Scenario: An output the policy does not declare
+
+- **WHEN** the declarations at the head name `lib-pack` alone as `lib`'s output, and the claims each version requires are provenance from `host` and the verdict of `lib-pack:make`
+- **THEN** the move is refused naming `lib-docs`'s artifact and the verdict of `lib-pack:make`
+
+#### Scenario: Two provenances that name different outputs
+
+- **WHEN** `lib-pack`'s artifact carries a second provenance from `host` that names `lib-docs` and carries no verdict, and the claims each version requires are provenance from `host` and the verdicts of both tasks
+- **THEN** the move is refused naming `lib-pack`'s artifact and the verdict of `lib-docs:make`
+
+#### Scenario: A verdict carried in another provenance
+
+- **WHEN** `lib-pack`'s own provenance carries its task's verdict from a signer the policy does not name, and a provenance from `mallory` on each artifact carries the landing's verdict of `lib-pack:make` on another build
+- **THEN** the move is refused naming `lib-pack`'s artifact and the verdict of `lib-pack:make`
 
 #### Scenario: sluice 0.135.0 moves to beta
 

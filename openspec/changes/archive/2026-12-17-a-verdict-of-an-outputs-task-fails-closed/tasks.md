@@ -22,7 +22,7 @@ on boomdrive-design's review of 2026-12-17, and proposes no other claim.
 ## 4. The change
 
 - [x] 4.1 Validate the change. Check: `devenv shell -- openspec validate a-verdict-of-an-outputs-task-fails-closed --strict` and `devenv shell -- moon run root:changes`.
-- [ ] 4.2 Archive the change with `openspec archive a-verdict-of-an-outputs-task-fails-closed`. Check: `devenv shell -- moon run root:specs`.
+- [x] 4.2 Archive the change with `openspec archive a-verdict-of-an-outputs-task-fails-closed`. Check: `devenv shell -- moon run root:specs`.
 
 ## 5. The gate
 
