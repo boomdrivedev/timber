@@ -11,7 +11,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use timber_core::{answer_json, overview, status, OverviewAsk, StatusAsk, NOTES};
+use timber_core::{answer_json, overview, OverviewAsk, NOTES};
 use timber_seams::{
     AskedOf, Audience, Branch, Check, ClaimKind, Digest, Held, Manifest, NamedSigner, Required,
     RequiredClaim, Revision, SeamError, SignerId, Store, Version,
@@ -176,15 +176,20 @@ fn the_command_line_answers_what_the_core_answers(surface: &dyn Surface) {
         "verify's answer names no provenance or verdict as the statement does: {kinds:?}"
     );
 
-    alike(
-        surface,
-        &Question::Status,
-        answer_json(&status(
-            &world.fakes.drive_store,
-            &world.history(),
-            &StatusAsk::default(),
-        )),
+    // The record's part of the whole of status, each version with the
+    // installations that run it, as the command line answers it
+    // (a-follow-carries-where-the-publisher-runs-each-version).
+    let whole = overview(
+        &world.seams(),
+        &world.history(),
+        &OverviewAsk {
+            branch: world.main.clone(),
+            component: None,
+            revision: None,
+            at: now(),
+        },
     );
+    alike(surface, &Question::Status, answer_json(&whole.published));
 }
 
 fn now() -> u64 {

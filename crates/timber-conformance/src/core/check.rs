@@ -23,7 +23,7 @@ use timber_seams::{
     SeamError, SeamResult, Seams, Signer, SignerId, Store, Version, Why,
 };
 
-use crate::core::publish::{one, version_of, VERSION};
+use crate::core::publish::{one, tasks_passed, version_of, VERSION};
 use crate::world::{build_of, FakeWorld, HOST, LANDING, POLICY};
 use crate::{ok, Scenario};
 
@@ -269,7 +269,9 @@ pub(crate) fn offered_with(
 
 /// [`offered_with`], the version published by `by`, which signs as
 /// main's CI job in a run on `main` ([`FakeWorld::in_run`]); the host's
-/// signer holds the host's identity again after.
+/// signer holds the host's identity again after. Each output's task's
+/// passing verdict is landed after `verdicts`, which a publish restores
+/// the output by.
 pub(crate) fn offered_by(
     world: &FakeWorld,
     by: &str,
@@ -277,7 +279,8 @@ pub(crate) fn offered_by(
     verdicts: impl Fn(&Revision) -> Vec<timber_seams::Verdict>,
 ) -> Published {
     let revision = world.land_policy(POLICY);
-    let verdicts = verdicts(&revision);
+    let mut verdicts = verdicts(&revision);
+    verdicts.extend(tasks_passed(world, &revision));
     world.land(&revision, &verdicts);
     world.pushed(&verdicts);
     world.outputs(
@@ -1071,6 +1074,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
                 definition: None,
             }),
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: timber_seams::AgentRules::default(),
         },
@@ -1285,6 +1289,7 @@ fn applied_at(
                 definition: None,
             }),
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: timber_seams::AgentRules::default(),
         },
@@ -1978,6 +1983,7 @@ pub(crate) fn staging_on_beta(world: &FakeWorld) {
             approvers: vec![],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: timber_seams::AgentRules::default(),
         },

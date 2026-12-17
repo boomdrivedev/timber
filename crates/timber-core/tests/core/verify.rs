@@ -49,8 +49,9 @@ fn acceptance() -> Required {
     }
 }
 
-/// A world whose `lib` was published at its head with two verdicts of
-/// the landing's on each output's build, under the acceptance policy.
+/// A world whose `lib` was published at its head with three verdicts of
+/// the landing's on each output's build, `test`, `lint` and its task's,
+/// under the acceptance policy.
 fn published() -> (World, Published) {
     let world = World::new();
     for o in ["lib-pack", "lib-docs"] {
@@ -58,6 +59,7 @@ fn published() -> (World, Published) {
         world.verdict("test", &build, Outcome::Pass, LANDING);
         world.verdict("lint", &build, Outcome::Pass, LANDING);
     }
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
     world
         .fakes
         .policy
@@ -244,7 +246,11 @@ fn a_provenance_and_its_carried_verdicts_are_told_by_their_signers() {
     assert_eq!(notes.made_by, Some(SignerId::new(HOST)));
     assert!(notes.counts && !notes.expired);
     let carried = carried(&verified);
-    assert_eq!(carried.len(), 4);
+    assert_eq!(
+        carried.len(),
+        6,
+        "test, lint and the task's, of each output"
+    );
     for told in &carried {
         assert_eq!(told.made_by, Some(SignerId::new(LANDING)));
         assert_eq!(told.kind, Some(ClaimKind::Verdict));

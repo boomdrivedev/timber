@@ -16,7 +16,7 @@ use timber_seams::{
     SeamError, SeamResult, SignerId, Store, Verdict,
 };
 
-use crate::core::publish::{one, passing, version_of, TAG, VERSION};
+use crate::core::publish::{one, passing_with, tasks_passed, version_of, TAG, VERSION};
 use crate::fixture::POLICY_FILE;
 use crate::world::{build_of, FakeWorld, Write, HOST, LANDING, POLICY};
 use crate::{ok, Scenario};
@@ -116,10 +116,10 @@ fn acceptance() -> Required {
     }
 }
 
-/// The head published with the landing's passing verdicts, under the
-/// acceptance policy.
+/// The head published with the landing's passing verdicts of `test` and
+/// of each output's task, under the acceptance policy.
 fn published(world: &FakeWorld) -> Published {
-    passing(world, &world.head);
+    passing_with(world, &world.head, &["test"]);
     world
         .fakes
         .policy
@@ -160,6 +160,7 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
     ];
     let mut verdicts: Vec<Verdict> = landing.to_vec();
     verdicts.push(stranger.clone());
+    verdicts.extend(tasks_passed(world, head));
     world.land(head, &verdicts);
     world.pushed(&verdicts);
     world.outputs(head, &[("site", Outcome::Pass), ("server", Outcome::Pass)]);
@@ -455,7 +456,11 @@ fn a_signer_beyond_its_reach(world: &FakeWorld) {
         },
     );
     let verdicts = carried(&verified(world));
-    assert_eq!(verdicts.len(), 2, "{verdicts:?}");
+    assert_eq!(
+        verdicts.len(),
+        4,
+        "test's and the task's of each output: {verdicts:?}"
+    );
     for told in &verdicts {
         assert_eq!(told.made_by, Some(SignerId::new(LANDING)), "{told:?}");
         assert!(
@@ -475,7 +480,11 @@ fn a_signer_beyond_its_reach(world: &FakeWorld) {
         },
     );
     for told in &carried(&verified(world)) {
-        assert_eq!(told.check, Some(Check::new("test")));
+        let check = told.check.as_ref().map(Check::as_str);
+        assert!(
+            matches!(check, Some("test" | "site:make" | "server:make")),
+            "{told:?}"
+        );
         assert_eq!(told.made_by, Some(SignerId::new(LANDING)), "{told:?}");
         assert!(
             !told.counts,

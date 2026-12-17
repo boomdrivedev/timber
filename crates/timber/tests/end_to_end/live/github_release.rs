@@ -7,20 +7,34 @@
 //! the one the tree pins, `TIMBER_TOOLS_GH_CLI`, never the `gh` on a
 //! person's path.
 //!
-//! The repository is cloned into the test's directory with the host's own
-//! git credential, and three versions, A, B and C, of one component are
-//! published from three commits on a branch of the run's own, through
-//! the core over the fakes' build and the file projection: each with its
-//! notes and the outputs `timber-proof-a.txt` and `timber-proof-b.txt`,
-//! C's `-b` of other bytes. Each publish pushes its tag to the
-//! repository. The target group runs over the profile; then A, B and A
+//! Each test clones the repository into its own directory with the host's
+//! own git credential, and publishes five versions, A to E, of one
+//! component from five commits on a branch of the run's own, through the
+//! core over the fakes' build and the file projection: each with its notes
+//! and the outputs `timber-proof-a.txt` and `timber-proof-b.txt`, the `-b`
+//! of C, D and E of other bytes. Each publish pushes its tag to the
+//! repository.
+//!
+//! The first test runs the target group over the profile; then A, B and A
 //! again are applied, each release's text, assets, digests and draft
 //! state, the release GitHub marks latest, current and report checked
 //! after each, and the second apply of A uploading nothing. A draft of
 //! C's tag is made with `gh`, as an apply that stopped after its draft
 //! leaves it, and C applied: C's tag has one release, published, latest,
-//! holding both assets. Every release, tag and branch the run made is
-//! removed at its end, through `gh` itself, whatever it answered.
+//! holding both assets.
+//!
+//! The second applies D, E and D again through an installation whose
+//! table sets `draft = true`, as a GitHub Action's release is held. After
+//! each, the release is still a draft, `v0` names the applied version's
+//! commit, current answers its index, and report its index and its
+//! release's `updated_at`. A person's publish of A, not marked latest, is
+//! made with `gh`, and A applied through the same table: A stays
+//! published, and `v0` names its commit. No draft apply marks a release
+//! latest, so the first test's checks of it hold beside the second.
+//!
+//! Every release, tag and branch a run made is removed at its end, and
+//! `v0` where an apply of the run set it, at one of the run's commits,
+//! through `gh` itself, whatever the run answered.
 //!
 //! Its token is a file a person makes, so it runs by hand under
 //! `check-github-release` and in no gate task
@@ -73,6 +87,10 @@ const NO_TOKEN: &str = "timber-proof-no-token";
 
 /// The identity the publishes sign as.
 const HOST: &str = "host";
+
+/// The major version tag a draft table's apply sets, each version being
+/// 0.x.
+const MAJOR: &str = "v0";
 
 /// The repository the host names, and the token's file; a panic naming
 /// the setting where it names none.
@@ -187,23 +205,24 @@ impl Store for Aliased {
     }
 }
 
-/// One version published: as the core verified it, its notes, and each
-/// output's bytes.
+/// One version published: as the core verified it, the commit it was
+/// published from, its notes, and each output's bytes.
 struct Made {
     verified: Verified,
+    revision: Revision,
     notes: String,
     outputs: Vec<(&'static str, Vec<u8>)>,
 }
 
 /// The repository the run stands on: the setting and its token, the
-/// clone, the three versions published, the target, and the branch and
+/// clone, the five versions published, the target, and the branch and
 /// tags the run made, removed with their releases when it is dropped.
 struct Proof {
     dir: TempDir,
     setting: Setting,
     token: String,
     branch: String,
-    versions: [Made; 3],
+    versions: [Made; 5],
     store: Aliased,
     target: GithubRelease,
     /// The versions the group's rig hands out in turn, A first.
@@ -243,7 +262,10 @@ impl Proof {
             aliases: Rc::default(),
         };
         let mut published = Vec::new();
-        for (n, b) in ["one", "one", "two"].into_iter().enumerate() {
+        for (n, b) in ["one", "one", "two", "three", "four"]
+            .into_iter()
+            .enumerate()
+        {
             published.push(Proof::publish(
                 &fakes,
                 &clone,
@@ -254,7 +276,7 @@ impl Proof {
                 dir.path(),
             ));
         }
-        let versions: [Made; 3] = published.try_into().ok().unwrap();
+        let versions: [Made; 5] = published.try_into().ok().unwrap();
 
         let credentials = Credentials {
             file: dir.path().join("config.toml"),
@@ -382,7 +404,7 @@ impl Proof {
         let history = History::open(clone).expect("the clone opens");
         let ask = Ask {
             branch,
-            revision,
+            revision: revision.clone(),
             component: Some(ComponentName::new(COMPONENT)),
             signer: SignerId::new(HOST),
             store: Source::new(Seam::Store, timber_fakes::PROFILE),
@@ -407,6 +429,7 @@ impl Proof {
         let notes = notes(&fakes.store, &verified);
         Made {
             verified,
+            revision,
             notes,
             outputs,
         }
@@ -529,6 +552,101 @@ impl Proof {
         }
     }
 
+    /// The installation `name`, following the component's channel, a
+    /// GitHub Action's release carrying both outputs: its table sets
+    /// `draft = true`.
+    fn draft_installation(&self, name: &str) -> Installation {
+        let mut installation = self.installation(name, CREDENTIAL);
+        installation.settings["draft"] = json!(true);
+        installation
+    }
+
+    /// The commit [`MAJOR`] names in the repository, none where GitHub
+    /// holds no such tag, or `gh`'s words where it cannot say.
+    fn major_commit(&self) -> Result<Option<String>, String> {
+        let path = format!("repos/{}/git/ref/tags/{MAJOR}", self.setting.repository);
+        let ran = self
+            .try_gh(&["api", "--hostname", "github.com", &path])
+            .map_err(|e| e.to_string())?;
+        if !ran.status.success() {
+            let words = String::from_utf8_lossy(&ran.stderr).into_owned();
+            return match words.contains("Not Found (HTTP 404)") {
+                true => Ok(None),
+                false => Err(words),
+            };
+        }
+        let referred: Value = serde_json::from_slice(&ran.stdout).map_err(|e| e.to_string())?;
+        Ok(referred["object"]["sha"].as_str().map(str::to_string))
+    }
+
+    /// When GitHub says `tag`'s release, a draft or published, was last
+    /// updated, from the list of the repository's releases.
+    fn updated_at(&self, tag: &str) -> String {
+        let path = format!("repos/{}/releases?per_page=100", self.setting.repository);
+        let filter = format!(".[] | select(.tag_name == \"{tag}\") | .updated_at");
+        let args = [
+            "api",
+            "--hostname",
+            "github.com",
+            "--paginate",
+            &path,
+            "--jq",
+            &filter,
+        ];
+        let ran = self.gh(&args);
+        assert!(
+            ran.status.success(),
+            "the releases of {tag}: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        String::from_utf8_lossy(&ran.stdout).trim().to_string()
+    }
+
+    /// Version `n`'s release, applied through a draft table, is a draft
+    /// where `draft` and published otherwise, as it was before, titled by
+    /// its tag, its text the version's notes, holding each output under
+    /// its name; [`MAJOR`] names the version's commit; current answers its
+    /// index, and report its index and its release's `updated_at`.
+    fn kept(&self, installation: &Installation, n: usize, draft: bool, after: &str) {
+        let version = &self.versions[n];
+        let tag = version.verified.tag();
+        let release = self.release(tag);
+        assert_eq!(release["isDraft"], draft, "{after}: {release}");
+        assert_eq!(release["isPrerelease"], false, "{after}: {release}");
+        assert_eq!(release["name"], tag, "{after}: {release}");
+        let body = release["body"].as_str().unwrap().replace("\r\n", "\n");
+        assert_eq!(body.trim_end(), version.notes.trim_end(), "{after}");
+        let assets = release["assets"].as_array().unwrap();
+        for (output, bytes) in &version.outputs {
+            let asset = assets
+                .iter()
+                .find(|a| a["name"] == *output)
+                .unwrap_or_else(|| panic!("{after}: the release holds no {output}: {release}"));
+            assert_eq!(
+                asset["digest"],
+                Digest::of(bytes).as_str(),
+                "{after}: {asset}"
+            );
+        }
+        assert_eq!(
+            self.major_commit(),
+            Ok(Some(version.revision.to_string())),
+            "{after}: {MAJOR}"
+        );
+        let index = version.verified.index();
+        assert_eq!(
+            self.target.current(installation),
+            Ok(index.clone()),
+            "{after}"
+        );
+        let running = self
+            .target
+            .report(installation)
+            .unwrap_or_else(|not| panic!("report after {after}: {not:?}"));
+        assert_eq!(&running.digest, index, "{after}");
+        assert_eq!(running.converged_at, self.updated_at(tag), "{after}");
+    }
+
     /// The store names version `n` at `digest`, as the suite hands it.
     fn named_at(&self, n: usize, digest: &Digest) {
         let verified = &self.versions[n].verified;
@@ -592,8 +710,9 @@ fn notes(store: &FakeStore, verified: &Verified) -> String {
 }
 
 impl Drop for Proof {
-    /// Every release, tag and branch the run made removed, through `gh`
-    /// itself, whatever the run answered.
+    /// Every release, tag and branch the run made removed, and [`MAJOR`]
+    /// where an apply of the run set it, at one of the run's commits,
+    /// through `gh` itself, whatever the run answered.
     fn drop(&mut self) {
         let repo = self.repo();
         let repository = self.setting.repository.to_string();
@@ -614,6 +733,22 @@ impl Drop for Proof {
                 &path,
                 &["api", "--hostname", "github.com", "-X", "DELETE", &path],
             );
+        }
+        let ours: Vec<String> = self
+            .versions
+            .iter()
+            .map(|m| m.revision.to_string())
+            .collect();
+        match self.major_commit() {
+            Ok(Some(commit)) if ours.contains(&commit) => {
+                let path = format!("repos/{repository}/git/refs/tags/{MAJOR}");
+                self.removed(
+                    &path,
+                    &["api", "--hostname", "github.com", "-X", "DELETE", &path],
+                );
+            }
+            Ok(_) => {}
+            Err(words) => eprintln!("{MAJOR} was not read: {words}"),
         }
         let path = format!("repos/{repository}/git/refs/heads/{}", self.branch);
         self.removed(
@@ -775,4 +910,55 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
         Ok(1),
         "C's tag has another release"
     );
+}
+
+#[test]
+fn a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published() {
+    let proof = Proof::new();
+    for made in &proof.versions {
+        let version = made.verified.version();
+        let major = semver::Version::parse(version.as_str())
+            .unwrap_or_else(|e| panic!("version {version}: {e}"))
+            .major;
+        assert_eq!(format!("v{major}"), MAJOR, "version {version}");
+    }
+
+    let installation = proof.draft_installation("action");
+    for (step, n) in [3, 4, 3].into_iter().enumerate() {
+        let version = &proof.versions[n].verified;
+        let named = format!("draft apply {} of {}", step + 1, version.version());
+        proof
+            .target
+            .apply(&installation, version)
+            .unwrap_or_else(|not| panic!("{named}: {not:?}"));
+        proof.kept(&installation, n, true, &named);
+    }
+
+    // A, which a person published and did not mark latest, applied through
+    // the draft table, stays published.
+    let a = &proof.versions[0].verified;
+    let made = proof.gh(&[
+        "release",
+        "create",
+        a.tag(),
+        "--repo",
+        &proof.repo(),
+        "--verify-tag",
+        "--title",
+        a.tag(),
+        "--notes",
+        "published by a person",
+        "--latest=false",
+    ]);
+    assert!(
+        made.status.success(),
+        "the release of {}: {}",
+        a.tag(),
+        String::from_utf8_lossy(&made.stderr)
+    );
+    proof
+        .target
+        .apply(&installation, a)
+        .unwrap_or_else(|not| panic!("the draft apply of A: {not:?}"));
+    proof.kept(&installation, 0, false, "the draft apply of A, published");
 }

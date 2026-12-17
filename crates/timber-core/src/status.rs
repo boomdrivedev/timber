@@ -57,7 +57,8 @@ use serde_json::json;
 use timber_seams::{
     AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
     DeclaredInstallation, Digest, DriveStore, InstallationName, NamedSigner, Publish, Read,
-    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Team, Version,
+    Revision, Seam, SeamError, SeamResult, Seams, SetupName, SignerId, Source, StoreSync, Team,
+    Version,
 };
 
 use crate::{
@@ -702,14 +703,17 @@ pub struct Installations {
 
 /// One installation as status shows it: its name, its component, the
 /// channel it follows, whether it waits and on whom, what its channel
-/// moves on, what runs its apply, what it should run, what it runs, its
+/// moves on, what runs its apply, its setup, what it should run, what it runs, its
 /// state and, where it is behind, the versions between, each its own
 /// answer (an-environment-that-waits-converges-only-by-a-promotion,
 /// status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool). What runs
 /// its apply is copied from the policy's declared installation and read
 /// from nothing else, none where it names none; status reaches nothing it
-/// names (an-apply-runs-wherever-the-operator-binds-it).
+/// names (an-apply-runs-wherever-the-operator-binds-it). Its setup, the
+/// names in the order of their install, is read from the policy alone,
+/// none where it names none; status installs and reaches nothing it names
+/// (an-installation-applied-in-ci-names-its-setup).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct InstallationStatus {
     pub installation: InstallationName,
@@ -721,6 +725,8 @@ pub struct InstallationStatus {
     pub moves_on: Option<MovesOn>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub setup: Vec<SetupName>,
     #[serde(serialize_with = "one_answer")]
     pub should: SeamResult<HeadAt>,
     #[serde(serialize_with = "one_answer")]
@@ -945,6 +951,7 @@ fn installation(
         approvers: declared.approvers.clone(),
         moves_on,
         applied_by: declared.applied_by.clone(),
+        setup: declared.setup.clone(),
         should,
         runs,
         state,

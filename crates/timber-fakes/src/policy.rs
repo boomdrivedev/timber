@@ -6,9 +6,9 @@
 //! which channels are auto and which manual, which come after
 //! installations and the soak time each names, each required claim with
 //! its suite and soak time as scripted, the installations each channel's
-//! followers see at a
-//! revision, the givens it holds off, and the installations each
-//! revision declares, as a test scripts it
+//! followers see at a revision, the givens it holds off, the channel
+//! patterns it declares (each-bolt-moves-an-alpha-channel-of-its-own), and
+//! the installations each revision declares, as a test scripts it
 //! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers). A channel carries its
 //! component (a-channel-is-its-component-and-its-name), and the fake
 //! gives and holds off no channel a test did not script: the channels a
@@ -33,10 +33,10 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    given_upstream, AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations,
-    DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner,
-    Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, SignedOver, SoakTime,
+    given_upstream, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind, ComponentName,
+    Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping,
+    NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, SignedOver, SoakTime,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -64,7 +64,7 @@ pub enum PolicyOp {
 /// installations each bound channel comes after and the signers that may
 /// report them, the installations each channel's followers see at a
 /// revision, the givens held off, each with how it would move and its
-/// line, the installations each revision declares, by component and
+/// line, the channel patterns, the installations each revision declares, by component and
 /// then name, the days cache entries are kept, at every revision and at
 /// one, the declarations, at every revision and at one, what a signature
 /// at each revision is about, and the first policy, from every revision
@@ -80,6 +80,7 @@ pub struct PolicyState {
     reporters: Vec<NamedSigner>,
     followers_see: BTreeMap<(Revision, ChannelId), Vec<InstallationName>>,
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
+    patterns: BTreeMap<(String, Option<ComponentName>), ChannelPattern>,
     installations: BTreeMap<Revision, Declared>,
     keeps: Option<u32>,
     keeps_at: BTreeMap<Revision, u32>,
@@ -270,6 +271,16 @@ impl FakePolicy {
             .insert(held.channel.clone(), (held, switch.into()));
     }
 
+    /// `pattern` declared at every revision, carried in the channels
+    /// answer apart from the channels in force and held, by name and then
+    /// component, over one of that name and component set before
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    pub fn pattern(&self, pattern: ChannelPattern) {
+        self.state()
+            .patterns
+            .insert((pattern.name.clone(), pattern.component.clone()), pattern);
+    }
+
     /// The policy at `revision` declares `installation`, in the
     /// component its channel carries
     /// (a-channel-is-its-component-and-its-name), over one of that
@@ -384,7 +395,8 @@ impl Policy for FakePolicy {
     /// none where none are. Its shape is answered as scripted, never
     /// checked. Apart from them,
     /// each given scripted held off, by name and then component, with how
-    /// it would move and its line; an empty list where none is.
+    /// it would move and its line; an empty list where none is; and each
+    /// pattern scripted, by name and then component.
     fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
         let given = json!({ "revision": revision });
         self.ask(PolicyOp::Channels, given, "the channels", |s, _| {
@@ -438,7 +450,11 @@ impl Policy for FakePolicy {
                     switch: switch.clone(),
                 })
                 .collect();
-            Ok(PolicyChannels { in_force, held })
+            Ok(PolicyChannels {
+                in_force,
+                held,
+                patterns: s.patterns.values().cloned().collect(),
+            })
         })
     }
 

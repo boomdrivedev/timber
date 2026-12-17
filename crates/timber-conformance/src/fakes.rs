@@ -181,12 +181,27 @@ impl BuildRig for FakeBuildRig {
         at
     }
 
+    /// Ensure alone faulted: the fake's other operations run no tool.
     fn unreachable(&self) -> String {
         let build = &self.fakes.build;
-        unreachable(
-            |op, f, t| build.fault(op, f, t),
-            &[BuildOp::Ensure, BuildOp::Report, BuildOp::Left],
-        )
+        unreachable(|op, f, t| build.fault(op, f, t), &[BuildOp::Ensure])
+    }
+
+    /// The output scripted made at the revision, a pass, as `revision`
+    /// scripts it; the second host is the rig's own fake build, so its
+    /// entry is where the rig's host finds it.
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+        let build = BuildId::new(format!("{output}@{}", &revision.as_str()[32..]));
+        self.second.made(
+            revision,
+            output,
+            Report {
+                build: build.clone(),
+                outcome: Outcome::Pass,
+                files: vec![format!("dist/{output}")],
+            },
+        );
+        build
     }
 
     /// The fake runs no task, so it is handed each output's own name.

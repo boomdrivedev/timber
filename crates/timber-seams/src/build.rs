@@ -1,7 +1,9 @@
 //! The build: the repository's own commands over one revision, which
-//! timber asks for outputs and never runs itself, and what a checkout's
-//! own run of them left
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+//! timber asks for outputs and never runs itself, what a checkout's own
+//! run of them left
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks), and an output
+//! restored from a cache entry rendered on the host, with no build tool
+//! (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
 
 use serde::{Deserialize, Serialize};
 
@@ -54,4 +56,17 @@ pub trait Build {
     /// list where the checkout ran nothing
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     fn left(&self, at: &str) -> SeamResult<Vec<Left>>;
+
+    /// `build`, a pass, and where `output`'s files are at `revision`,
+    /// read from the cache entry of `build` that a projection rendered on
+    /// the host, `output` handed with the build task that makes it; absent
+    /// naming the output where no entry of `build` on the host holds its
+    /// files. It runs no build tool and makes nothing
+    /// (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
+    fn restore(
+        &self,
+        revision: &Revision,
+        output: &OutputTask,
+        build: &BuildId,
+    ) -> SeamResult<Report>;
 }

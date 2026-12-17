@@ -28,14 +28,15 @@ pub mod table;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 use timber_seams::{
-    Adapters, Digest, Head, IndexMeta, Installation, Running, Seam, SeamError, SeamResult, Source,
-    Store, Target, TargetProfile, Verified, Why,
+    Adapters, CredentialName, Digest, Head, IndexMeta, Installation, Running, Seam, SeamError,
+    SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
 };
 
 use crate::bindings::Credentials;
@@ -237,6 +238,17 @@ impl Target for Adapter {
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(&self.definition, installation, &self.source)?;
         head()
+    }
+
+    /// The host's name of each credential the installation's
+    /// `credentials` maps a variable to, each once, in order by name,
+    /// read by the definition's reader, so a table naming credentials for
+    /// an adapter that takes none is refused as desired refuses it. No
+    /// credential is opened.
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        let names: BTreeSet<&String> = table.credentials.values().collect();
+        Ok(names.into_iter().map(CredentialName::new).collect())
     }
 
     fn current(&self, installation: &Installation) -> SeamResult<Digest> {

@@ -277,6 +277,19 @@ impl Scratch {
         }
     }
 
+    /// A directory `name` in the scratch directory holding a link to each
+    /// of `programs` as the shell finds it on `PATH`, to stand as the
+    /// `PATH` of a run of the binary that finds no other program, moon
+    /// among them.
+    pub fn path_of(&self, name: &str, programs: &[&str]) -> PathBuf {
+        let dir = self.path().join(name);
+        fs::create_dir_all(&dir).unwrap();
+        for program in programs {
+            std::os::unix::fs::symlink(on_path(program), dir.join(program)).unwrap();
+        }
+        dir
+    }
+
     /// A link at `name` in the scratch directory to `program` as the
     /// shell finds it, so a test can take the program away.
     pub fn link(&self, name: &str, program: &str) -> PathBuf {
@@ -399,12 +412,18 @@ pub fn policy_file(repo: &Repo, outputs: &[(&str, &str)], extra: &str) {
     let names: Vec<String> = outputs.iter().map(|(o, _)| format!("\"{o}\"")).collect();
     let mut text = format!("outputs = [{}]\n", names.join(", "));
     text.push_str(extra);
-    for (output, target) in outputs {
-        text.push_str(&format!(
-            "\n[build.outputs.{output}]\ntask = \"{target}\"\n"
-        ));
-    }
+    text.push_str(&build_outputs(outputs));
     repo.write(POLICY_FILE, &text);
+}
+
+/// The policy file's `[build.outputs."<output>"]` table naming the task of
+/// each `(output, target)`, each key quoted so an output named with a dot
+/// is one key.
+pub fn build_outputs(outputs: &[(&str, &str)]) -> String {
+    outputs
+        .iter()
+        .map(|(output, target)| format!("\n[build.outputs.\"{output}\"]\ntask = \"{target}\"\n"))
+        .collect()
 }
 
 /// moon run over `targets` in `dir` itself in one `moon exec`,

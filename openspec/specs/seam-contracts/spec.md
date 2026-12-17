@@ -20,7 +20,7 @@ a projection (84 to 86, 137, 140), a target (88 to 91) and the drive store
 
 #### Scenario: Each seam's operations
 - **WHEN** a reader lists the operations of each seam's interface
-- **THEN** the store has put-bytes, put-artifact, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report and left; the landing has landed and verdicts-of; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply and report; the drive store has append and chain; and no interface has any other
+- **THEN** the store has put-bytes, put-artifact, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed and verdicts-of; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply and report; the drive store has append and chain; and no interface has any other
 
 #### Scenario: The seams name no tool
 - **WHEN** the seams' code is searched for the names core.1 rules out
@@ -2094,3 +2094,106 @@ no `agents` as `manual`, naming no approver and no access, and an
 
 - **WHEN** an installations answer whose installations carry no `agents` is read
 - **THEN** each installation reads as its agents' acts `manual`, naming no approver and no access, and writes back with `agents` `{ "policy": "manual", "approvers": [] }`
+
+### Requirement: The build restores an output from its rendered entry
+
+The build SHALL answer restore, given an output, its build task and a
+build identity whose cache entry a projection rendered on the host, with
+that build identity, a pass, and where the output's files are, read from
+that entry alone, or absent naming the output where no entry of that
+build identity holds its files. Restore SHALL run no build tool and make
+nothing (`a-publish-with-verdicts-asks-the-build-seam-for-nothing@46d5e8f58815`).
+
+#### Scenario: An output restored
+
+- **WHEN** restore is asked for `site` with the build identity whose entry a projection rendered on the host
+- **THEN** the answer is that build identity, a pass and where `site`'s files are, and no build tool ran
+
+#### Scenario: No entry of the build identity
+
+- **WHEN** restore is asked for `site` with a build identity no entry on the host holds
+- **THEN** the answer is absent naming `site`
+
+### Requirement: The channels answer carries the channel patterns apart
+
+The same channels answer SHALL carry, apart from the channels in force
+and the held givens, each channel pattern the policy declares, once
+each, ordered by name and then component, each with its component and
+the branches whose merges move it, written as `patterns`; an empty list
+where it declares none, and an answer written before patterns reads as
+none (`each-bolt-moves-an-alpha-channel-of-its-own`).
+
+#### Scenario: A pattern written and read back
+
+- **WHEN** the channels answer carries `beta` and `stable` in force and the pattern `alpha/*` naming `bolt/*`
+- **THEN** its machine-readable form writes `patterns` holding `alpha/*` with `bolt/*`, and reads back the same answer
+
+#### Scenario: An answer from before patterns
+
+- **WHEN** a channels answer's machine-readable form holds `in_force` and `held` and no `patterns`
+- **THEN** it reads with no pattern
+
+### Requirement: A target answers the credentials its installation names
+
+A target SHALL answer, for an installation, the name of each of the
+host's credentials that its settings name, once each, in order by name,
+read from its own settings alone and opening no credential; none for a
+target that takes none; and unreadable naming the key, as desired is,
+where it cannot read its settings (`timber-keeps-no-credential`).
+
+#### Scenario: The GitHub release target's credential
+
+- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `credential = "gh-release"` and `assets = []`
+- **THEN** it answers `gh-release`, and no file is opened
+
+#### Scenario: An adapter's credentials
+
+- **WHEN** a target over a definition that takes credentials is asked those of an installation naming `credentials = { CLOUDFLARE_API_TOKEN = "cf-production", AWS_SHARED_CREDENTIALS_FILE = "aws-staging" }`
+- **THEN** it answers `aws-staging` and `cf-production`, in that order
+
+#### Scenario: A cache on Attic
+
+- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `attic = "fleet:site"` and `closures = ["site"]`, and no `credential`
+- **THEN** it answers none
+
+#### Scenario: A key the target does not read
+
+- **WHEN** the GitHub release target is asked the credentials of an installation whose table names `token = "ghp_abc"` beside its two keys
+- **THEN** it answers unreadable naming `token`, and its words hold no `ghp_abc`
+
+### Requirement: The policy's installations carry each one's setup
+
+The policy's installations answer SHALL carry, for each installation,
+the names of its setup in the order the policy writes them, each as
+written, or none where the installation names none
+(`an-installation-applied-in-ci-names-its-setup`). The policy SHALL
+carry the setup and act on none of it: no apply, publish, check or move
+reads or installs an installation's setup.
+
+#### Scenario: An installation applied in CI with its setup
+
+- **WHEN** the policy at a revision declares `staging` of `control-plane`, following `beta`, applied by the CI service `github-actions`, with the setup `mise` and then `proto`
+- **THEN** installations answers `staging` of `control-plane`, applied by the CI service `github-actions`, with the setup `mise` and then `proto`
+
+#### Scenario: An installation that names no setup
+
+- **WHEN** the policy at a revision declares `prod`, which names no setup
+- **THEN** installations answers `prod` naming no setup
+
+### Requirement: An installation's setup, written and read back
+
+The installations answer's machine-readable form SHALL write an
+installation's setup under `setup`, as a list of its names in the order
+of their install, and SHALL write no `setup` for an installation that
+names none. It SHALL read an installation written with no `setup` as
+naming none (57).
+
+#### Scenario: Written and read back
+
+- **WHEN** an installations answer holding `staging`, with the setup `proto`, is written in its machine-readable form and read back
+- **THEN** `staging` is written with `setup` `["proto"]`, and reads back the same
+
+#### Scenario: An answer written before setups
+
+- **WHEN** an installations answer whose installations carry no `setup` is read
+- **THEN** each installation reads as naming no setup, and writes back with no `setup`

@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, Check, ClaimKind, Declarations, Digest, InstallationName, NamedSigner,
-    PolicyDigests, Revision, RootFile, SeamResult,
+    ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
+    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -551,6 +551,39 @@ pub struct PolicyChannels {
     /// ordered by name and then component, each with how it would move
     /// and the line that switches it on; never a channel in force.
     pub held: Vec<HeldChannel>,
+    /// Every channel pattern the policy declares, once each, ordered by
+    /// name and then component, each with its component and the branches
+    /// whose merges move it; never a channel in force or held, and none
+    /// where an answer written before patterns carries none
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    #[serde(default)]
+    pub patterns: Vec<ChannelPattern>,
+}
+
+text! {
+    /// The branches whose merges move a channel pattern, as the policy
+    /// writes `branches`: `<prefix>/*`, such as `bolt/*`
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    BranchPattern
+}
+
+impl BranchPattern {
+    /// The text before the pattern's `/*`: `bolt` of `bolt/*`. A text made
+    /// other than as the policy writes it, with no `/*`, is its own
+    /// prefix.
+    pub fn prefix(&self) -> &str {
+        self.0.strip_suffix("/*").unwrap_or(&self.0)
+    }
+}
+
+/// A channel pattern, such as `alpha/*`, of its component, and the
+/// branches whose merges move it. It is no channel: no channel in force
+/// or held is named by it (each-bolt-moves-an-alpha-channel-of-its-own).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelPattern {
+    pub component: Option<ComponentName>,
+    pub name: String,
+    pub branches: BranchPattern,
 }
 
 text! {
@@ -592,6 +625,14 @@ text! {
     /// itself and never another form of it
     /// (an-installations-address-is-declared-in-its-policy).
     InstallationAddress
+}
+
+text! {
+    /// The name of a setup as the policy writes it under `setup`, carried
+    /// as written and judged by no list, which timber's action installs
+    /// before an apply in CI
+    /// (an-installation-applied-in-ci-names-its-setup).
+    SetupName
 }
 
 text! {
@@ -683,12 +724,14 @@ impl Default for AgentRules {
 /// (an-environment-that-waits-converges-only-by-a-promotion); whether it
 /// waits, and whom it waits on where it does; its target where it names
 /// one; what runs its apply where it names one
-/// (an-apply-runs-wherever-the-operator-binds-it); its address where it
-/// names one (an-installations-address-is-declared-in-its-policy); and
-/// its rules for agents' acts. The policy carries what runs its apply,
+/// (an-apply-runs-wherever-the-operator-binds-it); the setup of its job
+/// where it names one (an-installation-applied-in-ci-names-its-setup);
+/// its address where it names one
+/// (an-installations-address-is-declared-in-its-policy); and its rules
+/// for agents' acts. The policy carries what runs its apply, its setup,
 /// its address and its rules for agents' acts, and acts on none of them.
-/// An answer with no address writes no `address` key, and one written
-/// with none reads as none.
+/// An answer with no setup or no address writes no `setup` or `address`
+/// key, and one written with none reads as none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredInstallation {
     pub name: InstallationName,
@@ -698,6 +741,13 @@ pub struct DeclaredInstallation {
     pub target: Option<TargetTable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
+    /// The names of the installation's setup, in the order of their
+    /// install, none where the installation names none
+    /// (an-installation-applied-in-ci-names-its-setup). The policy carries
+    /// them and acts on none of them: no apply, publish, check or move
+    /// reads or installs them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setup: Vec<SetupName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
     /// The installation's rules for an agent's act through a connection
@@ -1104,6 +1154,52 @@ mod tests {
         assert!(before.followers_see.is_empty());
     }
 
+    /// The channels answer writes each channel pattern as `patterns`,
+    /// apart from the channels in force, and reads back the same answer
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    #[test]
+    fn channel_patterns_are_written_and_read_back() {
+        let channel = |name: &str, policy, bound_to: Option<&str>| DeclaredChannel {
+            channel: ChannelId::new(None, ChannelName::new(name)),
+            policy,
+            bound_to: bound_to.map(ChannelName::new),
+            after: vec![],
+            soak_time: None,
+            prereleases: false,
+            followers_see: vec![],
+        };
+        let answer = PolicyChannels {
+            in_force: vec![
+                channel("beta", PromotionPolicy::Auto, None),
+                channel("stable", PromotionPolicy::Manual, Some("beta")),
+            ],
+            held: vec![],
+            patterns: vec![ChannelPattern {
+                component: None,
+                name: "alpha/*".into(),
+                branches: BranchPattern::new("bolt/*"),
+            }],
+        };
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(
+            json["patterns"],
+            json!([{ "component": null, "name": "alpha/*", "branches": "bolt/*" }]),
+            "{json}"
+        );
+        assert_eq!(answer.patterns[0].branches.prefix(), "bolt");
+        round_trip(answer);
+    }
+
+    /// A channels answer written before patterns reads as one with no
+    /// pattern (each-bolt-moves-an-alpha-channel-of-its-own).
+    #[test]
+    fn channel_patterns_absent_from_an_answer_read_as_none() {
+        let read: PolicyChannels =
+            serde_json::from_value(json!({ "in_force": [], "held": [] })).unwrap();
+        assert_eq!(read, PolicyChannels::default());
+        assert!(read.patterns.is_empty());
+    }
+
     #[test]
     fn a_layout_policy_written_before_asks_every_artifact() {
         let read: Required = serde_json::from_value(json!({
@@ -1183,6 +1279,7 @@ mod tests {
             approvers: vec![],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: Some(InstallationAddress::new("https://staging.acme.example")),
             agents: AgentRules::default(),
         };
@@ -1217,6 +1314,64 @@ mod tests {
             .is_none());
     }
 
+    /// An installation's setup is written under `setup` as a list of its
+    /// names in the order of their install, and read back the same; an
+    /// installation with no setup writes no `setup`, and one written
+    /// before setups reads as naming none
+    /// (an-installation-applied-in-ci-names-its-setup).
+    #[test]
+    fn setup_is_written_and_read_back() {
+        let staging = DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: ChannelId::new(
+                Some(ComponentName::new("control-plane")),
+                ChannelName::new("beta"),
+            ),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: Some(AppliedBy::Ci("github-actions".into())),
+            setup: vec![SetupName::new("proto")],
+            address: None,
+            agents: AgentRules::default(),
+        };
+        let json = serde_json::to_value(&staging).unwrap();
+        assert_eq!(json["setup"], json!(["proto"]), "{json}");
+        round_trip(staging.clone());
+
+        let two = DeclaredInstallation {
+            setup: vec![SetupName::new("mise"), SetupName::new("proto")],
+            ..staging.clone()
+        };
+        let json = serde_json::to_value(&two).unwrap();
+        assert_eq!(json["setup"], json!(["mise", "proto"]), "{json}");
+        round_trip(two);
+
+        let none = DeclaredInstallation {
+            setup: vec![],
+            ..staging.clone()
+        };
+        let json = serde_json::to_value(&none).unwrap();
+        assert!(json.get("setup").is_none(), "{json}");
+        round_trip(none.clone());
+
+        let before: DeclaredInstallation = serde_json::from_value(json!({
+            "name": "staging",
+            "channel": { "component": "control-plane", "name": "beta" },
+            "waits": false,
+            "approvers": [],
+            "target": null,
+            "applied_by": { "ci": "github-actions" },
+        }))
+        .unwrap();
+        assert_eq!(before.setup, Vec::<SetupName>::new());
+        assert_eq!(before, none);
+        assert!(serde_json::to_value(&before)
+            .unwrap()
+            .get("setup")
+            .is_none());
+    }
+
     /// An installation's rules for agents' acts are written under
     /// `agents`, `access` only where there is one, and read back the
     /// same; an installation written before them reads as `manual`,
@@ -1237,6 +1392,7 @@ mod tests {
             approvers: vec![Team::new("@release")],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
             agents: AgentRules {
                 policy: PromotionPolicy::Manual,

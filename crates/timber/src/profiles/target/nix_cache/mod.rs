@@ -84,8 +84,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Digest, Head, Installation, Running, Seam, SeamError, SeamResult, Source, Store, Target,
-    Verified, Why,
+    CredentialName, Digest, Head, Installation, Running, Seam, SeamError, SeamResult, Source,
+    Store, Target, Verified, Why,
 };
 
 use super::nix_closure::{self, StorePath};
@@ -310,6 +310,17 @@ impl Target for NixCache {
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(installation, &self.source)?;
         head()
+    }
+
+    /// A Cachix cache's `credential`, read as every other operation reads
+    /// the table; none for an attic cache, whose token is attic's own on
+    /// the host. No credential is opened.
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(match table.cache {
+            Cache::Attic(_) => vec![],
+            Cache::Cachix { credential, .. } => vec![CredentialName::new(credential)],
+        })
     }
 
     fn current(&self, installation: &Installation) -> SeamResult<Digest> {

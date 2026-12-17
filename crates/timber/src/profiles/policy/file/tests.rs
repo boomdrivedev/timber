@@ -796,6 +796,7 @@ fn a_revision_with_no_file_answers_the_givens_alone() {
         Ok(PolicyChannels {
             in_force: givens(None),
             held: vec![],
+            patterns: vec![],
         })
     );
     assert_eq!(
@@ -1351,6 +1352,7 @@ fn the_shipped_fragment_gives_beta_auto_and_stable_manual() {
             Ok(PolicyChannels {
                 in_force: givens(None),
                 held: vec![],
+                patterns: vec![],
             })
         );
     }
@@ -1393,6 +1395,7 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
                     "[channels.web.extended]"
                 ),
             ],
+            patterns: vec![],
         })
     );
     assert_eq!(
@@ -1408,6 +1411,111 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
         channel_policy(&policy, &at, &id(Some("web"), "canary")),
         "the channel web/canary",
     );
+}
+
+// Requirement: A channel pattern names the branches whose merges move it
+
+/// The channel pattern `name` of `component`, naming `branches`.
+fn pattern(component: Option<&str>, name: &str, branches: &str) -> ChannelPattern {
+    ChannelPattern {
+        component: component.map(ComponentName::new),
+        name: name.into(),
+        branches: BranchPattern::new(branches),
+    }
+}
+
+/// `[channels."alpha/*"]` naming `bolt/*` in a file of no component is
+/// the pattern `alpha/*`, its `prereleases` unread, and no channel
+/// `alpha/*` (each-bolt-moves-an-alpha-channel-of-its-own).
+#[test]
+fn channel_pattern_for_each_bolt() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n");
+    let channels = repo.policy().channels(&at).unwrap();
+    assert_eq!(channels.patterns, vec![pattern(None, "alpha/*", "bolt/*")]);
+    assert!(
+        channels
+            .in_force
+            .iter()
+            .chain(channels.held.iter().map(|h| &h.channel))
+            .all(|c| c.channel.name.as_str() != "alpha/*"),
+        "{channels:?}"
+    );
+    assert_eq!(channels.patterns[0].branches.prefix(), "bolt");
+}
+
+/// `[channels.site."alpha/*"]` where `site` and `api` are declared is the
+/// pattern `alpha/*` of `site`, and `api` has none
+/// (each-bolt-moves-an-alpha-channel-of-its-own,
+/// a-channel-is-its-component-and-its-name).
+#[test]
+fn channel_pattern_of_a_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[channels.site.\"alpha/*\"]\nbranches = \"bolt/*\"\n",
+        component("site"),
+        component("api"),
+    ));
+    let channels = repo.policy().channels(&at).unwrap();
+    assert_eq!(
+        channels.patterns,
+        vec![pattern(Some("site"), "alpha/*", "bolt/*")]
+    );
+    assert_eq!(
+        channels.in_force,
+        sorted([givens(Some("site")), givens(Some("api"))].concat())
+    );
+}
+
+// Requirement: A channel pattern is no channel in force
+
+/// A file whose one channel table is the pattern `alpha/*` has `beta`
+/// and `stable` in force, holds no given off, and carries `alpha/*`
+/// alone among its patterns; patterns of two components and two names
+/// are ordered by name and then component.
+#[test]
+fn channel_pattern_beside_beta_and_stable() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n");
+    assert_eq!(
+        repo.policy().channels(&at),
+        Ok(PolicyChannels {
+            in_force: givens(None),
+            held: vec![],
+            patterns: vec![pattern(None, "alpha/*", "bolt/*")],
+        })
+    );
+    let at = repo.at(&format!(
+        "{}{}[channels.web.\"lts/*\"]\nbranches = \"release/v1.x/*\"\n\n\
+         [channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+         [channels.lib.\"alpha/*\"]\nbranches = \"bolt/*\"\n",
+        component("lib"),
+        component("web"),
+    ));
+    assert_eq!(
+        repo.policy().channels(&at).map(|c| c.patterns),
+        Ok(vec![
+            pattern(Some("lib"), "alpha/*", "bolt/*"),
+            pattern(Some("web"), "alpha/*", "bolt/*"),
+            pattern(Some("web"), "lts/*", "release/v1.x/*"),
+        ])
+    );
+}
+
+/// A file that declares no channel pattern, and a revision with no
+/// file, carry no pattern.
+#[test]
+fn channel_pattern_none_declared() {
+    let repo = Repo::new();
+    let none = repo.commit();
+    let at = repo.at("[channels.edge]\npolicy = \"auto\"\n");
+    for revision in [none, at] {
+        assert_eq!(
+            repo.policy().channels(&revision).map(|c| c.patterns),
+            Ok(vec![]),
+            "{revision}"
+        );
+    }
 }
 
 // The installations' words
@@ -1434,6 +1542,7 @@ fn installation(
             definition: None,
         }),
         applied_by: None,
+        setup: vec![],
         address: None,
         agents: AgentRules {
             policy: PromotionPolicy::Manual,
@@ -1888,6 +1997,126 @@ fn an_address_beside_a_key_of_no_installation_refuses_that_key() {
             .as_deref()
             .is_some_and(|said| said.starts_with("[installations.site] names domain,")),
         "{unreadable:?}"
+    );
+}
+
+// Requirement: An installation applied in CI names its setup
+
+/// `installation`, applied by the CI service `github-actions`, with the
+/// setup `names` in the order of their install
+/// (an-installation-applied-in-ci-names-its-setup).
+fn in_ci(installation: DeclaredInstallation, names: &[&str]) -> DeclaredInstallation {
+    DeclaredInstallation {
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: names.iter().map(|n| SetupName::new(*n)).collect(),
+        ..installation
+    }
+}
+
+#[test]
+fn setup_one_for_staging_of_a_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.control-plane.staging]\nchannel = \"beta\"\n\
+         runs = {{ ci = \"github-actions\" }}\nsetup = \"proto\"\n",
+        component("control-plane")
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(Some("control-plane"), "staging", "beta", false, &[], None),
+            &["proto"],
+        )])
+    );
+}
+
+#[test]
+fn setup_two_in_the_order_of_their_install() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = [\"mise\", \"proto\"]\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &["mise", "proto"],
+        )])
+    );
+}
+
+#[test]
+fn setup_a_name_the_profile_does_not_know_is_carried_as_written() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = \"acme-tools\"\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &["acme-tools"],
+        )])
+    );
+}
+
+// Requirement: An installation that writes no `setup` names none
+
+#[test]
+fn setup_unwritten_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\n");
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(
+        answered,
+        vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &[]
+        )]
+    );
+    assert_eq!(answered[0].setup, Vec::<SetupName>::new());
+}
+
+#[test]
+fn setup_an_empty_list_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = []\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &[]
+        )])
+    );
+}
+
+// Requirement: Only an installation applied in CI names a setup
+
+#[test]
+fn setup_an_empty_list_on_a_schedulers_installation_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.close]\nchannel = \"stable\"\n\
+         runs = { schedule = \"dagu\" }\nsetup = []\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![DeclaredInstallation {
+            applied_by: Some(AppliedBy::Schedule("dagu".into())),
+            ..installation(None, "close", "stable", false, &[], None)
+        }])
+    );
+}
+
+// Requirement: The installations' words are read
+
+#[test]
+fn setup_beside_ci_makes_no_channel() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = \"proto\"\n");
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(sorted(givens(None))),
+        "site makes no channel"
     );
 }
 

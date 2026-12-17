@@ -42,6 +42,7 @@ mod cli;
 mod follow;
 mod herdr_documents;
 mod host;
+mod init_actions;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;
@@ -53,6 +54,7 @@ mod policy_signed;
 mod pool_run_publish;
 mod promote;
 mod prune;
+mod publish_no_outputs;
 mod push_after_landing;
 mod registry_store;
 mod serve;
@@ -65,6 +67,7 @@ mod surfaces;
 /// hand under a tag of its own, filtered to its module, in no gate
 /// (no-gate-check-needs-a-persons-sign-in).
 mod live {
+    mod actions_workflow;
     mod cachix;
     mod dash0;
     mod github_release;
