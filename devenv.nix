@@ -431,19 +431,16 @@ let
           "commit-msg"
         ];
   };
-
-  # The Linux archive's musl target of the host's architecture, as Rust and
-  # the cc crate name it, and its C compiler: evaluated on Linux alone.
-  muslTarget = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
-  muslUnderscored = builtins.replaceStrings [ "-" ] [ "_" ] muslTarget;
-  muslCc = pkgs.pkgsMusl.stdenv.cc;
 in
 {
   # The system tools are this file's, pinned by devenv.lock; the application
-  # tools (moon, Rust) are .prototools', installed by the
-  # timber:proto:install task on entering the shell and activated by
-  # enterShell. Every cargo and moon command in this repository runs inside
-  # `devenv shell`.
+  # tools (moon, Rust, and the zig and cargo-zigbuild that build the Linux
+  # archives) are .prototools', installed by the timber:proto:install task
+  # on entering the shell and activated by enterShell. The shell gives no C
+  # compiler of its own for the archives: zig links them on a host and on a
+  # pool alike (the-linux-archives-build-with-zig-from-the-trees-pins).
+  # Every cargo and moon command in this repository runs inside `devenv
+  # shell`.
   packages = [
     pkgs.git
     pkgs.jq
@@ -519,23 +516,6 @@ in
   ++ lib.optional (sluice != null) sluice;
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
-
-  # On Linux, the musl C compiler of the host's architecture, for the
-  # target crates/timber/dist.sh builds (rust-toolchain.toml lists it): the
-  # cc crate compiles SQLite's C code with it, and cargo links the
-  # archive's static binary with it. bindgenHook stays, as bindgen reads
-  # sqlite3.h for the target cargo builds. Nothing of it is on macOS. A
-  # module of its own, since the variables are none at all on macOS, as
-  # sluice's devenv.nix gives them at 811d8affb.
-  imports = [
-    {
-      env = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-        "CC_${muslUnderscored}" = "${muslCc}/bin/${muslCc.targetPrefix}cc";
-        "AR_${muslUnderscored}" = "${muslCc.bintools}/bin/${muslCc.targetPrefix}ar";
-        "CARGO_TARGET_${lib.toUpper muslUnderscored}_LINKER" = "${muslCc}/bin/${muslCc.targetPrefix}cc";
-      };
-    }
-  ];
 
   # The folder of the published schema sets at the commit devenv.yaml pins,
   # read only in the Nix store: timber's store's schema is stores/timber of
