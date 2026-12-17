@@ -300,7 +300,7 @@ change's deltas are written already.
 
 ## 5. The site, the nix option and the claim
 
-- [ ] 5.1 Write where a drive's store comes from, as design 11 says.
+- [x] 5.1 Write where a drive's store comes from, as design 11 says.
   - In `site/src/content/docs/guides/integrations/stores.mdx`, where the
     layout and a registry are bound:
     - the file's `[store]` binds a drive of no account;
