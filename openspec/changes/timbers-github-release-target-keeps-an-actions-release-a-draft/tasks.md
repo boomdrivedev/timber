@@ -205,7 +205,7 @@ otherwise.
 
 ## 5. The proof by hand
 
-- [ ] 5.1 In `crates/timber/tests/end_to_end/live/github_release.rs`,
+- [x] 5.1 In `crates/timber/tests/end_to_end/live/github_release.rs`,
   carry out design decision 9. Publish D and E after C, then add the
   test
   `a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published`.
