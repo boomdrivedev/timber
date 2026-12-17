@@ -34,12 +34,14 @@ their keys for `14509b3`.
   `installation-apply` (2, one added), `github-release-target` (2, one
   added; 1; 2) and `attestation-verification` (2). The archive drops
   none.
-- Task 5.3: `boom show timber-binds-a-jobs-registry-from-its-trade-and-reads-each-version-by-its-record`
-  answers the decision proposed (`709bd305e8c3`, in entry 6397), binding
-  timber, naming `a-published-version-stays-where-it-was-published@34e1ca977684`,
-  `timber-binds-the-registry-of-the-checkouts-drive@172500e05fa2` and
-  `an-outside-registry-is-reached-with-the-callers-own-credential@3432175d8f90`.
-  No version is accepted: it waits on the person.
+- Task 5.3: `boom show`, at entry 6422, answers each claim that design
+  12 names accepted, in entry 6363:
+  `timber-binds-the-registry-of-the-checkouts-drive@172500e05fa2`,
+  binding boomdrive-cloud, timber and timber-action;
+  `a-published-version-stays-where-it-was-published@34e1ca977684`,
+  binding the whole system; and
+  `a-change-of-registry-takes-effect-at-the-next-publish@e9edcb58c069`,
+  binding boomdrive-cloud and timber.
 
 ## Requirements and scenarios
 

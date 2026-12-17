@@ -298,7 +298,7 @@ change's deltas are written already.
     names a version".
   - Check: `devenv shell -- moon run cli:test-files -- --lib profiles::target::github_release`.
 
-## 5. The site, the nix option and the claim
+## 5. The site, the nix option and the claims
 
 - [x] 5.1 Write where a drive's store comes from, as design 11 says.
   - In `site/src/content/docs/guides/integrations/stores.mdx`, where the
@@ -316,20 +316,12 @@ change's deltas are written already.
 - [x] 5.2 In `nix/modules/options.nix`, make the `settings.store` option's
   description say that it binds the drives of no account.
   - Check: `devenv shell -- moon run nix:typecheck`.
-- [x] 5.3 Load the skill `boom:proposing-claims`, and propose to Boom the
-  decision
-  `timber-binds-a-jobs-registry-from-its-trade-and-reads-each-version-by-its-record`.
-  - It binds timber, as design 12 gives it: design decisions 1, 2, 3, 5,
-    6, 7, 8 and 9, each with its paths not taken, as built.
-  - Its sources are
-    `a-published-version-stays-where-it-was-published@34e1ca977684`,
-    `timber-binds-the-registry-of-the-checkouts-drive@172500e05fa2` and
-    `an-outside-registry-is-reached-with-the-callers-own-credential@3432175d8f90`.
-  - Its provenance is this place's apply stage and session, and the
-    design of the OpenSpec change
-    `timber-publishes-where-sign-in-names-and-records-the-registry`.
-  - Where a task departed from design.md, the claim says what was built.
-  - Leave it proposed: the person accepts it in Boom.
-  - Check: `boom show timber-binds-a-jobs-registry-from-its-trade-and-reads-each-version-by-its-record`
-    lists one version, proposed, binding timber, naming those three
-    sources.
+- [x] 5.3 Keep design decisions 1, 2, 3, 5, 6, 7, 8 and 9, each with its
+  paths not taken, in design.md as timber's construction choices
+  (`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work@4d6946a8e551`).
+  - Design 12 names the accepted claims they serve:
+    `timber-binds-the-registry-of-the-checkouts-drive@172500e05fa2`,
+    `a-published-version-stays-where-it-was-published@34e1ca977684` and
+    `a-change-of-registry-takes-effect-at-the-next-publish@e9edcb58c069`.
+  - Check: `boom show <name>@<version>`, for each of the three, answers
+    the version accepted, binding timber or the whole system.

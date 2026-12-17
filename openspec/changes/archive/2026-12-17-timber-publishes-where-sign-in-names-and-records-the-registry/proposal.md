@@ -63,8 +63,8 @@ Sources: `a-published-version-stays-where-it-was-published@34e1ca977684`,
   the version it names. Where that store takes no write, its refusal,
   naming it, is the answer. Nothing is written to another store.
 - The site's stores and self-hosting pages say where a drive's store
-  comes from and where a version is read. A decision claim of the
-  choices in this change is proposed to Boom.
+  comes from and where a version is read. The choices in this change
+  stay in its design, and serve the accepted registry claims.
 
 Out of scope, each waiting on another change:
 
@@ -149,8 +149,10 @@ Out of scope, each waiting on another change:
 - Site: `guides/integrations/stores.mdx`, `guides/self-hosting.mdx`.
   Nix: the `settings.store` option's description in
   `nix/modules/options.nix`.
-- Boom: a proposed decision claim, which stays proposed until the
-  person accepts it.
+- Boom: no claim. The design cites the accepted registry claims:
+  `timber-binds-the-registry-of-the-checkouts-drive@172500e05fa2`,
+  `a-published-version-stays-where-it-was-published@34e1ca977684` and
+  `a-change-of-registry-takes-effect-at-the-next-publish@e9edcb58c069`.
 - Landing order: a timber release of this change fails each job's
   publish for an account's drive until the cloud's answer names the
   registry. So the cloud's change goes to production before any
