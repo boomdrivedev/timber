@@ -2,7 +2,8 @@
 # Every Rust tool the gate runs is the build .prototools pins, on every
 # host (tools-at-their-pinned-versions): rust-toolchain.toml names the
 # same version, and rustc, cargo, clippy and rustfmt each report it, with
-# each target it lists; the wasm-bindgen CLI is the release
+# each target it lists; zig and cargo-zigbuild are the releases it pins
+# beside them; the wasm-bindgen CLI is the release
 # that Cargo.lock locks for the crate, and wasm-opt the binaryen release
 # that devenv.nix takes from the flake and asserts. OpenSpec is the
 # release devenv.nix pins
@@ -73,6 +74,21 @@ for target in wasm32-unknown-unknown x86_64-unknown-linux-musl aarch64-unknown-l
     fail "the pinned Rust $pin has no target $target: run rustup toolchain install"
   echo "rust $pin has the target $target"
 done
+
+# zig and cargo-zigbuild, which build the Linux archives on a host and on
+# a pool alike, are the releases .prototools pins
+# (the-linux-archives-build-with-zig-from-the-trees-pins). The
+# cargo-zigbuild asked is the one `cargo zigbuild` runs: cargo finds a
+# subcommand in its home's bin before PATH, so a host's own there would
+# stand in for the pinned one.
+zig=$(sed -n 's/^zig *= *"\(.*\)"$/\1/p' .prototools)
+[ -n "$zig" ] || fail ".prototools pins no zig"
+release zig "$zig" zig version
+zigbuild=$(sed -n 's/^"cargo:cargo-zigbuild" *= *"\(.*\)"$/\1/p' .prototools)
+[ -n "$zigbuild" ] || fail ".prototools pins no cargo-zigbuild"
+found=${CARGO_HOME:-$HOME/.cargo}/bin/cargo-zigbuild
+[ -e "$found" ] || found=cargo-zigbuild
+release cargo-zigbuild "$zigbuild" "$found" --version
 
 # The wasm-bindgen CLI that devenv.nix pins writes timber-verify's
 # bindings: the release of the crate wasm-bindgen that Cargo.lock locks,
