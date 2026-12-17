@@ -30,7 +30,7 @@ in MDX (design 2).
 
 ## 5. The specs
 
-- [ ] 5.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate timber-init-actions-writes-a-repositorys-one-timber-workflow --strict` and `devenv shell -- moon run root:changes`.
+- [x] 5.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate timber-init-actions-writes-a-repositorys-one-timber-workflow --strict` and `devenv shell -- moon run root:changes`.
 
 ## Workflow follow-up
 
