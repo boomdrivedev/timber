@@ -108,13 +108,24 @@ impl Host {
     /// The binding for `command` in the job `job`, its drive store the drive
     /// `d1`'s store in the host's own state folder.
     fn bind_job(&self, repository: &Path, command: For, job: JobSync) -> SeamResult<Binding> {
+        self.bind_job_of(repository, command, job, &d1())
+    }
+
+    /// [`Host::bind_job`] for the drive `drive`.
+    fn bind_job_of(
+        &self,
+        repository: &Path,
+        command: For,
+        job: JobSync,
+        drive: &weir_resident::store::DriveId,
+    ) -> SeamResult<Binding> {
         bind_in(
             &self.file(),
             Some(&self.home()),
             Some(self.data().as_os_str()),
             repository,
             command,
-            &d1(),
+            drive,
             &DriveStorePlace {
                 state: self.state(),
                 accounts: None,
@@ -1962,4 +1973,162 @@ fn a_jobs_status_binding_binds_and_opens_no_store() {
     assert!(!open::folder(&host.state(), &d1()).exists());
     assert!(endpoint.asked().is_empty());
     assert!(cloud.asked().is_empty());
+}
+
+// Requirement: An account's drive in a job is bound to its sign-in's registry
+// Requirement: timber reads no registry variable
+
+/// A CI job's host file naming `[store] registry = "localhost:5000/other"`,
+/// its landing the branch of `origin`, signing as `main`'s workflow, and a
+/// checkout of `Acme/Site`.
+fn a_jobs_checkout_naming_another_registry(host: &Host) -> PathBuf {
+    host.write(
+        "[store]\nregistry = \"localhost:5000/other\"\n\n[landing]\nbranch = { remote = \"origin\" }\n\n\
+         [signing]\nsigner = \"main\"\nworkflow = \"github-actions\"\n",
+    );
+    let (repo, _) = committed(host, None);
+    git2::Repository::open(&repo)
+        .unwrap()
+        .remote("origin", "https://github.com/Acme/Site.git")
+        .unwrap();
+    repo
+}
+
+/// The registry a job's trade answers the drive `d1`'s path in.
+fn acme_shop() -> JobRegistry {
+    JobRegistry::Named("localhost:5000/acme/shop".into())
+}
+
+#[test]
+fn a_jobs_publish_of_an_accounts_drive_binds_its_trades_registry_and_not_the_files() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let binding = host
+        .bind_job(&repo, For::Publish, JobSync::answered(acme_shop(), &[]))
+        .unwrap_or_else(|not| panic!("the job's publish bound nothing: {not}"));
+    assert_eq!(
+        binding.store,
+        Source::new(Seam::Store, "registry localhost:5000/acme/shop")
+    );
+    assert_eq!(
+        binding.seams.roots.bound(),
+        Ok(Some(RepositoryName {
+            owner: "Acme".into(),
+            name: "Site".into(),
+        }))
+    );
+}
+
+#[test]
+fn a_jobs_timber_registry_changes_no_binding() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let job = JobSync::answered(acme_shop(), &[("TIMBER_REGISTRY", "localhost:5000/other")]);
+    let binding = host
+        .bind_job(&repo, For::Publish, job)
+        .unwrap_or_else(|not| panic!("the job's publish bound nothing: {not}"));
+    assert_eq!(
+        binding.store,
+        Source::new(Seam::Store, "registry localhost:5000/acme/shop")
+    );
+}
+
+#[test]
+fn a_jobs_push_of_an_accounts_drive_reaches_its_store_in_binding() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let words = "No drive of yours holds this repository.";
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(
+            404,
+            serde_json::json!({ "refused": "store", "words": words }),
+        ),
+    );
+    match host.bind_job(&repo, For::Push, stand_ins::standing_in(&endpoint, &cloud)) {
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.what.contains("timber_d1"), "{u:?}");
+            assert!(u.said.unwrap_or_default().contains(words));
+        }
+        Err(other) => panic!("the job's push answered {other:?}"),
+        Ok(_) => panic!("the job's push bound with no trade"),
+    }
+    assert_eq!(cloud.asked_at(job::TRADE).len(), 1);
+}
+
+// Requirement: A job whose account names no registry writes none
+
+#[test]
+fn a_job_whose_account_names_no_registry_binds_a_store_refusing_each_put() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let binding = host
+        .bind_job(
+            &repo,
+            For::Publish,
+            JobSync::answered(JobRegistry::None, &[]),
+        )
+        .unwrap_or_else(|not| panic!("the job's publish bound nothing: {not}"));
+    match binding.seams.store.put_bytes(b"an artifact") {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(r.why, Why::NoRegistry { drive: "d1".into() });
+            let said = r.why.to_string();
+            assert!(said.contains("d1"), "{said}");
+            assert!(said.contains("account's settings"), "{said}");
+        }
+        other => panic!("the put answered {other:?}"),
+    }
+    assert!(matches!(
+        binding.seams.roots.bound(),
+        Err(SeamError::Refused(_))
+    ));
+}
+
+// Requirement: A job whose cloud names no registry binds none
+
+#[test]
+fn a_job_whose_cloud_names_no_registry_is_unreadable_naming_the_cloud() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    match host.bind_job(
+        &repo,
+        For::Publish,
+        JobSync::answered(JobRegistry::Unnamed(None), &[]),
+    ) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source, job::cloud_source());
+            assert!(u.what.contains("https://app.timber.dev"), "{u:?}");
+            assert!(u.what.contains("d1"), "{u:?}");
+            let said = u.said.unwrap_or_default();
+            assert!(said.contains("named no registry"), "{said}");
+        }
+        Err(other) => panic!("the job's publish answered {other:?}"),
+        Ok(_) => panic!("the job's publish bound"),
+    }
+}
+
+// Requirement: A drive of no account is bound by the file
+
+#[test]
+fn a_jobs_publish_of_local_binds_the_files_store_and_makes_no_trade() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(200, serde_json::json!({})),
+    );
+    let binding = host
+        .bind_job_of(
+            &repo,
+            For::Publish,
+            stand_ins::standing_in(&endpoint, &cloud),
+            &open::local(),
+        )
+        .unwrap_or_else(|not| panic!("the job's publish of local bound nothing: {not}"));
+    assert_eq!(
+        binding.store,
+        Source::new(Seam::Store, "registry localhost:5000/other")
+    );
+    assert!(cloud.asked().is_empty(), "a trade was made for local");
+    assert!(endpoint.asked().is_empty());
 }

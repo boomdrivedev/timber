@@ -184,13 +184,18 @@ impl JobSync {
 
     /// A job at timber's cloud whose trades answered `registry`, with no
     /// cloud: its store syncs with none, so it is reached at once, for a
-    /// test of what a job binds by its registry.
+    /// test of what a job binds by its registry. Its settings are
+    /// `GITHUB_ACTIONS`, its repository's id `7`, and `more`.
     #[cfg(test)]
-    pub(crate) fn answered(registry: JobRegistry) -> JobSync {
-        let job = JobSync::reading(|name| match name {
+    pub(crate) fn answered(registry: JobRegistry, more: &[(&str, &str)]) -> JobSync {
+        let more: std::collections::BTreeMap<String, String> = more
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        let job = JobSync::reading(move |name| match name {
             GITHUB_ACTIONS => Some("true".into()),
             GITHUB_REPOSITORY_ID => Some("7".into()),
-            _ => None,
+            other => more.get(other).cloned(),
         })
         .expect("GITHUB_ACTIONS is true");
         *job.registry.lock().unwrap_or_else(PoisonError::into_inner) = registry;
@@ -746,7 +751,7 @@ mod tests {
     #[test]
     fn a_job_a_test_stands_in_answers_its_registry_and_syncs_with_no_cloud() {
         let named = JobRegistry::Named("localhost:5000/acme/shop".into());
-        let job = JobSync::answered(named.clone());
+        let job = JobSync::answered(named.clone(), &[]);
         assert_eq!(job.registry(), named);
         assert!(!job.syncs());
         assert!(in_a_job(&[]).syncs());

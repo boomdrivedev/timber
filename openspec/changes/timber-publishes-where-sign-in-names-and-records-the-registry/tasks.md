@@ -68,7 +68,7 @@ change's deltas are written already.
     - a second trade's registry replaces the first's.
   - Specs: `ci-job-sync`, "A job's trade names its drive's registry".
   - Check: `devenv shell -- moon run cli:test-files -- --lib profiles::drive_store::drive::job`.
-- [ ] 2.2 Bind an account's drive in a job to its sign-in's registry, as
+- [x] 2.2 Bind an account's drive in a job to its sign-in's registry, as
   design 2 and design 3 say.
   - `Client` answers the job's registry once it has reached.
   - In `bind_in`, for a job's drive other than `local`, publish,
