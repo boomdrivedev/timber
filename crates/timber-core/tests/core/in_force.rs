@@ -27,6 +27,8 @@ fn acceptance() -> Required {
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![],
             asked_of: AskedOf::Every,
         }],
@@ -79,6 +81,7 @@ fn gate(
         policy,
         bound_to: bound_to.map(ChannelName::new),
         after: vec![],
+        soak_time: None,
         prereleases,
         followers_see: vec![],
     }

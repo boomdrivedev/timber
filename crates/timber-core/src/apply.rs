@@ -423,10 +423,21 @@ fn applying(
             component,
             subject: &Subject::At(moved),
             counted: &head_move.promotion.policy.claims,
+            at: head_move.promotion.at,
+            acted: false,
         },
     )?;
     judging.built_for(seams, &ask.branch, &listed, &required, asker)?;
-    judging.judge(seams, &required)?.counted()?;
+    judging
+        .judge(
+            seams,
+            &check::for_cause(
+                &required,
+                head_move.promotion.cause.as_ref(),
+                check::back(head_move.promotion.from.as_ref(), &head_move.promotion.to),
+            ),
+        )?
+        .counted()?;
 
     // 5: what the target says the installation should run, handed the
     // head, which it must answer

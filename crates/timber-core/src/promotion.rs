@@ -29,17 +29,18 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
-    Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved, Read, Required,
-    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
-    IN_TOTO,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
+    Read, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, Version, Why, IN_TOTO,
 };
 
 pub use timber_seams::Promotion;
 
 use crate::attached;
 use crate::carry;
-use crate::check::{self, Judging, Subject};
+use crate::check::{self, Count, Judging, Subject, WhyWanting};
 use crate::counted::{self, Counted, Waits};
+use crate::After;
 use crate::{
     answer_json, channels_at, chosen, declared, follow, policy_at, recorded, Followed, History,
     Landed, Refusing, BOUND,
@@ -361,6 +362,7 @@ fn asking(
             });
         }
         Ready::Judged(prepared) => prepared,
+        Ready::Wanting(w) => return Err(check::refused(&w.artifact, &w.wanting, &w.why)),
     };
 
     // The claim a member signs: a person's, naming no cause and no one who
@@ -560,6 +562,8 @@ fn recording(
             component: &found.component,
             subject: &Subject::At(promotion.to.clone()),
             counted: &[],
+            at: promotion.at,
+            acted: false,
         },
     )?;
     judging.built_for(
@@ -681,10 +685,64 @@ struct Prepared {
 }
 
 /// What [`prepare`] answers: the channel at the version asked already,
-/// with the chain as the move acts on it, or the move judged.
+/// with the chain as the move acts on it, the move judged, or the version
+/// found wanting a claim its policy requires.
 enum Ready {
     There { kept: Kept, at: Moved },
     Judged(Prepared),
+    Wanting(Wants),
+}
+
+/// A version the policy's move judged and found wanting: the version and
+/// index judged, the first artifact wanting, the first claim it wants in
+/// the policy's order, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Wants {
+    pub to: Moved,
+    pub artifact: Digest,
+    pub wanting: RequiredClaim,
+    pub why: WhyWanting,
+}
+
+impl Wants {
+    /// The claim wanted asks something of an installation: a test naming
+    /// the installation it ran on, or a soak, which may yet hold as the
+    /// installation runs the version
+    /// (stable-moves-once-every-requirement-of-its-policy-holds).
+    pub(crate) fn of_installation(&self) -> bool {
+        self.wanting.soak_time.is_some()
+            || (self.wanting.kind == ClaimKind::Test && self.wanting.installation.is_some())
+    }
+
+    /// The channel's answer: waiting where `every` wanting claim waits, as
+    /// on the move on requirements, or where the claim asks something of an
+    /// installation, naming the version, the claim and, for a soak, the
+    /// time it ran; refused naming the claim otherwise, as every check
+    /// refuses a version wanting one ([`check::refused`]). A wait signs,
+    /// appends and records nothing (57).
+    pub(crate) fn answered(self, every: bool) -> SeamResult<After> {
+        if !every && !self.of_installation() {
+            return Err(check::refused(&self.artifact, &self.wanting, &self.why));
+        }
+        let ran = match self.why {
+            WhyWanting::Soaking { ran } => ran,
+            _ => None,
+        };
+        Ok(After::Waits(timber_seams::Waits {
+            version: self.to.version,
+            index: self.to.index,
+            wanting: self.wanting,
+            ran,
+        }))
+    }
+}
+
+/// What the policy's move of a channel came to: moved or there already,
+/// or its version found wanting a claim, which the caller answers
+/// ([`Wants::answered`]).
+pub(crate) enum Moving {
+    Promoted(Promoted),
+    Wants(Wants),
 }
 
 /// The one move of a channel a person's ask and the policy's move share,
@@ -757,6 +815,8 @@ fn prepare(
             component,
             subject: &subject,
             counted: &[],
+            at: m.at,
+            acted: matches!(m.asked, Asking::Policy { .. }),
         },
     )?;
     let revision = judging.revision.clone();
@@ -811,8 +871,29 @@ fn prepare(
     // The version judged artifact by artifact against the claims each
     // version requires and then the channel's own, as every check judges
     // it ([`check::judge`])
-    // (a-claim-counts-only-through-a-signer-the-policy-names).
-    let claims = judging.judge(seams, m.required)?.counted()?;
+    // (a-claim-counts-only-through-a-signer-the-policy-names); one wanting
+    // a claim answered so, for the caller to wait or refuse.
+    let under = match &m.asked {
+        Asking::Policy { cause, .. } => {
+            check::for_cause(m.required, Some(cause), check::back(at.as_ref(), &to))
+        }
+        Asking::Person { .. } => m.required.clone(),
+    };
+    let claims = match judging.judge(seams, &under)? {
+        Count::Counted { claims } => claims,
+        Count::Wanting {
+            artifact,
+            wanting,
+            why,
+        } => {
+            return Ok(Ready::Wanting(Wants {
+                to,
+                artifact,
+                wanting,
+                why,
+            }))
+        }
+    };
     Ok(Ready::Judged(Prepared {
         kept,
         last,
@@ -841,13 +922,15 @@ fn prepare(
 /// drive store refuses, of the walk or of the move's own promotion, is
 /// answered naming that promotion and the head, and the appends before
 /// it stand
-/// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
+/// (each-promotion-of-one-act-is-appended-after-its-own-predecessor). A
+/// version found wanting a claim is answered so, nothing signed or
+/// appended, for the caller to wait or refuse ([`Wants::answered`]).
 pub(crate) fn moved(
     seams: &Seams,
     history: &History,
     m: &Move<'_>,
     refusing: &mut Refusing,
-) -> SeamResult<Promoted> {
+) -> SeamResult<Moving> {
     let channel = &m.listed.channel;
     let component = m.component;
     let head = m.at_head.revision();
@@ -875,15 +958,16 @@ pub(crate) fn moved(
         // store's claims project, the store brought to the promotion chain.
         Ready::There { kept, at } => {
             kept.bring(seams.drive_store.as_ref(), channel)?;
-            return Ok(Promoted::There {
+            return Ok(Moving::Promoted(Promoted::There {
                 channel: channel.name.clone(),
                 component: component.name.clone(),
                 at,
                 store: mirror(seams.store.as_ref(), seams.drive_store.as_ref(), channel),
                 waits: None,
-            });
+            }));
         }
         Ready::Judged(prepared) => prepared,
+        Ready::Wanting(wants) => return Ok(Moving::Wants(wants)),
     };
 
     // The claim, naming the head as its predecessor
@@ -936,7 +1020,7 @@ pub(crate) fn moved(
     // The store brought to the promotion chain, its answer beside
     // (a-store-profile-declares-whether-its-names-take-a-condition).
     let store = mirror(seams.store.as_ref(), seams.drive_store.as_ref(), channel);
-    Ok(Promoted::Moved {
+    Ok(Moving::Promoted(Promoted::Moved {
         channel: promotion.channel,
         component: promotion.component,
         to: promotion.to,
@@ -946,7 +1030,7 @@ pub(crate) fn moved(
         policy: promotion.policy,
         store,
         waits: None,
-    })
+    }))
 }
 
 /// A channel's chain as a move acts on it: the claims the drive store holds,

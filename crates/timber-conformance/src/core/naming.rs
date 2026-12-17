@@ -32,6 +32,8 @@ fn provenance(world: &FakeWorld) -> RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![NamedSigner {
             id: world.host.clone(),
             verified_by: "the host's key".into(),

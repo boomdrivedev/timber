@@ -342,24 +342,20 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
     }
 }
 
-/// One claim required: its kind, its check where it is a verdict, the
-/// signers that may make it, and that it is asked of built artifacts
-/// alone where the policy says so, nothing where it is asked of every
-/// artifact (a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// One claim required, in its kind's words: a verdict of its check, a
+/// test of its suite on its installation, each part where it names it, a
+/// report of its installation, and a soak as `soak of <installation> for
+/// <soak time>`; then the signers that may make it, and that it is asked
+/// of built artifacts alone where the policy says so, nothing where it is
+/// asked of every artifact
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool,
+/// a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
 fn claim(claim: &RequiredClaim) -> String {
-    let check = claim
-        .check
-        .as_ref()
-        .map_or_else(String::new, |c| format!(" of {c}"));
     let asked = match claim.asked_of {
         AskedOf::Every => "",
         AskedOf::Built => ", of built artifacts alone",
     };
-    format!(
-        "{}{check} by {}{asked}",
-        claim.kind.name(),
-        signers(&claim.signers)
-    )
+    format!("{} by {}{asked}", claim.words(), signers(&claim.signers))
 }
 
 /// Signers by their names, or no signer.
