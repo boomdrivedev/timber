@@ -102,7 +102,7 @@ change's deltas are written already.
     - "timber reads no registry variable";
     - "A drive of no account is bound by the file", its job scenario.
   - Check: `devenv shell -- moon run cli:test-files -- --lib bindings::tests`.
-- [ ] 2.3 Bind the other cases of design 2's table.
+- [x] 2.3 Bind the other cases of design 2's table.
   - Outside a job, for a drive that an account's `host.toml` names,
     publish, rebuild, push, `push --left` and prune answer unreadable
     naming the drive and the host's sign-in, as design 3 words it. Nothing

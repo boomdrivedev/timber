@@ -111,6 +111,30 @@ impl Host {
         self.bind_job_of(repository, command, job, &d1())
     }
 
+    /// The binding for `command` of the drive `d1` outside a job, on a host
+    /// whose accounts folder is `accounts`.
+    fn bind_attached(
+        &self,
+        repository: &Path,
+        command: For,
+        accounts: &Path,
+    ) -> SeamResult<Binding> {
+        bind_in(
+            &self.file(),
+            Some(&self.home()),
+            Some(self.data().as_os_str()),
+            repository,
+            command,
+            &d1(),
+            &DriveStorePlace {
+                state: self.state(),
+                accounts: Some(accounts.to_path_buf()),
+                job: None,
+                start: std::sync::Arc::new(|| panic!("a binding's test started a serving process")),
+            },
+        )
+    }
+
     /// [`Host::bind_job`] for the drive `drive`.
     fn bind_job_of(
         &self,
@@ -2131,4 +2155,124 @@ fn a_jobs_publish_of_local_binds_the_files_store_and_makes_no_trade() {
     );
     assert!(cloud.asked().is_empty(), "a trade was made for local");
     assert!(endpoint.asked().is_empty());
+}
+
+// Requirement: An attached host binds no registry for an account's drive
+// Requirement: A consumer's layout reads through the host's store
+// Requirement: A drive of no account is bound by the file
+
+/// An accounts folder in the host's directory, one account's `host.toml`
+/// naming the drive `d1` where `naming`, and none otherwise.
+fn accounts(host: &Host, naming: bool) -> PathBuf {
+    let accounts = host.dir.path().join("accounts");
+    let folder = accounts.join("acc-a");
+    fs::create_dir_all(&folder).unwrap();
+    if naming {
+        weir_attach::write_attachment(
+            &folder.join(open::HOST_TOML),
+            &weir_attach::Attachment {
+                host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+                account_id: "acc-a".into(),
+                cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9").unwrap(),
+                drives: vec![weir_attach::Drive {
+                    id: "d1".into(),
+                    name: None,
+                }],
+                tools: Default::default(),
+            },
+        )
+        .unwrap();
+    }
+    accounts
+}
+
+/// A host file naming `[store] layout` at `srv/timber` in the host's
+/// directory, which is not there, its landing the branch of `origin`, and
+/// a checkout of `acme/site`; the layout's path.
+fn a_layout_host(host: &Host) -> (PathBuf, PathBuf) {
+    let layout = host.dir.path().join("srv/timber");
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n",
+        layout.display()
+    ));
+    let (repo, _) = committed(host, None);
+    git2::Repository::open(&repo)
+        .unwrap()
+        .remote("origin", "https://github.com/acme/site.git")
+        .unwrap();
+    (repo, layout)
+}
+
+#[test]
+fn an_attached_hosts_publish_of_an_accounts_drive_is_unreadable_naming_the_drive() {
+    let host = Host::new();
+    let (repo, layout) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    for command in [For::Publish, For::Rebuild, For::Push, For::Left, For::Prune] {
+        match host.bind_attached(&repo, command, &accounts) {
+            Err(SeamError::Unreadable(u)) => {
+                assert!(u.what.contains("d1"), "{command:?}: {u:?}");
+                let said = u.said.unwrap_or_default();
+                assert!(said.contains("d1"), "{command:?}: {said}");
+                assert!(said.contains("sign-in"), "{command:?}: {said}");
+            }
+            Err(other) => panic!("{command:?} answered {other:?}"),
+            Ok(_) => panic!("{command:?} bound a store for an account's drive"),
+        }
+    }
+    assert!(
+        !layout.exists(),
+        "a layout was made at {}",
+        layout.display()
+    );
+    assert!(!open::folder(&host.state(), &d1()).exists());
+}
+
+#[test]
+fn an_attached_hosts_sync_of_an_accounts_drive_binds_the_files_layout() {
+    let host = Host::new();
+    let (repo, layout) = a_layout_host(&host);
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    let binding = host
+        .bind_attached(&repo, For::Sync, &accounts(&host, true))
+        .unwrap_or_else(|not| panic!("the sync bound nothing: {not}"));
+    assert_eq!(
+        binding.store,
+        Source::new(Seam::Store, format!("layout {}", layout.display()))
+    );
+}
+
+#[test]
+fn a_jobs_promote_of_an_accounts_drive_binds_the_store_unbound_and_opens_no_file_store() {
+    let host = Host::new();
+    let (repo, layout) = a_layout_host(&host);
+    let binding = host
+        .bind_job(&repo, For::Promote, JobSync::answered(acme_shop(), &[]))
+        .unwrap_or_else(|not| panic!("the job's promote bound nothing: {not}"));
+    assert_eq!(binding.store, Source::new(Seam::Store, "unbound"));
+    match binding.seams.store.resolve(&Name::new("v0.1.0")) {
+        Err(SeamError::Absent(a)) => {
+            assert_eq!(a.source, Source::new(Seam::Store, "unbound"));
+            assert!(a.what.contains("record"), "{a:?}");
+        }
+        other => panic!("the unbound store answered {other:?}"),
+    }
+    assert!(matches!(
+        binding.seams.store.put_bytes(b"a claim"),
+        Err(SeamError::Absent(_))
+    ));
+    assert!(!layout.exists(), "the file's layout was opened or made");
+}
+
+#[test]
+fn a_host_with_no_host_toml_binds_its_files_layout_for_a_publish_of_d1() {
+    let host = Host::new();
+    let (repo, layout) = a_layout_host(&host);
+    let binding = host
+        .bind_attached(&repo, For::Publish, &accounts(&host, false))
+        .unwrap_or_else(|not| panic!("the publish bound nothing: {not}"));
+    assert_eq!(
+        binding.store,
+        Source::new(Seam::Store, format!("layout {}", layout.display()))
+    );
 }
