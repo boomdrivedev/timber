@@ -313,7 +313,7 @@ change's deltas are written already.
     the bindings section, and make the publish workflow that sets
     `TIMBER_DRIVE` write no `[store]`.
   - Check: `devenv shell -- moon run site:build`.
-- [ ] 5.2 In `nix/modules/options.nix`, make the `settings.store` option's
+- [x] 5.2 In `nix/modules/options.nix`, make the `settings.store` option's
   description say that it binds the drives of no account.
   - Check: `devenv shell -- moon run nix:typecheck`.
 - [ ] 5.3 Load the skill `boom:proposing-claims`, and propose to Boom the
