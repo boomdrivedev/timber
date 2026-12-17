@@ -61,8 +61,22 @@ zig_pin=$(pinned zig)
 zigbuild_pin=$(pinned '"cargo:cargo-zigbuild"')
 [ -n "$zig_pin" ] || fail ".prototools pins no zig"
 [ -n "$zigbuild_pin" ] || fail ".prototools pins no cargo-zigbuild"
-said=$(zig version 2>&1) || fail "zig did not answer zig version: $said"
+
+# cargo-zigbuild runs zig by its own path. Where proto's shim stands for
+# zig on PATH, as on a pool, the cc crate runs the compiler from a folder
+# outside the tree, where the shim finds no .prototools to read the
+# version from: `zig env`, run here, names the pinned zig's own file. And
+# cargo-zigbuild would take a Python ziglang package before it, so it is
+# given no Python.
+said=$(zig env 2>&1) || fail "zig did not answer zig env: $said"
+zig=$(printf '%s\n' "$said" | sed -n 's/^ *\.zig_exe = "\(.*\)",$/\1/p')
+[ -x "$zig" ] || fail "zig env names no zig_exe: $said"
+said=$("$zig" version 2>&1) || fail "$zig did not answer zig version: $said"
 [ "$said" = "$zig_pin" ] || fail "zig is $said, where .prototools pins $zig_pin"
+CARGO_ZIGBUILD_ZIG_PATH=$zig
+CARGO_ZIGBUILD_PYTHON_PATH=/dev/null/no-python
+export CARGO_ZIGBUILD_ZIG_PATH CARGO_ZIGBUILD_PYTHON_PATH
+
 zigbuild=${CARGO_HOME:-$HOME/.cargo}/bin/cargo-zigbuild
 [ -e "$zigbuild" ] || zigbuild=cargo-zigbuild
 said=$("$zigbuild" --version 2>&1) || fail "$zigbuild did not answer --version: $said"
