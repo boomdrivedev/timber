@@ -1,0 +1,152 @@
+--- stderr ---
+    Blocking waiting for file lock on build directory
+   Compiling syn v3.0.9
+    Checking generic-array v0.14.7
+    Checking indexmap v2.14.2
+   Compiling zstd-sys v2.1.2+zstd.1.5.7
+    Checking crypto-common v0.1.7
+    Checking block-buffer v0.10.4
+   Compiling serde_derive v1.0.229
+   Compiling synstructure v0.14.0
+    Checking digest v0.10.7
+    Checking serde_json v1.0.154
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+    Checking zerofrom v0.1.8
+   Compiling zerovec-derive v0.11.7
+    Checking sha2 v0.10.9
+    Checking yoke v0.8.4
+   Compiling displaydoc v0.2.7
+    Checking serde v1.0.229
+    Checking zerovec v0.11.9
+   Compiling psm v0.1.24
+   Compiling crc32fast v1.5.3
+    Checking tinystr v0.8.5
+   Compiling thiserror-impl v2.0.21
+    Checking icu_locale_core v2.4.0
+    Checking thiserror v2.0.21
+    Checking potential_utf v0.1.6
+    Checking zerotrie v0.2.5
+   Compiling stacker v0.1.25
+    Checking icu_collections v2.4.0
+   Compiling zstd-safe v7.3.0
+    Checking serde_json_canonicalizer v0.4.1
+    Checking icu_provider v2.4.0
+   Compiling regex-syntax v0.8.11
+    Checking regex-automata v0.4.18
+    Checking sigstore-types v0.18.0
+    Checking signature v2.2.0
+    Checking hmac v0.12.1
+    Checking icu_normalizer v2.4.0
+    Checking sec1 v0.7.3
+   Compiling regex v1.13.1
+    Checking icu_properties v2.4.0
+    Checking hybrid-array v0.4.15
+   Compiling zerocopy v0.8.63
+   Compiling libflate v2.3.2
+   Compiling num-traits v0.2.19
+   Compiling zstd v0.13.3
+   Compiling parse-zoneinfo v0.3.1
+    Checking hkdf v0.12.4
+    Checking crypto-bigint v0.5.5
+   Compiling proc-macro-error-attr3 v3.1.1
+    Checking futures-sink v0.3.34
+    Checking futures-channel v0.3.34
+    Checking idna_adapter v1.2.2
+    Checking elliptic-curve v0.13.8
+   Compiling pest v2.9.4
+    Checking idna v1.1.0
+   Compiling proc-macro-error3 v3.1.1
+   Compiling chrono-tz-build v0.3.0
+   Compiling include-flate-compress v0.3.4
+    Checking sigstore-crypto v0.18.0
+    Checking crypto-common v0.2.2
+    Checking block-buffer v0.12.1
+    Checking form_urlencoded v1.2.2
+    Checking toml_parser v1.1.5+spec-1.1.0
+   Compiling futures-macro v0.3.34
+   Compiling cpufeatures v0.3.1
+    Checking slab v0.4.12
+    Checking const-oid v0.10.2
+   Compiling sha2 v0.11.1
+    Checking digest v0.11.3
+    Checking ppv-lite86 v0.2.21
+   Compiling getrandom v0.4.3
+    Checking globset v0.4.20
+    Checking url v2.5.8
+    Checking futures-util v0.3.34
+   Compiling include-flate-codegen v0.3.4
+   Compiling pest_meta v2.9.4
+   Compiling chrono-tz v0.9.0
+    Checking curve25519-dalek v4.1.3
+    Checking rfc6979 v0.4.0
+    Checking ed25519 v2.2.3
+   Compiling tokio-macros v2.7.2
+    Checking inout v0.1.4
+   Compiling miette-derive v5.10.0
+    Checking cipher v0.4.4
+    Checking tokio v1.54.1
+    Checking ed25519-dalek v2.2.0
+    Checking ecdsa v0.16.9
+    Checking miette v5.10.0
+    Checking futures-executor v0.3.34
+    Checking include-flate v0.3.4
+    Checking ignore v0.4.33
+   Compiling pest_generator v2.9.4
+    Checking chrono v0.4.45
+    Checking rand_chacha v0.3.1
+   Compiling rust-embed-utils v8.13.0
+    Checking primeorder v0.13.6
+    Checking ssh-encoding v0.2.0
+    Checking sha-1 v0.10.1
+    Checking toml_datetime v1.1.2+spec-1.1.0
+    Checking ssri v9.2.0
+    Checking toml v1.1.8+spec-1.1.0
+    Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+    Checking toml v0.9.12+spec-1.1.0
+    Checking tokio-stream v0.1.19
+    Checking tempfile v3.27.0
+    Checking ssh-cipher v0.2.0
+    Checking sigstore-tsa v0.18.0
+   Compiling rust-embed-impl v8.13.0
+    Checking rand v0.8.8
+   Compiling pest_derive v2.9.4
+    Checking globwalk v0.9.1
+    Checking futures v0.3.34
+    Checking sigstore-merkle v0.18.0
+    Checking sigstore-trust-root v0.18.0
+    Checking sigstore-rekor v0.18.0
+    Checking sigstore-bundle v0.18.0
+    Checking sha1 v0.10.7
+    Checking memmap2 v0.5.10
+    Checking config v0.15.27
+    Checking tera v1.20.1
+    Checking cacache v13.1.0
+    Checking time v0.3.55
+    Checking sigstore-verify v0.18.0
+    Checking humantime-serde v1.1.1
+    Checking next_version v0.3.4
+    Checking rust-embed v8.13.0
+    Checking ssh-key v0.6.7
+    Checking p384 v0.13.1
+    Checking p256 v0.13.2
+    Checking signed_note v0.2.0
+    Checking git-conventional v0.12.9
+    Checking serde_regex v1.2.0
+    Checking tlog_tiles v0.2.0
+    Checking secrecy v0.8.0
+    Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-fakes)
+    Checking git-cliff-core v2.14.2
+    Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-verify)
+    Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-core)
+    Checking timber-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-conformance)
+error[E0063]: missing field `setup` in initializer of `DeclaredInstallation`
+   --> crates/timber-conformance/src/core/version_stores.rs:261:9
+    |
+261 |         DeclaredInstallation {
+    |         ^^^^^^^^^^^^^^^^^^^^ missing `setup`
+
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `timber-conformance` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `timber-conformance` (lib test) due to 1 previous error

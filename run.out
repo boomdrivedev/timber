@@ -1,0 +1,993 @@
+li:typecheck |    Compiling thiserror-impl v2.0.21
+        cli:typecheck |     Checking form_urlencoded v1.2.2
+        cli:typecheck |    Compiling cmake v0.1.58
+        cli:typecheck |    Compiling zerocopy v0.8.63
+        cli:typecheck |    Compiling aws-lc-sys v0.47.0
+        cli:typecheck |     Checking zerovec v0.11.9
+        cli:typecheck |     Checking thiserror v2.0.21
+        cli:typecheck |     Checking zerotrie v0.2.5
+        cli:typecheck |    Compiling zerocopy-derive v0.8.63
+        cli:typecheck |     Checking tinystr v0.8.5
+        cli:typecheck |     Checking potential_utf v0.1.6
+        cli:typecheck |     Checking icu_locale_core v2.4.0
+        cli:typecheck |     Checking icu_collections v2.4.0
+        cli:typecheck |     Checking rustls-pki-types v1.15.1
+        cli:typecheck |     Checking outref v0.5.2
+        cli:typecheck |     Checking icu_provider v2.4.0
+        cli:typecheck |    Compiling aws-lc-rs v1.19.0
+        cli:typecheck |     Checking vsimd v0.8.0
+        cli:typecheck |     Checking core-foundation-sys v0.8.7
+        cli:typecheck |    Compiling regex-syntax v0.8.11
+        cli:typecheck |     Checking icu_properties v2.4.0
+        cli:typecheck |     Checking icu_normalizer v2.4.0
+        cli:typecheck |    Compiling aho-corasick v1.1.5
+        cli:typecheck |    Compiling ring v0.17.14
+        cli:typecheck |     Checking cpufeatures v0.3.1
+        cli:typecheck |    Compiling crc32fast v1.5.3
+        cli:typecheck |     Checking idna_adapter v1.2.2
+        cli:typecheck |    Compiling regex-automata v0.4.18
+        cli:typecheck |     Checking idna v1.1.0
+        cli:typecheck |     Checking cpufeatures v0.2.17
+        cli:typecheck |    Compiling httparse v1.10.1
+        cli:typecheck |     Checking url v2.5.8
+        cli:typecheck |    Compiling regex v1.13.1
+        cli:typecheck |     Checking num-conv v0.2.2
+        cli:typecheck |    Compiling rustls v0.23.46
+        cli:typecheck |     Checking powerfmt v0.2.1
+        cli:typecheck |     Checking deranged v0.5.9
+        cli:typecheck |     Checking time-core v0.1.9
+        cli:typecheck |     Checking either v1.19.0
+        cli:typecheck |     Checking time v0.3.55
+        cli:typecheck |    Compiling der_derive v0.7.3
+        cli:typecheck |     Checking sha2 v0.10.9
+        cli:typecheck |    Compiling equivalent v1.0.3
+        cli:typecheck |    Compiling foldhash v0.2.0
+        cli:typecheck |     Checking security-framework-sys v2.17.0
+        cli:typecheck |     Checking core-foundation v0.10.1
+        cli:typecheck |     Checking rand_core v0.6.4
+        cli:typecheck |     Checking atomic-waker v1.1.2
+        cli:typecheck |     Checking der v0.7.10
+        cli:typecheck |     Checking tower-service v0.3.3
+        cli:typecheck |     Checking try-lock v0.2.5
+        cli:typecheck |     Checking adler2 v2.0.1
+        cli:typecheck |     Checking simd-adler32 v0.3.10
+        cli:typecheck |     Checking want v0.3.2
+        cli:typecheck |     Checking miniz_oxide v0.9.1
+        cli:typecheck |     Checking h2 v0.4.20
+        cli:typecheck |     Checking security-framework v3.7.0
+        cli:typecheck |     Checking sha2 v0.11.1
+        cli:typecheck |     Checking spki v0.7.3
+        cli:typecheck |     Checking flate2 v1.1.10
+        cli:typecheck |     Checking bytes-utils v0.1.4
+        cli:typecheck |     Checking base64-simd v0.8.0
+        cli:typecheck |     Checking sync_wrapper v1.0.3
+        cli:typecheck |    Compiling parking_lot_core v0.9.12
+        cli:typecheck |     Checking tower-layer v0.3.3
+        cli:typecheck |     Checking compression-core v0.4.34
+        cli:typecheck |     Checking scopeguard v1.2.0
+        cli:typecheck |     Checking ipnet v2.12.2
+        cli:typecheck |     Checking compression-codecs v0.4.49
+        cli:typecheck |     Checking tower v0.5.3
+        cli:typecheck |     Checking aws-smithy-types v1.9.0
+        cli:typecheck |     Checking rustix v1.1.5
+        cli:typecheck |     Checking rustls-native-certs v0.8.5
+        cli:typecheck |     Checking aws-smithy-async v1.3.1
+        cli:typecheck |    Compiling ahash v0.8.16
+        cli:typecheck |    Compiling aws-smithy-runtime-api-macros v1.1.0
+        cli:typecheck |     Checking hyper v1.12.0
+        cli:typecheck |    Compiling ref-cast v1.0.27
+        cli:typecheck |     Checking aws-smithy-runtime-api v1.19.1
+        cli:typecheck |     Checking async-compression v0.4.54
+        cli:typecheck |     Checking hyper-util v0.1.21
+        cli:typecheck |    Compiling curve25519-dalek v5.1.0
+        cli:typecheck |    Compiling ref-cast-impl v1.0.27
+        cli:typecheck |     Checking tower-http v0.6.11
+        cli:typecheck |     Checking serde_urlencoded v0.7.1
+        cli:typecheck |     Checking num-bigint v0.4.8
+        cli:typecheck |    Compiling zstd-sys v2.1.2+zstd.1.5.7
+        cli:typecheck |     Checking data-encoding v2.11.1
+        cli:typecheck |    Compiling heck v0.5.0
+        cli:typecheck |     Checking num-rational v0.4.2
+        cli:typecheck |     Checking rand v0.10.4
+        cli:typecheck |     Checking tempfile v3.27.0
+        cli:typecheck |     Checking pem-rfc7468 v1.0.0
+        cli:typecheck |    Compiling rustversion v1.0.23
+        cli:typecheck |     Checking serde_json_canonicalizer v0.4.1
+        cli:typecheck |     Checking jiff v1.1.0
+        cli:typecheck |     Checking der v0.8.3
+        cli:typecheck |     Checking hmac v0.13.0
+        cli:typecheck |    Compiling tls_codec_derive v0.4.2
+        cli:typecheck |     Checking tls_codec v0.4.2
+        cli:typecheck |    Compiling psm v0.1.24
+        cli:typecheck |    Compiling zstd-safe v7.3.0
+        cli:typecheck |     Checking sigstore-types v0.18.0
+        cli:typecheck |    Compiling glob v0.3.4
+        cli:typecheck |    Compiling clang-sys v1.9.1
+        cli:typecheck |     Checking x509-cert v0.2.5
+        cli:typecheck |     Checking spki v0.8.1
+        cli:typecheck |     Checking lock_api v0.4.14
+        cli:typecheck |     Checking num-iter v0.1.46
+        cli:typecheck |     Checking num-complex v0.4.6
+        cli:typecheck |     Checking semver v1.0.28
+        cli:typecheck |     Checking winnow v1.0.4
+        cli:typecheck |     Checking cpubits v0.1.1
+        cli:typecheck |     Checking crypto-bigint v0.7.9
+        cli:typecheck |     Checking num v0.4.3
+        cli:typecheck |     Checking parking_lot v0.12.5
+        cli:typecheck |     Checking pkcs8 v0.11.0
+        cli:typecheck |     Checking signature v2.2.0
+        cli:typecheck |     Checking hashbrown v0.16.1
+        cli:typecheck |     Checking ff v0.14.0
+        cli:typecheck |    Compiling stacker v0.1.25
+        cli:typecheck |     Checking bit-vec v0.8.0
+        cli:typecheck |    Compiling siphasher v1.0.4
+        cli:typecheck |    Compiling minimal-lexical v0.2.1
+        cli:typecheck |     Checking bytecount v0.6.9
+        cli:typecheck |     Checking borrow-or-share v0.2.4
+        cli:typecheck |    Compiling nom v7.1.3
+        cli:typecheck |     Checking fluent-uri v0.4.1
+        cli:typecheck |     Checking bit-set v0.8.0
+        cli:typecheck |     Checking rustls-webpki v0.103.16
+        cli:typecheck |     Checking sigstore-crypto v0.18.0
+        cli:typecheck |    Compiling phf_shared v0.11.3
+        cli:typecheck |     Checking fraction v0.17.0
+        cli:typecheck |     Checking aws-smithy-schema v1.1.0
+        cli:typecheck |    Compiling libloading v0.8.9
+        cli:typecheck |    Compiling unicode-general-category v1.1.0
+        cli:typecheck |     Checking tokio-rustls v0.26.6
+        cli:typecheck |     Checking rustls-platform-verifier v0.7.1
+        cli:typecheck |     Checking hyper-rustls v0.27.10
+        cli:typecheck |     Checking num-cmp v0.1.0
+        cli:typecheck |     Checking reqwest v0.13.5
+        cli:typecheck |    Compiling bindgen v0.72.1
+        cli:typecheck |     Checking micromap v0.3.0
+        cli:typecheck |    Compiling rand v0.8.8
+        cli:typecheck |    Compiling itertools v0.13.0
+        cli:typecheck |    Compiling cexpr v0.6.0
+        cli:typecheck |     Checking group v0.14.0
+        cli:typecheck |     Checking toml_parser v1.1.5+spec-1.1.0
+        cli:typecheck |    Compiling strum_macros v0.28.0
+        cli:typecheck |     Checking pkcs8 v0.10.2
+        cli:typecheck |     Checking hmac v0.12.1
+        cli:typecheck |     Checking futures-executor v0.3.34
+        cli:typecheck |    Compiling no_std_io2 v0.9.4
+        cli:typecheck |     Checking signature v3.0.0
+        cli:typecheck |    Compiling thiserror-impl v1.0.69
+        cli:typecheck |    Compiling rle-decode-fast v1.0.3
+        cli:typecheck |    Compiling crossbeam-utils v0.8.23
+        cli:typecheck |    Compiling bitflags v2.13.2
+        cli:typecheck |     Checking toml_writer v1.1.3+spec-1.1.0
+        cli:typecheck |    Compiling shlex v1.3.0
+        cli:typecheck |     Checking base16ct v1.0.0
+        cli:typecheck |    Compiling rustc-hash v2.1.4
+        cli:typecheck |     Checking sec1 v0.7.3
+        cli:typecheck |     Checking thiserror v1.0.69
+        cli:typecheck |     Checking sec1 v0.8.1
+        cli:typecheck |     Checking strum v0.28.0
+        cli:typecheck |    Compiling libflate_lz77 v2.3.0
+        cli:typecheck |     Checking futures v0.3.34
+        cli:typecheck |    Compiling phf_generator v0.11.3
+        cli:typecheck |    Compiling libz-sys v1.1.30
+        cli:typecheck |     Checking ff v0.13.1
+        cli:typecheck |     Checking half v2.7.1
+        cli:typecheck |     Checking iana-time-zone v0.1.65
+        cli:typecheck |     Checking uuid-simd v0.8.0
+        cli:typecheck |     Checking email_address v0.2.10
+        cli:typecheck |     Checking serde_spanned v1.1.2
+        cli:typecheck |     Checking uuid v1.29.0
+        cli:typecheck |    Compiling crossbeam-epoch v0.9.21
+        cli:typecheck |    Compiling dary_heap v0.3.9
+        cli:typecheck |    Compiling adler32 v1.2.0
+        cli:typecheck |    Compiling anyhow v1.0.104
+        cli:typecheck |    Compiling libflate v2.3.2
+        cli:typecheck |     Checking chrono v0.4.45
+        cli:typecheck |     Checking group v0.13.0
+        cli:typecheck |    Compiling phf_codegen v0.11.3
+        cli:typecheck |    Compiling zstd v0.13.3
+        cli:typecheck |     Checking curve25519-dalek v4.1.3
+        cli:typecheck |     Checking elliptic-curve v0.14.3
+        cli:typecheck |     Checking hkdf v0.12.4
+        cli:typecheck |    Compiling libsqlite3-sys v0.35.0
+        cli:typecheck |    Compiling phf v0.11.3
+        cli:typecheck |     Checking primefield v0.14.0
+        cli:typecheck |     Checking ed25519 v2.2.3
+        cli:typecheck |     Checking aws-smithy-http v0.64.2
+        cli:typecheck |     Checking aws-credential-types v1.3.1
+        cli:typecheck |     Checking crypto-bigint v0.5.5
+        cli:typecheck |    Compiling parse-zoneinfo v0.3.1
+        cli:typecheck |    Compiling aws-types v1.7.0
+        cli:typecheck |     Checking toml_datetime v1.1.2+spec-1.1.0
+        cli:typecheck |    Compiling proc-macro-error-attr3 v3.1.1
+        cli:typecheck |     Checking bstr v1.13.1
+        cli:typecheck |    Compiling crossbeam-deque v0.8.8
+        cli:typecheck |     Checking foldhash v0.1.5
+        cli:typecheck |     Checking ciborium-io v0.2.2
+        cli:typecheck |    Compiling ucd-trie v0.1.7
+        cli:typecheck |     Checking unicase v2.10.0
+        cli:typecheck |     Checking dyn-clone v1.0.20
+        cli:typecheck |    Compiling cfg_aliases v0.2.2
+        cli:typecheck |     Checking option-ext v0.2.0
+        cli:typecheck |     Checking unicode-width v0.1.14
+        cli:typecheck |     Checking dirs-sys v0.5.0
+        cli:typecheck |    Compiling mime_guess v2.0.5
+        cli:typecheck |    Compiling pest v2.9.4
+        cli:typecheck |     Checking ciborium-ll v0.2.2
+        cli:typecheck |     Checking hashbrown v0.15.5
+        cli:typecheck |    Compiling proc-macro-error3 v3.1.1
+        cli:typecheck |     Checking globset v0.4.20
+        cli:typecheck |     Checking elliptic-curve v0.13.8
+        cli:typecheck |    Compiling chrono-tz-build v0.3.0
+        cli:typecheck |     Checking ed25519-dalek v2.2.0
+        cli:typecheck |     Checking wnaf v0.14.1
+        cli:typecheck |    Compiling include-flate-compress v0.3.4
+        cli:typecheck |     Checking rfc6979 v0.6.0
+        cli:typecheck |    Compiling encoding_rs v0.8.42
+        cli:typecheck |     Checking aws-smithy-observability v0.3.0
+        cli:typecheck |    Compiling zmij v1.0.23
+        cli:typecheck |    Compiling libgit2-sys v0.18.8+1.9.7
+        cli:typecheck |    Compiling libm v0.2.16
+        cli:typecheck |     Checking unicode-ident v1.0.27
+        cli:typecheck |    Compiling itoa v1.0.18
+        cli:typecheck |    Compiling once_cell v1.21.4
+        cli:typecheck |    Compiling same-file v1.0.6
+        cli:typecheck |    Compiling jsonschema-value v0.60.2
+        cli:typecheck |     Checking winnow v0.7.15
+        cli:typecheck |     Checking regex-lite v0.1.9
+        cli:typecheck |     Checking xmlparser v0.13.6
+        cli:typecheck |    Compiling walkdir v2.5.0
+        cli:typecheck |    Compiling toml_edit v0.25.17+spec-1.1.0
+        cli:typecheck |     Checking aws-smithy-runtime v1.16.1
+        cli:typecheck |     Checking ecdsa v0.17.0
+        cli:typecheck |    Compiling include-flate-codegen v0.3.4
+        cli:typecheck |     Checking primeorder v0.14.0
+        cli:typecheck |    Compiling chrono-tz v0.9.0
+        cli:typecheck |     Checking hashlink v0.10.0
+        cli:typecheck |    Compiling pest_meta v2.9.4
+        cli:typecheck |     Checking ciborium v0.2.2
+        cli:typecheck |     Checking directories v6.0.0
+        cli:typecheck |     Checking sigstore-tuf v0.18.0
+        cli:typecheck |     Checking toml v1.1.8+spec-1.1.0
+        cli:typecheck |     Checking aws-sigv4 v1.6.3
+        cli:typecheck |     Checking rfc6979 v0.4.0
+        cli:typecheck |     Checking cms v0.2.3
+        cli:typecheck |     Checking ppv-lite86 v0.2.21
+        cli:typecheck |     Checking webpki-roots v1.0.11
+        cli:typecheck |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        cli:typecheck |     Checking inout v0.1.4
+        cli:typecheck |    Compiling async-trait v0.1.92
+        cli:typecheck |    Compiling miette-derive v5.10.0
+▮▮▮▮ verify:typecheck (running for 60s)
+        cli:typecheck |    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+▮▮▮▮ cli:typecheck (running for 60s)
+        cli:typecheck |    Compiling multiversion_no_op v1.0.0
+        cli:typecheck |     Checking fallible-iterator v0.3.0
+        cli:typecheck |     Checking simdutf8 v0.1.5
+        cli:typecheck |     Checking urlencoding v2.1.3
+        cli:typecheck |     Checking fallible-streaming-iterator v0.1.9
+        cli:typecheck |    Compiling mime v0.3.17
+        cli:typecheck |    Compiling pulldown-cmark v0.13.5
+        cli:typecheck |    Compiling referencing v0.61.2
+        cli:typecheck |     Checking rusqlite v0.37.0
+        cli:typecheck |     Checking miette v5.10.0
+        cli:typecheck |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        cli:typecheck |     Checking cipher v0.4.4
+        cli:typecheck |     Checking rand_chacha v0.3.1
+        cli:typecheck |     Checking sigstore-tsa v0.18.0
+        cli:typecheck |     Checking sigstore-trust-root v0.18.0
+        cli:typecheck |     Checking ecdsa v0.16.9
+        cli:typecheck |     Checking aws-runtime v1.10.2
+        cli:typecheck |    Compiling pest_generator v2.9.4
+        cli:typecheck |     Checking include-flate v0.3.4
+        cli:typecheck |     Checking ignore v0.4.33
+        cli:typecheck |    Compiling rust-embed-utils v8.13.0
+▮▮▮▮ cli:schema-generated (running for 30s)
+        cli:typecheck |    Compiling fancy-regex v0.20.2
+        cli:typecheck |    Compiling proc-macro-crate v3.5.0
+        cli:typecheck |     Checking primeorder v0.13.6
+        cli:typecheck |     Checking sigstore-rekor v0.18.0
+        cli:typecheck |     Checking referencing v0.60.2
+        cli:typecheck |     Checking aws-smithy-json v0.65.0
+        cli:typecheck |     Checking fancy-regex v0.19.2
+        cli:typecheck |     Checking hashlink v0.11.1
+        cli:typecheck |     Checking sigstore-bundle v0.18.0
+        cli:typecheck |     Checking arc-swap v1.9.3
+        cli:typecheck |     Checking ssh-encoding v0.2.0
+        cli:typecheck |     Checking sha1 v0.10.7
+        cli:typecheck |     Checking sha-1 v0.10.1
+        cli:typecheck |     Checking keccak v0.2.2
+        cli:typecheck |    Compiling jsonschema-regex v0.61.2
+        cli:typecheck |     Checking jsonschema-regex v0.60.2
+        cli:typecheck |     Checking toml_datetime v0.7.5+spec-1.1.0
+        cli:typecheck |     Checking arraydeque v0.5.1
+        cli:typecheck |    Compiling virtue v0.0.18
+        cli:typecheck |     Checking xxhash-rust v0.8.19
+        cli:typecheck |     Checking sponge-cursor v0.1.0
+        cli:typecheck |     Checking deunicode v1.6.2
+        cli:typecheck |    Compiling jsonschema-value v0.61.2
+        cli:typecheck |     Checking slug v0.1.6
+        cli:typecheck |     Checking ssri v9.2.0
+        cli:typecheck |     Checking shake v0.1.0
+        cli:typecheck |    Compiling bincode_derive v2.0.1
+        cli:typecheck |     Checking yaml-rust2 v0.11.1
+        cli:typecheck |     Checking toml v0.9.12+spec-1.1.0
+        cli:typecheck |     Checking jsonschema v0.60.2
+        cli:typecheck |    Compiling jsonschema-macros-core v0.61.2
+        cli:typecheck |     Checking ssh-cipher v0.2.0
+▮▮▮▮ cli:lint (running for 60s)
+        cli:typecheck |     Checking humansize v2.1.3
+        cli:typecheck |     Checking globwalk v0.9.1
+        cli:typecheck |    Compiling rust-embed-impl v8.13.0
+        cli:typecheck |    Compiling pest_derive v2.9.4
+        cli:typecheck |     Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        cli:typecheck |     Checking astral-reqwest-middleware v0.5.1
+        cli:typecheck |    Compiling nix v0.32.0
+        cli:typecheck |     Checking git-conventional v1.1.0
+        cli:typecheck |     Checking ed25519 v3.0.0
+        cli:typecheck |     Checking sigstore-merkle v0.18.0
+        cli:typecheck |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+        cli:typecheck |     Checking sha1 v0.11.0
+        cli:typecheck |     Checking tokio-stream v0.1.19
+        cli:typecheck |     Checking module-lattice v0.2.3
+        cli:typecheck |     Checking secrecy v0.10.3
+        cli:typecheck |    Compiling serde_derive_internals v0.29.1
+        cli:typecheck |     Checking memmap2 v0.5.10
+        cli:typecheck |     Checking reflink-copy v0.1.30
+        cli:typecheck |     Checking utf8parse v0.2.2
+        cli:typecheck |    Compiling getrandom v0.3.4
+        cli:typecheck |     Checking unty v0.0.4
+        cli:typecheck |    Compiling schemars v0.8.22
+        cli:typecheck |     Checking lazy_static v1.5.1
+        cli:typecheck |     Checking pathdiff v0.2.3
+        cli:typecheck |     Checking unicode-segmentation v1.13.3
+        cli:typecheck |     Checking humantime v2.4.0
+        cli:typecheck |     Checking tera v1.20.1
+        cli:typecheck |     Checking humantime-serde v1.1.1
+        cli:typecheck |     Checking config v0.15.27
+        cli:typecheck |     Checking bincode v2.0.1
+        cli:typecheck |     Checking anstyle-parse v1.0.0
+        cli:typecheck |     Checking cacache v13.1.0
+        cli:typecheck |    Compiling schemars_derive v0.8.22
+        cli:typecheck |     Checking ambient-id v0.0.11
+        cli:typecheck |     Checking ml-dsa v0.1.1
+        cli:typecheck |     Checking tungstenite v0.30.0
+        cli:typecheck |     Checking sigstore-verify v0.18.0
+        cli:typecheck |     Checking ed25519-dalek v3.0.0
+        cli:typecheck |     Checking next_version v0.3.4
+        cli:typecheck |     Checking pulldown-cmark-to-cmark v22.0.3
+        cli:typecheck |     Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        cli:typecheck |     Checking rust-embed v8.13.0
+        cli:typecheck |    Compiling jsonschema-macros v0.61.2
+        cli:typecheck |     Checking ssh-key v0.6.7
+        cli:typecheck |     Checking p256 v0.13.2
+        cli:typecheck |     Checking p384 v0.13.1
+        cli:typecheck |     Checking webpki-roots v0.26.11
+        cli:typecheck |     Checking coset v0.4.2
+        cli:typecheck |     Checking p521 v0.14.0
+        cli:typecheck |     Checking p256 v0.14.0
+        cli:typecheck |     Checking p384 v0.14.0
+        cli:typecheck |     Checking git-conventional v0.12.9
+        cli:typecheck |     Checking aws-smithy-xml v0.64.0
+        cli:typecheck |     Checking signed_note v0.2.0
+        cli:typecheck |    Compiling nix v0.31.4
+        cli:typecheck |     Checking tlog_tiles v0.2.0
+        cli:typecheck |     Checking version-ranges v0.1.3
+        cli:typecheck |    Compiling strum_macros v0.27.2
+        cli:typecheck |     Checking serde_regex v1.2.0
+        cli:typecheck |     Checking objc2-core-foundation v0.3.2
+        cli:typecheck |     Checking secrecy v0.8.0
+        cli:typecheck |     Checking open v5.4.5
+        cli:typecheck |     Checking etcetera v0.11.0
+        cli:typecheck |     Checking diff v0.1.13
+        cli:typecheck |     Checking colorchoice v1.0.5
+        cli:typecheck |     Checking yansi v1.0.1
+        cli:typecheck |     Checking separator v0.4.1
+        cli:typecheck |     Checking is_terminal_polyfill v1.70.2
+        cli:typecheck |     Checking bs58 v0.5.1
+        cli:typecheck |     Checking anstyle v1.0.14
+        cli:typecheck |     Checking anstyle-query v1.1.5
+        cli:typecheck |     Checking cbor-diag v0.1.12
+        cli:typecheck |     Checking strum v0.27.2
+        cli:typecheck |     Checking anstream v1.0.0
+        cli:typecheck |     Checking pretty_assertions v1.4.1
+        cli:typecheck |     Checking sigstore-oidc v0.18.0
+        cli:typecheck |     Checking objc2-io-kit v0.3.2
+        cli:typecheck |     Checking jsonschema v0.61.2
+        cli:typecheck |     Checking codespace v0.1.1
+        cli:typecheck |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-verify)
+        cli:typecheck |     Checking aws-smithy-query v0.64.0
+        cli:typecheck |     Checking passkey-crypto v0.1.2
+        cli:typecheck |     Checking tokio-tungstenite v0.30.0
+        cli:typecheck |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=966eb7f14525c12def9af3320b90912ef1aa7659#966eb7f1)
+        cli:typecheck |     Checking roxmltree v0.14.1
+        cli:typecheck |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=966eb7f14525c12def9af3320b90912ef1aa7659#966eb7f1)
+        cli:typecheck |     Checking backon v1.7.0
+        cli:typecheck |     Checking http v0.2.12
+        cli:typecheck |     Checking assert-json-diff v2.0.2
+        cli:typecheck |    Compiling miette-derive v7.6.0
+        cli:typecheck |     Checking regress v0.12.0
+        cli:typecheck |     Checking clap_lex v1.1.1
+        cli:typecheck |     Checking strsim v0.11.1
+        cli:typecheck |     Checking miette v7.6.0
+        cli:typecheck |     Checking clap_builder v4.6.7
+        cli:typecheck |     Checking aws-smithy-protocol-test v0.64.0
+        cli:typecheck |     Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=966eb7f14525c12def9af3320b90912ef1aa7659#966eb7f1)
+        cli:typecheck |     Checking process-wrap v11.0.0
+        cli:typecheck |     Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        cli:typecheck |     Checking passkey-types v0.6.1
+        cli:typecheck |     Checking aws-sdk-sts v1.122.0
+        cli:typecheck |     Checking typespace v0.1.4
+        cli:typecheck |     Checking sigstore-fulcio v0.18.0
+        cli:typecheck |     Checking sysinfo v0.37.2
+        cli:typecheck |     Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+        cli:typecheck |     Checking aws-sdk-sso v1.117.0
+        cli:typecheck |     Checking aws-sdk-ssooidc v1.119.0
+        cli:typecheck |    Compiling clap_derive v4.6.7
+        cli:typecheck |     Checking xattr v1.6.1
+        cli:typecheck |     Checking ureq-proto v0.6.5
+        cli:typecheck |     Checking filetime v0.2.29
+        cli:typecheck |    Compiling timber v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber)
+        cli:typecheck |     Checking utf8-zero v0.8.1
+        cli:typecheck |    Compiling prettyplease v0.3.0
+        cli:typecheck |     Checking ureq v3.5.0
+        cli:typecheck |     Checking clap v4.6.7
+        cli:typecheck |     Checking aws-config v1.13.0
+        cli:typecheck |     Checking tar v0.4.46
+        cli:typecheck |     Checking typify-impl v0.10.2
+        cli:typecheck |     Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=966eb7f14525c12def9af3320b90912ef1aa7659#966eb7f1)
+        cli:typecheck |     Checking sigstore-sign v0.18.0
+        cli:typecheck |     Checking aws-smithy-http-client v1.5.1
+        cli:typecheck |     Checking nodejs-semver v4.2.0
+        cli:typecheck |     Checking aws-sdk-kms v1.126.0
+        cli:typecheck |     Checking docker_credential v1.4.0
+        cli:typecheck |     Checking wait-timeout v0.2.1
+        cli:typecheck |     Checking rusty-fork v0.3.1
+        cli:typecheck |     Checking typify v0.10.2
+        cli:typecheck |     Checking console v0.16.6
+        cli:typecheck |     Checking proptest v1.12.0
+        cli:typecheck |     Checking insta v1.49.0
+        cli:typecheck |     Checking weir-schema v0.0.0 (https://github.com/boomdrivedev/weir?rev=966eb7f14525c12def9af3320b90912ef1aa7659#966eb7f1)
+        cli:typecheck |     Checking passkey-authenticator v0.6.1
+▮▮▮▮ verify:typecheck (running for 90s)
+▮▮▮▮ cli:typecheck (running for 90s)
+▮▮▮▮ cli:schema-generated (running for 60s)
+        cli:typecheck |     Checking git2 v0.21.0
+        cli:typecheck |     Checking git-cliff-core v2.14.2
+        cli:typecheck |     Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-fakes)
+        cli:typecheck |     Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-core)
+        cli:typecheck |     Checking timber-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-conformance)
+▮▮▮▮ cli:lint (running for 90s)
+        cli:typecheck | error[E0063]: missing field `setup` in initializer of `DeclaredInstallation`
+        cli:typecheck |    --> crates/timber-conformance/src/core/version_stores.rs:261:9
+        cli:typecheck |     |
+        cli:typecheck | 261 |         DeclaredInstallation {
+        cli:typecheck |     |         ^^^^^^^^^^^^^^^^^^^^ missing `setup`
+        cli:typecheck | 
+        cli:typecheck | For more information about this error, try `rustc --explain E0063`.
+        cli:typecheck | error: could not compile `timber-conformance` (lib) due to 1 previous error
+        cli:typecheck | warning: build failed, waiting for other jobs to finish...
+▮▮▮▮ cli:typecheck (1m 39s 384ms, ab53453b)
+▮▮▮▮ conformance:typecheck (63131e04)
+             cli:lint |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+             cli:lint |    Compiling timber v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber)
+conformance:typecheck |     Blocking waiting for file lock on build directory
+             cli:lint |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-verify)
+             cli:lint |     Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-fakes)
+             cli:lint |     Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-core)
+             cli:lint |     Checking timber-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-conformance)
+             cli:lint | error[E0063]: missing field `setup` in initializer of `timber_seams::DeclaredInstallation`
+             cli:lint |    --> crates/timber-conformance/src/core/version_stores.rs:261:9
+             cli:lint |     |
+             cli:lint | 261 |         DeclaredInstallation {
+             cli:lint |     |         ^^^^^^^^^^^^^^^^^^^^ missing `setup`
+             cli:lint | 
+             cli:lint | For more information about this error, try `rustc --explain E0063`.
+             cli:lint | error: could not compile `timber-conformance` (lib) due to 1 previous error
+             cli:lint | warning: build failed, waiting for other jobs to finish...
+     verify:typecheck |    Compiling proc-macro2 v1.0.107
+     verify:typecheck |    Compiling unicode-ident v1.0.27
+     verify:typecheck |    Compiling quote v1.0.47
+     verify:typecheck |    Compiling wasm-bindgen-shared v0.2.127
+▮▮▮▮ cli:lint (1m 41s 314ms, 6abf41d1)
+▮▮▮▮ conformance:lint (a6eddd3a)
+     verify:typecheck |     Checking cfg-if v1.0.5
+     verify:typecheck |    Compiling rustversion v1.0.23
+     verify:typecheck |     Checking const-oid v0.9.6
+     verify:typecheck |     Checking subtle v2.6.1
+     verify:typecheck |    Compiling version_check v0.9.5
+     conformance:lint |     Blocking waiting for file lock on build directory
+     verify:typecheck |    Compiling bumpalo v3.20.3
+     verify:typecheck |     Checking once_cell v1.21.4
+     verify:typecheck |    Compiling generic-array v0.14.7
+     verify:typecheck |     Checking pin-project-lite v0.2.17
+     verify:typecheck |    Compiling wasm-bindgen v0.2.127
+     verify:typecheck |    Compiling syn v2.0.119
+     verify:typecheck |    Compiling syn v3.0.9
+     verify:typecheck |     Checking typenum v1.20.1
+     verify:typecheck |     Checking futures-core v0.3.34
+     verify:typecheck |     Checking slab v0.4.12
+     verify:typecheck |    Compiling zeroize_derive v1.5.0
+     verify:typecheck |    Compiling wasm-bindgen-macro-support v0.2.127
+     verify:typecheck |     Checking futures-task v0.3.34
+     verify:typecheck |     Checking base64ct v1.8.3
+     verify:typecheck |     Checking futures-util v0.3.34
+     verify:typecheck |    Compiling serde_core v1.0.229
+     verify:typecheck |    Compiling wasm-bindgen-macro v0.2.127
+     verify:typecheck |     Checking zeroize v1.9.1
+     verify:typecheck |     Checking pem-rfc7468 v0.7.0
+     verify:typecheck |    Compiling synstructure v0.14.0
+     verify:typecheck |    Compiling der_derive v0.7.3
+     verify:typecheck |     Checking crypto-common v0.1.7
+     verify:typecheck |     Checking block-buffer v0.10.4
+     verify:typecheck |     Checking digest v0.10.7
+     verify:typecheck |     Checking flagset v0.4.7
+     verify:typecheck |    Compiling zerofrom-derive v0.1.8
+     verify:typecheck |     Checking der v0.7.10
+     verify:typecheck |     Checking js-sys v0.3.104
+     verify:typecheck |     Checking zerofrom v0.1.8
+     verify:typecheck |    Compiling yoke-derive v0.8.4
+     verify:typecheck |     Checking stable_deref_trait v1.2.1
+     verify:typecheck |     Checking spki v0.7.3
+     verify:typecheck |    Compiling semver v1.0.28
+     verify:typecheck |    Compiling zmij v1.0.23
+     verify:typecheck |    Compiling rustc_version v0.4.1
+     verify:typecheck |    Compiling zerovec-derive v0.11.7
+     verify:typecheck |     Checking yoke v0.8.4
+     verify:typecheck |     Checking equivalent v1.0.3
+     verify:typecheck |    Compiling serde v1.0.229
+     verify:typecheck |    Compiling serde_json v1.0.154
+     verify:typecheck |     Checking getrandom v0.2.17
+     verify:typecheck |     Checking rand_core v0.6.4
+     verify:typecheck |     Checking hashbrown v0.17.1
+     verify:typecheck |     Checking zerovec v0.11.9
+     verify:typecheck |     Checking indexmap v2.14.2
+     verify:typecheck |    Compiling displaydoc v0.2.7
+     verify:typecheck |    Compiling serde_derive v1.0.229
+     verify:typecheck |     Checking memchr v2.8.3
+     verify:typecheck |     Checking itoa v1.0.18
+     verify:typecheck |     Checking foldhash v0.2.0
+     verify:typecheck |    Compiling thiserror v2.0.21
+     verify:typecheck |     Checking jiff-tzdb v1.0.0
+     verify:typecheck |     Checking jiff-tzdb-platform v1.0.0
+     verify:typecheck |     Checking tinystr v0.8.5
+     verify:typecheck |     Checking sha2 v0.10.9
+     verify:typecheck |    Compiling thiserror-impl v2.0.21
+     verify:typecheck |     Checking jiff-core v1.1.0
+     verify:typecheck |     Checking ryu-js v1.0.4
+     verify:typecheck |     Checking base64 v0.23.1
+     verify:typecheck |     Checking writeable v0.6.4
+     verify:typecheck |     Checking litemap v0.8.3
+     verify:typecheck |     Checking pem v4.0.0
+     verify:typecheck |     Checking icu_locale_core v2.4.0
+     verify:typecheck |     Checking jiff v1.1.0
+     verify:typecheck |     Checking zerotrie v0.2.5
+     verify:typecheck |     Checking potential_utf v0.1.6
+     verify:typecheck |     Checking serde_json_canonicalizer v0.4.1
+     verify:typecheck |    Compiling tls_codec_derive v0.4.2
+     verify:typecheck |     Checking hex v0.4.3
+     verify:typecheck |    Compiling icu_normalizer_data v2.4.0
+     verify:typecheck |     Checking utf8_iter v1.0.4
+     verify:typecheck |    Compiling icu_properties_data v2.4.0
+     verify:typecheck |     Checking icu_collections v2.4.0
+     verify:typecheck |     Checking tls_codec v0.4.2
+     verify:typecheck |     Checking icu_provider v2.4.0
+     verify:typecheck |     Checking signature v2.2.0
+     verify:typecheck |     Checking sigstore-types v0.18.0
+     verify:typecheck |    Compiling curve25519-dalek v5.1.0
+     verify:typecheck |     Checking pkcs8 v0.10.2
+     verify:typecheck |     Checking hmac v0.12.1
+     verify:typecheck |     Checking base16ct v0.2.0
+     verify:typecheck |     Checking x509-cert v0.2.5
+     verify:typecheck |     Checking sec1 v0.7.3
+     verify:typecheck |     Checking ff v0.13.1
+     verify:typecheck |     Checking rustls-pki-types v1.15.1
+     verify:typecheck |     Checking smallvec v1.16.4
+     verify:typecheck |     Checking group v0.13.0
+     verify:typecheck |     Checking icu_properties v2.4.0
+     verify:typecheck |     Checking icu_normalizer v2.4.0
+     verify:typecheck |     Checking hkdf v0.12.4
+     verify:typecheck |     Checking crypto-bigint v0.5.5
+     verify:typecheck |    Compiling curve25519-dalek v4.1.3
+     verify:typecheck |     Checking futures-io v0.3.34
+     verify:typecheck |     Checking sigstore-crypto v0.18.0
+     verify:typecheck |     Checking elliptic-curve v0.13.8
+     verify:typecheck |     Checking percent-encoding v2.3.2
+     verify:typecheck |    Compiling thiserror v1.0.69
+     verify:typecheck |     Checking form_urlencoded v1.2.2
+     verify:typecheck |     Checking idna_adapter v1.2.2
+     verify:typecheck |     Checking rfc6979 v0.4.0
+     verify:typecheck |     Checking ed25519 v2.2.3
+     verify:typecheck |     Checking idna v1.1.0
+     verify:typecheck |     Checking inout v0.1.4
+     verify:typecheck |    Compiling tracing-attributes v0.1.31
+     verify:typecheck |    Compiling thiserror-impl v1.0.69
+     verify:typecheck |     Checking tracing-core v0.1.36
+     verify:typecheck |     Checking untrusted v0.9.0
+     verify:typecheck |     Checking url v2.5.8
+     verify:typecheck |     Checking rustls-webpki v0.103.16
+     verify:typecheck |     Checking cipher v0.4.4
+     verify:typecheck |     Checking ed25519-dalek v2.2.0
+     verify:typecheck |     Checking ecdsa v0.16.9
+     verify:typecheck |     Checking primeorder v0.13.6
+     verify:typecheck |     Checking cms v0.2.3
+     verify:typecheck |     Checking ssh-encoding v0.2.0
+     verify:typecheck |     Checking tracing v0.1.44
+     verify:typecheck |     Checking winnow v1.0.4
+     verify:typecheck |     Checking base64 v0.21.7
+     verify:typecheck |    Compiling getrandom v0.3.4
+     verify:typecheck |     Checking toml_parser v1.1.5+spec-1.1.0
+     verify:typecheck |     Checking ssh-cipher v0.2.0
+     verify:typecheck |     Checking sigstore-merkle v0.18.0
+     verify:typecheck |     Checking sigstore-tsa v0.18.0
+     verify:typecheck |     Checking sigstore-trust-root v0.18.0
+     verify:typecheck |     Checking sigstore-rekor v0.18.0
+     verify:typecheck |     Checking sigstore-bundle v0.18.0
+     verify:typecheck |     Checking serde_spanned v1.1.2
+     verify:typecheck |     Checking toml_datetime v0.7.5+spec-1.1.0
+     verify:typecheck |     Checking base64 v0.22.1
+     verify:typecheck |     Checking toml_writer v1.1.3+spec-1.1.0
+     verify:typecheck |     Checking winnow v0.7.15
+     verify:typecheck |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+     verify:typecheck |     Checking ssh-key v0.6.7
+     verify:typecheck |     Checking sigstore-verify v0.18.0
+     verify:typecheck |     Checking toml v0.9.12+spec-1.1.0
+     verify:typecheck |     Checking tlog_tiles v0.2.0
+     verify:typecheck |     Checking signed_note v0.2.0
+     verify:typecheck |     Checking p256 v0.13.2
+     verify:typecheck |     Checking p384 v0.13.1
+     verify:typecheck |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-verify)
+     verify:typecheck |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 30s
+▮▮▮▮ verify:typecheck (1m 59s 288ms, 5bcaa8a7)
+▮▮▮▮ core:lint (dc43ee25)
+conformance:typecheck |    Compiling syn v3.0.9
+conformance:typecheck |     Checking generic-array v0.14.7
+conformance:typecheck |     Checking indexmap v2.14.2
+conformance:typecheck |    Compiling zstd-sys v2.1.2+zstd.1.5.7
+conformance:typecheck |     Checking crypto-common v0.1.7
+conformance:typecheck |     Checking block-buffer v0.10.4
+conformance:typecheck |    Compiling serde_derive v1.0.229
+conformance:typecheck |    Compiling synstructure v0.14.0
+            core:lint |     Blocking waiting for file lock on build directory
+conformance:typecheck |     Checking digest v0.10.7
+conformance:typecheck |     Checking serde_json v1.0.154
+conformance:typecheck |    Compiling zerofrom-derive v0.1.8
+conformance:typecheck |    Compiling yoke-derive v0.8.4
+conformance:typecheck |     Checking zerofrom v0.1.8
+conformance:typecheck |    Compiling zerovec-derive v0.11.7
+conformance:typecheck |     Checking sha2 v0.10.9
+conformance:typecheck |     Checking yoke v0.8.4
+conformance:typecheck |    Compiling displaydoc v0.2.7
+conformance:typecheck |     Checking serde v1.0.229
+conformance:typecheck |     Checking zerovec v0.11.9
+conformance:typecheck |    Compiling psm v0.1.24
+conformance:typecheck |    Compiling crc32fast v1.5.3
+conformance:typecheck |     Checking tinystr v0.8.5
+conformance:typecheck |    Compiling thiserror-impl v2.0.21
+conformance:typecheck |     Checking icu_locale_core v2.4.0
+conformance:typecheck |     Checking thiserror v2.0.21
+conformance:typecheck |     Checking potential_utf v0.1.6
+conformance:typecheck |     Checking zerotrie v0.2.5
+conformance:typecheck |    Compiling stacker v0.1.25
+conformance:typecheck |     Checking icu_collections v2.4.0
+conformance:typecheck |    Compiling zstd-safe v7.3.0
+conformance:typecheck |     Checking serde_json_canonicalizer v0.4.1
+conformance:typecheck |     Checking icu_provider v2.4.0
+conformance:typecheck |    Compiling regex-syntax v0.8.11
+conformance:typecheck |     Checking regex-automata v0.4.18
+conformance:typecheck |     Checking sigstore-types v0.18.0
+conformance:typecheck |     Checking signature v2.2.0
+conformance:typecheck |     Checking hmac v0.12.1
+conformance:typecheck |     Checking icu_normalizer v2.4.0
+conformance:typecheck |     Checking sec1 v0.7.3
+conformance:typecheck |    Compiling regex v1.13.1
+conformance:typecheck |     Checking icu_properties v2.4.0
+conformance:typecheck |     Checking hybrid-array v0.4.15
+▮▮▮▮ cli:schema-generated (running for 90s)
+conformance:typecheck |    Compiling zerocopy v0.8.63
+conformance:typecheck |    Compiling libflate v2.3.2
+conformance:typecheck |    Compiling num-traits v0.2.19
+conformance:typecheck |    Compiling zstd v0.13.3
+conformance:typecheck |    Compiling parse-zoneinfo v0.3.1
+conformance:typecheck |     Checking hkdf v0.12.4
+conformance:typecheck |     Checking crypto-bigint v0.5.5
+conformance:typecheck |    Compiling proc-macro-error-attr3 v3.1.1
+conformance:typecheck |     Checking futures-sink v0.3.34
+conformance:typecheck |     Checking futures-channel v0.3.34
+conformance:typecheck |     Checking idna_adapter v1.2.2
+conformance:typecheck |     Checking elliptic-curve v0.13.8
+conformance:typecheck |    Compiling pest v2.9.4
+conformance:typecheck |     Checking idna v1.1.0
+conformance:typecheck |    Compiling proc-macro-error3 v3.1.1
+conformance:typecheck |    Compiling chrono-tz-build v0.3.0
+conformance:typecheck |    Compiling include-flate-compress v0.3.4
+conformance:typecheck |     Checking sigstore-crypto v0.18.0
+conformance:typecheck |     Checking crypto-common v0.2.2
+conformance:typecheck |     Checking block-buffer v0.12.1
+conformance:typecheck |     Checking form_urlencoded v1.2.2
+conformance:typecheck |     Checking toml_parser v1.1.5+spec-1.1.0
+conformance:typecheck |    Compiling futures-macro v0.3.34
+conformance:typecheck |    Compiling cpufeatures v0.3.1
+conformance:typecheck |     Checking slab v0.4.12
+conformance:typecheck |     Checking const-oid v0.10.2
+conformance:typecheck |    Compiling sha2 v0.11.1
+conformance:typecheck |     Checking digest v0.11.3
+conformance:typecheck |     Checking ppv-lite86 v0.2.21
+conformance:typecheck |    Compiling getrandom v0.4.3
+conformance:typecheck |     Checking globset v0.4.20
+conformance:typecheck |     Checking url v2.5.8
+conformance:typecheck |     Checking futures-util v0.3.34
+conformance:typecheck |    Compiling include-flate-codegen v0.3.4
+conformance:typecheck |    Compiling pest_meta v2.9.4
+conformance:typecheck |    Compiling chrono-tz v0.9.0
+conformance:typecheck |     Checking curve25519-dalek v4.1.3
+conformance:typecheck |     Checking rfc6979 v0.4.0
+conformance:typecheck |     Checking ed25519 v2.2.3
+conformance:typecheck |    Compiling tokio-macros v2.7.2
+conformance:typecheck |     Checking inout v0.1.4
+conformance:typecheck |    Compiling miette-derive v5.10.0
+conformance:typecheck |     Checking cipher v0.4.4
+conformance:typecheck |     Checking tokio v1.54.1
+conformance:typecheck |     Checking ed25519-dalek v2.2.0
+conformance:typecheck |     Checking ecdsa v0.16.9
+conformance:typecheck |     Checking miette v5.10.0
+conformance:typecheck |     Checking futures-executor v0.3.34
+conformance:typecheck |     Checking include-flate v0.3.4
+conformance:typecheck |     Checking ignore v0.4.33
+conformance:typecheck |    Compiling pest_generator v2.9.4
+conformance:typecheck |     Checking chrono v0.4.45
+conformance:typecheck |     Checking rand_chacha v0.3.1
+conformance:typecheck |    Compiling rust-embed-utils v8.13.0
+conformance:typecheck |     Checking primeorder v0.13.6
+conformance:typecheck |     Checking ssh-encoding v0.2.0
+conformance:typecheck |     Checking sha-1 v0.10.1
+conformance:typecheck |     Checking toml_datetime v1.1.2+spec-1.1.0
+conformance:typecheck |     Checking ssri v9.2.0
+conformance:typecheck |     Checking toml v1.1.8+spec-1.1.0
+conformance:typecheck |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+conformance:typecheck |     Checking toml v0.9.12+spec-1.1.0
+conformance:typecheck |     Checking tokio-stream v0.1.19
+conformance:typecheck |     Checking tempfile v3.27.0
+conformance:typecheck |     Checking ssh-cipher v0.2.0
+conformance:typecheck |     Checking sigstore-tsa v0.18.0
+conformance:typecheck |    Compiling rust-embed-impl v8.13.0
+conformance:typecheck |     Checking rand v0.8.8
+conformance:typecheck |    Compiling pest_derive v2.9.4
+conformance:typecheck |     Checking globwalk v0.9.1
+conformance:typecheck |     Checking futures v0.3.34
+conformance:typecheck |     Checking sigstore-merkle v0.18.0
+conformance:typecheck |     Checking sigstore-trust-root v0.18.0
+conformance:typecheck |     Checking sigstore-rekor v0.18.0
+conformance:typecheck |     Checking sigstore-bundle v0.18.0
+conformance:typecheck |     Checking sha1 v0.10.7
+conformance:typecheck |     Checking memmap2 v0.5.10
+conformance:typecheck |     Checking config v0.15.27
+conformance:typecheck |     Checking tera v1.20.1
+conformance:typecheck |     Checking cacache v13.1.0
+conformance:typecheck |     Checking time v0.3.55
+conformance:typecheck |     Checking sigstore-verify v0.18.0
+conformance:typecheck |     Checking humantime-serde v1.1.1
+conformance:typecheck |     Checking next_version v0.3.4
+conformance:typecheck |     Checking rust-embed v8.13.0
+conformance:typecheck |     Checking ssh-key v0.6.7
+conformance:typecheck |     Checking p384 v0.13.1
+conformance:typecheck |     Checking p256 v0.13.2
+conformance:typecheck |     Checking signed_note v0.2.0
+conformance:typecheck |     Checking git-conventional v0.12.9
+conformance:typecheck |     Checking serde_regex v1.2.0
+conformance:typecheck |     Checking tlog_tiles v0.2.0
+conformance:typecheck |     Checking secrecy v0.8.0
+▮▮▮▮ conformance:typecheck (running for 30s)
+conformance:typecheck |     Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-fakes)
+conformance:typecheck |     Checking git-cliff-core v2.14.2
+conformance:typecheck |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-verify)
+conformance:typecheck |     Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-core)
+conformance:typecheck |     Checking timber-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-conformance)
+conformance:typecheck | error[E0063]: missing field `setup` in initializer of `DeclaredInstallation`
+conformance:typecheck |    --> crates/timber-conformance/src/core/version_stores.rs:261:9
+conformance:typecheck |     |
+conformance:typecheck | 261 |         DeclaredInstallation {
+conformance:typecheck |     |         ^^^^^^^^^^^^^^^^^^^^ missing `setup`
+conformance:typecheck | 
+conformance:typecheck | For more information about this error, try `rustc --explain E0063`.
+conformance:typecheck | error: could not compile `timber-conformance` (lib) due to 1 previous error
+conformance:typecheck | warning: build failed, waiting for other jobs to finish...
+conformance:typecheck | error: could not compile `timber-conformance` (lib test) due to 1 previous error
+▮▮▮▮ conformance:typecheck (33s 356ms, 63131e04)
+▮▮▮▮ core:typecheck (af793cf7)
+     conformance:lint |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+       core:typecheck |     Blocking waiting for file lock on build directory
+     conformance:lint |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-verify)
+     conformance:lint |     Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-fakes)
+     conformance:lint |     Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-core)
+     conformance:lint |     Checking timber-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-conformance)
+ cli:schema-generated | error[E0063]: missing field `setup` in initializer of `DeclaredInstallation`
+ cli:schema-generated |    --> crates/timber-conformance/src/core/version_stores.rs:261:9
+ cli:schema-generated |     |
+ cli:schema-generated | 261 |         DeclaredInstallation {
+ cli:schema-generated |     |         ^^^^^^^^^^^^^^^^^^^^ missing `setup`
+ cli:schema-generated | 
+     conformance:lint | error[E0063]: missing field `setup` in initializer of `timber_seams::DeclaredInstallation`
+     conformance:lint |    --> crates/timber-conformance/src/core/version_stores.rs:261:9
+     conformance:lint |     |
+     conformance:lint | 261 |         DeclaredInstallation {
+     conformance:lint |     |         ^^^^^^^^^^^^^^^^^^^^ missing `setup`
+     conformance:lint | 
+     conformance:lint | For more information about this error, try `rustc --explain E0063`.
+     conformance:lint | error: could not compile `timber-conformance` (lib) due to 1 previous error
+     conformance:lint | warning: build failed, waiting for other jobs to finish...
+     conformance:lint | error: could not compile `timber-conformance` (lib test) due to 1 previous error
+ cli:schema-generated | For more information about this error, try `rustc --explain E0063`.
+▮▮▮▮ conformance:lint (29s 725ms, a6eddd3a)
+ cli:schema-generated | error: could not compile `timber-conformance` (lib) due to 1 previous error
+ root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore = 0.0.0'
+ root:lint-cargo-deny |  ├ livestore v0.0.0
+ root:lint-cargo-deny |    ├── timber v0.0.0
+ root:lint-cargo-deny |    └── weir-resident v0.0.0
+ root:lint-cargo-deny |        └── timber v0.0.0 (*)
+ root:lint-cargo-deny | 
+ root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-core = 0.0.0'
+ root:lint-cargo-deny |  ├ livestore-core v0.0.0
+ root:lint-cargo-deny |    ├── livestore v0.0.0
+ root:lint-cargo-deny |    │   ├── timber v0.0.0
+ root:lint-cargo-deny |    │   └── weir-resident v0.0.0
+ root:lint-cargo-deny |    │       └── timber v0.0.0 (*)
+ root:lint-cargo-deny |    ├── livestore-schema v0.0.0
+ root:lint-cargo-deny |    │   ├── livestore v0.0.0 (*)
+ root:lint-cargo-deny |    │   ├── livestore-sqlite v0.0.0
+ root:lint-cargo-deny |    │   │   ├── livestore v0.0.0 (*)
+ root:lint-cargo-deny |    │   │   └── livestore-sync v0.0.0
+ root:lint-cargo-deny |    │   │       ├── livestore v0.0.0 (*)
+ root:lint-cargo-deny |    │   │       ├── livestore-sync-cf v0.0.0
+ root:lint-cargo-deny |    │   │       │   └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |    │   │       ├── timber v0.0.0 (*)
+ root:lint-cargo-deny |    │   │       └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |    │   ├── livestore-sync v0.0.0 (*)
+ root:lint-cargo-deny |    │   ├── timber v0.0.0 (*)
+ root:lint-cargo-deny |    │   └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |    ├── livestore-sqlite v0.0.0 (*)
+ root:lint-cargo-deny |    ├── livestore-sync v0.0.0 (*)
+ root:lint-cargo-deny |    ├── livestore-sync-cf v0.0.0 (*)
+ root:lint-cargo-deny |    └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny | 
+ root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-macros = 0.0.0'
+ root:lint-cargo-deny |  ├ livestore-macros v0.0.0
+ root:lint-cargo-deny |    └── livestore-schema v0.0.0
+ root:lint-cargo-deny |        ├── livestore v0.0.0
+ root:lint-cargo-deny |        │   ├── timber v0.0.0
+ root:lint-cargo-deny |        │   └── weir-resident v0.0.0
+ root:lint-cargo-deny |        │       └── timber v0.0.0 (*)
+ root:lint-cargo-deny |        ├── livestore-sqlite v0.0.0
+ root:lint-cargo-deny |        │   ├── livestore v0.0.0 (*)
+ root:lint-cargo-deny |        │   └── livestore-sync v0.0.0
+ root:lint-cargo-deny |        │       ├── livestore v0.0.0 (*)
+ root:lint-cargo-deny |        │       ├── livestore-sync-cf v0.0.0
+ root:lint-cargo-deny |        │       │   └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |        │       ├── timber v0.0.0 (*)
+ root:lint-cargo-deny |        │       └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |        ├── livestore-sync v0.0.0 (*)
+ root:lint-cargo-deny |        ├── timber v0.0.0 (*)
+ root:lint-cargo-deny |        └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny | 
+ root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-schema = 0.0.0'
+ root:lint-cargo-deny |  ├ livestore-schema v0.0.0
+ root:lint-cargo-deny |    ├── livestore v0.0.0
+ root:lint-cargo-deny |    │   ├── timber v0.0.0
+ root:lint-cargo-deny |    │   └── weir-resident v0.0.0
+ root:lint-cargo-deny |    │       └── timber v0.0.0 (*)
+ root:lint-cargo-deny |    ├── livestore-sqlite v0.0.0
+ root:lint-cargo-deny |    │   ├── livestore v0.0.0 (*)
+ root:lint-cargo-deny |    │   └── livestore-sync v0.0.0
+ root:lint-cargo-deny |    │       ├── livestore v0.0.0 (*)
+ root:lint-cargo-deny |    │       ├── livestore-sync-cf v0.0.0
+ root:lint-cargo-deny |    │       │   └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |    │       ├── timber v0.0.0 (*)
+ root:lint-cargo-deny |    │       └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |    ├── livestore-sync v0.0.0 (*)
+ root:lint-cargo-deny |    ├── timber v0.0.0 (*)
+ root:lint-cargo-deny |    └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny | 
+ root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sqlite = 0.0.0'
+ root:lint-cargo-deny |  ├ livestore-sqlite v0.0.0
+ root:lint-cargo-deny |    ├── livestore v0.0.0
+ root:lint-cargo-deny |    │   ├── timber v0.0.0
+ root:lint-cargo-deny |    │   └── weir-resident v0.0.0
+ root:lint-cargo-deny |    │       └── timber v0.0.0 (*)
+ root:lint-cargo-deny |    └── livestore-sync v0.0.0
+ root:lint-cargo-deny |        ├── livestore v0.0.0 (*)
+ root:lint-cargo-deny |        ├── livestore-sync-cf v0.0.0
+ root:lint-cargo-deny |        │   └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |        ├── timber v0.0.0 (*)
+ root:lint-cargo-deny |        └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny | 
+ root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sync = 0.0.0'
+ root:lint-cargo-deny |  ├ livestore-sync v0.0.0
+ root:lint-cargo-deny |    ├── livestore v0.0.0
+ root:lint-cargo-deny |    │   ├── timber v0.0.0
+ root:lint-cargo-deny |    │   └── weir-resident v0.0.0
+ root:lint-cargo-deny |    │       └── timber v0.0.0 (*)
+ root:lint-cargo-deny |    ├── livestore-sync-cf v0.0.0
+ root:lint-cargo-deny |    │   └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny |    ├── timber v0.0.0 (*)
+ root:lint-cargo-deny |    └── weir-resident v0.0.0 (*)
+ root:lint-cargo-deny | 
+ root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sync-cf = 0.0.0'
+ root:lint-cargo-deny |  ├ livestore-sync-cf v0.0.0
+ root:lint-cargo-deny |    └── weir-resident v0.0.0
+ root:lint-cargo-deny |        └── timber v0.0.0
+            core:lint |     Checking chrono v0.4.45
+ root:lint-cargo-deny | licenses ok
+▮▮▮▮ root:lint-cargo-deny (cached, 1ms, cbfd342d)
+▮▮▮▮ seams:lint (f4d40148)
+            core:lint |     Checking cacache v13.1.0
+           seams:lint |     Blocking waiting for file lock on build directory
+            core:lint |     Checking chrono-tz v0.9.0
+            core:lint |     Checking tera v1.20.1
+            core:lint |     Checking git-cliff-core v2.14.2
+            core:lint |     Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-core)
+            core:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.67s
+▮▮▮▮ core:lint (24s 789ms, dc43ee25)
+▮▮▮▮ fakes:typecheck (958a73bf)
+       core:typecheck |     Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-core)
+      fakes:typecheck |     Blocking waiting for file lock on build directory
+▮▮▮▮ cli:schema-generated (1m 52s 314ms, 976bca79)
+▮▮▮▮ root:lint-shellcheck (cached, 220d2854)
+▮▮▮▮ root:format (34c8bbcb)
+       core:typecheck |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.94s
+▮▮▮▮ core:typecheck (14s 7ms, af793cf7)
+▮▮▮▮ seams:typecheck (ac634198)
+           seams:lint |     Checking once_cell v1.21.4
+          root:format | traversed 2125 files
+          root:format | emitted 546 files for processing
+          root:format | formatted 546 files (0 changed) in 1.479s
+▮▮▮▮ root:format (1s 514ms, 34c8bbcb)
+▮▮▮▮ root:lint-actionlint (cached, b16ec045)
+           seams:lint |     Checking tempfile v3.27.0
+      root:lint-biome | biome.json:35:13 deserialize  DEPRECATED  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      root:lint-biome | 
+      root:lint-biome |   i The use of the recommended field has been deprecated, and will removed in the next major version of Biome. Use preset instead.
+      root:lint-biome |   
+      root:lint-biome |     33 │     }
+      root:lint-biome |     34 │   },
+      root:lint-biome |   > 35 │   "linter": {
+      root:lint-biome |        │             ^
+      root:lint-biome |   > 36 │     "rules": {
+      root:lint-biome |   > 37 │       "recommended": true
+      root:lint-biome |   > 38 │     }
+      root:lint-biome |   > 39 │   }
+      root:lint-biome |        │   ^
+      root:lint-biome |     40 │ }
+      root:lint-biome |     41 │ 
+      root:lint-biome |   
+      root:lint-biome |   i Migrate the configuration with the proper command
+      root:lint-biome |   
+      root:lint-biome |   $ biome migrate
+      root:lint-biome | Checked 29 files in 82ms. No fixes applied.
+      root:lint-biome | Found 1 info.
+▮▮▮▮ root:lint-biome (cached, 2de9e04c)
+▮▮▮▮ verify:lint (22d5eb65)
+           seams:lint |     Checking rusty-fork v0.3.1
+      seams:typecheck |     Blocking waiting for file lock on build directory
+           seams:lint |     Checking proptest v1.12.0
+           seams:lint |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+          verify:lint |     Blocking waiting for file lock on build directory
+           seams:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.77s
+      fakes:typecheck |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+▮▮▮▮ seams:lint (11s 871ms, f4d40148)
+      fakes:typecheck |     Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-fakes)
+      fakes:typecheck |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.80s
+▮▮▮▮ fakes:typecheck (6s 862ms, 958a73bf)
+      seams:typecheck |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+      seams:typecheck |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.91s
+▮▮▮▮ seams:typecheck (5s 964ms, ac634198)
+          verify:lint |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+          verify:lint |     Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-fakes)
+          verify:lint |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-verify)
+          verify:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.44s
+          verify:lint |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-seams)
+          verify:lint |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-publishes-to-the-registry-sign-in-names+2F2/crates/timber-verify)
+          verify:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.10s
+          verify:lint | timber-verify takes none of git2 libgit2-sys rusqlite libsqlite3-sys tokio mio socket2 hyper reqwest ureq aws-config aws-sdk-kms, for the machine or wasm32-unknown-unknown, and timber takes git2 and tokio
+▮▮▮▮ verify:lint (11s 783ms, 22d5eb65)
+
+Tasks: 15 completed (4 cached), 5 failed
+ Time: 2m 38s 913ms
+
