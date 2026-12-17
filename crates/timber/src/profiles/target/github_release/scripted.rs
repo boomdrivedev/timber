@@ -31,6 +31,9 @@ pub(super) enum Asked {
     Upload { tag: String, assets: Vec<String> },
     /// This tag's release published, holding these notes.
     Publish { tag: String, notes: String },
+    /// This tag's release titled by it and holding these notes, nothing
+    /// more of it written.
+    Write { tag: String, notes: String },
     /// A read of the release marked latest.
     Latest,
 }
@@ -44,6 +47,7 @@ impl Asked {
             Asked::Create { .. } => "create",
             Asked::Upload { .. } => "upload",
             Asked::Publish { .. } => "publish",
+            Asked::Write { .. } => "write",
             Asked::Latest => "latest",
         }
     }
@@ -285,6 +289,29 @@ impl Backend for Scripted {
         release.notes = notes;
         release.updated_at = Some(CLOCK.into());
         state.latest = Some(tag.into());
+        Ok(())
+    }
+
+    fn write(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
+        let notes = String::from_utf8(notes.to_vec()).unwrap();
+        let asked = Asked::Write {
+            tag: tag.into(),
+            notes: notes.clone(),
+        };
+        self.ask(asked, at)?;
+        let mut state = self.state.borrow_mut();
+        assert!(
+            state.tags.contains_key(tag),
+            "a release of {tag} was written, which GitHub does not hold"
+        );
+        let Some(release) = state.releases.get_mut(tag) else {
+            return Err(self.not_found(tag));
+        };
+        // Its draft state, its prerelease mark and the latest mark stay as
+        // they were; GitHub dates the edit.
+        release.title = tag.into();
+        release.notes = notes;
+        release.updated_at = Some(CLOCK.into());
         Ok(())
     }
 

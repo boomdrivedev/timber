@@ -114,6 +114,21 @@ pub(super) trait Backend {
     /// by the tag and holding `notes` as its text.
     fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()>;
 
+    /// `tag`'s release titled by the tag and holding `notes` as its text,
+    /// and nothing more of it written. The run names no `--draft`,
+    /// `--prerelease` or `--latest`, so GitHub keeps a draft a draft, and
+    /// a release that a person published as they published it: an Action's
+    /// release is listed only by a maintainer's publish of its draft
+    /// (a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "a draft table's apply runs it once mod.rs calls it"
+        )
+    )]
+    fn write(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()>;
+
     /// The release GitHub marks latest; none where it marks none.
     fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>>;
 }
@@ -214,7 +229,7 @@ impl Gh {
     }
 
     /// `bytes` written at `path`.
-    fn write(&self, path: &Path, bytes: &[u8]) -> SeamResult<()> {
+    fn save(&self, path: &Path, bytes: &[u8]) -> SeamResult<()> {
         fs::write(path, bytes)
             .map_err(|e| self.unreadable(path.display().to_string(), e.to_string()))
     }
@@ -223,7 +238,7 @@ impl Gh {
     /// that file.
     fn notes(&self, folder: &Folder, notes: &[u8]) -> SeamResult<PathBuf> {
         let file = folder.path().join("notes.md");
-        self.write(&file, notes)?;
+        self.save(&file, notes)?;
         Ok(file)
     }
 
@@ -390,7 +405,7 @@ impl Backend for Gh {
         args.push("--clobber".into());
         for asset in assets {
             let file = dir.join(asset.output.as_str());
-            self.write(&file, asset.bytes)?;
+            self.save(&file, asset.bytes)?;
             args.push(file.into());
         }
         self.run(&folder, at, &args).map(drop)
@@ -413,6 +428,16 @@ impl Backend for Gh {
             ]
             .map(OsString::from),
         );
+        args.push(notes.into());
+        self.run(&folder, at, &args).map(drop)
+    }
+
+    fn write(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
+        let folder = self.folder()?;
+        let notes = self.notes(&folder, notes)?;
+        let mut args: Vec<OsString> = vec!["release".into(), "edit".into(), tag.into()];
+        args.extend(Gh::repo(at));
+        args.extend(["--verify-tag", "--title", tag, "--notes-file"].map(OsString::from));
         args.push(notes.into());
         self.run(&folder, at, &args).map(drop)
     }
@@ -860,6 +885,46 @@ mod tests {
             )
         );
         assert_eq!(runs[0].files, "notes.md=## 0.31.0\n");
+        of_their_own(&runs);
+    }
+
+    // Requirement: A draft table's apply leaves the release as a person
+    // left it
+
+    #[test]
+    fn a_draft_is_written_on_the_tag_with_its_title_and_notes_alone() {
+        let played = Played::new();
+        let (repository, token) = (repository(), token());
+        let notes = "## 0.31.0\n\n- flume grows\n";
+        let written = played
+            .gh()
+            .write(&at(&repository, &token), TAG, notes.as_bytes());
+        assert_eq!(written, Ok(()));
+        let runs = played.runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            args(&runs[0]),
+            repo_args(
+                &["release", "edit", TAG],
+                &[
+                    "--verify-tag",
+                    "--title",
+                    TAG,
+                    "--notes-file",
+                    "<run>/notes.md"
+                ]
+            )
+        );
+        assert_eq!(runs[0].files, format!("notes.md={}\n", notes.trim_end()));
+        // A draft stays a draft, and a release a person published stays
+        // as they left it, marked latest or not.
+        for flag in ["--draft", "--prerelease", "--latest"] {
+            assert!(
+                !runs[0].args.iter().any(|a| a.starts_with(flag)),
+                "{flag}: {:?}",
+                runs[0]
+            );
+        }
         of_their_own(&runs);
     }
 

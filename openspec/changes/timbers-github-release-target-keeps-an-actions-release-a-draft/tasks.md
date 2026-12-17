@@ -43,7 +43,7 @@ otherwise.
 
 ## 2. GitHub's runs for a draft table
 
-- [ ] 2.1 In `gh.rs`, add `Backend::write(at, tag, notes)` and its `Gh`
+- [x] 2.1 In `gh.rs`, add `Backend::write(at, tag, notes)` and its `Gh`
   run, as design decision 2 gives: `gh release edit <tag> --repo
   github.com/<o>/<n> --verify-tag --title <tag> --notes-file <notes>`,
   with no `--draft`, `--prerelease` or `--latest`. Its comment says why
