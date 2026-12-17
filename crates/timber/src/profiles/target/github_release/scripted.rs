@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use timber_seams::{Digest, Revision, SeamError, SeamResult, Source};
 
-use super::gh::{Asset, At, Backend, Latest, Reference, Release, Upload};
+use super::gh::{Asset, At, Backend, Latest, Listed, Reference, Release, Tagged, Upload};
 
 /// When GitHub says each release it publishes was last updated.
 pub(super) const CLOCK: &str = "2026-11-18T20:22:59Z";
@@ -47,6 +47,10 @@ pub(super) enum Asked {
         before: Option<String>,
         after: String,
     },
+    /// A list of every tag.
+    Tags,
+    /// A list of every release.
+    Releases,
     /// A read of the release marked latest.
     Latest,
 }
@@ -63,6 +67,8 @@ impl Asked {
             Asked::Write { .. } => "write",
             Asked::Reference(_) => "reference",
             Asked::Set { .. } => "set",
+            Asked::Tags => "tags",
+            Asked::Releases => "releases",
             Asked::Latest => "latest",
         }
     }
@@ -392,6 +398,32 @@ impl Backend for Scripted {
         }
         state.tags.insert(name.into(), Ref::at(to));
         Ok(())
+    }
+
+    fn tags(&self, at: &At<'_>) -> SeamResult<Vec<Tagged>> {
+        self.ask(Asked::Tags, at)?;
+        let state = self.state.borrow();
+        Ok(state
+            .tags
+            .iter()
+            .map(|(name, held)| Tagged {
+                name: name.clone(),
+                commit: Some(held.commit.clone()),
+            })
+            .collect())
+    }
+
+    fn releases(&self, at: &At<'_>) -> SeamResult<Vec<Listed>> {
+        self.ask(Asked::Releases, at)?;
+        let state = self.state.borrow();
+        Ok(state
+            .releases
+            .iter()
+            .map(|(tag, held)| Listed {
+                tag: tag.clone(),
+                updated_at: held.updated_at.clone(),
+            })
+            .collect())
     }
 
     fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>> {

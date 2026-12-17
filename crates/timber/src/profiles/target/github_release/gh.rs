@@ -65,6 +65,15 @@ const REFERENCE: &str = "query($owner: String!, $name: String!, $ref: String!) {
                          repository(owner: $owner, name: $name) { id ref(qualifiedName: $ref) \
                          { target { oid } } } }";
 
+/// GitHub's GraphQL query for a page of the repository's tags, each with
+/// the object its ref names and, where that is a tag object, the object it
+/// names in turn; `gh api graphql --paginate` hands each page's cursor.
+const TAGS: &str = "query($owner: String!, $name: String!, $endCursor: String) { \
+                    repository(owner: $owner, name: $name) { refs(refPrefix: \"refs/tags/\", \
+                    first: 100, after: $endCursor) { nodes { name target { __typename oid ... \
+                    on Tag { target { __typename oid } } } } pageInfo { hasNextPage endCursor \
+                    } } } }";
+
 /// GitHub's GraphQL mutation that sets one ref only where it names the
 /// object `$before` names, or is not there where `$before` is
 /// [`NO_OBJECT`]; GitHub refuses it otherwise, and it may move a ref
@@ -112,6 +121,36 @@ pub(super) struct Latest {
 pub(super) struct Reference {
     pub repository: String,
     pub oid: Option<Revision>,
+}
+
+/// A tag of the repository, by its name, and the commit it peels to, none
+/// where it names a tree or a blob.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "a draft table's current reads it once mod.rs calls tags"
+    )
+)]
+pub(super) struct Tagged {
+    pub name: String,
+    pub commit: Option<Revision>,
+}
+
+/// A release of the repository, a draft or published, by its tag, and
+/// when GitHub says it was last updated, where it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "a draft table's report reads it once mod.rs calls releases"
+    )
+)]
+pub(super) struct Listed {
+    pub tag: String,
+    pub updated_at: Option<String>,
 }
 
 /// An asset to upload: the output it is, whose name it takes, and its
@@ -183,6 +222,28 @@ pub(super) trait Backend {
         )
     )]
     fn set(&self, at: &At<'_>, reference: &Reference, name: &str, to: &Revision) -> SeamResult<()>;
+
+    /// Every tag of the repository, each peeled to its commit, read a page
+    /// of a hundred at a time in one run.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "a draft table's current runs it once mod.rs calls it"
+        )
+    )]
+    fn tags(&self, at: &At<'_>) -> SeamResult<Vec<Tagged>>;
+
+    /// Every release of the repository, drafts among them, each by its
+    /// tag and when GitHub last updated it, read page by page in one run.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "a draft table's report runs it once mod.rs calls it"
+        )
+    )]
+    fn releases(&self, at: &At<'_>) -> SeamResult<Vec<Listed>>;
 
     /// The release GitHub marks latest; none where it marks none.
     fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>>;
@@ -266,6 +327,47 @@ struct Ref {
 #[derive(Deserialize)]
 struct Oid {
     oid: String,
+}
+
+/// [`TAGS`]'s `data`, a page of it.
+#[derive(Deserialize)]
+struct Tags {
+    repository: TagsOf,
+}
+
+#[derive(Deserialize)]
+struct TagsOf {
+    refs: Refs,
+}
+
+#[derive(Deserialize)]
+struct Refs {
+    nodes: Vec<TagNode>,
+}
+
+#[derive(Deserialize)]
+struct TagNode {
+    name: String,
+    target: Named,
+}
+
+/// A Git object as GraphQL answers one: its kind and id, and, where it is
+/// a tag object, the object it names.
+#[derive(Deserialize)]
+struct Named {
+    #[serde(rename = "__typename")]
+    kind: String,
+    oid: String,
+    #[serde(default)]
+    target: Option<Box<Named>>,
+}
+
+/// What `gh api …/releases` prints of each release, a page at a time.
+#[derive(Deserialize)]
+struct ListedRelease {
+    tag_name: String,
+    #[serde(default)]
+    updated_at: Option<String>,
 }
 
 /// [`SET`]'s `data`, whose payload the profile reads nothing of.
@@ -410,35 +512,69 @@ impl Gh {
         })
     }
 
-    /// `gh api graphql --hostname github.com` of `query` with `fields`, each
-    /// a variable's name and its text, and its `data` read as `T`. A run
-    /// that `gh` fails, GraphQL's `errors` among them, is unreadable
-    /// carrying `gh`'s words; JSON that is not GitHub's answer is
-    /// unreadable naming the run, as `asking` says what it asked.
+    /// `gh api graphql --hostname github.com`, given `flags`, of `query`
+    /// with `fields`, each a variable's name and its text, and what it
+    /// printed read as `T`. A run that `gh` fails, GraphQL's `errors` among
+    /// them, is unreadable carrying `gh`'s words; JSON that is not GitHub's
+    /// answer is unreadable naming the run, as `asking` says what it
+    /// asked.
     fn graphql<T: for<'de> Deserialize<'de>>(
         &self,
         folder: &Folder,
         at: &At<'_>,
+        flags: &[&str],
         query: &str,
         fields: &[(&str, &str)],
         asking: &str,
     ) -> SeamResult<T> {
         let mut args: Vec<OsString> = ["api", "graphql", "--hostname", HOST]
-            .into_iter()
+            .iter()
+            .chain(flags)
             .map(OsString::from)
             .collect();
         for (name, text) in [("query", query)].iter().chain(fields) {
             args.extend(["-f".into(), format!("{name}={text}").into()]);
         }
         let ran = self.run(folder, at, &args)?;
-        serde_json::from_slice::<Graphed<T>>(&ran.stdout)
-            .map(|graphed| graphed.data)
-            .map_err(|e| {
-                self.unreadable(
-                    format!("what gh api graphql --hostname {HOST} printed for {asking}"),
-                    format!("it is not the JSON GitHub answers there: {e}"),
-                )
-            })
+        serde_json::from_slice::<T>(&ran.stdout).map_err(|e| {
+            self.unreadable(
+                format!("what gh api graphql --hostname {HOST} printed for {asking}"),
+                format!("it is not the JSON GitHub answers there: {e}"),
+            )
+        })
+    }
+
+    /// The commit `object`, which the tag `tag` names, peels to through
+    /// each tag object it names, each read by `gh api …/git/tags/<sha>`;
+    /// what it peels to otherwise, a tree or a blob, which no commit is.
+    fn peel(
+        &self,
+        folder: &Folder,
+        at: &At<'_>,
+        tag: &str,
+        mut object: Object,
+    ) -> SeamResult<Result<Revision, Object>> {
+        let repository = at.repository;
+        for _ in 0..PEELS {
+            match object.kind.as_str() {
+                "commit" => return Ok(Ok(Revision::new(object.sha))),
+                "tag" => {
+                    let path = format!("repos/{repository}/git/tags/{}", object.sha);
+                    let peeled = self.api::<Referred>(folder, at, path)?.ok_or_else(|| {
+                        self.unreadable(
+                            format!("the tag object {} of {tag} in {repository}", object.sha),
+                            format!("GitHub holds no tag object {}", object.sha),
+                        )
+                    })?;
+                    object = peeled.object;
+                }
+                _ => return Ok(Err(object)),
+            }
+        }
+        Err(self.unreadable(
+            format!("the tag {tag} in {repository}"),
+            format!("it names more than {PEELS} tag objects before a commit"),
+        ))
     }
 }
 
@@ -450,35 +586,16 @@ impl Backend for Gh {
         let Some(referred) = self.api::<Referred>(&folder, at, path)? else {
             return Ok(None);
         };
-        let mut object = referred.object;
-        for _ in 0..PEELS {
-            match object.kind.as_str() {
-                "commit" => return Ok(Some(Revision::new(object.sha))),
-                "tag" => {
-                    let path = format!("repos/{repository}/git/tags/{}", object.sha);
-                    let peeled = self.api::<Referred>(&folder, at, path)?.ok_or_else(|| {
-                        self.unreadable(
-                            format!("the tag object {} of {tag} in {repository}", object.sha),
-                            format!("GitHub holds no tag object {}", object.sha),
-                        )
-                    })?;
-                    object = peeled.object;
-                }
-                other => {
-                    return Err(self.unreadable(
-                        format!("the tag {tag} in {repository}"),
-                        format!(
-                            "it names a {other} {}, and a tag names a commit",
-                            object.sha
-                        ),
-                    ))
-                }
-            }
+        match self.peel(&folder, at, tag, referred.object)? {
+            Ok(commit) => Ok(Some(commit)),
+            Err(other) => Err(self.unreadable(
+                format!("the tag {tag} in {repository}"),
+                format!(
+                    "it names a {} {}, and a tag names a commit",
+                    other.kind, other.sha
+                ),
+            )),
         }
-        Err(self.unreadable(
-            format!("the tag {tag} in {repository}"),
-            format!("it names more than {PEELS} tag objects before a commit"),
-        ))
     }
 
     fn release(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Release>> {
@@ -577,7 +694,9 @@ impl Backend for Gh {
             ("ref", qualified.as_str()),
         ];
         let asking = format!("a read of the tag {name} in {repository}");
-        let read: Referenced = self.graphql(&folder, at, REFERENCE, &fields, &asking)?;
+        let read: Graphed<Referenced> =
+            self.graphql(&folder, at, &[], REFERENCE, &fields, &asking)?;
+        let read = read.data;
         Ok(Reference {
             repository: read.repository.id,
             oid: read
@@ -598,8 +717,70 @@ impl Backend for Gh {
             ("after", to.as_str()),
         ];
         let asking = format!("a move of the tag {name} in {} to {to}", at.repository);
-        self.graphql::<Moved>(&folder, at, SET, &fields, &asking)
+        self.graphql::<Graphed<Moved>>(&folder, at, &[], SET, &fields, &asking)
             .map(drop)
+    }
+
+    fn tags(&self, at: &At<'_>) -> SeamResult<Vec<Tagged>> {
+        let folder = self.folder()?;
+        let repository = at.repository;
+        let fields = [
+            ("owner", repository.owner.as_str()),
+            ("name", repository.name.as_str()),
+        ];
+        let asking = format!("a list of the tags of {repository}");
+        let pages: Vec<Graphed<Tags>> = self.graphql(
+            &folder,
+            at,
+            &["--paginate", "--slurp"],
+            TAGS,
+            &fields,
+            &asking,
+        )?;
+        let mut tagged = Vec::new();
+        for node in pages
+            .into_iter()
+            .flat_map(|page| page.data.repository.refs.nodes)
+        {
+            // A ref names its object; a tag object's names the next.
+            let named = match node.target.target {
+                Some(inner) if node.target.kind == "Tag" => *inner,
+                _ => node.target,
+            };
+            let object = Object {
+                sha: named.oid,
+                kind: named.kind.to_lowercase(),
+            };
+            let commit = self.peel(&folder, at, &node.name, object)?.ok();
+            tagged.push(Tagged {
+                name: node.name,
+                commit,
+            });
+        }
+        Ok(tagged)
+    }
+
+    fn releases(&self, at: &At<'_>) -> SeamResult<Vec<Listed>> {
+        let folder = self.folder()?;
+        let path = format!("repos/{}/releases", at.repository);
+        let args: Vec<OsString> = ["api", "--hostname", HOST, "--paginate", "--slurp", &path]
+            .map(OsString::from)
+            .to_vec();
+        let ran = self.run(&folder, at, &args)?;
+        let pages: Vec<Vec<ListedRelease>> = serde_json::from_slice(&ran.stdout).map_err(|e| {
+            self.unreadable(
+                format!("what gh api --hostname {HOST} --paginate --slurp {path} printed"),
+                format!("it is not the JSON GitHub answers there: {e}"),
+            )
+        })?;
+        Ok(pages
+            .into_iter()
+            .flatten()
+            .map(|release| Listed {
+                tag: release.tag_name,
+                updated_at: release.updated_at,
+            })
+            .collect())
     }
 
     fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>> {
@@ -1297,6 +1478,124 @@ mod tests {
                 other => panic!("answered {other:?}, not unreadable"),
             }
         }
+    }
+
+    // Requirement: A draft table's current is the version that its
+    // highest major version tag names
+
+    #[test]
+    fn listed_tags_are_read_on_every_page_each_peeled_to_its_commit() {
+        let played = Played::new();
+        let (nested, inner) = (
+            "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e",
+            "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+        );
+        let (earlier, tree) = (
+            "5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081",
+            "6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192",
+        );
+        let node = |name: &str, target: serde_json::Value| serde_json::json!({ "name": name, "target": target });
+        let object = |kind: &str, oid: &str| serde_json::json!({ "__typename": kind, "oid": oid });
+        let tag_object = |oid: &str, names: serde_json::Value| serde_json::json!({ "__typename": "Tag", "oid": oid, "target": names });
+        let page = |nodes: Vec<serde_json::Value>, next: bool| {
+            serde_json::json!({ "data": { "repository": { "refs": {
+                "nodes": nodes,
+                "pageInfo": { "hasNextPage": next, "endCursor": if next { "Y3Vyc29y" } else { "" } },
+            } } } })
+        };
+        let slurped = serde_json::json!([
+            page(
+                vec![
+                    node(MAJOR, object("Commit", COMMIT)),
+                    node(TAG, tag_object(OBJECT, object("Commit", COMMIT))),
+                ],
+                true,
+            ),
+            page(
+                vec![
+                    node("v0.30.0", tag_object(nested, object("Tag", inner))),
+                    node("tree", tag_object(OBJECT, object("Tree", tree))),
+                ],
+                false,
+            ),
+        ]);
+        played.answers(0, &slurped.to_string(), "", 0);
+        let peeled = format!(
+            "{{\"sha\":\"{inner}\",\"object\":{{\"sha\":\"{earlier}\",\"type\":\"commit\"}}}}"
+        );
+        played.answers(1, &peeled, "", 0);
+        let (repository, token) = (repository(), token());
+        let listed = played.gh().tags(&at(&repository, &token));
+        let tagged = |name: &str, commit: Option<&str>| Tagged {
+            name: name.into(),
+            commit: commit.map(Revision::new),
+        };
+        assert_eq!(
+            listed,
+            Ok(vec![
+                tagged(MAJOR, Some(COMMIT)),
+                tagged(TAG, Some(COMMIT)),
+                tagged("v0.30.0", Some(earlier)),
+                tagged("tree", None),
+            ])
+        );
+        let runs = played.runs();
+        assert_eq!(runs.len(), 2, "{runs:?}");
+        let mut listing = graphql_args(TAGS, &[("owner", "boomdrivedev"), ("name", "flume")]);
+        listing.splice(4..4, ["--paginate".to_string(), "--slurp".to_string()]);
+        assert_eq!(args(&runs[0]), listing);
+        assert!(TAGS.contains("$endCursor") && TAGS.contains("pageInfo { hasNextPage endCursor }"));
+        assert_eq!(
+            args(&runs[1]),
+            api_args(&format!("repos/boomdrivedev/flume/git/tags/{inner}"))
+        );
+        of_their_own(&runs);
+    }
+
+    // Requirement: A draft table's report is the version that v<major>
+    // names and when its release was updated
+
+    #[test]
+    fn listed_releases_are_read_on_every_page_drafts_among_them() {
+        let played = Played::new();
+        let slurped = serde_json::json!([
+            [
+                { "tag_name": TAG, "draft": true, "updated_at": "2026-12-17T10:00:00Z" },
+                { "tag_name": "v0.30.0", "draft": false, "updated_at": "2026-11-18T20:22:59Z" },
+            ],
+            [
+                { "tag_name": "v0.29.0", "draft": false },
+            ],
+        ]);
+        played.answers(0, &slurped.to_string(), "", 0);
+        let (repository, token) = (repository(), token());
+        let listed = played.gh().releases(&at(&repository, &token));
+        let release = |tag: &str, updated_at: Option<&str>| Listed {
+            tag: tag.into(),
+            updated_at: updated_at.map(str::to_string),
+        };
+        assert_eq!(
+            listed,
+            Ok(vec![
+                release(TAG, Some("2026-12-17T10:00:00Z")),
+                release("v0.30.0", Some("2026-11-18T20:22:59Z")),
+                release("v0.29.0", None),
+            ])
+        );
+        let runs = played.runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            args(&runs[0]),
+            [
+                "api",
+                "--hostname",
+                "github.com",
+                "--paginate",
+                "--slurp",
+                "repos/boomdrivedev/flume/releases"
+            ]
+        );
+        of_their_own(&runs);
     }
 
     // Requirement: current is the version of the release GitHub marks

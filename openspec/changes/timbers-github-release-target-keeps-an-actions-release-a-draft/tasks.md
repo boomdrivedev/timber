@@ -78,7 +78,7 @@ otherwise.
   `major_tag_move_github_refuses_is_unreadable_in_its_words`. Check:
   `devenv shell -- moon run cli:test-files -- --lib
   profiles::target::github_release::gh::tests::major_tag_`.
-- [ ] 2.3 In `gh.rs`, add `Tagged { name: String, commit:
+- [x] 2.3 In `gh.rs`, add `Tagged { name: String, commit:
   Option<Revision> }`, `Backend::tags(at)` and `Listed { tag: String,
   updated_at: Option<String> }`, `Backend::releases(at)`, with their
   `Gh` runs. `tags` is design decision 6's one `gh api graphql
