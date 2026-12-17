@@ -1,7 +1,8 @@
 # Verify: timber-init-actions-writes-a-repositorys-one-timber-workflow
 
 Verified on `change/timber-init-actions-writes-a-repositorys-one-timber-workflow`
-at `12d2d699`, against `bolt/timber-writes-an-actions-workflow-and-drafts-its-release`.
+at `bda9a1a8`, against `bolt/timber-writes-an-actions-workflow-and-drafts-its-release`
+at `945965f`, which the branch has taken by its merge `83e67b05`.
 
 ## Outcome
 
@@ -13,32 +14,41 @@ specs is met by the code. The change is archived.
 
 `sluice exec bolt/timber-writes-an-actions-workflow-and-drafts-its-release`,
 run once with no command, read the bolt at `945965f` and ran the checks
-the head touches since `88c6fcd`: `root:format`, `root:lint-cargo-deny`,
+the head touches since `945965f`: `root:format`, `root:lint-cargo-deny`,
 `nix:typecheck`, `cli:schema-generated`, and lint and typecheck of
 `seams`, `fakes`, `core`, `verify`, `conformance` and `cli`.
-**Passed: 16 tasks, exit 0.** The results are recorded under their keys
-for `12d2d69`.
+**Passed: 16 tasks (12 replayed), exit 0.** The results are recorded
+under their keys for `bda9a1a`. sluice named no conflict with the bolt.
 
-Before the checks, sluice said:
+## The merge of the bolt
 
-```
-would conflict: crates/timber/src/profiles/target/github_release/mod.rs with bolt/timber-writes-an-actions-workflow-and-drafts-its-release
-```
+The bolt's head, `945965f`, lands #107 and #108, the GitHub release
+target's draft table, and is the merge base of this branch. The merge
+`83e67b05` equals `git merge-tree` of `5d0b4a1d` and `945965f` in every
+file but the one conflict, in
+`crates/timber/src/profiles/target/github_release/mod.rs`. Its
+resolution keeps both sides, as task 2.2 says: the target's
+`credentials` stands before `current`, and `current` keeps the bolt's
+body and its doc comment naming a draft table's highest major version
+tag. `github_release/tests.rs` merged clean and holds the bolt's tests
+and this change's two `credentials_` tests.
 
-The bolt moved from `88c6fcd` to `945965f` while this change was built,
-landing #107 and #108, the GitHub release target's draft table. `git
-merge-tree` of the head and the bolt finds one hunk: this change adds
-`credentials` before `current` in `github_release/mod.rs`, and the bolt
-rewrites `current`'s doc comment for a draft table. The two keep each
-other's lines. `github_release/tests.rs` merges clean. The bolt changes
-the spec `github-release-target` alone, none of the four this change
-writes, so the archive below conflicts with nothing. The merge is the
-submission's to settle; the checks and the specs do not depend on it.
+Since `12d2d699`, the head the work was first built to, each file
+outside `openspec/` changed by the same lines as the bolt's own change
+from `88c6fcd` to `945965f`, and by nothing of this change's. The four
+specs under `openspec/specs/` that this change writes are as the bolt
+holds them. The bolt changes the spec `github-release-target` alone, so
+the archive below conflicts with nothing.
+
+The bolt's table reads `draft` beside `credential` and `assets`.
+`credentials` reads the table through the same `Table::read`, so it
+answers a draft table's `credential` too. A key the target does not read
+is refused in the same words as `desired` refuses it.
 
 ## OpenSpec
 
 - `openspec instructions apply --change timber-init-actions-writes-a-repositorys-one-timber-workflow --json`:
-  state `all_done`, 10 of 10 tasks done.
+  state `all_done`, 11 of 11 tasks done.
 - `openspec validate timber-init-actions-writes-a-repositorys-one-timber-workflow --strict`:
   `Change 'timber-init-actions-writes-a-repositorys-one-timber-workflow' is valid`.
 - Every delta is ADDED, `actions-workflow` a new capability, so the
@@ -73,7 +83,7 @@ asserts its THEN. Each scenario below is met.
 | policy-file, a pattern outside its form | `pattern_of` and `branch_pattern` refuse no `branches`, `bolt/**`, `bolt`, a list, and a `*` before the `/*`. Snapshots of the five `wrong/` cases, each naming `[channels."alpha/*"]` (or `[channels."al*ha/*"]`) and `branches`. |
 | policy-file, branches on a channel that is no pattern | The snapshot of `branches-under-beta.toml` names `[channels.beta]` and `branches`, saying only a channel pattern names branches. |
 | seam-contracts, patterns apart | `timber-seams/src/policy.rs`: `PolicyChannels.patterns` under `#[serde(default)]`. Tests: `channel_patterns_are_written_and_read_back`, `channel_patterns_absent_from_an_answer_read_as_none`. |
-| seam-contracts, a target's credentials | `Target::credentials` in each implementor: the GitHub release and Dash0 tables' `credential`, the Nix cache's for Cachix and none for Attic, an adapter's `credentials` map's values once each in order, the clan push none. Tests: `credentials_are_the_tables_credential`, `credentials_of_a_key_the_target_does_not_read`, `credentials_of_an_attic_cache_are_none`, `credentials_are_the_dashboards_credential`, `credentials_are_the_installations_map_in_order`, `credentials_of_a_clan_push_are_none`. |
+| seam-contracts, a target's credentials | `Target::credentials` in each implementor: the GitHub release table's `credential`, read by the bolt's `Table::read` with its `draft`, and the Dash0 table's, the Nix cache's for Cachix and none for Attic, an adapter's `credentials` map's values once each in order, the clan push none. Tests: `credentials_are_the_tables_credential`, `credentials_of_a_key_the_target_does_not_read`, `credentials_of_an_attic_cache_are_none`, `credentials_are_the_dashboards_credential`, `credentials_are_the_installations_map_in_order`, `credentials_of_a_clan_push_are_none`. |
 
 The end-to-end program `crates/timber/tests/end_to_end/init_actions.rs`
 runs the built binary as task 4.3 names, `actionlint` over each file it
@@ -86,7 +96,5 @@ dependencies, and `Cargo.lock` keeps 0.11.1 through `config`.
 ## Notes
 
 - The checks `sluice exec` ran are the gate's static layer; it ran no
-  test, and this stage ran none of its own choosing.
-- The one conflict with the bolt's head, in
-  `crates/timber/src/profiles/target/github_release/mod.rs`, is the
-  submission's to settle, as the checks section says.
+  test, and this stage ran none of its own choosing. The tests named
+  above are the apply stage's checks, ticked on its runs.
