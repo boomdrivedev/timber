@@ -14,6 +14,7 @@ use timber_seams::{
     IndexMeta, InstallationName, Manifest, Revision, Version,
 };
 
+use super::runs::Fill;
 use super::*;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
@@ -708,6 +709,126 @@ fn credentials_are_the_installations_map_in_order() {
     assert_eq!(
         unread(none.target.credentials(&installation)),
         unread(none.target.desired(&installation, &head))
+    );
+}
+
+/// A definition of `scripted` naming the `github_release` code, each of
+/// its roles a run of `tool` naming the role, the one credential handed
+/// by value in `TOOL_TOKEN`.
+const CODED: &str = "code = \"github_release\"\n\
+                     credentials = \"value\"\ncredential = \"TOOL_TOKEN\"\n\
+                     [settings]\nassets = { type = \"outputs\" }\n\
+                     draft = { type = \"boolean\", default = false }\n\
+                     [runs]\n\
+                     tag = [\"tool\", \"tag\", \"repos/{{repository}}/git/ref/tags/{{ref}}\"]\n\
+                     tag_object = [\"tool\", \"tag_object\", \"{{object}}\"]\n\
+                     latest = [\"tool\", \"latest\", \"{{repository}}\"]\n\
+                     releases = [\"tool\", \"releases\"]\n\
+                     tags = [\"tool\", \"tags\"]\n\
+                     release = [\"tool\", \"release\", \"{{tag}}\"]\n\
+                     create = [\"tool\", \"create\", \"{{tag}}\", \"{{notes}}\"]\n\
+                     upload = [\"tool\", \"upload\", \"{{tag}}\", \"--clobber\", \"{{lacking}}\"]\n\
+                     publish = [\"tool\", \"publish\", \"{{tag}}\"]\n\
+                     write = [\"tool\", \"write\", \"{{tag}}\"]\n\
+                     reference = [\"tool\", \"reference\", \"{{major}}\"]\n\
+                     set = [\"tool\", \"set\", \"{{major}}\", \"{{repository_id}}\", \
+                     \"{{before}}\", \"{{after}}\"]\n";
+
+// Requirement: A code fills its own placeholders, a list as whole
+// arguments
+
+#[test]
+fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
+    let tool = StandIn::new("tool", |call| {
+        Ok(match call.args_text()[0].as_str() {
+            "tag" => Ran::exited(1, "{}", "gh: Not Found (HTTP 404)\n"),
+            _ => Ran::exited(0, "uploaded", ""),
+        })
+    });
+    let definition = definition(CODED);
+    let installation = installation(json!({ "assets": [], "credential": "tool" }));
+    let table = Table::read(&definition, &installation, &Source::new(Seam::Target, NAME)).unwrap();
+    let dir = tempfile::TempDir::new().unwrap();
+    let token = dir.path().join("tool");
+    std::fs::write(&token, "a-token\n").unwrap();
+    let credentials = Credentials {
+        file: PathBuf::from("/home/a/.config/timber/config.toml"),
+        paths: [("tool".to_string(), token)].into(),
+    };
+    let source = Source::new(Seam::Target, NAME);
+    let runs = runs::Runs {
+        definition: &definition,
+        table: &table,
+        installation: &installation,
+        checkout: Path::new(CHECKOUT),
+        repository: &repository(),
+        credentials: &credentials,
+        source: &source,
+    };
+    let operation = runs.begin().unwrap();
+    let version = Verified::new(index(2), Version::new("1.2.0"), "web-v1.2.0");
+    let applying = Applying {
+        version: &version,
+        files: Path::new("/tmp/the-files"),
+        notes: None,
+    };
+    let each = |items: &[&str]| Fill::Each(items.iter().map(|i| i.to_string()).collect());
+
+    let two = operation
+        .role(
+            "upload",
+            &[("lacking", each(&["/f/a.tar.gz", "/f/b.tar.gz"]))],
+            Some(&applying),
+        )
+        .unwrap();
+    let none = operation
+        .role("upload", &[("lacking", each(&[]))], Some(&applying))
+        .unwrap();
+    let missing = operation
+        .role("tag", &[("ref", Fill::One("v1".into()))], None)
+        .unwrap();
+    assert_eq!(two.ran.stdout, b"uploaded");
+    assert_eq!(none.ran.code, Some(0));
+    assert_eq!(missing.ran.code, Some(1));
+    assert_eq!(missing.ran.stderr, b"gh: Not Found (HTTP 404)\n");
+    let failed = format!("{:?}", missing.failed());
+    assert!(
+        failed.contains("tool tag repos/acme/web/git/ref/tags/v1")
+            && failed.contains("gh: Not Found (HTTP 404)"),
+        "{failed}"
+    );
+    let calls = tool.calls();
+    let asked: Vec<Vec<String>> = calls.iter().map(|c| c.args_text()).collect();
+    assert_eq!(
+        asked,
+        [
+            vec![
+                "upload",
+                "web-v1.2.0",
+                "--clobber",
+                "/f/a.tar.gz",
+                "/f/b.tar.gz"
+            ],
+            vec!["upload", "web-v1.2.0", "--clobber"],
+            vec!["tag", "repos/acme/web/git/ref/tags/v1"],
+        ]
+    );
+    for call in &calls {
+        assert_eq!(
+            call.var("TOOL_TOKEN"),
+            Some(std::ffi::OsStr::new("a-token"))
+        );
+        assert_eq!(call.dir.as_deref(), Some(Path::new(CHECKOUT)));
+    }
+    assert_eq!(
+        calls[0].var("TIMBER_AT"),
+        calls[1].var("TIMBER_AT"),
+        "one moment for each run of an apply"
+    );
+    assert_eq!(calls[2].var("TIMBER_AT"), None);
+    assert_eq!(
+        operation.handed("TOOL_TOKEN"),
+        Some(std::ffi::OsStr::new("a-token"))
     );
 }
 

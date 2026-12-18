@@ -24,6 +24,7 @@
 //! with it, is the moment the apply's first run starts, read once from the
 //! host's clock, so every run of one apply sees the same.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
@@ -31,10 +32,10 @@ use std::path::{Component, Path, PathBuf};
 use tempfile::TempDir;
 use timber_seams::{utc, Installation, RepositoryName, SeamError, SeamResult, Source, Verified};
 
-use super::definition::{filled, Definition, Handed, Run};
+use super::definition::{filled, pieces, Definition, Handed, Piece, Run};
 use super::table::{Named, Table, TIMBER};
 use crate::bindings::Credentials;
-use crate::profiles::run::Tool;
+use crate::profiles::run::{Ran, Tool};
 use crate::profiles::target::token::{self, Credential, Token};
 
 /// The variables of the host's an adapter's run never sees, beside those
@@ -86,12 +87,42 @@ impl Held {
     }
 }
 
-/// An operation begun: its `{{scratch}}`, removed when it is dropped, and
-/// its credentials, each in the variable the installation names.
+/// An operation begun: its `{{scratch}}`, removed when it is dropped, its
+/// credentials, each in the variable the installation names, and, once a
+/// run of an apply starts, the moment it started, which every run of the
+/// apply is given.
 pub struct Operation<'a> {
     runs: &'a Runs<'a>,
     scratch: TempDir,
     credentials: Vec<(String, Held)>,
+    at: OnceCell<String>,
+}
+
+/// What a code fills in a placeholder of its role's run: one text, inside
+/// any argument, or a list, one argument for each item, standing as a
+/// whole argument.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fill {
+    One(String),
+    Each(Vec<String>),
+}
+
+/// What one run of a role answered, whatever it exited with: how it
+/// exited and what it printed, and its command, as an answer names it.
+#[allow(dead_code)]
+pub(crate) struct Answer {
+    pub ran: Ran,
+    tool: Tool,
+    args: Vec<String>,
+}
+
+#[allow(dead_code)]
+impl Answer {
+    /// Unreadable naming the command run, carrying its standard error,
+    /// trimmed, or its exit where it printed nothing.
+    pub fn failed(&self) -> SeamError {
+        self.tool.failed(&self.args, &self.ran)
+    }
 }
 
 impl<'a> Runs<'a> {
@@ -134,6 +165,7 @@ impl<'a> Runs<'a> {
             runs: self,
             scratch,
             credentials,
+            at: OnceCell::new(),
         })
     }
 }
@@ -142,6 +174,21 @@ impl Operation<'_> {
     /// The operation's own empty folder, `{{scratch}}`.
     pub fn scratch(&self) -> &Path {
         self.scratch.path()
+    }
+
+    /// The credential the operation hands its runs in `variable`, where
+    /// it hands one there.
+    pub fn handed(&self, variable: &str) -> Option<&OsStr> {
+        self.credentials
+            .iter()
+            .find(|(name, _)| name == variable)
+            .map(|(_, held)| held.as_os_str())
+    }
+
+    /// The moment the apply's first run started, read once from the
+    /// host's clock, so every run of one apply sees the same.
+    fn at(&self) -> &str {
+        self.at.get_or_init(|| utc(now()))
     }
 
     /// The value of each placeholder: the string settings, what timber
@@ -219,29 +266,28 @@ impl Operation<'_> {
         Ok(runs.checkout.join(folder))
     }
 
-    /// Each of `runs` run in order, in the operation's folder, and what
-    /// the last one printed on its standard output; for an apply, `applying` handed to each, with
-    /// one moment for all. The first run that exits other than zero, or
-    /// cannot start, answers unreadable naming its command and carrying
-    /// its words, and no later run is run.
-    pub fn run(&self, runs: &[Run], applying: Option<&Applying<'_>>) -> SeamResult<Vec<u8>> {
-        let at = applying.map(|_| utc(now()));
-        let values = self.values(applying.zip(at.as_deref()));
-        let dir = self.folder(&values)?;
+    /// The variables of the host's a run does not see, and those it is
+    /// set: `env`'s, filled from `values`, the credentials, and, for an
+    /// apply, the version's in `TIMBER_*`.
+    fn environment(
+        &self,
+        values: &BTreeMap<String, String>,
+        applying: bool,
+    ) -> (Vec<&str>, Vec<(String, OsString)>) {
         let definition = self.runs.definition;
         let mut drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
         drop.push(DROPPED);
         let mut set: Vec<(String, OsString)> = Vec::new();
         for (variable, text) in &definition.env {
             // A read knows no version: a variable naming it is not set.
-            if let Some(value) = filled(text, &values) {
+            if let Some(value) = filled(text, values) {
                 set.push((variable.clone(), value.into()));
             }
         }
         for (variable, held) in &self.credentials {
             set.push((variable.clone(), held.as_os_str().to_os_string()));
         }
-        if applying.is_some() {
+        if applying {
             for (variable, placeholder) in [
                 ("INDEX", "index"),
                 ("VERSION", "version"),
@@ -255,6 +301,19 @@ impl Operation<'_> {
                 ));
             }
         }
+        (drop, set)
+    }
+
+    /// Each of `runs` run in order, in the operation's folder, and what
+    /// the last one printed on its standard output; for an apply,
+    /// `applying` handed to each, with one moment for all. The first run
+    /// that exits other than zero, or cannot start, answers unreadable
+    /// naming its command and carrying its words, and no later run is run.
+    pub fn run(&self, runs: &[Run], applying: Option<&Applying<'_>>) -> SeamResult<Vec<u8>> {
+        let at = applying.map(|_| self.at());
+        let values = self.values(applying.zip(at));
+        let dir = self.folder(&values)?;
+        let (drop, set) = self.environment(&values, applying.is_some());
         let set: Vec<(&str, &OsStr)> = set
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
@@ -273,6 +332,85 @@ impl Operation<'_> {
         }
         Ok(last.expect("a definition read has no empty list of runs"))
     }
+
+    /// The definition's run of the role `role`, run once in the
+    /// operation's folder as every run is, its placeholders filled from
+    /// the operation's values, for an apply `applying`'s with them, and
+    /// from `fills`, the code's: a list filling one argument for each of
+    /// its items. It answers how the run exited and what it printed,
+    /// whatever it exits with; unreadable only where it cannot start, or
+    /// where it names a placeholder that neither the operation nor the
+    /// code fills.
+    // The code that runs a role is wired in by the task after this one.
+    #[allow(dead_code)]
+    pub(crate) fn role(
+        &self,
+        role: &str,
+        fills: &[(&str, Fill)],
+        applying: Option<&Applying<'_>>,
+    ) -> SeamResult<Answer> {
+        let source = self.runs.source;
+        let definition = self.runs.definition;
+        let unfilled = |said: String| {
+            SeamError::unreadable(
+                source,
+                format!(
+                    "runs.{role} of {} in {}",
+                    definition.name, definition.origin
+                ),
+                Some(said),
+            )
+        };
+        let run = definition.runs.get(role).ok_or_else(|| {
+            unfilled(format!(
+                "the {} code asks for {role}, and the definition names no run of it",
+                definition.code.as_deref().unwrap_or(&definition.name)
+            ))
+        })?;
+        let at = applying.map(|_| self.at());
+        let values = self.values(applying.zip(at));
+        let dir = self.folder(&values)?;
+        let (drop, set) = self.environment(&values, applying.is_some());
+        let set: Vec<(&str, &OsStr)> = set
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_os_str()))
+            .collect();
+        let mut given = values.clone();
+        let mut lists: BTreeMap<&str, &[String]> = BTreeMap::new();
+        for (name, fill) in fills {
+            match fill {
+                Fill::One(text) => {
+                    given.insert((*name).to_string(), text.clone());
+                }
+                Fill::Each(items) => {
+                    lists.insert(name, items);
+                }
+            }
+        }
+        let mut filled_run: Vec<String> = Vec::new();
+        for text in run {
+            let list = match pieces(text).as_deref() {
+                Some([Piece::Placeholder(name)]) => lists.get(name).copied(),
+                _ => None,
+            };
+            match list {
+                Some(items) => filled_run.extend(items.iter().cloned()),
+                None => filled_run.push(filled(text, &given).ok_or_else(|| {
+                    unfilled(format!(
+                        "{text:?} names a placeholder this run of {role} is given no value of"
+                    ))
+                })?),
+            }
+        }
+        let mut filled_run = filled_run.into_iter();
+        let program = filled_run
+            .next()
+            .ok_or_else(|| unfilled(format!("the run of {role} filled to no program")))?;
+        let args: Vec<String> = filled_run.collect();
+        let tool = Tool::new(program, source.clone());
+        let ran = tool.ran(Some(&dir), &args, &drop, &set)?;
+        Ok(Answer { ran, tool, args })
+    }
 }
 
 #[cfg(test)]
@@ -290,7 +428,6 @@ mod tests {
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::under_env;
-    use crate::profiles::run::Ran;
 
     const BINDINGS: &str = "/home/a/.config/timber/config.toml";
     const TOKEN: &str = "cf-token-9a8b7c";
