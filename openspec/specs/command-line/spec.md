@@ -977,7 +977,7 @@ credential that is the job's own token, and print no value
 
 #### Scenario: The cache's credential named
 
-- **WHEN** the policy's installation `cache-darwin`, run by `ci = "github-actions"`, names a Nix cache target with `credential = "cachix-boomdrive"`
+- **WHEN** the policy's installation `cache-darwin`, run by `ci = "github-actions"`, names a Nix cache target with `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`
 - **THEN** it names `cache-darwin` and `cachix-boomdrive` with `TIMBER_CREDENTIALS`, and its words hold no value of the credential
 
 #### Scenario: A GitHub release's credential named

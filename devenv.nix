@@ -578,11 +578,13 @@ in
   # the tasks that run `end_to_end` alone (crates/timber/moon.yml), which
   # change with a program's build and not with the rest of this file
   # (a-test-tasks-key-changes-only-with-what-its-tests-read): git, the npm
-  # of the Node.js the npm projection's tests run, and ECR's credential
-  # helper, which the host's Docker configuration names for the ECR check.
-  # No test reads them.
+  # of the Node.js the npm projection's tests run, the shellcheck that
+  # lints the script of timber's own nix_cache definition, and ECR's
+  # credential helper, which the host's Docker configuration names for the
+  # ECR check. No test reads them.
   env.TIMBER_TOOLS_GIT = "${pkgs.git}/bin/git";
   env.TIMBER_TOOLS_NPM = "${pkgs.nodejs}/bin/npm";
+  env.TIMBER_TOOLS_SHELLCHECK = "${shellcheck}/bin/shellcheck";
   env.TIMBER_TOOLS_ECR_HELPER = "${pkgs.amazon-ecr-credential-helper}/bin/docker-credential-ecr-login";
   # The Dash0 target's proof by hand runs this CLI, never the `dash0` on a
   # person's path, which on deneb is swancloud's wrapper.

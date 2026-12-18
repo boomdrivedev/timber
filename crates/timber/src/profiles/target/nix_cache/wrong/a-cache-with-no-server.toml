@@ -1,3 +1,0 @@
-# An attic cache named with no server.
-attic = "swancloud"
-closures = ["swancloud-srv"]

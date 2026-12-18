@@ -1,4 +1,4 @@
-//! A Nix closure's form, read here for every Nix target profile. A
+//! A Nix closure's form, read here for the clan push profile. A
 //! machine's build task leaves one file naming its closure's roots, one
 //! absolute store path per line, `<store dir>/<32 characters of Nix's
 //! base32>-<name>`, as `nix build --print-out-paths` prints them; the
@@ -6,17 +6,16 @@
 //! as the output's one file. The store holds that artifact and no store
 //! path of the closure: the paths are the Nix binary cache's.
 //!
-//! A profile reads the verified version's index with [`index`], finds the
-//! artifact of an output in it with [`artifact_of`] or [`file_of`], reads
-//! its bytes with [`bytes`], each through the profile's own store binding
-//! by digest (a-reconciler-verifies-before-every-apply,
+//! The profile reads the verified version's index with [`index`], finds
+//! the artifact of an output in it with [`file_of`], reads its bytes with
+//! [`bytes`], each through its own store binding by digest
+//! (a-reconciler-verifies-before-every-apply,
 //! every-act-resolves-a-name-to-a-digest-first), and reads them into the
 //! closure's roots with [`roots`]; each answers what it found wanting, in
 //! the asking profile's name. The first three are the target family's
 //! [`file_artifact`], called with a closure file's words; the closure's
-//! form is this module's. The profiles share this module so that none
-//! calls another (each-seam-is-reached-through-one-interface). It is the
-//! profile's own code and links no crate of Nix's.
+//! form is this module's (each-seam-is-reached-through-one-interface). It
+//! is the profile's own code and links no crate of Nix's.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -102,17 +101,6 @@ pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> SeamResu
 /// names, where it names one.
 pub fn file_of<'a>(index: &'a IndexMeta, output: &OutputName) -> Option<&'a Artifact> {
     file_artifact::file_of(index, output)
-}
-
-/// The file projection's artifact of `output` among those `index`
-/// names, refused naming the output and the version where it names none,
-/// so it carries no closure of it.
-pub fn artifact_of<'a>(
-    index: &'a IndexMeta,
-    output: &OutputName,
-    source: &Source,
-) -> SeamResult<&'a Artifact> {
-    file_artifact::artifact_of(index, output, WORDS, source)
 }
 
 /// The bytes of the closure file `artifact`, read through `store` by the
@@ -246,7 +234,7 @@ mod tests {
     const HASH: &str = "0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm";
 
     fn source() -> Source {
-        Source::new(Seam::Target, "nix_cache")
+        Source::new(Seam::Target, "clan")
     }
 
     /// The roots `bytes` name, read as the closure file of

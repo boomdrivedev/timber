@@ -29,6 +29,7 @@ pub mod cloudflare_workers;
 pub mod code;
 pub mod definition;
 pub mod github_release;
+pub mod nix_cache;
 pub mod runs;
 pub mod table;
 
