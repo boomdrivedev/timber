@@ -232,10 +232,13 @@ operation's runs of the tool alone, writing it nowhere (64).
 
 ## Adapters
 
-timber meets each system through an adapter. The four built above,
-`clan`, `nix_cache`, `dash0` and `github_release`, are adapters of
-timber's own held in code by those names, since each reads more than one
-run of a tool says. Every other system is an adapter written as a
+timber meets each system through an adapter. Three built above,
+`clan`, `nix_cache` and `dash0`, are adapters of timber's own held in
+code by those names, since each reads more than one run of a tool says.
+`github_release` is a definition timber ships that names timber's code
+for its reads, and every run of `gh` by its role (see
+[timber's code](#timbers-code)), and `alchemy` a definition timber ships
+with no code. Every other system is an adapter written as a
 definition: a table of TOML naming the programs an apply runs, the
 settings an installation gives them, how the installation's credentials
 reach them, and how to read what runs. An installation names an adapter
@@ -1107,6 +1110,30 @@ carry its binaries declares each binary as an output, packed by the
 file projection as any file is, and an installation that follows the
 channel the authors promote releases to.
 
+`github_release` is a definition timber ships, read and bound as any
+other, that names timber's code for its reads (see
+[timber's code](#timbers-code)). The code reads the tag, the release and
+`v<major>` on GitHub, and picks each run of `gh` by its role; the
+definition names every run, its arguments, its variables and the
+credential. A host's or a repository's `[adapters.github_release]`
+stands over it whole, so a host can run another `gh`, or change a run's
+arguments, with no release of timber. Its settings and its credential:
+
+```toml
+[adapters.github_release]
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+drop = ["GH_*", "GITHUB_*"]
+env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
+
+[adapters.github_release.settings]
+assets = { type = "outputs" }
+draft = { type = "boolean", default = false }
+
+# … and under [adapters.github_release.runs], each run of gh by its role
+```
+
 The installation's `github_release` table names three keys, two of them
 required, and no others:
 
@@ -1142,47 +1169,50 @@ file holding only it, under the name the table's `credential` gives:
 flume-releases = "~/.local/share/secrets/flume-releases"
 ```
 
-`gh` reads no token file, so the target reads the file when current,
-apply or report runs, trims its trailing whitespace, and hands the
-token to that operation's runs of `gh` in `GH_TOKEN` alone: in no
-argument, no answer and no file (64). A credential the host's file does
+`gh` reads no token file, so the definition hands the credential by
+value in `GH_TOKEN`: the adapter reads the file when current, apply or
+report begins, trims its trailing whitespace, and hands the token to
+that operation's runs of `gh` in `GH_TOKEN` alone: in no argument, no
+answer and no file (64). A credential the host's file does
 not name is unreadable, naming it and the bindings file; a file that
 cannot be read is unreadable, naming the credential and the path in the
 operating system's words; a file of whitespace alone is unreadable,
 naming the credential. Nothing runs in any of them, and desired reads
 no credential.
 
-Every run of `gh` takes nothing of the host's own `gh`: it runs in a
-folder of its own under the system's temporary directory, removed when
-its operation ends, with every `GH_*` and `GITHUB_*` variable removed
-from its environment, and is given
+Every run of `gh` takes nothing of the host's own `gh`: it runs in the
+checkout, with every `GH_*` and `GITHUB_*` variable of the host's
+dropped, and is given
 
 ```text
-GH_CONFIG_DIR=<run>/config GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
+GH_CONFIG_DIR=<the operation's empty folder> GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
 ```
 
-so no sign-in, host or repository of the host's own `gh` is read. Each
-run names the host: `--repo github.com/<owner>/<name>` for `gh release`,
-and `--hostname github.com` for `gh api`.
+so no sign-in, host or repository of the host's own `gh` is read; the
+operation's folder is removed when it ends. Each run names the host and
+the repository, `--repo github.com/<owner>/<name>` for `gh release` and
+`--hostname github.com` for `gh api`, so `gh` reads nothing of the
+checkout's remote.
 
-The `gh` run is the one on `PATH`. Run `timber apply` in the
-repository's own shell, so the `gh` it runs is the one the repository
-pins.
+The `gh` run is the one on `PATH`, or the program a host's definition
+names. Run `timber apply` in the repository's own shell, so the `gh` it
+runs is the one the repository pins.
 
 ### What apply checks and runs
 
 Apply judges the channel's head as for any target, then runs these
 steps, and stops at the first that fails, answering it:
 
-1. It reads the version's index by digest, refused where it names
-   another publishing repository than the checkout's, or none, or no
-   revision (42).
-2. It reads the version's notes, the artifact its index names in the
-   ecosystem `notes`, and the file of each output `assets` names, each
-   by digest. An index naming no notes, notes that are not UTF-8, and an
-   output the index names no file of are each refused, naming the
+1. It reads the token, as the definition hands it.
+2. It reads the version's index by digest, and writes the version's
+   files and its notes, the artifact its index names in the ecosystem
+   `notes`, each by digest into a folder of the apply's own. An index
+   naming no notes, notes that are not UTF-8, and an output `assets`
+   names of which the index names no file are each refused, naming the
    version and what it lacks.
-3. It reads the token. Nothing has reached GitHub yet.
+3. The code refuses an index that names another publishing repository
+   than the checkout's, or none, or no revision (42). Nothing has
+   reached GitHub yet.
 4. It reads the version's tag on GitHub, `gh api
    repos/<owner>/<name>/git/ref/tags/<tag>`, peeled through a tag
    object to its commit. The version is refused where GitHub holds no
