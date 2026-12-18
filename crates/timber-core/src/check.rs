@@ -7,9 +7,15 @@
 //! a-version-with-one-refused-artifact-is-refused-whole,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! a-claim-counts-only-through-a-signer-the-policy-names). Each
-//! artifact's making is told once, from its own provenance that counts
-//! under the claims each version requires
-//! (a-versions-notes-are-rendered-by-the-version-rules-tool).
+//! artifact's making and its output are told once, from its own
+//! provenances that count under the claims each version requires
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool), and a
+//! verdict of the task the policy names for an output is asked of that
+//! output's artifacts alone, and of every built artifact told as no
+//! output the policy declares; it counts for an artifact told as an
+//! output only carried in the provenances that told it
+//! (the-policy-names-the-artifacts-each-claim-is-asked-of,
+//! a-policy-names-an-outputs-task-never-where-its-files-land).
 //!
 //! Each check judges as of a moment: the policy's move and a person's ask
 //! as of the act's moment, and an apply and a person's move recorded as of
@@ -26,13 +32,16 @@
 //! store still holds counts for no claim and no check
 //! (timber-signs-under-the-public-catalogue-of-claim-kinds).
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use serde_json::Value;
 use timber_seams::{
     version_name, Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind,
     Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Held, Manifest, Moved,
-    NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, TestResult, Unbuilt, Version, Why, REPOSITORY_COMPONENT,
+    NamedSigner, Outcome, OutputName, Promotion, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, Seams, SignerId, Source, TestResult, Unbuilt, Version, Why,
+    REPOSITORY_COMPONENT,
 };
 
 use crate::soak::{self, Soak, Soaking};
@@ -592,10 +601,31 @@ enum Made {
     Rendered,
 }
 
+/// The output an artifact's counted provenances name, and the envelope of
+/// each of them: told only where every provenance that counts and names a
+/// build reads and names that one output, so the output and the verdicts
+/// that count for it are read from the same provenances
+/// (the-policy-names-the-artifacts-each-claim-is-asked-of).
+#[derive(Clone, Debug)]
+struct OutputTold {
+    output: OutputName,
+    by: Vec<Digest>,
+}
+
+/// The outputs the policy at the landed head declares for the version's
+/// component, and those of each task it names for them, by the task's
+/// name (a-policy-names-an-outputs-task-never-where-its-files-land).
+#[derive(Debug, Default)]
+struct Declared {
+    outputs: Vec<OutputName>,
+    by_task: BTreeMap<String, Vec<OutputName>>,
+}
+
 /// A version read for judging: its component, version, revision and
 /// index, the landed head the policy is read at, the claims each version
 /// requires there, the claims attached to its index, each artifact in
-/// the index's order with how it was made and its own claims, the claims
+/// the index's order with how it was made, the output its counted
+/// provenances tell, and its own claims, the claims
 /// a move counted already, whose expired signers still count
 /// (a-lapsed-signers-signature-is-made-and-expired), the moment it is
 /// judged as of, and whether the policy's move asks.
@@ -608,7 +638,7 @@ pub struct Judging {
     pub policy_at: Revision,
     each_version: Vec<RequiredClaim>,
     on_index: Vec<Envelope>,
-    artifacts: Vec<(Digest, Made, Vec<Envelope>)>,
+    artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
     counted: Vec<Digest>,
     at: u64,
     acted: bool,
@@ -712,7 +742,7 @@ impl Judging {
         let mut artifacts = Vec::new();
         for artifact in meta.artifacts() {
             let claims = seams.store.claims_of(&artifact.digest)?;
-            let made = made(
+            let (made, output) = made(
                 seams,
                 &each_version,
                 &revision,
@@ -720,7 +750,7 @@ impl Judging {
                 &artifact.digest,
                 &claims,
             )?;
-            artifacts.push((artifact.digest.clone(), made, claims));
+            artifacts.push((artifact.digest.clone(), made, output, claims));
         }
         Ok(Judging {
             component: component.name.clone(),
@@ -750,7 +780,7 @@ impl Judging {
         let artifacts: Vec<(&Digest, &[Envelope])> = self
             .artifacts
             .iter()
-            .map(|(artifact, _, own)| (artifact, own.as_slice()))
+            .map(|(artifact, _, _, own)| (artifact, own.as_slice()))
             .collect();
         build_record(seams, branch, &self.revision, promoters, &artifacts)
     }
@@ -780,8 +810,10 @@ impl Judging {
 
     /// Each artifact, in the index's order, against the claims each
     /// version requires and then `channel`'s own, each in the policy's
-    /// order and asked of artifacts made its way; the first wanting
-    /// refuses the whole
+    /// order and asked of artifacts made its way, a verdict of an
+    /// output's task as [`Judging::asks`] says, and found for an artifact
+    /// told as an output only in the provenances that told it;
+    /// the first wanting refuses the whole
     /// (a-version-with-one-refused-artifact-is-refused-whole,
     /// a-versions-notes-are-rendered-by-the-version-rules-tool). An
     /// acceptance counts for no claim
@@ -807,12 +839,18 @@ impl Judging {
         });
         let mut claims: Vec<Digest> = Vec::new();
         let mut soaks: Vec<(usize, Result<Digest, WhyWanting>)> = Vec::new();
-        for (artifact, made, own) in &self.artifacts {
+        let declared = self.declared(seams, &wanted)?;
+        for (artifact, made, told, own) in &self.artifacts {
             for (place, wanted) in wanted
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.asked_of.asks(*made == Made::Built))
+                .filter(|(_, c)| self.asks(&declared, c, told.as_ref()))
             {
+                let from = told
+                    .as_ref()
+                    .filter(|_| of_a_task(&declared, wanted).is_some())
+                    .map(|t| t.by.as_slice());
                 let found = if wanted.soak_time.is_some() {
                     match soaks.iter().find(|(p, _)| *p == place) {
                         Some((_, soaked)) => soaked.clone(),
@@ -823,7 +861,7 @@ impl Judging {
                         }
                     }
                 } else {
-                    self.found(seams, wanted, artifact, own, &named)?
+                    self.found(seams, wanted, artifact, own, from, &named)?
                 };
                 match found {
                     Ok(envelope) => {
@@ -857,6 +895,65 @@ impl Judging {
             }
         }
         Ok((Count::Counted { claims }, met))
+    }
+
+    /// What the policy at the landed head declares of the version's
+    /// component's outputs ([`Declared`]), read only where one of `wanted`
+    /// is a verdict of a check and an artifact's counted provenances tell
+    /// an output; none where the policy declares none
+    /// (the-policy-names-the-artifacts-each-claim-is-asked-of,
+    /// the-policy-is-read-from-a-landed-revision).
+    fn declared(&self, seams: &Seams, wanted: &[&RequiredClaim]) -> SeamResult<Declared> {
+        let verdict_of_a_check = wanted
+            .iter()
+            .any(|c| c.kind == ClaimKind::Verdict && c.check.is_some());
+        let an_output_told = self.artifacts.iter().any(|(_, _, t, _)| t.is_some());
+        if !verdict_of_a_check || !an_output_told {
+            return Ok(Declared::default());
+        }
+        let declarations = match seams.policy.declarations(&self.policy_at) {
+            Ok(declarations) => declarations,
+            Err(SeamError::Absent(_)) => return Ok(Declared::default()),
+            Err(not) => return Err(not),
+        };
+        let outputs = declarations
+            .components
+            .iter()
+            .find(|c| c.name == self.component)
+            .map_or_else(Vec::new, |c| c.outputs.clone());
+        let mut by_task: BTreeMap<String, Vec<OutputName>> = BTreeMap::new();
+        for output in &outputs {
+            if let Some(task) = declarations.tasks.get(output) {
+                by_task
+                    .entry(task.as_str().to_string())
+                    .or_default()
+                    .push(output.clone());
+            }
+        }
+        Ok(Declared { outputs, by_task })
+    }
+
+    /// Whether `wanted` is asked of an artifact `told` as an output. A
+    /// verdict whose check is the task the policy names for outputs
+    /// ([`of_a_task`]) is asked of those outputs' artifacts, and of every
+    /// built artifact told as no output the policy declares, an artifact
+    /// whose counted provenances tell none among them. Where one of those
+    /// outputs has no artifact told as it, it is asked of every artifact.
+    /// Every other claim is asked of every artifact
+    /// (the-policy-names-the-artifacts-each-claim-is-asked-of).
+    fn asks(&self, declared: &Declared, wanted: &RequiredClaim, told: Option<&OutputTold>) -> bool {
+        let Some(outputs) = of_a_task(declared, wanted) else {
+            return true;
+        };
+        let each_told = outputs.iter().all(|output| {
+            self.artifacts
+                .iter()
+                .any(|(_, _, t, _)| t.as_ref().is_some_and(|t| t.output == *output))
+        });
+        !each_told
+            || told.is_none_or(|t| {
+                outputs.contains(&t.output) || !declared.outputs.contains(&t.output)
+            })
     }
 
     /// The soak `wanted` requires of the version, judged once through the
@@ -921,7 +1018,8 @@ impl Judging {
     /// (a-lapsed-signers-signature-is-made-and-expired), and a report only
     /// of the installation `wanted` names. A verdict counts carried in the
     /// provenance alone, for the check required and the provenance's
-    /// build, passing; a rebuild only from a signer other than the
+    /// build, passing, and only in a provenance among `from` where it is
+    /// given, the provenances that told the artifact's output; a rebuild only from a signer other than the
     /// provenance's maker, saying the digests matched; and a test only
     /// where its body says it passed, of the suite and on the installation
     /// `wanted` names, where it names them, a body of another form counting
@@ -932,6 +1030,7 @@ impl Judging {
         wanted: &RequiredClaim,
         artifact: &Digest,
         own: &[Envelope],
+        from: Option<&[Digest]>,
         named: &[NamedSigner],
     ) -> SeamResult<Result<Digest, WhyWanting>> {
         if wanted.kind == ClaimKind::Acceptance {
@@ -951,6 +1050,10 @@ impl Judging {
             }
             let told = match wanted.kind {
                 ClaimKind::Verdict => {
+                    if from.is_some_and(|from| on != artifact || !from.contains(&envelope.digest()))
+                    {
+                        continue;
+                    }
                     let Some(provenance) = Provenance::of(&claim) else {
                         continue;
                     };
@@ -1173,7 +1276,11 @@ fn unbuilt(
 /// where such a provenance counts and none that counts names a build,
 /// built otherwise, so a policy that asks no provenance judges every
 /// artifact as built (every-claim-names-its-revision-and-its-build,
-/// a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// a-versions-notes-are-rendered-by-the-version-rules-tool). Beside it,
+/// the output that every such provenance naming a build reads and names,
+/// with each of those provenances; none where none counts, where one
+/// reads no output, or where two name different outputs
+/// (the-policy-names-the-artifacts-each-claim-is-asked-of).
 fn made(
     seams: &Seams,
     each_version: &[RequiredClaim],
@@ -1181,7 +1288,7 @@ fn made(
     counted: &[Digest],
     artifact: &Digest,
     own: &[Envelope],
-) -> SeamResult<Made> {
+) -> SeamResult<(Made, Option<OutputTold>)> {
     let mut signers: Vec<NamedSigner> = Vec::new();
     for signer in each_version
         .iter()
@@ -1193,9 +1300,10 @@ fn made(
         }
     }
     if signers.is_empty() {
-        return Ok(Made::Built);
+        return Ok((Made::Built, None));
     }
     let mut rendered = false;
+    let mut built: Vec<(Digest, Option<OutputName>)> = Vec::new();
     for envelope in own {
         let Some(claim) = Claim::from_envelope(envelope) else {
             continue;
@@ -1216,13 +1324,37 @@ fn made(
             continue;
         }
         if claim.build.is_some() {
-            return Ok(Made::Built);
+            built.push((envelope.digest(), Provenance::of(&claim).map(|p| p.output)));
+            continue;
         }
         rendered = true;
     }
+    if let Some((_, first)) = built.first() {
+        let first = first.clone();
+        let told = first
+            .filter(|output| built.iter().all(|(_, o)| o.as_ref() == Some(output)))
+            .map(|output| OutputTold {
+                output,
+                by: built.into_iter().map(|(by, _)| by).collect(),
+            });
+        return Ok((Made::Built, told));
+    }
     Ok(if rendered {
-        Made::Rendered
+        (Made::Rendered, None)
     } else {
-        Made::Built
+        (Made::Built, None)
     })
+}
+
+/// The outputs whose task is `wanted`'s check, where `wanted` is a verdict
+/// and the policy names that task for an output of the version's
+/// component ([`Declared`]); none otherwise
+/// (the-policy-names-the-artifacts-each-claim-is-asked-of).
+fn of_a_task<'a>(declared: &'a Declared, wanted: &RequiredClaim) -> Option<&'a [OutputName]> {
+    wanted
+        .check
+        .as_ref()
+        .filter(|_| wanted.kind == ClaimKind::Verdict)
+        .and_then(|check| declared.by_task.get(check.as_str()))
+        .map(Vec::as_slice)
 }

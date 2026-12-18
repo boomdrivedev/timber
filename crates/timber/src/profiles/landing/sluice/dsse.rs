@@ -15,23 +15,22 @@
 //!   written back as the bundle sluice wrote and never as the envelope
 //!   alone.
 //!
-//! The reader verifies no signature, a keyless one least of all. sluice
-//! owns the verifier of its bundles: where timber must verify one, it
-//! calls sluice's verifier at a named revision and keeps no rule of its
-//! own (a-rule-two-tools-apply-has-one-owner).
+//! The reader verifies no signature. A check of a move tells each verdict
+//! a provenance carries through the signer profiles the host binds, and
+//! the workflow identity profile tells a carried bundle, every byte as
+//! sluice wrote it, under the root it is given
+//! (timber-signs-in-a-ci-job-by-its-workflow-identity,
+//! a-bundle-is-verified-under-a-given-root-with-no-service).
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use timber_seams::{Envelope, Signature, SignerId};
+use timber_verify::profiles::signer::workflow::CARRIED;
 
 /// The media type of the one form of Sigstore bundle sluice writes.
 pub(super) const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
-
-/// The key under which a bundle's signature carries the bundle, as
-/// sluice wrote it, in its material.
-const CARRIED: &str = "bundle";
 
 /// The envelope's JSON, its fields in the order sluice writes them.
 #[derive(Serialize, Deserialize)]

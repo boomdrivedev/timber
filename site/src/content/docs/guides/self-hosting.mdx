@@ -1103,6 +1103,29 @@ names for provenance; an artifact whose provenance names its build, or
 whose only build-less provenance comes from a signer named for none, is
 judged as built and asked every claim.
 
+The same counted provenance names the output a built artifact was
+packed from, where every counted provenance of it that names a build
+names that one output. A required verdict whose check is the task that
+`[build.outputs]` names for an output is asked of that output's
+artifact, so each archive carries its own task's verdict and never
+another's, and it counts there only carried in the provenance that
+named the output. A built artifact whose counted provenances name no
+output the component declares, none, one it does not list, or two that
+differ, is asked every such verdict. Where an output of the task has no
+artifact told as it, as where `[acceptance]` asks no provenance, the
+verdict is asked of every built artifact. A policy that requires each
+output's task verdict therefore requires the publisher's provenance
+too:
+
+```toml
+[acceptance]
+require = [
+  { kind = "provenance", signers = ["main"] },
+  { kind = "verdict", check = "cli:dist-x86_64-linux", signers = ["forge"] },
+  { kind = "verdict", check = "cli:dist-aarch64-linux", signers = ["forge"] },
+]
+```
+
 The move's claim names `ci` as its asker's kind and the publish as its
 cause, the version's revision and the index its name resolved to. Once
 signed, the move is told as every apply tells it, its signature through
