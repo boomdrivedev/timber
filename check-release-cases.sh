@@ -287,17 +287,17 @@ expect "$named" "it names not the install of Nix: $out" \
 expect "$named" "it names not the step beside timber's action: $out" \
   says "$out" "release: publish: runs the step uses: cachix/install-nix-action@v31, where timber's action is its one step"
 
-named="A release that follows beta"
+named="A release that follows stable"
 fresh
 edit .config/timber.toml '
   /^\[/ { table = $0 }
-  table == "[installations.timber.github]" && $0 == "channel = \"stable\"" { $0 = "channel = \"beta\"" }
+  table == "[installations.timber.github]" && $0 == "channel = \"beta\"" { $0 = "channel = \"stable\"" }
   { print }
 '
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not github and stable: $out" \
-  says "$out" "release: installations.timber.github: follows beta, where it follows stable"
+expect "$named" "it names not github, stable and beta: $out" \
+  says "$out" "release: installations.timber.github: follows stable, where it follows beta"
 
 named="An archive left off the release"
 fresh

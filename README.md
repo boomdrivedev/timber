@@ -126,8 +126,9 @@ revision it was built from. Main's gate builds the two Linux archives,
 `timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`, each on
 its own system on timber's pool of GitHub runners. CI's `publish` job
 publishes each landing of `main` from those builds and follows the
-version, which moves `beta`. timber's GitHub release follows `stable`,
-with the two archives as its assets (`.config/timber.toml`). An archive
+version, which moves `beta`. timber's GitHub release follows `beta`, so
+each beta version has its GitHub release, with the two archives as its
+assets (`.config/timber.toml`). An archive
 holds no version, so an install from a release writes the tag's version
 to `timber.version` beside `timber`, as the flake's `withVersion
 "<version>"` does beside the package's binary.
