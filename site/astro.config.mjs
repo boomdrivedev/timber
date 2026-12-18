@@ -1,6 +1,6 @@
 // The site, built by Astro with Starlight for the root of
-// https://timber.dev and published to GitHub Pages by
-// .github/workflows/pages.yml.
+// https://timber.dev and deployed to the Worker timber-site by timber's
+// apply of the installation `live` (site/wrangler.jsonc).
 
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";

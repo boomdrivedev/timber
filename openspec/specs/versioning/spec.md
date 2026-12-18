@@ -43,8 +43,8 @@ build the flake's revision as `TIMBER_REVISION`, which
 ### Requirement: timber makes no version, tag or release of its own
 
 No workflow line SHALL write a version, make or push a tag, or make a
-GitHub release: timber's publish, in `ci.yml`'s `publish` job, tags
-each version, and the installation `github` makes each GitHub release.
+GitHub release: timber's publish, in `timber.yml`'s job, tags each
+version, and the installation `github` makes each GitHub release.
 `cliff.toml` SHALL name no output, so timber takes no release commit,
 and no `[bump]`, which `[version]` gives.
 `root:versions` SHALL fail naming each such line
@@ -58,12 +58,12 @@ and no `[bump]`, which `[version]` gives.
 
 #### Scenario: A workflow that tags, and a changelog for git-cliff to write
 
-- **WHEN** `root:versions-cases` gives, each in a copy of the tree, a job of `ci.yml` the line `git tag "$TAG"`, a job the line `gh release create "$TAG"`, `cliff.toml`'s `[changelog]` the line `output = "CHANGELOG.md"`, and `cliff.toml` a `[bump]` table
+- **WHEN** `root:versions-cases` gives, each in a copy of the tree, a job of `timber.yml` the line `git tag "$TAG"`, a job the line `gh release create "$TAG"`, `cliff.toml`'s `[changelog]` the line `output = "CHANGELOG.md"`, and `cliff.toml` a `[bump]` table
 - **THEN** `root:versions` fails over each copy, naming the file and the line
 
 #### Scenario: The publish job tags through timber alone
 
-- **WHEN** `root:versions` reads `ci.yml`'s `publish` job, which runs `timber publish` and `timber follow`
+- **WHEN** `root:versions` reads `timber.yml`'s job, whose one step is timber's action
 - **THEN** it passes, since no line of the job tags or releases
 
 ### Requirement: Each commit since the newest tag is conventional
@@ -111,15 +111,15 @@ it (`whatever-installs-timber-writes-timber-version-beside-its-binary`).
 package with `nix build .#default` and fail unless the binary's
 `timber --version` names the commit built as its revision. It SHALL
 read no version of the package
-(`timbers-binary-names-its-revision-and-its-build`). CI's build job
-SHALL run it, and no gate SHALL require it.
+(`timbers-binary-names-its-revision-and-its-build`). Main's gate SHALL
+require it, on deneb.
 
 #### Scenario: The build task
 
-- **WHEN** `root:versions` reads `nix/moon.yml` and `.github/workflows/ci.yml`
-- **THEN** the task `build` runs `nix build .#default` and fails unless `timber --version` begins `timber revision $(git rev-parse HEAD), built by `, it runs no `nix eval` of the package's version, and CI's build job runs `moon run nix:build`
+- **WHEN** `root:versions` reads `nix/moon.yml`
+- **THEN** the task `build` runs `nix build .#default` and fails unless `timber --version` begins `timber revision $(git rev-parse HEAD), built by `, and it runs no `nix eval` of the package's version
 
 #### Scenario: A build task that holds the binary to nothing
 
-- **WHEN** `root:versions-cases` removes, in a copy of the tree, the build task's line that matches `timber --version` to the commit, or CI's build job's `moon run nix:build`
-- **THEN** `root:versions` fails over each copy, naming `nix/moon.yml`'s build task or `ci.yml`'s build job
+- **WHEN** `root:versions-cases` removes, in a copy of the tree, the build task's line that matches `timber --version` to the commit
+- **THEN** `root:versions` fails over the copy, naming `nix/moon.yml`'s build task

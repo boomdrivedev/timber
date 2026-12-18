@@ -21,8 +21,8 @@
 # - a task nix:build, in nix/moon.yml, that runs no `nix build .#default`,
 #   matches no `timber --version` to
 #   `timber revision $(git rev-parse HEAD), built by `, or runs a
-#   `nix eval` of the package's version, and a build job of ci.yml that
-#   runs no `moon run nix:build`;
+#   `nix eval` of the package's version; main's gate requires it, which
+#   root:release holds;
 # - a task root:commits, in moon.yml, whose range starts at no
 #   `git tag --list 'v*' --sort=-v:refname`, or that runs `git describe`.
 #
@@ -154,16 +154,6 @@ holds() {
       print file ": the " task " task " what ": " line
     }')"
 }
-
-ci=.github/workflows/ci.yml
-if [ -f "$ci" ]; then
-  awk '
-    $0 == "  build:" { inside = 1; next }
-    inside && /^  [A-Za-z0-9_-]+:$/ { exit }
-    inside && !/^ *#/ { print }
-  ' "$ci" | grep -Fq -- 'moon run nix:build' ||
-    report "$ci: the build job holds the binary to no commit: no line runs moon run nix:build"
-fi
 
 if [ -f nix/moon.yml ]; then
   names nix/moon.yml build 'nix build .#default' "builds no package of the flake's"

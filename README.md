@@ -124,9 +124,10 @@ Commits that main landed, under `cliff.toml`, and tags the commit main
 landed. timber's tree names no version, and its binary names the
 revision it was built from. Main's gate builds the two Linux archives,
 `timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`, each on
-its own system on timber's pool of GitHub runners. CI's `publish` job
-publishes each landing of `main` from those builds and follows the
-version, which moves `beta`. timber's GitHub release follows `stable`,
+its own system on timber's pool of GitHub runners, and the site's
+archive. The one job of `.github/workflows/timber.yml` publishes each
+landing of `main` from those builds and follows the version, which moves
+`beta`, and deploys the site to its Worker. timber's GitHub release follows `stable`,
 with the two archives as its assets (`.config/timber.toml`). An archive
 holds no version, so an install from a release writes the tag's version
 to `timber.version` beside `timber`, as the flake's `withVersion

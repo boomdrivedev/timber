@@ -25,6 +25,7 @@
 //! reader as timber's own and the host's, and answers an [`Adapter`].
 
 pub mod alchemy;
+pub mod cloudflare_workers;
 pub mod code;
 pub mod definition;
 pub mod github_release;

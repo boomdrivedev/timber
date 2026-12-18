@@ -64,20 +64,20 @@ check of a drive's export, the core or the command line holds a fake.
 - **WHEN** `cargo metadata --no-deps` gives each crate's dependencies on timber's crates
 - **THEN** `timber-verify` and `timber-core` take `timber-fakes` as a dev-dependency alone, and `timber` takes `timber-fakes` and `timber-conformance` as dev-dependencies alone
 
-### Requirement: CI builds the flake and runs no layer of checks
+### Requirement: The gate builds the flake, and no workflow runs a layer of checks
 
-timber's CI, `.github/workflows/ci.yml`, SHALL run on each push to
-`main` and on each pull request. Its job `build`, the one job that
-installs Nix, SHALL build the flake on Linux and on macOS by
-`moon run nix:build`. CI SHALL run no layer of checks and no commit
-check (`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
+timber's repository SHALL keep no CI workflow of its own: its workflows
+are sluice's pool and `timber.yml`. Main's gate SHALL require
+`nix:build`, which builds the flake on deneb. No workflow SHALL run a
+layer of checks or a commit check
+(`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
 
 #### Scenario: The workflow
 
-- **WHEN** `.github/workflows/ci.yml` is read
-- **THEN** it runs on pushes to `main` and on pull requests, its jobs are `landing`, `build` and `publish`, and `build` runs `devenv shell -- moon run nix:build` on `ubuntu-latest` and on `macos-latest`, with each action named by a full commit hash
+- **WHEN** `.github/workflows/` is listed
+- **THEN** it holds `sluice.yml`, `sluice-pr.yml` and `timber.yml`, and no `ci.yml`
 
 #### Scenario: The gate requires no job of CI's
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** each branch it names requires moon's tasks by the tags `#check-static` and `#check-fast`, and no check of CI's
+- **THEN** each branch it names requires moon's tasks by the tags `#check-static` and `#check-fast`, `main` adds the archives' tasks and `nix:build`, and no branch requires a job of a workflow

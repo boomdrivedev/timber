@@ -9,9 +9,9 @@ use serde_json::{json, Value};
 use timber_core::{actions, ActionsAsk, ActionsWorkflow, WorkflowInstallation};
 use timber_fakes::FakeTarget;
 use timber_seams::{
-    AgentRules, AppliedBy, BranchPattern, ChannelId, ChannelName, ChannelPattern, Component,
-    ComponentName, CredentialName, Declarations, DeclaredInstallation, InstallationName, Revision,
-    Seam, SeamError, SeamResult, TargetProfile, TargetTable, Why,
+    ActionCommit, AgentRules, AppliedBy, BranchPattern, ChannelId, ChannelName, ChannelPattern,
+    Component, ComponentName, CredentialName, Declarations, DeclaredInstallation, InstallationName,
+    Revision, Seam, SeamError, SeamResult, TargetProfile, TargetTable, Why,
 };
 
 use crate::world::World;
@@ -190,6 +190,7 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
     assert_eq!(workflow.revision, world.head);
     assert!(workflow.branches.is_empty());
     assert!(workflow.installations.is_empty());
+    assert_eq!(workflow.action, None);
     let text = &workflow.text;
     for line in [
         "name: timber",
@@ -235,6 +236,70 @@ fn actions_no_step_but_timbers_action() {
         "{text}"
     );
     assert!(!text.contains("# timber:"), "{text}");
+}
+
+// Requirement: The step names the action's commit the policy names while
+// timber's release is stuck
+
+/// The commit of timber's action that names timber's fix build
+/// `timber-2cbefac`.
+const FIX_BUILD: &str = "ac1f56638787cfcb935fb41984584ae95ca201f5";
+
+#[test]
+fn actions_a_fix_builds_commit() {
+    let world = world_of(&["flake"]);
+    world
+        .fakes
+        .policy
+        .names_action(&ActionCommit::new(FIX_BUILD));
+    let workflow = asked(&world).unwrap();
+    assert_eq!(workflow.action, Some(ActionCommit::new(FIX_BUILD)));
+    let text = &workflow.text;
+    let steps: Vec<&str> = text
+        .lines()
+        .skip_while(|l| *l != "    steps:")
+        .skip(1)
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            format!("      - uses: boomdrivedev/timber-action@{FIX_BUILD}").as_str(),
+            "        with:",
+            "          drive: ${{ vars.TIMBER_DRIVE }}",
+            CREDENTIALS,
+        ],
+        "{text}"
+    );
+    assert!(!text.contains("timber-action@v1"), "{text}");
+    assert!(
+        holds_line(
+            text,
+            "# commit the policy's [workflow] action names, by its full hash, in"
+        ),
+        "{text}"
+    );
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(text);
+    });
+}
+
+#[test]
+fn actions_the_commit_removed_after_the_next_version() {
+    let world = world_of(&["flake"]);
+    world
+        .fakes
+        .policy
+        .names_action(&ActionCommit::new(FIX_BUILD));
+    let pinned = text(&world);
+    let released = text(&world_of(&["flake"]));
+    assert!(
+        holds_line(&released, "      - uses: boomdrivedev/timber-action@v1"),
+        "{released}"
+    );
+    assert!(!released.contains("stuck"), "{released}");
+    assert!(!released.contains("[workflow]"), "{released}");
+    assert_ne!(pinned, released);
+    assert_eq!(pinned, text(&world), "the same policy wrote other bytes");
 }
 
 // Requirement: The workflow runs on a push of the governed branch and of
@@ -379,6 +444,7 @@ fn actions_one_installations_credential() {
             component: Some(ComponentName::new("flake")),
             name: InstallationName::new("cache-darwin"),
             credentials: vec![CredentialName::new("cachix-boomdrive")],
+            job_token: vec![],
         }]
     );
     let text = &workflow.text;
@@ -436,11 +502,13 @@ fn actions_two_installations_each_its_credentials() {
                     CredentialName::new("aws-staging"),
                     CredentialName::new("cf-production"),
                 ],
+                job_token: vec![],
             },
             WorkflowInstallation {
                 component: Some(ComponentName::new("site")),
                 name: InstallationName::new("live"),
                 credentials: vec![CredentialName::new("cf-production")],
+                job_token: vec![],
             },
         ]
     );
@@ -464,6 +532,70 @@ fn actions_an_installation_a_host_applies() {
     assert!(workflow.installations.is_empty());
     assert!(holds_line(&workflow.text, CREDENTIALS), "{}", workflow.text);
     assert!(target.calls().is_empty(), "the target was asked");
+}
+
+/// The GitHub release target's profile, as an installation's table names
+/// it.
+const GITHUB_RELEASE: &str = "github_release";
+
+/// `timber`'s `github`, run by `github-actions`, whose GitHub release
+/// names `timber-releases`, in a policy declaring `timber` alone.
+fn github_release() -> World {
+    let mut world = world_of(&["timber"]);
+    let settings = json!({ "credential": "timber-releases", "assets": [] });
+    world.fakes.policy.declares_at(
+        &world.head,
+        installation(Some("timber"), "github", GITHUB_RELEASE, settings, in_ci()),
+    );
+    naming(&mut world, GITHUB_RELEASE, "github", &["timber-releases"]);
+    world
+}
+
+#[test]
+fn actions_a_github_releases_credential() {
+    let workflow = asked(&github_release()).unwrap();
+    assert_eq!(
+        workflow.installations,
+        [WorkflowInstallation {
+            component: Some(ComponentName::new("timber")),
+            name: InstallationName::new("github"),
+            credentials: vec![],
+            job_token: vec![CredentialName::new("timber-releases")],
+        }]
+    );
+    let text = &workflow.text;
+    assert_eq!(
+        under(text, "          credentials: |", "            "),
+        [
+            "            ${{ secrets.TIMBER_CREDENTIALS }}",
+            "            timber-releases=${{ github.token }}",
+        ],
+        "{text}"
+    );
+    assert!(!holds_line(text, CREDENTIALS), "{text}");
+    assert!(
+        holds_line(text, "      contents: write"),
+        "the job is granted no contents: write\n{text}"
+    );
+    assert!(
+        holds_line(
+            text,
+            "# Each credential of a GitHub release is the job's own token, which"
+        ),
+        "{text}"
+    );
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(text);
+    });
+}
+
+#[test]
+fn actions_a_github_releases_credential_changes_the_file() {
+    let released = text(&github_release());
+    let cached = text(&cache_darwin());
+    assert!(holds_line(&cached, CREDENTIALS), "{cached}");
+    assert_ne!(released, cached);
+    assert_eq!(released, text(&github_release()));
 }
 
 // Requirement: Two installations applied in CI of one name are refused
