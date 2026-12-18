@@ -33,9 +33,18 @@
 #   output, so each is asked its own task's verdict alone
 #   (`the-policy-names-the-artifacts-each-claim-is-asked-of`), and `main`
 #   is ci.yml's on main, claiming provenance and promotion alone;
-# - ci.yml's `publish` runs on a landing alone, publishes and then
-#   follows, one at a time with none cancelled, builds and tests nothing,
-#   and is ci.yml's one job granted the workflow's identity;
+# - ci.yml's `publish` runs on a landing alone, one at a time with none
+#   cancelled, builds and tests nothing, and is ci.yml's one job granted
+#   the workflow's identity. Its one step is `boomdrivedev/timber-action`
+#   with the inputs `registry` and `drive`, which publishes and then
+#   follows (`mains-ci-job-runs-timber-follow-after-its-publish@5271b38ab406`),
+#   at a released tag or at a commit by its full hash, the form a stuck
+#   release's fix build takes
+#   (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
+#   No step runs curl, sha256sum or tar, or installs Nix
+#   (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@0d6f717edaec`),
+#   and each other step is refused by its name; which timber the action
+#   runs, and how, the check reads nothing of;
 # - the installation `github` follows stable, applied by GitHub Actions,
 #   to a GitHub release with the credential `timber-releases` whose assets
 #   are the archives
@@ -245,9 +254,9 @@ jobs() {
 }
 # The steps of the job lines $1, one line each, tab-separated: 1 where
 # the step is among the repository's own steps, between sluice's
-# `# sluice:` lines, else 0; then its uses, its id and its input
-# checkout, each empty where the step names none. Comments and quotes
-# aside.
+# `# sluice:` lines, else 0; then its uses, its id, its inputs checkout,
+# registry and drive, its name, and the first line of its run, each
+# empty where the step names none. Comments and quotes aside.
 steps() {
   printf '%s\n' "$1" | awk '
     function value(line) {
@@ -257,21 +266,30 @@ steps() {
       return line
     }
     function out() {
-      if (open) printf "%d\t%s\t%s\t%s\n", mine, uses, id, checkout
+      if (open) printf "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", mine, uses, id, checkout, registry, drive, name, run
     }
     /# sluice: your own steps/ { own = 1 }
     /# sluice: end of your own steps/ { own = 0 }
     /^ *#/ { next }
     /^      - / {
       out()
-      open = 1; mine = own; uses = ""; id = ""; checkout = ""; with = 0
+      open = 1; mine = own; uses = ""; id = ""; checkout = ""; registry = ""
+      drive = ""; name = ""; run = ""; with = 0; script = 0
       sub(/^      - /, "        ")
     }
     !open { next }
-    /^        [a-z_-]+:/ { with = ($0 ~ /^        with:/) }
+    script && /^          / && run == "" { run = $0; sub(/^ +/, "", run) }
+    /^        [a-z_-]+:/ { with = ($0 ~ /^        with:/); script = 0 }
     /^        uses:/ { uses = value($0) }
     /^        id:/ { id = value($0) }
+    /^        name:/ { name = value($0) }
+    /^        run:/ {
+      run = value($0)
+      if (run ~ /^[|>][+-]?$/) { run = ""; script = 1 }
+    }
     with && /^          checkout:/ { checkout = value($0) }
+    with && /^          registry:/ { registry = value($0) }
+    with && /^          drive:/ { drive = value($0) }
     END { out() }
   '
 }
@@ -308,13 +326,47 @@ else
     fail "publish: needs no landing"
   printf '%s\n' "$publish" | grep -q "^    if: github.event_name == 'push' && needs.landing.outputs.tested != ''$" ||
     fail "publish: runs on more than a push to main whose Sluice-Tested trailer the landing job found"
-  published=$(printf '%s\n' "$publish" | grep -n -E -- '(timber|--) publish "\$GITHUB_SHA"' | head -n 1 | cut -d : -f 1)
-  followed=$(printf '%s\n' "$publish" | grep -n -E -- '(timber|--) follow "\$version"' | head -n 1 | cut -d : -f 1)
-  if [ -z "$published" ]; then
-    fail 'publish: runs no timber publish "$GITHUB_SHA"'
-  elif [ -z "$followed" ] || [ "$followed" -le "$published" ]; then
-    fail "publish: runs no timber follow after its publish"
+  # Its one step: timber's action, at a released tag or a full commit
+  # hash, given the registry and the drive. Each other step is named
+  # by its uses, else its name, else its run's first line.
+  listed=$(steps "$publish")
+  action=$(printf '%s\n' "$listed" | awk -F '\t' '$2 ~ /^boomdrivedev\/timber-action@/ { print; exit }')
+  printf '%s\n' "$listed" | awk -F '\t' '
+    $0 == "" { next }
+    $2 ~ /^boomdrivedev\/timber-action@/ && !action { action = 1; next }
+    {
+      if ($2 != "") step = "uses: " $2
+      else if ($7 != "") step = "\"" $7 "\""
+      else step = "run: " $8
+      print "release: publish: runs the step " step ", where timber'\''s action is its one step"
+    }
+  ' >"$scratch/steps"
+  said "$scratch/steps"
+  if [ -z "$action" ]; then
+    fail "publish: runs no step of boomdrivedev/timber-action, which publishes the landing and follows each version"
+  else
+    ref=$(printf '%s\n' "$action" | awk -F '\t' '{ sub(/^[^@]*@/, "", $2); print $2 }')
+    printf '%s\n' "$ref" | grep -Eqx 'v[0-9]+(\.[0-9]+\.[0-9]+)?|[0-9a-f]{40}' ||
+      fail "publish: names boomdrivedev/timber-action at $ref, which is neither a released tag nor a full commit hash"
+    [ -n "$(printf '%s\n' "$action" | awk -F '\t' '{ print $5 }')" ] ||
+      fail "publish: gives boomdrivedev/timber-action no registry"
+    [ -n "$(printf '%s\n' "$action" | awk -F '\t' '{ print $6 }')" ] ||
+      fail "publish: gives boomdrivedev/timber-action no drive"
   fi
+  # No line, comments aside, installs by hand: timber's action installs
+  # timber and checks its digest, and the job installs no Nix.
+  bare=$(printf '%s\n' "$publish" | sed -e '/^ *#/d' -e 's/ #.*$//')
+  for tool in curl sha256sum tar; do
+    if printf '%s\n' "$bare" | grep -Eq "(^|[^A-Za-z0-9_.-])$tool([^A-Za-z0-9_.-]|\$)"; then
+      fail "publish: runs $tool, where timber's action installs timber and checks its digest"
+    fi
+  done
+  printf '%s\n' "$bare" |
+    grep -Eo 'install-nix-action|nix-installer|nix-quick-install|nixos\.org/nix/install|install\.determinate\.systems' |
+    sort -u | while read -r nix; do
+    echo "release: publish: installs Nix by $nix, where the job installs no Nix"
+  done >"$scratch/nix"
+  said "$scratch/nix"
   printf '%s\n' "$publish" | grep -q '^      id-token: write$' ||
     fail "publish: is granted no id-token: write, the workflow identity it signs with"
   printf '%s\n' "$publish" | grep -q '^      group: timber-publish$' ||
