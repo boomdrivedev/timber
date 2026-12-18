@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checking a followed move</title>
+<meta name="description" content="How a following drive checks each signed move of a followed channel, a stable move above all, before headwater reports its version.">
+<style>
+:root {
+  --bg: #fbfaf7; --fg: #1d1c1a; --muted: #6b675f; --line: #dedad2; --card: #ffffff;
+  --accent: #2f5d8a; --built: #2e7d4f; --decided: #8a6d1f; --proposed: #8a3a6d; --warn: #a3431f;
+  --code: #f1eee8; --svg-fill: #ffffff; --svg-soft: #eef2f7;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --fg: #ebe8e1; --muted: #a29d93; --line: #34322e; --card: #1e1d1b;
+    --accent: #7fb0e0; --built: #6cc391; --decided: #d9b75a; --proposed: #d982b9; --warn: #e08a63;
+    --code: #24231f; --svg-fill: #1e1d1b; --svg-soft: #22303e;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --fg: #ebe8e1; --muted: #a29d93; --line: #34322e; --card: #1e1d1b;
+  --accent: #7fb0e0; --built: #6cc391; --decided: #d9b75a; --proposed: #d982b9; --warn: #e08a63;
+  --code: #24231f; --svg-fill: #1e1d1b; --svg-soft: #22303e;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 920px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 1.3rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.05rem; margin: 28px 0 8px; }
+p, li { max-width: 72ch; }
+.lede { color: var(--muted); font-size: 1.05rem; }
+code, pre { font: 0.88em/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code); border-radius: 4px; }
+code { padding: 1px 4px; }
+pre { padding: 12px 14px; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 0.93rem; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+.wrap { overflow-x: auto; }
+.tag { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.built { color: var(--built); } .decided { color: var(--decided); } .proposed { color: var(--proposed); } .warn { color: var(--warn); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin: 16px 0; }
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 700px) { .choice { grid-template-columns: 1fr; } }
+.rec { border-color: var(--accent); border-width: 2px; }
+.status { font-size: 0.9rem; color: var(--muted); }
+figure { margin: 20px 0; }
+figcaption { color: var(--muted); font-size: 0.88rem; margin-top: 6px; }
+svg { width: 100%; height: auto; display: block; }
+svg text { fill: var(--fg); font: 13px system-ui, sans-serif; }
+svg .muted { fill: var(--muted); font-size: 11.5px; }
+svg .box { fill: var(--svg-fill); stroke: var(--line); stroke-width: 1.5; }
+svg .anchor { fill: var(--svg-soft); stroke: var(--accent); stroke-width: 1.5; }
+svg .edge { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+svg .bad { stroke: var(--warn); stroke-dasharray: 5 4; }
+.mock { font-family: system-ui, sans-serif; border: 1px solid var(--line); border-radius: 10px; background: var(--card); max-width: 560px; }
+.mock .hd { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mock .bd { padding: 12px 14px; font-size: 0.92rem; }
+.mock .row { display: flex; gap: 8px; margin: 6px 0; }
+.mock .ok { color: var(--built); font-weight: 700; } .mock .no { color: var(--warn); font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>How a follower checks a followed move</h1>
+<p class="lede">A following drive's headwater checks each signed move of a followed channel before it reports the version. This page designs the whole check, a stable move above all, with no checkout of the publisher's repository.</p>
+<p class="status">Elaboration in timber, 2026-12-18, launched by boomdrive-design at the person's word: “Start an elaboration that designs the full check”. Brief: <code>trackers/follow-trust/brief.md</code>. Read at the main of timber (<code>a31f788d9</code>), boomdrive-cloud (<code>a26ae2214</code>), weir (<code>be46d1ee</code>) and headwater (<code>0e4f024</code>), and Boom's claims at entry 6662.</p>
+
+<div class="card" id="decided">
+<strong>Decided so far</strong>
+<p id="decided-list">Nothing yet. The one choice for the person is <a href="#choice">below</a>. headwater's report step stays stopped short until the design is accepted.</p>
+</div>
+
+<h2 id="goal">What the check must prove</h2>
+<p>A follower takes a followed move only where both hold:</p>
+<ol>
+<li><strong>The cloud can withhold a move, but never forge or change one.</strong> Every fact the follower counts is signed by whoever made it, or proved by the publisher's logs as anchored in a public log.</li>
+<li><strong>The follower acts only where the publisher's own installations would act.</strong> The move's signer is one that the publisher's counted policy names (<code>a-claim-counts-only-through-a-signer-the-policy-names</code>), the signer's key stood, and the version carries what the policy asks of it.</li>
+</ol>
+<p>The reading found a third thing the check needs, which the two properties rest on: <strong>the follower must prove that it holds every record it reads</strong>. Without that, the cloud keeps every signature intact and still changes the answer by leaving one record out. Two cases show it:</p>
+<ul>
+<li>An approver removes Bo from <code>stable</code>'s approvers. Bo still holds a working key and signs a move. A cloud that leaves the removal out shows the follower a move by a counted approver.</li>
+<li>Bo's laptop is lost and Bo's key is revoked. Whoever has the laptop signs a move. A cloud that leaves the revocation out shows the follower a key that stood.</li>
+</ul>
+<p>The publisher's own installations hold the whole store and the whole ledger, so they refuse both moves. A follower sees only its repository's releases (<code>a-follow-reads-releases-and-nothing-else-of-the-drive</code>), so it cannot tell, unless the records it gets carry proof that nothing below them was left out.</p>
+
+<h2 id="today">What holds today</h2>
+<div class="wrap"><table>
+<tr><th>Part</th><th>State</th><th>Where it was read</th></tr>
+<tr><td>Each store's log is a hash tree, each head a signed checkpoint</td><td><span class="tag built">built</span></td><td>boomdrive-cloud <code>openspec/specs/store-tree</code>, <code>timber-store</code>; claim <code>each-stores-log-is-proved-by-a-hash-tree</code></td></tr>
+<tr><td>timber's store head goes into the account's ledger each hour</td><td><span class="tag built">built</span></td><td>boomdrive-cloud <code>specs/store-ledger-heads</code> (<code>v1.HourlyHeadWritten</code>)</td></tr>
+<tr><td>Each ledger head goes into the cloud's log of ledgers, whose root is anchored in Sigstore's Rekor each hour with a time-stamp token</td><td><span class="tag built">built</span></td><td>boomdrive-cloud <code>src/transparency-log.ts</code>, <code>transparency-log/rekor.ts</code>; claim <code>the-chain-head-is-anchored-in-a-public-log</code></td></tr>
+<tr><td>Proofs of one event, and of one head extending another, given to anyone outside the cloud</td><td><span class="tag warn">not built</span></td><td>only the cloud's own code calls them (<code>specs/timber-store</code> 116-118); no export route</td></tr>
+<tr><td>Each member's key events chain through <code>previous</code>; each team's events chain the same way</td><td><span class="tag built">built</span>, checked by no one</td><td>weir <code>crates/weir-ledger/src/events</code> v1 and v3; weir verifies no signature and no chain</td></tr>
+<tr><td>A member's first key is written by the cloud at sign-in, with no member's signature</td><td><span class="tag built">built</span></td><td>weir <code>events/v1.rs</code> 103-125; claim <code>the-cloud-writes-a-first-key-only-at-a-sign-in</code></td></tr>
+<tr><td>Team membership “at a moment” folds team events by <code>at</code>, a time the cloud writes and no one signs</td><td><span class="tag built">built</span></td><td>weir <code>crates/weir-ledger/src/teams.rs</code> 288-299</td></tr>
+<tr><td>A policy pins its trust domain by the digest of its first entry and names each approver by a principal's id</td><td><span class="tag decided">decided</span>, not built in timber</td><td>claim <code>a-policy-pins-its-trust-domain-by-its-first-entry</code>; timber's passkey profile at main still reads a member under a certificate root (<code>openspec/specs/passkey-signer</code>)</td></tr>
+<tr><td>A channel whose approvers are teams: timber counts no person's move of it</td><td><span class="tag built">built</span></td><td>timber <code>crates/timber-seams/src/policy.rs</code> 344-353</td></tr>
+<tr><td>The counted approvers are worked out at each check from git history and the signed policies in store order</td><td><span class="tag built">built</span></td><td>timber <code>crates/timber-core/src/counted.rs</code> 155-198; claims <code>timber-works-out-the-counted-policy-at-each-check</code>, <code>the-counted-policy-starts-at-the-first-policy-that-lists-a-member</code></td></tr>
+<tr><td>The policy that each landing declares is an event no one signs</td><td><span class="tag built">built</span></td><td>boomdrive-cloud <code>packages/stores/src/timber/v4.ts</code> (<code>Declared</code>)</td></tr>
+<tr><td>The follow read: each move's envelope, digest and predecessor, each version and its notes; one Account only; no proof, no policy</td><td><span class="tag built">built</span></td><td>boomdrive-cloud <code>src/host-api/v6.ts</code> 67-69, <code>seam/follow-releases.ts</code>; weir <code>crates/weir-attach/src/follows.rs</code></td></tr>
+<tr><td>A follow of another Account's public repository: recorded, the read not wired</td><td><span class="tag built">built</span> in part</td><td>boomdrive-cloud archive <code>2026-12-14-a-drive-follows-another-accounts-public-repository</code></td></tr>
+<tr><td>headwater checks a followed move</td><td><span class="tag warn">not built</span></td><td>headwater reads only its host's <code>status.json</code>, by version; no timber-verify, no follow source</td></tr>
+<tr><td>timber-verify checks an export: each store's tree, heads, proofs, a move's predecessor, and a workflow's, a key service's or a host's signature</td><td><span class="tag built">built</span></td><td>timber <code>crates/timber-verify/src/export.rs</code>; no principal signer, no anchor check</td></tr>
+</table></div>
+
+<h2 id="design">The design</h2>
+
+<figure>
+<svg viewBox="0 0 880 470" role="img" aria-labelledby="f1t f1d">
+<title id="f1t">The chain of proof behind one stable move</title>
+<desc id="f1d">A stable move signed by a member reaches the follower's two anchors, Sigstore's public root and the followed repository's name, through the member's keys in the publisher's ledger, the repository's policy records, the store head, the ledger head, the log of ledgers and Rekor.</desc>
+<rect class="box" x="330" y="14" width="220" height="56" rx="8"/>
+<text x="440" y="38" text-anchor="middle">stable moves to 2.4.0</text>
+<text class="muted" x="440" y="56" text-anchor="middle">signed by p_7Q2c…'s passkey</text>
+
+<rect class="box" x="24" y="120" width="250" height="78" rx="8"/>
+<text x="149" y="144" text-anchor="middle">p_7Q2c…'s keys</text>
+<text class="muted" x="149" y="162" text-anchor="middle">each key event, in the publisher's ledger</text>
+<text class="muted" x="149" y="178" text-anchor="middle">the key stood where the move's head entered</text>
+
+<rect class="box" x="315" y="120" width="250" height="78" rx="8"/>
+<text x="440" y="144" text-anchor="middle">the repository's policy records</text>
+<text class="muted" x="440" y="162" text-anchor="middle">each landing, signed by its workflow run</text>
+<text class="muted" x="440" y="178" text-anchor="middle">each change, signed by a counted approver</text>
+
+<rect class="box" x="606" y="120" width="250" height="78" rx="8"/>
+<text x="731" y="144" text-anchor="middle">the version's claims</text>
+<text class="muted" x="731" y="162" text-anchor="middle">provenance and verdicts the policy asks</text>
+<text class="muted" x="731" y="178" text-anchor="middle">Sigstore bundles, read with the package</text>
+
+<rect class="box" x="315" y="250" width="250" height="56" rx="8"/>
+<text x="440" y="273" text-anchor="middle">timber's store head</text>
+<text class="muted" x="440" y="291" text-anchor="middle">holds the move and every policy record</text>
+
+<rect class="box" x="24" y="250" width="250" height="56" rx="8"/>
+<text x="149" y="273" text-anchor="middle">the publisher's ledger head</text>
+<text class="muted" x="149" y="291" text-anchor="middle">holds the key events and the store head</text>
+
+<rect class="box" x="24" y="356" width="250" height="56" rx="8"/>
+<text x="149" y="379" text-anchor="middle">the log of ledgers</text>
+<text class="muted" x="149" y="397" text-anchor="middle">one tree over every account's heads</text>
+
+<rect class="anchor" x="315" y="356" width="250" height="56" rx="8"/>
+<text x="440" y="379" text-anchor="middle">Rekor, Sigstore's public log</text>
+<text class="muted" x="440" y="397" text-anchor="middle">its root each hour, with a time-stamp</text>
+
+<rect class="anchor" x="606" y="250" width="250" height="56" rx="8"/>
+<text x="731" y="273" text-anchor="middle">the follower holds</text>
+<text class="muted" x="731" y="291" text-anchor="middle">Sigstore's root, the repository's name</text>
+
+<path class="edge" d="M400 70 L180 120"/><path class="edge" d="M440 70 L440 120"/><path class="edge" d="M480 70 L700 120"/>
+<path class="edge" d="M440 198 L440 250"/>
+<path class="edge" d="M149 198 L149 250"/>
+<path class="edge" d="M315 278 L274 278"/>
+<path class="edge" d="M149 306 L149 356"/>
+<path class="edge" d="M274 384 L315 384"/>
+<path class="edge" d="M565 384 L700 306"/>
+<path class="edge" d="M731 198 L731 250"/>
+<path class="edge" d="M565 160 C 600 230, 640 240, 700 250"/>
+<text class="muted" x="20" y="452">Every arrow is a signature or a hash-tree proof. Nothing on this page counts by the cloud's word.</text>
+</svg>
+<figcaption>Figure 1. What one stable move rests on. The two shaded boxes are all the follower trusts that it did not prove.</figcaption>
+</figure>
+
+<h3>The check, step by step</h3>
+<p>headwater runs it for each new head of a followed channel, through timber-verify, before it reports the version. Each step is <span class="tag proposed">proposed here</span> unless it says otherwise.</p>
+<ol>
+<li><strong>Take the heads.</strong> The follower takes a new head of the publisher's ledger only where it extends the last one it took (as a host does, <code>a-host-takes-a-ledger-head-only-when-it-extends-the-last-it-took</code>), and only once the log of ledgers holds it at a root that Rekor holds. It takes timber's store head only where that ledger head holds it.</li>
+<li><strong>Prove it holds every record it reads.</strong> Under the store head, the follower proves that it holds every policy record of the repository and every move of the channel. Under the ledger head, it proves that it holds every key event of each signer and every event of each team that names an approver. How it proves this is <a href="#choice">the one choice</a>.</li>
+<li><strong>Read the counted approvers.</strong> From the repository's policy records alone, in store order: the first landing whose policy lets a member claim a promotion, then each change that a counted approver signed (<code>timber-works-out-the-counted-policy-at-each-check</code>). Each landing record carries the policy file and its root files, whose digests its signature covers, so the follower reads the approvers from those bytes.</li>
+<li><strong>Check each move.</strong> Its predecessor is the move before it. A move the policy makes is signed by the repository's timber workflow on the branch whose merges move that channel, and the channel moves by the policy at that head. A person's move is signed by a principal among the counted approvers, with a key that stood where the move's store head entered the ledger, and, where the approvers are teams, the principal was on one of them there.</li>
+<li><strong>Check the version.</strong> It carries each claim the counted policy asks of it: provenance and verdicts, Sigstore bundles that the follower checks from the repository's name and Sigstore's root.</li>
+<li><strong>Report.</strong> Only then does headwater report the version as a capture. A move that fails names the step that failed and the record it lacked.</li>
+</ol>
+
+<h2 id="questions">The five questions</h2>
+
+<h3>1. Approvers with no repository, and who signs the first policy's approvers</h3>
+<p>Today one record of a landing's policy, <code>Declared</code>, is written by no one who signs it. The design makes each landing that changes the policy a claim that the repository's timber workflow signs in the run of that landing, as it signs provenance today (<code>timber-signs-in-a-ci-job-by-its-workflow-identity</code>). Its subject is the policy file's digest at the landed revision; it names the revision and each root file with its digest, as a signed policy does (<code>a-signed-policy-is-a-policy-change-claim-over-the-policy-file-and-its-roots</code>). The follow read carries the policy and root files beside it. The forge's certificate names the repository and the branch, so the cloud can't forge it, and the follower reads approvers from bytes that a signature covers.</p>
+<p><strong>The first policy</strong> counts as it lands, for the publisher and the follower alike (<code>the-counted-policy-starts-at-the-first-policy-that-lists-a-member</code>). For the publisher, the git remote witnesses it; for the follower, the workflow's signed record of that landing witnesses it. After it, a stolen workflow credential widens nothing: any later landing that changes approvers waits for a counted approver's signature, and since the follower holds every policy record, the first stays first.</p>
+<p>No person's signature over the first policy would close what is left. The first policy is also what pins the trust domain, so an attacker who could forge it would pin a domain of their own and sign as its owner. Only a witness the follower holds apart from the cloud can close it, and the forge is that witness, for the publisher too. What is left is narrow and named: a stolen workflow credential used before a repository's first member-listing policy lands. Before that landing, no person's move counts for anyone.</p>
+<p>A repository whose first policy landed before signed landing records: its next landing's run signs a record of the first policy as git holds it (its revision and digests), then of its own landing. Every check, the publisher's and the follower's, starts from that record.</p>
+
+<h3>2. Completeness against a withheld change of approvers</h3>
+<p>The follower counts the approvers at the head it took, not at the move: as each check of the publisher's does (<code>timber-works-out-the-counted-policy-at-each-check</code>). So a removal anywhere below the head stops a removed approver's move. And it proves that it holds every policy record below the head: <a href="#choice">the choice</a>. A record withheld below the head stops every move from counting. Only records above the head can be withheld, and the follower is then behind, as the publisher's own installations were at that head.</p>
+
+<h3>3. Another Account's keys, and which ledger head proves them</h3>
+<p>Nothing is copied into the follower's ledger. The follow read carries each signer's key events from the publisher's ledger, each with its proof under a ledger head. That head is the one that proves the move: the first ledger head, anchored, that holds a timber store head holding the move (<code>an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation</code>). The principal's id is the digest of its first key event, which the policy names, so a first key the cloud writes for anyone else names another principal. Each later key is signed by a key the principal already held. A follow inside one Account reads the same records from the host's own copy of the ledger.</p>
+<p>Two rules change for this. A signer's keys, teams and drive access are read at the ledger's place where the act's store head entered it, never at a time that the cloud wrote; weir's membership-at-a-moment reads <code>at</code>, which no one signs, so it moves to ledger order for every check, not only the follower's. And a team's events are signed today in the <code>timber-grant</code> namespace by a member whose role changes teams: the follower checks those signatures and that role the same way.</p>
+
+<h3>4. What the follow read carries</h3>
+<p>A new version of <code>a-follow-reads-releases-and-nothing-else-of-the-drive</code>. It adds what the check needs and nothing more: for each followed repository, its policy records with the policy and root files they name; for each principal who signed a move or a policy record it carries, that principal's key events, and the events of each team its approvers name; the store's and the ledger's heads with their proofs; the anchor's answers. It still carries no other repository's records, no other member's keys, and no name of the publisher's Account. The publisher's drive and trust domain reach the follower as opaque ids only. The archived cloud design that says no object of the following drive learns the publisher's drive meant its name; an opaque id is what a signed head names, and the check cannot hold a head without it.</p>
+
+<pre>FollowReleasesAnswer v8, for one repository and channel           (sketch)
+  heads:     timber store head, ledger head, log-of-ledgers root, anchor answer
+  policy:    [ landing records: claim + policy file + root files ],
+             [ signed policies: claim ]                            + proofs
+  moves:     [ envelope, digest, predecessor ]                     + proofs
+  signers:   { p_7Q2c…: [ key events ] }, { @release: [ team events ] } + proofs
+  whole:     what proves nothing below the heads was left out      (the choice)
+  versions:  [ version, tag, revision, index, notes ]              (as today)</pre>
+
+<h3>5. timber-verify's abilities</h3>
+<ul>
+<li>Check a channel's moves held alone, with the repository's policy records, not a whole store's document.</li>
+<li>Work out the counted approvers from policy records and their files, with no git. timber-core's own check then calls the same code with what git gives it, so the publisher's and the follower's counts are one computation.</li>
+<li>Tell a principal's signature against a key chain under a ledger head. weir owns the check of a person's signature and the reading of a ledger (<code>weir-reads-the-hosts-copy-of-the-ledger-for-every-tool</code>); timber-verify calls weir's check, which must then build for WebAssembly and read no file.</li>
+<li>Check the anchor: Rekor's entry, its checkpoint and the time-stamp token, under Sigstore's root and with no service (<code>a-bundle-is-verified-under-a-given-root-with-no-service</code>).</li>
+<li>headwater takes timber-verify as a library. The page, <code>timber verify</code> and headwater run one check.</li>
+</ul>
+
+<h2 id="choice">The choice: how the follower proves it holds every record</h2>
+<p>No design lets a reader prove that a log holds nothing more about a subject unless someone who sees the whole log checks it: the follower, or the publisher. That is the one real choice.</p>
+<div class="choice">
+<div class="card rec">
+<p><strong>A. Each head names the newest record of each subject</strong> <span class="tag proposed">recommended</span></p>
+<p>Each head of timber's store, and of the ledger, also signs the root of an index: for each repository's policy, each channel and each member's keys and teams, its newest record. Each record already names the one before it (the ledger's <code>previous</code>, a move's predecessor; a policy record gains one). The follower gets a short proof of each newest record, and walks back.</p>
+<p>Who checks the index: every host of the publisher, which syncs the whole store and ledger, recomputes it at each head it takes and refuses and reports a head whose index is wrong; each member's device already checks its own keys at each head (<code>the-chain-head-is-anchored-in-a-public-log</code>); the timber workflow checks its repository's entry at each landing.</p>
+<p><strong>Costs.</strong> The cloud computes an index at each head; hosts recompute it. A wrong index is a lie the cloud signs into an anchored head: provable for good, and caught by the publisher's hosts, but caught after a follower may have acted. A follower learns the sizes of the publisher's store and ledger, nothing else.</p>
+</div>
+<div class="card">
+<p><strong>B. The follower reads the publisher's whole timber store and ledger</strong></p>
+<p>The follower checks every record itself. No one else has to check anything, and the cloud can only withhold the tail.</p>
+<p><strong>Costs.</strong> Every follower, of any Account, sees every timber record of the publishing drive, its other repositories among them, and the Account's members, teams, roles, machines and drives as ids. The follow invariant would have to allow it. The first read of a busy drive is large.</p>
+</div>
+</div>
+<p><strong>Recommendation: A.</strong> It keeps a follow to its repository, it is how key transparency works where it runs at scale, and its checkers already exist: the publisher's hosts sync the whole store and ledger today. It also makes good on an accepted claim that today cannot hold: <code>each-principals-key-events-form-their-own-chain</code> says an export proves no revocation came after a signature without anyone else's keys, and a chain alone cannot show that its tail was not cut. With A, the newest key event under a head is proved.</p>
+
+<h2 id="mockup">What the following drive shows</h2>
+<div class="mock">
+<div class="hd"><strong>acme/parser · stable · 2.4.0</strong><span class="status">capture, 14:20</span></div>
+<div class="bd">
+<div class="row"><span class="ok">✓</span><span>Moved by a person: p_7Q2c…, an approver of <code>stable</code> since the policy of revision a1b2c3</span></div>
+<div class="row"><span class="ok">✓</span><span>Key stood when the move reached the publisher's ledger, at entry 2204</span></div>
+<div class="row"><span class="ok">✓</span><span>Every policy record and key event below the head is held</span></div>
+<div class="row"><span class="ok">✓</span><span>Provenance by acme/parser's timber workflow on main, verdicts by its pool</span></div>
+<div class="row"><span class="ok">✓</span><span>Anchored in Rekor at 14:00</span></div>
+</div>
+</div>
+<p class="status">And a move that fails, which headwater reports as a refusal, never as a version:</p>
+<div class="mock">
+<div class="hd"><strong>acme/parser · stable · 2.4.1</strong><span class="status">refused, 15:20</span></div>
+<div class="bd">
+<div class="row"><span class="no">✗</span><span>p_9Lm0… signed it, and is not an approver of <code>stable</code>: removed by the policy of revision d4e5f6, which p_7Q2c… signed</span></div>
+</div>
+</div>
+
+<h2 id="costs">Costs and what is left</h2>
+<ul>
+<li><strong>Time.</strong> timber's store head reaches the ledger each hour, and the log of ledgers is anchored each hour, so a follower reports a stable version up to about two hours after the move. A stable move waits on a person already.</li>
+<li><strong>The first policy.</strong> A stolen workflow credential used before a repository's first member-listing policy lands. Named above; no person's signature closes it.</li>
+<li><strong>The workflow.</strong> A stolen workflow credential on main can still move <code>beta</code>, as accepted in <code>a-channel-move-is-signed-by-whoever-makes-it</code>. It can't move <code>stable</code> or widen who does.</li>
+<li><strong>Not reopened.</strong> No gate countersigns a person's move. The publisher's hosts check heads, never moves.</li>
+</ul>
+
+<h2 id="onprem">On-premises</h2>
+<p>Nothing here rules it out. The follower trusts no key of the cloud's: it trusts Sigstore's root and the repository's name, and holds every head to Rekor. A server run on a customer's premises in the cloud's place keeps the same check, so long as it anchors its log of ledgers in a public log that the follower's trusted root names. The owner ruled on 2026-12-17 that there is no self-hosted timber cloud; this design keeps the door open without depending on it.</p>
+
+<h2 id="where">What changes where</h2>
+<div class="wrap"><table>
+<tr><th>Repository</th><th>Change</th></tr>
+<tr><td>timber</td><td>The workflow signs each landing's policy record; counted approvers worked out from records, the same code for both checks; a principal signer read against a ledger; ledger order for keys and teams.</td></tr>
+<tr><td>timber-verify (in timber)</td><td>A channel's moves held alone; policy records; principal signatures through weir's check; the index's proofs; the anchor.</td></tr>
+<tr><td>weir</td><td>The person-signature check and the ledger reader build for WebAssembly; membership by ledger place, not <code>at</code>; hosts recompute and check each head's index; policy records name the one before.</td></tr>
+<tr><td>boomdrive-cloud</td><td>Each head signs the index's root; the follow read v8 with its records and proofs; the read wired for another Account's public repository.</td></tr>
+<tr><td>headwater</td><td>A follow source that reads v8, runs timber-verify, keeps the last heads it took for each publisher, and reports only what holds.</td></tr>
+</table></div>
+
+</main>
+</body>
+</html>
