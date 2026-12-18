@@ -1,9 +1,9 @@
 # The application tools, installed by proto and activated by the devenv
 # shell: moon itself, the toolchain moon runs tasks with
-# (.moon/toolchains.yml reads the rust pin), and the zig and
-# cargo-zigbuild that build the Linux archives. A pool set up by proto
-# alone installs the same pins. The system tools, proto and bun among
-# them, are devenv.nix's.
+# (.moon/toolchains.yml reads the rust pin), the zig and cargo-zigbuild
+# that build the Linux archives, and the bun that builds the site. A pool
+# set up by proto alone installs the same pins. The system tools, proto
+# among them, are devenv.nix's.
 moon = "2.6.1"
 # Rust 1.99.1, the least release that builds LiveStore's Rust client, which
 # timber's store for each drive takes. The targets are rust-toolchain.toml's:
@@ -21,3 +21,10 @@ rust = "1.99.1"
 # trust given to it. dist.sh and check-toolchain.sh hold each to its pin.
 zig = "0.17.1"
 "cargo:cargo-zigbuild" = "0.24.1"
+# The site's bun: main's gate builds the site's archive with it on the
+# pool, and timber's apply installs the site's packages and runs wrangler
+# with it in timber.yml's job, each set up by proto alone
+# (a-site-is-a-component-that-timber-publishes-and-applies). It is the
+# release devenv.nix carries for the shell, and site:toolchain holds the
+# shell's bun to it.
+bun = "1.4.4"

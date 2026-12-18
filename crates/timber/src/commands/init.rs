@@ -169,23 +169,39 @@ fn left_words(differs: &Differs) -> String {
 
 /// What one installation's `TIMBER_CREDENTIALS` holds, as a person reads
 /// it: `<name>` or `<name> of <component>`, and each credential it holds a
-/// line `<name>=<value>` for, or none.
+/// line `<name>=<value>` for, or none; then each credential that is the
+/// job's own token, where it names one.
 fn installation_words(installation: &WorkflowInstallation) -> String {
     let named = match &installation.component {
         Some(component) => format!("{} of {component}", installation.name),
         None => installation.name.to_string(),
     };
-    let names: Vec<&str> = installation
-        .credentials
-        .iter()
-        .map(|name| name.as_str())
-        .collect();
-    let holds = match names.as_slice() {
-        [] => "holds no line: its target names no credential".to_string(),
-        [one] => format!("holds a line for {one}"),
-        [first @ .., last] => format!("holds a line for each of {} and {last}", first.join(", ")),
+    let listed = |names: &[timber_seams::CredentialName]| -> String {
+        let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
+        match names.as_slice() {
+            [] => String::new(),
+            [one] => (*one).to_string(),
+            [first @ .., last] => format!("each of {} and {last}", first.join(", ")),
+        }
     };
-    format!("{named}: its TIMBER_CREDENTIALS {holds}")
+    let holds = match (
+        installation.credentials.is_empty(),
+        installation.job_token.is_empty(),
+    ) {
+        (true, true) => "holds no line: its target names no credential".to_string(),
+        (true, false) => "holds no line".to_string(),
+        (false, _) => format!("holds a line for {}", listed(&installation.credentials)),
+    };
+    if installation.job_token.is_empty() {
+        format!("{named}: its TIMBER_CREDENTIALS {holds}")
+    } else {
+        let token = &installation.job_token;
+        let verb = if token.len() == 1 { "is" } else { "are" };
+        format!(
+            "{named}: its TIMBER_CREDENTIALS {holds}, and {} {verb} the job's own token",
+            listed(token)
+        )
+    }
 }
 
 /// What the command did, as a person reads it: the file written or left

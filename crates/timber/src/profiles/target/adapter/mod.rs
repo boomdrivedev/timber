@@ -6,6 +6,10 @@
 //! against it, and [`runs`] runs its runs. [`Adapter`] is the target over
 //! a definition.
 //!
+//! A definition that names `code` hands current, report and apply to
+//! timber's code of that name ([`code`]), which reaches its system only
+//! through the definition's runs by role.
+//!
 //! An adapter is pushed to: its desired is the head the core hands it.
 //! Its current and its report run the definition's read and take the
 //! index and the time from the last run's answer, a JSON document, at the
@@ -21,7 +25,10 @@
 //! reader as timber's own and the host's, and answers an [`Adapter`].
 
 pub mod alchemy;
+pub mod cloudflare_workers;
+pub mod code;
 pub mod definition;
+pub mod github_release;
 pub mod nix_cache;
 pub mod runs;
 pub mod table;
@@ -35,15 +42,17 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
+use tempfile::TempDir;
 use timber_seams::{
-    Adapters, CredentialName, Digest, Head, IndexMeta, Installation, Running, Seam, SeamError,
-    SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
+    Adapters, CredentialName, Digest, Head, IndexMeta, Installation, RepositoryName, Running, Seam,
+    SeamError, SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
 };
 
 use crate::bindings::Credentials;
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words, FILE};
-use definition::Definition;
+use code::{Applied, Code, Handed, Roles};
+use definition::{Definition, Typed};
 use runs::{Applying, Runs};
 use table::{Named, Table};
 
@@ -53,13 +62,22 @@ const WORDS: Words = Words {
     carries: "file",
 };
 
+/// What an adapter calls the version's notes, as an answer names them.
+const NOTES: Words = Words {
+    file: "notes",
+    carries: "notes",
+};
+
 /// The target over a definition: the definition, the checkout every run
-/// runs in, a store binding of its own, through which an apply reads the
+/// runs in and its repository as the binding read it from its remote, a
+/// store binding of its own, through which an apply reads the
 /// version's index and files by digest, and the host's credentials, which
 /// the binding opens none of (timber-keeps-no-credential).
 pub struct Adapter {
     definition: Definition,
+    code: Option<Box<dyn Code>>,
     checkout: PathBuf,
+    repository: SeamResult<RepositoryName>,
     store: Box<dyn Store>,
     credentials: Credentials,
     source: Source,
@@ -70,23 +88,58 @@ impl Adapter {
     pub fn new(
         definition: Definition,
         checkout: &Path,
+        repository: SeamResult<RepositoryName>,
         store: Box<dyn Store>,
         credentials: &Credentials,
     ) -> Adapter {
         let source = Source::new(Seam::Target, definition.name.clone());
         Adapter {
             git: Tool::new("git", source.clone()),
+            code: definition.code.as_deref().and_then(code::made),
             definition,
             checkout: checkout.to_path_buf(),
+            repository,
             store,
             credentials: credentials.clone(),
             source,
         }
     }
 
+    /// The adapter as [`Adapter::new`] makes it, `code` answering its
+    /// current, report and apply in place of timber's own code its
+    /// definition names, as a test hands it a system of its own.
+    pub fn with_code(mut self, code: Box<dyn Code>) -> Adapter {
+        self.code = Some(code);
+        self
+    }
+
     /// The definition this adapter runs.
     pub fn definition(&self) -> &Definition {
         &self.definition
+    }
+
+    /// The installation's table read, the checkout's repository read, and
+    /// the operation begun over them, credentials read, for `f` to answer
+    /// through the definition's code, with `applying` for an apply.
+    fn coded<T>(
+        &self,
+        code: &dyn Code,
+        installation: &Installation,
+        f: impl FnOnce(&dyn Code, &Handed<'_>) -> SeamResult<T>,
+    ) -> SeamResult<T> {
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        let repository = self.repository.as_ref().map_err(Clone::clone)?;
+        let runs = self.runs(&table, installation);
+        let operation = runs.begin()?;
+        let handed = Handed {
+            table: &table,
+            installation,
+            store: self.store.as_ref(),
+            repository,
+            source: &self.source,
+            roles: Roles::new(&operation, None),
+        };
+        f(code, &handed)
     }
 
     /// The operation of `installation`, its table read.
@@ -96,9 +149,20 @@ impl Adapter {
             table,
             installation,
             checkout: &self.checkout,
+            repository: &self.repository,
             credentials: &self.credentials,
             source: &self.source,
         }
+    }
+
+    /// The reason the checkout's repository is unread, where the
+    /// definition names it or a code, which is handed it, and it is, so no
+    /// operation begins.
+    fn repository_read(&self) -> SeamResult<()> {
+        if self.code.is_some() || self.definition.names(&definition::REPOSITORY) {
+            self.repository.clone()?;
+        }
+        Ok(())
     }
 
     /// What `installation` runs, by the definition's read: the digest at
@@ -107,6 +171,7 @@ impl Adapter {
     /// where it gave some, never a guess.
     fn running(&self, installation: &Installation) -> SeamResult<Running> {
         let table = Table::read(&self.definition, installation, &self.source)?;
+        self.repository_read()?;
         let what = format!("what {} runs", Named(installation));
         let unread = |said: String| SeamError::unreadable(&self.source, what.clone(), Some(said));
         let Some(read) = &self.definition.read else {
@@ -201,6 +266,62 @@ impl Adapter {
         Ok(())
     }
 
+    /// A folder of the apply's own, `prefix` beginning its name, removed
+    /// when it is dropped; unreadable naming `what` of `version` where it
+    /// cannot be made.
+    fn folder(&self, prefix: &str, what: &str, version: &Verified) -> SeamResult<TempDir> {
+        tempfile::Builder::new()
+            .prefix(prefix)
+            .tempdir()
+            .map_err(|e| {
+                SeamError::unreadable(
+                    &self.source,
+                    format!("the {what} of version {}", version.version()),
+                    Some(e.to_string()),
+                )
+            })
+    }
+
+    /// The version's notes, which `index` names, read through the store
+    /// by digest and written to `notes.md` in `folder`, and that file;
+    /// refused naming the version and its notes where the index names
+    /// none or they are not UTF-8
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+    fn notes(&self, index: &IndexMeta, version: &Verified, folder: &Path) -> SeamResult<PathBuf> {
+        let artifact = file_artifact::notes_of(index, NOTES, &self.source)?;
+        let bytes = file_artifact::bytes(self.store.as_ref(), artifact, NOTES, &self.source)?;
+        if let Err(e) = std::str::from_utf8(&bytes) {
+            return Err(self.refused(format!(
+                "the notes of version {} are not UTF-8, and the runs are handed them as text: {e}",
+                version.version()
+            )));
+        }
+        let file = folder.join("notes.md");
+        fs::write(&file, bytes).map_err(|e| {
+            SeamError::unreadable(
+                &self.source,
+                format!("{}", file_artifact::Named(artifact, NOTES)),
+                Some(e.to_string()),
+            )
+        })?;
+        Ok(file)
+    }
+
+    /// That `index` holds a file artifact of each output an outputs
+    /// setting of `table` names; refused naming the output and the
+    /// version otherwise.
+    fn outputs(&self, table: &Table, index: &IndexMeta) -> SeamResult<()> {
+        for value in table.settings.values() {
+            let Typed::Outputs(outputs) = value else {
+                continue;
+            };
+            for output in outputs {
+                file_artifact::artifact_of(index, output, WORDS, &self.source)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Each file artifact `index` holds, written under its name in
     /// `files`, its bytes read through the store by digest; unreadable
     /// naming the artifact where the store holds it not.
@@ -252,42 +373,76 @@ impl Target for Adapter {
         Ok(names.into_iter().map(CredentialName::new).collect())
     }
 
+    /// The index the definition's read finds, or its code answers.
     fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        if let Some(code) = &self.code {
+            return self.coded(code.as_ref(), installation, |code, handed| {
+                code.current(handed)
+            });
+        }
         self.running(installation).map(|running| running.digest)
     }
 
     /// The definition's runs, in order: the table read, the credentials
     /// read, the checkout checked at the version's revision where the
-    /// definition says so, and the version's files written, each before
-    /// any program runs.
+    /// definition says so, the version's files written, its notes where
+    /// the definition names them, and each output an outputs setting
+    /// names found among its files, each before any program runs; the
+    /// files and the notes are removed once the apply ends. Then its code,
+    /// where it names one, applies the version through its runs by role.
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(&self.definition, installation, &self.source)?;
+        self.repository_read()?;
         let runs = self.runs(&table, installation);
         let operation = runs.begin()?;
         let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
         if self.definition.at_revision {
             self.at_revision(&index, version)?;
         }
-        let files = tempfile::Builder::new()
-            .prefix("timber-files-")
-            .tempdir()
-            .map_err(|e| {
-                SeamError::unreadable(
-                    &self.source,
-                    format!("the files of version {}", version.version()),
-                    Some(e.to_string()),
-                )
-            })?;
+        let files = self.folder("timber-files-", "files", version)?;
         self.files(&index, files.path())?;
+        let notes = match self.definition.names(&["notes"]) {
+            true => {
+                let folder = self.folder("timber-notes-", "notes", version)?;
+                let file = self.notes(&index, version, folder.path())?;
+                Some((folder, file))
+            }
+            false => None,
+        };
+        self.outputs(&table, &index)?;
         let applying = Applying {
             version,
             files: files.path(),
+            notes: notes.as_ref().map(|(_, file)| file.as_path()),
         };
-        operation.run(&self.definition.apply, Some(&applying))?;
-        Ok(())
+        let Some(code) = &self.code else {
+            operation.run(&self.definition.apply, Some(&applying))?;
+            return Ok(());
+        };
+        let handed = Handed {
+            table: &table,
+            installation,
+            store: self.store.as_ref(),
+            repository: self.repository.as_ref().map_err(Clone::clone)?,
+            source: &self.source,
+            roles: Roles::new(&operation, Some(&applying)),
+        };
+        let applied = Applied {
+            version,
+            index: &index,
+            files: files.path(),
+        };
+        code.apply(&handed, &applied)
     }
 
+    /// The index and the moment the definition's read finds, or its code
+    /// answers.
     fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        if let Some(code) = &self.code {
+            return self.coded(code.as_ref(), installation, |code, handed| {
+                code.report(handed)
+            });
+        }
         self.running(installation)
     }
 }
@@ -302,20 +457,27 @@ pub type StoreBinder = Box<dyn Fn() -> SeamResult<Box<dyn Store>>>;
 
 /// The maker of targets from the repository's definitions, bound for
 /// apply: each definition the policy carries read through the one reader,
-/// and the [`Adapter`] over it, in the checkout, through a store binding
-/// of its own, with the host's credentials
+/// and the [`Adapter`] over it, in the checkout and its repository,
+/// through a store binding of its own, with the host's credentials
 /// (timber-meets-each-system-through-an-adapter).
 pub struct Made {
     store: StoreBinder,
     checkout: PathBuf,
+    repository: SeamResult<RepositoryName>,
     credentials: Credentials,
 }
 
 impl Made {
-    pub fn new(store: StoreBinder, checkout: &Path, credentials: &Credentials) -> Made {
+    pub fn new(
+        store: StoreBinder,
+        checkout: &Path,
+        repository: SeamResult<RepositoryName>,
+        credentials: &Credentials,
+    ) -> Made {
         Made {
             store,
             checkout: checkout.to_path_buf(),
+            repository,
             credentials: credentials.clone(),
         }
     }
@@ -339,6 +501,7 @@ impl Adapters for Made {
         Ok(Box::new(Adapter::new(
             definition,
             &self.checkout,
+            self.repository.clone(),
             (self.store)()?,
             &self.credentials,
         )))

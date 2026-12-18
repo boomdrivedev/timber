@@ -2031,3 +2031,57 @@ their own tools (`an-installation-applied-in-ci-names-its-setup`).
 
 - **WHEN** `[installations.close]` names `runs = { schedule = "dagu" }` and `setup = []`
 - **THEN** the installations answer `close` applied by the scheduler `dagu`, naming no setup
+
+### Requirement: A `[version]` key that would bump a 0.x component otherwise is refused
+
+The profile SHALL refuse declarations whose `[version]` gives
+`breaking_always_bump_major = true` or `features_always_bump_minor =
+false`, naming the key and
+`a-breaking-change-bumps-the-minor-version-while-the-major-is-0`.
+`breaking_always_bump_major = false` and `features_always_bump_minor =
+true` SHALL read, and the rule SHALL be the one a file that names
+neither gives.
+
+#### Scenario: A breaking change bumping the major version
+
+- **WHEN** the file at the revision gives `[version] breaking_always_bump_major = true`
+- **THEN** declarations are refused, naming `breaking_always_bump_major = true` and `a-breaking-change-bumps-the-minor-version-while-the-major-is-0` (the case `a-breaking-change-bumping-the-major-version.toml` of the policy file's `wrong/` table)
+
+#### Scenario: A feature bumping the patch version
+
+- **WHEN** the file at the revision gives `[version] features_always_bump_minor = false`
+- **THEN** declarations are refused, naming `features_always_bump_minor = false` and the claim (the case `a-feature-bumping-the-patch-version.toml`)
+
+#### Scenario: The family's bump named
+
+- **WHEN** the file at the revision gives `[version] features_always_bump_minor = true` and `breaking_always_bump_major = false`, as timber's own `.config/timber.toml` does
+- **THEN** declarations read, under the rule its prefix, initial version and prerelease give ("the_one_component_is_read_from_the_top_level_under_its_rule" and "timbers_own_policy_reads")
+
+### Requirement: `[workflow] action` names timber's action's commit while timber's release is stuck
+
+The profile SHALL answer `[workflow] action`: the commit of
+`boomdrivedev/timber-action`, by its full 40-hex hash, that `timber.yml`
+names in place of `v1`; none where the file names no `[workflow]`
+(`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
+A `[workflow]` outside that form SHALL answer unreadable, naming the
+file, the revision and `[workflow]`.
+
+#### Scenario: A fix build's commit
+
+- **WHEN** the file holds `[workflow]` with `action = "ac1f56638787cfcb935fb41984584ae95ca201f5"`
+- **THEN** the profile answers the commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
+
+#### Scenario: No workflow table
+
+- **WHEN** the file names no `[workflow]`
+- **THEN** the profile answers none
+
+#### Scenario: A short hash
+
+- **WHEN** the file holds `[workflow]` with `action = "ac1f566"`
+- **THEN** the answer is unreadable, naming the file, the revision, `[workflow]` and `ac1f566`
+
+#### Scenario: A key besides action
+
+- **WHEN** the file holds `[workflow]` with `action` and `release = "v1"`
+- **THEN** the answer is unreadable, naming `[workflow]` and `release`

@@ -1,21 +1,25 @@
-//! A GitHub that answers as a test sets, in `gh`'s place, so the
-//! profile's refusals, its order of steps, current, report and the target
-//! group run in `check-fast`. It holds the repository's tags, each as a
+//! A GitHub that answers as a test sets, in place of the definition's
+//! runs of `gh`, so the code's refusals, its order of steps, current,
+//! report and the target group run in `check-fast` over the adapter on
+//! timber's own definition. It holds the repository's tags, each as a
 //! ref with its own object id and the commit it names, its releases with
 //! their assets and digests, and which release is latest, in memory. It
 //! moves a ref only from the object a move names, as GitHub's `updateRefs`
 //! does. Any operation fails with words a test gives, and every
-//! operation handed a token a test names fails with that token's words;
-//! every operation asked is recorded in order, with the token it was
-//! handed.
+//! operation whose runs the adapter hands a token a test names fails with
+//! that token's words; every operation asked is recorded in order, with
+//! the token the operation hands its runs in `GH_TOKEN`. A write's notes
+//! are what the file the operation hands its runs holds.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 use std::rc::Rc;
 
 use timber_seams::{Digest, Revision, SeamError, SeamResult, Source};
 
-use super::gh::{Asset, At, Backend, Latest, Listed, Reference, Release, Tagged, Upload};
+use super::gh::{Asset, At, Backend, Latest, Listed, Reference, Release, Tagged};
 
 /// When GitHub says each release it publishes was last updated.
 pub(super) const CLOCK: &str = "2026-11-18T20:22:59Z";
@@ -256,12 +260,17 @@ impl Scripted {
         state.asked.iter().map(|(_, token)| token.clone()).collect()
     }
 
-    /// `asked` recorded with the token handed, then the words it fails
-    /// with, where it fails: for its token, or as the test set it to.
+    /// `asked` recorded with the token the operation hands its runs in
+    /// `GH_TOKEN`, then the words it fails with, where it fails: for its
+    /// token, or as the test set it to.
     fn ask(&self, asked: Asked, at: &At<'_>) -> SeamResult<()> {
         let name = asked.name();
         let mut state = self.state.borrow_mut();
-        let token = at.token.secret().to_string();
+        let token = at
+            .roles
+            .handed("GH_TOKEN")
+            .map(|token| token.to_string_lossy().into_owned())
+            .unwrap_or_default();
         state.asked.push((asked, token.clone()));
         let what = format!("gh {name} in github.com/{}", at.repository);
         let words = state.refused.get(&token).or_else(|| state.fails.get(name));
@@ -273,6 +282,12 @@ impl Scripted {
             )),
             None => Ok(()),
         }
+    }
+
+    /// The notes the operation hands its runs, as the file holds them.
+    fn notes(at: &At<'_>) -> String {
+        let file = at.roles.notes().expect("an apply hands its runs the notes");
+        fs::read_to_string(file).unwrap()
     }
 
     /// Unreadable as `gh` would be where a release a write names is not
@@ -299,8 +314,8 @@ impl Backend for Scripted {
         }))
     }
 
-    fn create(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
-        let notes = String::from_utf8(notes.to_vec()).unwrap();
+    fn create(&self, at: &At<'_>, tag: &str) -> SeamResult<()> {
+        let notes = Scripted::notes(at);
         let asked = Asked::Create {
             tag: tag.into(),
             notes: notes.clone(),
@@ -321,8 +336,9 @@ impl Backend for Scripted {
         Ok(())
     }
 
-    fn upload(&self, at: &At<'_>, tag: &str, assets: &[Upload<'_>]) -> SeamResult<()> {
-        let names = assets.iter().map(|a| a.output.to_string()).collect();
+    fn upload(&self, at: &At<'_>, tag: &str, files: &[&Path]) -> SeamResult<()> {
+        let name = |file: &Path| file.file_name().unwrap().to_string_lossy().into_owned();
+        let names = files.iter().map(|file| name(file)).collect();
         let asked = Asked::Upload {
             tag: tag.into(),
             assets: names,
@@ -332,20 +348,19 @@ impl Backend for Scripted {
         let Some(release) = state.releases.get_mut(tag) else {
             return Err(self.not_found(tag));
         };
-        for asset in assets {
-            let name = asset.output.to_string();
+        for file in files {
             let held = Asset {
-                name: name.clone(),
+                name: name(file),
                 state: "uploaded".into(),
-                digest: Some(Digest::of(asset.bytes)),
+                digest: Some(Digest::of(&fs::read(file).unwrap())),
             };
-            release.assets.insert(name, held);
+            release.assets.insert(name(file), held);
         }
         Ok(())
     }
 
-    fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
-        let notes = String::from_utf8(notes.to_vec()).unwrap();
+    fn publish(&self, at: &At<'_>, tag: &str) -> SeamResult<()> {
+        let notes = Scripted::notes(at);
         let asked = Asked::Publish {
             tag: tag.into(),
             notes: notes.clone(),
@@ -368,8 +383,8 @@ impl Backend for Scripted {
         Ok(())
     }
 
-    fn write(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
-        let notes = String::from_utf8(notes.to_vec()).unwrap();
+    fn write(&self, at: &At<'_>, tag: &str) -> SeamResult<()> {
+        let notes = Scripted::notes(at);
         let asked = Asked::Write {
             tag: tag.into(),
             notes: notes.clone(),

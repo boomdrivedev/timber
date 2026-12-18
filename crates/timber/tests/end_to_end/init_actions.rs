@@ -3,8 +3,9 @@
 //! at the landed head declares a channel pattern and an installation run
 //! by `github-actions` whose GitHub release target names its credential.
 //! The workflow written is one the shell's actionlint passes, naming the
-//! one secret its step reads every credential from, and the command names
-//! the credential that secret holds a line for; a second run leaves its
+//! one secret its step reads each credential from and giving the GitHub
+//! release's credential as the job's own token, which the command says;
+//! a second run leaves its
 //! bytes; and once the policy lands a second pattern, a run leaves the
 //! file naming its line and `--force` writes it again
 //! (every-merge-and-each-deploy-runs-one-timber-workflow). The program
@@ -134,20 +135,27 @@ fn init_actions_writes_and_keeps_the_workflow() {
     assert!(
         printed
             .lines()
-            .any(|l| l == "  github: its TIMBER_CREDENTIALS holds a line for gh-release"),
+            .any(|l| l
+                == "  github: its TIMBER_CREDENTIALS holds no line, and gh-release is the job's own token"),
         "{printed}"
     );
     let first = fs::read_to_string(host.workflow()).unwrap();
     for line in [
         "    branches: [main, 'bolt/**']",
-        "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}",
+        "          credentials: |",
+        "            ${{ secrets.TIMBER_CREDENTIALS }}",
+        "            gh-release=${{ github.token }}",
     ] {
         assert!(
             first.lines().any(|l| l == line),
             "{line} is not in\n{first}"
         );
     }
-    assert!(!first.contains("gh-release"), "{first}");
+    assert_eq!(
+        first.matches("gh-release").count(),
+        1,
+        "the GitHub release's credential is named once, as the job's token\n{first}"
+    );
     actionlint_passes(&host.workflow());
 
     let (code, printed) = ran(&host.timber(&["init", "actions"]));

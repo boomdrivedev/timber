@@ -549,7 +549,14 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
     let profiles: Vec<&str> = binding.seams.targets.keys().map(|p| p.as_str()).collect();
     assert_eq!(
         profiles,
-        ["alchemy", "clan", "dash0", "github_release", "nix_cache"]
+        [
+            "alchemy",
+            "clan",
+            "cloudflare_workers",
+            "dash0",
+            "github_release",
+            "nix_cache"
+        ]
     );
     assert!(binding
         .seams
@@ -681,6 +688,7 @@ fn a_hosts_adapter_is_bound_by_its_name() {
         [
             "alchemy",
             "clan",
+            "cloudflare_workers",
             "dash0",
             "fly",
             "github_release",

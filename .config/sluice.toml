@@ -1,15 +1,19 @@
 # timber's gate: sluice gates every merge into a bolt and onto main on the
-# checks moon tags, in timber's devenv shell. A bolt's gate requires the
-# tasks tagged check-static alone, each project's format, lint and
-# typecheck, for the projects a candidate affects, and main's gate adds the
-# binary tier, the release's Linux archives, each built on its own system
-# on timber's pool
-# (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601).
+# checks moon tags, in timber's devenv shell. Every branch's gate requires
+# the tasks tagged check-static, each project's format, lint and
+# typecheck, and those tagged check-fast, each crate's unit and seam tests
+# and the tree's fast checks, for the projects a candidate affects; main's
+# gate adds the binary tier, the release's Linux archives, each built on
+# its own system on timber's pool
+# (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
 # The slow tests stay out of every gate of a boomdrive kit: the user,
 # 2026-12-03, through afterthought-design and boomdrive-design: "We still
 # want Crew, Flume, and Sluice running but we do not want the slow tests
-# running anywhere." The layers' tags, check-fast and check-tools, stay on
-# their tasks for agents and people to run by hand. main and the bolts
+# running anywhere." So check-tools and each live check's tag stay on
+# their tasks for agents and people to run by hand. The fast layer is in
+# the gate: the person, 2026-12-17, through boomdrive-planner: "Agents
+# shouldn't be running by hand. They need to be part of the merge sluice
+# gate and then they could run by hand using sluice exec." main and the bolts
 # live on GitHub: every round fetches them from origin and forms on what
 # it holds, and a landing is a leased push as the host's [forge] app. crew
 # makes each bolt there with `sluice branch create`.
@@ -50,9 +54,10 @@ github = { workflow = ".github/workflows/sluice.yml" }
 signer = "forge"
 runners = { linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
 
-# A bolt's gate requires check-static alone, and runs no binary tier.
+# A bolt's gate requires check-static and check-fast, and runs no binary
+# tier.
 [branches."bolt/*"]
-required = ["#check-static"]
+required = ["#check-static", "#check-fast"]
 parallel = 2
 batch = false
 flaky = "fail"
@@ -60,11 +65,25 @@ timeout = "20m"
 remote = "origin"
 trust = ["sessions"]
 
-# main counts the runs deneb signs and the pool's. #check-static runs on
-# deneb, and each archive on its own system on the pool, whose verdicts of
-# them timber's publish takes.
+# main counts the runs deneb signs and the pool's. #check-static and
+# #check-fast run on deneb, and each archive on its own system on the
+# pool, the site's archive on linux-x64, whose verdicts of them timber's
+# publish takes. nix:build builds the flake's default package and holds
+# its binary to the commit, on deneb: main's system is macos-arm64, which
+# the pool has no runner for, so the check stays on the hosts, where Nix
+# is. [place] would say so by name, `"nix:build" = ["hosts"]`
+# (a-policy-lists-where-a-check-may-run), and deneb's sluice 0.133.0
+# refuses the table; it is written once deneb's sluice reads it. The
+# flake's Linux build comes with timber's nix_cache installation.
 [branches.main]
-required = ["#check-static", "cli:dist-x86_64-linux", "cli:dist-aarch64-linux"]
+required = [
+  "#check-static",
+  "#check-fast",
+  "cli:dist-x86_64-linux",
+  "cli:dist-aarch64-linux",
+  "site:release",
+  "nix:build",
+]
 systems = ["macos-arm64"]
 parallel = 2
 batch = true
@@ -80,3 +99,4 @@ reviews = 0
 [branches.main.systems_for]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]
+"site:release" = ["linux-x64"]

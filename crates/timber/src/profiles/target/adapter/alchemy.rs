@@ -28,7 +28,8 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Installation, InstallationName, Target,
+        ChannelId, ChannelName, ComponentName, Installation, InstallationName, RepositoryName,
+        Target,
     };
 
     use super::super::definition::Handed;
@@ -121,6 +122,10 @@ mod tests {
         Adapter::new(
             definition,
             Path::new(CHECKOUT),
+            Ok(RepositoryName {
+                owner: "acme".into(),
+                name: "control-plane".into(),
+            }),
             Box::new(store.clone()),
             credentials,
         )

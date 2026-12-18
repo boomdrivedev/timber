@@ -24,9 +24,13 @@ pub const RESERVED: [&str; 3] = [ARTIFACT, CACHE, CHANNEL];
 /// packed in (a-versions-notes-are-rendered-by-the-version-rules-tool).
 pub const NOTES: &str = "notes";
 
-/// The version rule: git-cliff's conventional bump with these settings,
-/// and a prerelease where no commit makes a release
-/// (the-version-is-derived-from-history-after-the-landing).
+/// The version rule: a release bumped from the last one by its
+/// conventional commits, and a prerelease where no commit makes a
+/// release (the-version-is-derived-from-history-after-the-landing). The
+/// bump has no setting: while the major version is 0, a feature and a
+/// breaking change each bump the minor version
+/// (a-breaking-change-bumps-the-minor-version-while-the-major-is-0), and
+/// from 1.0.0 git-cliff's conventional bump gives it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VersionRule {
     /// The prefix of the one component's tags, when none is declared.
@@ -35,20 +39,16 @@ pub struct VersionRule {
     pub initial: Version,
     /// The identifier of a prerelease, before its number.
     pub prerelease: String,
-    pub features_always_bump_minor: bool,
-    pub breaking_always_bump_major: bool,
 }
 
 impl Default for VersionRule {
-    /// The given rule: the prefix `v`, the initial version `0.1.0`, the
-    /// prerelease `pre`, and both bump settings true.
+    /// The given rule: the prefix `v`, the initial version `0.1.0` and the
+    /// prerelease `pre`.
     fn default() -> Self {
         VersionRule {
             prefix: "v".into(),
             initial: Version::new(0, 1, 0),
             prerelease: "pre".into(),
-            features_always_bump_minor: true,
-            breaking_always_bump_major: true,
         }
     }
 }

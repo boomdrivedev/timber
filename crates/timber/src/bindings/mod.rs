@@ -1088,7 +1088,11 @@ pub fn bind_in(
     drive: &weir_resident::store::DriveId,
     place: &DriveStorePlace,
 ) -> SeamResult<Binding> {
-    if let Some(job) = place.job.as_ref().filter(|_| !drive.is_local()) {
+    if let Some(job) = place
+        .job
+        .as_ref()
+        .filter(|_| !crate::profiles::drive_store::drive::open::is_local(drive))
+    {
         job.cloud()?;
     }
     let bindings = read(file, home)?;
@@ -1262,6 +1266,7 @@ pub fn bind_in(
         Box::new(profiles::target::adapter::Made::new(
             Box::new(move || profiles::store::bind(&table, false, named.clone())),
             repository,
+            named_repository.clone(),
             &bindings.credentials,
         ))
     } else if command == For::Init {
@@ -1274,6 +1279,7 @@ pub fn bind_in(
                 ))
             }),
             repository,
+            named_repository.clone(),
             &bindings.credentials,
         ))
     } else {
