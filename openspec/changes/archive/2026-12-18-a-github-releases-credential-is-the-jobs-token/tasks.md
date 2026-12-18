@@ -17,5 +17,5 @@
 
 ## 2. The gate
 
-- [ ] 2.1 `openspec validate a-github-releases-credential-is-the-jobs-token --strict`,
+- [x] 2.1 `openspec validate a-github-releases-credential-is-the-jobs-token --strict`,
   then archive it.
