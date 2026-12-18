@@ -248,12 +248,12 @@ expect "$named" "it names not build: $out" \
 # end, as the tree's timber.yml writes it.
 publish_step='/^      - uses: boomdrivedev\/timber-action@/'
 
-named="A publish by a released action"
+named="A publish by a fix build's commit"
 fresh
-edit .github/workflows/timber.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[0-9a-f]+$/, "      - uses: boomdrivedev/timber-action@v1"); print }'
+edit .github/workflows/timber.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[^ ]+$/, "      - uses: boomdrivedev/timber-action@ac1f56638787cfcb935fb41984584ae95ca201f5"); print }'
 check
-expect "$named" "the case planted no timber-action@v1" \
-  grep -q '^      - uses: boomdrivedev/timber-action@v1$' "$tree/.github/workflows/timber.yml"
+expect "$named" "the case planted no timber-action@ac1f56638787cfcb935fb41984584ae95ca201f5" \
+  grep -q '^      - uses: boomdrivedev/timber-action@ac1f56638787cfcb935fb41984584ae95ca201f5$' "$tree/.github/workflows/timber.yml"
 expect "$named" "check-release.sh exits $status: $out" [ "$status" -eq 0 ]
 expect "$named" "it says not that the release is wired: $out" \
   says "$out" "are wired as the releases spec has them"
@@ -305,7 +305,7 @@ expect "$named" "it names not timber's action: $out" \
 
 named="A short hash"
 fresh
-edit .github/workflows/timber.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[0-9a-f]+$/, "      - uses: boomdrivedev/timber-action@ac1f566"); print }'
+edit .github/workflows/timber.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[^ ]+$/, "      - uses: boomdrivedev/timber-action@ac1f566"); print }'
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the short hash: $out" \
