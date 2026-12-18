@@ -17,8 +17,8 @@ decision 1 says.
 ## 3. The change
 
 - [x] 3.1 Validate the change. Check: `devenv shell -- openspec validate timbers-github-release-follows-beta --strict` and `devenv shell -- moon run root:changes`.
-- [ ] 3.2 Say `beta` in the last clause of the Purpose of `openspec/specs/releases/spec.md`, the one part of a spec that no delta carries (design 4); change nothing below `## Requirements`. Check: `devenv shell -- moon run root:changes`, and `git status --short openspec/specs` lists that file alone.
-- [ ] 3.3 Archive the change with `openspec archive timbers-github-release-follows-beta`. Check: `devenv shell -- moon run root:specs`.
+- [x] 3.2 Say `beta` in the last clause of the Purpose of `openspec/specs/releases/spec.md`, the one part of a spec that no delta carries (design 4); change nothing below `## Requirements`. Check: `devenv shell -- moon run root:changes`, and `git status --short openspec/specs` lists that file alone.
+- [x] 3.3 Archive the change with `openspec archive timbers-github-release-follows-beta`. Check: `devenv shell -- moon run root:specs`.
 
 ## 4. The gate
 
