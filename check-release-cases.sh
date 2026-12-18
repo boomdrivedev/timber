@@ -199,6 +199,94 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not fast: $out" \
   says "$out" "release: fast: is granted id-token: write, which only publish is"
 
+# The publish job's step of timber's action, from its uses line to the
+# job's end, as the tree's ci.yml writes it.
+publish_step='/^      - uses: boomdrivedev\/timber-action@/'
+
+named="A publish by a released action"
+fresh
+edit .github/workflows/ci.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[0-9a-f]+$/, "      - uses: boomdrivedev/timber-action@v1"); print }'
+check
+expect "$named" "the case planted no timber-action@v1" \
+  grep -q '^      - uses: boomdrivedev/timber-action@v1$' "$tree/.github/workflows/ci.yml"
+expect "$named" "check-release.sh exits $status: $out" [ "$status" -eq 0 ]
+expect "$named" "it says not that the release is wired: $out" \
+  says "$out" "are wired as the releases spec has them"
+
+# The publish job's steps before timber's action ran it: a checkout, an
+# install by hand, and a step that publishes and follows.
+cat >"$scratch/by-hand.yml" <<'EOF'
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Install timber
+        run: |
+          archive="$RUNNER_TEMP/timber-x86_64-linux.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/boomdrivedev/timber/releases/download/timber-2cbefac/timber-x86_64-linux.tar.gz"
+          printf '%s  %s\n' "$DIGEST" "$archive" | sha256sum --check --status
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        env:
+          DIGEST: 7f40f7b2c9f7cb97198dd68a43246668a541abd394639888716ef2bf152213ef
+      - name: Publish the landing, and follow the version it names
+        run: |
+          timber publish "$GITHUB_SHA" --json > "$RUNNER_TEMP/published.json"
+          version=$(jq -r '.. | objects | select(.published? == "version") | .version' "$RUNNER_TEMP/published.json")
+          timber follow "$version"
+EOF
+
+named="A hand-written install"
+fresh
+edit .github/workflows/ci.yml "
+  $publish_step {
+    while ((getline line < \"$scratch/by-hand.yml\") > 0) print line
+    skip = 1; next
+  }
+  skip && /^      - |^  [a-z]/ { skip = 0 }
+  !skip { print }
+"
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+for tool in curl sha256sum tar; do
+  expect "$named" "it names not $tool: $out" \
+    says "$out" "release: publish: runs $tool, where timber's action installs timber and checks its digest"
+done
+expect "$named" "it names not the step Install timber: $out" \
+  says "$out" "release: publish: runs the step \"Install timber\", where timber's action is its one step"
+expect "$named" "it names not timber's action: $out" \
+  says "$out" "release: publish: runs no step of boomdrivedev/timber-action, which publishes the landing and follows each version"
+
+named="A short hash"
+fresh
+edit .github/workflows/ci.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[0-9a-f]+$/, "      - uses: boomdrivedev/timber-action@ac1f566"); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not the short hash: $out" \
+  says "$out" "release: publish: names boomdrivedev/timber-action at ac1f566, which is neither a released tag nor a full commit hash"
+
+named="No drive"
+fresh
+edit .github/workflows/ci.yml '$0 !~ /^          drive: / { print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not the drive: $out" \
+  says "$out" "release: publish: gives boomdrivedev/timber-action no drive"
+
+named="A publish that installs Nix"
+fresh
+edit .github/workflows/ci.yml "
+  $publish_step { print \"      - uses: cachix/install-nix-action@v31\" }
+  { print }
+"
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not the install of Nix: $out" \
+  says "$out" "release: publish: installs Nix by install-nix-action, where the job installs no Nix"
+expect "$named" "it names not the step beside timber's action: $out" \
+  says "$out" "release: publish: runs the step uses: cachix/install-nix-action@v31, where timber's action is its one step"
+
 named="A release that follows beta"
 fresh
 edit .config/timber.toml '
