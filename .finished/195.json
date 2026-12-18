@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 195,
+  "branch": "bolt/timbers-github-release-follows-beta",
+  "head": "645e58650ff50c12f8f0e593ec900940a6fcf275",
+  "from": {
+    "agent": "chore/timbers-github-release-follows-beta",
+    "worktree": "chore/timbers-github-release-follows-beta",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timbers-github-release-follows-beta",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T06:00:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0f20acb23859ded019a71f2b58486e7ca3164007",
+    "on": "9bece5723d83873876eaadd0817efe543db38be3",
+    "submissions": [
+      195
+    ]
+  },
+  "result": "passed",
+  "landed_as": "500f0ec47f65a95937894ed7243e51026362c75a",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 118000,
+  "span": "00-9816b3f1c5c6384bdeab2d196310db0a-c638e4c2efa8c5b9-01"
+}

@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-github-release-follows-beta",
+  "log": "sluice/log@1",
+  "base": "500f0ec47f65a95937894ed7243e51026362c75a",
+  "verified": true,
+  "covered_by": {
+    "at": "500f0ec47f65a95937894ed7243e51026362c75a",
+    "result": "passed",
+    "ran": 8,
+    "replayed": 45
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "500f0ec47f65a95937894ed7243e51026362c75a",
+  "made_from": "main",
+  "kept": "2026-12-18T06:02:59Z"
+}
