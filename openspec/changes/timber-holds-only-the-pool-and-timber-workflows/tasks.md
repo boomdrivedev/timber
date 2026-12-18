@@ -41,12 +41,12 @@ root inside `devenv shell`.
 
 ## 4. The workflows
 
-- [ ] 4.1 Write `timber.yml` with `timber init actions --branch main` in a
+- [x] 4.1 Write `timber.yml` with `timber init actions --branch main` in a
   scratch clone whose host binds `[landing] branch = {}`, and add
   `registry: ${{ vars.TIMBER_REGISTRY }}` to its step (design decision 2).
-- [ ] 4.2 Delete `ci.yml` and `keyless.yml`. The signer `main` is
+- [x] 4.2 Delete `ci.yml` and `keyless.yml`. The signer `main` is
   `timber.yml`'s identity. Main's gate requires `nix:build`.
-- [ ] 4.3 `root:release` refuses a fourth workflow and reads `timber.yml`'s
+- [x] 4.3 `root:release` refuses a fourth workflow and reads `timber.yml`'s
   job; `root:versions` reads no CI job; their cases follow. Check:
   `moon run root:release root:release-cases root:versions root:versions-cases root:lint-actionlint`.
 

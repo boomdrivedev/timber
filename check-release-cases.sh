@@ -23,9 +23,10 @@ fresh() {
   cases=$((cases + 1))
   tree=$scratch/$cases
   mkdir -p "$tree/.config" "$tree/.github/workflows"
-  for file in .config/timber.toml .config/sluice.toml .github/workflows/ci.yml .github/workflows/sluice.yml; do
+  for file in .config/timber.toml .config/sluice.toml; do
     cp "$here/$file" "$tree/$file"
   done
+  cp "$here"/.github/workflows/* "$tree/.github/workflows/"
 }
 
 # check-release.sh run over the case's tree: its exit and its words.
@@ -63,6 +64,38 @@ check
 expect "$named" "check-release.sh exits $status: $out" [ "$status" -eq 0 ]
 expect "$named" "it says not that the release is wired: $out" \
   says "$out" "are wired as the releases spec has them"
+
+named="A fourth workflow"
+fresh
+printf 'name: ci\non: push\njobs: {}\n' >"$tree/.github/workflows/ci.yml"
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not ci.yml: $out" \
+  says "$out" "release: .github/workflows/ci.yml: is no workflow of the pool's or timber's, and the repository keeps sluice.yml, sluice-pr.yml and timber.yml alone"
+
+named="A missing workflow"
+fresh
+rm "$tree/.github/workflows/timber.yml"
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not timber.yml: $out" \
+  says "$out" "release: .github/workflows/timber.yml: is missing"
+
+named="No build of the flake"
+fresh
+edit .config/sluice.toml '$0 != "  \"nix:build\"," { print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not main and nix:build: $out" \
+  says "$out" "release: main: requires no nix:build, which builds the flake on deneb"
+
+named="main as the deleted workflow's identity"
+fresh
+edit .config/timber.toml '{ sub(/workflows\/timber\.yml@refs\/heads\/main/, "workflows/ci.yml@refs/heads/main"); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not main and timber.yml: $out" \
+  says "$out" "where it is .github/workflows/timber.yml@refs/heads/main"
 
 named="A task moon lacks"
 fresh
@@ -182,11 +215,11 @@ expect "$named" "it names not the push: $out" \
 
 named="Another workflow as the verdicts' signer"
 fresh
-edit .config/timber.toml '{ sub(/workflows\/sluice\.yml@refs\/heads\/main/, "workflows/ci.yml@refs/heads/main"); print }'
+edit .config/timber.toml '{ sub(/workflows\/sluice\.yml@refs\/heads\/main/, "workflows/timber.yml@refs/heads/main"); print }'
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not forge and both workflows: $out" \
-  says "$out" "release: forge: timber's verdicts' signer is https://github.com/boomdrivedev/timber/.github/workflows/ci.yml@refs/heads/main, and timber's pool signs as .github/workflows/sluice.yml@refs/heads/main"
+  says "$out" "release: forge: timber's verdicts' signer is https://github.com/boomdrivedev/timber/.github/workflows/timber.yml@refs/heads/main, and timber's pool signs as .github/workflows/sluice.yml@refs/heads/main"
 
 named="An acceptance that asks no provenance"
 fresh
@@ -198,32 +231,36 @@ expect "$named" "it names not main's provenance: $out" \
 
 named="A test job given the identity"
 fresh
-edit .github/workflows/ci.yml '
-  { print }
-  $0 == "  build:" { print "    permissions:"; print "      id-token: write" }
-'
+cat >>"$tree/.github/workflows/timber.yml" <<'EOF2'
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - run: cargo test
+EOF2
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not build: $out" \
-  says "$out" "release: build: is granted id-token: write, which only publish is"
+  says "$out" "release: timber.yml: holds the job build beside timber, where timber is its one job"
 
-# The publish job's step of timber's action, from its uses line to the
-# job's end, as the tree's ci.yml writes it.
+# The job's step of timber's action, from its uses line to the job's
+# end, as the tree's timber.yml writes it.
 publish_step='/^      - uses: boomdrivedev\/timber-action@/'
 
 named="A publish by a released action"
 fresh
-edit .github/workflows/ci.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[0-9a-f]+$/, "      - uses: boomdrivedev/timber-action@v1"); print }'
+edit .github/workflows/timber.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[0-9a-f]+$/, "      - uses: boomdrivedev/timber-action@v1"); print }'
 check
 expect "$named" "the case planted no timber-action@v1" \
-  grep -q '^      - uses: boomdrivedev/timber-action@v1$' "$tree/.github/workflows/ci.yml"
+  grep -q '^      - uses: boomdrivedev/timber-action@v1$' "$tree/.github/workflows/timber.yml"
 expect "$named" "check-release.sh exits $status: $out" [ "$status" -eq 0 ]
 expect "$named" "it says not that the release is wired: $out" \
   says "$out" "are wired as the releases spec has them"
 
-# The publish job's steps before timber's action ran it: a checkout, an
-# install by hand, and a step that publishes and follows.
-cat >"$scratch/by-hand.yml" <<'EOF'
+# The job's steps before timber's action ran it: a checkout, an install
+# by hand, and a step that publishes and follows.
+cat >"$scratch/by-hand.yml" <<'EOF2'
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -243,11 +280,11 @@ cat >"$scratch/by-hand.yml" <<'EOF'
           timber publish "$GITHUB_SHA" --json > "$RUNNER_TEMP/published.json"
           version=$(jq -r '.. | objects | select(.published? == "version") | .version' "$RUNNER_TEMP/published.json")
           timber follow "$version"
-EOF
+EOF2
 
 named="A hand-written install"
 fresh
-edit .github/workflows/ci.yml "
+edit .github/workflows/timber.yml "
   $publish_step {
     while ((getline line < \"$scratch/by-hand.yml\") > 0) print line
     skip = 1; next
@@ -259,41 +296,41 @@ check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 for tool in curl sha256sum tar; do
   expect "$named" "it names not $tool: $out" \
-    says "$out" "release: publish: runs $tool, where timber's action installs timber and checks its digest"
+    says "$out" "release: timber.yml: runs $tool, where timber's action installs timber and checks its digest"
 done
 expect "$named" "it names not the step Install timber: $out" \
-  says "$out" "release: publish: runs the step \"Install timber\", where timber's action is its one step"
+  says "$out" "release: timber.yml: runs the step \"Install timber\", where timber's action is its one step"
 expect "$named" "it names not timber's action: $out" \
-  says "$out" "release: publish: runs no step of boomdrivedev/timber-action, which publishes the landing and follows each version"
+  says "$out" "release: timber.yml: runs no step of boomdrivedev/timber-action, which publishes the landing and follows each version"
 
 named="A short hash"
 fresh
-edit .github/workflows/ci.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[0-9a-f]+$/, "      - uses: boomdrivedev/timber-action@ac1f566"); print }'
+edit .github/workflows/timber.yml '{ sub(/^      - uses: boomdrivedev\/timber-action@[0-9a-f]+$/, "      - uses: boomdrivedev/timber-action@ac1f566"); print }'
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the short hash: $out" \
-  says "$out" "release: publish: names boomdrivedev/timber-action at ac1f566, which is neither a released tag nor a full commit hash"
+  says "$out" "release: timber.yml: names boomdrivedev/timber-action at ac1f566, which is neither a released tag nor a full commit hash"
 
 named="No drive"
 fresh
-edit .github/workflows/ci.yml '$0 !~ /^          drive: / { print }'
+edit .github/workflows/timber.yml '$0 !~ /^          drive: / { print }'
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the drive: $out" \
-  says "$out" "release: publish: gives boomdrivedev/timber-action no drive"
+  says "$out" "release: timber.yml: gives boomdrivedev/timber-action no drive"
 
 named="A publish that installs Nix"
 fresh
-edit .github/workflows/ci.yml "
+edit .github/workflows/timber.yml "
   $publish_step { print \"      - uses: cachix/install-nix-action@v31\" }
   { print }
 "
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the install of Nix: $out" \
-  says "$out" "release: publish: installs Nix by install-nix-action, where the job installs no Nix"
+  says "$out" "release: timber.yml: installs Nix by install-nix-action, where the job installs no Nix"
 expect "$named" "it names not the step beside timber's action: $out" \
-  says "$out" "release: publish: runs the step uses: cachix/install-nix-action@v31, where timber's action is its one step"
+  says "$out" "release: timber.yml: runs the step uses: cachix/install-nix-action@v31, where timber's action is its one step"
 
 named="A release that follows beta"
 fresh

@@ -2673,9 +2673,11 @@ const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
 /// keys it names read, the installation `github` of `timber`, applied by
 /// GitHub Actions through the target `github_release`, the installation
 /// `live` of `site`, applied by GitHub Actions under proto through
-/// `cloudflare_workers`, and `beta` and `stable` as given for each
-/// component (timbers-own-github-release-follows-its-stable,
-/// a-site-is-a-component-that-timber-publishes-and-applies). The publish
+/// `cloudflare_workers`, `beta` and `stable` as given for each
+/// component, and the commit of timber's action that timber.yml names
+/// (timbers-own-github-release-follows-its-stable,
+/// a-site-is-a-component-that-timber-publishes-and-applies,
+/// a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The publish
 /// runs a released timber, and this holds the tree's timber to the same
 /// file, so a key that timber refuses fails before it lands.
 #[test]
@@ -2798,6 +2800,11 @@ fn timbers_own_policy_reads() {
     assert_eq!(
         (&github_at.name, &github_at.target, &github_at.applied_by),
         (&github.name, &github.target, &github.applied_by)
+    );
+    assert_eq!(
+        policy.workflow_action(&at),
+        Ok(Some(ActionCommit::new(FIX_BUILD))),
+        "timber's [workflow] action"
     );
 }
 

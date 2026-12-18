@@ -94,14 +94,15 @@ workflow = "https://github.com/boomdrivedev/timber/.github/workflows/sluice.yml@
 kinds = ["verdict"]
 checks = ["cli:dist-x86_64-linux", "cli:dist-aarch64-linux", "site:release"]
 
-# main's CI job, the workflow identity of .github/workflows/ci.yml on main,
-# whose publish job publishes each landing and follows it
-# (`mains-ci-job-runs-timber-follow-after-its-publish@5271b38ab406`,
+# main's timber job, the workflow identity of .github/workflows/timber.yml
+# on main, which publishes each landing and follows it, and applies each
+# installation the cloud dispatches
+# (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`,
 # `timber-signs-in-a-ci-job-by-its-workflow-identity`): the provenance of
 # each version and the promotion of beta. It claims no verdict, so no job
 # of it judges a build.
 [signers.main]
-workflow = "https://github.com/boomdrivedev/timber/.github/workflows/ci.yml@refs/heads/main"
+workflow = "https://github.com/boomdrivedev/timber/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
 # A version is accepted only with main's provenance of every artifact and
@@ -161,3 +162,15 @@ setup = "proto"
 [installations.site.live.target.cloudflare_workers]
 folder = "site"
 credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }
+
+# timber's release is stuck: timber-action's v1, v1.0.2, installs timber
+# 0.18.0, and no timber release since has its GitHub release. So
+# timber.yml runs timber's action at timber-action's ac1f566, which
+# installs timber's fix build timber-2cbefac, checked by its digest, and
+# `timber init actions` writes that commit by its full hash
+# (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`,
+# point 5). Once timber-action's v1 installs timber's next release, a
+# commit removes this table and runs `timber init actions --force`, which
+# writes @v1 again (point 7).
+[workflow]
+action = "ac1f56638787cfcb935fb41984584ae95ca201f5"

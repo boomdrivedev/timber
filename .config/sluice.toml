@@ -68,7 +68,13 @@ trust = ["sessions"]
 # main counts the runs deneb signs and the pool's. #check-static and
 # #check-fast run on deneb, and each archive on its own system on the
 # pool, the site's archive on linux-x64, whose verdicts of them timber's
-# publish takes.
+# publish takes. nix:build builds the flake's default package and holds
+# its binary to the commit, on deneb: main's system is macos-arm64, which
+# the pool has no runner for, so the check stays on the hosts, where Nix
+# is. [place] would say so by name, `"nix:build" = ["hosts"]`
+# (a-policy-lists-where-a-check-may-run), and deneb's sluice 0.133.0
+# refuses the table; it is written once deneb's sluice reads it. The
+# flake's Linux build comes with timber's nix_cache installation.
 [branches.main]
 required = [
   "#check-static",
@@ -76,6 +82,7 @@ required = [
   "cli:dist-x86_64-linux",
   "cli:dist-aarch64-linux",
   "site:release",
+  "nix:build",
 ]
 systems = ["macos-arm64"]
 parallel = 2
