@@ -36,8 +36,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 use timber_seams::{
-    Adapters, CredentialName, Digest, Head, IndexMeta, Installation, Running, Seam, SeamError,
-    SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
+    Adapters, CredentialName, Digest, Head, IndexMeta, Installation, RepositoryName, Running, Seam,
+    SeamError, SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
 };
 
 use crate::bindings::Credentials;
@@ -54,12 +54,14 @@ const WORDS: Words = Words {
 };
 
 /// The target over a definition: the definition, the checkout every run
-/// runs in, a store binding of its own, through which an apply reads the
+/// runs in and its repository as the binding read it from its remote, a
+/// store binding of its own, through which an apply reads the
 /// version's index and files by digest, and the host's credentials, which
 /// the binding opens none of (timber-keeps-no-credential).
 pub struct Adapter {
     definition: Definition,
     checkout: PathBuf,
+    repository: SeamResult<RepositoryName>,
     store: Box<dyn Store>,
     credentials: Credentials,
     source: Source,
@@ -70,6 +72,7 @@ impl Adapter {
     pub fn new(
         definition: Definition,
         checkout: &Path,
+        repository: SeamResult<RepositoryName>,
         store: Box<dyn Store>,
         credentials: &Credentials,
     ) -> Adapter {
@@ -78,6 +81,7 @@ impl Adapter {
             git: Tool::new("git", source.clone()),
             definition,
             checkout: checkout.to_path_buf(),
+            repository,
             store,
             credentials: credentials.clone(),
             source,
@@ -96,9 +100,19 @@ impl Adapter {
             table,
             installation,
             checkout: &self.checkout,
+            repository: &self.repository,
             credentials: &self.credentials,
             source: &self.source,
         }
+    }
+
+    /// The reason the checkout's repository is unread, where the
+    /// definition names it and it is, so no operation begins.
+    fn repository_read(&self) -> SeamResult<()> {
+        if self.definition.names(&definition::REPOSITORY) {
+            self.repository.clone()?;
+        }
+        Ok(())
     }
 
     /// What `installation` runs, by the definition's read: the digest at
@@ -107,6 +121,7 @@ impl Adapter {
     /// where it gave some, never a guess.
     fn running(&self, installation: &Installation) -> SeamResult<Running> {
         let table = Table::read(&self.definition, installation, &self.source)?;
+        self.repository_read()?;
         let what = format!("what {} runs", Named(installation));
         let unread = |said: String| SeamError::unreadable(&self.source, what.clone(), Some(said));
         let Some(read) = &self.definition.read else {
@@ -262,6 +277,7 @@ impl Target for Adapter {
     /// any program runs.
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(&self.definition, installation, &self.source)?;
+        self.repository_read()?;
         let runs = self.runs(&table, installation);
         let operation = runs.begin()?;
         let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
@@ -302,20 +318,27 @@ pub type StoreBinder = Box<dyn Fn() -> SeamResult<Box<dyn Store>>>;
 
 /// The maker of targets from the repository's definitions, bound for
 /// apply: each definition the policy carries read through the one reader,
-/// and the [`Adapter`] over it, in the checkout, through a store binding
-/// of its own, with the host's credentials
+/// and the [`Adapter`] over it, in the checkout and its repository,
+/// through a store binding of its own, with the host's credentials
 /// (timber-meets-each-system-through-an-adapter).
 pub struct Made {
     store: StoreBinder,
     checkout: PathBuf,
+    repository: SeamResult<RepositoryName>,
     credentials: Credentials,
 }
 
 impl Made {
-    pub fn new(store: StoreBinder, checkout: &Path, credentials: &Credentials) -> Made {
+    pub fn new(
+        store: StoreBinder,
+        checkout: &Path,
+        repository: SeamResult<RepositoryName>,
+        credentials: &Credentials,
+    ) -> Made {
         Made {
             store,
             checkout: checkout.to_path_buf(),
+            repository,
             credentials: credentials.clone(),
         }
     }
@@ -339,6 +362,7 @@ impl Adapters for Made {
         Ok(Box::new(Adapter::new(
             definition,
             &self.checkout,
+            self.repository.clone(),
             (self.store)()?,
             &self.credentials,
         )))

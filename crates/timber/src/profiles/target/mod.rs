@@ -72,13 +72,14 @@ pub fn bound(
     credentials: &Credentials,
     adapters: &[Definition],
 ) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
-    let mut bound = code(store, checkout, repository, credentials)?;
+    let mut bound = code(store, checkout, repository.clone(), credentials)?;
     for definition in shipped()?.iter().chain(adapters) {
         bound.insert(
             TargetProfile::new(definition.name.as_str()),
             Box::new(Adapter::new(
                 definition.clone(),
                 checkout,
+                repository.clone(),
                 store()?,
                 credentials,
             )),

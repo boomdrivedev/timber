@@ -59,6 +59,14 @@ fn index(n: u8) -> Digest {
     Digest::of(&[b'i', n])
 }
 
+/// The checkout's repository, as the binding reads it from its remote.
+fn repository() -> SeamResult<RepositoryName> {
+    Ok(RepositoryName {
+        owner: "acme".into(),
+        name: "web".into(),
+    })
+}
+
 /// A store and the target over `text`'s definition through it.
 struct World {
     store: FakeStore,
@@ -67,10 +75,16 @@ struct World {
 
 impl World {
     fn new(text: &str) -> World {
+        World::of(text, repository())
+    }
+
+    /// The world of `text`'s definition in a checkout of `repository`.
+    fn of(text: &str, repository: SeamResult<RepositoryName>) -> World {
         let store = FakeStore::new();
         let target = Adapter::new(
             definition(text),
             Path::new(CHECKOUT),
+            repository,
             Box::new(store.clone()),
             &Credentials::default(),
         );
@@ -489,6 +503,7 @@ mod group {
             let target = Adapter::new(
                 definition(text),
                 Path::new(CHECKOUT),
+                repository(),
                 Box::new(store.clone()),
                 &Credentials::default(),
             );
@@ -593,6 +608,7 @@ mod group {
                 made: Made::new(
                     Box::new(move || Ok(Box::new(opened.clone()) as Box<dyn Store>)),
                     Path::new(CHECKOUT),
+                    repository(),
                     &Credentials::default(),
                 ),
                 store,
@@ -677,4 +693,85 @@ fn credentials_are_the_installations_map_in_order() {
         unread(none.target.credentials(&installation)),
         unread(none.target.desired(&installation, &head))
     );
+}
+
+// Requirement: The checkout's repository is given to every run
+
+#[test]
+fn the_checkouts_repository_is_given_to_every_run() {
+    let tool = StandIn::new("tool", |call| {
+        Ok(match call.args_text()[0].as_str() {
+            "read" => Ran::exited(
+                0,
+                json!({ "timber": { "index": index(2).to_string(), "at": "now" } }).to_string(),
+                "",
+            ),
+            _ => Ran::exited(0, "", ""),
+        })
+    });
+    let world = World::new(
+        "env = { REPOSITORY = \"{{repository}}\" }\n\
+         apply = [[\"tool\", \"deploy\", \"--repo\", \"{{repository}}\", \"--owner\", \
+         \"{{repository_owner}}\", \"--name\", \"{{repository_name}}\"]]\n\
+         [read]\nrun = [[\"tool\", \"read\", \"{{repository}}\"]]\n\
+         index = \"/timber/index\"\nat = \"/timber/at\"\n",
+    );
+    let version = world.publish(None, &[], &[]);
+    world
+        .target
+        .apply(&installation(json!({})), &version)
+        .unwrap();
+    world.target.current(&installation(json!({}))).unwrap();
+    let calls = tool.calls();
+    assert_eq!(
+        calls[0].args_text(),
+        ["deploy", "--repo", "acme/web", "--owner", "acme", "--name", "web"]
+    );
+    assert_eq!(calls[1].args_text(), ["read", "acme/web"]);
+    for call in &calls {
+        assert_eq!(
+            call.var("REPOSITORY"),
+            Some(std::ffi::OsStr::new("acme/web"))
+        );
+    }
+}
+
+#[test]
+fn an_unread_checkout_repository_stops_an_operation_that_names_it() {
+    let reason = unread_repository();
+    let tool = StandIn::quiet("tool");
+    let world = World::of(
+        "apply = [[\"tool\", \"deploy\"]]\n\
+         [read]\nrun = [[\"tool\", \"read\", \"{{repository}}\"]]\n\
+         index = \"/timber/index\"\nat = \"/timber/at\"\n",
+        Err(reason.clone()),
+    );
+    let version = world.publish(None, &[], &[]);
+    let installation = installation(json!({}));
+    assert_eq!(world.target.current(&installation), Err(reason.clone()));
+    assert_eq!(
+        world.target.report(&installation),
+        Err::<Running, _>(reason.clone())
+    );
+    assert_eq!(world.target.apply(&installation, &version), Err(reason));
+    assert!(tool.calls().is_empty(), "a program was run");
+
+    // A definition that names no part of it runs as it would.
+    let world = World::of(
+        "apply = [[\"tool\", \"deploy\"]]\n",
+        Err(unread_repository()),
+    );
+    let version = world.publish(None, &[], &[]);
+    world.target.apply(&installation, &version).unwrap();
+    assert_eq!(tool.calls().len(), 1);
+}
+
+/// The checkout's repository unread, as the binding answers it of a
+/// checkout with no remote.
+fn unread_repository() -> SeamError {
+    SeamError::unreadable(
+        &Source::new(Seam::Store, "the checkout"),
+        "the repository of this checkout",
+        Some("it has no remote origin".into()),
+    )
 }

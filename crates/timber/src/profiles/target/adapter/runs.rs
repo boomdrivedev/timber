@@ -11,6 +11,11 @@
 //! nowhere (timber-keeps-no-credential). A credential the host cannot
 //! give stops the operation before any program runs.
 //!
+//! Every run is given the checkout's repository as the binding read it
+//! from its remote, `{{repository}}`, and its owner and name; the adapter
+//! stops an operation of a definition that names one before it begins
+//! where the repository is unread.
+//!
 //! Each run sees the host's variables less those `drop` names and less
 //! every `TIMBER_*` of the host's, then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
@@ -24,7 +29,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
 use tempfile::TempDir;
-use timber_seams::{utc, Installation, SeamError, SeamResult, Source, Verified};
+use timber_seams::{utc, Installation, RepositoryName, SeamError, SeamResult, Source, Verified};
 
 use super::definition::{filled, Definition, Handed, Run};
 use super::table::{Named, Table, TIMBER};
@@ -45,13 +50,14 @@ fn now() -> u64 {
 
 /// What an operation of an adapter runs over: the definition, the
 /// installation's table read against it, the installation, the checkout
-/// timber runs in, the host's credentials, and the source its answers
-/// name.
+/// timber runs in and its repository as the binding read it, the host's
+/// credentials, and the source its answers name.
 pub struct Runs<'a> {
     pub definition: &'a Definition,
     pub table: &'a Table,
     pub installation: &'a Installation,
     pub checkout: &'a Path,
+    pub repository: &'a SeamResult<RepositoryName>,
     pub credentials: &'a Credentials,
     pub source: &'a Source,
 }
@@ -136,8 +142,9 @@ impl Operation<'_> {
         self.scratch.path()
     }
 
-    /// The value of each placeholder: the settings, what timber gives
-    /// every run, and, for an apply, the version's.
+    /// The value of each placeholder: the string settings, what timber
+    /// gives every run, the checkout's repository among it where it was
+    /// read, and, for an apply, the version's.
     fn values(&self, applying: Option<(&Applying<'_>, &str)>) -> BTreeMap<String, String> {
         let runs = self.runs;
         let mut values = runs.table.strings();
@@ -151,6 +158,11 @@ impl Operation<'_> {
             "scratch".into(),
             self.scratch().to_string_lossy().into_owned(),
         );
+        if let Ok(repository) = runs.repository {
+            values.insert("repository".into(), repository.to_string());
+            values.insert("repository_owner".into(), repository.owner.clone());
+            values.insert("repository_name".into(), repository.name.clone());
+        }
         if let Some((applying, at)) = applying {
             let version = applying.version;
             values.insert("index".into(), version.index().to_string());
@@ -329,6 +341,10 @@ mod tests {
             table: &table,
             installation: &installation,
             checkout: Path::new("/work/checkout"),
+            repository: &Ok(RepositoryName {
+                owner: "acme".into(),
+                name: "web".into(),
+            }),
             credentials: host,
             source: &source(),
         };

@@ -896,6 +896,29 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
 }
 
 impl Definition {
+    /// Every string of the definition a placeholder may stand in: each
+    /// run's, its read's, each role's, `env`'s and `folder`'s.
+    fn texts(&self) -> impl Iterator<Item = &String> {
+        self.apply
+            .iter()
+            .flatten()
+            .chain(self.read.iter().flat_map(|read| read.run.iter().flatten()))
+            .chain(self.runs.values().flatten())
+            .chain(self.env.values())
+            .chain(self.folder.iter())
+    }
+
+    /// Whether any string of the definition names one of `placeholders`.
+    pub fn names(&self, placeholders: &[&str]) -> bool {
+        self.texts().any(|text| {
+            pieces(text).is_some_and(|pieces| {
+                pieces.iter().any(|piece| {
+                    matches!(piece, Piece::Placeholder(name) if placeholders.contains(name))
+                })
+            })
+        })
+    }
+
     /// The variables `env` sets, which no credential may stand in.
     pub fn sets(&self) -> BTreeSet<&str> {
         self.env.keys().map(String::as_str).collect()
