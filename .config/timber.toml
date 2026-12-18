@@ -168,15 +168,3 @@ setup = "proto"
 [installations.site.live.target.cloudflare_workers]
 folder = "site"
 credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }
-
-# timber's release is stuck: timber-action's v1, v1.0.2, installs timber
-# 0.18.0, and no timber release after 0.19.0 has its GitHub release. So
-# timber.yml runs timber's action at timber-action's fabbb83, which
-# installs timber's fix build timber-07afabc, checked by its digest, and
-# `timber init actions` writes that commit by its full hash
-# (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`,
-# point 5). Once timber-action's v1 installs timber's next release, a
-# commit removes this table and runs `timber init actions --force`, which
-# writes @v1 again (point 7).
-[workflow]
-action = "fabbb83656819180dfba44bc2a50f23e4aa0e7ed"

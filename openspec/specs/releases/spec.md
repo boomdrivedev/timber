@@ -27,7 +27,7 @@ task is missing or reads outside its component's paths.
 #### Scenario: timber reads its own policy
 
 - **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
-- **THEN** nothing of it is unreadable, and it declares `timber` with its two outputs and their tasks, `site` with `site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and `[workflow] action`
+- **THEN** nothing of it is unreadable, and it declares `timber` with its two outputs and their tasks, `site` with `site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow]`
 
 #### Scenario: A task that moon lacks
 
@@ -248,9 +248,9 @@ form a stuck release's fix build takes
 `root:release` SHALL refuse each other step, naming it
 (`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@f003ba29d660`).
 
-#### Scenario: A publish by a released action
+#### Scenario: A publish by a fix build's commit
 
-- **WHEN** the step names `boomdrivedev/timber-action@v1` in place of the full commit hash
+- **WHEN** the step names `boomdrivedev/timber-action@ac1f56638787cfcb935fb41984584ae95ca201f5` in place of `v1`
 - **THEN** `root:release` passes, and reads nothing of the timber the action installs
 
 #### Scenario: A short hash
