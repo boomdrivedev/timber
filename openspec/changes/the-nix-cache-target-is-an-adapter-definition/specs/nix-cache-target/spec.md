@@ -126,9 +126,10 @@ be pushed.
 The apply SHALL write each file the verified version's index holds,
 read through the store by digest, into the apply's folder of files, and
 the script SHALL read the list from that folder by the name `list`
-gives (42, rule core.4). A `list` that is no file's name in that
-folder, or an output the version holds no file of, SHALL be refused by
-the script's words naming the output and the version, before Nix runs.
+gives (42, rule core.4). A `list` that is empty, `.` or `..`, or holds a
+`/`, SHALL be refused by the script's words naming it, and an output the
+version holds no file of naming the output and the version, before Nix
+runs.
 
 #### Scenario: A closure output the version lacks
 
@@ -255,8 +256,8 @@ The run SHALL see none of the host's `CACHIX_*` variables, and
 `CACHIX_AUTH_TOKEN` set to the token. The script SHALL unset it before
 any run of Nix and hand it to cachix's run alone, in no argument and no
 answer. cachix's `--config` SHALL name a file absent from the
-operation's own empty folder, removed after, so no token, signing key or
-configuration of the host's is read (rule core.21).
+operation's own folder, made empty and removed after, so no token,
+signing key or configuration of the host's is read (rule core.21).
 
 #### Scenario: The host's own cachix settings
 

@@ -643,8 +643,8 @@ no argument and no answer:
 CACHIX_AUTH_TOKEN=$token cachix --config <scratch>/cachix.dhall push boomdrive <path> <path>…
 ```
 
-`--config` names a file absent from the operation's own empty folder,
-which is removed when apply answers. So the host's
+`--config` names a file absent from the operation's own folder, which
+the apply makes empty and removes when it answers. So the host's
 `~/.config/cachix/cachix.dhall`, which `cachix authtoken` writes and
 which holds a token for every cache its owner holds, is never read.
 `cachix push` pushes at `cachix.org`, with Cachix's own defaults.
