@@ -6,15 +6,19 @@
 //! policy answers them. Every profile reads a version's files through
 //! [`file_artifact`], the Nix profiles a closure's form through
 //! [`nix_closure`], and the targets whose tool takes a token only in a
-//! variable, the GitHub release target and the Nix cache target on
+//! variable, an adapter whose definition hands its credentials by value,
+//! timber's own `github_release` among them, and the Nix cache target on
 //! Cachix, read that token at use through [`token`], which they share, so
 //! none calls another (each-seam-is-reached-through-one-interface).
 //!
 //! Each target is an adapter by the name an installation's `target` table
-//! names (timber-meets-each-system-through-an-adapter): the four profiles
-//! in code are adapters of timber's own by their names, and [`adapter`]
-//! holds the target over a definition in TOML, timber's own, the host's
-//! or the repository's, and the maker of targets from the repository's.
+//! names (timber-meets-each-system-through-an-adapter): the three profiles
+//! in code, `clan`, `dash0` and `nix_cache`, are adapters of timber's own
+//! by their names, and [`adapter`] holds the target over a definition in
+//! TOML, timber's own, the host's or the repository's, and the maker of
+//! targets from the repository's. timber ships two definitions, `alchemy`
+//! and `github_release`, whose definition names timber's code for its
+//! reads, [`github_release`], and each run of `gh` by its role.
 
 pub mod adapter;
 pub mod dash0;
@@ -44,26 +48,24 @@ use nix_fleet::push::{self, ClanPush};
 /// and its files through a store of its own, which `store` binds, since a
 /// store is not shared: the Dash0 target, which names its markers for
 /// `repository`, the checkout's repository, and hands Dash0's CLI the
-/// path of the token `credentials`, the host's, names; the GitHub release
-/// target, which makes its releases in `repository` on github.com, and
-/// reads the token `credentials` names at the moment of use, since `gh`
-/// takes no file; the Nix cache, which pushes to a Cachix cache with the
-/// token `credentials` names, read when apply pushes, since `cachix`
-/// takes no file either
+/// path of the token `credentials`, the host's, names; the Nix cache,
+/// which pushes to a Cachix cache with the token `credentials` names,
+/// read when apply pushes, since `cachix` takes no file
 /// (the-nix-cache-target-pushes-to-cachix-and-to-attic); and the clan
 /// push profile, which runs the fleet's own tools against `checkout`, the
 /// checkout's path, and keeps its markers under `repository`. A profile
 /// whose repository is unread answers why at every operation that needs
 /// it; `credentials` are as the bindings file's `[credentials]` names
-/// them, and the binding opens none
-/// (a-github-release-target-runs-gh-with-a-token-read-at-use).
+/// them, and the binding opens none (timber-keeps-no-credential).
 ///
-/// Beside them, each definition timber ships, read through the one reader
-/// of definitions, and then each of `adapters`, the host's, read from its
-/// bindings file, each an [`Adapter`] in `checkout` over a store of its
-/// own: a definition of the host's stands over timber's own of its name,
-/// a code profile or a definition, whole
-/// (timber-meets-each-system-through-an-adapter).
+/// Beside them, each definition timber ships, `alchemy` and
+/// `github_release`, read through the one reader of definitions, and then
+/// each of `adapters`, the host's, read from its bindings file, each an
+/// [`Adapter`] in `checkout` and `repository` over a store of its own: a
+/// definition of the host's stands over timber's own of its name, a code
+/// profile or a definition, whole
+/// (timber-meets-each-system-through-an-adapter,
+/// a-github-release-target-runs-gh-with-a-token-read-at-use).
 pub fn bound(
     store: &dyn Fn() -> SeamResult<Box<dyn Store>>,
     checkout: &Path,
@@ -123,7 +125,7 @@ pub fn read_shipped(name: &str, text: &str) -> SeamResult<Definition> {
     adapter::definition::read(table, name, &origin).map_err(unreadable)
 }
 
-/// The four target profiles timber holds in code, by their names.
+/// The three target profiles timber holds in code, by their names.
 fn code(
     store: &dyn Fn() -> SeamResult<Box<dyn Store>>,
     checkout: &Path,
@@ -152,7 +154,10 @@ mod tests {
 
     use serde_json::json;
     use timber_fakes::FakeStore;
-    use timber_seams::{ChannelId, ChannelName, ComponentName, Installation, InstallationName};
+    use timber_seams::{
+        ChannelId, ChannelName, ComponentName, CredentialName, Digest, Installation,
+        InstallationName,
+    };
 
     use super::*;
 
@@ -165,6 +170,92 @@ mod tests {
             owner: "acme".into(),
             name: "web".into(),
         })
+    }
+
+    fn credentials() -> Credentials {
+        Credentials {
+            file: PathBuf::from("/home/a/.config/timber/config.toml"),
+            paths: BTreeMap::new(),
+        }
+    }
+
+    /// The installation `github` of `flume`, its table `settings`.
+    fn github(settings: serde_json::Value) -> Installation {
+        Installation {
+            name: InstallationName::new("github"),
+            channel: ChannelId::new(
+                Some(ComponentName::new("flume")),
+                ChannelName::new("stable"),
+            ),
+            waits: false,
+            settings,
+        }
+    }
+
+    /// The target bound as `github_release` is the adapter over timber's
+    /// own definition: it answers desired, and refuses a table, as the
+    /// adapter's reader does, and names the table's credential; a host's
+    /// `[adapters.github_release]` stands over it whole
+    /// (timber-meets-each-system-through-an-adapter).
+    #[test]
+    fn timbers_own_github_release_is_its_definition() {
+        let head = || Ok(Digest::of(b"head"));
+        let table = json!({ "credential": "flume-releases", "assets": [] });
+        let bound_here = |adapters: &[Definition]| {
+            bound(
+                &store,
+                Path::new("/work/checkout"),
+                repository(),
+                &credentials(),
+                adapters,
+            )
+            .unwrap()
+        };
+        let own = bound_here(&[]);
+        let target = &own[&TargetProfile::new(github_release::PROFILE)];
+        assert_eq!(
+            target.desired(&github(table.clone()), &head),
+            Ok(Digest::of(b"head"))
+        );
+        assert_eq!(
+            target.credentials(&github(table.clone())),
+            Ok(vec![CredentialName::new("flume-releases")])
+        );
+        let mut foreign = table.clone();
+        foreign["token"] = json!("a token");
+        match target.desired(&github(foreign), &head) {
+            Err(SeamError::Unreadable(u)) => assert_eq!(
+                u.said.as_deref(),
+                Some(
+                    "the table names token, which the github_release adapter does not read; the \
+                     github_release adapter reads assets, draft and credential"
+                ),
+                "{u:?}"
+            ),
+            other => panic!("the target bound as github_release answered {other:?}"),
+        }
+
+        let host = adapter::definition::read(
+            &toml::from_str("apply = [[\"gh\", \"release\", \"view\", \"{{tag}}\"]]\n").unwrap(),
+            github_release::PROFILE,
+            "/home/a/.config/timber/config.toml",
+        )
+        .unwrap();
+        let hosts = bound_here(&[host]);
+        let target = &hosts[&TargetProfile::new(github_release::PROFILE)];
+        assert_eq!(
+            target.desired(&github(json!({})), &head),
+            Ok(Digest::of(b"head"))
+        );
+        match target.desired(&github(table), &head) {
+            Err(SeamError::Unreadable(u)) => assert!(
+                u.said
+                    .as_deref()
+                    .is_some_and(|said| said.ends_with("the github_release adapter reads no key")),
+                "{u:?}"
+            ),
+            other => panic!("the host's github_release answered {other:?}"),
+        }
     }
 
     #[test]
