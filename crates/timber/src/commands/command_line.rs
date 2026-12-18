@@ -4698,6 +4698,7 @@ fn init_actions_a_written_file_as_json() {
             "component": null,
             "name": "cache-darwin",
             "credentials": ["cachix-boomdrive"],
+            "job_token": [],
         }]),
         "{printed}"
     );

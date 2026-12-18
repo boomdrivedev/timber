@@ -55,6 +55,11 @@ pub const ACTION: &str = "boomdrivedev/timber-action@v1";
 /// timber's action, which the step names at a commit the policy names.
 pub const ACTION_REPOSITORY: &str = "boomdrivedev/timber-action";
 
+/// The target whose credentials, in this workflow's job, are the job's
+/// own token: a GitHub release of the checkout's own repository, which
+/// the job's `contents: write` lets the token make.
+pub const GITHUB_RELEASE: &str = "github_release";
+
 /// What the workflow is asked: the branch whose landed head holds the
 /// policy it is made from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,14 +69,17 @@ pub struct ActionsAsk {
 
 /// One installation whose apply runs in `github-actions`, of its
 /// component where it is one's, and the credentials its target names,
-/// each once in order by name: each a line `<name>=<value>` of the secret
-/// `TIMBER_CREDENTIALS` in the GitHub set of secrets named for it; none
-/// where it names no target.
+/// each once in order by name: in `credentials`, each a line
+/// `<name>=<value>` of the secret `TIMBER_CREDENTIALS` in the GitHub set
+/// of secrets named for it; in `job_token`, each that the step gives as
+/// the job's own token, a `github_release` target's; none where it names
+/// no target.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkflowInstallation {
     pub component: Option<ComponentName>,
     pub name: InstallationName,
     pub credentials: Vec<CredentialName>,
+    pub job_token: Vec<CredentialName>,
 }
 
 /// The workflow made from the policy at `revision`, the branch's landed
@@ -80,7 +88,8 @@ pub struct WorkflowInstallation {
 /// names, none where it names none; each installation applied in CI, by
 /// component and then name, with the credentials its
 /// `TIMBER_CREDENTIALS` holds a line for; and `text`, the file's bytes,
-/// made from the branch, the patterns and the commit alone.
+/// made from the branch, the patterns, the commit and the credentials
+/// that are the job's token alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionsWorkflow {
     pub branch: Branch,
@@ -136,6 +145,10 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
     for declared in in_ci {
         let component = declared.channel.component.clone();
         let name = declared.name.clone();
+        let releases = declared
+            .target
+            .as_ref()
+            .is_some_and(|table| table.profile.as_str() == GITHUB_RELEASE);
         let mut credentials = match declared.target {
             None => Vec::new(),
             Some(table) => {
@@ -151,14 +164,26 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
         };
         credentials.sort();
         credentials.dedup();
+        let (job_token, credentials) = if releases {
+            (credentials, Vec::new())
+        } else {
+            (Vec::new(), credentials)
+        };
         installations.push(WorkflowInstallation {
             component,
             name,
             credentials,
+            job_token,
         });
     }
 
-    let text = text(&ask.branch, &branches, action.as_ref());
+    let mut job_token: Vec<CredentialName> = installations
+        .iter()
+        .flat_map(|i| i.job_token.iter().cloned())
+        .collect();
+    job_token.sort();
+    job_token.dedup();
+    let text = text(&ask.branch, &branches, action.as_ref(), &job_token);
     Ok(ActionsWorkflow {
         branch: ask.branch.clone(),
         revision: head,
@@ -231,8 +256,15 @@ fn branch_entry(branch: &Branch) -> String {
 /// permissions, and its one step, timber's action, at the commit `action`
 /// names where it names one and at `v1` otherwise, reading the drive
 /// from the repository's variable and every credential from the one
-/// secret. Where `action` names a commit, the header says so.
-fn text(branch: &Branch, patterns: &[BranchPattern], action: Option<&ActionCommit>) -> String {
+/// secret, and each of `job_token` from the job's own token, a line
+/// after the secret's. Where `action` names a commit, and where
+/// `job_token` names a credential, the header says so.
+fn text(
+    branch: &Branch,
+    patterns: &[BranchPattern],
+    action: Option<&ActionCommit>,
+    job_token: &[CredentialName],
+) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut line = |text: &str| lines.push(text.to_string());
     line(&format!(
@@ -252,6 +284,10 @@ fn text(branch: &Branch, patterns: &[BranchPattern], action: Option<&ActionCommi
         line("# commit the policy's [workflow] action names, by its full hash, in");
         line("# place of v1");
         line("# (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).");
+    }
+    if !job_token.is_empty() {
+        line("# Each credential of a GitHub release is the job's own token, which");
+        line("# contents: write lets make the release in this repository.");
     }
     line("name: timber");
     line("on:");
@@ -317,7 +353,15 @@ fn text(branch: &Branch, patterns: &[BranchPattern], action: Option<&ActionCommi
     }
     line("        with:");
     line("          drive: ${{ vars.TIMBER_DRIVE }}");
-    line("          credentials: ${{ secrets.TIMBER_CREDENTIALS }}");
+    if job_token.is_empty() {
+        line("          credentials: ${{ secrets.TIMBER_CREDENTIALS }}");
+    } else {
+        line("          credentials: |");
+        line("            ${{ secrets.TIMBER_CREDENTIALS }}");
+        for name in job_token {
+            line(&format!("            {name}=${{{{ github.token }}}}"));
+        }
+    }
     let mut text = lines.join("\n");
     text.push('\n');
     text

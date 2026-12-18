@@ -444,6 +444,7 @@ fn actions_one_installations_credential() {
             component: Some(ComponentName::new("flake")),
             name: InstallationName::new("cache-darwin"),
             credentials: vec![CredentialName::new("cachix-boomdrive")],
+            job_token: vec![],
         }]
     );
     let text = &workflow.text;
@@ -501,11 +502,13 @@ fn actions_two_installations_each_its_credentials() {
                     CredentialName::new("aws-staging"),
                     CredentialName::new("cf-production"),
                 ],
+                job_token: vec![],
             },
             WorkflowInstallation {
                 component: Some(ComponentName::new("site")),
                 name: InstallationName::new("live"),
                 credentials: vec![CredentialName::new("cf-production")],
+                job_token: vec![],
             },
         ]
     );
@@ -529,6 +532,70 @@ fn actions_an_installation_a_host_applies() {
     assert!(workflow.installations.is_empty());
     assert!(holds_line(&workflow.text, CREDENTIALS), "{}", workflow.text);
     assert!(target.calls().is_empty(), "the target was asked");
+}
+
+/// The GitHub release target's profile, as an installation's table names
+/// it.
+const GITHUB_RELEASE: &str = "github_release";
+
+/// `timber`'s `github`, run by `github-actions`, whose GitHub release
+/// names `timber-releases`, in a policy declaring `timber` alone.
+fn github_release() -> World {
+    let mut world = world_of(&["timber"]);
+    let settings = json!({ "credential": "timber-releases", "assets": [] });
+    world.fakes.policy.declares_at(
+        &world.head,
+        installation(Some("timber"), "github", GITHUB_RELEASE, settings, in_ci()),
+    );
+    naming(&mut world, GITHUB_RELEASE, "github", &["timber-releases"]);
+    world
+}
+
+#[test]
+fn actions_a_github_releases_credential() {
+    let workflow = asked(&github_release()).unwrap();
+    assert_eq!(
+        workflow.installations,
+        [WorkflowInstallation {
+            component: Some(ComponentName::new("timber")),
+            name: InstallationName::new("github"),
+            credentials: vec![],
+            job_token: vec![CredentialName::new("timber-releases")],
+        }]
+    );
+    let text = &workflow.text;
+    assert_eq!(
+        under(text, "          credentials: |", "            "),
+        [
+            "            ${{ secrets.TIMBER_CREDENTIALS }}",
+            "            timber-releases=${{ github.token }}",
+        ],
+        "{text}"
+    );
+    assert!(!holds_line(text, CREDENTIALS), "{text}");
+    assert!(
+        holds_line(text, "      contents: write"),
+        "the job is granted no contents: write\n{text}"
+    );
+    assert!(
+        holds_line(
+            text,
+            "# Each credential of a GitHub release is the job's own token, which"
+        ),
+        "{text}"
+    );
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(text);
+    });
+}
+
+#[test]
+fn actions_a_github_releases_credential_changes_the_file() {
+    let released = text(&github_release());
+    let cached = text(&cache_darwin());
+    assert!(holds_line(&cached, CREDENTIALS), "{cached}");
+    assert_ne!(released, cached);
+    assert_eq!(released, text(&github_release()));
 }
 
 // Requirement: Two installations applied in CI of one name are refused

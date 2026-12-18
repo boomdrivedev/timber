@@ -10,6 +10,8 @@
 # commit the policy's [workflow] action names, by its full hash, in
 # place of v1
 # (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+# Each credential of a GitHub release is the job's own token, which
+# contents: write lets make the release in this repository.
 name: timber
 on:
   push:
@@ -45,4 +47,6 @@ jobs:
           # registry from the cloud at sign-in yet. It goes when that lands.
           registry: ${{ vars.TIMBER_REGISTRY }}
           drive: ${{ vars.TIMBER_DRIVE }}
-          credentials: ${{ secrets.TIMBER_CREDENTIALS }}
+          credentials: |
+            ${{ secrets.TIMBER_CREDENTIALS }}
+            timber-releases=${{ github.token }}
