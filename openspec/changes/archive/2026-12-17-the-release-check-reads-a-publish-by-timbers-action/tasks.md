@@ -20,4 +20,4 @@ and `mains-ci-job-runs-timber-follow-after-its-publish@5271b38ab406`.
 
 ## 3. The gate
 
-- [ ] 3.1 Run the gate's layer over the change. Check: `sluice exec main`. On deneb, `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` pack nothing and fail, since each is built on its own Linux system on timber's pool by main's gate.
+- [x] 3.1 Run the gate's layer over the change. Check: `sluice exec main`, which runs the `check-static` tasks the change affects: `root:format`, `root:lint-shellcheck` and `cli:schema-generated`.
