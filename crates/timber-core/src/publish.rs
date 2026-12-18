@@ -65,8 +65,8 @@ use crate::carry::{self, Rooted};
 use crate::notes::{self, Rendered};
 use crate::{
     answer_json, claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at,
-    recorded, touched, Carried, Derived, History, Landed, Provenance, Refusing, Versioned, BOUND,
-    LOCAL, NOTES, REPOSITORY,
+    recorded, touched, Carried, Derived, History, Landed, Provenance, Refusing, Tag, Versioned,
+    BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -130,8 +130,10 @@ pub enum Published {
         notes: Option<PublishedNotes>,
         store: Source,
     },
-    /// No commit since the component's last release tag touched it, and
-    /// no tag names the revision: nothing was ensured or offered.
+    /// The landing leaves every path of the component as the revision of
+    /// `last`, the tag it is unchanged since, holds it, and no tag names
+    /// the revision: nothing was claimed, ensured or offered
+    /// (a-components-paths-hold-every-file-its-release-is-built-from).
     Unchanged {
         component: ComponentName,
         last: Option<String>,
@@ -261,10 +263,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
                 })?;
             vec![derive(history, &landed, &declared.rule, component)?]
         }
-        None => touched(history, &landed, &declared)?
-            .into_iter()
-            .map(Derived::Versioned)
-            .collect(),
+        None => touched(history, &landed, &declared)?,
     };
 
     let mut run = Run {
@@ -281,13 +280,23 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
     let components = versions
         .into_iter()
         .map(|derived| match derived {
-            Derived::Unchanged { component, last } => (
-                component.clone(),
-                Ok(Published::Unchanged {
-                    component,
-                    last: last.map(|t| t.name),
-                }),
-            ),
+            Derived::Unchanged {
+                component, last, ..
+            } => {
+                let refusing = Refusing {
+                    branch: Some(ask.branch.clone()),
+                    revision: Some(ask.revision.clone()),
+                    component: Some(component.clone()),
+                    version: last.as_ref().map(|t| Version::new(t.version.to_string())),
+                    ..Refusing::of(Act::Publish, ask.at)
+                };
+                let answer = recorded(
+                    seams.drive_store.as_ref(),
+                    unchanged(seams, &component, last),
+                    refusing,
+                );
+                (component, answer)
+            }
             Derived::Versioned(versioned) => {
                 let refusing = Refusing {
                     branch: Some(ask.branch.clone()),
@@ -309,6 +318,42 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
         rooted,
         policy,
         components,
+    })
+}
+
+/// `component` answered unchanged since `last`, the tag whose revision
+/// the landing leaves its paths as, once the store holds that tag's
+/// version, under its name or, as a publish before version names carried
+/// their component named it, under the bare tag. A tag whose version the
+/// store does not hold, its publish stopped after its claim, refuses the
+/// component [`Why::Unpublished`] naming the tag and its revision: the
+/// name is never claimed again at another revision, and never passed
+/// over in silence
+/// (a-components-paths-hold-every-file-its-release-is-built-from,
+/// a-gate-check-fails-what-it-cannot-read). Any other answer of the
+/// store is the component's.
+fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> SeamResult<Published> {
+    if let Some(tag) = &last {
+        let held = |name| match seams.store.resolve(&name) {
+            Ok(_) => Ok(true),
+            Err(SeamError::Absent(_)) => Ok(false),
+            Err(not) => Err(not),
+        };
+        let bare = version_name(&ComponentName::new(REPOSITORY), &tag.name);
+        if !held(version_name(component, &tag.name))? && !held(bare)? {
+            return Err(SeamError::refused(
+                &bound(Seam::Store),
+                Why::Unpublished {
+                    name: tag.name.clone(),
+                    revision: tag.revision.clone(),
+                },
+                None,
+            ));
+        }
+    }
+    Ok(Published::Unchanged {
+        component: component.clone(),
+        last: last.map(|t| t.name),
     })
 }
 

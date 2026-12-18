@@ -450,7 +450,14 @@ impl World {
     /// `main`, every output built and passing there: a revision a later
     /// version is published from.
     pub fn next(&self, subject: &str) -> Revision {
-        let revision = self.repo.touch(subject, &["crates/lib"]);
+        self.next_touching(subject, &["crates/lib"])
+    }
+
+    /// One commit more with the message `subject` changing one file under
+    /// each of `paths`, landed on `main`, every output built and passing
+    /// there.
+    pub fn next_touching(&self, subject: &str, paths: &[&str]) -> Revision {
+        let revision = self.repo.touch(subject, paths);
         self.fakes.landing.land(&self.main, &revision);
         for o in ["lib-pack", "lib-docs", "site"] {
             self.fakes.build.made(

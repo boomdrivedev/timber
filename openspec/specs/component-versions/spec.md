@@ -47,6 +47,31 @@ paths SHALL not version it (22, 123).
 - **WHEN** a second component has a later tag under its own prefix
 - **THEN** the first component's version is derived from its own prefix's tags alone
 
+### Requirement: A landing that leaves a component as its newest tag holds it makes no version
+
+When commits since a component's last release tag touch its paths, and
+the landed revision holds every file its paths match as the revision of
+its newest tag holds it, the component SHALL get no version, derived
+unchanged since that tag: the highest by precedence of its tags below
+the landed revision, a release or a prerelease. No name a tag holds is
+derived again at another revision
+(`a-components-paths-hold-every-file-its-release-is-built-from`).
+
+#### Scenario: A landing after a prerelease that changes none of its paths
+
+- **WHEN** a component's last release tag is at 1.2.3, its newest tag is the prerelease 1.2.4-pre.1, and the one commit after it touches another component's paths alone
+- **THEN** the component gets no version, derived unchanged since 1.2.4-pre.1
+
+#### Scenario: A change undone before the landing
+
+- **WHEN** a commit after a component's newest tag changes a file under its paths, and a later commit restores the file
+- **THEN** the component gets no version, derived unchanged since that tag
+
+#### Scenario: A landing after a prerelease that changes its paths
+
+- **WHEN** a component's last release tag is at 1.2.3, its newest tag is the prerelease 1.2.4-pre.1, and a housekeeping commit after it touches its paths
+- **THEN** the version is the prerelease 1.2.4-pre.2, numbered by both commits since the last release tag
+
 ### Requirement: A feature or a fix makes a release, anything else a prerelease
 
 When a commit the rule runs over is a feature, a fix or a breaking
@@ -103,14 +128,21 @@ revision derives the version the first claimed (18, 21).
 ### Requirement: A publish versions the components a landing touched
 
 The core SHALL answer, for a landed revision, every component a commit
-since that component's last release tag touched. A commit under a path
-two components name SHALL version both, and a component no such commit
-touched SHALL get no version, index or move (124, S15).
+since that component's last release tag touched: its version, or
+unchanged since its newest tag where the landing leaves its paths as
+that tag's revision holds them. A commit under a path two components
+name SHALL touch both, and a component no such commit touched SHALL get
+no version, index or move (124, S15).
 
 #### Scenario: A landing that touches one component
 
 - **WHEN** a repository declares two components and the commits since their last tags touch only the first's paths
 - **THEN** only the first component is answered, its version derived from its own tags under its own prefix, and the second gets no version
+
+#### Scenario: A touched component unchanged since its newest tag
+
+- **WHEN** a repository declares two components, the first took a prerelease since its last release tag, and the one commit after that prerelease touches only the second's paths
+- **THEN** both components are answered: the first unchanged since its prerelease, and the second with its version
 
 #### Scenario: A path two components name
 

@@ -5,6 +5,7 @@
 //! the-version-is-derived-and-claimed-before-anything-is-packed,
 //! a-version-belongs-to-a-declared-component,
 //! a-version-is-derived-for-one-declared-component,
+//! a-components-paths-hold-every-file-its-release-is-built-from,
 //! a-name-moves-only-from-the-digest-it-is-expected-at). Nothing here
 //! takes the build seam: the build never learns the version.
 
@@ -53,12 +54,18 @@ pub struct Versioned {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Derived {
     Versioned(Versioned),
-    /// No commit since the component's last release tag touched its
-    /// paths, so it gets no new version
-    /// (a-version-is-derived-for-one-declared-component).
+    /// The landing leaves every path of the component as `last`'s
+    /// revision holds it, so it gets no new version
+    /// (a-version-is-derived-for-one-declared-component,
+    /// a-components-paths-hold-every-file-its-release-is-built-from):
+    /// either no commit since the component's last release tag touched
+    /// its paths, `touched` false and `last` that tag; or commits since
+    /// it did, `touched` true, and none since its newest tag, a release
+    /// or a prerelease, changed them, `last` that newest tag.
     Unchanged {
         component: ComponentName,
         last: Option<Tag>,
+        touched: bool,
     },
 }
 
@@ -83,10 +90,15 @@ fn highest<'a>(tags: impl Iterator<Item = &'a Tag>) -> Option<&'a Tag> {
 /// the component's paths are read first, and the version keeps them
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool). Then, in
 /// order: a tag carrying the component's prefix at the revision itself
-/// gives its version; otherwise those commits decide it, none giving no
-/// version, a feature, a fix or a breaking change a release by [`bump`],
-/// and anything else a prerelease of the next patch numbered by how many
-/// there are.
+/// gives its version; no such commit gives no version; a landing that
+/// leaves every path of the component as the revision of its newest tag
+/// below it holds it, a release or a prerelease by precedence, gives no
+/// version, so a name a tag holds is never derived again at another
+/// revision
+/// (a-components-paths-hold-every-file-its-release-is-built-from);
+/// otherwise those commits decide it, a feature, a fix or a breaking
+/// change a release by [`bump`], and anything else a prerelease of the
+/// next patch numbered by how many there are.
 pub fn derive(
     history: &History,
     landed: &Landed,
@@ -122,7 +134,18 @@ pub fn derive(
         return Ok(Derived::Unchanged {
             component: component.name.clone(),
             last,
+            touched: false,
         });
+    }
+
+    if let Some(newest) = highest(before.iter().copied()) {
+        if !history.changes(&newest.revision, &revision, &component.paths)? {
+            return Ok(Derived::Unchanged {
+                component: component.name.clone(),
+                last: Some(newest.clone()),
+                touched: true,
+            });
+        }
     }
 
     let (version, kind) = if since.iter().any(releases) {
@@ -256,18 +279,23 @@ fn bump(rule: &VersionRule, last: &Version, since: &[Commit]) -> Result<Version,
 }
 
 /// Every component the landed revision touched since its last release
-/// tag, each with its version; a commit under a path two components name
-/// versions both, and a component no such commit touched is not answered
+/// tag, in the order the policy declares them, each with what the rule
+/// derives: its version, or unchanged since its newest tag where the
+/// landing leaves its paths as that tag's revision holds them
+/// (a-components-paths-hold-every-file-its-release-is-built-from). A
+/// commit under a path two components name touches both, and a component
+/// no such commit touched is not answered
 /// (a-version-is-derived-for-one-declared-component).
 pub fn touched(
     history: &History,
     landed: &Landed,
     declared: &Declarations,
-) -> SeamResult<Vec<Versioned>> {
+) -> SeamResult<Vec<Derived>> {
     let mut touched = Vec::new();
     for component in &declared.components {
-        if let Derived::Versioned(v) = derive(history, landed, &declared.rule, component)? {
-            touched.push(v);
+        match derive(history, landed, &declared.rule, component)? {
+            Derived::Unchanged { touched: false, .. } => {}
+            derived => touched.push(derived),
         }
     }
     Ok(touched)

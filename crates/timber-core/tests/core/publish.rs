@@ -19,8 +19,8 @@ use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
     Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
     NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
-    Required, RequiredClaim, Requirement, Response, Seam, SeamError, SeamResult, SignerId, Source,
-    Store, Upstream, Version, Why,
+    Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
+    SignerId, Source, Store, Upstream, Version, Why,
 };
 use timber_seams::{
     AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation, InstallationName,
@@ -1500,4 +1500,146 @@ fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
         }]
     );
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
+}
+
+// Requirement: A landing that leaves a component as its newest tag holds it makes no version
+
+/// The world whose head is a housekeeping commit on `lib`, published as
+/// `lib`'s prerelease `0.1.1-pre.1`, its name claimed at the head.
+fn prereleased() -> World {
+    let world = World::with_head(world::POLICY, "chore: lib's build");
+    match world.publish_one(&world.ask()).unwrap() {
+        Published::Version { tag, revision, .. } => {
+            assert_eq!((tag.as_str(), &revision), ("lib-v0.1.1-pre.1", &world.head));
+        }
+        other => panic!("lib was not versioned: {other:?}"),
+    }
+    world
+}
+
+/// What a publish of `revision` answered, each component by its name.
+fn answered_at(world: &World, revision: &Revision) -> Vec<(String, SeamResult<Published>)> {
+    let ask = Ask {
+        revision: revision.clone(),
+        ..world.ask()
+    };
+    world
+        .publish(&ask)
+        .expect("the publish answered")
+        .components
+        .into_iter()
+        .map(|(component, answer)| (component.to_string(), answer))
+        .collect()
+}
+
+/// The tag a component's answer names as its version.
+fn tag_of(answer: &SeamResult<Published>) -> &str {
+    match answer {
+        Ok(Published::Version { tag, .. }) => tag,
+        other => panic!("not versioned: {other:?}"),
+    }
+}
+
+/// A landing after `lib`'s prerelease that changes none of `lib`'s paths
+/// makes no version of it, says it is unchanged since that prerelease,
+/// claims no name, and goes on to version `web`, whose paths it changed;
+/// before, it derived `lib-v0.1.1-pre.1` again and the history refused
+/// the name (a-components-paths-hold-every-file-its-release-is-built-from).
+#[test]
+fn a_landing_that_leaves_a_component_as_its_newest_version_makes_none_of_it_and_goes_on() {
+    let world = prereleased();
+    let site = world.next_touching("docs: the site", &["site"]);
+    let lib_tags = world.repo.tags(Some("lib-v*"));
+
+    let answered = answered_at(&world, &site);
+    let names: Vec<&str> = answered.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(names, ["lib", "web"]);
+    assert_eq!(
+        answered[0].1,
+        Ok(Published::Unchanged {
+            component: ComponentName::new("lib"),
+            last: Some("lib-v0.1.1-pre.1".into()),
+        })
+    );
+    assert_eq!(tag_of(&answered[1].1), "web-v0.1.1-pre.1");
+    assert_eq!(
+        world.repo.tags(Some("lib-v*")),
+        lib_tags,
+        "lib's tags moved"
+    );
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+
+    // The one component asked for is answered the same.
+    let lib = world
+        .publish_one(&Ask {
+            revision: site.clone(),
+            ..world.ask_for("lib")
+        })
+        .unwrap();
+    assert_eq!(&Ok(lib), &answered[0].1);
+}
+
+/// A landing that changes none of `lib`'s paths since its newest tag,
+/// whose version the store does not hold because the publish at the tag
+/// stopped after its claim, refuses `lib` naming the tag and its
+/// revision, records the refusal, claims no name, and goes on to version
+/// `web` (a-gate-check-fails-what-it-cannot-read).
+#[test]
+fn a_newest_tag_whose_version_the_store_lacks_refuses_the_component_naming_it() {
+    let world = World::with_head(world::POLICY, "chore: lib's build");
+    world.repo.tag("lib-v0.1.1-pre.1", &world.head);
+    let site = world.next_touching("docs: the site", &["site"]);
+    let lib_tags = world.repo.tags(Some("lib-v*"));
+
+    let answered = answered_at(&world, &site);
+    let names: Vec<&str> = answered.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(names, ["lib", "web"]);
+    let words = answered[0].1.as_ref().unwrap_err().to_string();
+    let refusal = refused(answered[0].1.clone());
+    assert_eq!(
+        refusal.why,
+        Why::Unpublished {
+            name: "lib-v0.1.1-pre.1".into(),
+            revision: world.head.clone(),
+        }
+    );
+    assert!(words.contains("lib-v0.1.1-pre.1"), "{words}");
+    assert!(words.contains(world.head.as_str()), "{words}");
+    assert_eq!(tag_of(&answered[1].1), "web-v0.1.1-pre.1");
+    assert_eq!(
+        world.repo.tags(Some("lib-v*")),
+        lib_tags,
+        "lib's tags moved"
+    );
+
+    let recorded = world.fakes.drive_store.refusals_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].component, Some(ComponentName::new("lib")));
+    assert_eq!(recorded[0].version, Some(Version::new("0.1.1-pre.1")));
+    assert_eq!(recorded[0].revision.as_ref(), Some(&site));
+    assert_eq!(recorded[0].words, words);
+
+    // A publish of the tag's revision finishes the version, and the
+    // landing after it is then unchanged since it.
+    assert_eq!(tag_of(&world.publish_one(&world.ask())), "lib-v0.1.1-pre.1");
+    let lib = world
+        .publish_one(&Ask {
+            revision: site.clone(),
+            ..world.ask_for("lib")
+        })
+        .unwrap();
+    assert!(matches!(lib, Published::Unchanged { .. }), "{lib:?}");
+}
+
+/// A landing after `lib`'s prerelease that changes `lib`'s paths takes
+/// the next name, numbered by every commit on them since the last
+/// release.
+#[test]
+fn a_landing_that_changes_a_component_after_its_prerelease_takes_the_next_name() {
+    let world = prereleased();
+    let again = world.next("chore: lib again");
+    let answered = answered_at(&world, &again);
+    let names: Vec<&str> = answered.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(names, ["lib"]);
+    assert_eq!(tag_of(&answered[0].1), "lib-v0.1.1-pre.2");
 }
