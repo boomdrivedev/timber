@@ -16,7 +16,7 @@ and `mains-ci-job-runs-timber-follow-after-its-publish@5271b38ab406`.
 ## 2. The change
 
 - [x] 2.1 Validate the change. Check: `devenv shell -- openspec validate the-release-check-reads-a-publish-by-timbers-action --strict` and `devenv shell -- moon run root:changes`.
-- [ ] 2.2 Archive the change with `openspec archive the-release-check-reads-a-publish-by-timbers-action`. Check: `devenv shell -- moon run root:specs`.
+- [x] 2.2 Archive the change with `openspec archive the-release-check-reads-a-publish-by-timbers-action`. Check: `devenv shell -- moon run root:specs`.
 
 ## 3. The gate
 
