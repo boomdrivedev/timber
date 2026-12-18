@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-github-release-is-an-adapter-definition",
+  "log": "sluice/log@1",
+  "base": "2de24894639e2739bdb1186ef14d8736f597feee",
+  "verified": true,
+  "covered_by": {
+    "at": "2de24894639e2739bdb1186ef14d8736f597feee",
+    "result": "passed",
+    "ran": 3,
+    "replayed": 17
+  },
+  "window": 2,
+  "next_place": 4,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "2de24894639e2739bdb1186ef14d8736f597feee",
+  "made_from": "main",
+  "kept": "2026-12-18T03:36:25Z"
+}

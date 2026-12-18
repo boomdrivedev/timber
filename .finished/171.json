@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 171,
+  "branch": "bolt/timbers-github-release-is-an-adapter-definition",
+  "head": "b69dd76d6005902e5798938f8fad0b1fb5c48462",
+  "from": {
+    "agent": "change/the-github-release-target-is-an-adapter-definition",
+    "worktree": "change/the-github-release-target-is-an-adapter-definition",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--the-github-release-target-is-an-adapter-definition",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T02:20:54Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6a9c002fbd4eb9bd86abc86895ca7930016dbc74",
+    "on": "2cbefacf69bf5b0f71e332176a7959033b579345",
+    "submissions": [
+      171
+    ]
+  },
+  "result": "passed",
+  "landed_as": "431bc4eb9c0551436cc198c4a140335832766578",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 164000,
+  "span": "00-0715053f205e9e7a4907e09f1f49c780-4722418240ea916d-01"
+}

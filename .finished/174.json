@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 174,
+  "branch": "bolt/timbers-github-release-is-an-adapter-definition",
+  "head": "dce435d23fa2868ca7846a164cf44a6bdb57d5fb",
+  "from": {
+    "agent": "fix/timbers-github-release-is-an-adapter-definition--a-hosts-definition-names-every-role",
+    "worktree": "fix/timbers-github-release-is-an-adapter-definition--a-hosts-definition-names-every-role",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timbers-github-release-is-an-adapter-definition--a-hosts-definition-names-every-role",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T03:30:13Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "21c6ff672cd5527f8e25c5014ab491565a1af386",
+    "on": "431bc4eb9c0551436cc198c4a140335832766578",
+    "submissions": [
+      174
+    ]
+  },
+  "result": "passed",
+  "landed_as": "44334ebf5ba6e34ed8f450a7a94e662149ef0b06",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 133000,
+  "span": "00-a2db89d5cbf47b2aa9671a0e01140492-22559290dd26f866-01"
+}
