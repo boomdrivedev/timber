@@ -19,9 +19,9 @@ use timber_core::{
 };
 use timber_seams::{
     Approvers, AskedOf, Audience, Branch, BuildTask, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, ComponentName, Declarations, Ecosystem, Envelope, Link, Made, NamedSigner, Outcome,
-    OutputName, Ran, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Signer,
-    SignerId, Source, Store, Verdict, Why, REPOSITORY_COMPONENT,
+    ClaimKind, Component, ComponentName, Declarations, Ecosystem, Envelope, Link, Made,
+    NamedSigner, Outcome, OutputName, Ran, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult, Seams, Signer, SignerId, Source, Store, Verdict, Why, REPOSITORY_COMPONENT,
 };
 
 use super::fixtures::{SLUICE_ARM64, SLUICE_X64};
@@ -89,6 +89,41 @@ fn sluices_archives() -> Declarations {
             .collect(),
     );
     declared
+}
+
+/// sluice's site, its own component since 4e7aaee: one archive, made by
+/// its own task.
+const SITE: (&str, &str) = ("site.tar.gz", "site:archive");
+
+/// sluice's two components as its policy file declares them at 4e7aaee:
+/// the archives' component, the repository's as the world published it,
+/// and `site`, whose archive the site's task makes. The pool's signer
+/// claims the verdict of all three tasks there ([`sluices_forge`]).
+fn sluices_two_components() -> Declarations {
+    let mut declared = sluices_archives();
+    let site = ComponentName::new("site");
+    let output = OutputName::new(SITE.0);
+    declared.components.push(Component {
+        name: site.clone(),
+        outputs: vec![output.clone()],
+        paths: vec!["site/**".into()],
+        prefix: "site-v".into(),
+    });
+    declared
+        .tasks
+        .insert(output.clone(), BuildTask::new(SITE.1));
+    declared
+        .projections
+        .insert(site, BTreeMap::from([(output, Ecosystem::new(FILE))]));
+    declared
+}
+
+/// The pool's signer as sluice's policy lists it at 4e7aaee, claiming
+/// the site's task's verdict beside the archives'.
+fn sluices_forge() -> NamedSigner {
+    let mut forge = forge();
+    forge.checks.push(Check::new(SITE.1));
+    forge
 }
 
 /// The pool's verdict of `task`, which each version requires.
@@ -174,9 +209,16 @@ fn published(world: &FakeWorld, seams: &Seams) -> Published {
     answered.remove(0).1.expect("the version published")
 }
 
-/// `beta`'s answer to the policy's move on `version`.
-fn followed(world: &FakeWorld, seams: &Seams, version: &str) -> SeamResult<After> {
-    let mut answered = follow_publish(seams, &world.history(), &world.follow_ask(version, None))
+/// `beta`'s answer to the policy's move on `version` of `component`, or
+/// of the one component.
+fn followed(
+    world: &FakeWorld,
+    seams: &Seams,
+    version: &str,
+    component: Option<&str>,
+) -> SeamResult<After> {
+    let ask = world.follow_ask(version, component);
+    let mut answered = follow_publish(seams, &world.history(), &ask)
         .expect("the policy's move")
         .channels;
     assert_eq!(answered.len(), 1, "{answered:?}");
@@ -330,7 +372,7 @@ fn a_version_whose_archives_carry_no_verdict_is_refused_naming_the_archive_and_t
         panic!("the head is a new version")
     };
     assert!(provenance_on(&world, &artifacts[0]).carried.is_empty());
-    let refusal = match followed(&world, &seams, version.as_str()) {
+    let refusal = match followed(&world, &seams, version.as_str(), None) {
         Err(SeamError::Refused(refusal)) => refusal,
         other => panic!("beta was not refused: {other:?}"),
     };
@@ -373,7 +415,7 @@ fn beta_counts_each_archives_own_verdict_and_takes_sluices_version() {
         panic!("the head is a new version")
     };
     let Ok(After::Promoted(Promoted::Moved { to, policy, .. })) =
-        followed(&world, &seams, version.as_str())
+        followed(&world, &seams, version.as_str(), None)
     else {
         panic!("beta did not move")
     };
@@ -404,6 +446,42 @@ fn beta_counts_each_archives_own_verdict_and_takes_sluices_version() {
     }
 }
 
+// Requirement: A verdict of another component's task is asked of no
+// artifact
+
+/// The archives of sluice 0.135.0's landing move to `beta` under sluice's
+/// two components, whose `[acceptance]` requires the pool's verdict of
+/// the site's task beside each archive's: the site is another
+/// component's output, so that verdict is asked of no archive. Run
+/// 50249723410 refused sluice 1.1.0 wanting it
+/// (the-policy-names-the-artifacts-each-claim-is-asked-of).
+#[test]
+fn beta_takes_sluices_archives_asking_them_no_verdict_of_the_sites_task() {
+    let verdicts = landed_verdicts();
+    let world = sluices_landing(&verdicts, vec![mains_provenance()]);
+    let seams = seams(&world);
+    let Published::Version { version, index, .. } = published(&world, &seams) else {
+        panic!("the head is a new version")
+    };
+    world.fakes.policy.declares(sluices_two_components());
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: std::iter::once(mains_provenance())
+                .chain([X64.1, ARM64.1, SITE.1].map(|task| RequiredClaim {
+                    signers: vec![sluices_forge()],
+                    ..verdict_of(task)
+                }))
+                .collect(),
+        },
+    );
+    let followed = followed(&world, &seams, version.as_str(), Some(REPOSITORY_COMPONENT));
+    let Ok(After::Promoted(Promoted::Moved { to, .. })) = followed else {
+        panic!("beta did not move: {followed:?}")
+    };
+    assert_eq!(to.index, index);
+}
+
 /// A policy that asks no provenance tells no archive's output, so each
 /// built artifact, the notes among them, is asked every verdict, as the
 /// stricter reading: the first archive lacks the other's.
@@ -418,7 +496,7 @@ fn with_no_provenance_asked_each_archive_is_asked_every_verdict() {
     else {
         panic!("the head is a new version")
     };
-    let refusal = match followed(&world, &seams, version.as_str()) {
+    let refusal = match followed(&world, &seams, version.as_str(), None) {
         Err(SeamError::Refused(refusal)) => refusal,
         other => panic!("beta was not refused: {other:?}"),
     };
