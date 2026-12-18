@@ -858,6 +858,113 @@ fn a_told_outputs_verdict_counts_only_in_the_provenances_that_told_it() {
     assert_eq!(why, WhyWanting::Missing);
 }
 
+// Requirement: A verdict of another component's task is asked of no
+// artifact
+
+/// The world in sluice's shape: `lib`'s two outputs stand for sluice's
+/// two archives and `web`'s `site` for its site, each made by its own
+/// task. Its head grows the site too, so one publish makes a version of
+/// each, every output carrying its own task's verdict; each version
+/// requires the host's provenance and the verdict of all three tasks, as
+/// sluice's `[acceptance]` does. Its versions, `lib`'s first.
+fn both_published() -> (World, Vec<Published>) {
+    let mut world = World::new();
+    world.head = world.repo.touch("feat: the site grows", &["site"]);
+    world.fakes = world.fakes_alike();
+    let outputs = ["lib-pack", "lib-docs", "site"];
+    world.tasks_passed(&outputs);
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![
+                provenance(),
+                task_verdict("lib-pack:make"),
+                task_verdict("lib-docs:make"),
+                task_verdict("site:make"),
+            ],
+        },
+    );
+    world.pushed(&outputs);
+    let publish = world.publish(&world.ask()).expect("the publish answered");
+    let names: Vec<&str> = publish.components.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(names, ["lib", "web"]);
+    let published = publish
+        .components
+        .into_iter()
+        .map(|(_, p)| p.expect("the version published"))
+        .collect();
+    (world, published)
+}
+
+/// Version 0.2.0 of `component` judged under the channel's `required`
+/// at the branch's landed head.
+fn count_of(world: &World, component: &str, required: &Required) -> Count {
+    let seams = world.fakes.seams();
+    let history = world.history();
+    let head = history.head(&world.main).unwrap();
+    let at_head = Landed::check(seams.landing.as_ref(), &world.main, &head).unwrap();
+    let component = world
+        .declared
+        .components
+        .iter()
+        .find(|c| c.name == ComponentName::new(component))
+        .cloned()
+        .unwrap();
+    let asked = Asked {
+        branch: &world.main,
+        at_head: &at_head,
+        component: &component,
+        subject: &named_version("0.2.0"),
+        counted: &[],
+        at: timber_fakes::NOW,
+        acted: false,
+    };
+    check::judge(&seams, &history, &asked, required)
+        .expect("the check answered")
+        .1
+}
+
+/// A verdict whose check is a task the policy names for another
+/// component's output alone is asked of no artifact of the version: the
+/// archives' version, whose artifacts carry their own tasks' verdicts,
+/// is counted without `site:make`'s, and the site's version without
+/// either archive's. Before, the archives' version was refused wanting
+/// `site:make`'s, as run 50249723410 refused sluice 1.1.0 wanting
+/// `site:archive`'s.
+#[test]
+fn each_components_version_is_asked_its_own_tasks_verdicts_alone() {
+    let (world, _) = both_published();
+    for component in ["lib", "web"] {
+        let counted = count_of(&world, component, &channel(vec![]));
+        assert!(
+            matches!(counted, Count::Counted { .. }),
+            "{component}: {counted:?}"
+        );
+    }
+}
+
+/// The fail-closed rule holds across components: `lib-pack`'s archive,
+/// whose second provenance of the host's names `web`'s `site`, is told
+/// as no output of `lib`, so it is asked every verdict of `lib`'s tasks
+/// and lacks `lib-docs:make`'s.
+#[test]
+fn an_archive_told_as_no_output_of_its_component_is_asked_every_verdict() {
+    let (world, published) = both_published();
+    let all = artifacts(&published[0]);
+    provenance_again(
+        &world,
+        &all[0],
+        &all[0],
+        HOST,
+        ("site", build_of("lib-pack", &world.head)),
+        vec![],
+    );
+    let (artifact, claim, why) = wanting(count_of(&world, "lib", &channel(vec![])));
+    assert_eq!(artifact, all[0]);
+    assert_eq!(claim, task_verdict("lib-docs:make"));
+    assert_eq!(why, WhyWanting::Missing);
+}
+
 // Requirement: A version is counted or refused whole
 
 #[test]

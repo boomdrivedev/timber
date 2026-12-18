@@ -837,12 +837,13 @@ report, a move back or a failed apply another host recorded
 ### Requirement: A verdict of an output's task is asked of that output's artifact alone
 
 A check SHALL tell an artifact's output where each counted provenance
-of it that names a build names that one output (29). A required verdict
-whose check is the task the policy names for outputs SHALL be asked of
-their artifacts and of each built artifact told as no output it
-declares; where one of them has no artifact told as it, of each built
-artifact. It SHALL count for a told artifact only in the provenances
-that told it (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+of it naming a build names that one output (29). A required verdict
+whose check is the task the policy names for the version's outputs
+SHALL be asked of their artifacts and of each built artifact told as no
+output it declares; where one of them has no artifact told as it, of
+each built artifact. It SHALL count for a told artifact only in the
+provenances that told it
+(`the-policy-names-the-artifacts-each-claim-is-asked-of`).
 
 #### Scenario: Each output's own task
 
@@ -883,3 +884,32 @@ that told it (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
 
 - **WHEN** sluice 0.135.0's landing is published from its two pool records and followed, and the claims each version requires are main's provenance and the verdict of each Linux archive's task from `forge`
 - **THEN** `beta` moves to the version's index, both verdicts among the claims that satisfied the policy
+
+### Requirement: A verdict of another component's task is asked of no artifact
+
+A required verdict whose check is a task the policy names for outputs
+of other components alone SHALL be asked of no artifact of the version,
+none of which is such an output's artifact. A built artifact told as no
+output of its own component SHALL still be asked every verdict of its
+component's tasks
+(`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+
+#### Scenario: A task of another component's output
+
+- **WHEN** one landing publishes a version of `lib` and of `web`, each output carrying its own task's verdict, and the claims each version requires are provenance from `host` and the verdicts of `lib-pack:make`, `lib-docs:make` and `site:make`
+- **THEN** each version is counted, `lib`'s asked no verdict of `site:make` and `web`'s none of `lib`'s tasks
+
+#### Scenario: An archive told as another component's output
+
+- **WHEN** `lib-pack`'s artifact of that version of `lib` carries a second provenance from `host` that names `web`'s `site` and carries no verdict
+- **THEN** the move is refused naming `lib-pack`'s artifact and the verdict of `lib-docs:make`
+
+#### Scenario: sluice's archives under its two components
+
+- **WHEN** sluice 0.135.0's landing is published from its two pool records and followed under sluice's policy at 4e7aaee, which declares `site` a component whose `site.tar.gz` `site:archive` makes, and the claims each version requires are main's provenance and the verdicts of both archives' tasks and of `site:archive` from `forge`
+- **THEN** `beta` moves to the version's index, no archive asked the verdict of `site:archive`
+
+#### Scenario: timber's own policy
+
+- **WHEN** a landing that grows timber and its site is published under timber's own `.config/timber.toml`, each output carrying `forge`'s verdict of its own task, and each version is followed
+- **THEN** each component's `beta` moves, `timber`'s version asked no verdict of `site:release` and the site's none of either archive's task

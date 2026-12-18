@@ -1113,7 +1113,12 @@ named the output. A built artifact whose counted provenances name no
 output the component declares, none, one it does not list, or two that
 differ, is asked every such verdict. Where an output of the task has no
 artifact told as it, as where `[acceptance]` asks no provenance, the
-verdict is asked of every built artifact. A policy that requires each
+verdict is asked of every built artifact. A verdict whose check is a
+task that `[build.outputs]` names for outputs of other components alone
+is asked of no artifact of the version: where `[acceptance]` requires
+the site's task's verdict beside each archive's, the archives' version
+is asked none of the site's, and the site's version none of the
+archives'. A policy that requires each
 output's task verdict therefore requires the publisher's provenance
 too:
 
