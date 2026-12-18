@@ -2532,8 +2532,8 @@ fn the_keeping_time_is_the_files_or_else_the_givens() {
 // timber's release is stuck
 
 /// The commit of timber's action that names timber's fix build
-/// `timber-2cbefac`.
-const FIX_BUILD: &str = "ac1f56638787cfcb935fb41984584ae95ca201f5";
+/// `timber-07afabc`.
+const FIX_BUILD: &str = "fabbb83656819180dfba44bc2a50f23e4aa0e7ed";
 
 /// `[workflow] action` is the commit the file names by its full hash,
 /// and none where the file names no `[workflow]`
