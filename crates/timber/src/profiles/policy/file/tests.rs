@@ -2605,9 +2605,9 @@ const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
 /// it answers, and it declares the component `timber` with its two
 /// archives, each packed as `file` and made by its dist task, the bump
 /// keys it names read, the installation `github` on
-/// `stable`, applied by GitHub Actions through the target
-/// `github_release`, and `beta` and `stable` as given
-/// (timbers-own-github-release-follows-its-stable). The publish runs a
+/// `beta`, applied by GitHub Actions through the target
+/// `github_release`, and `beta` and `stable` as given (the change
+/// timbers-github-release-follows-beta). The publish runs a
 /// released timber, and this holds the tree's timber to the same file, so
 /// a key that timber refuses fails before it lands.
 #[test]
@@ -2663,7 +2663,7 @@ fn timbers_own_policy_reads() {
     let mut github = installation(
         Some("timber"),
         "github",
-        "stable",
+        "beta",
         false,
         &[],
         Some((
