@@ -24,4 +24,4 @@ at 0.x alone, as design decision 1 says.
 
 ## 4. The gate
 
-- [ ] 4.1 Run the gate's layer over the change. Check: `sluice exec main`, which runs the `check-static` tasks the change affects.
+- [x] 4.1 Run the gate's layer over the change. Check: `sluice exec main`, which runs the `check-static` tasks the change affects. It ran at f324693 under main dea8677's gate, `check-fast` with it: every `check-static` task passed, and the `check-fast` tasks but `cli:test`. `cli:test` failed on the bindings snapshot `an-adapter-holding-a-key-it-does-not-hold.toml` alone, a test of #178 that main fixed at 7c8111575, and the branch merges with dea8677 with no conflict. The two archives refuse this host, as each is built on its own Linux system on timber's pool.
