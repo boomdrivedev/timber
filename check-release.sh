@@ -52,7 +52,10 @@
 #   runs, and how, the check reads nothing of;
 # - the installation `github` of timber is applied by GitHub Actions, to
 #   a GitHub release with the credential `timber-releases` whose assets
-#   are the archives, and follows the channel the releases spec names.
+#   are the archives, and follows beta, the channel the releases spec
+#   names (openspec/changes/timbers-github-release-follows-beta,
+#   design.md, decision 1, which departs from
+#   `timbers-own-github-release-follows-its-stable@839a27c286cc`).
 #
 # The TOML files are read by the nix devenv.nix pins, TIMBER_FLAKE_NIX,
 # offline and read-only against a dummy store, as nix/check.sh reads the
@@ -265,8 +268,8 @@ said "$scratch/signers"
 
 # The installation.
 github='.installations.timber.github'
-[ "$(of "$timber" "$github.channel // \"\"")" = stable ] ||
-  fail "installations.timber.github: follows $(of "$timber" "$github.channel // \"no channel\""), where it follows stable"
+[ "$(of "$timber" "$github.channel // \"\"")" = beta ] ||
+  fail "installations.timber.github: follows $(of "$timber" "$github.channel // \"no channel\""), where it follows beta"
 [ "$(of "$timber" "$github.runs.ci // \"\"")" = github-actions ] ||
   fail "installations.timber.github: is applied by $(of "$timber" "$github.runs.ci // \"nothing\""), where GitHub Actions applies it"
 [ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = timber-releases ] ||
