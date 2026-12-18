@@ -20,7 +20,7 @@ at 0.x alone, as design decision 1 says.
 ## 3. The change
 
 - [x] 3.1 Validate the change. Check: `devenv shell -- openspec validate a-major-0-component-never-reaches-1-by-itself --strict` and `devenv shell -- moon run root:changes`.
-- [ ] 3.2 Archive the change with `openspec archive a-major-0-component-never-reaches-1-by-itself`. Check: `devenv shell -- moon run root:specs`.
+- [x] 3.2 Archive the change with `openspec archive a-major-0-component-never-reaches-1-by-itself`. Check: `devenv shell -- moon run root:specs`.
 
 ## 4. The gate
 
