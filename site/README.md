@@ -1,14 +1,19 @@
 # The site
 
 timber's site at https://timber.dev, an
-[Astro](https://astro.build) site with [Starlight](https://starlight.astro.build),
-published by `.github/workflows/pages.yml` on every push to `main` that
-touches `site/` or the README.
+[Astro](https://astro.build) site with [Starlight](https://starlight.astro.build).
+It is the component `site` of timber's policy: `site:release` packs the
+pages into `site.tar.gz`, which main's gate builds on the pool, and
+timber's apply of the installation `live`, in `.github/workflows/timber.yml`,
+deploys each version that `beta` takes to the Worker `timber-site`
+through timber's `cloudflare_workers`. `wrangler.jsonc` names the Worker
+and its custom domain, `timber.dev`.
 
 ```sh
 devenv shell -- site-dev                      # http://localhost:4321/
 devenv shell -- moon run site:build           # dist/, with every internal link checked
 devenv shell -- moon run site:test            # the build's pages: address, links, no price
+devenv shell -- moon run site:release         # site.tar.gz, the archive timber publishes
 devenv shell -- moon run site:live            # what a reader of timber.dev gets; needs the network
 devenv shell -- bash -c 'cd site && bun run shots <dir>'   # screenshots, after a build
 ```

@@ -68,6 +68,42 @@ fn a_release_keeps_the_commits_since_the_last_release_touching_its_paths() {
     assert_eq!(v.since[0].message.trim_end(), "fix: a bug");
 }
 
+/// A repository whose `lib` was released at `version`, and whose next
+/// commit under `lib`'s paths is `message`: the version the given rule
+/// derives at that commit, the rule of a policy with no `[version]`.
+fn after(version: &str, message: &str) -> String {
+    let fixture = Fixture::new();
+    let repo = fixture.repo("repo");
+    let rev = repo.touch("feat: lib", &["crates/lib"]);
+    repo.tag(&format!("lib-v{version}"), &rev);
+    repo.touch(message, &["crates/lib"]);
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!(v.kind, Kind::Release);
+    v.version.as_str().to_string()
+}
+
+/// While the major version is 0, a breaking change bumps the minor
+/// version, from 0.0.x too, and no commit makes 1.0.0; from 1.0.0 it
+/// bumps the major version
+/// (a-breaking-change-bumps-the-minor-version-while-the-major-is-0).
+#[test]
+fn a_breaking_change_bumps_the_minor_version_while_the_major_is_0() {
+    assert_eq!(after("0.137.0", "feat!: a call that breaks"), "0.138.0");
+    assert_eq!(after("0.0.4", "refactor!: drop the old call"), "0.1.0");
+    assert_eq!(after("0.9.3", "fix!: a bug that breaks"), "0.10.0");
+    assert_eq!(after("1.0.1", "feat!: a call that breaks"), "2.0.0");
+}
+
+/// While the major version is 0, a feature bumps the minor version and a
+/// fix alone the patch version, as they do from 1.0.0
+/// (a-breaking-change-bumps-the-minor-version-while-the-major-is-0).
+#[test]
+fn a_feature_bumps_the_minor_version_and_a_fix_the_patch_while_the_major_is_0() {
+    assert_eq!(after("0.137.0", "feat: a call"), "0.138.0");
+    assert_eq!(after("0.0.4", "feat: a call"), "0.1.0");
+    assert_eq!(after("0.137.0", "fix: a bug"), "0.137.1");
+}
+
 #[test]
 fn a_tag_another_publisher_claimed_is_the_last_release() {
     let fixture = Fixture::new();
@@ -183,8 +219,9 @@ struct Expected {
 /// version is derived from; a tag of `lib` at the head is the version
 /// itself, a release over a prerelease; else no such commit is no
 /// version, a feature, a fix or a breaking change bumps the last release
-/// (or takes the initial version), and anything else is a prerelease of
-/// the next patch numbered by how many commits there are.
+/// (or takes the initial version), a breaking change the minor version
+/// while the major is 0, and anything else is a prerelease of the next
+/// patch numbered by how many commits there are.
 fn expected(
     steps: &[Step],
     revisions: &[Revision],
@@ -210,9 +247,10 @@ fn expected(
             Some((rule.initial.clone(), Kind::Release))
         }
         (None, Some((_, l, _))) if subjects.iter().any(|s| s.releases()) => {
-            let bumped = if subjects.iter().any(|s| matches!(s, Subject::Breaking)) {
+            let breaking = subjects.iter().any(|s| matches!(s, Subject::Breaking));
+            let bumped = if breaking && l.major > 0 {
                 Version::new(l.major + 1, 0, 0)
-            } else if subjects.iter().any(|s| matches!(s, Subject::Feature)) {
+            } else if breaking || subjects.iter().any(|s| matches!(s, Subject::Feature)) {
                 Version::new(l.major, l.minor + 1, 0)
             } else {
                 Version::new(l.major, l.minor, l.patch + 1)

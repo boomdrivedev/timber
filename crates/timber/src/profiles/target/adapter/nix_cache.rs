@@ -41,10 +41,10 @@ mod tests {
     use timber_fakes::FakeStore;
     use timber_seams::{
         ChannelId, ChannelName, ComponentName, CredentialName, Installation, InstallationName,
-        SeamError, SeamResult, Target,
+        RepositoryName, SeamError, SeamResult, Target,
     };
 
-    use super::super::definition::Handed;
+    use super::super::definition::{Handed, Typed};
     use super::super::tests::{git_at, publish, refused};
     use super::super::Adapter;
     use super::*;
@@ -117,6 +117,10 @@ mod tests {
         Adapter::new(
             definition,
             Path::new(CHECKOUT),
+            Ok(RepositoryName {
+                owner: "acme".into(),
+                name: "flake".into(),
+            }),
             Box::new(store.clone()),
             credentials,
         )
@@ -166,7 +170,10 @@ mod tests {
         let settings: Vec<&str> = nix_cache.settings.keys().map(String::as_str).collect();
         assert_eq!(settings, ["attic", "build", "cachix", "list"]);
         for optional in ["attic", "cachix"] {
-            assert_eq!(nix_cache.settings[optional].default.as_deref(), Some(""));
+            assert_eq!(
+                nix_cache.settings[optional].default,
+                Some(Typed::String(String::new()))
+            );
         }
         for required in ["build", "list"] {
             assert_eq!(nix_cache.settings[required].default, None);

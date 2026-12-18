@@ -1,0 +1,5 @@
+# A setting of a type the reader does not know.
+apply = [["flyctl", "scale", "count", "{{replicas}}"]]
+
+[settings]
+replicas = { type = "number" }

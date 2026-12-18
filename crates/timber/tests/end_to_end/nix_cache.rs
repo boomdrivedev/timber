@@ -49,8 +49,8 @@ use timber::profiles::target::adapter::{definition, nix_cache, Adapter};
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, IndexMeta, Installation,
-    InstallationName, Manifest, Output, OutputName, PackAt, Projection, Revision, Store, Target,
-    Verified, Version,
+    InstallationName, Manifest, Output, OutputName, PackAt, Projection, RepositoryName, Revision,
+    Store, Target, Verified, Version,
 };
 
 /// The server as the installation's attic configuration names it, and the
@@ -312,7 +312,8 @@ pub fn definition_over(bin: &Path) -> definition::Definition {
 }
 
 /// The target over timber's own `nix_cache` definition, its run finding
-/// `bin`'s programs first, in `checkout`, through `store`, with the host's
+/// `bin`'s programs first, in `checkout` of the repository `acme/flake`,
+/// which no run of the definition names, through `store`, with the host's
 /// `credentials`.
 pub fn adapter_over(
     bin: &Path,
@@ -320,7 +321,17 @@ pub fn adapter_over(
     store: Box<dyn Store>,
     credentials: &Credentials,
 ) -> Adapter {
-    Adapter::new(definition_over(bin), checkout, store, credentials)
+    let repository = RepositoryName {
+        owner: "acme".into(),
+        name: "flake".into(),
+    };
+    Adapter::new(
+        definition_over(bin),
+        checkout,
+        Ok(repository),
+        store,
+        credentials,
+    )
 }
 
 /// The fleet the test stands up: the server, its cache and its key, the

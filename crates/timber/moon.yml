@@ -101,7 +101,8 @@ tasks:
   # target's marker scripts run by the host's sh over stand-in clan and
   # Nix, and the git command's walk over a shared history that the
   # suite holds the fake to. No gate runs it: agents and people run it
-  # by hand, and every branch's gate requires check-static alone.
+  # by hand, and every branch's gate requires check-static and
+  # check-fast.
   #
   # Its key adds the herdr plugin's documents and the version of each
   # program its tests run: moon by .prototools, which pins the shell's
@@ -164,10 +165,10 @@ tasks:
   # own ID token, behind the `tools` feature; it refuses to run, naming
   # ACTIONS_ID_TOKEN_REQUEST_URL, where the job gives no ID token. Only a
   # GitHub Actions job holding the `id-token: write` permission gives one,
-  # so it runs outside the gate under a tag of its own, in
-  # .github/workflows/keyless.yml, which a person dispatches
-  # (no-gate-check-needs-a-persons-sign-in). Each run logs timber's own
-  # workflow identity in Sigstore's public log.
+  # so it runs outside the gate under a tag of its own, by hand, in such a
+  # job of the runner's own: timber's repository keeps the pool's and
+  # timber's workflows alone (no-gate-check-needs-a-persons-sign-in). Each
+  # run logs the job's workflow identity in Sigstore's public log.
   keyless:
     extends: 'end-to-end'
     script: 'cargo test -p timber --features tools --test end_to_end live::keyless_instance::'

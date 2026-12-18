@@ -108,6 +108,7 @@ fn attach(accounts: &Path, drive: &str) -> Attached {
         drives: vec![weir_attach::Drive {
             id: drive.into(),
             name: None,
+            stores: vec!["timber".into()],
         }],
         tools: Default::default(),
     };
@@ -236,7 +237,7 @@ impl DriveStoreRig for DriveRig {
     /// `host.toml` that names it at an origin its sync reaches with no
     /// key, and its sync's last failure is the words it answers with.
     fn unreachable(&self) -> String {
-        if self.drive.is_local() {
+        if super::open::is_local(&self.drive) {
             not_applicable(
                 "the drive local never syncs, so its store is always read from its source",
             );
@@ -458,6 +459,7 @@ fn a_store_is_read_from_its_source_only_while_its_sync_is_connected_with_nothing
             }),
             token_refusal: None,
             push_refusal: None,
+            last_answer: None,
         })
     };
     let id = "timber_d1";

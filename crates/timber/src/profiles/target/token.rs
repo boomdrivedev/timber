@@ -1,6 +1,7 @@
 //! A target's token, read here for every target whose tool takes a token
-//! only in a variable, and for every credential an adapter hands by value
-//! (a-targets-credential-is-a-file-the-host-names,
+//! only in a variable: every adapter whose definition hands its
+//! credentials by value, timber's own `github_release` and `nix_cache`
+//! among them (a-targets-credential-is-a-file-the-host-names,
 //! a-github-release-target-runs-gh-with-a-token-read-at-use,
 //! timber-keeps-no-credential). The host's bindings file's
 //! `[credentials]` names the path of the file holding each credential; a
@@ -53,7 +54,8 @@ pub struct Credential<'a> {
     /// The installation that names it, as the target names it:
     /// `installation github of flume`.
     pub of: &'a dyn fmt::Display,
-    /// What the token is handed to: `the github_release target hands gh`.
+    /// What the token is handed to: `the github_release adapter hands its
+    /// runs in GH_TOKEN`.
     pub hands: &'a str,
 }
 

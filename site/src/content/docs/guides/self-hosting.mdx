@@ -1464,7 +1464,16 @@ For each installation it names, timber's setup makes a GitHub {/* boom: allow en
 environment of the installation's name, and copies each credential the {/* boom: allow environment */}
 command names for it into that set's one secret, `TIMBER_CREDENTIALS`,
 a line `<name>=<value>` each. The step takes that secret as its one
-`credentials` input, and the file holds no line for any one credential.
+`credentials` input, and the file holds no line for any one credential
+but a GitHub release's. A `github_release` target releases in the
+repository's own GitHub, which the job's own token reaches with its
+`contents: write`, so its credential is no secret: the step gives it as
+a line `<name>=${{ github.token }}` after the secret's, and the command
+says so:
+
+```console
+  github: its TIMBER_CREDENTIALS holds no line, and timber-releases is the job's own token
+```
 
 Keep no repository's or organization's secret named
 `TIMBER_CREDENTIALS`: a push's job, which names no installation, would
