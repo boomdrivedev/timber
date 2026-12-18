@@ -140,7 +140,7 @@ impl Operation<'_> {
     /// every run, and, for an apply, the version's.
     fn values(&self, applying: Option<(&Applying<'_>, &str)>) -> BTreeMap<String, String> {
         let runs = self.runs;
-        let mut values = runs.table.settings.clone();
+        let mut values = runs.table.strings();
         let installation = runs.installation;
         values.insert(
             "component".into(),
