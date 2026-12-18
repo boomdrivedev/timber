@@ -192,12 +192,12 @@ named="A test job given the identity"
 fresh
 edit .github/workflows/ci.yml '
   { print }
-  $0 == "  fast:" { print "    permissions:"; print "      id-token: write" }
+  $0 == "  build:" { print "    permissions:"; print "      id-token: write" }
 '
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not fast: $out" \
-  says "$out" "release: fast: is granted id-token: write, which only publish is"
+expect "$named" "it names not build: $out" \
+  says "$out" "release: build: is granted id-token: write, which only publish is"
 
 named="A release that follows beta"
 fresh
