@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 205,
+  "branch": "bolt/timbers-nix-cache-is-an-adapter-definition",
+  "head": "285a39ae558884f27e6d342e1c59d4fdcb62ad13",
+  "from": {
+    "agent": "fix/timbers-nix-cache-is-an-adapter-definition-1",
+    "worktree": "fix/timbers-nix-cache-is-an-adapter-definition-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timbers-nix-cache-is-an-adapter-definition-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T07:48:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3a366ce83964b29ea03abdcff4df12244931c6da",
+    "on": "aff823d80df6a4b4168d480c1ac78c55b3c4172e",
+    "submissions": [
+      205
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4d9399849ff3a1c2cb957cb94dcf0d16a60c1919",
+  "drive": "local",
+  "under_test_ms": 162000,
+  "span": "00-74a860cd7583e20843b6b80a97f33fe1-dbcf157c48d2ad2c-01"
+}

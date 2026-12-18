@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 209,
+  "branch": "bolt/timbers-nix-cache-is-an-adapter-definition",
+  "head": "07afabcd01b4e71a53feb39128969599ee8be812",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T08:35:35Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "04fb140332e80905444e4f699b6e1bcc18c733a8",
+    "on": "4d9399849ff3a1c2cb957cb94dcf0d16a60c1919",
+    "submissions": [
+      209
+    ]
+  },
+  "result": "passed",
+  "landed_as": "441c54d89ba250f62406e0d704dcc104b95fb77c",
+  "under_test_ms": 250000,
+  "span": "00-b4a2459c0d26a7ae8b9ae75d713fd3bd-e2acd2dc09394dc1-01"
+}
