@@ -109,15 +109,16 @@ either (64, core.21).
 
 `cli:keyless`, tagged `check-keyless`, SHALL run the workflow identity
 signer's group against Sigstore's public-good instance with the job's
-own ID token, in a GitHub Actions job that a person dispatches by hand
-and that holds the `id-token: write` permission (core.38). Run where
-the job gives no ID token, it SHALL fail naming the setting it needs,
-and pass nothing it did not run. No gate SHALL run it.
+own ID token, in a GitHub Actions job that a person dispatches by hand,
+that holds the `id-token: write` permission, and that installs no Nix
+(core.38). Run where the job gives no ID token, it SHALL fail naming
+the setting it needs, and pass nothing it did not run. No gate SHALL
+run it.
 
 #### Scenario: The check in its job
 
 - **WHEN** a person dispatches the workflow `keyless` on timber's repository
-- **THEN** its one job runs `moon run cli:keyless` with the `id-token: write` permission, and the signer group passes signing as that job's workflow identity
+- **THEN** its one job takes Rust by rustup from `rust-toolchain.toml` and moon by proto from `.prototools`, installs no Nix, and runs `moon run cli:keyless` with the `id-token: write` permission, and the signer group passes signing as that job's workflow identity
 
 #### Scenario: The check on a host
 
