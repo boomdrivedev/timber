@@ -131,8 +131,8 @@ none in progress cancelled.
 
 #### Scenario: A test job given the identity
 
-- **WHEN** the `fast` job is granted `id-token: write`
-- **THEN** `root:release` fails, naming `fast`
+- **WHEN** the `build` job is granted `id-token: write`
+- **THEN** `root:release` fails, naming `build`
 
 ### Requirement: timber's GitHub release follows stable
 
