@@ -21,6 +21,7 @@
 //! reader as timber's own and the host's, and answers an [`Adapter`].
 
 pub mod alchemy;
+pub mod code;
 pub mod definition;
 pub mod runs;
 pub mod table;

@@ -28,6 +28,13 @@
 //! at = "/0/CreatedAt"
 //! ```
 //!
+//! A definition may name `code`, a code of timber's own that reads its
+//! system where one run does not say enough ([`super::code`]). It then
+//! names, under `runs`, each run that code asks for by its role, and no
+//! `apply` or `read`; a role run outside an apply names nothing of the
+//! version, and a placeholder its code fills with a list stands as a
+//! whole argument.
+//!
 //! Anything else, a key it does not hold or a key of another form, is the
 //! words that make the definition unreadable, naming its table, where it
 //! is written, and the key or the placeholder.
@@ -36,6 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::OutputName;
 
+use super::code::{self, Declared, Role, CODES};
 use super::table::{HOSTS, TIMBER};
 
 /// What timber gives every run, beside the settings: the installation's
@@ -63,7 +71,7 @@ pub const VERSION: [&str; 6] = ["index", "version", "tag", "files", "notes", "at
 const DEFAULTS: [&str; 2] = ["component", "installation"];
 
 /// The keys a definition holds.
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 11] = [
     "settings",
     "credentials",
     "credential",
@@ -73,6 +81,8 @@ const KEYS: [&str; 9] = [
     "folder",
     "apply",
     "read",
+    "code",
+    "runs",
 ];
 
 /// The keys a read holds.
@@ -225,9 +235,16 @@ pub struct Definition {
     pub credential: Option<String>,
     pub drop: Vec<String>,
     pub env: BTreeMap<String, String>,
+    /// The runs of its apply, in order; none where it names `code`.
     pub apply: Vec<Run>,
     pub settings: BTreeMap<String, Setting>,
     pub read: Option<Read>,
+    /// The name of timber's code it names, which reads what runs and
+    /// applies through `runs`, where it names one.
+    pub code: Option<String>,
+    /// Each run its code asks for, by its role; none where it names no
+    /// `code`.
+    pub runs: BTreeMap<String, Run>,
 }
 
 /// One piece of a string as a definition writes it: text as written, or
@@ -274,6 +291,10 @@ pub fn filled(text: &str, values: &BTreeMap<String, String>) -> Option<String> {
 /// may stand there.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
+    /// A run of its code's role: the settings, what timber gives every
+    /// run, what the code fills in the role, and, where the role runs in
+    /// an apply alone, the version.
+    Role(&'static Role),
     /// An apply's run or `env`: the settings, what timber gives every
     /// run, and the version.
     Apply,
@@ -568,6 +589,109 @@ impl Reader<'_> {
         }))
     }
 
+    /// The code of timber's own `value` names, where it names one.
+    fn code(&self, value: Option<&toml::Value>) -> Result<Option<&'static Declared>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let holds = format!(
+            "timber holds {}",
+            listed(CODES.into_iter().map(|code| code.name))
+        );
+        let toml::Value::String(name) = value else {
+            return Err(self.no(format!(
+                "names code, which is no string: code names a code of timber's own, and {holds}"
+            )));
+        };
+        code::declared(name).map(Some).ok_or_else(|| {
+            self.no(format!(
+                "names code = {name:?}, which is no code of timber's own: {holds}"
+            ))
+        })
+    }
+
+    /// Each run `value` names by its role, as `code` asks for them: every
+    /// role it asks for and no other, each one run.
+    fn roles(
+        &self,
+        value: Option<&toml::Value>,
+        code: &Declared,
+    ) -> Result<BTreeMap<String, Run>, String> {
+        let roles = || listed(code.roles.iter().map(|role| role.name));
+        let asks = || format!("the {} code asks for {}", code.name, roles());
+        let Some(value) = value else {
+            return Err(self.no(format!(
+                "names code = {:?} and no runs: runs names each run the code asks for by its \
+                 role, and {}",
+                code.name,
+                asks()
+            )));
+        };
+        let table = value.as_table().ok_or_else(|| {
+            self.no(format!(
+                "names runs, which is no table: runs maps each role to its run, and {}",
+                asks()
+            ))
+        })?;
+        let mut runs = BTreeMap::new();
+        for (name, run) in table {
+            if code.role(name).is_none() {
+                return Err(self.no(format!(
+                    "names runs.{name}, a role the {} code does not ask for: it asks for {}",
+                    code.name,
+                    roles()
+                )));
+            }
+            let run = strings(run).ok_or_else(|| {
+                self.no(format!(
+                    "names runs.{name}, which is no list of strings: a run is the program and \
+                     its arguments, each a string"
+                ))
+            })?;
+            if run.is_empty() {
+                return Err(self.no(format!(
+                    "names runs.{name} = [], and a run holds its program and its arguments"
+                )));
+            }
+            runs.insert(name.clone(), run);
+        }
+        if let Some(role) = code.roles.iter().find(|role| !runs.contains_key(role.name)) {
+            return Err(self.no(format!(
+                "names runs with no {}, which the {} code asks for: it asks for {}",
+                role.name,
+                code.name,
+                roles()
+            )));
+        }
+        Ok(runs)
+    }
+
+    /// That `settings` holds each setting `code` reads, of the kind it
+    /// reads it as.
+    fn read_by(&self, code: &Declared, settings: &BTreeMap<String, Setting>) -> Result<(), String> {
+        for (name, kind) in code.settings {
+            match settings.get(*name) {
+                Some(setting) if setting.kind == *kind => {}
+                Some(setting) => {
+                    return Err(self.no(format!(
+                        "names settings.{name} of type {}, and the {} code reads {name} as a {}",
+                        setting.kind.name(),
+                        code.name,
+                        kind.what()
+                    )))
+                }
+                None => {
+                    return Err(self.no(format!(
+                        "names no settings.{name}, which the {} code reads as a {}",
+                        code.name,
+                        kind.what()
+                    )))
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Each placeholder of `text`, which stands in `place` as `named`
     /// names it, checked against `settings`.
     fn placeholders(
@@ -579,11 +703,20 @@ impl Reader<'_> {
     ) -> Result<(), String> {
         let pieces = pieces(text)
             .ok_or_else(|| self.no(format!("names {{{{ with no }}}} in {named}: {text:?}")))?;
+        let whole = pieces.len() == 1;
         for piece in pieces {
             let Piece::Placeholder(name) = piece else {
                 continue;
             };
             let shown = format!("{{{{{name}}}}}");
+            if let Place::Role(role) = place {
+                if role.lists.contains(&name) && !whole {
+                    return Err(self.no(format!(
+                        "names {shown} inside {text:?} in {named}, and {shown} fills one argument \
+                         for each of its items, so it stands as a whole argument"
+                    )));
+                }
+            }
             match place {
                 Place::Default if DEFAULTS.contains(&name) => {}
                 Place::Default => {
@@ -600,8 +733,10 @@ impl Reader<'_> {
                     )))
                 }
                 _ if settings.contains_key(name) || GIVEN.contains(&name) => {}
+                Place::Role(role) if role.fills.contains(&name) => {}
                 Place::Apply if VERSION.contains(&name) => {}
-                Place::Unversioned if VERSION.contains(&name) => {
+                Place::Role(role) if role.applies && VERSION.contains(&name) => {}
+                Place::Unversioned | Place::Role(_) if VERSION.contains(&name) => {
                     return Err(self.no(format!(
                         "names {shown} in {named}, and {named} names no placeholder of the \
                          version, since timber asks what runs before it judges the version's \
@@ -611,10 +746,17 @@ impl Reader<'_> {
                 _ => {
                     return Err(self.no(format!(
                         "names {shown} in {named}, which is no setting and nothing timber gives: \
-                         the settings are {}, timber gives every run {}, and an apply {}",
+                         the settings are {}, timber gives every run {}, and an apply {}{}",
                         listed(settings.keys().map(String::as_str)),
                         listed(GIVEN.map(braced)),
                         listed(VERSION.map(braced)),
+                        match place {
+                            Place::Role(role) if !role.fills.is_empty() => format!(
+                                ", and its code fills {} in {named}",
+                                listed(role.fills.iter().map(|name| braced(name)))
+                            ),
+                            _ => String::new(),
+                        },
                     )))
                 }
             }
@@ -670,16 +812,41 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     let env = reader.env(table.get("env"))?;
     let credential = reader.credential(table.get("credential"), credentials, &env)?;
     let folder = reader.folder(table.get("folder"))?;
-    let apply = reader.runs(
-        table.get("apply").ok_or_else(|| {
-            reader.no(
-                "names no apply, which is required: the runs of the apply, in order, each the \
-                 program and its arguments",
-            )
-        })?,
-        "apply",
-    )?;
-    let read = reader.read(table.get("read"))?;
+    let code = reader.code(table.get("code"))?;
+    let (apply, read, runs) = match code {
+        Some(code) => {
+            for key in ["apply", "read"] {
+                if table.contains_key(key) {
+                    return Err(reader.no(format!(
+                        "names {key} beside code = {:?}: the {} code applies and reads through \
+                         the runs it asks for by role, under runs",
+                        code.name, code.name
+                    )));
+                }
+            }
+            let runs = reader.roles(table.get("runs"), code)?;
+            reader.read_by(code, &settings)?;
+            (Vec::new(), None, runs)
+        }
+        None => {
+            if table.contains_key("runs") {
+                return Err(reader.no(
+                    "names runs and no code: runs names the runs of timber's code by role, and a \
+                     definition with no code names its apply",
+                ));
+            }
+            let apply = reader.runs(
+                table.get("apply").ok_or_else(|| {
+                    reader.no(
+                        "names no apply, which is required where it names no code: the runs of \
+                         the apply, in order, each the program and its arguments",
+                    )
+                })?,
+                "apply",
+            )?;
+            (apply, reader.read(table.get("read"))?, BTreeMap::new())
+        }
+    };
 
     for (setting, Setting { default, .. }) in &settings {
         if let Some(Typed::String(default)) = default {
@@ -700,6 +867,17 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     for text in read.iter().flat_map(|r| r.run.iter().flatten()) {
         reader.placeholders(text, "read", Place::Unversioned, &settings)?;
     }
+    if let Some(code) = code {
+        for (name, run) in &runs {
+            let role = code
+                .role(name)
+                .expect("each role read is one the code asks for");
+            let named = format!("runs.{name}");
+            for text in run {
+                reader.placeholders(text, &named, Place::Role(role), &settings)?;
+            }
+        }
+    }
     Ok(Definition {
         name: name.to_string(),
         origin: origin.to_string(),
@@ -712,6 +890,8 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         apply,
         settings,
         read,
+        code: code.map(|code| code.name.to_string()),
+        runs,
     })
 }
 
@@ -838,11 +1018,67 @@ mod tests {
                     index: "/timber/index".into(),
                     at: "/timber/at".into(),
                 }),
+                code: None,
+                runs: BTreeMap::new(),
             }
         );
         assert_eq!(
             definition.sets(),
             BTreeSet::from(["ALCHEMY_HOME", "RELEASE"])
+        );
+    }
+
+    /// A definition naming timber's code reads each run by its role, and
+    /// names no apply and no read: the roles of the `github_release` code
+    /// with the placeholders it fills there, a list among them standing
+    /// as a whole argument (timber-meets-each-system-through-an-adapter).
+    #[test]
+    fn a_code_definition_reads_its_runs_by_role() {
+        let roles = [
+            (
+                "tag",
+                "[\"gh\", \"api\", \"repos/{{repository}}/git/ref/tags/{{ref}}\"]",
+            ),
+            ("tag_object", "[\"gh\", \"api\", \"{{object}}\"]"),
+            ("latest", "[\"gh\", \"api\", \"latest\"]"),
+            ("releases", "[\"gh\", \"api\", \"releases\"]"),
+            (
+                "tags",
+                "[\"gh\", \"api\", \"{{repository_owner}}/{{repository_name}}\"]",
+            ),
+            ("release", "[\"gh\", \"release\", \"view\", \"{{tag}}\"]"),
+            ("create", "[\"gh\", \"--notes-file\", \"{{notes}}\"]"),
+            (
+                "upload",
+                "[\"gh\", \"release\", \"upload\", \"{{tag}}\", \"{{lacking}}\"]",
+            ),
+            ("publish", "[\"gh\", \"{{files}}\"]"),
+            ("write", "[\"gh\", \"{{version}}\"]"),
+            ("reference", "[\"gh\", \"refs/tags/{{major}}\"]"),
+            (
+                "set",
+                "[\"gh\", \"{{repository_id}}\", \"{{before}}\", \"{{after}}\", \"{{major}}\"]",
+            ),
+        ];
+        let mut text = "code = \"github_release\"\ncredentials = \"value\"\n\
+                        credential = \"GH_TOKEN\"\n\
+                        [settings]\nassets = { type = \"outputs\" }\n\
+                        draft = { type = \"boolean\", default = false }\n[runs]\n"
+            .to_string();
+        for (role, run) in roles {
+            text.push_str(&format!("{role} = {run}\n"));
+        }
+        let definition = read(&table(&text), "github_release", ORIGIN).unwrap();
+        assert_eq!(definition.code.as_deref(), Some("github_release"));
+        assert!(definition.apply.is_empty() && definition.read.is_none());
+        assert_eq!(definition.credential.as_deref(), Some("GH_TOKEN"));
+        let read: Vec<&str> = definition.runs.keys().map(String::as_str).collect();
+        let mut asked: Vec<&str> = roles.iter().map(|(role, _)| *role).collect();
+        asked.sort_unstable();
+        assert_eq!(read, asked);
+        assert_eq!(
+            definition.runs["upload"],
+            ["gh", "release", "upload", "{{tag}}", "{{lacking}}"]
         );
     }
 

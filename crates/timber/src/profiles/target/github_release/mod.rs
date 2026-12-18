@@ -108,6 +108,8 @@ use timber_seams::{
     Verified, Why,
 };
 
+use super::adapter::code::{Declared, Role};
+use super::adapter::definition::Kind;
 use super::file_artifact::{self, Words};
 use super::token::{self, Credential, Token};
 use crate::bindings::Credentials;
@@ -116,6 +118,50 @@ use table::{Named, Table};
 
 /// The profile name an installation's `target` table names this target by.
 pub const PROFILE: &str = "github_release";
+
+/// What the `github_release` code asks of its definition: each run that
+/// reaches GitHub, by its role, the placeholders the code fills there, and
+/// the settings it reads. The reads of a tag, of the latest release, of
+/// every release and of every tag run outside an apply too; the rest, in
+/// an apply alone, may name the version (timber-meets-each-system-through-an-adapter).
+pub const DECLARED: Declared = Declared {
+    name: PROFILE,
+    roles: &[
+        role("tag", &["ref"], &[], false),
+        role("tag_object", &["object"], &[], false),
+        role("latest", &[], &[], false),
+        role("releases", &[], &[], false),
+        role("tags", &[], &[], false),
+        role("release", &[], &[], true),
+        role("create", &[], &[], true),
+        role("publish", &[], &[], true),
+        role("write", &[], &[], true),
+        role("upload", &["lacking"], &["lacking"], true),
+        role("reference", &["major"], &[], true),
+        role(
+            "set",
+            &["major", "repository_id", "before", "after"],
+            &[],
+            true,
+        ),
+    ],
+    settings: &[("assets", Kind::Outputs), ("draft", Kind::Boolean)],
+};
+
+/// A role of [`DECLARED`].
+const fn role(
+    name: &'static str,
+    fills: &'static [&'static str],
+    lists: &'static [&'static str],
+    applies: bool,
+) -> Role {
+    Role {
+        name,
+        fills,
+        lists,
+        applies,
+    }
+}
 
 /// An asset's file, as the family module names one in an answer.
 const ASSET: Words = Words {
