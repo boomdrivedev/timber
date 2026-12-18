@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
 use weir_resident::check::Spoken;
-use weir_resident::store::{DriveId, OpenError, OpenStore, Opening, STORES};
+use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens};
 
 use super::events::{self, v1, v2, v3};
@@ -31,7 +31,14 @@ pub const STORE: &str = "timber";
 
 /// The drive whose store never syncs, and the one a command uses where it
 /// names none (timber-takes-its-drive-from-drive-timber-drive-or-local).
-pub const LOCAL: &str = weir_resident::store::LOCAL;
+/// weir names no such drive (a-drive-is-the-same-with-or-without-the-cloud),
+/// so timber names it, and keeps it from every sync itself.
+pub const LOCAL: &str = "local";
+
+/// Whether `drive` is the drive [`LOCAL`].
+pub fn is_local(drive: &DriveId) -> bool {
+    drive.as_str() == LOCAL
+}
 
 /// The variable that names a command's drive where `--drive` does not.
 pub const TIMBER_DRIVE: &str = "TIMBER_DRIVE";
@@ -150,11 +157,13 @@ impl Accounts {
         &self.folder
     }
 
-    /// The `host.toml` that names `drive`: the first of the accounts, in
-    /// the order of their folders' ids, that reads and names it; none for
-    /// the drive `local`, or where none names it.
+    /// The `host.toml` that names `drive` and lists timber's store among
+    /// its stores, as weir reads it: the first of the accounts, in the
+    /// order of their folders' ids, that reads and does; none for the drive
+    /// `local`, or where none does
+    /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
     pub fn naming(&self, drive: &DriveId) -> Option<PathBuf> {
-        if drive.is_local() {
+        if is_local(drive) {
             return None;
         }
         let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
@@ -168,12 +177,13 @@ impl Accounts {
             .map(|folder| folder.join(HOST_TOML))
             .find(|path| {
                 matches!(weir_attach::read_attachment(path), Ok(Some(attachment))
-                    if attachment.drives.iter().any(|named| named.id == drive.as_str()))
+                    if attachment.syncs(STORE, drive.as_str()))
             })
     }
 
     /// What attaches `drive`'s store to its object, where a `host.toml`
-    /// names it: none otherwise, and the store has no backend.
+    /// names it and lists the store: none otherwise, and the store has no
+    /// backend.
     pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
         let host_toml = self.naming(drive)?;
         let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
@@ -296,7 +306,8 @@ fn seq(context: &MaterializeContext<'_>) -> Value {
     json!(context.event.seq_num.global)
 }
 
-/// The store's LiveStore schema: its six tables, and the materializer of
+/// The store's LiveStore schema, which weir builds at the opening: its six
+/// tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
 /// read again leaves one row, and every event is a row
 /// (timbers-records-are-events-of-its-store-for-each-drive). A policy and
@@ -310,7 +321,7 @@ fn seq(context: &MaterializeContext<'_>) -> Value {
 /// and one written before `publishes` kept links takes its
 /// columns `link_digest` and `link`, its rows written again from the
 /// events, each event before links with neither.
-pub fn schema() -> Arc<Schema> {
+pub fn schema() -> SchemaBuilder {
     let (signed, policies, refusals) = (&*SIGNED_POLICIES, &*POLICIES, &*REFUSALS);
     five_tables()
         .table(signed.clone())
@@ -363,7 +374,6 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )
         })
-        .build()
 }
 
 /// The schema's first five tables, the four and the policies, with their
@@ -504,8 +514,31 @@ pub enum SyncBy {
     Job(JobSync),
 }
 
+/// The folders timber gives weir at each opening: its state folder `state`
+/// as both its data folder and its state folder, so the store of every
+/// drive, synced or not, lies in `stores/timber_<drive>/` of `state`, where
+/// timber has always kept it. timber keeps no store in its data folder
+/// yet, as a-history-that-only-its-host-holds-lives-in-the-data-folder
+/// asks of a store with no backend.
+pub fn folders(state: &Path) -> Folders {
+    Folders {
+        data: state.to_path_buf(),
+        state: state.to_path_buf(),
+    }
+}
+
+/// This binary's build, which weir names the store's tables by, so a
+/// store that another build of timber filled is built again from its log
+/// at the opening (every-copy-of-a-stores-tables-names-the-build-that-filled-them):
+/// its revision and the build that made it, as `timber --version` prints
+/// them (timbers-binary-names-its-revision-and-its-build).
+pub fn build() -> Build {
+    Build::new(crate::REVISION, crate::BUILD)
+}
+
 /// Opens the drive's store, `stores/timber_<drive>/` of `state`, through
-/// weir-resident on the current runtime, with [`spoken`] and [`schema`],
+/// weir-resident on the current runtime, with [`spoken`], [`schema`] and
+/// [`build`],
 /// synced as `sync` says: attached through the `host.toml` that names the
 /// drive, or with the job's sync, its origin, its principal and its
 /// source of tokens, for a drive other than `local`, whose source is
@@ -519,10 +552,17 @@ pub async fn open(
     tasks: &TaskTracker,
     stop: CancellationToken,
 ) -> Result<OpenStore, OpenError> {
-    let mut opening = Opening::new(state, STORE, drive.as_str(), schema(), spoken());
+    let mut opening = Opening::new(
+        &folders(state),
+        STORE,
+        drive.as_str(),
+        schema(),
+        spoken(),
+        build(),
+    );
     match sync {
         Some(SyncBy::Host(attached)) => opening.attached = Some(attached),
-        Some(SyncBy::Job(_)) if drive.is_local() => {}
+        Some(SyncBy::Job(_)) if is_local(drive) => {}
         Some(SyncBy::Job(job)) => {
             opening.given = Some(job.given().map_err(|why| OpenError::Folder {
                 folder: folder(state, drive),
@@ -597,8 +637,13 @@ mod tests {
 
     /// Writes the account `account`'s `host.toml` in `accounts`, attaching
     /// the host to the cloud at an origin that refuses every connection for
-    /// `drives`.
+    /// `drives`, each listing timber's store.
     fn attach(accounts: &Path, account: &str, drives: &[&str]) {
+        attach_listing(accounts, account, drives, &[STORE]);
+    }
+
+    /// [`attach`], each drive listing the stores `stores`.
+    fn attach_listing(accounts: &Path, account: &str, drives: &[&str], stores: &[&str]) {
         let folder = accounts.join(account);
         std::fs::create_dir_all(&folder).unwrap();
         let attachment = weir_attach::Attachment {
@@ -610,6 +655,7 @@ mod tests {
                 .map(|id| weir_attach::Drive {
                     id: (*id).to_string(),
                     name: None,
+                    stores: stores.iter().map(ToString::to_string).collect(),
                 })
                 .collect(),
             tools: Default::default(),
@@ -680,6 +726,33 @@ mod tests {
             )
             .await;
             assert_eq!(none.health(), SyncHealth::NoBackend);
+        });
+    }
+
+    // Requirement: A drive's store syncs while an account's host.toml names it
+    // Scenario: A host.toml that names the drive and not the store
+
+    #[test]
+    fn a_drive_whose_host_toml_lists_no_store_timber_has_no_backend() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = Accounts::at(&kit.state().join("accounts"));
+            let d1 = DriveId::new("d1").unwrap();
+            attach_listing(accounts.folder(), "acc-a", &["d1"], &["boom"]);
+            assert_eq!(accounts.naming(&d1), None);
+            assert!(accounts.attached(&d1).is_none());
+            let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME).unwrap();
+            let host_toml = accounts.folder().join("acc-a").join(HOST_TOML);
+            let attached = Attached {
+                tokens: Arc::new(AttachedTokens::new(
+                    &host_toml,
+                    Arc::new(HostCredentials),
+                    labels,
+                )),
+                host_toml,
+            };
+            let store = opened(&kit, &d1, Some(attached)).await;
+            assert!(matches!(store.backend(), Backend::None));
+            assert_eq!(store.health(), SyncHealth::NoBackend);
         });
     }
 
@@ -857,7 +930,14 @@ mod tests {
     #[test]
     fn a_store_written_before_the_policies_table_opens_with_it() {
         kit::run(Setup::default(), |kit| async move {
-            let opening = Opening::new(kit.state(), STORE, LOCAL, four_tables().build(), spoken());
+            let opening = Opening::new(
+                &folders(kit.state()),
+                STORE,
+                LOCAL,
+                four_tables(),
+                spoken(),
+                build(),
+            );
             let before = weir_resident::store::open(
                 opening,
                 kit.tasks().tracker(),
@@ -891,7 +971,14 @@ mod tests {
     #[test]
     fn a_store_written_before_the_signed_policies_table_opens_with_it() {
         kit::run(Setup::default(), |kit| async move {
-            let opening = Opening::new(kit.state(), STORE, LOCAL, five_tables().build(), spoken());
+            let opening = Opening::new(
+                &folders(kit.state()),
+                STORE,
+                LOCAL,
+                five_tables(),
+                spoken(),
+                build(),
+            );
             let before = weir_resident::store::open(
                 opening,
                 kit.tasks().tracker(),
@@ -956,11 +1043,12 @@ mod tests {
     fn a_store_written_before_the_publishes_link_opens_with_it() {
         kit::run(Setup::default(), |kit| async move {
             let opening = Opening::new(
-                kit.state(),
+                &folders(kit.state()),
                 STORE,
                 LOCAL,
-                publishes_before_links().build(),
+                publishes_before_links(),
                 spoken(),
+                build(),
             );
             let before = weir_resident::store::open(
                 opening,
