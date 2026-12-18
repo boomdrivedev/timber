@@ -130,8 +130,8 @@ follow` with the version it named. It SHALL be the only job granted
 
 #### Scenario: A test job given the identity
 
-- **WHEN** the `fast` job is granted `id-token: write`
-- **THEN** `root:release` fails, naming `fast`
+- **WHEN** the `build` job is granted `id-token: write`
+- **THEN** `root:release` fails, naming `build`
 
 ### Requirement: timber's GitHub release follows stable
 

@@ -103,8 +103,8 @@ named="A bolt's gate that builds the archives"
 fresh
 edit .config/sluice.toml '
   /^\[/ { table = $0 }
-  table == "[branches.\"bolt/*\"]" && $0 == "required = [\"#check-static\"]" {
-    $0 = "required = [\"#check-static\", \"cli:dist-x86_64-linux\"]"
+  table == "[branches.\"bolt/*\"]" && $0 == "required = [\"#check-static\", \"#check-fast\"]" {
+    $0 = "required = [\"#check-static\", \"#check-fast\", \"cli:dist-x86_64-linux\"]"
   }
   { print }
 '
@@ -192,12 +192,12 @@ named="A test job given the identity"
 fresh
 edit .github/workflows/ci.yml '
   { print }
-  $0 == "  fast:" { print "    permissions:"; print "      id-token: write" }
+  $0 == "  build:" { print "    permissions:"; print "      id-token: write" }
 '
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not fast: $out" \
-  says "$out" "release: fast: is granted id-token: write, which only publish is"
+expect "$named" "it names not build: $out" \
+  says "$out" "release: build: is granted id-token: write, which only publish is"
 
 named="A release that follows beta"
 fresh

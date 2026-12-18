@@ -3,7 +3,18 @@
 # identity with its own ID token (cli:keyless). No gate runs it: a person
 # dispatches it by hand, and each run logs timber's own public
 # repository's workflow identity in Sigstore's public log
-# (no-gate-check-needs-a-persons-sign-in).
+# (no-gate-check-needs-a-persons-sign-in). It needs GitHub's identity
+# token, which the pool's checks job does not hold, so no family tool's
+# action runs it, and the job runs the check by steps of its own
+# (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins).
+#
+# It installs no Nix
+# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages):
+# rustup installs rust-toolchain.toml's Rust, and proto installs
+# .prototools' moon and Rust, the pins a pool set up by proto takes. The
+# runner's image gives git, a C compiler, CMake and libclang, which the
+# crates' C code builds with. Each action is named by the full hash of a
+# commit, its version in a comment.
 name: keyless
 
 on:
@@ -17,10 +28,9 @@ jobs:
   keyless:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: cachix/install-nix-action@v31
-      - uses: cachix/cachix-action@v16
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - run: rustup toolchain install
+      - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
-          name: devenv
-      - run: nix profile add nixpkgs#devenv
-      - run: devenv shell -- moon run cli:keyless
+          auto-install: true
+      - run: moon run cli:keyless

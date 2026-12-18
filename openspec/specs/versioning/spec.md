@@ -40,23 +40,6 @@ build the flake's revision as `TIMBER_REVISION`, which
 - **WHEN** `nix:test` evaluates the flake's packages for each system it gives
 - **THEN** `default` is named `timber`, gives no `version` and gives `TIMBER_REVISION` the flake's revision, and `timber-verify-wasm` gives no `version` ("The packages name no version" in `nix/tests/version.nix`)
 
-### Requirement: CI holds main's binary to the commit it built
-
-CI's build job SHALL build main's package with `nix build .#default` and
-fail unless the binary's `timber --version` names the commit built as
-its revision. It SHALL read no version of the package
-(`timbers-binary-names-its-revision-and-its-build`).
-
-#### Scenario: The build job
-
-- **WHEN** `root:versions` reads `.github/workflows/ci.yml`
-- **THEN** the build job runs `nix build .#default` and fails unless `timber --version` begins `timber revision $(git rev-parse HEAD), built by `, and runs no `nix eval` of the package's version
-
-#### Scenario: A build job that holds the binary to nothing
-
-- **WHEN** `root:versions-cases` removes, in a copy of the tree, the build job's line that matches `timber --version` to the commit
-- **THEN** `root:versions` fails over the copy, naming `ci.yml`'s build job
-
 ### Requirement: timber makes no version, tag or release of its own
 
 No workflow line SHALL write a version, make or push a tag, or make a
@@ -85,20 +68,23 @@ and no `[bump]`, which `[version]` gives.
 
 ### Requirement: Each commit since the newest tag is conventional
 
-CI's conventional job SHALL check that each commit since the newest `v*`
-tag by version is a Conventional Commit, as `.versionrc` says one is,
-since timber's publish names each version from those commits
+`root:commits`, tagged `check-static`, SHALL check that each commit
+since the newest `v*` tag by version is a Conventional Commit, as
+`.versionrc` says one is, since timber's publish names each version
+from those commits
 (`a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it`).
+It SHALL run the commit hook's convco with `--config .versionrc`
+(`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
 
 #### Scenario: The conventional job
 
-- **WHEN** `root:versions` reads `.github/workflows/ci.yml`
-- **THEN** the conventional job runs `convco check` over the range that starts at the first of `git tag --list 'v*' --sort=-v:refname`, with no `git describe`
+- **WHEN** `root:versions` reads the root project's `moon.yml`
+- **THEN** the task `commits` runs `convco check --config .versionrc` over the range that starts at the first of `git tag --list 'v*' --sort=-v:refname`, with no `git describe`
 
 #### Scenario: A range that starts elsewhere
 
-- **WHEN** `root:versions-cases` gives, in a copy of the tree, the conventional job's range a start of `git describe --tags --abbrev=0`
-- **THEN** `root:versions` fails over the copy, naming `ci.yml`'s conventional job
+- **WHEN** `root:versions-cases` gives, in a copy of the tree, the commits task's range a start of `git describe --tags --abbrev=0`
+- **THEN** `root:versions` fails over the copy, naming `moon.yml`'s commits task
 
 ### Requirement: withVersion writes the version beside the binary
 
@@ -118,3 +104,22 @@ it (`whatever-installs-timber-writes-timber-version-beside-its-binary`).
 
 - **WHEN** `nix:test` evaluates `packages.<system>.default.withVersion "0.88"`
 - **THEN** the evaluation fails, naming `0.88`
+
+### Requirement: nix:build holds the flake's binary to the commit it built
+
+`nix:build`, tagged `check-flake`, SHALL build the flake's `default`
+package with `nix build .#default` and fail unless the binary's
+`timber --version` names the commit built as its revision. It SHALL
+read no version of the package
+(`timbers-binary-names-its-revision-and-its-build`). CI's build job
+SHALL run it, and no gate SHALL require it.
+
+#### Scenario: The build task
+
+- **WHEN** `root:versions` reads `nix/moon.yml` and `.github/workflows/ci.yml`
+- **THEN** the task `build` runs `nix build .#default` and fails unless `timber --version` begins `timber revision $(git rev-parse HEAD), built by `, it runs no `nix eval` of the package's version, and CI's build job runs `moon run nix:build`
+
+#### Scenario: A build task that holds the binary to nothing
+
+- **WHEN** `root:versions-cases` removes, in a copy of the tree, the build task's line that matches `timber --version` to the commit, or CI's build job's `moon run nix:build`
+- **THEN** `root:versions` fails over each copy, naming `nix/moon.yml`'s build task or `ci.yml`'s build job

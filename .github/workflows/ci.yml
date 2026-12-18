@@ -1,9 +1,21 @@
-# timber on GitHub: the flake builds on macOS and Linux, and the fast
-# layer runs in the devenv shell a session uses. timber's own gate is
-# sluice (.config/sluice.toml); this is the public build. The tree names
-# no version, and the binary names the revision it was built from and its
-# build, never a version
-# (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# timber on GitHub: the flake builds on macOS and Linux, and each landing
+# of main is published. timber's own gate is sluice (.config/sluice.toml),
+# whose #check-static and #check-fast on every branch run the fast layer
+# and check the commits (root:commits). The tree names no version, and
+# the binary names the revision it was built from and its build, never a
+# version (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+#
+# Each job here is one whose owner cannot take it yet
+# (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins).
+# `build`'s owner is timber's nix_cache installation of its own flake,
+# which needs the nix_cache target as an adapter definition and the
+# installation in timber's policy. `landing` and `publish`'s owner is
+# .github/workflows/timber.yml, which `timber init actions` writes, never
+# a hand: it needs a commit of timber-action that names timber's fix
+# build, and a key of timber's policy that names that commit while
+# timber's release is stuck
+# (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435,
+# points 5 and 7).
 #
 # Each landing of main is published and followed by the job `publish`, as
 # boomdrivedev/sluice's ci.yml holds it at 9180d672b: timber's publish
@@ -45,6 +57,13 @@ jobs:
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
 
+  # The flake's default package on Linux and macOS, and its binary held
+  # to the commit it built, by nix:build in the devenv shell: the one job
+  # that installs Nix, since it builds the flake's packages
+  # (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
+  # The package names no version, and its binary names the commit built
+  # and no version (timbers-binary-names-its-revision-and-its-build). Each
+  # action is named by the full hash of a commit, its version in a comment.
   build:
     strategy:
       fail-fast: false
@@ -52,67 +71,13 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: cachix/install-nix-action@v31
-      # The package names no version, and its binary names the commit
-      # built and no version (timbers-binary-names-its-revision-and-its-build).
-      - run: |
-          nix build .#default --print-build-logs
-          said="$(./result/bin/timber --version)"
-          case "$said" in
-          "timber revision $(git rev-parse HEAD), built by "*) echo "$said" ;;
-          *)
-            echo "timber --version says '$said', not revision $(git rev-parse HEAD) and no version" >&2
-            exit 1
-            ;;
-          esac
-
-  fast:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      # On a pull request moon compares the change against its base
-      # branch, `main` by name: it needs the history and the branch.
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - if: github.event_name == 'pull_request'
-        run: git branch main origin/main
-      - uses: cachix/install-nix-action@v31
-      - uses: cachix/cachix-action@v16
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
         with:
           name: devenv
       - run: nix profile add nixpkgs#devenv
-      - uses: actions/cache@v4
-        with:
-          path: |
-            target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: fast-${{ runner.os }}-${{ hashFiles('Cargo.lock', '.prototools') }}
-          restore-keys: fast-${{ runner.os }}-
-      - run: devenv shell -- moon run ':#check-fast'
-
-  # The commits since the last release are conventional (.versionrc): a
-  # session can skip the commit-msg hook, and timber's publish names each
-  # version from them under cliff.toml; timber's CI makes none. Merge
-  # commits are not checked. The last release is the newest v* tag by
-  # version. A tag of timber's publish names a commit of main's history,
-  # and the tags up to v0.16.0 name release commits off main whose parent
-  # is a commit of main, so the range is what main took since.
-  conventional:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: cachix/install-nix-action@v31
-      - run: |
-          last="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
-          nix shell --inputs-from . nixpkgs#convco -c convco check ${last:+"$last..HEAD"}
+      - run: devenv shell -- moon run nix:build
 
   # timber's publish of the landing, then its follow, which moves beta: the
   # only job granted the workflow's identity, which signs the version's
@@ -146,7 +111,7 @@ jobs:
     env:
       TIMBER_DRIVE: ${{ vars.TIMBER_DRIVE }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
           fetch-tags: true

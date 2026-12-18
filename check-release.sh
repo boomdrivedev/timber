@@ -308,8 +308,8 @@ else
     fail "publish: needs no landing"
   printf '%s\n' "$publish" | grep -q "^    if: github.event_name == 'push' && needs.landing.outputs.tested != ''$" ||
     fail "publish: runs on more than a push to main whose Sluice-Tested trailer the landing job found"
-  published=$(printf '%s\n' "$publish" | grep -n -- '-- publish "$GITHUB_SHA"' | head -n 1 | cut -d : -f 1)
-  followed=$(printf '%s\n' "$publish" | grep -n -- '-- follow "$version"' | head -n 1 | cut -d : -f 1)
+  published=$(printf '%s\n' "$publish" | grep -n -E -- '(timber|--) publish "\$GITHUB_SHA"' | head -n 1 | cut -d : -f 1)
+  followed=$(printf '%s\n' "$publish" | grep -n -E -- '(timber|--) follow "\$version"' | head -n 1 | cut -d : -f 1)
   if [ -z "$published" ]; then
     fail 'publish: runs no timber publish "$GITHUB_SHA"'
   elif [ -z "$followed" ] || [ "$followed" -le "$published" ]; then
