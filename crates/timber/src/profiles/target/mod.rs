@@ -89,7 +89,10 @@ pub fn bound(
 
 /// The definitions timber ships, each a TOML file embedded in the binary
 /// holding `[adapters.<name>]`, by its name.
-const SHIPPED: &[(&str, &str)] = &[(adapter::alchemy::NAME, adapter::alchemy::DEFINITION)];
+const SHIPPED: &[(&str, &str)] = &[
+    (adapter::alchemy::NAME, adapter::alchemy::DEFINITION),
+    (adapter::nix_cache::NAME, adapter::nix_cache::DEFINITION),
+];
 
 /// Each definition timber ships, read through the one reader with the
 /// origin `timber's own <name>`.
