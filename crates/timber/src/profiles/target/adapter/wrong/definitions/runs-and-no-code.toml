@@ -1,0 +1,5 @@
+# Runs by role and no code to ask for them.
+apply = [["flyctl", "deploy"]]
+
+[runs]
+latest = ["flyctl", "releases", "--json"]
