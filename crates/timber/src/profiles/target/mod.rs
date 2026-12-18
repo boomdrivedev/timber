@@ -94,6 +94,10 @@ pub fn bound(
 const SHIPPED: &[(&str, &str)] = &[
     (adapter::alchemy::NAME, adapter::alchemy::DEFINITION),
     (
+        adapter::cloudflare_workers::NAME,
+        adapter::cloudflare_workers::DEFINITION,
+    ),
+    (
         adapter::github_release::NAME,
         adapter::github_release::DEFINITION,
     ),
@@ -284,7 +288,14 @@ mod tests {
         let names: Vec<&str> = bound.keys().map(TargetProfile::as_str).collect();
         assert_eq!(
             names,
-            ["alchemy", "clan", "dash0", "github_release", "nix_cache"]
+            [
+                "alchemy",
+                "clan",
+                "cloudflare_workers",
+                "dash0",
+                "github_release",
+                "nix_cache"
+            ]
         );
         let installation = Installation {
             name: InstallationName::new("cache"),

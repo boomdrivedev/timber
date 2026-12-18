@@ -20,7 +20,7 @@ root inside `devenv shell`.
 
 ## 2. timber ships cloudflare_workers
 
-- [ ] 2.1 `crates/timber/src/profiles/target/adapter/cloudflare_workers.toml`
+- [x] 2.1 `crates/timber/src/profiles/target/adapter/cloudflare_workers.toml`
   and `.rs`, bound in `shipped()` (design decision 8), with the tests of
   the `cloudflare-workers-adapter` spec over stand-ins of `bun` and
   `tar`. Check: `moon run cli:test`.

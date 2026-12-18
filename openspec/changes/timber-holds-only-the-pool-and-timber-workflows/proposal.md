@@ -62,6 +62,8 @@ actions` writes by its full hash.
 - `policy-file`: `[workflow] action`.
 - `seam-contracts`, `seam-fakes`: the policy answers the commit of
   timber's action it names.
+- `host-bindings`: timber's own `cloudflare_workers` is bound beside the
+  other shipped definitions.
 - `site`: deployed by timber's apply to its Worker, not by GitHub Pages.
 - `scaffold`: no CI workflow; the gate builds the flake.
 - `versioning`: no `ci.yml`.
