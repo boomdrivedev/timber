@@ -13,7 +13,7 @@
 //! the script by the library's unit tests
 //! (timber-meets-each-system-through-an-adapter,
 //! timbers-unit-tests-answer-each-program-with-a-stand-in). Needs the
-//! shell's sh and git, so it is in the tools layer.
+//! shell's sh, git and shellcheck, so it is in the tools layer.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -23,13 +23,14 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber::bindings::Credentials;
 use timber::profiles::store::layout::Layout;
+use timber::profiles::target::adapter::nix_cache;
 use timber_seams::{
     ChannelId, ChannelName, ComponentName, Installation, InstallationName, Seam, SeamError,
     SeamResult, Source, Target, Verified,
 };
 
 use crate::nix_cache::{adapter_over, publish};
-use crate::scratch::{self, Repo};
+use crate::scratch::{self, on_path, Repo};
 
 /// The component the version is of, and the installation applied.
 const COMPONENT: &str = "flake";
@@ -52,7 +53,8 @@ const STAND_INS: [&str; 3] = ["nix", "attic", "cachix"];
 /// A stand-in: its run recorded under `$ran/<n>/`, `n` counting every
 /// stand-in's runs, as its name, its arguments one to a line, its folder
 /// and its variables, and, where its first argument is `--config`, whether
-/// the file it names and that file's folder are there; then the answer
+/// the file it names, that file's folder, and the script's `made` in that
+/// folder are there; then the answer
 /// the test set for its kind of run, under `$answers/<kind>.`: `out` on
 /// its stdout, `err` on its stderr, and `code` its exit, 0 where none is
 /// set. nix's kind is `system`, `names` or `build`; attic's and cachix's
@@ -68,6 +70,7 @@ env > "$ran/$n/env"
 if [ "${1-}" = --config ]; then
   if [ -e "$2" ]; then echo file > "$ran/$n/config"; else echo absent > "$ran/$n/config"; fi
   if [ -d "$(dirname "$2")" ]; then echo folder >> "$ran/$n/config"; fi
+  if [ -f "$(dirname "$2")/made" ]; then echo made >> "$ran/$n/config"; fi
 fi
 kind=$program
 if [ "$program" = nix ]; then
@@ -83,13 +86,27 @@ if [ -f "$answers/$kind.code" ]; then exit "$(cat "$answers/$kind.code")"; fi
 exit 0
 "#;
 
-/// One run of a stand-in, as it recorded it: the program, its arguments
-/// and its folder.
+/// One run of a stand-in, as it recorded it.
 #[derive(Debug)]
 struct Ran {
     program: String,
     args: Vec<String>,
     dir: PathBuf,
+    env: Vec<(String, String)>,
+    /// Where its first argument is `--config`: what was there of `file`,
+    /// the file it names, `folder`, that file's folder, and `made`, the
+    /// script's list of the paths made, in that folder.
+    config: Vec<String>,
+}
+
+impl Ran {
+    /// The value of `name` in the run's variables.
+    fn var(&self, name: &str) -> Option<&str> {
+        self.env
+            .iter()
+            .find(|(held, _)| held == name)
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 /// A test's own world: a scratch repository at one commit, the stand-ins'
@@ -235,6 +252,14 @@ impl World {
                     program: read("program").trim().to_string(),
                     args: read("args").lines().map(str::to_string).collect(),
                     dir: PathBuf::from(read("dir").trim()),
+                    env: read("env")
+                        .lines()
+                        .filter_map(|line| line.split_once('='))
+                        .map(|(name, value)| (name.to_string(), value.to_string()))
+                        .collect(),
+                    config: fs::read_to_string(at.join("config"))
+                        .map(|said| said.lines().map(str::to_string).collect())
+                        .unwrap_or_default(),
                 }
             })
             .collect()
@@ -597,4 +622,137 @@ fn a_path_made_that_the_list_does_not_name_is_refused() {
          list set-aarch64-darwin of version 0.4.0 does not name it"
     );
     assert!(world.runs_of("cachix").is_empty(), "cachix ran");
+}
+
+// Requirement: Apply pushes each root with its closure through attic
+// Requirement: The push uses the installation's own credential
+
+/// attic runs once, after the make, with `push`, the cache and the list's
+/// paths in its order; neither an argument nor a variable timber set holds
+/// a token, for attic reads its own from its configuration on the host.
+#[test]
+fn the_made_list_is_pushed_to_attic() {
+    let (answer, world) = applied(
+        on_attic(),
+        &format!("{FLUME}\n{LAUNCHER}\n"),
+        World::makes_both,
+    );
+    answer.unwrap();
+    let ran = world.ran();
+    let programs: Vec<&str> = ran.iter().map(|r| r.program.as_str()).collect();
+    assert_eq!(programs, ["nix", "nix", "nix", "attic"]);
+    let attic = &ran[3];
+    assert_eq!(attic.args, ["push", "fleet:swancloud", FLUME, LAUNCHER]);
+    assert_eq!(attic.var("CACHIX_AUTH_TOKEN"), None);
+    for run in &ran {
+        assert!(
+            !run.args.iter().any(|arg| arg.contains(TOKEN))
+                && !run.env.iter().any(|(_, value)| value.contains(TOKEN)),
+            "{} was handed a token",
+            run.program
+        );
+    }
+}
+
+// Requirement: Apply pushes each root with its closure through cachix
+// Requirement: The token reaches cachix alone
+
+/// cachix runs once, after the make, with `--config`, `push`, the cache
+/// and both roots; it alone sees the credential's token, in
+/// `CACHIX_AUTH_TOKEN`, and its `--config` names a file absent from the
+/// operation's own folder, the folder the script wrote its paths made in;
+/// and apply answers converged.
+#[test]
+fn the_made_list_is_pushed_to_cachix_with_the_token_alone() {
+    let (answer, world) = applied(
+        on_cachix(),
+        &format!("{FLUME}\n{LAUNCHER}\n"),
+        World::makes_both,
+    );
+    answer.unwrap();
+    let ran = world.ran();
+    let programs: Vec<&str> = ran.iter().map(|r| r.program.as_str()).collect();
+    assert_eq!(programs, ["nix", "nix", "nix", "cachix"]);
+    let cachix = &ran[3];
+    let [config, rest @ ..] = &cachix.args[1..] else {
+        panic!("cachix was run with {:?}", cachix.args)
+    };
+    assert_eq!(cachix.args[0], "--config");
+    assert!(config.ends_with("/cachix.dhall"), "{config}");
+    assert_eq!(rest, ["push", "boomdrive", FLUME, LAUNCHER]);
+    assert_eq!(
+        cachix.config,
+        ["absent", "folder", "made"],
+        "--config names no absent file in the operation's folder"
+    );
+    assert_eq!(cachix.var("CACHIX_AUTH_TOKEN"), Some(TOKEN));
+    for nix in &ran[..3] {
+        assert_eq!(nix.var("CACHIX_AUTH_TOKEN"), None, "nix saw the token");
+    }
+    for run in &ran {
+        assert!(
+            !run.args.iter().any(|arg| arg.contains(TOKEN)),
+            "{}'s arguments hold the token",
+            run.program
+        );
+    }
+}
+
+/// The folder cachix's `--config` names is gone once apply answers,
+/// whether cachix succeeds or fails.
+#[test]
+fn the_config_folder_is_removed_after_the_push() {
+    for code in [0, 1] {
+        let (answer, world) = applied(on_cachix(), &format!("{FLUME}\n{LAUNCHER}\n"), |world| {
+            world.makes_both();
+            world.answer("cachix", "", "cachix failed\n", code);
+        });
+        assert_eq!(answer.is_ok(), code == 0, "{answer:?}");
+        let cachix = world.runs_of("cachix").remove(0);
+        let config = PathBuf::from(&cachix.args[1]);
+        let folder = config.parent().unwrap();
+        assert!(
+            !folder.exists(),
+            "{} outlived the apply, cachix exiting {code}",
+            folder.display()
+        );
+    }
+}
+
+#[test]
+fn cachixs_words_on_a_refused_push_are_the_answer() {
+    let words = "Binary cache boomdrive doesn't exist or you're not authorized to access it.";
+    let (answer, _world) = applied(on_cachix(), &format!("{FLUME}\n{LAUNCHER}\n"), |world| {
+        world.makes_both();
+        world.answer("cachix", "", &format!("{words}\n"), 1);
+    });
+    assert_eq!(unread(answer), words);
+}
+
+// Requirement: Apply is one run of a script that takes its settings as arguments
+
+/// The script that timber's own definition holds passes shellcheck as a
+/// POSIX sh script, since no lint task reads a script inside a TOML file.
+#[test]
+fn the_shipped_script_passes_shellcheck() {
+    let file: toml::Table = toml::from_str(nix_cache::DEFINITION).unwrap();
+    let script = file["adapters"][nix_cache::NAME]["apply"][0][2]
+        .as_str()
+        .expect("the apply's third word is the script");
+    let mut shellcheck = std::process::Command::new(on_path("shellcheck"))
+        .args(["--shell=sh", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("shellcheck starts");
+    std::io::Write::write_all(&mut shellcheck.stdin.take().unwrap(), script.as_bytes()).unwrap();
+    let out = shellcheck.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "shellcheck exited {}: {}{}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
