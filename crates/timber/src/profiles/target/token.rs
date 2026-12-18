@@ -1,7 +1,7 @@
 //! A target's token, read here for every target whose tool takes a token
-//! only in a variable (a-targets-credential-is-a-file-the-host-names,
+//! only in a variable, and for every credential an adapter hands by value
+//! (a-targets-credential-is-a-file-the-host-names,
 //! a-github-release-target-runs-gh-with-a-token-read-at-use,
-//! the-nix-cache-target-pushes-to-cachix-and-to-attic,
 //! timber-keeps-no-credential). The host's bindings file's
 //! `[credentials]` names the path of the file holding each credential; a
 //! target looks its credential's path up with [`path`], opening no file,
