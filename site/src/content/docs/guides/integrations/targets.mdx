@@ -23,7 +23,7 @@ naming an adapter no one defines is answered absent, naming it. See
 ```toml
 [installations.example-srv.cache]
 channel = "beta"
-target.nix_cache = { attic = "fleet:example", closures = ["example-srv"] }
+target.nix_cache = { attic = "fleet:example", build = "packages", list = "example-srv" }
 ```
 
 ## What runs an installation's apply
@@ -215,7 +215,7 @@ credential has nowhere in the repository's file to sit (45).
 | Kubernetes, via Flux or Argo | pull: the channel's tag, its move's signer checked by Flux or Argo against the policy; current reported by a watcher | designed |
 | a Nix fleet, via Clan, pushed | push: one machine switched with `clan machines update` to the one root its version's closure names, checked against the revision's flake and realised from substituters alone, from the host that holds the machine's key; a marker on the machine, and a report claim beside the version; see below | built, `clan` |
 | a Nix fleet, via Clan, pulled | pull: each machine verifies and applies the release assigned to it, realising store paths from the cache | designed |
-| a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
+| a Nix binary cache, through Attic or Cachix | push: the version's list of store paths made with one `nix build` of the flake at the version's revision, checked against the list, and pushed to the cache with `attic push` or `cachix push`, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
 | a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
@@ -232,13 +232,14 @@ operation's runs of the tool alone, writing it nowhere (64).
 
 ## Adapters
 
-timber meets each system through an adapter. The four built above,
-`clan`, `nix_cache`, `dash0` and `github_release`, are adapters of
-timber's own held in code by those names, since each reads more than one
-run of a tool says. Every other system is an adapter written as a
-definition: a table of TOML naming the programs an apply runs, the
-settings an installation gives them, how the installation's credentials
-reach them, and how to read what runs. An installation names an adapter
+timber meets each system through an adapter. Three built above,
+`clan`, `dash0` and `github_release`, are adapters of timber's own held
+in code by those names, since each reads more than one run of a tool
+says; `alchemy` and `nix_cache` are definitions timber ships. Every
+other system is an adapter written as a definition: a table of TOML
+naming the programs an apply runs, the settings an installation gives
+them, how the installation's credentials reach them, and how to read
+what runs. An installation names an adapter
 and its settings, never a command line.
 
 ### A definition
@@ -451,18 +452,21 @@ returns no `timber` holds no marker: current is unread naming
 
 ## The Nix binary cache
 
-The Nix cache target, `nix_cache`, pushes a version's closures to a Nix
-binary cache, the fleet's own with
+`nix_cache` is an adapter timber ships, a definition read and bound as
+any other: it makes a version's list of store paths at the version's
+revision and pushes them to a Nix binary cache, the fleet's own with
 [attic](https://github.com/zhaofengli/attic) or one on
-[Cachix](https://www.cachix.org) with `cachix`, so a closure built on one
-host is realised on another from the cache alone (C.12).
+[Cachix](https://www.cachix.org) with `cachix`, so a closure made on one
+machine is realised on another from the cache alone (C.12). A host's or
+a repository's `[adapters.nix_cache]` stands over it.
 
-A closure is one artifact naming its roots. A machine's build task
-leaves one file naming its closure's root store paths, one absolute
-store path per line, as `nix build --print-out-paths` prints them, and
-declares that file as the task's output. The component declares it as an
-output packed by the file projection, as any file is, so its digest, its
-provenance and the landing's verdicts name it as they name any output:
+A version's list is one artifact naming the roots of a closure. A
+machine's build task leaves one file naming the store paths of every
+package the flake gives for its system, one absolute store path per
+line, as `nix build --print-out-paths` prints them, and declares that
+file as the task's output. The component declares it as an output packed
+by the file projection, as any file is, so its digest, its provenance
+and the landing's verdicts name it as they name any output:
 
 ```toml
 [[component]]
@@ -478,96 +482,41 @@ and the references among them, are the cache's, kept and collected by
 the cache; a machine that misses a path the cache has collected builds
 it again (54).
 
-The installation's `nix_cache` table names one cache, by `attic`, or by
-`cachix` with `credential`, and `closures`, and no other key:
+### An installation's table
+
+The installation's `nix_cache` table names one cache, by `attic` or by
+`cachix`, then `build` and `list`, and, with `cachix` alone,
+`credentials`. It names no other key:
 
 | key | what |
 |---|---|
 | `attic` | an attic cache, as attic's own command names it, `<server>:<cache>` |
 | `cachix` | a cache on Cachix, by its name, as `cachix push` takes it: one or more lowercase letters, digits and `-`, beginning with no `-`, and never its address |
-| `credential` | with `cachix` alone: the name of the host's credential, which its bindings file's `[credentials]` gives the path of, a file holding a token that may push to that cache |
-| `closures` | one or more of the component's outputs whose artifacts name closures |
+| `build` | required: the one attribute of the flake whose packages, keyed by system, the apply makes, such as `packages`; never a system, which is the applying machine's own |
+| `list` | required: the component's output whose file is the version's list for the applying machine's system |
+| `credentials` | with `cachix` alone: `{ CACHIX_AUTH_TOKEN = "<name>" }`, the name the host's `[credentials]` gives the file holding a token that may push to that cache |
 
-Boomdrive's cache on Cachix, for one system:
+Boomdrive's cache on Cachix, for `aarch64-darwin`:
 
 ```toml
-[installations.boomdrive.cachix-x86_64-linux]
+[installations.flake.cache-aarch64-darwin-beta]
 channel = "beta"
-target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["boomdrive-x86_64-linux"] }
+target.nix_cache = { cachix = "boomdrive", build = "packages", list = "set-aarch64-darwin", credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" } }
 ```
 
-Any other key, both caches or neither, a `credential` beside `attic`, a
-`cachix` with no `credential`, an empty `closures`, an `attic` that is
-not `<server>:<cache>`, or a `cachix` or `credential` of another form is
-unreadable naming the installation and the key, or the table where it
-names no cache, and nothing is pushed. There is no key for a token.
+The reader refuses another key, such as `token`, `closures` or
+`credential`, and a setting that is no string, naming the installation
+and the key, before any program runs. There is no key for a token. The
+script refuses the rest before Nix runs, in one line of its own,
+`nix_cache: <words>`: both caches or neither, an `attic` that is not
+`<server>:<cache>`, a credential beside `attic`, a `cachix` of another
+form or with no `CACHIX_AUTH_TOKEN`, a `build` holding a `.` or that is
+no name, and a `list` that is no output's name. Nothing is pushed.
 
-### Attic
-
-An attic cache's token is not the host's credential. attic's own
-configuration holds it, on the host that pushes,
-`$XDG_CONFIG_HOME/attic/config.toml`, with the server's address and a
-token that may push and pull on the cache:
-
-```toml
-[servers.fleet]
-endpoint = "https://cache.example.org/"
-token = "…"
-```
-
-timber passes attic no token, sets none of its variables and reads
-nothing of its configuration: attic reads it at the push (45).
-
-### Cachix
-
-A Cachix cache's token is the host's. The host's bindings file names
-the path of a file holding only it, under the name the table's
-`credential` gives, a token that may push to that cache alone:
-
-```toml
-[credentials]
-cachix-boomdrive = "~/.local/share/secrets/cachix-boomdrive"
-```
-
-`cachix` reads no token file, so apply looks the credential up once the
-table is read, before the store is asked anything, reads the file when
-it pushes, once every root is held, trims its trailing whitespace, and
-hands the token to that one run of `cachix` alone, in
-`CACHIX_AUTH_TOKEN`: in no argument, no answer and no file (64). A
-credential the host's file does not name is unreadable, naming it and
-the bindings file; a file that cannot be read is unreadable, naming the
-credential and the path in the operating system's words; a file of
-whitespace alone is unreadable, naming the credential. cachix runs in
-none of them. current, report and desired read no credential.
-
-The run takes nothing of the host's own `cachix`: every `CACHIX_*`
-variable of the host's is removed from its environment, its signing key
-among them, and it runs
-
-```sh
-cachix --config <run>/cachix.dhall push boomdrive <root> <root>…
-```
-
-with `--config` naming a file never made, in an empty folder of the
-run's own under the system's temporary directory, removed when apply
-answers. So the host's `~/.config/cachix/cachix.dhall`, which
-`cachix authtoken` writes and which holds a token for every cache its
-owner holds, is never read. `cachix push` pushes each root with its
-closure, at `cachix.org`, with Cachix's own defaults, and skips what the
-cache holds already.
-
-The `cachix` run is the one on `PATH`. Run `timber apply` in the
-repository's own shell, so the `cachix` it runs is the one the
-repository pins.
-
-A cache whose owner holds its signing key, rather than Cachix, also
-wants that key, which the table has no key for: such a cache is not
-pushed to, and cachix refuses the push in its own words.
-
-A host pushes only the closures it holds, so a repository releasing for
-several systems declares a cache installation per system, each naming
-that system's closure output, and applies each from a host of that
-system.
+A machine makes the packages of its own system, so a repository
+releasing for several systems declares one cache installation for each
+system, each naming that system's list, and applies each on a machine of
+that system.
 
 ### Apply
 
@@ -590,44 +539,146 @@ refusal of the apply, and the target is asked nothing. A claim a move
 counted keeps counting though its signer has since expired. It moves no
 name and no channel.
 
-Run it from the host that built the closure. The target reads the
-version's index and each closure's file through the store by digest,
-checks every root valid in this host's Nix store with `nix-store
---check-validity`, and only then runs `attic push <server>:<cache>
-<roots…>`, or `cachix push` as above, which pushes each root with its
-closure and skips what the cache holds already. A root this host's store
-does not hold refuses the apply, naming the root and the host, and
-nothing is pushed: the target builds nothing, substitutes nothing and
-fetches nothing (15). attic's or cachix's words on a failure are the
-answer, unread, as the tool wrote them.
+The flake is the repository's own source, so the definition names
+`at_revision = true`: the apply runs in the checkout at the revision the
+version's index names, with no change to a tracked file, and makes no
+worktree of its own. It is refused otherwise, naming both revisions, the
+checkout, or the index that names no revision, and nothing runs. What
+runs the apply checks the version's revision out first; in CI, timber's
+action does.
+
+The apply writes each file of the version into a folder of its own, then
+runs `sh` once:
+
+```sh
+sh -c <script> nix_cache <component> <installation> <attic> <cachix> <build> <list> <files> <scratch>
+```
+
+The script is the definition's own text. Each setting is one argument,
+never part of the script's text, so a setting's words are never run.
+In order, the script:
+
+1. takes the Cachix token and unsets `CACHIX_AUTH_TOKEN`;
+2. checks each setting, as above;
+3. reads the version's list, the file `list` names in the folder of
+   files, and refuses one the version holds no file of, one that names
+   no path, an empty line, a line that is no absolute path, and a line
+   named twice, naming the output and the version;
+4. reads the machine's system, `nix eval --raw --impure --expr
+   builtins.currentSystem`;
+5. lists the packages of `<build>.<system>` in the checkout's flake,
+   `.`, and refuses an attribute with no package, naming it;
+6. makes them all with one `nix build --no-link --print-out-paths
+   --accept-flake-config --no-update-lock-file
+   .#<build>.<system>."<name>"…`, with the flake's own `nixConfig`, so a
+   path the cache holds is fetched and not built, and the revision's
+   lock file as it is;
+7. compares the paths made with the list, as sets, and refuses the first
+   path that differs, a path the list names that Nix did not make before
+   a path made that the list does not name, naming the list, the version
+   and `<build>.<system>`, so nothing is pushed;
+8. pushes the list's paths, in its order: `attic push <server>:<cache>
+   <path>…`, or `cachix push` as below. Each pushes each path with its
+   closure and skips what the cache holds already.
+
+Each run of `nix` enables `nix-command` and `flakes`. Nix's, attic's or
+cachix's words on a failure are the answer, unread, as the program wrote
+them. A run that fails is answered naming its command whole, the
+script's text among it, and its words end with the script's own line.
+`sh`, `nix`, `attic` and `cachix` are found on `PATH`: run `timber apply`
+in the repository's own shell, so the `attic` and `cachix` it runs are
+the ones the repository pins.
 
 ```sh
 timber apply cache --component example-srv
 ```
 
+### Attic
+
+An attic cache's token is not the host's credential. attic's own
+configuration holds it, on the host that pushes,
+`$XDG_CONFIG_HOME/attic/config.toml`, with the server's address and a
+token that may push and pull on the cache:
+
+```toml
+[servers.fleet]
+endpoint = "https://cache.example.org/"
+token = "…"
+```
+
+timber passes attic no token, sets none of its variables and reads
+nothing of its configuration: attic reads it at the push (45). A
+`credentials` beside `attic` is refused.
+
+### Cachix
+
+A Cachix cache's token is the host's. The host's bindings file names
+the path of a file holding only it, under the name the table's
+`credentials` maps `CACHIX_AUTH_TOKEN` to, a token that may push to that
+cache alone:
+
+```toml
+[credentials]
+cachix-boomdrive = "~/.local/share/secrets/cachix-boomdrive"
+```
+
+`cachix` reads no token file, so the token is handed by value, as an
+adapter hands any credential: the file is read once the apply begins,
+its trailing whitespace trimmed, and set in `CACHIX_AUTH_TOKEN` for the
+apply's run (64). A credential the host's file does not name is
+unreadable, naming it and the bindings file; a file that cannot be read
+is unreadable, naming the credential and the path in the operating
+system's words; a file of whitespace alone is unreadable, naming the
+credential. Nothing runs in any of them. current, report and desired
+read no credential.
+
+The run takes nothing of the host's own `cachix`: the definition drops
+every `CACHIX_*` variable of the host's, its signing key among them,
+before it sets the token. The script takes the token into a variable of
+its own and unsets `CACHIX_AUTH_TOKEN` before any run of Nix, so no run
+of `nix` sees it, and hands it back to `cachix`'s one command alone, in
+no argument and no answer:
+
+```sh
+CACHIX_AUTH_TOKEN=$token cachix --config <scratch>/cachix.dhall push boomdrive <path> <path>…
+```
+
+`--config` names a file absent from the operation's own empty folder,
+which is removed when apply answers. So the host's
+`~/.config/cachix/cachix.dhall`, which `cachix authtoken` writes and
+which holds a token for every cache its owner holds, is never read.
+`cachix push` pushes at `cachix.org`, with Cachix's own defaults.
+
+A cache whose owner holds its signing key, rather than Cachix, also
+wants that key, which the table has no key for: such a cache is not
+pushed to, and cachix refuses the push in its own words.
+
+### What the cache runs
+
+The definition names no read. A Nix binary cache holds store paths by
+their hash and keeps no name a marker could be held under, so current
+and report are always unread, in the adapter's words, never the digest
+last pushed and never converged (119, 89):
+
 ```text
 cache of example-srv follows beta: 0.4.0 (sha256:…) applied
   before:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
   runs:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
   report:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
 ```
 
-A Nix binary cache holds store paths by their hash and keeps no name a
-marker could be held under, so current and report are always unread,
-saying so and naming the cache, `fleet:example` or `boomdrive on
-Cachix`, never the digest last pushed and never converged (119, 89).
 Apply therefore runs whenever it is asked, and an apply of a version
-already pushed uploads nothing. With no report, no report claim is
-signed, and the apply exits as unreadable, 3, after
-every push it makes: apply's exit is the worst of its parts, and the
-report is one. Nothing in timber runs it when the channel moves: the
-host names what does (C.16).
+already pushed fetches what the cache holds and uploads nothing. With
+no report, no report claim is signed, and the apply exits as
+unreadable, 3, after every push it makes: apply's exit is the worst of
+its parts, and the report is one. Nothing in timber runs it when the
+channel moves: the host names what does (C.16).
 
 ## The clan push profile
 
