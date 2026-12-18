@@ -19,7 +19,7 @@ use super::definition::{filled, Definition, Typed};
 
 /// The variables a run needs as the host gives them, which no credential
 /// stands in.
-const HOSTS: [&str; 3] = ["PATH", "HOME", "TMPDIR"];
+pub(super) const HOSTS: [&str; 3] = ["PATH", "HOME", "TMPDIR"];
 
 /// The prefix of the variables timber sets for an apply's runs.
 pub const TIMBER: &str = "TIMBER_";

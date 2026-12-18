@@ -2,7 +2,7 @@
 //! the host's and the repository's
 //! (timber-meets-each-system-through-an-adapter): a table of TOML naming
 //! the settings its installations give, how their credentials reach its
-//! programs, the host's variables its programs must not read, the
+//! programs and, where it takes one alone, the variable it is handed in, the host's variables its programs must not read, the
 //! variables it sets, the runs of its apply, in order, and its read of
 //! what runs. A setting is a string, where its `type` names none, a
 //! boolean or a list of the component's outputs. Every string of a run,
@@ -36,6 +36,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::OutputName;
 
+use super::table::{HOSTS, TIMBER};
+
 /// What timber gives every run, beside the settings: the installation's
 /// component, its name, and an empty folder of the operation's own.
 pub const GIVEN: [&str; 3] = ["component", "installation", "scratch"];
@@ -49,9 +51,10 @@ pub const VERSION: [&str; 5] = ["index", "version", "tag", "files", "at"];
 const DEFAULTS: [&str; 2] = ["component", "installation"];
 
 /// The keys a definition holds.
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 9] = [
     "settings",
     "credentials",
+    "credential",
     "drop",
     "env",
     "at_revision",
@@ -205,6 +208,9 @@ pub struct Definition {
     pub at_revision: bool,
     pub folder: Option<String>,
     pub credentials: Option<Handed>,
+    /// The variable its one credential is handed in, where it names one:
+    /// its installations then name the host's credential by `credential`.
+    pub credential: Option<String>,
     pub drop: Vec<String>,
     pub env: BTreeMap<String, String>,
     pub apply: Vec<Run>,
@@ -302,6 +308,51 @@ impl Reader<'_> {
                 other.map_or_else(|| value.unwrap().to_string(), |s| format!("{s:?}"))
             ))),
         }
+    }
+
+    /// The variable `value` names, in which the one credential is handed
+    /// as `credentials` says: none where it names none.
+    fn credential(
+        &self,
+        value: Option<&toml::Value>,
+        credentials: Option<Handed>,
+        env: &BTreeMap<String, String>,
+    ) -> Result<Option<String>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let toml::Value::String(variable) = value else {
+            return Err(self.no(
+                "names credential, which is no string: credential is the variable the one \
+                 credential is handed in",
+            ));
+        };
+        if credentials.is_none() {
+            return Err(self.no(
+                "names credential and no credentials: credential is the variable the one \
+                 credential is handed in, by its path or its value as credentials says",
+            ));
+        }
+        if variable.is_empty() || variable.contains(['=', '\0']) {
+            return Err(self.no(format!(
+                "names credential = {variable:?}, which is no variable's name"
+            )));
+        }
+        if HOSTS.contains(&variable.as_str()) {
+            return Err(self.no(format!(
+                "names credential = {variable}, which a run needs as the host gives it"
+            )));
+        }
+        if env.contains_key(variable) {
+            return Err(self.no(format!("names credential = {variable}, which env sets")));
+        }
+        if variable.starts_with(TIMBER) {
+            return Err(self.no(format!(
+                "names credential = {variable}, and a variable beginning {TIMBER} is timber's to \
+                 set"
+            )));
+        }
+        Ok(Some(variable.clone()))
     }
 
     fn drop(&self, value: Option<&toml::Value>) -> Result<Vec<String>, String> {
@@ -599,6 +650,7 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     let drop = reader.drop(table.get("drop"))?;
     let settings = reader.settings(table.get("settings"))?;
     let env = reader.env(table.get("env"))?;
+    let credential = reader.credential(table.get("credential"), credentials, &env)?;
     let folder = reader.folder(table.get("folder"))?;
     let apply = reader.runs(
         table.get("apply").ok_or_else(|| {
@@ -636,6 +688,7 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         at_revision,
         folder,
         credentials,
+        credential,
         drop,
         env,
         apply,
@@ -671,6 +724,7 @@ mod tests {
                 at_revision = true
                 folder = "{{folder}}"
                 credentials = "value"
+                credential = "CLOUDFLARE_API_TOKEN"
                 drop = ["ALCHEMY_*", "CLOUDFLARE_API_TOKEN"]
                 env = { ALCHEMY_HOME = "{{scratch}}", RELEASE = "{{tag}}" }
                 apply = [["alchemy", "deploy", "{{program}}", "--stage", "{{stage}}", "--yes"]]
@@ -706,6 +760,7 @@ mod tests {
                 at_revision: true,
                 folder: Some("{{folder}}".into()),
                 credentials: Some(Handed::Value),
+                credential: Some("CLOUDFLARE_API_TOKEN".into()),
                 drop: vec!["ALCHEMY_*".into(), "CLOUDFLARE_API_TOKEN".into()],
                 env: BTreeMap::from([
                     ("ALCHEMY_HOME".into(), "{{scratch}}".into()),
