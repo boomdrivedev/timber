@@ -107,13 +107,29 @@ pub(super) fn publish(
     files: &[(&str, &str)],
     unheld: &[&str],
 ) -> Verified {
+    publish_noted(store, revision, files, unheld, None)
+}
+
+/// Version 1.2.0 of `web` as [`publish`] publishes it, its index naming
+/// `notes` as its notes where they are given.
+pub(super) fn publish_noted(
+    store: &FakeStore,
+    revision: Option<&str>,
+    files: &[(&str, &str)],
+    unheld: &[&str],
+    notes: Option<&[u8]>,
+) -> Verified {
     let version = Version::new("1.2.0");
     let mut artifacts = Vec::new();
-    for (name, text) in files {
-        let layer = store.put_bytes(text.as_bytes()).unwrap().digest;
+    let notes = notes.map(|bytes| (file_artifact::NOTES, COMPONENT, bytes));
+    let files = files
+        .iter()
+        .map(|(name, text)| (FILE, *name, text.as_bytes()));
+    for (ecosystem, name, bytes) in files.chain(notes) {
+        let layer = store.put_bytes(bytes).unwrap().digest;
         let meta = ArtifactMeta::new(
-            Ecosystem::new(FILE),
-            EcosystemName::new(*name),
+            Ecosystem::new(ecosystem),
+            EcosystemName::new(name),
             version.clone(),
         )
         .unwrap();
@@ -693,6 +709,60 @@ fn credentials_are_the_installations_map_in_order() {
         unread(none.target.credentials(&installation)),
         unread(none.target.desired(&installation, &head))
     );
+}
+
+// Requirement: An apply hands its runs the version's notes
+
+#[test]
+fn the_versions_notes_are_handed_to_the_runs_and_removed_after() {
+    let seen: Rc<RefCell<Option<(PathBuf, String)>>> = Rc::default();
+    let kept = seen.clone();
+    let _tool = StandIn::new("tool", move |call| {
+        let notes = PathBuf::from(&call.args_text()[1]);
+        let text = std::fs::read_to_string(&notes).unwrap();
+        *kept.borrow_mut() = Some((notes, text));
+        Ok(Ran::exited(0, "", ""))
+    });
+    let world = World::new("apply = [[\"tool\", \"--notes-file\", \"{{notes}}\"]]\n");
+    let notes = "## 1.2.0\n\n- web grows\n";
+    let version = publish_noted(&world.store, None, &[], &[], Some(notes.as_bytes()));
+    world
+        .target
+        .apply(&installation(json!({})), &version)
+        .unwrap();
+    let (file, text) = seen.borrow().clone().expect("the run ran");
+    assert_eq!(text, notes);
+    assert_eq!(file.file_name().unwrap(), "notes.md");
+    assert!(!file.exists(), "the version's notes outlived the apply");
+    assert!(
+        !file.parent().unwrap().exists(),
+        "the notes' folder outlived the apply"
+    );
+}
+
+#[test]
+fn a_version_with_no_notes_is_refused_where_the_definition_names_them() {
+    let tool = StandIn::quiet("tool");
+    let world = World::new("apply = [[\"tool\", \"--notes-file\", \"{{notes}}\"]]\n");
+    let none = world.publish(None, &[], &[]);
+    let said = refused(world.target.apply(&installation(json!({})), &none));
+    assert_eq!(
+        said,
+        "version 1.2.0 of web names no notes artifact of web, so it carries no notes"
+    );
+    let unreadable = publish_noted(&world.store, None, &[], &[], Some(&[b'#', 0xff, b'\n']));
+    let said = refused(world.target.apply(&installation(json!({})), &unreadable));
+    assert!(
+        said.starts_with("the notes of version 1.2.0 are not UTF-8"),
+        "{said}"
+    );
+    assert!(tool.calls().is_empty(), "a program was run");
+
+    // A definition that names no notes applies a version that has none.
+    let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
+    let none = world.publish(None, &[], &[]);
+    world.target.apply(&installation(json!({})), &none).unwrap();
+    assert_eq!(tool.calls().len(), 1);
 }
 
 // Requirement: The checkout's repository is given to every run

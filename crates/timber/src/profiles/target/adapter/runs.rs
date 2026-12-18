@@ -63,10 +63,12 @@ pub struct Runs<'a> {
 }
 
 /// What an apply hands its runs beside the operation's own: the verified
-/// version, and the folder that holds its files.
+/// version, the folder that holds its files, and the file that holds its
+/// notes, where the definition names them.
 pub struct Applying<'a> {
     pub version: &'a Verified,
     pub files: &'a Path,
+    pub notes: Option<&'a Path>,
 }
 
 /// One credential as an operation hands it to its runs.
@@ -172,6 +174,9 @@ impl Operation<'_> {
                 "files".into(),
                 applying.files.to_string_lossy().into_owned(),
             );
+            if let Some(notes) = applying.notes {
+                values.insert("notes".into(), notes.to_string_lossy().into_owned());
+            }
             values.insert("at".into(), at.to_string());
         }
         values
@@ -507,6 +512,7 @@ mod tests {
             let applying = Applying {
                 version: &version,
                 files,
+                notes: None,
             };
             operation.run(&definition.apply, Some(&applying)).unwrap();
             operation

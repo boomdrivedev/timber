@@ -35,6 +35,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
+use tempfile::TempDir;
 use timber_seams::{
     Adapters, CredentialName, Digest, Head, IndexMeta, Installation, RepositoryName, Running, Seam,
     SeamError, SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
@@ -51,6 +52,12 @@ use table::{Named, Table};
 const WORDS: Words = Words {
     file: "file",
     carries: "file",
+};
+
+/// What an adapter calls the version's notes, as an answer names them.
+const NOTES: Words = Words {
+    file: "notes",
+    carries: "notes",
 };
 
 /// The target over a definition: the definition, the checkout every run
@@ -216,6 +223,47 @@ impl Adapter {
         Ok(())
     }
 
+    /// A folder of the apply's own, `prefix` beginning its name, removed
+    /// when it is dropped; unreadable naming `what` of `version` where it
+    /// cannot be made.
+    fn folder(&self, prefix: &str, what: &str, version: &Verified) -> SeamResult<TempDir> {
+        tempfile::Builder::new()
+            .prefix(prefix)
+            .tempdir()
+            .map_err(|e| {
+                SeamError::unreadable(
+                    &self.source,
+                    format!("the {what} of version {}", version.version()),
+                    Some(e.to_string()),
+                )
+            })
+    }
+
+    /// The version's notes, which `index` names, read through the store
+    /// by digest and written to `notes.md` in `folder`, and that file;
+    /// refused naming the version and its notes where the index names
+    /// none or they are not UTF-8
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+    fn notes(&self, index: &IndexMeta, version: &Verified, folder: &Path) -> SeamResult<PathBuf> {
+        let artifact = file_artifact::notes_of(index, NOTES, &self.source)?;
+        let bytes = file_artifact::bytes(self.store.as_ref(), artifact, NOTES, &self.source)?;
+        if let Err(e) = std::str::from_utf8(&bytes) {
+            return Err(self.refused(format!(
+                "the notes of version {} are not UTF-8, and the runs are handed them as text: {e}",
+                version.version()
+            )));
+        }
+        let file = folder.join("notes.md");
+        fs::write(&file, bytes).map_err(|e| {
+            SeamError::unreadable(
+                &self.source,
+                format!("{}", file_artifact::Named(artifact, NOTES)),
+                Some(e.to_string()),
+            )
+        })?;
+        Ok(file)
+    }
+
     /// Each file artifact `index` holds, written under its name in
     /// `files`, its bytes read through the store by digest; unreadable
     /// naming the artifact where the store holds it not.
@@ -273,8 +321,9 @@ impl Target for Adapter {
 
     /// The definition's runs, in order: the table read, the credentials
     /// read, the checkout checked at the version's revision where the
-    /// definition says so, and the version's files written, each before
-    /// any program runs.
+    /// definition says so, the version's files written, and its notes
+    /// where the definition names them, each before any program runs; the
+    /// files and the notes are removed once the apply ends.
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(&self.definition, installation, &self.source)?;
         self.repository_read()?;
@@ -284,20 +333,20 @@ impl Target for Adapter {
         if self.definition.at_revision {
             self.at_revision(&index, version)?;
         }
-        let files = tempfile::Builder::new()
-            .prefix("timber-files-")
-            .tempdir()
-            .map_err(|e| {
-                SeamError::unreadable(
-                    &self.source,
-                    format!("the files of version {}", version.version()),
-                    Some(e.to_string()),
-                )
-            })?;
+        let files = self.folder("timber-files-", "files", version)?;
         self.files(&index, files.path())?;
+        let notes = match self.definition.names(&["notes"]) {
+            true => {
+                let folder = self.folder("timber-notes-", "notes", version)?;
+                let file = self.notes(&index, version, folder.path())?;
+                Some((folder, file))
+            }
+            false => None,
+        };
         let applying = Applying {
             version,
             files: files.path(),
+            notes: notes.as_ref().map(|(_, file)| file.as_path()),
         };
         operation.run(&self.definition.apply, Some(&applying))?;
         Ok(())
