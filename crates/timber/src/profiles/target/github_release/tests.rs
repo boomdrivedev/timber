@@ -21,8 +21,11 @@ use timber_seams::{
 use super::scripted::{Asked, Held, Scripted, CLOCK};
 use super::*;
 use crate::bindings::Credentials;
+use crate::profiles::target::adapter::definition::Typed;
+use crate::profiles::target::adapter::table::Table;
 use crate::profiles::target::adapter::{self, Adapter};
 use crate::profiles::target::read_shipped;
+use proptest::prelude::*;
 
 const COMPONENT: &str = "flume";
 const CREDENTIAL: &str = "flume-releases";
@@ -780,8 +783,6 @@ mod applies {
     //! publishes the release last, marked latest; GitHub's words are the
     //! answer.
 
-    use proptest::prelude::*;
-
     use super::*;
 
     fn upload(tag: &str, assets: &[&str]) -> Asked {
@@ -1336,6 +1337,76 @@ mod group {
             assert_eq!(github.published_tags(), Vec::<String>::new());
         }
     }
+}
+
+// Requirement: The definition holds the credential, the settings and the
+// variables of every run
+
+/// timber's own `github_release` definition.
+fn own() -> adapter::definition::Definition {
+    read_shipped(
+        adapter::github_release::NAME,
+        adapter::github_release::DEFINITION,
+    )
+    .unwrap()
+}
+
+/// Names GitHub keeps an asset under as they are given, each once, in an
+/// order of their own, possibly none: letters, digits, `.`, `-` and `_`,
+/// neither beginning nor ending with `.`.
+fn kept_names() -> impl Strategy<Value = Vec<String>> {
+    prop::collection::btree_set("[A-Za-z0-9_-]([A-Za-z0-9._-]{0,20}[A-Za-z0-9_-])?", 0..4)
+        .prop_map(Vec::from_iter)
+        .prop_shuffle()
+}
+
+proptest! {
+    /// A table naming a credential and assets GitHub keeps as they are
+    /// named, none among them for a release of notes alone, reads against
+    /// timber's own definition as each name was written, so the release
+    /// carries each asset under its output's name and an apply finds it
+    /// held again; its `draft` reads as written, and false where it is
+    /// not; and its credential stands in `GH_TOKEN`
+    /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
+    #[test]
+    fn a_table_reads_as_its_credential_assets_and_draft_were_written(
+        credential in "[!-~]{1,24}",
+        assets in kept_names(),
+        draft in proptest::option::of(any::<bool>()),
+    ) {
+        let mut settings = json!({ "credential": credential, "assets": assets });
+        if let Some(draft) = draft {
+            settings["draft"] = json!(draft);
+        }
+        prop_assert_eq!(
+            Table::read(&own(), &installation("github", settings), &source()),
+            Ok(Table {
+                settings: BTreeMap::from([
+                    (
+                        "assets".to_string(),
+                        Typed::Outputs(assets.iter().map(|a| OutputName::new(a.as_str())).collect()),
+                    ),
+                    ("draft".to_string(), Typed::Boolean(draft.unwrap_or(false))),
+                ]),
+                credentials: BTreeMap::from([("GH_TOKEN".to_string(), credential.clone())]),
+            })
+        );
+    }
+}
+
+/// Each case of `wrong/`, a github_release table with one kind of
+/// refusal, read for its installation against timber's own definition
+/// and the answer compared with its snapshot
+/// (wrong-input-is-one-table-of-cases-for-each-input).
+#[test]
+fn each_wrong_table_answers_as_its_snapshot() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::glob!("wrong/*.toml", |case| {
+            let installation = installation("github", crate::wrong::settings(case));
+            let read = Table::read(&own(), &installation, &source());
+            insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+        });
+    });
 }
 
 // Requirement: A target answers the credentials its installation names
