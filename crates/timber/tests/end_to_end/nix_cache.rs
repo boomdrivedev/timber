@@ -61,7 +61,7 @@ const CACHE: &str = "fleet";
 /// The machine's component, its one output, a closure file, and the
 /// version published.
 const COMPONENT: &str = "fleet-srv";
-pub const VERSION: &str = "0.4.0";
+const VERSION: &str = "0.4.0";
 
 /// The flake of no input the proof commits: `packages.<system>` gives
 /// one package, `root`, a derivation whose builder is `/bin/sh`, every
@@ -350,12 +350,12 @@ struct Fleet {
 /// What the build host's part made under the test's folder: the closure's
 /// root and its leaf, the layout store and the version publishing the
 /// root, and the checkout at the version's revision.
-struct Made {
-    root: String,
-    leaf: String,
-    layout: PathBuf,
-    verified: Verified,
-    checkout: PathBuf,
+pub struct Made {
+    pub root: String,
+    pub leaf: String,
+    pub layout: PathBuf,
+    pub verified: Verified,
+    pub checkout: PathBuf,
 }
 
 impl Fleet {
@@ -425,7 +425,7 @@ impl Fleet {
             layout,
             verified,
             checkout,
-        } = made_at_a_revision(&at);
+        } = made_at_a_revision(&at, COMPONENT);
         Fleet {
             dir,
             server,
@@ -513,9 +513,10 @@ fn flake_nix() -> Command {
 /// by `nix flake lock`, which writes no lock file for a flake of no input,
 /// and committed. The root's path and its leaf's are read by `nix eval`
 /// of their `outPath`, as a list's check reads them, building nothing;
-/// the version publishes the root alone, its index naming the commit as
-/// its revision; and the checkout is the repository.
-fn made_at_a_revision(at: &Path) -> Made {
+/// the version of `component` publishes the root alone, as the list of
+/// its output of the same name, its index naming the commit as its
+/// revision; and the checkout is the repository.
+pub fn made_at_a_revision(at: &Path, component: &str) -> Made {
     let repository = Repo {
         path: at.join("flake"),
     };
@@ -550,8 +551,8 @@ fn made_at_a_revision(at: &Path) -> Made {
     let layout = at.join("layout");
     let verified = publish(
         &layout,
-        COMPONENT,
-        COMPONENT,
+        component,
+        component,
         &at.join("build/closure"),
         &format!("{root}\n"),
         Some(&revision),
