@@ -5,11 +5,10 @@
 //! each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
 
 // The Rust that `weir schema gen "$TIMBER_PUBLISHED_SCHEMAS/stores/timber"
-// --rust crates/timber/src/profiles/drive_store/drive/events` writes.
-// cli:schema-generated checks it byte for byte, so neither rustfmt nor a
-// person edits it.
-#[rustfmt::skip]
-pub mod events;
+// --rust crates/timber-verify/src/events` writes, which the check of a
+// drive's export holds so that it reads each event by the definition the
+// store writes it with. cli:schema-generated checks it byte for byte.
+pub use timber_verify::events;
 pub mod alone;
 pub mod client;
 #[cfg(test)]

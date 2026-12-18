@@ -16,10 +16,11 @@ fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The folder weir writes timber's events into:
-/// `src/profiles/drive_store/drive/events/`.
+/// The folder weir writes timber's events into, in the crate of the check
+/// of a drive's export, which reads them as the store writes them:
+/// `crates/timber-verify/src/events/`.
 pub fn generated() -> PathBuf {
-    crate_dir().join("src/profiles/drive_store/drive/events")
+    crate_dir().join("../timber-verify/src/events")
 }
 
 /// The variable that names the published schema sets' folder, the pinned

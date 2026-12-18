@@ -3681,20 +3681,43 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 
 /// The document of `store`, of `class`, with events 1 to `events` and a
 /// head at each of `heads`' sizes signed by its key, written as
-/// `<store>.json` in `folder`.
+/// `<store>.json` in `folder`. timber's store's events are each the start
+/// of an apply, as the store writes it, which carries no claim, so no step;
+/// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
-    use timber_core::export::{chain_of, Document, Event};
+    use crate::profiles::drive_store::drive::events::{v2, Event as Written};
+    use timber_core::export::{chain_of, Document, Event, TIMBER_STORE};
+    let written = |number: u64| -> (String, Value) {
+        if class != TIMBER_STORE {
+            return ("v1.Noted".into(), json!({ "n": number }));
+        }
+        let started = Written::from(v2::ApplyStarted {
+            at: "2026-12-03T12:34:56Z".into(),
+            by: v2::ApplyStartedBy::Cloud,
+            channel: v2::Channel("stable".into()),
+            component: v2::Component("lib".into()),
+            index: v2::Digest(Digest::of(b"an index").to_string()),
+            installation: v2::Installation("production".into()),
+            repository: v2::Repository("acme/app".into()),
+            try_: i64::try_from(number).unwrap(),
+            wait_until: "2026-12-03T12:34:56Z".into(),
+        });
+        (started.name().into(), started.args())
+    };
     let mut document = Document {
         store: store.into(),
         class: class.into(),
         events: (1..=events)
-            .map(|number| Event {
-                number,
-                parent: number - 1,
-                name: "v1.Noted".into(),
-                args: json!({ "n": number }),
-                client: "c1".into(),
-                session: "s1".into(),
+            .map(|number| {
+                let (name, args) = written(number);
+                Event {
+                    number,
+                    parent: number - 1,
+                    name,
+                    args,
+                    client: "c1".into(),
+                    session: "s1".into(),
+                }
             })
             .collect(),
         heads: Vec::new(),

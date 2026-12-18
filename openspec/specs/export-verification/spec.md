@@ -250,6 +250,26 @@ its event.
 - **WHEN** a `v1.Reported` event holds the envelope of a promotion, under that envelope's digest
 - **THEN** the step fails, naming the claim's kind and its event's
 
+### Requirement: Each event of timber's store is read by the name the store writes it under
+
+`verify` SHALL read each event of timber's store, of its run and held
+alone, by the name that the store's own definition gives it, the one
+the store writes it under. An event whose name is none of the store's
+events that `verify` reads SHALL fail as a step, naming its event and
+its name, and SHALL never be passed over. An event of the store that
+carries no claim, a policy declared, an act refused or an apply's
+start, SHALL be no step.
+
+#### Scenario: A signed policy under a name the store writes none under
+
+- **WHEN** timber's store holds an event `v1.PolicySigned`, which no version of the store's schema holds
+- **THEN** the step fails, naming its event and its name, and the store does not hold
+
+#### Scenario: An event that carries no claim
+
+- **WHEN** timber's store holds a `v2.ApplyStarted` event
+- **THEN** it is no step, and the store holds where every other check holds
+
 ### Requirement: A promotion's predecessor is held before it
 
 Where a `v1.Promoted` event names a predecessor, `verify` SHALL hold the
@@ -367,7 +387,7 @@ and no head is unproved.
 
 ### Requirement: A signed policy's step holds the digests it names
 
-For each `v1.PolicySigned` event of timber's store, `verify` SHALL check
+For each `v3.PolicySigned` event of timber's store, `verify` SHALL check
 that the digest the event names is its envelope's digest. It SHALL check
 that the envelope holds a claim of timber's form of the kind
 `policy_change`, and that the claim's subject is the policy digest the
@@ -376,15 +396,15 @@ event. Its signature SHALL be told as each step's is.
 
 #### Scenario: A signed policy as signed
 
-- **WHEN** a `v1.PolicySigned` event holds an envelope, its digest, and the policy digest that its claim is about
+- **WHEN** a `v3.PolicySigned` event holds an envelope, its digest, and the policy digest that its claim is about
 - **THEN** the step's digests hold, and its signature is told by the signers that the trusted root gives
 
 #### Scenario: A signed policy over another policy
 
-- **WHEN** a `v1.PolicySigned` event names a policy digest that is not its claim's subject
+- **WHEN** a `v3.PolicySigned` event names a policy digest that is not its claim's subject
 - **THEN** the step fails, naming its event and both digests
 
 #### Scenario: A move held as a signed policy
 
-- **WHEN** a `v1.PolicySigned` event holds the envelope of a promotion, under that envelope's digest
+- **WHEN** a `v3.PolicySigned` event holds the envelope of a promotion, under that envelope's digest
 - **THEN** the step fails, naming the claim's kind and its event's
