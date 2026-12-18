@@ -103,8 +103,8 @@ named="A bolt's gate that builds the archives"
 fresh
 edit .config/sluice.toml '
   /^\[/ { table = $0 }
-  table == "[branches.\"bolt/*\"]" && $0 == "required = [\"#check-static\"]" {
-    $0 = "required = [\"#check-static\", \"cli:dist-x86_64-linux\"]"
+  table == "[branches.\"bolt/*\"]" && $0 == "required = [\"#check-static\", \"#check-fast\"]" {
+    $0 = "required = [\"#check-static\", \"#check-fast\", \"cli:dist-x86_64-linux\"]"
   }
   { print }
 '
