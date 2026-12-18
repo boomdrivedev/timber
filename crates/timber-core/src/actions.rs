@@ -6,9 +6,13 @@
 //! timber-runs-in-a-ci-job-by-its-own-action,
 //! a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action).
 //!
-//! The text is made from the governed branch and the channel patterns at
-//! its landed head alone (the-policy-is-read-from-a-landed-revision,
-//! each-bolt-moves-an-alpha-channel-of-its-own). The step reads every
+//! The text is made from the governed branch, the channel patterns and
+//! the commit of timber's action the policy names at its landed head
+//! alone (the-policy-is-read-from-a-landed-revision,
+//! each-bolt-moves-an-alpha-channel-of-its-own): the step names that
+//! commit by its full hash while timber's release is stuck, and `v1`
+//! where the policy names none
+//! (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The step reads every
 //! credential from the one secret `TIMBER_CREDENTIALS` that GitHub gives
 //! the dispatch's installation, so the file names no credential, no
 //! installation and no value; it names no registry, since a job learns
@@ -28,8 +32,9 @@
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    AppliedBy, Branch, BranchPattern, ComponentName, CredentialName, DeclaredInstallation,
-    Installation, InstallationName, Revision, Seam, SeamError, SeamResult, Seams, Source, Why,
+    ActionCommit, AppliedBy, Branch, BranchPattern, ComponentName, CredentialName,
+    DeclaredInstallation, Installation, InstallationName, Revision, Seam, SeamError, SeamResult,
+    Seams, Source, Why,
 };
 
 use crate::apply::target_of;
@@ -43,8 +48,12 @@ pub const WORKFLOW: &str = ".github/workflows/timber.yml";
 pub const GITHUB_ACTIONS: &str = "github-actions";
 
 /// timber's action, the job's one step
-/// (timber-runs-in-a-ci-job-by-its-own-action).
+/// (timber-runs-in-a-ci-job-by-its-own-action), at its major version
+/// where the policy names no commit of it.
 pub const ACTION: &str = "boomdrivedev/timber-action@v1";
+
+/// timber's action, which the step names at a commit the policy names.
+pub const ACTION_REPOSITORY: &str = "boomdrivedev/timber-action";
 
 /// What the workflow is asked: the branch whose landed head holds the
 /// policy it is made from.
@@ -67,15 +76,17 @@ pub struct WorkflowInstallation {
 
 /// The workflow made from the policy at `revision`, the branch's landed
 /// head: the branch patterns its push and deletion triggers name, each
-/// once in order by prefix; each installation applied in CI, by component
-/// and then name, with the credentials its `TIMBER_CREDENTIALS` holds a
-/// line for; and `text`, the file's bytes, made from the branch and the
-/// patterns alone.
+/// once in order by prefix; the commit of timber's action the policy
+/// names, none where it names none; each installation applied in CI, by
+/// component and then name, with the credentials its
+/// `TIMBER_CREDENTIALS` holds a line for; and `text`, the file's bytes,
+/// made from the branch, the patterns and the commit alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionsWorkflow {
     pub branch: Branch,
     pub revision: Revision,
     pub branches: Vec<BranchPattern>,
+    pub action: Option<ActionCommit>,
     pub installations: Vec<WorkflowInstallation>,
     pub text: String,
 }
@@ -88,7 +99,8 @@ fn policy() -> Source {
 /// order: the head, once the landing says the branch landed it, refused
 /// naming the branch and the revision before the policy is asked where it
 /// has not (the-policy-is-read-from-a-landed-revision); the channels
-/// answer, its patterns; the installations; the components declared; and,
+/// answer, its patterns; the installations; the components declared; the
+/// commit of timber's action; and,
 /// for each installation whose apply runs in `github-actions` and that
 /// names a target, the credentials its target answers, the target found
 /// as an apply finds it. A refused, unreadable or absent answer of any of
@@ -103,6 +115,7 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
     let channels = policy_channels_at(seams.policy.as_ref(), &landed)?;
     let declared_installations = seams.policy.installations(landed.revision())?;
     declared(seams, &landed)?;
+    let action = seams.policy.workflow_action(landed.revision())?;
 
     let mut branches: Vec<BranchPattern> = channels
         .patterns
@@ -145,11 +158,12 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
         });
     }
 
-    let text = text(&ask.branch, &branches);
+    let text = text(&ask.branch, &branches, action.as_ref());
     Ok(ActionsWorkflow {
         branch: ask.branch.clone(),
         revision: head,
         branches,
+        action,
         installations,
         text,
     })
@@ -214,9 +228,11 @@ fn branch_entry(branch: &Branch) -> String {
 /// workflow; and the one job, its condition on a deletion where a pattern
 /// is declared, its machine, the set of secrets named for the dispatch's
 /// installation with no deployment of its own, its concurrency, its four
-/// permissions, and its one step, timber's action, reading the drive from
-/// the repository's variable and every credential from the one secret.
-fn text(branch: &Branch, patterns: &[BranchPattern]) -> String {
+/// permissions, and its one step, timber's action, at the commit `action`
+/// names where it names one and at `v1` otherwise, reading the drive
+/// from the repository's variable and every credential from the one
+/// secret. Where `action` names a commit, the header says so.
+fn text(branch: &Branch, patterns: &[BranchPattern], action: Option<&ActionCommit>) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut line = |text: &str| lines.push(text.to_string());
     line(&format!(
@@ -231,6 +247,12 @@ fn text(branch: &Branch, patterns: &[BranchPattern]) -> String {
     line("# each credential from the secret TIMBER_CREDENTIALS that GitHub gives");
     line("# the dispatch's installation, as `timber init actions` names them, and");
     line("# `timber init actions --force` writes this file again.");
+    if action.is_some() {
+        line("# timber's release is stuck, so the step names timber's action at the");
+        line("# commit the policy's [workflow] action names, by its full hash, in");
+        line("# place of v1");
+        line("# (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).");
+    }
     line("name: timber");
     line("on:");
     line("  push:");
@@ -289,7 +311,10 @@ fn text(branch: &Branch, patterns: &[BranchPattern]) -> String {
     line("      id-token: write");
     line("      packages: write");
     line("    steps:");
-    line(&format!("      - uses: {ACTION}"));
+    match action {
+        Some(commit) => line(&format!("      - uses: {ACTION_REPOSITORY}@{commit}")),
+        None => line(&format!("      - uses: {ACTION}")),
+    }
     line("        with:");
     line("          drive: ${{ vars.TIMBER_DRIVE }}");
     line("          credentials: ${{ secrets.TIMBER_CREDENTIALS }}");

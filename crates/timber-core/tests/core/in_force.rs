@@ -9,7 +9,7 @@ use timber_core::{
 };
 use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
-    Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    ActionCommit, Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredChannel, DeclaredInstallation, HeldChannel, Keeping, Policy, PolicyChannels,
     PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source,
     Why,
@@ -259,6 +259,10 @@ impl Policy for OneUnreadable {
 
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
         self.inner.first_counted(revision)
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.inner.workflow_action(revision)
     }
 }
 

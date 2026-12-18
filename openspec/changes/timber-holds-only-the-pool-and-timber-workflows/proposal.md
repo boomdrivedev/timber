@@ -60,6 +60,8 @@ actions` writes by its full hash.
   component, its gate and its acceptance; `nix:build` in main's gate.
 - `actions-workflow`: the step names the commit the policy names.
 - `policy-file`: `[workflow] action`.
+- `seam-contracts`, `seam-fakes`: the policy answers the commit of
+  timber's action it names.
 - `site`: deployed by timber's apply to its Worker, not by GitHub Pages.
 - `scaffold`: no CI workflow; the gate builds the flake.
 - `versioning`: no `ci.yml`.

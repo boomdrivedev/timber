@@ -293,6 +293,15 @@ pub fn given_upstream(signers: &[NamedSigner]) -> Required {
 }
 
 text! {
+    /// A commit of `boomdrivedev/timber-action` by its full hash, 40
+    /// lowercase hex digits: the one that `.github/workflows/timber.yml`
+    /// names in place of `v1` while timber's release is stuck, as the
+    /// policy's `[workflow] action` names it
+    /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+    ActionCommit
+}
+
+text! {
     /// A team of the account, as a policy file names it in `approvers`:
     /// `@` and its name (team, every-gate-names-its-approvers-as-members).
     Team
@@ -864,6 +873,13 @@ pub trait Policy {
     /// policy cannot be read lets no member claim one
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>>;
+
+    /// The commit of timber's action that the policy at `revision`, a
+    /// landed revision, names for `.github/workflows/timber.yml` while
+    /// timber's release is stuck; none, never absent, where it names
+    /// none or the revision holds no policy
+    /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>>;
 }
 
 #[cfg(test)]

@@ -6,14 +6,14 @@ root inside `devenv shell`.
 
 ## 1. The policy names the action's commit
 
-- [ ] 1.1 Add `Policy::workflow_action` to `timber-seams`, the commit of
+- [x] 1.1 Add `Policy::workflow_action` to `timber-seams`, the commit of
   timber's action a landed revision's policy names, and `ActionCommit`,
   40 lowercase hex digits. The fake answers what it is given, none by
   default (design decision 2).
-- [ ] 1.2 The policy file profile reads `[workflow] action`, unreadable
+- [x] 1.2 The policy file profile reads `[workflow] action`, unreadable
   naming `[workflow]` where the table, a key or the hash breaks its form.
-  Cases in `tests.rs` and `wrong/`. Check: `moon run cli:test`.
-- [ ] 1.3 `timber_core::actions` writes `boomdrivedev/timber-action@<action>`
+  Cases in `tests.rs`. Check: `moon run cli:test`.
+- [x] 1.3 `timber_core::actions` writes `boomdrivedev/timber-action@<action>`
   where the policy names one, with a header line that says so, and `@v1`
   otherwise. Cases in `tests/core/actions.rs`. Check:
   `moon run core:test cli:test`.

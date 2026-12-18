@@ -363,12 +363,13 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
-    given_upstream, AccessRefusal, AccessTime, AgentRules, AppliedBy, Approvers, AskedOf, Audience,
-    BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, ComponentName,
-    Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, InstallationAddress,
-    InstallationName, Keeping, NamedSigner, OutputName, Policy, PolicyChannels, PromotionPolicy,
-    Required, RequiredClaim, Revision, Root, RootFile, Seam, SeamError, SeamResult, SetupName,
-    SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile, TargetTable, Team,
+    given_upstream, AccessRefusal, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
+    AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
+    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
+    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
+    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
+    SeamError, SeamResult, SetupName, SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile,
+    TargetTable, Team,
 };
 use toml::Spanned;
 
@@ -461,8 +462,9 @@ struct Givens {
 /// not hold is unreadable naming the table, the channels' and the
 /// installations' tables as written, read once the components are known,
 /// the repository's definitions of adapters as written, carried with the
-/// installations whose target names each, and the repository's
-/// declarations, judged when they are asked.
+/// installations whose target names each, the repository's
+/// declarations, judged when they are asked, and `[workflow]` as
+/// written, read when the commit of timber's action is asked.
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
@@ -488,6 +490,7 @@ struct File {
     #[serde(default)]
     build: BuildTable,
     adapters: Option<toml::Value>,
+    workflow: Option<toml::Value>,
     /// The table of before, as written, read apart from the rest of the
     /// file only to refuse it ([`TABLE_OF_BEFORE`]).
     #[serde(skip)]
@@ -980,6 +983,21 @@ impl AtRevision {
         }
     }
 
+    /// `[workflow] action`: the commit of timber's action that
+    /// `.github/workflows/timber.yml` names while timber's release is
+    /// stuck; none where the file names no `[workflow]` or the revision
+    /// holds no file; unreadable naming the file, the revision and
+    /// `[workflow]` where the table breaks its form
+    /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+    fn workflow_action(&self) -> SeamResult<Option<ActionCommit>> {
+        match self.read.as_ref().and_then(|r| r.file.workflow.as_ref()) {
+            Some(workflow) => action_of(workflow)
+                .map(Some)
+                .map_err(|said| self.unreadable(said)),
+            None => Ok(None),
+        }
+    }
+
     /// Unreadable naming the file and the revision, with `said`.
     fn unreadable(&self, said: String) -> SeamError {
         SeamError::unreadable(
@@ -1262,6 +1280,41 @@ fn keep_days(cache: &toml::Table) -> Result<Option<u32>, String> {
         Some(other) => Err(format!(
             "[cache] keep_days is {other}, and it is a whole number of days from 0 to {}",
             u32::MAX
+        )),
+    }
+}
+
+/// The table that names the commit of timber's action for its workflow.
+const WORKFLOW: &str = "[workflow]";
+
+/// `[workflow]`'s `action`, a table that holds `action` alone, the full
+/// hash of a commit, 40 lowercase hex digits; otherwise the words of
+/// what breaks it
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+fn action_of(workflow: &toml::Value) -> Result<ActionCommit, String> {
+    let Some(table) = workflow.as_table() else {
+        return Err(format!(
+            "{WORKFLOW} is {workflow}, and it is a table that names action"
+        ));
+    };
+    if let Some(key) = table.keys().find(|key| *key != "action") {
+        return Err(format!(
+            "{WORKFLOW} names {key}, and {WORKFLOW} holds action alone"
+        ));
+    }
+    let full = |text: &str| {
+        text.len() == 40
+            && text
+                .chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+    };
+    match table.get("action") {
+        None => Err(format!(
+            "{WORKFLOW} names no action, the commit of timber's action by its full hash"
+        )),
+        Some(toml::Value::String(text)) if full(text) => Ok(ActionCommit::new(text.as_str())),
+        Some(other) => Err(format!(
+            "{WORKFLOW} action is {other}, and it is a commit's full hash of 40 lowercase hex digits"
         )),
     }
 }
@@ -3094,6 +3147,10 @@ impl Policy for PolicyFile {
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
         PolicyFile::first_counted(self, revision)
     }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.at(revision)?.workflow_action()
+    }
 }
 
 impl File {
@@ -3114,6 +3171,7 @@ impl File {
             projections: BTreeMap::new(),
             build: BuildTable::default(),
             adapters: None,
+            workflow: None,
             before: None,
         }
     }

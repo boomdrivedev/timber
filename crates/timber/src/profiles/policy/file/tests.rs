@@ -172,6 +172,10 @@ impl Policy for Judged<'_> {
         self.profile.givens()?;
         Ok(first_of(&self.repo.line(revision), &|at| self.at(at)))
     }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.at(revision)?.workflow_action()
+    }
 }
 
 fn laptop() -> NamedSigner {
@@ -2521,6 +2525,66 @@ fn the_keeping_time_is_the_files_or_else_the_givens() {
             }),
             "{text}"
         );
+    }
+}
+
+// Requirement: `[workflow] action` names timber's action's commit while
+// timber's release is stuck
+
+/// The commit of timber's action that names timber's fix build
+/// `timber-2cbefac`.
+const FIX_BUILD: &str = "ac1f56638787cfcb935fb41984584ae95ca201f5";
+
+/// `[workflow] action` is the commit the file names by its full hash,
+/// and none where the file names no `[workflow]`
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+#[test]
+fn the_workflows_action_is_the_commit_the_file_names() {
+    let repo = Repo::new();
+    let named = repo.at(&format!("[workflow]\naction = \"{FIX_BUILD}\"\n"));
+    assert_eq!(
+        repo.policy().workflow_action(&named),
+        Ok(Some(ActionCommit::new(FIX_BUILD)))
+    );
+    let none = repo.at("outputs = []\n");
+    assert_eq!(repo.policy().workflow_action(&none), Ok(None));
+}
+
+/// A `[workflow]` outside its form is unreadable naming the file, the
+/// revision, `[workflow]` and what breaks it: a short hash, a hash in
+/// capitals, a key besides `action`, no `action`, and a table that is
+/// none.
+#[test]
+fn a_workflow_table_outside_its_form_is_unreadable() {
+    let repo = Repo::new();
+    let upper = FIX_BUILD.to_uppercase();
+    for (text, named) in [
+        ("[workflow]\naction = \"ac1f566\"\n".to_string(), "ac1f566"),
+        (
+            format!("[workflow]\naction = \"{upper}\"\n"),
+            upper.as_str(),
+        ),
+        (
+            format!("[workflow]\naction = \"{FIX_BUILD}\"\nrelease = \"v1\"\n"),
+            "release",
+        ),
+        ("[workflow]\n".to_string(), "names no action"),
+        (
+            "workflow = \"v1\"\n".to_string(),
+            "it is a table that names action",
+        ),
+    ] {
+        let at = repo.at(&text);
+        match repo.policy().workflow_action(&at) {
+            Err(SeamError::Unreadable(u)) => {
+                let said = u.said.clone().unwrap_or_default();
+                assert!(u.what.contains(POLICY_FILE), "{text}: {u:?}");
+                assert!(u.what.contains(at.as_str()), "{text}: {u:?}");
+                assert!(said.contains("[workflow]"), "{text}: {said}");
+                assert!(said.contains(named), "{text}: {said}");
+            }
+            other => panic!("{text}: {other:?}"),
+        }
     }
 }
 
