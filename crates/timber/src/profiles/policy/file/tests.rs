@@ -2666,6 +2666,8 @@ task = "web:build"
 /// file that the publish in timber.yml's job reads at each landing.
 const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
 
+mod timbers_own;
+
 /// timber's own policy reads whole: every question the seam is asked of
 /// it answers, and it declares the component `timber` with its two
 /// archives, each packed as `file` and made by its dist task, the

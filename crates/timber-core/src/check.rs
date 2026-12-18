@@ -32,7 +32,7 @@
 //! store still holds counts for no claim and no check
 //! (timber-signs-under-the-public-catalogue-of-claim-kinds).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -613,12 +613,14 @@ struct OutputTold {
 }
 
 /// The outputs the policy at the landed head declares for the version's
-/// component, and those of each task it names for them, by the task's
-/// name (a-policy-names-an-outputs-task-never-where-its-files-land).
+/// component, those of each task it names for them, by the task's name,
+/// and the tasks it names for outputs of other components alone
+/// (a-policy-names-an-outputs-task-never-where-its-files-land).
 #[derive(Debug, Default)]
 struct Declared {
     outputs: Vec<OutputName>,
     by_task: BTreeMap<String, Vec<OutputName>>,
+    elsewhere: BTreeSet<String>,
 }
 
 /// A version read for judging: its component, version, revision and
@@ -897,18 +899,16 @@ impl Judging {
         Ok((Count::Counted { claims }, met))
     }
 
-    /// What the policy at the landed head declares of the version's
-    /// component's outputs ([`Declared`]), read only where one of `wanted`
-    /// is a verdict of a check and an artifact's counted provenances tell
-    /// an output; none where the policy declares none
+    /// What the policy at the landed head declares of its components'
+    /// outputs ([`Declared`]), read only where one of `wanted` is a
+    /// verdict of a check; none where the policy declares none
     /// (the-policy-names-the-artifacts-each-claim-is-asked-of,
     /// the-policy-is-read-from-a-landed-revision).
     fn declared(&self, seams: &Seams, wanted: &[&RequiredClaim]) -> SeamResult<Declared> {
         let verdict_of_a_check = wanted
             .iter()
             .any(|c| c.kind == ClaimKind::Verdict && c.check.is_some());
-        let an_output_told = self.artifacts.iter().any(|(_, _, t, _)| t.is_some());
-        if !verdict_of_a_check || !an_output_told {
+        if !verdict_of_a_check {
             return Ok(Declared::default());
         }
         let declarations = match seams.policy.declarations(&self.policy_at) {
@@ -930,18 +930,38 @@ impl Judging {
                     .push(output.clone());
             }
         }
-        Ok(Declared { outputs, by_task })
+        let elsewhere = declarations
+            .components
+            .iter()
+            .filter(|c| c.name != self.component)
+            .flat_map(|c| &c.outputs)
+            .filter_map(|output| declarations.tasks.get(output))
+            .map(|task| task.as_str().to_string())
+            .filter(|task| !by_task.contains_key(task))
+            .collect();
+        Ok(Declared {
+            outputs,
+            by_task,
+            elsewhere,
+        })
     }
 
     /// Whether `wanted` is asked of an artifact `told` as an output. A
-    /// verdict whose check is the task the policy names for outputs
-    /// ([`of_a_task`]) is asked of those outputs' artifacts, and of every
-    /// built artifact told as no output the policy declares, an artifact
-    /// whose counted provenances tell none among them. Where one of those
-    /// outputs has no artifact told as it, it is asked of every artifact.
-    /// Every other claim is asked of every artifact
+    /// verdict whose check is the task the policy names for outputs of
+    /// the version's component ([`of_a_task`]) is asked of those outputs'
+    /// artifacts, and of every built artifact told as no output the
+    /// policy declares for the component, an artifact whose counted
+    /// provenances tell none among them. Where one of those outputs has
+    /// no artifact told as it, it is asked of every artifact. A verdict
+    /// whose check is a task the policy names for outputs of other
+    /// components alone is asked of no artifact of the version, since
+    /// none of them is such an output's artifact. Every other claim is
+    /// asked of every artifact
     /// (the-policy-names-the-artifacts-each-claim-is-asked-of).
     fn asks(&self, declared: &Declared, wanted: &RequiredClaim, told: Option<&OutputTold>) -> bool {
+        if of_another_components_task(declared, wanted) {
+            return false;
+        }
         let Some(outputs) = of_a_task(declared, wanted) else {
             return true;
         };
@@ -1357,4 +1377,16 @@ fn of_a_task<'a>(declared: &'a Declared, wanted: &RequiredClaim) -> Option<&'a [
         .filter(|_| wanted.kind == ClaimKind::Verdict)
         .and_then(|check| declared.by_task.get(check.as_str()))
         .map(Vec::as_slice)
+}
+
+/// Whether `wanted` is a verdict whose check is a task the policy names
+/// for outputs of other components alone, and for no output of the
+/// version's ([`Declared`]), so that no artifact of the version is that
+/// output's artifact (the-policy-names-the-artifacts-each-claim-is-asked-of).
+fn of_another_components_task(declared: &Declared, wanted: &RequiredClaim) -> bool {
+    wanted.kind == ClaimKind::Verdict
+        && wanted
+            .check
+            .as_ref()
+            .is_some_and(|check| declared.elsewhere.contains(check.as_str()))
 }
