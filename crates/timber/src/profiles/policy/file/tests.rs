@@ -2548,7 +2548,7 @@ outputs = ["site", "cli"]
 prefix = "release-"
 initial = "1.0.0"
 prerelease = "dev"
-features_always_bump_minor = false
+features_always_bump_minor = true
 breaking_always_bump_major = false
 
 [projections]
@@ -2565,8 +2565,6 @@ task = "web:build"
             prefix: "release-".into(),
             initial: semver::Version::new(1, 0, 0),
             prerelease: "dev".into(),
-            features_always_bump_minor: false,
-            breaking_always_bump_major: false,
         }
     );
     assert_eq!(
@@ -2605,8 +2603,8 @@ const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
 
 /// timber's own policy reads whole: every question the seam is asked of
 /// it answers, and it declares the component `timber` with its two
-/// archives, each packed as `file` and made by its dist task, under the
-/// bump that keeps the major version, the installation `github` on
+/// archives, each packed as `file` and made by its dist task, the bump
+/// keys it names read, the installation `github` on
 /// `stable`, applied by GitHub Actions through the target
 /// `github_release`, and `beta` and `stable` as given
 /// (timbers-own-github-release-follows-its-stable). The publish runs a
@@ -2643,8 +2641,6 @@ fn timbers_own_policy_reads() {
         "timber's outputs"
     );
     assert_eq!(timber.prefix, "v");
-    assert!(declared.rule.features_always_bump_minor);
-    assert!(!declared.rule.breaking_always_bump_major);
     for (archive, task) in archives
         .iter()
         .zip(["cli:dist-x86_64-linux", "cli:dist-aarch64-linux"])

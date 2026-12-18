@@ -643,14 +643,6 @@ fn declarations_file(declarations: &timber_seams::Declarations) -> String {
     version.insert("prefix".into(), Value::String(rule.prefix.clone()));
     version.insert("initial".into(), Value::String(rule.initial.to_string()));
     version.insert("prerelease".into(), Value::String(rule.prerelease.clone()));
-    version.insert(
-        "features_always_bump_minor".into(),
-        Value::Boolean(rule.features_always_bump_minor),
-    );
-    version.insert(
-        "breaking_always_bump_major".into(),
-        Value::Boolean(rule.breaking_always_bump_major),
-    );
     file.insert("version".into(), Value::Table(version));
     match declarations.components.as_slice() {
         [one] if one.name.as_str() == timber_seams::REPOSITORY_COMPONENT => {

@@ -43,10 +43,12 @@ paths = [
 prefix = "v"
 projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar.gz" = "file" }
 
-# The bump that cliff.toml's [bump] gave before timber's publish named
-# each version: a feature bumps the minor version, and a breaking change
-# bumps the minor and never the major while the major is 0. timber's given
-# rule would make timber 1.0.0 at its next breaking change.
+# The family's bump, which each component's policy names: a feature bumps
+# the minor version, and a breaking change bumps the minor and never the
+# major while the major is 0, so no commit makes timber 1.0.0
+# (`a-breaking-change-bumps-the-minor-version-while-the-major-is-0`).
+# timber's rule takes this bump whatever the table says, and refuses a
+# key that would bump otherwise.
 [version]
 features_always_bump_minor = true
 breaking_always_bump_major = false
