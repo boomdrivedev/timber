@@ -9,12 +9,10 @@
 
 `cli:keyless`, tagged `check-keyless`, SHALL run the workflow identity
 signer's group against Sigstore's public-good instance with the job's
-own ID token, in a GitHub Actions job that holds the `id-token: write`
-permission and installs no Nix, which a person runs by hand (core.38).
-No workflow of timber's repository SHALL run it: its workflows are
-sluice's pool and `timber.yml`. Run where the job gives no ID token, it
-SHALL fail naming the setting it needs, and pass nothing it did not run.
-No gate SHALL run it.
+own ID token, by hand, in a GitHub Actions job that holds
+`id-token: write` and installs no Nix (core.38). No workflow of timber's
+and no gate SHALL run it. Where the job gives no ID token, it SHALL fail
+naming the setting it needs.
 
 #### Scenario: The check in its job
 

@@ -1,4 +1,12 @@
-## ADDED Requirements
+# cloudflare-workers-adapter Specification
+
+## Purpose
+timber's own adapter for a site served by Cloudflare, `cloudflare_workers`:
+a definition timber ships, with no code, which deploys a version's archive
+of a site's static files to a Worker at the version's revision, the Worker
+and its custom domains named by the site's Wrangler configuration.
+
+## Requirements
 
 ### Requirement: timber ships the cloudflare_workers adapter that an installation names
 

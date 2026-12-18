@@ -26,13 +26,12 @@ No workflow and no setting of GitHub's Pages SHALL deploy the site.
 
 ### Requirement: timber.dev serves the site
 
-`https://timber.dev/` SHALL serve the start page that timber's apply of
-the installation `live` last deployed to the Worker `timber-site`, over
-HTTPS with a certificate for `timber.dev`. Each stylesheet the page
-links SHALL answer, and the page SHALL hold no fault that the check of
-the built pages finds. `http://timber.dev/`, `https://www.timber.dev/`
-and `https://boomdrivedev.github.io/timber/` SHALL each lead to
-`https://timber.dev/` by a permanent redirect
+`https://timber.dev/` SHALL serve, over HTTPS, the start page that
+timber's apply of `live` last deployed to the Worker `timber-site`, its
+stylesheets answering and no fault of the pages' check in it.
+`http://timber.dev/`, `https://www.timber.dev/` and
+`https://boomdrivedev.github.io/timber/` SHALL each lead there by a
+permanent redirect
 (`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`).
 
 #### Scenario: The apex serves the start page

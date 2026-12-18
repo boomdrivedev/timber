@@ -58,8 +58,8 @@ root inside `devenv shell`.
 
 ## 6. The gate
 
-- [ ] 6.1 `openspec validate timber-holds-only-the-pool-and-timber-workflows --strict`.
-- [ ] 6.2 `moon run ':#check-static'` and the touched projects' fast
+- [x] 6.1 `openspec validate timber-holds-only-the-pool-and-timber-workflows --strict`.
+- [x] 6.2 `moon run ':#check-static'` and the touched projects' fast
   tasks: `seams:test`, `fakes:test`, `core:test`, `cli:test`,
   `site:test`, `site:toolchain`, `root:release`, `root:release-cases`,
   `root:versions`, `root:versions-cases`, `root:specs`, `root:changes`.

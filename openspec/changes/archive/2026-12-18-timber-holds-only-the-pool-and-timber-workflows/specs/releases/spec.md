@@ -16,16 +16,12 @@
 
 ### Requirement: timber and its site are the components of timber's policy
 
-`.config/timber.toml` SHALL declare two components. `timber`, with the
-prefix `v`, SHALL have the outputs `timber-x86_64-linux.tar.gz` and
-`timber-aarch64-linux.tar.gz`, each packed as `file` and made by
-`cli:dist-<system>`. `site`, with the prefix `site-v`, SHALL have the
-output `site.tar.gz`, packed as `file` and made by `site:release`
-(`a-site-is-a-component-that-timber-publishes-and-applies@745e48ce99fd`).
-Each component's paths SHALL hold the inputs of its outputs' tasks, and
-`[version]` SHALL give `breaking_always_bump_major = false`.
-`root:release` SHALL fail where an output's task is no task of its
-project, or where an input of a task is not among its component's paths.
+`.config/timber.toml` SHALL declare `timber`, prefix `v`, whose outputs
+`timber-<system>.tar.gz` `cli:dist-<system>` makes, and `site`, prefix
+`site-v`, whose output `site.tar.gz` `site:release` makes, each packed as
+`file`, each component's paths holding its tasks' inputs, and
+`breaking_always_bump_major = false`. `root:release` SHALL fail where a
+task is missing or reads outside its component's paths.
 
 #### Scenario: The tree as it lands
 
@@ -84,14 +80,11 @@ archives' tasks
 
 ### Requirement: A version is accepted on the pool's verdicts of the archives
 
-`.config/timber.toml`'s `[acceptance]` SHALL require main's provenance
-of every artifact and a verdict of each output's task,
-`cli:dist-<system>` and `site:release`, by the signer `forge`, the
-workflow identity of `.github/workflows/sluice.yml` on `main` as
-`.config/sluice.toml`'s `[signers.forge]` names it, which claims only
-those verdicts. The signer `main` SHALL be the workflow identity of
-`.github/workflows/timber.yml` on `main`, which claims provenance and
-promotions and no verdict
+`[acceptance]` SHALL require main's provenance of every artifact and a
+verdict of each output's task by `forge`, `sluice.yml`'s identity on
+`main` as sluice's `[signers.forge]` names it, which claims those
+verdicts alone. The signer `main` SHALL be `timber.yml`'s identity on
+`main`, which claims provenance and promotions alone
 (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
 #### Scenario: The acceptance

@@ -2,14 +2,12 @@
 
 ### Requirement: The workflow is one job of one step, timber's action
 
-The workflow SHALL be named `timber`, grant the workflow no permission,
-and hold one job, `timber`, granted `contents: write`,
-`deployments: write`, `id-token: write` and `packages: write` alone,
-whose one step is `boomdrivedev/timber-action`, at `v1`, or at the
-commit the policy's `[workflow] action` names, with `drive` from the
-variable `TIMBER_DRIVE`, `credentials` from the secret
-`TIMBER_CREDENTIALS` and no `registry`, and no other step
-(`every-merge-and-each-deploy-runs-one-timber-workflow`,
+The workflow `timber` SHALL grant the workflow no permission and hold one
+job, `timber`, granted `contents: write`, `deployments: write`,
+`id-token: write` and `packages: write` alone, whose one step is
+`boomdrivedev/timber-action` with `drive` from `TIMBER_DRIVE`,
+`credentials` from `TIMBER_CREDENTIALS` and no `registry`, and no
+other step (`every-merge-and-each-deploy-runs-one-timber-workflow`,
 `timber-binds-the-registry-of-the-checkouts-drive`).
 
 #### Scenario: A policy of no installation and no pattern
