@@ -449,7 +449,10 @@ for each item, none for an empty list. A `code` timber holds none of, a
 role left out or one the code does not ask for, a setting the code reads
 left out or of another type, a role run outside an apply that names the
 version, or a list inside a longer argument makes the definition
-unreadable, naming it.
+unreadable, naming it. So a host's or a repository's own copy of such a
+definition names every role its timber's code asks for: a timber that
+adds a role refuses the copy, naming the role, until the copy names it
+too.
 
 Every run of a role is run as every run of a definition is, in the
 checkout or `folder`, through `drop`, `env` and the credentials. current,
