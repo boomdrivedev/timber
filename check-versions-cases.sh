@@ -135,24 +135,24 @@ fails "The herdr manifest gives a version" \
   "plugins/herdr/herdr-plugin.toml" '"0.1.0"'
 
 fresh
-append .github/workflows/ci.yml '          git tag "$TAG"'
+append .github/workflows/timber.yml '          git tag "$TAG"'
 fails "A workflow that tags" \
-  ".github/workflows/ci.yml" 'git tag "$TAG"'
+  ".github/workflows/timber.yml" 'git tag "$TAG"'
 
 fresh
-append .github/workflows/ci.yml '          git push origin "refs/tags/$TAG"'
+append .github/workflows/timber.yml '          git push origin "refs/tags/$TAG"'
 fails "A workflow that pushes a tag" \
-  ".github/workflows/ci.yml" 'git push origin "refs/tags/$TAG"'
+  ".github/workflows/timber.yml" 'git push origin "refs/tags/$TAG"'
 
 fresh
-append .github/workflows/ci.yml '          gh release create "$TAG" --notes-file notes.md'
+append .github/workflows/timber.yml '          gh release create "$TAG" --notes-file notes.md'
 fails "A workflow that makes a GitHub release" \
-  ".github/workflows/ci.yml" 'gh release create "$TAG"'
+  ".github/workflows/timber.yml" 'gh release create "$TAG"'
 
 fresh
-append .github/workflows/ci.yml '          sh set-version.sh "${TAG#v}"'
+append .github/workflows/timber.yml '          sh set-version.sh "${TAG#v}"'
 fails "A workflow that writes a version" \
-  ".github/workflows/ci.yml" 'sh set-version.sh'
+  ".github/workflows/timber.yml" 'sh set-version.sh'
 
 fresh
 after cliff.toml '[changelog]' 'output = "CHANGELOG.md"'
@@ -164,11 +164,6 @@ append cliff.toml '[bump]'
 append cliff.toml 'initial_tag = "v0.1.0"'
 fails "A bump for git-cliff to reckon" \
   "cliff.toml" '[bump]'
-
-fresh
-without .github/workflows/ci.yml 'moon run nix:build'
-fails "A build job that runs no nix:build" \
-  ".github/workflows/ci.yml" 'the build job'
 
 fresh
 without nix/moon.yml '"timber revision $(git rev-parse HEAD), built by "*)'

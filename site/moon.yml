@@ -1,8 +1,12 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# The site, published to https://timber.dev by
-# .github/workflows/pages.yml. bun comes from the devenv shell, bun's own
-# release build (devenv.nix).
+# The site, served at https://timber.dev by the Worker timber-site: the
+# component `site` of timber's policy, whose archive site:release packs
+# and main's gate builds on the pool, and whose installation `live`
+# timber's apply deploys through cloudflare_workers in timber.yml's job
+# (a-site-is-a-component-that-timber-publishes-and-applies). bun is the
+# release .prototools pins: the devenv shell's on a host, proto's on the
+# pool and in the apply.
 language: 'typescript'
 layer: 'application'
 
@@ -20,9 +24,9 @@ fileGroups:
     - '/.prototools'
 
 tasks:
-  # bun is the version the Pages workflow pins, on whichever host runs the
-  # gate (tools-at-their-pinned-versions). It reads the tool it checks
-  # from outside the tree, so it never replays.
+  # bun is the version .prototools pins, on whichever host runs the gate
+  # (tools-at-their-pinned-versions). It reads the tool it checks from
+  # outside the tree, so it never replays.
   toolchain:
     command: 'sh check-toolchain.sh'
     tags: [check-fast]
@@ -33,12 +37,25 @@ tasks:
     command: 'bun install --frozen-lockfile'
     inputs: ['package.json', 'bun.lock']
     options: {cache: false}
+  # Astro under the pinned bun, never under a Node.js the machine has,
+  # such as a pool runner's (tools-at-their-pinned-versions).
   build:
-    command: 'bun run build'
+    command: 'bun --bun run build'
     deps: ['~:install']
     inputs: ['@group(build)']
     outputs: ['dist']
     tags: [check-fast]
+  # The site's archive, the output site.tar.gz of timber's component
+  # `site`: the pages the build wrote, the files at the archive's root.
+  # Main's gate builds it on the pool, whose run job pushes its cache
+  # entry, so timber's publish takes it and builds nothing
+  # (a-publish-with-verdicts-asks-the-build-seam-for-nothing). Its inputs
+  # are the component's paths: the site's files and .prototools.
+  release:
+    command: 'tar -czf site.tar.gz -C dist .'
+    deps: ['~:build']
+    inputs: ['/site/**/*', '!/site/dist/**/*', '!/site/node_modules/**/*', '!/site/.astro/**/*', '!/site/site.tar.gz', '/.prototools']
+    outputs: ['site.tar.gz']
   # Reads every page the build wrote to dist/: each is at the root of
   # https://timber.dev, its header links Pricing and Sign up to the cloud,
   # the start page's hero links Get started and See pricing there, the

@@ -1,33 +1,33 @@
 # releases Specification
 
 ## Purpose
-How a landing of `main` becomes a release of timber: main's gate builds
-each Linux archive on timber's Actions pool, the pool pushes each
-build's cache entry to timber's store, timber's policy names the
-component and what accepts a version, CI's `publish` job publishes and
-follows each landing, and the GitHub release follows `beta`.
+How a landing of `main` becomes a release of timber: the repository keeps
+the pool's workflows and `timber.yml` alone, main's gate builds each
+archive on timber's Actions pool and the flake on deneb, the pool pushes
+each build's cache entry to timber's store, timber's policy names the
+components and what accepts a version, `timber.yml`'s job publishes and
+follows each landing, and timber's GitHub release follows `beta`.
 
 ## Requirements
 
-### Requirement: timber is one component of timber's policy
+### Requirement: timber and its site are the components of timber's policy
 
-`.config/timber.toml` SHALL declare one component, `timber`, with the
-prefix `v`. Its outputs SHALL be `timber-x86_64-linux.tar.gz` and
-`timber-aarch64-linux.tar.gz`, each packed as `file` and made by
-`cli:dist-<system>`. Its paths SHALL be the inputs of those tasks, and
-its `[version]` SHALL give `breaking_always_bump_major = false`.
-`root:release` SHALL fail where an output's task is no task of `cli`, or
-where an input of the tasks is not among the component's paths.
+`.config/timber.toml` SHALL declare `timber`, prefix `v`, whose outputs
+`timber-<system>.tar.gz` `cli:dist-<system>` makes, and `site`, prefix
+`site-v`, whose output `site.tar.gz` `site:release` makes, each packed as
+`file`, each component's paths holding its tasks' inputs, and
+`breaking_always_bump_major = false`. `root:release` SHALL fail where a
+task is missing or reads outside its component's paths.
 
 #### Scenario: The tree as it lands
 
-- **WHEN** `root:release` reads `.config/timber.toml` and the tasks of `cli`
-- **THEN** it passes: each output's task is a task of `cli`, each of its inputs is among the component's paths, and `[version]` gives `breaking_always_bump_major = false`
+- **WHEN** `root:release` reads `.config/timber.toml` and the tasks of `cli` and `site`
+- **THEN** it passes: each output's task is a task of its project, each of its inputs is among its component's paths, and `[version]` gives `breaking_always_bump_major = false`
 
 #### Scenario: timber reads its own policy
 
 - **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
-- **THEN** nothing of it is unreadable, and it declares `timber` with its two outputs and their tasks, the installation `github` on `stable`, and `beta` and `stable` as given
+- **THEN** nothing of it is unreadable, and it declares `timber` with its two outputs and their tasks, `site` with `site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and `[workflow] action`
 
 #### Scenario: A task that moon lacks
 
@@ -43,6 +43,11 @@ where an input of the tasks is not among the component's paths.
 
 - **WHEN** `[version]` names no `breaking_always_bump_major`
 - **THEN** `root:release` fails, naming `[version]` and `breaking_always_bump_major`
+
+#### Scenario: A site output another task makes
+
+- **WHEN** `[build.outputs."site.tar.gz"]` names `task = "site:build"`
+- **THEN** `root:release` fails, naming `site.tar.gz`, `site:build` and `site:release`
 
 ### Requirement: Each Linux archive is built on its own system
 
@@ -66,17 +71,18 @@ revision line and asks for no program interpreter
 
 ### Requirement: Main's gate requires the archives, built on the pool
 
-`main` SHALL require `#check-static` on `macos-arm64`, and each
+`main` SHALL require `#check-static` on `macos-arm64`, each
 `cli:dist-<system>` on its own system, `linux-x64` or `linux-arm64`,
-which only the pool `forge` has runners for. deneb's signer SHALL claim
-`macos-arm64` alone, so no archive is built on deneb. A bolt's gate
-SHALL require none of the archives' tasks
+and `site:release` on `linux-x64`, which only the pool `forge` has
+runners for. deneb's signer SHALL claim `macos-arm64` alone, so no
+archive is built on deneb. A bolt's gate SHALL require none of the
+archives' tasks
 (`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`).
 
 #### Scenario: The policy
 
 - **WHEN** `root:release` reads `.config/sluice.toml`
-- **THEN** `main` requires each output's task on a system that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim, and `bolt/*` requires none of them
+- **THEN** `main` requires each output's task, `site:release` among them, on a system that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim, and `bolt/*` requires none of them
 
 #### Scenario: A dist task deneb could take
 
@@ -90,22 +96,21 @@ SHALL require none of the archives' tasks
 
 ### Requirement: A version is accepted on the pool's verdicts of the archives
 
-`.config/timber.toml`'s `[acceptance]` SHALL require main's provenance
-of every artifact and a verdict of each `cli:dist-<system>` by the
-signer `forge`, the workflow identity of `.github/workflows/sluice.yml`
-on `main` as `.config/sluice.toml`'s `[signers.forge]` names it, which
-claims only those verdicts. The signer `main` SHALL be the workflow
-identity of `.github/workflows/ci.yml` on `main`, which claims
-provenance and promotions and no verdict.
+`[acceptance]` SHALL require main's provenance of every artifact and a
+verdict of each output's task by `forge`, `sluice.yml`'s identity on
+`main` as sluice's `[signers.forge]` names it, which claims those
+verdicts alone. The signer `main` SHALL be `timber.yml`'s identity on
+`main`, which claims provenance and promotions alone
+(`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 
 #### Scenario: The acceptance
 
 - **WHEN** `root:release` reads both policies
-- **THEN** `[acceptance]` requires main's provenance and a verdict of each output's task by `forge`, whose workflow and branch are those of sluice's `[signers.forge]`
+- **THEN** `[acceptance]` requires main's provenance and a verdict of each output's task by `forge`, whose workflow and branch are those of sluice's `[signers.forge]`, and `main` is `timber.yml`'s identity on `main`
 
 #### Scenario: Another workflow as the verdicts' signer
 
-- **WHEN** timber's `[signers.forge]` names `.github/workflows/ci.yml`
+- **WHEN** timber's `[signers.forge]` names `.github/workflows/timber.yml`
 - **THEN** `root:release` fails, naming `forge` and both workflows
 
 #### Scenario: An acceptance that asks no provenance
@@ -113,26 +118,31 @@ provenance and promotions and no verdict.
 - **WHEN** timber's `[acceptance]` requires no provenance by `main`
 - **THEN** `root:release` fails, saying that it requires no provenance by main
 
-### Requirement: Main's publish job publishes and follows each landing
+#### Scenario: main as the deleted workflow's identity
 
-On each push to `main` that a sluice landing made, `ci.yml`'s job
-`publish` SHALL publish the pushed commit, then follow each version the
-publish names, by one step of timber's action
-(`mains-ci-job-runs-timber-follow-after-its-publish@5271b38ab406`). It
-SHALL be the only job granted `id-token: write`, SHALL run no step of
-the build or its tests, and the `publish` jobs SHALL run one at a time,
-none in progress cancelled.
+- **WHEN** timber's `[signers.main]` names `.github/workflows/ci.yml@refs/heads/main`
+- **THEN** `root:release` fails, naming `main` and `.github/workflows/timber.yml@refs/heads/main`
+
+### Requirement: timber.yml publishes and follows each landing
+
+On each push to `main`, `timber.yml`'s one job, `timber`, SHALL run
+timber's action, which publishes the pushed commit and then follows each
+version the publish names, and on the cloud's dispatch applies an
+installation (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
+The job SHALL be granted `id-token: write`, SHALL run no step of a build
+or of its tests, and its runs SHALL go one at a time in their group, none
+in progress cancelled.
 
 #### Scenario: The workflow
 
-- **WHEN** `root:release` reads `.github/workflows/ci.yml`
-- **THEN** `publish` runs only where the `landing` job found a `Sluice-Tested` trailer, runs one step, `boomdrivedev/timber-action` at a full commit hash with `registry` and `drive`, and is the one job with `id-token: write`
-- **AND** its group allows one at a time, with `cancel-in-progress: false`
+- **WHEN** `root:release` reads `.github/workflows/timber.yml`
+- **THEN** it runs on a push of `main`, holds the one job `timber`, whose one step is `boomdrivedev/timber-action` at a released tag or a full commit hash with `registry` and `drive`, and whose permissions grant `id-token: write`
+- **AND** its concurrency names `cancel-in-progress: false`
 
 #### Scenario: A test job given the identity
 
-- **WHEN** the `build` job is granted `id-token: write`
-- **THEN** `root:release` fails, naming `build`
+- **WHEN** `timber.yml` holds a second job, `build`, granted `id-token: write`
+- **THEN** `root:release` fails, naming `build` as a job beside `timber`
 
 ### Requirement: timber's GitHub release follows beta
 
@@ -228,10 +238,10 @@ archives
 - **WHEN** `moon run root:toolchain` runs in the devenv shell
 - **THEN** it names zig and cargo-zigbuild at their `.prototools` pins, and fails naming the tool where either is another release
 
-### Requirement: Main's publish job is one step of timber's action
+### Requirement: timber.yml's job is one step of timber's action
 
-The `publish` job's one step SHALL be `boomdrivedev/timber-action` with
-the inputs `registry` and `drive`, at a released tag, `v<major>` or
+The job's one step SHALL be `boomdrivedev/timber-action` with the inputs
+`registry` and `drive`, at a released tag, `v<major>` or
 `v<major>.<minor>.<patch>`, or at a commit by its full 40-hex hash, the
 form a stuck release's fix build takes
 (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
@@ -253,9 +263,9 @@ form a stuck release's fix build takes
 - **WHEN** the step gives no input `drive`
 - **THEN** `root:release` fails, naming `boomdrivedev/timber-action` and `drive`
 
-### Requirement: Main's publish job installs nothing by hand
+### Requirement: timber.yml's job installs nothing by hand
 
-No step of the `publish` job SHALL run `curl`, `sha256sum` or `tar`, or
+No step of `timber.yml`'s job SHALL run `curl`, `sha256sum` or `tar`, or
 install Nix: timber's action installs timber and checks its digest, and
 the job installs no Nix
 (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@0d6f717edaec`).
@@ -270,3 +280,44 @@ the job installs no Nix
 
 - **WHEN** a step of `cachix/install-nix-action@v31` comes before the step of timber's action
 - **THEN** `root:release` fails, naming `install-nix-action` as an install of Nix, and the step `cachix/install-nix-action@v31` beside timber's action
+
+### Requirement: The repository's workflows are the pool's and timber's
+
+`.github/workflows/` SHALL hold exactly `sluice.yml`, `sluice-pr.yml` and
+`timber.yml`: sluice's pool and timber's one workflow
+(`sluice-runs-in-a-workflow-by-its-own-action@e0bc9dd12448`,
+`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
+`root:release` SHALL fail with one line for each other file there,
+naming it, and one for each of the three that is missing.
+
+#### Scenario: The three workflows
+
+- **WHEN** `root:release` lists `.github/workflows/`
+- **THEN** it finds `sluice.yml`, `sluice-pr.yml` and `timber.yml` and no other file
+
+#### Scenario: A fourth workflow
+
+- **WHEN** `.github/workflows/` holds `ci.yml` beside the three
+- **THEN** `root:release` fails with the line `release: .github/workflows/ci.yml: is no workflow of the pool's or timber's, and the repository keeps sluice.yml, sluice-pr.yml and timber.yml alone`
+
+#### Scenario: A missing workflow
+
+- **WHEN** `.github/workflows/` holds no `timber.yml`
+- **THEN** `root:release` fails, naming `.github/workflows/timber.yml` as missing
+
+### Requirement: Main's gate builds the flake on deneb
+
+`main` SHALL require `nix:build` on `macos-arm64`, which deneb's signer
+claims and the pool `forge` has no runner for, so deneb builds the
+flake's `default` package and holds its binary to the commit; no
+workflow builds it.
+
+#### Scenario: The flake in main's gate
+
+- **WHEN** `root:release` reads `.config/sluice.toml`
+- **THEN** `main` requires `nix:build`, names it no system of its own beside `macos-arm64`, and `[pools.forge]` has no runner for `macos-arm64`
+
+#### Scenario: No build of the flake
+
+- **WHEN** `main` requires no `nix:build`
+- **THEN** `root:release` fails, naming `main` and `nix:build`

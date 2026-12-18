@@ -172,6 +172,10 @@ impl Policy for Judged<'_> {
         self.profile.givens()?;
         Ok(first_of(&self.repo.line(revision), &|at| self.at(at)))
     }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.at(revision)?.workflow_action()
+    }
 }
 
 fn laptop() -> NamedSigner {
@@ -2524,6 +2528,66 @@ fn the_keeping_time_is_the_files_or_else_the_givens() {
     }
 }
 
+// Requirement: `[workflow] action` names timber's action's commit while
+// timber's release is stuck
+
+/// The commit of timber's action that names timber's fix build
+/// `timber-2cbefac`.
+const FIX_BUILD: &str = "ac1f56638787cfcb935fb41984584ae95ca201f5";
+
+/// `[workflow] action` is the commit the file names by its full hash,
+/// and none where the file names no `[workflow]`
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+#[test]
+fn the_workflows_action_is_the_commit_the_file_names() {
+    let repo = Repo::new();
+    let named = repo.at(&format!("[workflow]\naction = \"{FIX_BUILD}\"\n"));
+    assert_eq!(
+        repo.policy().workflow_action(&named),
+        Ok(Some(ActionCommit::new(FIX_BUILD)))
+    );
+    let none = repo.at("outputs = []\n");
+    assert_eq!(repo.policy().workflow_action(&none), Ok(None));
+}
+
+/// A `[workflow]` outside its form is unreadable naming the file, the
+/// revision, `[workflow]` and what breaks it: a short hash, a hash in
+/// capitals, a key besides `action`, no `action`, and a table that is
+/// none.
+#[test]
+fn a_workflow_table_outside_its_form_is_unreadable() {
+    let repo = Repo::new();
+    let upper = FIX_BUILD.to_uppercase();
+    for (text, named) in [
+        ("[workflow]\naction = \"ac1f566\"\n".to_string(), "ac1f566"),
+        (
+            format!("[workflow]\naction = \"{upper}\"\n"),
+            upper.as_str(),
+        ),
+        (
+            format!("[workflow]\naction = \"{FIX_BUILD}\"\nrelease = \"v1\"\n"),
+            "release",
+        ),
+        ("[workflow]\n".to_string(), "names no action"),
+        (
+            "workflow = \"v1\"\n".to_string(),
+            "it is a table that names action",
+        ),
+    ] {
+        let at = repo.at(&text);
+        match repo.policy().workflow_action(&at) {
+            Err(SeamError::Unreadable(u)) => {
+                let said = u.said.clone().unwrap_or_default();
+                assert!(u.what.contains(POLICY_FILE), "{text}: {u:?}");
+                assert!(u.what.contains(at.as_str()), "{text}: {u:?}");
+                assert!(said.contains("[workflow]"), "{text}: {said}");
+                assert!(said.contains(named), "{text}: {said}");
+            }
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}
+
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
         name: ComponentName::new(name),
@@ -2595,21 +2659,27 @@ task = "web:build"
     );
 }
 
-// Requirement (releases): timber is one component of timber's policy
+// Requirement (releases): timber and its site are the components of
+// timber's policy
 
 /// timber's own policy, `.config/timber.toml`, as the tree holds it: the
-/// file that the publish in main's CI job reads at each landing.
+/// file that the publish in timber.yml's job reads at each landing.
 const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
 
 /// timber's own policy reads whole: every question the seam is asked of
 /// it answers, and it declares the component `timber` with its two
-/// archives, each packed as `file` and made by its dist task, the bump
-/// keys it names read, the installation `github` on
-/// `beta`, applied by GitHub Actions through the target
-/// `github_release`, and `beta` and `stable` as given (the change
-/// timbers-github-release-follows-beta). The publish runs a
-/// released timber, and this holds the tree's timber to the same file, so
-/// a key that timber refuses fails before it lands.
+/// archives, each packed as `file` and made by its dist task, the
+/// component `site` with its archive made by `site:release`, the bump
+/// keys it names read, the installation `github` of `timber` on `beta`,
+/// applied by GitHub Actions through the target `github_release`, the
+/// installation `live` of `site`, applied by GitHub Actions under proto
+/// through `cloudflare_workers`, `beta` and `stable` as given for each
+/// component, and the commit of timber's action that timber.yml names
+/// (the change timbers-github-release-follows-beta,
+/// a-site-is-a-component-that-timber-publishes-and-applies,
+/// a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The publish
+/// runs a released timber, and this holds the tree's timber to the same
+/// file, so a key that timber refuses fails before it lands.
 #[test]
 fn timbers_own_policy_reads() {
     let repo = Repo::new();
@@ -2621,7 +2691,9 @@ fn timbers_own_policy_reads() {
         }
     }
     let channels = policy.listed(&at).unwrap();
-    assert_eq!(channels, sorted(givens(Some("timber"))));
+    let mut given = givens(Some("site"));
+    given.extend(givens(Some("timber")));
+    assert_eq!(channels, sorted(given));
     for channel in &channels {
         if let Err(e) = channel_policy(&policy, &at, &channel.channel) {
             panic!("{}: {e:?}", channel.channel);
@@ -2630,22 +2702,33 @@ fn timbers_own_policy_reads() {
     policy.cache_kept(&at).unwrap();
 
     let declared = policy.declarations(&at).unwrap();
+    let names: Vec<&str> = declared
+        .components
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["timber", "site"], "timber's components");
+    let timber = &declared.components[0];
+    let site = &declared.components[1];
     let archives = ["timber-x86_64-linux.tar.gz", "timber-aarch64-linux.tar.gz"];
-    let [timber] = declared.components.as_slice() else {
-        panic!("timber's policy declares {:?}", declared.components)
-    };
-    assert_eq!(timber.name, ComponentName::new("timber"));
     assert_eq!(
         timber.outputs,
         archives.map(OutputName::new).to_vec(),
         "timber's outputs"
     );
     assert_eq!(timber.prefix, "v");
-    for (archive, task) in archives
-        .iter()
-        .zip(["cli:dist-x86_64-linux", "cli:dist-aarch64-linux"])
-    {
-        let output = OutputName::new(*archive);
+    assert_eq!(
+        site.outputs,
+        [OutputName::new("site.tar.gz")],
+        "the site's outputs"
+    );
+    assert_eq!(site.prefix, "site-v");
+    for (component, archive, task) in [
+        (timber, archives[0], "cli:dist-x86_64-linux"),
+        (timber, archives[1], "cli:dist-aarch64-linux"),
+        (site, "site.tar.gz", "site:release"),
+    ] {
+        let output = OutputName::new(archive);
         assert_eq!(
             declared.task_of(&output).task,
             Some(BuildTask::new(task)),
@@ -2653,13 +2736,29 @@ fn timbers_own_policy_reads() {
         );
         assert_eq!(
             declared
-                .projection_of(&timber.name, &output)
+                .projection_of(&component.name, &output)
                 .map(Ecosystem::as_str),
             Some("file"),
             "{archive}'s ecosystem"
         );
     }
 
+    let mut live = installation(
+        Some("site"),
+        "live",
+        "beta",
+        false,
+        &[],
+        Some((
+            "cloudflare_workers",
+            serde_json::json!({
+                "folder": "site",
+                "credentials": { "CLOUDFLARE_API_TOKEN": "cloudflare-sites" },
+            }),
+        )),
+    );
+    live.applied_by = Some(AppliedBy::Ci("github-actions".into()));
+    live.setup = vec![SetupName::new("proto")];
     let mut github = installation(
         Some("timber"),
         "github",
@@ -2672,7 +2771,41 @@ fn timbers_own_policy_reads() {
         )),
     );
     github.applied_by = Some(AppliedBy::Ci("github-actions".into()));
-    assert_eq!(policy.installations(&at), Ok(vec![github]));
+    let installations = policy.installations(&at).unwrap();
+    let github_at = installations
+        .iter()
+        .find(|i| i.name.as_str() == "github")
+        .expect("timber's policy declares github");
+    let live_at = installations
+        .iter()
+        .find(|i| i.name.as_str() == "live")
+        .expect("timber's policy declares live");
+    assert_eq!(installations.len(), 2, "{installations:?}");
+    assert_eq!(
+        (
+            &live_at.name,
+            &live_at.channel,
+            &live_at.target,
+            &live_at.applied_by,
+            &live_at.setup
+        ),
+        (
+            &live.name,
+            &live.channel,
+            &live.target,
+            &live.applied_by,
+            &live.setup
+        )
+    );
+    assert_eq!(
+        (&github_at.name, &github_at.target, &github_at.applied_by),
+        (&github.name, &github.target, &github.applied_by)
+    );
+    assert_eq!(
+        policy.workflow_action(&at),
+        Ok(Some(ActionCommit::new(FIX_BUILD))),
+        "timber's [workflow] action"
+    );
 }
 
 // Requirement: A file that breaks the policy's form is unreadable,

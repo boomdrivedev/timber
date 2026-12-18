@@ -72,9 +72,10 @@ Run a repository tool through the shell per command,
 
 Every branch's gate requires `check-static` and `check-fast`, for the
 projects a candidate affects. Main's gate adds the archives,
-`check-binary`, each built on its own Linux system on timber's pool. Run
-the gate's layers before a submit with `sluice exec`, outside the devenv
-shell, whose sluice is older than the host's. The slow layers,
+`check-binary`, each built on its own Linux system on timber's pool, the
+site's archive `site:release` on the pool, and the flake, `nix:build`, on
+deneb. Run the gate's layers before a submit with `sluice exec`, outside
+the devenv shell, whose sluice is older than the host's. The slow layers,
 `check-tools` and each live check's tag, are run by hand.
 
 | layer | what | about |
@@ -83,13 +84,25 @@ shell, whose sluice is older than the host's. The slow layers,
 | `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | the gate, about two minutes |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | by hand |
 | `check-binary` | the release's Linux archives, `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux`, each on its own system: deneb builds no Linux binary | main's gate, on the pool |
-| `check-flake` | the flake's `default` package built, and its binary held to the commit: `moon run nix:build`, on a clean tree | CI's build job, and by hand |
+| `check-flake` | the flake's `default` package built, and its binary held to the commit: `moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
 
 ## The site
 
-`site/` is the Starlight site at https://timber.dev,
-published by `.github/workflows/pages.yml`. `site/README.md` says where
-its pages and diagram live.
+`site/` is the Starlight site at https://timber.dev, the component `site`
+of timber's policy: main's gate builds its archive, and timber's apply
+deploys each version `beta` takes to the Worker `timber-site` through
+`cloudflare_workers`, in `.github/workflows/timber.yml`. `site/README.md`
+says where its pages and diagram live.
+
+## The workflows
+
+`.github/workflows/` holds three files: sluice's pool, `sluice.yml` and
+`sluice-pr.yml`, and timber's one workflow, `timber.yml`, which publishes
+and follows each landing of main and applies each installation the cloud
+dispatches. `root:release` fails on any other file there. `timber init
+actions` writes `timber.yml`, at the commit of timber's action that the
+policy's `[workflow] action` names while timber's release is stuck; the
+step's `registry` line is the one written by hand.
 
 ## Claude Code
 

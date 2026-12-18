@@ -1,7 +1,7 @@
 # site Specification
 
 ## Purpose
-timber's site, built from `site/` and published by GitHub Pages: where it is served, the links that lead a reader to timber's pricing and sign-up in the cloud, and the check of its built pages that holds it to no price (`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`).
+timber's site, built from `site/`, published by timber as the component `site` and deployed to its Worker: where it is served, the links that lead a reader to timber's pricing and sign-up in the cloud, and the check of its built pages that holds it to no price (`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`).
 
 ## Requirements
 
@@ -19,9 +19,14 @@ The site SHALL be built for the root of `https://timber.dev`, under no base path
 - **WHEN** `site:build` runs
 - **THEN** it ends with no error, and its check of links finds every internal link of every page at a page it wrote
 
-### Requirement: The custom domain is a setting of the Pages site
+### Requirement: The custom domain is the Worker's, named in the site's Wrangler configuration
 
-The site's build SHALL write no `CNAME` file, and no file or program of the repository SHALL set the custom domain of the Pages site of `boomdrivedev/timber`. The domain, `timber.dev`, and its HTTPS SHALL be settings of the repository's Pages site, set once by calls of GitHub's Pages API and kept by GitHub (`boomdrive-dev-serves-the-site-at-its-apex-and-production-at-app`). `.github/workflows/pages.yml` SHALL publish the build to whichever domain those settings hold.
+The site's build SHALL write no `CNAME` file. `site/wrangler.jsonc` SHALL
+name the Worker `timber-site` and its one custom domain, `timber.dev`, so
+that Cloudflare gives the Worker the name and its certificate when the
+site deploys (`boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949`,
+`timber-ships-an-adapter-for-each-place-a-site-is-served@a68585b3d739`).
+No workflow and no setting of GitHub's Pages SHALL deploy the site.
 
 #### Scenario: No CNAME
 
@@ -30,8 +35,8 @@ The site's build SHALL write no `CNAME` file, and no file or program of the repo
 
 #### Scenario: The Pages site's settings
 
-- **WHEN** GitHub's Pages API is asked for the Pages site of `boomdrivedev/timber`, by a login that holds the repository's admin
-- **THEN** its `cname` is `timber.dev`, its `https_certificate` is `approved`, and its `https_enforced` is true
+- **WHEN** `site/wrangler.jsonc` is read
+- **THEN** it names `timber-site`, a compatibility date, and the route `timber.dev` as a custom domain, and `.github/workflows/` holds no workflow that deploys to GitHub Pages
 
 ### Requirement: Every page links to the cloud's pricing and sign-up
 
@@ -82,7 +87,13 @@ The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, w
 
 ### Requirement: timber.dev serves the site
 
-`https://timber.dev/` SHALL serve the start page that `.github/workflows/pages.yml` last deployed, over HTTPS with a certificate for `timber.dev`. Each stylesheet the page links SHALL answer, and the page SHALL hold no fault that the check of the built pages finds. `http://timber.dev/`, `https://www.timber.dev/` and `https://boomdrivedev.github.io/timber/` SHALL each lead to `https://timber.dev/` by a permanent redirect (`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`).
+`https://timber.dev/` SHALL serve, over HTTPS, the start page that
+timber's apply of `live` last deployed to the Worker `timber-site`, its
+stylesheets answering and no fault of the pages' check in it.
+`http://timber.dev/`, `https://www.timber.dev/` and
+`https://boomdrivedev.github.io/timber/` SHALL each lead there by a
+permanent redirect
+(`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`).
 
 #### Scenario: The apex serves the start page
 
@@ -244,3 +255,41 @@ The links of the routes of the page that `https://timber.dev/` serves SHALL reac
 
 - **WHEN** `site:live` asks the addresses of `Sign up for Boomdrive` and `Download timber` in the section `routes` of the page that `https://timber.dev/` serves, following no redirect
 - **THEN** `https://app.boomdrive.dev/auth/sign-in?product=boomdrive` and `https://github.com/boomdrivedev/timber/releases/latest` each answer with a status below `400`
+
+### Requirement: The site is a component that timber publishes and applies
+
+`site:release` SHALL pack the pages `site:build` wrote into
+`site.tar.gz`, the output of the component `site`, which main's gate
+builds on the pool. The installation `live` SHALL follow `beta` and
+deploy through `cloudflare_workers` in `timber.yml`'s job
+(`a-site-is-a-component-that-timber-publishes-and-applies@745e48ce99fd`,
+`boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949`).
+No workflow SHALL build or deploy the site by steps of its own.
+
+#### Scenario: The release task
+
+- **WHEN** `moon run site:release` runs after `site:build`
+- **THEN** `site/site.tar.gz` holds `index.html` at its root and every file `site:build` wrote to `dist/`
+
+#### Scenario: The installation
+
+- **WHEN** the policy file profile reads the tree's `.config/timber.toml`
+- **THEN** `live` of `site` follows `beta`, is run by `ci = "github-actions"` with `setup = "proto"`, and names `target.cloudflare_workers` with `folder = "site"` and `credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }`
+
+### Requirement: The site builds with the bun that .prototools pins
+
+`.prototools` SHALL pin bun, and `site:toolchain` SHALL fail, naming
+both, where the bun the site's tasks run is another release, on a host
+and on a pool set up by proto alike. `site:build` SHALL run Astro under
+that bun, never under a Node.js the machine has
+(`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
+
+#### Scenario: The shell's bun
+
+- **WHEN** `moon run site:toolchain` runs in the devenv shell
+- **THEN** it names bun at its `.prototools` pin, and fails naming both releases where the shell's bun is another
+
+#### Scenario: The build's runtime
+
+- **WHEN** `site/moon.yml`'s `build` task is read
+- **THEN** it runs `bun --bun run build`

@@ -141,8 +141,8 @@ let
   # release's SHASUMS256.txt, signed by bun's release key
   # (F3DCC08A8572C0749B3E18888EAB4D40A7B22B59); x64 takes the baseline
   # build, which asks for no AVX2. Linux takes the build's dynamic loader
-  # from nixpkgs. Bump the version here and in .github/workflows/pages.yml
-  # together: site:toolchain fails while they differ.
+  # from nixpkgs. Bump the version here and in .prototools together:
+  # site:toolchain fails while they differ.
   bun =
     let
       version = "1.4.4";
@@ -286,6 +286,9 @@ let
   # The application toolchain .prototools pins, on PATH. proto's home is
   # this repository's, in the git common dir so every worktree shares it,
   # and only this repository's pins are read (no global .prototools).
+  # proto puts bun's folder of global installs, ~/.bun/bin, beside the
+  # pinned bun; a user's own global install there, such as another moon,
+  # would stand before the pins, so the shell leaves that folder off PATH.
   protoHome = ''
     PROTO_HOME="$(${lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir)/proto"
     export PROTO_HOME
@@ -293,6 +296,8 @@ let
   activate = ''
     ${protoHome}
     eval "$(${proto}/bin/proto activate bash --export --no-bin --config-mode upwards 2>/dev/null)"
+    PATH="$(printf '%s' "$PATH" | ${pkgs.gawk}/bin/awk -v RS=: -v ORS=: -v off="$HOME/.bun/bin" '$0 != off' | ${pkgs.gnused}/bin/sed 's/:$//')"
+    export PATH
   '';
 
   # The flake's checks' tools
