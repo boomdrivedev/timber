@@ -42,6 +42,10 @@ const LIST: &str = "set-aarch64-darwin";
 const CREDENTIAL: &str = "cachix-boomdrive";
 const TOKEN: &str = "cachix-token-9c8d7e";
 
+/// The paths the stand-in nix makes, a test's list among them.
+const FLUME: &str = "/nix/store/aaa-flume";
+const LAUNCHER: &str = "/nix/store/bbb-launcher";
+
 /// The programs the script runs that a test stands in for.
 const STAND_INS: [&str; 3] = ["nix", "attic", "cachix"];
 
@@ -78,6 +82,15 @@ if [ -f "$answers/$kind.err" ]; then cat "$answers/$kind.err" >&2; fi
 if [ -f "$answers/$kind.code" ]; then exit "$(cat "$answers/$kind.code")"; fi
 exit 0
 "#;
+
+/// One run of a stand-in, as it recorded it: the program, its arguments
+/// and its folder.
+#[derive(Debug)]
+struct Ran {
+    program: String,
+    args: Vec<String>,
+    dir: PathBuf,
+}
 
 /// A test's own world: a scratch repository at one commit, the stand-ins'
 /// folder and what they recorded, the answers they give, and the host's
@@ -192,6 +205,47 @@ impl World {
     /// How many runs of a stand-in there were.
     fn runs(&self) -> usize {
         fs::read_dir(&self.ran).unwrap().count()
+    }
+
+    /// `kind`'s answer from a stand-in: `out` on its stdout, `err` on its
+    /// stderr, and `code` its exit.
+    fn answer(&self, kind: &str, out: &str, err: &str, code: i32) {
+        let answers = self.at.join("answers");
+        fs::write(answers.join(format!("{kind}.out")), out).unwrap();
+        fs::write(answers.join(format!("{kind}.err")), err).unwrap();
+        fs::write(answers.join(format!("{kind}.code")), code.to_string()).unwrap();
+    }
+
+    /// nix's answers for a machine of `aarch64-darwin` whose flake gives
+    /// `flume` and `launcher` under `packages.aarch64-darwin`, made as
+    /// [`FLUME`] and [`LAUNCHER`].
+    fn makes_both(&self) {
+        self.answer("system", "aarch64-darwin", "", 0);
+        self.answer("names", "flume\nlauncher", "", 0);
+        self.answer("build", &format!("{FLUME}\n{LAUNCHER}\n"), "", 0);
+    }
+
+    /// Every run of a stand-in, in order.
+    fn ran(&self) -> Vec<Ran> {
+        (1..=self.runs())
+            .map(|n| {
+                let at = self.ran.join(n.to_string());
+                let read = |name: &str| fs::read_to_string(at.join(name)).unwrap();
+                Ran {
+                    program: read("program").trim().to_string(),
+                    args: read("args").lines().map(str::to_string).collect(),
+                    dir: PathBuf::from(read("dir").trim()),
+                }
+            })
+            .collect()
+    }
+
+    /// The runs of `program`, in order.
+    fn runs_of(&self, program: &str) -> Vec<Ran> {
+        self.ran()
+            .into_iter()
+            .filter(|ran| ran.program == program)
+            .collect()
     }
 }
 
@@ -326,4 +380,221 @@ fn a_build_that_is_no_name_is_refused() {
         "nix_cache: build is 1packages, which is no name: build is the name of one attribute of \
          the flake, such as packages"
     );
+}
+
+/// The answer of an apply of `table` over a version whose list is `list`,
+/// and the world it ran in.
+fn applied(table: Value, list: &str, answers: impl FnOnce(&World)) -> (SeamResult<()>, World) {
+    let world = World::new();
+    answers(&world);
+    let version = world.publish(LIST, list);
+    (world.apply(table, &version), world)
+}
+
+/// Every file named `name` under `dir`, links unfollowed.
+fn named(dir: &std::path::Path, name: &str, into: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().is_some_and(|file| file == name) {
+            into.push(path.clone());
+        }
+        if fs::symlink_metadata(&path).unwrap().is_dir() {
+            named(&path, name, into);
+        }
+    }
+}
+
+// Requirement: Apply reads the version's list from its files
+
+#[test]
+fn a_list_the_version_lacks_is_refused() {
+    let (answer, world) = applied(
+        with(on_attic(), "list", json!("swancloud-srv")),
+        &format!("{FLUME}\n"),
+        |_| {},
+    );
+    assert_eq!(
+        unread(answer),
+        "nix_cache: version 0.4.0 holds no file of the output swancloud-srv, which list names"
+    );
+    assert_eq!(world.runs(), 0, "a stand-in ran");
+}
+
+#[test]
+fn a_list_outside_the_folder_of_files_is_refused() {
+    let (answer, world) = applied(
+        with(on_attic(), "list", json!("../swancloud-srv")),
+        &format!("{FLUME}\n"),
+        |_| {},
+    );
+    assert_eq!(
+        unread(answer),
+        "nix_cache: list is ../swancloud-srv, and list is the name of one of the component's \
+         outputs, whose file is the version's list"
+    );
+    assert_eq!(world.runs(), 0, "a stand-in ran");
+}
+
+// Requirement: Apply is one run of a script that takes its settings as arguments
+
+/// A setting's words reach the script as one argument's value, never as
+/// its code: a list naming a shell's command is refused naming it, and
+/// the command never runs.
+#[test]
+fn a_list_holding_a_shells_words_runs_none_of_them() {
+    let (answer, world) = applied(
+        with(on_attic(), "list", json!("set; touch owned")),
+        &format!("{FLUME}\n"),
+        |_| {},
+    );
+    assert_eq!(
+        unread(answer),
+        "nix_cache: version 0.4.0 holds no file of the output set; touch owned, which list names"
+    );
+    assert_eq!(world.runs(), 0, "a stand-in ran");
+    let mut owned = Vec::new();
+    named(&world.at, "owned", &mut owned);
+    assert!(owned.is_empty(), "the setting's words ran: {owned:?}");
+}
+
+// Requirement: The list's form is checked before Nix runs
+
+#[test]
+fn a_list_line_that_is_no_path_is_refused() {
+    let (answer, world) = applied(on_cachix(), "result\n", |_| {});
+    assert_eq!(
+        unread(answer),
+        "nix_cache: the list set-aarch64-darwin of version 0.4.0 holds the line result, which is \
+         no absolute store path"
+    );
+    assert_eq!(world.runs(), 0, "a stand-in ran");
+}
+
+#[test]
+fn an_empty_list_is_refused() {
+    let (answer, world) = applied(on_cachix(), "", |_| {});
+    assert_eq!(
+        unread(answer),
+        "nix_cache: the list set-aarch64-darwin of version 0.4.0 names no path"
+    );
+    assert_eq!(world.runs(), 0, "a stand-in ran");
+}
+
+// Requirement: Apply makes every package of the attribute for the machine's system
+
+/// The machine's system read, the names of `packages.<system>` listed,
+/// and every package made by one `nix build` of the checkout's own flake,
+/// `.`, each run in the checkout, with the flake's own configuration and
+/// its lock as it is.
+#[test]
+fn every_package_is_made_in_one_nix_build_of_the_checkouts_flake() {
+    let (answer, world) = applied(
+        on_attic(),
+        &format!("{FLUME}\n{LAUNCHER}\n"),
+        World::makes_both,
+    );
+    answer.unwrap();
+    let nix = world.runs_of("nix");
+    let asked: Vec<Vec<&str>> = nix
+        .iter()
+        .map(|ran| ran.args.iter().map(String::as_str).collect())
+        .collect();
+    let enabled = ["--extra-experimental-features", "nix-command flakes"];
+    let expected: [Vec<&str>; 3] = [
+        [
+            &enabled[..],
+            &[
+                "eval",
+                "--raw",
+                "--impure",
+                "--expr",
+                "builtins.currentSystem",
+            ],
+        ]
+        .concat(),
+        [
+            &enabled[..],
+            &[
+                "eval",
+                "--raw",
+                "--accept-flake-config",
+                "--no-update-lock-file",
+                ".#packages.aarch64-darwin",
+                "--apply",
+                "set: builtins.concatStringsSep \"\\n\" (builtins.attrNames set)",
+            ],
+        ]
+        .concat(),
+        [
+            &enabled[..],
+            &[
+                "build",
+                "--no-link",
+                "--print-out-paths",
+                "--accept-flake-config",
+                "--no-update-lock-file",
+                ".#packages.aarch64-darwin.\"flume\"",
+                ".#packages.aarch64-darwin.\"launcher\"",
+            ],
+        ]
+        .concat(),
+    ];
+    assert_eq!(asked, expected);
+    for ran in &nix {
+        assert_eq!(ran.dir, world.checkout.path, "nix ran outside the checkout");
+    }
+}
+
+#[test]
+fn an_attribute_with_no_package_is_refused() {
+    let (answer, world) = applied(on_cachix(), &format!("{FLUME}\n"), |world| {
+        world.answer("system", "aarch64-darwin", "", 0);
+        world.answer("names", "", "", 0);
+    });
+    assert_eq!(
+        unread(answer),
+        "nix_cache: packages.aarch64-darwin of the flake at version 0.4.0 gives no package, and \
+         the list is made from its packages"
+    );
+    assert_eq!(world.runs_of("nix").len(), 2, "nix build ran");
+    assert!(world.runs_of("cachix").is_empty(), "cachix ran");
+}
+
+#[test]
+fn nixs_words_on_a_failed_make_are_the_answer() {
+    let words = "error: builder for '/nix/store/…-launcher.drv' failed with exit code 1";
+    let (answer, world) = applied(on_cachix(), &format!("{FLUME}\n"), |world| {
+        world.makes_both();
+        world.answer("build", "", &format!("{words}\n"), 1);
+    });
+    assert_eq!(unread(answer), words);
+    assert!(world.runs_of("cachix").is_empty(), "cachix ran");
+}
+
+// Requirement: Apply pushes only the version's list, made
+
+#[test]
+fn a_root_nix_did_not_make_is_refused_before_any_push() {
+    let (answer, world) = applied(
+        on_cachix(),
+        &format!("{FLUME}\n/nix/store/ccc-other\n"),
+        World::makes_both,
+    );
+    assert_eq!(
+        unread(answer),
+        "nix_cache: /nix/store/ccc-other: the list set-aarch64-darwin of version 0.4.0 names it, \
+         and Nix did not make it from packages.aarch64-darwin"
+    );
+    assert!(world.runs_of("cachix").is_empty(), "cachix ran");
+}
+
+#[test]
+fn a_path_made_that_the_list_does_not_name_is_refused() {
+    let (answer, world) = applied(on_cachix(), &format!("{FLUME}\n"), World::makes_both);
+    assert_eq!(
+        unread(answer),
+        "nix_cache: /nix/store/bbb-launcher: Nix made it from packages.aarch64-darwin, and the \
+         list set-aarch64-darwin of version 0.4.0 does not name it"
+    );
+    assert!(world.runs_of("cachix").is_empty(), "cachix ran");
 }
