@@ -108,7 +108,7 @@ use timber_seams::{
     Verified, Why,
 };
 
-use super::adapter::code::{Declared, Role};
+use super::adapter::code::{Applied, Code, Declared, Handed, Role};
 use super::adapter::definition::Kind;
 use super::file_artifact::{self, Words};
 use super::token::{self, Credential, Token};
@@ -146,7 +146,41 @@ pub const DECLARED: Declared = Declared {
         ),
     ],
     settings: &[("assets", Kind::Outputs), ("draft", Kind::Boolean)],
+    make: code,
 };
+
+/// The `github_release` code, as timber holds it.
+fn code() -> Box<dyn Code> {
+    Box::new(Unbuilt)
+}
+
+/// The `github_release` code before its reconcile reaches GitHub through
+/// its definition's runs: every operation is unread, saying so.
+struct Unbuilt;
+
+impl Unbuilt {
+    fn unread<T>(handed: &Handed<'_>) -> SeamResult<T> {
+        Err(SeamError::unreadable(
+            handed.source,
+            format!("what {} runs", Named(handed.installation)),
+            Some("timber's github_release code runs no definition's runs yet".into()),
+        ))
+    }
+}
+
+impl Code for Unbuilt {
+    fn current(&self, handed: &Handed<'_>) -> SeamResult<Digest> {
+        Unbuilt::unread(handed)
+    }
+
+    fn report(&self, handed: &Handed<'_>) -> SeamResult<Running> {
+        Unbuilt::unread(handed)
+    }
+
+    fn apply(&self, handed: &Handed<'_>, _applied: &Applied<'_>) -> SeamResult<()> {
+        Unbuilt::unread(handed)
+    }
+}
 
 /// A role of [`DECLARED`].
 const fn role(

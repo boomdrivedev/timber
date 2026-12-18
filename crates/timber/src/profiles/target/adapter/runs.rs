@@ -341,7 +341,8 @@ impl Operation<'_> {
     /// whatever it exits with; unreadable only where it cannot start, or
     /// where it names a placeholder that neither the operation nor the
     /// code fills.
-    // The code that runs a role is wired in by the task after this one.
+    // Called by github_release's code once its runs are the definition's
+    // (task 3.2 of the change that brings this).
     #[allow(dead_code)]
     pub(crate) fn role(
         &self,

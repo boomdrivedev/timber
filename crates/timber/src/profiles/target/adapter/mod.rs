@@ -6,6 +6,10 @@
 //! against it, and [`runs`] runs its runs. [`Adapter`] is the target over
 //! a definition.
 //!
+//! A definition that names `code` hands current, report and apply to
+//! timber's code of that name ([`code`]), which reaches its system only
+//! through the definition's runs by role.
+//!
 //! An adapter is pushed to: its desired is the head the core hands it.
 //! Its current and its report run the definition's read and take the
 //! index and the time from the last run's answer, a JSON document, at the
@@ -44,6 +48,7 @@ use timber_seams::{
 use crate::bindings::Credentials;
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words, FILE};
+use code::{Applied, Code, Handed, Roles};
 use definition::{Definition, Typed};
 use runs::{Applying, Runs};
 use table::{Named, Table};
@@ -67,6 +72,7 @@ const NOTES: Words = Words {
 /// the binding opens none of (timber-keeps-no-credential).
 pub struct Adapter {
     definition: Definition,
+    code: Option<Box<dyn Code>>,
     checkout: PathBuf,
     repository: SeamResult<RepositoryName>,
     store: Box<dyn Store>,
@@ -86,6 +92,7 @@ impl Adapter {
         let source = Source::new(Seam::Target, definition.name.clone());
         Adapter {
             git: Tool::new("git", source.clone()),
+            code: definition.code.as_deref().and_then(code::made),
             definition,
             checkout: checkout.to_path_buf(),
             repository,
@@ -95,9 +102,41 @@ impl Adapter {
         }
     }
 
+    /// The adapter as [`Adapter::new`] makes it, `code` answering its
+    /// current, report and apply in place of timber's own code its
+    /// definition names, as a test hands it a system of its own.
+    pub fn with_code(mut self, code: Box<dyn Code>) -> Adapter {
+        self.code = Some(code);
+        self
+    }
+
     /// The definition this adapter runs.
     pub fn definition(&self) -> &Definition {
         &self.definition
+    }
+
+    /// The installation's table read, the checkout's repository read, and
+    /// the operation begun over them, credentials read, for `f` to answer
+    /// through the definition's code, with `applying` for an apply.
+    fn coded<T>(
+        &self,
+        code: &dyn Code,
+        installation: &Installation,
+        f: impl FnOnce(&dyn Code, &Handed<'_>) -> SeamResult<T>,
+    ) -> SeamResult<T> {
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        let repository = self.repository.as_ref().map_err(Clone::clone)?;
+        let runs = self.runs(&table, installation);
+        let operation = runs.begin()?;
+        let handed = Handed {
+            table: &table,
+            installation,
+            store: self.store.as_ref(),
+            repository,
+            source: &self.source,
+            roles: Roles::new(&operation, None),
+        };
+        f(code, &handed)
     }
 
     /// The operation of `installation`, its table read.
@@ -114,9 +153,10 @@ impl Adapter {
     }
 
     /// The reason the checkout's repository is unread, where the
-    /// definition names it and it is, so no operation begins.
+    /// definition names it or a code, which is handed it, and it is, so no
+    /// operation begins.
     fn repository_read(&self) -> SeamResult<()> {
-        if self.definition.names(&definition::REPOSITORY) {
+        if self.code.is_some() || self.definition.names(&definition::REPOSITORY) {
             self.repository.clone()?;
         }
         Ok(())
@@ -330,7 +370,13 @@ impl Target for Adapter {
         Ok(names.into_iter().map(CredentialName::new).collect())
     }
 
+    /// The index the definition's read finds, or its code answers.
     fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        if let Some(code) = &self.code {
+            return self.coded(code.as_ref(), installation, |code, handed| {
+                code.current(handed)
+            });
+        }
         self.running(installation).map(|running| running.digest)
     }
 
@@ -339,7 +385,8 @@ impl Target for Adapter {
     /// definition says so, the version's files written, its notes where
     /// the definition names them, and each output an outputs setting
     /// names found among its files, each before any program runs; the
-    /// files and the notes are removed once the apply ends.
+    /// files and the notes are removed once the apply ends. Then its code,
+    /// where it names one, applies the version through its runs by role.
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(&self.definition, installation, &self.source)?;
         self.repository_read()?;
@@ -365,11 +412,34 @@ impl Target for Adapter {
             files: files.path(),
             notes: notes.as_ref().map(|(_, file)| file.as_path()),
         };
-        operation.run(&self.definition.apply, Some(&applying))?;
-        Ok(())
+        let Some(code) = &self.code else {
+            operation.run(&self.definition.apply, Some(&applying))?;
+            return Ok(());
+        };
+        let handed = Handed {
+            table: &table,
+            installation,
+            store: self.store.as_ref(),
+            repository: self.repository.as_ref().map_err(Clone::clone)?,
+            source: &self.source,
+            roles: Roles::new(&operation, Some(&applying)),
+        };
+        let applied = Applied {
+            version,
+            index: &index,
+            files: files.path(),
+        };
+        code.apply(&handed, &applied)
     }
 
+    /// The index and the moment the definition's read finds, or its code
+    /// answers.
     fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        if let Some(code) = &self.code {
+            return self.coded(code.as_ref(), installation, |code, handed| {
+                code.report(handed)
+            });
+        }
         self.running(installation)
     }
 }

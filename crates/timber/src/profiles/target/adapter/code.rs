@@ -11,8 +11,24 @@
 //! those it fills with a list, and whether the role runs in an apply
 //! alone, where it may name the version; and each setting it reads, by
 //! its name and its kind.
+//!
+//! The adapter over a definition that names a code hands it current,
+//! report and apply, each once the table is read, the checkout's
+//! repository is read and the operation is begun, its credentials read;
+//! an apply once the index is read, the checkout checked at its revision
+//! where the definition says so, and the version's files and notes
+//! written. desired and credentials stay the adapter's.
+
+use std::ffi::OsStr;
+use std::path::Path;
+
+use timber_seams::{
+    Digest, IndexMeta, Installation, RepositoryName, Running, SeamResult, Source, Store, Verified,
+};
 
 use super::definition::Kind;
+use super::runs::{Answer, Applying, Fill, Operation};
+use super::table::Table;
 use crate::profiles::target::github_release;
 
 /// One run a code asks for, by its role.
@@ -30,13 +46,13 @@ pub struct Role {
     pub applies: bool,
 }
 
-/// What a code declares: its name, each role it asks for, and each
-/// setting it reads with its kind.
-#[derive(Debug, PartialEq, Eq)]
+/// What a code declares: its name, each role it asks for, each setting it
+/// reads with its kind, and the maker of the code itself.
 pub struct Declared {
     pub name: &'static str,
     pub roles: &'static [Role],
     pub settings: &'static [(&'static str, Kind)],
+    pub make: fn() -> Box<dyn Code>,
 }
 
 impl Declared {
@@ -52,4 +68,83 @@ pub const CODES: [&Declared; 1] = [&github_release::DECLARED];
 /// The code named `name`, where timber holds one.
 pub fn declared(name: &str) -> Option<&'static Declared> {
     CODES.into_iter().find(|code| code.name == name)
+}
+
+/// The code named `name`, as timber holds it, where it holds one.
+pub fn made(name: &str) -> Option<Box<dyn Code>> {
+    declared(name).map(|code| (code.make)())
+}
+
+/// What a code reads, picks and runs for current, report and apply: it
+/// holds no program, argument, variable or credential, and reaches its
+/// system only through the runs its definition names by role.
+pub trait Code {
+    /// The index of the version the installation runs.
+    fn current(&self, handed: &Handed<'_>) -> SeamResult<Digest>;
+
+    /// The index of the version the installation runs, and when it
+    /// converged.
+    fn report(&self, handed: &Handed<'_>) -> SeamResult<Running>;
+
+    /// The verified version applied.
+    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<()>;
+}
+
+/// What the adapter hands its code for each operation: the installation's
+/// table as read, the installation, the adapter's own store binding, the
+/// checkout's repository, the source the adapter's answers name, and the
+/// operation's runs by role.
+pub struct Handed<'a> {
+    pub table: &'a Table,
+    pub installation: &'a Installation,
+    pub store: &'a dyn Store,
+    pub repository: &'a RepositoryName,
+    pub source: &'a Source,
+    pub roles: Roles<'a>,
+}
+
+/// What an apply hands its code beside: the verified version, its index
+/// read by digest, and the folder holding its files, each under its
+/// output's name.
+pub struct Applied<'a> {
+    pub version: &'a Verified,
+    pub index: &'a IndexMeta,
+    pub files: &'a Path,
+}
+
+/// The operation's runs by role, as its code runs them: for an apply, the
+/// version handed to each.
+pub struct Roles<'a> {
+    operation: &'a Operation<'a>,
+    applying: Option<&'a Applying<'a>>,
+}
+
+impl<'a> Roles<'a> {
+    pub(super) fn new(operation: &'a Operation<'a>, applying: Option<&'a Applying<'a>>) -> Self {
+        Roles {
+            operation,
+            applying,
+        }
+    }
+
+    /// The definition's run of `role`, filled with `fills`, run as every
+    /// run of the operation is, and how it exited and what it printed.
+    // Called by github_release's code once its runs are the definition's
+    // (task 3.2 of the change that brings this).
+    #[allow(dead_code)]
+    pub(crate) fn run(&self, role: &str, fills: &[(&str, Fill)]) -> SeamResult<Answer> {
+        self.operation.role(role, fills, self.applying)
+    }
+
+    /// The credential the operation hands its runs in `variable`, where
+    /// it hands one there.
+    pub fn handed(&self, variable: &str) -> Option<&OsStr> {
+        self.operation.handed(variable)
+    }
+
+    /// The file holding the version's notes, which an apply's runs are
+    /// handed as `{{notes}}`, where the definition names them.
+    pub fn notes(&self) -> Option<&Path> {
+        self.applying.and_then(|applying| applying.notes)
+    }
 }

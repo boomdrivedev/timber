@@ -14,6 +14,8 @@ use timber_seams::{
     IndexMeta, InstallationName, Manifest, Revision, Version,
 };
 
+use super::code::{Applied, Code, Handed};
+use super::definition::Typed;
 use super::runs::Fill;
 use super::*;
 use crate::profiles::run::stand_in::StandIn;
@@ -829,6 +831,168 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
     assert_eq!(
         operation.handed("TOOL_TOKEN"),
         Some(std::ffi::OsStr::new("a-token"))
+    );
+}
+
+// Requirement: A code answers current, report and apply through the
+// definition's runs
+
+/// A code of the test's own: current and report run `latest` and read
+/// the index it prints, and the moment as `now`; apply runs `create`, then
+/// `upload` with the file of each output `assets` names, and keeps what
+/// the notes' file held and what each operation was handed.
+#[derive(Clone, Default)]
+struct Own {
+    seen: Rc<RefCell<Vec<String>>>,
+}
+
+impl Own {
+    fn latest(&self, handed: &Handed<'_>) -> SeamResult<Digest> {
+        self.seen.borrow_mut().push(format!(
+            "{} in {}, assets {:?}",
+            handed.installation.name, handed.repository, handed.table.settings["assets"]
+        ));
+        let answer = handed.roles.run("latest", &[])?;
+        if answer.ran.code != Some(0) {
+            return Err(answer.failed());
+        }
+        let printed = String::from_utf8_lossy(&answer.ran.stdout);
+        Digest::parse(printed.trim()).map_err(|_| {
+            SeamError::unreadable(
+                handed.source,
+                "what latest printed",
+                Some(printed.to_string()),
+            )
+        })
+    }
+}
+
+impl Code for Own {
+    fn current(&self, handed: &Handed<'_>) -> SeamResult<Digest> {
+        self.latest(handed)
+    }
+
+    fn report(&self, handed: &Handed<'_>) -> SeamResult<Running> {
+        Ok(Running {
+            digest: self.latest(handed)?,
+            converged_at: "now".into(),
+        })
+    }
+
+    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<()> {
+        let notes = std::fs::read_to_string(handed.roles.notes().unwrap()).unwrap();
+        self.seen.borrow_mut().push(format!(
+            "apply of {} at {}, notes {notes:?}",
+            applied.version.version(),
+            applied.index.version()
+        ));
+        let created = handed.roles.run("create", &[])?;
+        if created.ran.code != Some(0) {
+            return Err(created.failed());
+        }
+        let Typed::Outputs(assets) = &handed.table.settings["assets"] else {
+            panic!("assets is a list of outputs")
+        };
+        let files = assets
+            .iter()
+            .map(|output| applied.files.join(output.as_str()).display().to_string())
+            .collect();
+        handed
+            .roles
+            .run("upload", &[("lacking", Fill::Each(files))])
+            .map(drop)
+    }
+}
+
+#[test]
+fn a_code_definitions_current_report_and_apply_are_its_codes() {
+    let seen: Rc<RefCell<Vec<(Vec<String>, Option<String>)>>> = Rc::default();
+    let kept = seen.clone();
+    let tool = StandIn::new("tool", move |call| {
+        let args = call.args_text();
+        let held = match args[0].as_str() {
+            "create" => std::fs::read_to_string(&args[2]).ok(),
+            "upload" => std::fs::read_to_string(&args[3]).ok(),
+            _ => None,
+        };
+        kept.borrow_mut().push((args.clone(), held));
+        Ok(match args[0].as_str() {
+            "latest" => Ran::exited(0, format!("{}\n", index(2)), ""),
+            _ => Ran::exited(0, "", ""),
+        })
+    });
+    let dir = tempfile::TempDir::new().unwrap();
+    let token = dir.path().join("tool");
+    std::fs::write(&token, "a-token\n").unwrap();
+    let credentials = Credentials {
+        file: PathBuf::from("/home/a/.config/timber/config.toml"),
+        paths: [("tool".to_string(), token)].into(),
+    };
+    let store = FakeStore::new();
+    let own = Own::default();
+    let target = Adapter::new(
+        definition(CODED),
+        Path::new(CHECKOUT),
+        repository(),
+        Box::new(store.clone()),
+        &credentials,
+    )
+    .with_code(Box::new(own.clone()));
+    let installation = installation(json!({ "assets": ["web.tar.gz"], "credential": "tool" }));
+
+    assert_eq!(
+        target.desired(&installation, &|| Ok(index(7))),
+        Ok(index(7))
+    );
+    assert_eq!(
+        target.credentials(&installation),
+        Ok(vec![CredentialName::new("tool")])
+    );
+    assert!(
+        tool.calls().is_empty(),
+        "desired or credentials ran a program"
+    );
+
+    assert_eq!(target.current(&installation), Ok(index(2)));
+    assert_eq!(
+        target.report(&installation),
+        Ok(Running {
+            digest: index(2),
+            converged_at: "now".into(),
+        })
+    );
+    let version = publish_noted(
+        &store,
+        None,
+        &[("web.tar.gz", "the archive"), ("page", "the page")],
+        &[],
+        Some(b"## 1.2.0\n"),
+    );
+    target.apply(&installation, &version).unwrap();
+
+    let ran = seen.borrow().clone();
+    let asked: Vec<&str> = ran.iter().map(|(args, _)| args[0].as_str()).collect();
+    assert_eq!(asked, ["latest", "latest", "create", "upload"]);
+    assert_eq!(ran[0].0, ["latest", "acme/web"]);
+    assert_eq!(ran[2].0[1], "web-v1.2.0");
+    assert_eq!(ran[2].1.as_deref(), Some("## 1.2.0\n"));
+    assert_eq!(ran[3].0[..3], ["upload", "web-v1.2.0", "--clobber"]);
+    assert!(ran[3].0[3].ends_with("/web.tar.gz"), "{:?}", ran[3].0);
+    assert_eq!(ran[3].1.as_deref(), Some("the archive"));
+    for call in tool.calls() {
+        assert_eq!(
+            call.var("TOOL_TOKEN"),
+            Some(std::ffi::OsStr::new("a-token"))
+        );
+    }
+    let outputs = "Outputs([OutputName(\"web.tar.gz\")])";
+    assert_eq!(
+        *own.seen.borrow(),
+        [
+            format!("production in acme/web, assets {outputs}"),
+            format!("production in acme/web, assets {outputs}"),
+            "apply of 1.2.0 at 1.2.0, notes \"## 1.2.0\\n\"".to_string(),
+        ]
     );
 }
 
