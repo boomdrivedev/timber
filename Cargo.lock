@@ -5731,6 +5731,7 @@ dependencies = [
  "insta",
  "jiff",
  "js-sys",
+ "livestore-schema",
  "p256 0.13.2",
  "p384 0.13.1",
  "proptest",
@@ -5749,6 +5750,7 @@ dependencies = [
  "tlog_tiles",
  "toml 0.9.12+spec-1.1.0",
  "wasm-bindgen",
+ "weir-instance",
 ]
 
 [[package]]

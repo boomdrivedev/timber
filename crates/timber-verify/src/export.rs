@@ -41,6 +41,9 @@ use timber_seams::{
 
 use tlog_tiles::Checkpoint;
 
+use crate::events::{v1, v2, v3};
+use livestore_schema::Event as _;
+
 /// A store's document in a drive's export: the store's id, its object's
 /// class, its run of events in their order, the text of each signed head,
 /// and, where it holds them, the subtrees before its first event, the
@@ -758,16 +761,41 @@ struct PolicySigned {
     envelope: String,
 }
 
+/// The name of each event of timber's store that carries a signed claim,
+/// taken from the store's own definition of it, the one the store writes
+/// it with, so the check never spells a name of its own
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+const PROMOTED: &str = v1::Promoted::NAME;
+const REPORTED: &str = v1::Reported::NAME;
+const PUBLISHED: &str = v1::Published::NAME;
+const POLICY_SIGNED: &str = v3::PolicySigned::NAME;
+
+/// Each event of timber's store that carries no claim, so is no step, by
+/// the store's own definition of it. Each event of the store's schema is
+/// one of these or one of the four above, which a test holds to the
+/// schema's names, so an event that a new version adds is never passed
+/// over unread.
+const NO_CLAIM: &[&str] = &[
+    v1::Declared::NAME,
+    v1::Refused::NAME,
+    v2::ApplyStarted::NAME,
+    v3::Declared::NAME,
+    v3::Refused::NAME,
+];
+
 /// Each step of `document`, timber's store's, its digests checked: each
-/// `v1.Promoted`, `v1.Reported` and `v1.PolicySigned` event, and each
+/// `v1.Promoted`, `v1.Reported` and `v3.PolicySigned` event, and each
 /// `v1.Published` event that holds a link, of its run and held alone, in
-/// that order. A step holds so far where its envelope's digest is the
-/// digest it names, its envelope holds a claim of timber's form of its
-/// event's kind, about the index it names, or for a signed policy the
-/// policy's digest it names, and, for a promotion that names a predecessor, a
-/// promotion before it of the same repository, component and channel has
-/// that digest; where the run begins after event 1 and none before it
-/// has, the link is told as before the held events.
+/// that order, each event read by the name the store writes it under. A
+/// step holds so far where its envelope's digest is the digest it names,
+/// its envelope holds a claim of timber's form of its event's kind, about
+/// the index it names, or for a signed policy the policy's digest it
+/// names, and, for a promotion that names a predecessor, a promotion
+/// before it of the same repository, component and channel has that
+/// digest; where the run begins after event 1 and none before it has, the
+/// link is told as before the held events. An event of a name that is
+/// none of the store's that the check reads fails as a step, named, and
+/// is never passed over (a-gate-check-fails-what-it-cannot-read).
 pub fn read_steps(document: &Document) -> Vec<ReadStep> {
     let events: Vec<&Event> = document
         .events
@@ -776,7 +804,7 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
         .collect();
     let promotions: Vec<(u64, Promoted)> = events
         .iter()
-        .filter(|e| e.name == "v1.Promoted")
+        .filter(|e| e.name == PROMOTED)
         .filter_map(|e| Some((e.number, serde_json::from_value(e.args.clone()).ok()?)))
         .collect();
     let from_a_snapshot = document.events.first().is_some_and(|e| e.number > 1);
@@ -785,11 +813,11 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
         .filter_map(|event| {
             let step = |kind, digest, index, envelope| (kind, digest, index, envelope, "the index");
             let read: Result<_, String> = match event.name.as_str() {
-                "v1.Promoted" => args::<Promoted>(event)
+                PROMOTED => args::<Promoted>(event)
                     .map(|p| step(ClaimKind::Promotion, p.digest, p.index, p.envelope)),
-                "v1.Reported" => args::<Reported>(event)
+                REPORTED => args::<Reported>(event)
                     .map(|r| step(ClaimKind::Report, r.digest, r.index, r.envelope)),
-                "v1.Published" => match args::<Published>(event) {
+                PUBLISHED => match args::<Published>(event) {
                     Ok(Published { link: None, .. }) => return None,
                     Ok(Published {
                         index,
@@ -797,7 +825,7 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
                     }) => Ok(step(ClaimKind::Link, link.digest, index, link.envelope)),
                     Err(why) => Err(why),
                 },
-                "v1.PolicySigned" => args::<PolicySigned>(event).map(|p| {
+                POLICY_SIGNED => args::<PolicySigned>(event).map(|p| {
                     (
                         ClaimKind::PolicyChange,
                         p.digest,
@@ -806,7 +834,8 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
                         "the policy",
                     )
                 }),
-                _ => return None,
+                name if NO_CLAIM.contains(&name) => return None,
+                _ => Err("verify reads no event of timber's store by this name".to_string()),
             };
             let mut verified = StepVerified {
                 event: event.number,
@@ -1890,6 +1919,43 @@ mod tests {
     use timber_fakes::FakeSigner;
     use timber_seams::{canonical, Revision};
 
+    use crate::events as store;
+
+    /// `written`, an event of timber's store, as event `number` of an
+    /// export: its name and its arguments as the store writes them, built
+    /// through the store's own definition, and held to the store's check,
+    /// so the steps' tests read only events that the store would write.
+    fn as_written(number: u64, written: impl Into<store::Event>) -> Event {
+        let written: store::Event = written.into();
+        if let Err(refused) = written.check() {
+            panic!("the store would not write {}: {refused}", written.name());
+        }
+        Event {
+            name: written.name().into(),
+            args: written.args(),
+            ..event(number, Value::Null)
+        }
+    }
+
+    /// Event `number` of timber's store that carries no claim, as the store
+    /// writes it: the start of an apply of `production`.
+    fn no_step(number: u64) -> Event {
+        as_written(
+            number,
+            v2::ApplyStarted {
+                at: "2026-12-07T09:25:07Z".into(),
+                by: v2::ApplyStartedBy::Cloud,
+                channel: v2::Channel("stable".into()),
+                component: v2::Component("lib".into()),
+                index: v2::Digest(index(0).to_string()),
+                installation: v2::Installation("production".into()),
+                repository: v2::Repository("acme/app".into()),
+                try_: 1,
+                wait_until: "2026-12-07T09:30:07Z".into(),
+            },
+        )
+    }
+
     /// A claim of `kind` about `index`, signed by the fake signer as
     /// `signer`.
     fn sealed(kind: ClaimKind, index: &Digest, signer: &str) -> Envelope {
@@ -1924,66 +1990,66 @@ mod tests {
         signer: &str,
     ) -> Event {
         let envelope = sealed(ClaimKind::Promotion, to, signer);
-        Event {
-            name: "v1.Promoted".into(),
-            args: json!({
-                "repository": "acme/app",
-                "component": "lib",
-                "channel": channel,
-                "index": to,
-                "digest": envelope.digest(),
-                "predecessor": predecessor,
-                "envelope": encoded(&envelope),
-            }),
-            ..event(number, Value::Null)
-        }
+        as_written(
+            number,
+            v1::Promoted {
+                channel: v1::Channel(channel.into()),
+                component: v1::Component("lib".into()),
+                digest: v1::Digest(envelope.digest().to_string()),
+                envelope: v1::Envelope(encoded(&envelope)),
+                index: v1::Digest(to.to_string()),
+                predecessor: predecessor.map(Digest::to_string),
+                repository: v1::Repository("acme/app".into()),
+            },
+        )
     }
 
     fn reported(number: u64, about: &Digest, signer: &str) -> Event {
         let envelope = sealed(ClaimKind::Report, about, signer);
-        Event {
-            name: "v1.Reported".into(),
-            args: json!({
-                "repository": "acme/app",
-                "component": "lib",
-                "installation": "production",
-                "channel": "stable",
-                "index": about,
-                "digest": envelope.digest(),
-                "envelope": encoded(&envelope),
-            }),
-            ..event(number, Value::Null)
-        }
+        as_written(
+            number,
+            v1::Reported {
+                channel: v1::Channel("stable".into()),
+                component: v1::Component("lib".into()),
+                digest: v1::Digest(envelope.digest().to_string()),
+                envelope: v1::Envelope(encoded(&envelope)),
+                index: v1::Digest(about.to_string()),
+                installation: v1::Installation("production".into()),
+                repository: v1::Repository("acme/app".into()),
+            },
+        )
     }
 
     fn published(number: u64, of: &Digest, signer: Option<&str>) -> Event {
-        let mut args = json!({
-            "repository": "acme/app",
-            "component": "lib",
-            "version": "0.2.0",
-            "tag": "lib-v0.2.0",
-            "revision": "4f2a9c1",
-            "branch": "main",
-            "index": of,
-            "store": "registry, ghcr.io/acme/app",
-            "notes": null,
-            "at": "2026-12-07T09:25:07Z",
-        });
-        if let Some(signer) = signer {
+        let link = signer.map(|signer| {
             let envelope = sealed(ClaimKind::Link, of, signer);
-            args["link"] = json!({"digest": envelope.digest(), "envelope": encoded(&envelope)});
-        }
-        Event {
-            name: "v1.Published".into(),
-            args,
-            ..event(number, Value::Null)
-        }
+            v1::PublishedLink {
+                digest: v1::Digest(envelope.digest().to_string()),
+                envelope: v1::Envelope(encoded(&envelope)),
+            }
+        });
+        as_written(
+            number,
+            v1::Published {
+                at: "2026-12-07T09:25:07Z".into(),
+                branch: "main".into(),
+                component: v1::Component("lib".into()),
+                index: v1::Digest(of.to_string()),
+                link,
+                notes: None,
+                repository: v1::Repository("acme/app".into()),
+                revision: v1::Revision("4f2a9c1".into()),
+                store: "registry, ghcr.io/acme/app".into(),
+                tag: "lib-v0.2.0".into(),
+                version: v1::Version("0.2.0".into()),
+            },
+        )
     }
 
     /// The events numbered `from` to `to` of timber's store, each an
     /// event of no step but those of `steps`, put at their numbers.
     fn timber_log(from: u64, to: u64, steps: Vec<Event>) -> Vec<Event> {
-        let mut events = run(from, to);
+        let mut events: Vec<Event> = (from..=to).map(no_step).collect();
         for step in steps {
             let at = (step.number - from) as usize;
             events[at] = step;
@@ -2424,18 +2490,17 @@ mod tests {
     /// signed by `signer`, as event `number`.
     fn policy_signed(number: u64, policy: &Digest, signer: &str) -> Event {
         let envelope = sealed(ClaimKind::PolicyChange, policy, signer);
-        Event {
-            name: "v1.PolicySigned".into(),
-            args: json!({
-                "repository": "acme/app",
-                "branch": "main",
-                "revision": "4f2a9c1",
-                "policy": policy,
-                "digest": envelope.digest(),
-                "envelope": encoded(&envelope),
-            }),
-            ..event(number, Value::Null)
-        }
+        as_written(
+            number,
+            v3::PolicySigned {
+                branch: "main".into(),
+                digest: v3::Digest(envelope.digest().to_string()),
+                envelope: v3::Envelope(encoded(&envelope)),
+                policy: v3::Digest(policy.to_string()),
+                repository: v3::Repository("acme/app".into()),
+                revision: v3::Revision("4f2a9c1".into()),
+            },
+        )
     }
 
     /// A signed policy whose envelope, digest and policy hold is a step
@@ -2468,7 +2533,7 @@ mod tests {
         let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
         let steps = read_steps(&document);
         let step = step_of(&steps, 2);
-        assert_eq!(step.name, "v1.PolicySigned");
+        assert_eq!(step.name, "v3.PolicySigned");
         assert_eq!(
             step.answer,
             Answer::Fails(format!(
@@ -2491,10 +2556,85 @@ mod tests {
         let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
         let steps = read_steps(&document);
         let step = step_of(&steps, 2);
-        assert_eq!(step.name, "v1.PolicySigned");
+        assert_eq!(step.name, "v3.PolicySigned");
         assert_eq!(
             step.answer,
             Answer::Fails("its claim is of the kind promotion, not policy_change".into())
         );
+    }
+
+    /// Each event of timber's store, as its schema names it, is a step the
+    /// check reads or an event that carries no claim, and nothing else is:
+    /// an event that a new version of the schema adds fails here until the
+    /// check reads it (a-gate-check-fails-what-it-cannot-read).
+    #[test]
+    fn each_event_of_timbers_store_is_a_step_or_carries_no_claim() {
+        let mut read: Vec<&str> = [PROMOTED, REPORTED, PUBLISHED, POLICY_SIGNED]
+            .into_iter()
+            .chain(NO_CLAIM.iter().copied())
+            .collect();
+        read.sort_unstable();
+        let mut written = store::NAMES.to_vec();
+        written.sort_unstable();
+        assert_eq!(read, written);
+    }
+
+    /// An event that carries no claim is no step, and the steps of the
+    /// rest hold.
+    #[test]
+    fn step_of_no_claim_is_none() {
+        let mut events = timber_log(1, 3, vec![promoted(2, "stable", &index(1), None, "ci")]);
+        for (n, name) in NO_CLAIM.iter().enumerate() {
+            let number = 4 + n as u64;
+            events.push(Event {
+                name: (*name).into(),
+                ..no_step(number)
+            });
+        }
+        let document = timber(events, Vec::new(), Vec::new());
+        let steps = read_steps(&document);
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert_eq!(step_of(&steps, 2).answer, Answer::Holds);
+    }
+
+    /// An event of a name under which timber's store writes no event fails
+    /// as a step, named, and is never passed over: a signed policy under
+    /// the name `v1.PolicySigned`, which no version of the store's schema
+    /// holds, and an event of another store's
+    /// (a-gate-check-fails-what-it-cannot-read).
+    #[test]
+    fn step_of_a_name_the_store_writes_no_event_under_fails_naming_it() {
+        let misnamed = Event {
+            name: "v1.PolicySigned".into(),
+            ..policy_signed(2, &index(9), "chuck")
+        };
+        let other = Event {
+            name: "v1.Noted".into(),
+            ..no_step(3)
+        };
+        let document = timber(
+            timber_log(1, 3, vec![misnamed, other]),
+            Vec::new(),
+            Vec::new(),
+        );
+        let steps = read_steps(&document);
+        let named: Vec<(u64, &str, &Answer)> = steps
+            .iter()
+            .map(|s| {
+                (
+                    s.verified.event,
+                    s.verified.name.as_str(),
+                    &s.verified.answer,
+                )
+            })
+            .collect();
+        let fails = Answer::Fails("verify reads no event of timber's store by this name".into());
+        assert_eq!(
+            named,
+            [(2, "v1.PolicySigned", &fails), (3, "v1.Noted", &fails)]
+        );
+        assert!(steps
+            .iter()
+            .all(|s| s.signed.is_none() && s.verified.kind.is_none()));
     }
 }

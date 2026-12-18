@@ -34,7 +34,7 @@ tasks:
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The drive profile's events, src/profiles/drive_store/drive/events/, are
+  # timber's store's events, crates/timber-verify/src/events/, are
   # what weir's generator writes now from stores/timber of the published
   # schema set the shell pins, file for file and byte
   # for byte (each-stores-events-have-one-schema-and-one-generator). It
@@ -47,7 +47,7 @@ tasks:
   # folder of its own (root:targets).
   schema-generated:
     command: 'cargo run --quiet --locked -p timber --example schema-generated'
-    inputs: ['$TIMBER_PUBLISHED_SCHEMAS', '/crates/timber/src/profiles/drive_store/drive/events/**/*', '/crates/timber/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['$TIMBER_PUBLISHED_SCHEMAS', '/crates/timber-verify/src/events/**/*', '/crates/timber/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}

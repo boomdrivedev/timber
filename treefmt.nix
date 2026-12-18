@@ -70,7 +70,7 @@
     # out by weir's own printer: rustfmt would lay them out again, and
     # cli:schema-generated compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).
-    "crates/timber/src/profiles/drive_store/drive/events/**"
+    "crates/timber-verify/src/events/**"
   ];
 
   programs.rustfmt.enable = true;

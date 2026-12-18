@@ -21,6 +21,9 @@ p256.workspace = true
 p384.workspace = true
 # Reads the moment of a check that the module is given.
 jiff.workspace = true
+# The derive of timber's store's events, which the store writes and the
+# check reads each event by (each-stores-events-have-one-schema-and-one-generator).
+livestore-schema.workspace = true
 serde.workspace = true
 # An object's members in the order they are written, as the binary's build
 # takes them, so the module's answer is the binary's byte for byte.
@@ -40,6 +43,9 @@ sigstore-verify.workspace = true
 # Reads a host key's listing and verifies its SSH signature.
 ssh-key.workspace = true
 tlog_tiles.workspace = true
+# weir's one check of an event against the file of its version, which
+# timber's store's generated events call.
+weir-instance.workspace = true
 # Reads the trusted root, and the tables of it that the policy file and the
 # bindings file share.
 toml.workspace = true
