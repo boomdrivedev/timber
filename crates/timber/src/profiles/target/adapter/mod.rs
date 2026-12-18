@@ -27,6 +27,7 @@
 pub mod alchemy;
 pub mod code;
 pub mod definition;
+pub mod github_release;
 pub mod runs;
 pub mod table;
 

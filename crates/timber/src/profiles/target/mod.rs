@@ -97,21 +97,25 @@ const SHIPPED: &[(&str, &str)] = &[(adapter::alchemy::NAME, adapter::alchemy::DE
 pub fn shipped() -> SeamResult<Vec<Definition>> {
     SHIPPED
         .iter()
-        .map(|(name, text)| {
-            let source = Source::new(Seam::Target, *name);
-            let origin = format!("timber's own {name}");
-            let unreadable = |said: String| {
-                SeamError::unreadable(&source, format!("{origin} definition"), Some(said))
-            };
-            let file: toml::Table = toml::from_str(text).map_err(|e| unreadable(e.to_string()))?;
-            let table = file
-                .get("adapters")
-                .and_then(|a| a.get(*name))
-                .and_then(toml::Value::as_table)
-                .ok_or_else(|| unreadable(format!("it holds no [adapters.{name}]")))?;
-            adapter::definition::read(table, name, &origin).map_err(unreadable)
-        })
+        .map(|(name, text)| read_shipped(name, text))
         .collect()
+}
+
+/// The definition of `name` that `text`, a file of timber's own holding
+/// `[adapters.<name>]`, writes, read through the one reader with the
+/// origin `timber's own <name>`.
+pub fn read_shipped(name: &str, text: &str) -> SeamResult<Definition> {
+    let source = Source::new(Seam::Target, name);
+    let origin = format!("timber's own {name}");
+    let unreadable =
+        |said: String| SeamError::unreadable(&source, format!("{origin} definition"), Some(said));
+    let file: toml::Table = toml::from_str(text).map_err(|e| unreadable(e.to_string()))?;
+    let table = file
+        .get("adapters")
+        .and_then(|a| a.get(name))
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| unreadable(format!("it holds no [adapters.{name}]")))?;
+    adapter::definition::read(table, name, &origin).map_err(unreadable)
 }
 
 /// The four target profiles timber holds in code, by their names.
