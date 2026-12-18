@@ -18,7 +18,7 @@ its `live` module by a moon task of its project tagged `check-tools`
 #### Scenario: A landing to a bolt
 
 - **WHEN** a unit is submitted to a bolt
-- **THEN** the gate runs only the tasks tagged `check-static` that the unit affects, and no task tagged `check-tools`, `check-ecr` or `check-kms`
+- **THEN** the gate runs only the tasks tagged `check-static` or `check-fast` that the unit affects, and no task tagged `check-tools`, `check-ecr` or `check-kms`
 
 #### Scenario: The fast layer alone
 

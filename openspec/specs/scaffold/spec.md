@@ -80,4 +80,4 @@ check (`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
 #### Scenario: The gate requires no job of CI's
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** each branch it names requires moon's tasks by the tag `#check-static`, and no check of CI's
+- **THEN** each branch it names requires moon's tasks by the tags `#check-static` and `#check-fast`, and no check of CI's
