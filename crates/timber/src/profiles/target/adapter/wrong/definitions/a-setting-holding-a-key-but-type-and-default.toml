@@ -1,4 +1,4 @@
-# A setting that says more than its default.
+# A setting that says more than its type and its default.
 apply = [["flyctl", "deploy", "--app", "{{app}}"]]
 
 [settings]

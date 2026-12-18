@@ -14,6 +14,9 @@ use timber_seams::{
     IndexMeta, InstallationName, Manifest, Revision, Version,
 };
 
+use super::code::{Applied, Code, Handed};
+use super::definition::Typed;
+use super::runs::Fill;
 use super::*;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
@@ -59,6 +62,14 @@ fn index(n: u8) -> Digest {
     Digest::of(&[b'i', n])
 }
 
+/// The checkout's repository, as the binding reads it from its remote.
+fn repository() -> SeamResult<RepositoryName> {
+    Ok(RepositoryName {
+        owner: "acme".into(),
+        name: "web".into(),
+    })
+}
+
 /// A store and the target over `text`'s definition through it.
 struct World {
     store: FakeStore,
@@ -67,10 +78,16 @@ struct World {
 
 impl World {
     fn new(text: &str) -> World {
+        World::of(text, repository())
+    }
+
+    /// The world of `text`'s definition in a checkout of `repository`.
+    fn of(text: &str, repository: SeamResult<RepositoryName>) -> World {
         let store = FakeStore::new();
         let target = Adapter::new(
             definition(text),
             Path::new(CHECKOUT),
+            repository,
             Box::new(store.clone()),
             &Credentials::default(),
         );
@@ -93,13 +110,29 @@ pub(super) fn publish(
     files: &[(&str, &str)],
     unheld: &[&str],
 ) -> Verified {
+    publish_noted(store, revision, files, unheld, None)
+}
+
+/// Version 1.2.0 of `web` as [`publish`] publishes it, its index naming
+/// `notes` as its notes where they are given.
+pub(super) fn publish_noted(
+    store: &FakeStore,
+    revision: Option<&str>,
+    files: &[(&str, &str)],
+    unheld: &[&str],
+    notes: Option<&[u8]>,
+) -> Verified {
     let version = Version::new("1.2.0");
     let mut artifacts = Vec::new();
-    for (name, text) in files {
-        let layer = store.put_bytes(text.as_bytes()).unwrap().digest;
+    let notes = notes.map(|bytes| (file_artifact::NOTES, COMPONENT, bytes));
+    let files = files
+        .iter()
+        .map(|(name, text)| (FILE, *name, text.as_bytes()));
+    for (ecosystem, name, bytes) in files.chain(notes) {
+        let layer = store.put_bytes(bytes).unwrap().digest;
         let meta = ArtifactMeta::new(
-            Ecosystem::new(FILE),
-            EcosystemName::new(*name),
+            Ecosystem::new(ecosystem),
+            EcosystemName::new(name),
             version.clone(),
         )
         .unwrap();
@@ -489,6 +522,7 @@ mod group {
             let target = Adapter::new(
                 definition(text),
                 Path::new(CHECKOUT),
+                repository(),
                 Box::new(store.clone()),
                 &Credentials::default(),
             );
@@ -593,6 +627,7 @@ mod group {
                 made: Made::new(
                     Box::new(move || Ok(Box::new(opened.clone()) as Box<dyn Store>)),
                     Path::new(CHECKOUT),
+                    repository(),
                     &Credentials::default(),
                 ),
                 store,
@@ -677,4 +712,451 @@ fn credentials_are_the_installations_map_in_order() {
         unread(none.target.credentials(&installation)),
         unread(none.target.desired(&installation, &head))
     );
+}
+
+/// A definition of `scripted` naming the `github_release` code, each of
+/// its roles a run of `tool` naming the role, the one credential handed
+/// by value in `TOOL_TOKEN`.
+const CODED: &str = "code = \"github_release\"\n\
+                     credentials = \"value\"\ncredential = \"TOOL_TOKEN\"\n\
+                     [settings]\nassets = { type = \"outputs\" }\n\
+                     draft = { type = \"boolean\", default = false }\n\
+                     [runs]\n\
+                     tag = [\"tool\", \"tag\", \"repos/{{repository}}/git/ref/tags/{{ref}}\"]\n\
+                     tag_object = [\"tool\", \"tag_object\", \"{{object}}\"]\n\
+                     latest = [\"tool\", \"latest\", \"{{repository}}\"]\n\
+                     releases = [\"tool\", \"releases\"]\n\
+                     tags = [\"tool\", \"tags\"]\n\
+                     release = [\"tool\", \"release\", \"{{tag}}\"]\n\
+                     create = [\"tool\", \"create\", \"{{tag}}\", \"{{notes}}\"]\n\
+                     upload = [\"tool\", \"upload\", \"{{tag}}\", \"--clobber\", \"{{lacking}}\"]\n\
+                     publish = [\"tool\", \"publish\", \"{{tag}}\"]\n\
+                     write = [\"tool\", \"write\", \"{{tag}}\"]\n\
+                     reference = [\"tool\", \"reference\", \"{{major}}\"]\n\
+                     set = [\"tool\", \"set\", \"{{major}}\", \"{{repository_id}}\", \
+                     \"{{before}}\", \"{{after}}\"]\n";
+
+// Requirement: A code fills its own placeholders, a list as whole
+// arguments
+
+#[test]
+fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
+    let tool = StandIn::new("tool", |call| {
+        Ok(match call.args_text()[0].as_str() {
+            "tag" => Ran::exited(1, "{}", "gh: Not Found (HTTP 404)\n"),
+            _ => Ran::exited(0, "uploaded", ""),
+        })
+    });
+    let definition = definition(CODED);
+    let installation = installation(json!({ "assets": [], "credential": "tool" }));
+    let table = Table::read(&definition, &installation, &Source::new(Seam::Target, NAME)).unwrap();
+    let dir = tempfile::TempDir::new().unwrap();
+    let token = dir.path().join("tool");
+    std::fs::write(&token, "a-token\n").unwrap();
+    let credentials = Credentials {
+        file: PathBuf::from("/home/a/.config/timber/config.toml"),
+        paths: [("tool".to_string(), token)].into(),
+    };
+    let source = Source::new(Seam::Target, NAME);
+    let runs = runs::Runs {
+        definition: &definition,
+        table: &table,
+        installation: &installation,
+        checkout: Path::new(CHECKOUT),
+        repository: &repository(),
+        credentials: &credentials,
+        source: &source,
+    };
+    let operation = runs.begin().unwrap();
+    let version = Verified::new(index(2), Version::new("1.2.0"), "web-v1.2.0");
+    let applying = Applying {
+        version: &version,
+        files: Path::new("/tmp/the-files"),
+        notes: None,
+    };
+    let each = |items: &[&str]| Fill::Each(items.iter().map(|i| i.to_string()).collect());
+
+    let two = operation
+        .role(
+            "upload",
+            &[("lacking", each(&["/f/a.tar.gz", "/f/b.tar.gz"]))],
+            Some(&applying),
+        )
+        .unwrap();
+    let none = operation
+        .role("upload", &[("lacking", each(&[]))], Some(&applying))
+        .unwrap();
+    let missing = operation
+        .role("tag", &[("ref", Fill::One("v1".into()))], None)
+        .unwrap();
+    assert_eq!(two.ran.stdout, b"uploaded");
+    assert_eq!(none.ran.code, Some(0));
+    assert_eq!(missing.ran.code, Some(1));
+    assert_eq!(missing.ran.stderr, b"gh: Not Found (HTTP 404)\n");
+    let failed = format!("{:?}", missing.failed());
+    assert!(
+        failed.contains("tool tag repos/acme/web/git/ref/tags/v1")
+            && failed.contains("gh: Not Found (HTTP 404)"),
+        "{failed}"
+    );
+    let calls = tool.calls();
+    let asked: Vec<Vec<String>> = calls.iter().map(|c| c.args_text()).collect();
+    assert_eq!(
+        asked,
+        [
+            vec![
+                "upload",
+                "web-v1.2.0",
+                "--clobber",
+                "/f/a.tar.gz",
+                "/f/b.tar.gz"
+            ],
+            vec!["upload", "web-v1.2.0", "--clobber"],
+            vec!["tag", "repos/acme/web/git/ref/tags/v1"],
+        ]
+    );
+    for call in &calls {
+        assert_eq!(
+            call.var("TOOL_TOKEN"),
+            Some(std::ffi::OsStr::new("a-token"))
+        );
+        assert_eq!(call.dir.as_deref(), Some(Path::new(CHECKOUT)));
+    }
+    assert_eq!(
+        calls[0].var("TIMBER_AT"),
+        calls[1].var("TIMBER_AT"),
+        "one moment for each run of an apply"
+    );
+    assert_eq!(calls[2].var("TIMBER_AT"), None);
+    assert_eq!(
+        operation.handed("TOOL_TOKEN"),
+        Some(std::ffi::OsStr::new("a-token"))
+    );
+}
+
+// Requirement: A code answers current, report and apply through the
+// definition's runs
+
+/// A code of the test's own: current and report run `latest` and read
+/// the index it prints, and the moment as `now`; apply runs `create`, then
+/// `upload` with the file of each output `assets` names, and keeps what
+/// the notes' file held and what each operation was handed.
+#[derive(Clone, Default)]
+struct Own {
+    seen: Rc<RefCell<Vec<String>>>,
+}
+
+impl Own {
+    fn latest(&self, handed: &Handed<'_>) -> SeamResult<Digest> {
+        self.seen.borrow_mut().push(format!(
+            "{} in {}, assets {:?}",
+            handed.installation.name, handed.repository, handed.table.settings["assets"]
+        ));
+        let answer = handed.roles.run("latest", &[])?;
+        if answer.ran.code != Some(0) {
+            return Err(answer.failed());
+        }
+        let printed = String::from_utf8_lossy(&answer.ran.stdout);
+        Digest::parse(printed.trim()).map_err(|_| {
+            SeamError::unreadable(
+                handed.source,
+                "what latest printed",
+                Some(printed.to_string()),
+            )
+        })
+    }
+}
+
+impl Code for Own {
+    fn current(&self, handed: &Handed<'_>) -> SeamResult<Digest> {
+        self.latest(handed)
+    }
+
+    fn report(&self, handed: &Handed<'_>) -> SeamResult<Running> {
+        Ok(Running {
+            digest: self.latest(handed)?,
+            converged_at: "now".into(),
+        })
+    }
+
+    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<()> {
+        let notes = std::fs::read_to_string(handed.roles.notes().unwrap()).unwrap();
+        self.seen.borrow_mut().push(format!(
+            "apply of {} at {}, notes {notes:?}",
+            applied.version.version(),
+            applied.index.version()
+        ));
+        let created = handed.roles.run("create", &[])?;
+        if created.ran.code != Some(0) {
+            return Err(created.failed());
+        }
+        let Typed::Outputs(assets) = &handed.table.settings["assets"] else {
+            panic!("assets is a list of outputs")
+        };
+        let files = assets
+            .iter()
+            .map(|output| applied.files.join(output.as_str()).display().to_string())
+            .collect();
+        handed
+            .roles
+            .run("upload", &[("lacking", Fill::Each(files))])
+            .map(drop)
+    }
+}
+
+#[test]
+fn a_code_definitions_current_report_and_apply_are_its_codes() {
+    let seen: Rc<RefCell<Vec<(Vec<String>, Option<String>)>>> = Rc::default();
+    let kept = seen.clone();
+    let tool = StandIn::new("tool", move |call| {
+        let args = call.args_text();
+        let held = match args[0].as_str() {
+            "create" => std::fs::read_to_string(&args[2]).ok(),
+            "upload" => std::fs::read_to_string(&args[3]).ok(),
+            _ => None,
+        };
+        kept.borrow_mut().push((args.clone(), held));
+        Ok(match args[0].as_str() {
+            "latest" => Ran::exited(0, format!("{}\n", index(2)), ""),
+            _ => Ran::exited(0, "", ""),
+        })
+    });
+    let dir = tempfile::TempDir::new().unwrap();
+    let token = dir.path().join("tool");
+    std::fs::write(&token, "a-token\n").unwrap();
+    let credentials = Credentials {
+        file: PathBuf::from("/home/a/.config/timber/config.toml"),
+        paths: [("tool".to_string(), token)].into(),
+    };
+    let store = FakeStore::new();
+    let own = Own::default();
+    let target = Adapter::new(
+        definition(CODED),
+        Path::new(CHECKOUT),
+        repository(),
+        Box::new(store.clone()),
+        &credentials,
+    )
+    .with_code(Box::new(own.clone()));
+    let installation = installation(json!({ "assets": ["web.tar.gz"], "credential": "tool" }));
+
+    assert_eq!(
+        target.desired(&installation, &|| Ok(index(7))),
+        Ok(index(7))
+    );
+    assert_eq!(
+        target.credentials(&installation),
+        Ok(vec![CredentialName::new("tool")])
+    );
+    assert!(
+        tool.calls().is_empty(),
+        "desired or credentials ran a program"
+    );
+
+    assert_eq!(target.current(&installation), Ok(index(2)));
+    assert_eq!(
+        target.report(&installation),
+        Ok(Running {
+            digest: index(2),
+            converged_at: "now".into(),
+        })
+    );
+    let version = publish_noted(
+        &store,
+        None,
+        &[("web.tar.gz", "the archive"), ("page", "the page")],
+        &[],
+        Some(b"## 1.2.0\n"),
+    );
+    target.apply(&installation, &version).unwrap();
+
+    let ran = seen.borrow().clone();
+    let asked: Vec<&str> = ran.iter().map(|(args, _)| args[0].as_str()).collect();
+    assert_eq!(asked, ["latest", "latest", "create", "upload"]);
+    assert_eq!(ran[0].0, ["latest", "acme/web"]);
+    assert_eq!(ran[2].0[1], "web-v1.2.0");
+    assert_eq!(ran[2].1.as_deref(), Some("## 1.2.0\n"));
+    assert_eq!(ran[3].0[..3], ["upload", "web-v1.2.0", "--clobber"]);
+    assert!(ran[3].0[3].ends_with("/web.tar.gz"), "{:?}", ran[3].0);
+    assert_eq!(ran[3].1.as_deref(), Some("the archive"));
+    for call in tool.calls() {
+        assert_eq!(
+            call.var("TOOL_TOKEN"),
+            Some(std::ffi::OsStr::new("a-token"))
+        );
+    }
+    let outputs = "Outputs([OutputName(\"web.tar.gz\")])";
+    assert_eq!(
+        *own.seen.borrow(),
+        [
+            format!("production in acme/web, assets {outputs}"),
+            format!("production in acme/web, assets {outputs}"),
+            "apply of 1.2.0 at 1.2.0, notes \"## 1.2.0\\n\"".to_string(),
+        ]
+    );
+}
+
+// Requirement: An apply hands its runs the version's notes
+
+#[test]
+fn the_versions_notes_are_handed_to_the_runs_and_removed_after() {
+    let seen: Rc<RefCell<Option<(PathBuf, String)>>> = Rc::default();
+    let kept = seen.clone();
+    let _tool = StandIn::new("tool", move |call| {
+        let notes = PathBuf::from(&call.args_text()[1]);
+        let text = std::fs::read_to_string(&notes).unwrap();
+        *kept.borrow_mut() = Some((notes, text));
+        Ok(Ran::exited(0, "", ""))
+    });
+    let world = World::new("apply = [[\"tool\", \"--notes-file\", \"{{notes}}\"]]\n");
+    let notes = "## 1.2.0\n\n- web grows\n";
+    let version = publish_noted(&world.store, None, &[], &[], Some(notes.as_bytes()));
+    world
+        .target
+        .apply(&installation(json!({})), &version)
+        .unwrap();
+    let (file, text) = seen.borrow().clone().expect("the run ran");
+    assert_eq!(text, notes);
+    assert_eq!(file.file_name().unwrap(), "notes.md");
+    assert!(!file.exists(), "the version's notes outlived the apply");
+    assert!(
+        !file.parent().unwrap().exists(),
+        "the notes' folder outlived the apply"
+    );
+}
+
+#[test]
+fn a_version_with_no_notes_is_refused_where_the_definition_names_them() {
+    let tool = StandIn::quiet("tool");
+    let world = World::new("apply = [[\"tool\", \"--notes-file\", \"{{notes}}\"]]\n");
+    let none = world.publish(None, &[], &[]);
+    let said = refused(world.target.apply(&installation(json!({})), &none));
+    assert_eq!(
+        said,
+        "version 1.2.0 of web names no notes artifact of web, so it carries no notes"
+    );
+    let unreadable = publish_noted(&world.store, None, &[], &[], Some(&[b'#', 0xff, b'\n']));
+    let said = refused(world.target.apply(&installation(json!({})), &unreadable));
+    assert!(
+        said.starts_with("the notes of version 1.2.0 are not UTF-8"),
+        "{said}"
+    );
+    assert!(tool.calls().is_empty(), "a program was run");
+
+    // A definition that names no notes applies a version that has none.
+    let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
+    let none = world.publish(None, &[], &[]);
+    world.target.apply(&installation(json!({})), &none).unwrap();
+    assert_eq!(tool.calls().len(), 1);
+}
+
+// Requirement: An apply refuses an output the version holds no file of
+
+#[test]
+fn an_output_the_version_holds_no_file_of_is_refused() {
+    let tool = StandIn::quiet("tool");
+    let world = World::new(
+        "apply = [[\"tool\", \"deploy\", \"{{files}}\"]]\n\
+         [settings]\nassets = { type = \"outputs\" }\n",
+    );
+    let version = world.publish(None, &[("worker", "the worker")], &[]);
+    let refused_of = |assets: Value| {
+        refused(
+            world
+                .target
+                .apply(&installation(json!({ "assets": assets })), &version),
+        )
+    };
+    assert_eq!(
+        refused_of(json!(["worker", "web.tar.gz"])),
+        "version 1.2.0 of web names no file artifact of the output web.tar.gz, so it carries \
+         no file of it"
+    );
+    assert!(tool.calls().is_empty(), "a program was run");
+    world
+        .target
+        .apply(&installation(json!({ "assets": ["worker"] })), &version)
+        .unwrap();
+    assert_eq!(tool.calls().len(), 1);
+}
+
+// Requirement: The checkout's repository is given to every run
+
+#[test]
+fn the_checkouts_repository_is_given_to_every_run() {
+    let tool = StandIn::new("tool", |call| {
+        Ok(match call.args_text()[0].as_str() {
+            "read" => Ran::exited(
+                0,
+                json!({ "timber": { "index": index(2).to_string(), "at": "now" } }).to_string(),
+                "",
+            ),
+            _ => Ran::exited(0, "", ""),
+        })
+    });
+    let world = World::new(
+        "env = { REPOSITORY = \"{{repository}}\" }\n\
+         apply = [[\"tool\", \"deploy\", \"--repo\", \"{{repository}}\", \"--owner\", \
+         \"{{repository_owner}}\", \"--name\", \"{{repository_name}}\"]]\n\
+         [read]\nrun = [[\"tool\", \"read\", \"{{repository}}\"]]\n\
+         index = \"/timber/index\"\nat = \"/timber/at\"\n",
+    );
+    let version = world.publish(None, &[], &[]);
+    world
+        .target
+        .apply(&installation(json!({})), &version)
+        .unwrap();
+    world.target.current(&installation(json!({}))).unwrap();
+    let calls = tool.calls();
+    assert_eq!(
+        calls[0].args_text(),
+        ["deploy", "--repo", "acme/web", "--owner", "acme", "--name", "web"]
+    );
+    assert_eq!(calls[1].args_text(), ["read", "acme/web"]);
+    for call in &calls {
+        assert_eq!(
+            call.var("REPOSITORY"),
+            Some(std::ffi::OsStr::new("acme/web"))
+        );
+    }
+}
+
+#[test]
+fn an_unread_checkout_repository_stops_an_operation_that_names_it() {
+    let reason = unread_repository();
+    let tool = StandIn::quiet("tool");
+    let world = World::of(
+        "apply = [[\"tool\", \"deploy\"]]\n\
+         [read]\nrun = [[\"tool\", \"read\", \"{{repository}}\"]]\n\
+         index = \"/timber/index\"\nat = \"/timber/at\"\n",
+        Err(reason.clone()),
+    );
+    let version = world.publish(None, &[], &[]);
+    let installation = installation(json!({}));
+    assert_eq!(world.target.current(&installation), Err(reason.clone()));
+    assert_eq!(
+        world.target.report(&installation),
+        Err::<Running, _>(reason.clone())
+    );
+    assert_eq!(world.target.apply(&installation, &version), Err(reason));
+    assert!(tool.calls().is_empty(), "a program was run");
+
+    // A definition that names no part of it runs as it would.
+    let world = World::of(
+        "apply = [[\"tool\", \"deploy\"]]\n",
+        Err(unread_repository()),
+    );
+    let version = world.publish(None, &[], &[]);
+    world.target.apply(&installation, &version).unwrap();
+    assert_eq!(tool.calls().len(), 1);
+}
+
+/// The checkout's repository unread, as the binding answers it of a
+/// checkout with no remote.
+fn unread_repository() -> SeamError {
+    SeamError::unreadable(
+        &Source::new(Seam::Store, "the checkout"),
+        "the repository of this checkout",
+        Some("it has no remote origin".into()),
+    )
 }
