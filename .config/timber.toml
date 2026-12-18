@@ -1,6 +1,7 @@
 # timber's policy for timber, read by timber at a landed revision: timber
-# as one component, its two Linux archives, what accepts a version, and the
-# GitHub release that follows stable
+# and its site as components, timber's two Linux archives and the site's
+# archive, what accepts a version, the site's Worker, and the GitHub
+# release that follows stable
 # (openspec/changes/timbers-github-release-follows-its-stable, design.md,
 # decisions 7 and 8), in the form of sluice's .config/timber.toml at
 # 88ee04c17. No file of the tree carries timber's version: timber's
@@ -43,6 +44,20 @@ paths = [
 prefix = "v"
 projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar.gz" = "file" }
 
+# The site, https://timber.dev: one archive of the pages site:build
+# writes, packed in the `file` ecosystem as its own bytes
+# (a-site-is-a-component-that-timber-publishes-and-applies@745e48ce99fd).
+# Its paths are the inputs of site:release: the site's files and the bun
+# .prototools pins. So a landing that changes the site makes a site
+# version and no version of timber, and one that moves .prototools makes
+# both. Its tags are site-v<version>.
+[[component]]
+name = "site"
+outputs = ["site.tar.gz"]
+paths = ["site/**", ".moon/**", ".prototools"]
+prefix = "site-v"
+projections = { "site.tar.gz" = "file" }
+
 # The family's bump, which each component's policy names: a feature bumps
 # the minor version, and a breaking change bumps the minor and never the
 # major while the major is 0, so no commit makes timber 1.0.0
@@ -64,6 +79,12 @@ task = "cli:dist-x86_64-linux"
 [build.outputs."timber-aarch64-linux.tar.gz"]
 task = "cli:dist-aarch64-linux"
 
+# The site's archive, which main's gate builds on the pool's linux-x64 as
+# the archives are, so the publish takes its cache entry: timber's policy
+# names no component setup a publish could build it under.
+[build.outputs."site.tar.gz"]
+task = "site:release"
+
 # timber's Actions pool: the workflow identity of
 # .github/workflows/sluice.yml on main, as .config/sluice.toml's
 # [signers.forge] names it, claiming the verdicts of the archives' tasks
@@ -71,7 +92,7 @@ task = "cli:dist-aarch64-linux"
 [signers.forge]
 workflow = "https://github.com/boomdrivedev/timber/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
-checks = ["cli:dist-x86_64-linux", "cli:dist-aarch64-linux"]
+checks = ["cli:dist-x86_64-linux", "cli:dist-aarch64-linux", "site:release"]
 
 # main's CI job, the workflow identity of .github/workflows/ci.yml on main,
 # whose publish job publishes each landing and follows it
@@ -84,8 +105,9 @@ workflow = "https://github.com/boomdrivedev/timber/.github/workflows/ci.yml@refs
 kinds = ["provenance", "promotion"]
 
 # A version is accepted only with main's provenance of every artifact and
-# the pool's verdict of each archive's task: each archive was built, on
-# its own system, by the build the landing's verdicts name. main's counted
+# the pool's verdict of each archive's task, the site's among them: each
+# archive was built, on its own system, by the build the landing's
+# verdicts name. main's counted
 # provenance tells each archive's output, so each is asked its own task's
 # verdict alone, and tells the notes rendered, so they are asked none
 # (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
@@ -98,6 +120,9 @@ require = [
     "forge",
   ] },
   { kind = "verdict", check = "cli:dist-aarch64-linux", signers = [
+    "forge",
+  ] },
+  { kind = "verdict", check = "site:release", signers = [
     "forge",
   ] },
 ]
@@ -118,3 +143,21 @@ target.github_release = { credential = "timber-releases", assets = [
   "timber-x86_64-linux.tar.gz",
   "timber-aarch64-linux.tar.gz",
 ] }
+
+# The site's Worker, timber-site, in production's Cloudflare account,
+# which holds the zone of timber.dev: it follows beta, so a change goes
+# live when it lands, and timber.yml's job applies it under proto's
+# setup through timber's own cloudflare_workers, from site/, whose
+# wrangler.jsonc names the Worker and its custom domain
+# (boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949).
+# The credential cloudflare-sites is a token that deploys Workers in that
+# account alone, the operator's, a line of the TIMBER_CREDENTIALS that
+# the job reads for this installation.
+[installations.site.live]
+channel = "beta"
+runs = { ci = "github-actions" }
+setup = "proto"
+
+[installations.site.live.target.cloudflare_workers]
+folder = "site"
+credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }

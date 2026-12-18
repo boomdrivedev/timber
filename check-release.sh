@@ -100,8 +100,8 @@ sluice=$(toml .config/sluice.toml) || {
   fail ".config/sluice.toml could not be read"
   exit 1
 }
-tasks=$(cd "$here" && moon query tasks --project cli) || {
-  fail "moon query tasks --project cli failed"
+tasks=$(cd "$here" && moon query tasks) || {
+  fail "moon query tasks failed"
   exit 1
 }
 ci=$root/.github/workflows/ci.yml
@@ -120,40 +120,49 @@ said() {
   fi
 }
 
-# The archives: each `<output> <task> <system>`.
-archives='timber-x86_64-linux.tar.gz cli:dist-x86_64-linux linux-x64
-timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64'
+# The outputs: each `<component> <output> <task> <system>`.
+outputs='timber timber-x86_64-linux.tar.gz cli:dist-x86_64-linux linux-x64
+timber timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64
+site site.tar.gz site:release linux-x64'
 
-# The component.
-[ "$(of "$timber" '[.component[]?] | length')" = 1 ] ||
-  fail "component: .config/timber.toml declares $(of "$timber" '[.component[]?] | length') components, where it declares timber alone"
-[ "$(of "$timber" '.component[0].name // ""')" = timber ] ||
-  fail "component: its name is $(of "$timber" '.component[0].name // "none"'), where it is timber"
-[ "$(of "$timber" '.component[0].prefix // ""')" = v ] ||
-  fail "component: its prefix is $(of "$timber" '.component[0].prefix // "none"'), where it is v"
+# The components: timber, prefix v, and its site, prefix site-v
+# (a-site-is-a-component-that-timber-publishes-and-applies).
+declared=$(of "$timber" '[.component[]?.name] | sort | join(" ")')
+[ "$declared" = "site timber" ] ||
+  fail "component: .config/timber.toml declares ${declared:-no component}, where it declares timber and site"
+for pair in timber:v site:site-v; do
+  name=${pair%%:*}
+  want=${pair#*:}
+  prefix=$(of "$timber" '[.component[]? | select(.name == $v)][0].prefix // ""' "$name")
+  [ -z "$(of "$timber" '[.component[]? | select(.name == $v)][0].name // ""' "$name")" ] ||
+    [ "$prefix" = "$want" ] ||
+    fail "component $name: its prefix is ${prefix:-none}, where it is $want"
+done
 # The family's bump, which each component's policy names: a breaking
 # change never makes timber 1.0.0 of itself
 # (`a-breaking-change-bumps-the-minor-version-while-the-major-is-0`).
 bump=$(of "$timber" 'if .version.breaking_always_bump_major == null then "unnamed" else (.version.breaking_always_bump_major | tostring) end')
 [ "$bump" = false ] ||
   fail "[version]: breaking_always_bump_major is $bump, where it is false"
-paths=$(of "$timber" '.component[0].paths[]?')
-printf '%s\n' "$archives" | while read -r output task system; do
-  [ "$(of "$timber" '(.component[0].outputs // []) | index($v) != null' "$output")" = true ] ||
-    echo "release: component: names no output $output"
-  [ "$(of "$timber" '.component[0].projections[$v] // ""' "$output")" = file ] ||
-    echo "release: component: packs $output as no file"
+printf '%s\n' "$outputs" | while read -r component output task system; do
+  paths=$(of "$timber" '[.component[]? | select(.name == $v)][0].paths[]?' "$component")
+  [ "$(of "$timber" "[.component[]? | select(.name == \"$component\")][0].outputs // [] | index(\$v) != null" "$output")" = true ] ||
+    echo "release: component $component: names no output $output"
+  [ "$(of "$timber" "[.component[]? | select(.name == \"$component\")][0].projections[\$v] // \"\"" "$output")" = file ] ||
+    echo "release: component $component: packs $output as no file"
   named=$(of "$timber" '.build.outputs[$v].task // ""' "$output")
   [ "$named" = "$task" ] ||
     echo "release: [build.outputs.\"$output\"] names ${named:-no task}, where $task makes it"
-  id=${named#cli:}
-  if [ "$id" = "$named" ] || [ "$(of "$tasks" '.tasks.cli[$v] != null' "$id")" != true ]; then
-    echo "release: [build.outputs.\"$output\"] names ${named:-no task}, which is no task of cli"
+  project=${named%%:*}
+  id=${named#*:}
+  if [ "$id" = "$named" ] || [ "$(of "$tasks" '.tasks[$v] != null' "$project")" != true ] ||
+    [ "$(of "$tasks" ".tasks[\"$project\"][\$v] != null" "$id")" != true ]; then
+    echo "release: [build.outputs.\"$output\"] names ${named:-no task}, which is no task of ${task%%:*}"
     continue
   fi
   # Each input the task reads, as a component's path: moon's own
   # configuration and what the task leaves out aside.
-  of "$tasks" '.tasks.cli[$v].inputs[] | (.file // .glob)' "$id" | while read -r input; do
+  of "$tasks" ".tasks[\"$project\"][\$v].inputs[] | (.file // .glob)" "$id" | while read -r input; do
     case $input in
     '!'* | /.moon/*) continue ;;
     esac
@@ -173,7 +182,7 @@ said "$scratch/component"
 [ "$(of "$sluice" '.branches.main.trust // [] | index("forge") != null')" = true ] ||
   fail "main: trusts no forge, whose verdicts of the archives it requires"
 sessions=$(of "$sluice" 'if .signers.sessions.systems == null then "every" else (.signers.sessions.systems | join(" ")) end')
-printf '%s\n' "$archives" | while read -r output task system; do
+printf '%s\n' "$outputs" | while read -r component output task system; do
   [ "$(of "$sluice" '.branches.main.required // [] | index($v) != null' "$task")" = true ] ||
     echo "release: main: requires no $task"
   on=$(of "$sluice" '.branches.main.systems_for[$v] // [] | join(" ")' "$task")
@@ -215,7 +224,7 @@ esac
   fail "main: claims $(of "$timber" '.signers.main.kinds // [] | join(", ")'), where it claims provenance and promotion alone"
 [ "$(of "$timber" '[.acceptance.require[]? | select(.kind == "provenance" and .signers == ["main"])] | length')" = 1 ] ||
   fail "acceptance: requires no provenance by main, which tells each archive's output"
-printf '%s\n' "$archives" | while read -r output task system; do
+printf '%s\n' "$outputs" | while read -r component output task system; do
   [ "$(of "$timber" '.signers.forge.checks // [] | index($v) != null' "$task")" = true ] ||
     echo "release: forge: claims no verdict of $task"
   [ "$(of "$timber" '[.acceptance.require[]? | select(.kind == "verdict" and .check == $v and .signers == ["forge"])] | length' "$task")" = 1 ] ||
@@ -231,7 +240,8 @@ github='.installations.timber.github'
   fail "installations.timber.github: is applied by $(of "$timber" "$github.runs.ci // \"nothing\""), where GitHub Actions applies it"
 [ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = timber-releases ] ||
   fail "installations.timber.github: its GitHub release names no credential timber-releases"
-printf '%s\n' "$archives" | while read -r output task system; do
+printf '%s\n' "$outputs" | while read -r component output task system; do
+  [ "$component" = timber ] || continue
   [ "$(of "$timber" "$github.target.github_release.assets // [] | index(\$v) != null" "$output")" = true ] ||
     echo "release: installations.timber.github: its GitHub release holds no $output"
 done >"$scratch/installation"

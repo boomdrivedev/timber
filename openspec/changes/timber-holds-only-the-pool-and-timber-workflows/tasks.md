@@ -27,12 +27,12 @@ root inside `devenv shell`.
 
 ## 3. The site is a component
 
-- [ ] 3.1 `.prototools` pins bun 1.4.4; `site:toolchain` reads that pin;
+- [x] 3.1 `.prototools` pins bun 1.4.4; `site:toolchain` reads that pin;
   `site:build` runs `bun --bun run build`; `site:release` packs `dist/`
   into `site.tar.gz`. Check: `moon run site:toolchain site:release`.
-- [ ] 3.2 `site/wrangler.jsonc`, and wrangler in `site/package.json` and
+- [x] 3.2 `site/wrangler.jsonc`, and wrangler in `site/package.json` and
   `bun.lock`.
-- [ ] 3.3 `.config/timber.toml`: the component `site`, its output's
+- [x] 3.3 `.config/timber.toml`: the component `site`, its output's
   task, `forge`'s check and the acceptance's verdict of `site:release`,
   the installation `live`, and `[workflow] action`. `.config/sluice.toml`:
   main requires `site:release` on `linux-x64`. Delete `pages.yml` in the

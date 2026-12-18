@@ -67,13 +67,15 @@ trust = ["sessions"]
 
 # main counts the runs deneb signs and the pool's. #check-static and
 # #check-fast run on deneb, and each archive on its own system on the
-# pool, whose verdicts of them timber's publish takes.
+# pool, the site's archive on linux-x64, whose verdicts of them timber's
+# publish takes.
 [branches.main]
 required = [
   "#check-static",
   "#check-fast",
   "cli:dist-x86_64-linux",
   "cli:dist-aarch64-linux",
+  "site:release",
 ]
 systems = ["macos-arm64"]
 parallel = 2
@@ -90,3 +92,4 @@ reviews = 0
 [branches.main.systems_for]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]
+"site:release" = ["linux-x64"]
