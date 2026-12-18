@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-workflows-are-its-pool-and-timber-workflow",
+  "log": "sluice/log@1",
+  "base": "090bb775083df0ae7f79cd188e9752914a8c5843",
+  "verified": true,
+  "covered_by": {
+    "at": "090bb775083df0ae7f79cd188e9752914a8c5843",
+    "result": "passed",
+    "ran": 7,
+    "replayed": 46
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "090bb775083df0ae7f79cd188e9752914a8c5843",
+  "made_from": "main",
+  "kept": "2026-12-18T04:14:28Z"
+}
