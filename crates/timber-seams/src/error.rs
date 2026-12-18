@@ -316,6 +316,14 @@ pub enum Why {
         revision: Revision,
         other: Revision,
     },
+    /// The tag `name`, which a landing leaves its component unchanged
+    /// since, names `revision`, and the store holds no version of that
+    /// name: the publish at `revision` stopped after its claim. The
+    /// landing makes no version, and the name is never claimed again at
+    /// another revision
+    /// (a-components-paths-hold-every-file-its-release-is-built-from,
+    /// a-gate-check-fails-what-it-cannot-read).
+    Unpublished { name: String, revision: Revision },
     /// `output` came from `build`, whose outcome, by the build or by
     /// the landing's verdicts naming it, is `outcome`
     /// (every-outputs-outcome-is-read-before-anything-is-offered).
@@ -779,6 +787,10 @@ impl fmt::Display for Why {
                 revision,
                 other,
             } => write!(f, "{name} is held by {other}, not by {revision}"),
+            Why::Unpublished { name, revision } => write!(
+                f,
+                "{name} names {revision}, and the store holds no version {name}; publish {revision} again to finish it"
+            ),
             Why::NotPassed {
                 output,
                 build,

@@ -41,9 +41,10 @@ naming the branch and the revision, and nothing SHALL be read or offered
 A publish SHALL publish the one component it is asked for, or, when it
 names none, every component a commit since that component's last
 release tag touched, and SHALL give no other component a version, an
-index or a record (124, core.37). A component asked for that no commit
-touched and that holds no version at the revision SHALL be answered
-unchanged, naming its last tag, with nothing offered.
+index or a record (124, core.37). A component it publishes that holds no
+version at the revision, and whose paths the landing leaves as a tag's
+revision holds them, SHALL be answered unchanged naming that tag, with
+nothing claimed or offered.
 
 #### Scenario: Two components, one touched
 
@@ -52,8 +53,38 @@ unchanged, naming its last tag, with nothing offered.
 
 #### Scenario: A component nothing touched
 
-- **WHEN** a publish names a component no commit since its last tag touched
+- **WHEN** a publish names a component no commit since its last tag touched, and the store holds that tag's version
 - **THEN** the answer says the component is unchanged since its last tag, and nothing is ensured, packed or put
+
+#### Scenario: A component unchanged since its newest prerelease
+
+- **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1`, whose version the store holds, changes only `web`'s paths, and the publish names no component
+- **THEN** `lib` is answered unchanged since `lib-v0.1.1-pre.1` and no tag of `lib` is made, and `web` takes the version `web-v0.1.1-pre.1`
+
+#### Scenario: A landing that changes a component after its prerelease
+
+- **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1` is a housekeeping commit on `lib`'s paths
+- **THEN** `lib` takes the version `lib-v0.1.1-pre.2`
+
+### Requirement: A component is unchanged only since a version the store holds
+
+Before a publish answers a component unchanged since a tag, the store
+SHALL hold that tag's version, under its name or its bare tag. Where it
+holds neither, since the publish at the tag stopped after its claim, the
+component SHALL be refused naming the tag and the revision it names, the
+refusal recorded and no name claimed, and the other components SHALL go
+on (`a-components-paths-hold-every-file-its-release-is-built-from`,
+`a-gate-check-fails-what-it-cannot-read`).
+
+#### Scenario: A newest tag whose version the store does not hold
+
+- **WHEN** `lib`'s newest tag `lib-v0.1.1-pre.1` names a revision whose publish stopped after its claim, and a landing after it changes only `web`'s paths
+- **THEN** `lib` is refused naming `lib-v0.1.1-pre.1` and the revision it names, the refusal is recorded, no tag of `lib` is made, and `web` takes its version
+
+#### Scenario: The version finished at its tag
+
+- **WHEN** the revision `lib-v0.1.1-pre.1` names is published again, and then the landing after it
+- **THEN** the first finishes `lib`'s version `0.1.1-pre.1`, and the second answers `lib` unchanged since it
 
 ### Requirement: Each output names the projection that packs it
 

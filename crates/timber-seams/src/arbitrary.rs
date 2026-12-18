@@ -399,6 +399,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             revision,
             other,
         }),
+        (words(), revision()).prop_map(|(name, revision)| Why::Unpublished { name, revision }),
     ]
     .boxed();
     let of_outputs = prop_oneof![
