@@ -22,4 +22,4 @@ decision 1 says.
 
 ## 4. The gate
 
-- [ ] 4.1 Run the gate's layers over the change. Check: `sluice exec main`, outside the devenv shell, which runs the `check-static` and `check-fast` tasks the change affects.
+- [x] 4.1 Run the gate's layers over the change. Check: `sluice exec main`, outside the devenv shell, which runs the `check-static` and `check-fast` tasks the change affects. It ran at 9d03f73 with sluice 0.133.0: every `check-static` and `check-fast` task passed, `cli:test` among them. The two archives refuse this host, as each is built on its own Linux system on timber's pool.
