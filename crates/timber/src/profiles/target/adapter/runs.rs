@@ -109,19 +109,23 @@ pub enum Fill {
 
 /// What one run of a role answered, whatever it exited with: how it
 /// exited and what it printed, and its command, as an answer names it.
-#[allow(dead_code)]
 pub(crate) struct Answer {
     pub ran: Ran,
     tool: Tool,
     args: Vec<String>,
 }
 
-#[allow(dead_code)]
 impl Answer {
     /// Unreadable naming the command run, carrying its standard error,
     /// trimmed, or its exit where it printed nothing.
     pub fn failed(&self) -> SeamError {
         self.tool.failed(&self.args, &self.ran)
+    }
+
+    /// Unreadable naming `what` of the run, for `said`, as the operation's
+    /// answers name their source.
+    pub fn unreadable(&self, what: impl Into<String>, said: String) -> SeamError {
+        SeamError::unreadable(self.tool.source(), what, Some(said))
     }
 }
 
@@ -174,6 +178,12 @@ impl Operation<'_> {
     /// The operation's own empty folder, `{{scratch}}`.
     pub fn scratch(&self) -> &Path {
         self.scratch.path()
+    }
+
+    /// The source the operation's answers name: the target seam and the
+    /// adapter.
+    pub fn source(&self) -> &Source {
+        self.runs.source
     }
 
     /// The credential the operation hands its runs in `variable`, where
@@ -341,9 +351,6 @@ impl Operation<'_> {
     /// whatever it exits with; unreadable only where it cannot start, or
     /// where it names a placeholder that neither the operation nor the
     /// code fills.
-    // Called by github_release's code once its runs are the definition's
-    // (task 3.2 of the change that brings this).
-    #[allow(dead_code)]
     pub(crate) fn role(
         &self,
         role: &str,

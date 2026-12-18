@@ -36,7 +36,6 @@ use crate::bindings::Credentials;
 use adapter::definition::Definition;
 use adapter::Adapter;
 use dash0::Dash0;
-use github_release::GithubRelease;
 use nix_cache::NixCache;
 use nix_fleet::push::{self, ClanPush};
 
@@ -90,7 +89,13 @@ pub fn bound(
 
 /// The definitions timber ships, each a TOML file embedded in the binary
 /// holding `[adapters.<name>]`, by its name.
-const SHIPPED: &[(&str, &str)] = &[(adapter::alchemy::NAME, adapter::alchemy::DEFINITION)];
+const SHIPPED: &[(&str, &str)] = &[
+    (adapter::alchemy::NAME, adapter::alchemy::DEFINITION),
+    (
+        adapter::github_release::NAME,
+        adapter::github_release::DEFINITION,
+    ),
+];
 
 /// Each definition timber ships, read through the one reader with the
 /// origin `timber's own <name>`.
@@ -129,14 +134,6 @@ fn code(
         (
             TargetProfile::new(dash0::PROFILE),
             Box::new(Dash0::new(store()?, repository.clone(), credentials)) as Box<dyn Target>,
-        ),
-        (
-            TargetProfile::new(github_release::PROFILE),
-            Box::new(GithubRelease::new(
-                store()?,
-                repository.clone(),
-                credentials,
-            )) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(nix_cache::PROFILE),

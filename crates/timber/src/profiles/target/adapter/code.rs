@@ -120,7 +120,7 @@ pub struct Roles<'a> {
 }
 
 impl<'a> Roles<'a> {
-    pub(super) fn new(operation: &'a Operation<'a>, applying: Option<&'a Applying<'a>>) -> Self {
+    pub(crate) fn new(operation: &'a Operation<'a>, applying: Option<&'a Applying<'a>>) -> Self {
         Roles {
             operation,
             applying,
@@ -129,9 +129,6 @@ impl<'a> Roles<'a> {
 
     /// The definition's run of `role`, filled with `fills`, run as every
     /// run of the operation is, and how it exited and what it printed.
-    // Called by github_release's code once its runs are the definition's
-    // (task 3.2 of the change that brings this).
-    #[allow(dead_code)]
     pub(crate) fn run(&self, role: &str, fills: &[(&str, Fill)]) -> SeamResult<Answer> {
         self.operation.role(role, fills, self.applying)
     }
@@ -140,6 +137,11 @@ impl<'a> Roles<'a> {
     /// it hands one there.
     pub fn handed(&self, variable: &str) -> Option<&OsStr> {
         self.operation.handed(variable)
+    }
+
+    /// The source the operation's answers name.
+    pub fn source(&self) -> &Source {
+        self.operation.source()
     }
 
     /// The file holding the version's notes, which an apply's runs are

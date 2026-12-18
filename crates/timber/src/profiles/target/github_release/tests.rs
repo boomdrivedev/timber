@@ -1,5 +1,7 @@
-//! The GitHub release target over a scripted GitHub: the token read at
-//! use, its reads, its refusals, its applies and the target group.
+//! The GitHub release target, the adapter over timber's own
+//! `github_release` definition with its code over a scripted GitHub: the
+//! token read at use, its reads, its refusals, its applies and the target
+//! group.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -11,12 +13,16 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_fakes::FakeStore;
 use timber_seams::{
-    Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, Held as Holds, InstallationName, Manifest, Name, Put, Version,
+    Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, CredentialName, Ecosystem,
+    EcosystemName, Envelope, Held as Holds, Installation, InstallationName, Manifest, Name, Put,
+    Seam, Store, Target, Version,
 };
 
 use super::scripted::{Asked, Held, Scripted, CLOCK};
 use super::*;
+use crate::bindings::Credentials;
+use crate::profiles::target::adapter::{self, Adapter};
+use crate::profiles::target::read_shipped;
 
 const COMPONENT: &str = "flume";
 const CREDENTIAL: &str = "flume-releases";
@@ -167,14 +173,17 @@ impl<'a> Publishing<'a> {
     }
 }
 
+/// The checkout every run runs in.
+const CHECKOUT: &str = "/work/flume";
+
 /// A folder holding the token's file, a store, a scripted GitHub and the
-/// target over them.
+/// adapter over timber's own definition, its code over them.
 struct World {
     /// Holds the token's file for the world's life.
     _dir: TempDir,
     store: Aliased,
     github: Scripted,
-    target: GithubRelease,
+    target: Adapter,
 }
 
 impl World {
@@ -197,13 +206,22 @@ impl World {
         credentials: &Credentials,
     ) -> World {
         let store = Aliased::default();
-        let github = Scripted::new(&GithubRelease::source());
-        let target = GithubRelease::with_backend(
-            Box::new(store.clone()),
+        let github = Scripted::new(&source());
+        let definition = read_shipped(
+            adapter::github_release::NAME,
+            adapter::github_release::DEFINITION,
+        )
+        .unwrap();
+        let target = Adapter::new(
+            definition,
+            Path::new(CHECKOUT),
             repository,
+            Box::new(store.clone()),
             credentials,
-            Box::new(github.clone()),
-        );
+        )
+        .with_code(Box::new(GithubRelease::with_backend(Box::new(
+            github.clone(),
+        ))));
         World {
             _dir: dir,
             store,
@@ -288,7 +306,7 @@ fn credentials(paths: &[(&str, &Path)]) -> Credentials {
 fn refused_said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
         Err(SeamError::Refused(r)) => {
-            assert_eq!(r.source, GithubRelease::source());
+            assert_eq!(r.source, source());
             assert_eq!(r.why, Why::Said);
             r.said.expect("the target's words")
         }
@@ -300,7 +318,7 @@ fn refused_said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
 fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
     match answer {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, GithubRelease::source());
+            assert_eq!(u.source, source());
             (u.what, u.said.expect("the words"))
         }
         other => panic!("answered {other:?}, not unreadable"),
