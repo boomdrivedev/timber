@@ -39,13 +39,25 @@ use timber_seams::OutputName;
 use super::table::{HOSTS, TIMBER};
 
 /// What timber gives every run, beside the settings: the installation's
-/// component, its name, and an empty folder of the operation's own.
-pub const GIVEN: [&str; 3] = ["component", "installation", "scratch"];
+/// component, its name, an empty folder of the operation's own, and the
+/// checkout's repository, `<owner>/<name>`, its owner and its name.
+pub const GIVEN: [&str; 6] = [
+    "component",
+    "installation",
+    "scratch",
+    "repository",
+    "repository_owner",
+    "repository_name",
+];
+
+/// The placeholders of the checkout's repository, which a definition that
+/// names one reads only where the repository is read.
+pub const REPOSITORY: [&str; 3] = ["repository", "repository_owner", "repository_name"];
 
 /// What timber gives an apply's runs and `env` alone: the verified
-/// version's index, its version, its tag, the folder of its files, and
-/// the moment the apply's first run starts.
-pub const VERSION: [&str; 5] = ["index", "version", "tag", "files", "at"];
+/// version's index, its version, its tag, the folder of its files, a
+/// file holding its notes, and the moment the apply's first run starts.
+pub const VERSION: [&str; 6] = ["index", "version", "tag", "files", "notes", "at"];
 
 /// What a setting's default may name.
 const DEFAULTS: [&str; 2] = ["component", "installation"];
@@ -599,16 +611,21 @@ impl Reader<'_> {
                 _ => {
                     return Err(self.no(format!(
                         "names {shown} in {named}, which is no setting and nothing timber gives: \
-                         the settings are {}, timber gives every run {{{{component}}}}, \
-                         {{{{installation}}}} and {{{{scratch}}}}, and an apply {{{{index}}}}, \
-                         {{{{version}}}}, {{{{tag}}}}, {{{{files}}}} and {{{{at}}}}",
-                        listed(settings.keys().map(String::as_str))
+                         the settings are {}, timber gives every run {}, and an apply {}",
+                        listed(settings.keys().map(String::as_str)),
+                        listed(GIVEN.map(braced)),
+                        listed(VERSION.map(braced)),
                     )))
                 }
             }
         }
         Ok(())
     }
+}
+
+/// `name` as a placeholder is written: `{{name}}`.
+fn braced(name: &str) -> String {
+    format!("{{{{{name}}}}}")
 }
 
 /// `value`'s strings, where it is a list of strings.
@@ -621,8 +638,9 @@ fn strings(value: &toml::Value) -> Option<Vec<String>> {
 }
 
 /// Names as an answer lists them: `none`, `a`, `a and b`, `a, b and c`.
-fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
-    let names: Vec<&str> = names.collect();
+fn listed<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> String {
+    let names: Vec<S> = names.into_iter().collect();
+    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
     match names.as_slice() {
         [] => "none".into(),
         [one] => (*one).into(),
