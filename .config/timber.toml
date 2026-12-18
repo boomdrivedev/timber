@@ -1,9 +1,10 @@
 # timber's policy for timber, read by timber at a landed revision: timber
 # and its site as components, timber's two Linux archives and the site's
 # archive, what accepts a version, the site's Worker, and the GitHub
-# release that follows stable
+# release that follows beta
 # (openspec/changes/timbers-github-release-follows-its-stable, design.md,
-# decisions 7 and 8), in the form of sluice's .config/timber.toml at
+# decisions 7 and 8, and timbers-github-release-follows-beta, design.md,
+# decision 1), in the form of sluice's .config/timber.toml at
 # 88ee04c17. No file of the tree carries timber's version: timber's
 # publish names each and tags the commit main landed
 # (`no-file-of-a-tree-carries-a-version`,
@@ -128,17 +129,22 @@ require = [
   ] },
 ]
 
-# timber's GitHub release follows stable
-# (`timbers-own-github-release-follows-its-stable@2c147a9fe544`): GitHub's
-# latest release of timber is the tag of the landed commit that stable
-# holds, with the two archives that main's gate built as its assets,
-# applied by a GitHub Actions job. stable stays as timber gives it, bound
-# to beta and moved by a person's promotion, until a later change gives it
-# its policy (`beta-takes-each-landing-and-stable-waits-where-others-take-it`).
+# timber's GitHub release follows beta, since the person wants each beta
+# version to have its GitHub release: "Why don't we just fucking publish a
+# release for each beta? I don't get why it has to go to stable"
+# (2026-12-18). Each version that beta takes is released by the tag of the
+# landed commit, with the two archives that main's gate built as its
+# assets, applied by a GitHub Actions job. This departs from
+# `timbers-own-github-release-follows-its-stable@839a27c286cc`, as the
+# person ruled the channel this file's choice and no rule
+# (openspec/changes/timbers-github-release-follows-beta, design.md,
+# decision 1). stable stays as timber gives it, bound to beta and moved by
+# a person's promotion, until a later change gives it its policy
+# (`beta-takes-each-landing-and-stable-waits-where-others-take-it`).
 # The credential is the operator's, by its name in the applying host's
 # bindings (`a-github-release-target-runs-gh-with-a-token-read-at-use`).
 [installations.timber.github]
-channel = "stable"
+channel = "beta"
 runs = { ci = "github-actions" }
 target.github_release = { credential = "timber-releases", assets = [
   "timber-x86_64-linux.tar.gz",

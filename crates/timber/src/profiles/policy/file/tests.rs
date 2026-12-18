@@ -2670,12 +2670,12 @@ const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
 /// it answers, and it declares the component `timber` with its two
 /// archives, each packed as `file` and made by its dist task, the
 /// component `site` with its archive made by `site:release`, the bump
-/// keys it names read, the installation `github` of `timber`, applied by
-/// GitHub Actions through the target `github_release`, the installation
-/// `live` of `site`, applied by GitHub Actions under proto through
-/// `cloudflare_workers`, `beta` and `stable` as given for each
+/// keys it names read, the installation `github` of `timber` on `beta`,
+/// applied by GitHub Actions through the target `github_release`, the
+/// installation `live` of `site`, applied by GitHub Actions under proto
+/// through `cloudflare_workers`, `beta` and `stable` as given for each
 /// component, and the commit of timber's action that timber.yml names
-/// (timbers-own-github-release-follows-its-stable,
+/// (the change timbers-github-release-follows-beta,
 /// a-site-is-a-component-that-timber-publishes-and-applies,
 /// a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The publish
 /// runs a released timber, and this holds the tree's timber to the same
@@ -2762,7 +2762,7 @@ fn timbers_own_policy_reads() {
     let mut github = installation(
         Some("timber"),
         "github",
-        "stable",
+        "beta",
         false,
         &[],
         Some((

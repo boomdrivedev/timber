@@ -680,6 +680,7 @@ mod tests {
                 drives: vec![weir_attach::Drive {
                     id: "d1".into(),
                     name: None,
+                    stores: vec!["timber".into()],
                 }],
                 tools: Default::default(),
             },
