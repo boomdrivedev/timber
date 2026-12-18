@@ -32,12 +32,16 @@ the tools differ.
 
 ## Specs
 
-**Specs.** `openspec/specs/` changes only through an OpenSpec change: a
-proposal, a delta spec, and tasks, validated with
-`openspec validate --strict` and archived with `openspec archive`, so
-the spec reconciles. This holds for a fix or a chore too. Where the work
-changes a requirement, it carries that change in the same branch. Never
-edit a spec file directly.
+**Specs.** A change, new behaviour designed as one, alters
+`openspec/specs/` through an OpenSpec change: a proposal, a delta spec,
+and tasks, validated with `openspec validate --strict` and archived with
+`openspec archive`, so the spec reconciles. A fix or a chore that
+changes what a spec states edits that spec's text in the same commit as
+the fix, and writes no OpenSpec change: no proposal, no design, no tasks
+and no archive. `moon run root:specs` holds the edited spec to the same
+strict validation. The person's direction, 2026-12-18: "It just seems
+ridiculous to write an OpenSpec change for what amounts to one tiny
+config version fix".
 
 ## Rules and decisions
 
