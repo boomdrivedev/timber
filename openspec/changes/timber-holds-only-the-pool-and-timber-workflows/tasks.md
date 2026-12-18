@@ -52,7 +52,7 @@ root inside `devenv shell`.
 
 ## 5. The words
 
-- [ ] 5.1 `CLAUDE.md`, `README.md`, `site/README.md`, `site/moon.yml`,
+- [x] 5.1 `CLAUDE.md`, `README.md`, `site/README.md`, `site/moon.yml`,
   `site/astro.config.mjs`, `devenv.nix` and the keyless tests' comments
   name the three workflows, the gate's flake build and the Worker.
 

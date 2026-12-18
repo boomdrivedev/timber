@@ -163,10 +163,10 @@ tasks:
   # own ID token, behind the `tools` feature; it refuses to run, naming
   # ACTIONS_ID_TOKEN_REQUEST_URL, where the job gives no ID token. Only a
   # GitHub Actions job holding the `id-token: write` permission gives one,
-  # so it runs outside the gate under a tag of its own, in
-  # .github/workflows/keyless.yml, which a person dispatches
-  # (no-gate-check-needs-a-persons-sign-in). Each run logs timber's own
-  # workflow identity in Sigstore's public log.
+  # so it runs outside the gate under a tag of its own, by hand, in such a
+  # job of the runner's own: timber's repository keeps the pool's and
+  # timber's workflows alone (no-gate-check-needs-a-persons-sign-in). Each
+  # run logs the job's workflow identity in Sigstore's public log.
   keyless:
     extends: 'end-to-end'
     script: 'cargo test -p timber --features tools --test end_to_end live::keyless_instance::'
