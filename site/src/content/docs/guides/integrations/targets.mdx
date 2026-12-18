@@ -232,10 +232,13 @@ operation's runs of the tool alone, writing it nowhere (64).
 
 ## Adapters
 
-timber meets each system through an adapter. The four built above,
-`clan`, `nix_cache`, `dash0` and `github_release`, are adapters of
-timber's own held in code by those names, since each reads more than one
-run of a tool says. Every other system is an adapter written as a
+timber meets each system through an adapter. Three built above,
+`clan`, `nix_cache` and `dash0`, are adapters of timber's own held in
+code by those names, since each reads more than one run of a tool says.
+`github_release` is a definition timber ships that names timber's code
+for its reads, and every run of `gh` by its role (see
+[timber's code](#timbers-code)), and `alchemy` a definition timber ships
+with no code. Every other system is an adapter written as a
 definition: a table of TOML naming the programs an apply runs, the
 settings an installation gives them, how the installation's credentials
 reach them, and how to read what runs. An installation names an adapter
@@ -261,23 +264,39 @@ at = "/timber/at"
 
 | key | what |
 |---|---|
-| `apply` | required: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
-| `settings` | each setting an installation gives, `{}` where it is required, `{ default = "…" }` where it may be left out; a default may name `{{component}}` and `{{installation}}` |
+| `apply` | required where it names no `code`: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
+| `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
 | `credentials` | `path`, each credential handed as its file's path, or `value`, as its file's text |
+| `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
 | `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
 | `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer |
+| `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
+| `runs` | beside `code`, each run the code asks for, by its role |
+
+A setting's `type` is `string`, where it is not written, `boolean`, or
+`outputs`: a list of the component's outputs, possibly empty, each named
+once and each of letters, digits, `.`, `-` and `_`, neither beginning
+nor ending with `.`, a name every system keeps as it is given. A default
+is of its setting's type, and a string default may name `{{component}}`
+and `{{installation}}`. A placeholder names a string setting alone; a
+boolean or a list of outputs goes into no argument, and is read by
+timber's code.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
-what timber gives every run, `{{component}}`, `{{installation}}` and
-`{{scratch}}`; an apply's runs and `env` also name the version,
-`{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}` and `{{at}}`. Each
-placeholder is filled inside one argument, and no run passes through a
-shell, so a setting holding a space is one argument. Any other key, or a
-placeholder that names nothing, makes the definition unreadable, naming
-its table, where it is written and the key (45).
+what timber gives every run: `{{component}}`, `{{installation}}`,
+`{{scratch}}`, and the checkout's repository as timber reads it from its
+remote, `{{repository}}`, `<owner>/<name>`, with `{{repository_owner}}`
+and `{{repository_name}}`. An apply's runs and `env` also name the
+version, `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}`
+and `{{at}}`. Each placeholder is filled inside one argument, and no run
+passes through a shell, so a setting holding a space is one argument.
+Any other key, or a placeholder that names nothing, makes the definition
+unreadable, naming its table, where it is written and the key (45).
+Where the checkout's repository is unread, an operation of a definition
+that names it is unread with the reason, and nothing runs.
 
 ### Timber's own, the host's and the repository's
 
@@ -309,14 +328,37 @@ credentials = { FLY_API_TOKEN = "fly-production" }
 ```
 
 The table under `target.<adapter>` holds the definition's settings, each
-a string, and, where the definition takes credentials, `credentials`:
+of its type, and, where the definition takes credentials, `credentials`:
 each variable a run reads a credential in, mapped to the name the host's
-`[credentials]` gives that credential's file. A key the definition does
-not name, a setting that is no string, or a required setting left out
-answers desired, current and apply unreadable, naming the installation
-and the key, and nothing runs. No credential may sit in `PATH`, `HOME`,
-`TMPDIR`, a variable the definition's `env` sets, or one beginning
-`TIMBER_`. A credential by `value` is read from its file at the moment of
+`[credentials]` gives that credential's file. A boolean is `true` or
+`false`, and an `outputs` setting a list of output names as the
+definition's settings say. A key the definition does not name, a setting
+of another type, or a required setting left out answers desired, current
+and apply unreadable, naming the installation and the key, and nothing
+runs; a value that may be a credential is in no answer's words. No
+credential may sit in `PATH`, `HOME`, `TMPDIR`, a variable the
+definition's `env` sets, or one beginning `TIMBER_`.
+
+Where the definition names `credential`, the variable of its one
+credential, the installation names the host's credential by
+`credential`, a name with no whitespace, and no `credentials`:
+
+```toml
+[adapters.fly]
+credentials = "value"
+credential = "FLY_API_TOKEN"
+apply = [["flyctl", "deploy", "--app", "{{app}}"]]
+
+[adapters.fly.settings]
+app = {}
+
+[installations.web.production.target.fly]
+app = "acme-web"
+credential = "fly-production"
+```
+
+An apply refuses, before any run, an output an `outputs` setting names
+of which the version holds no file, naming the output and the version. A credential by `value` is read from its file at the moment of
 the operation, its trailing whitespace trimmed, and handed to that
 operation's runs alone; one the host's file does not name, a file that
 cannot be read, or a file of whitespace alone stops the operation before
@@ -350,8 +392,11 @@ for an apply, the verified version:
 
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
-read; it and the version's files are removed once the operation ends,
-whatever it answers. The runs of an apply run in order, and the first
+read. Where a definition names `{{notes}}`, the apply writes the
+version's notes, read by digest, to `notes.md` in a folder of its own,
+and refuses, before any run, a version whose index names no notes or
+whose notes are not UTF-8. The scratch folder, the version's files and
+its notes are removed once the operation ends, whatever it answers. The runs of an apply run in order, and the first
 that exits other than zero stops it, its standard error the answer
 (59, 90).
 
@@ -371,6 +416,47 @@ where its read finds it; an apply hands it `TIMBER_INDEX` and
 A definition with no `read` holds no marker: current and report answer
 unread, saying the adapter reads nothing of what runs, and every apply
 runs its runs again (119).
+
+### Timber's code
+
+timber holds code for an adapter only where one run does not say
+enough: where what runs is read across several answers, or where an
+apply must decide its next run from what it read. Such a definition
+names `code`, a code of timber's own, and, under `runs`, each run that
+code asks for by its role, and no `apply` or `read`. The code picks which
+run runs, fills the placeholders only a read can answer, and reads each
+run's answer; it holds no program, argument, variable or credential, so
+a host or a repository changes any run by its own definition, as it
+would an `apply`.
+
+```toml
+[adapters.github_release]
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+
+[adapters.github_release.runs]
+latest = ["gh", "api", "--hostname", "github.com", "repos/{{repository}}/releases/latest"]
+upload = ["gh", "release", "upload", "{{tag}}", "--repo", "github.com/{{repository}}", "--clobber", "{{lacking}}"]
+# … and each other role the code asks for
+```
+
+Each code declares its roles, the placeholders it fills in each, and
+the settings it reads with their types. A role run outside an apply
+names nothing of the version. A placeholder the code fills with a list,
+such as `{{lacking}}`, stands as a whole argument and fills one argument
+for each item, none for an empty list. A `code` timber holds none of, a
+role left out or one the code does not ask for, a setting the code reads
+left out or of another type, a role run outside an apply that names the
+version, or a list inside a longer argument makes the definition
+unreadable, naming it.
+
+Every run of a role is run as every run of a definition is, in the
+checkout or `folder`, through `drop`, `env` and the credentials. current,
+report and apply are the code's, once the table, the checkout's
+repository and the credentials are read, and, for an apply, the
+version's index, files and notes; desired answers the head the core
+hands it, and runs nothing (88, 89, 91).
 
 ## An Alchemy program's stage
 
@@ -1024,6 +1110,30 @@ carry its binaries declares each binary as an output, packed by the
 file projection as any file is, and an installation that follows the
 channel the authors promote releases to.
 
+`github_release` is a definition timber ships, read and bound as any
+other, that names timber's code for its reads (see
+[timber's code](#timbers-code)). The code reads the tag, the release and
+`v<major>` on GitHub, and picks each run of `gh` by its role; the
+definition names every run, its arguments, its variables and the
+credential. A host's or a repository's `[adapters.github_release]`
+stands over it whole, so a host can run another `gh`, or change a run's
+arguments, with no release of timber. Its settings and its credential:
+
+```toml
+[adapters.github_release]
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+drop = ["GH_*", "GITHUB_*"]
+env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
+
+[adapters.github_release.settings]
+assets = { type = "outputs" }
+draft = { type = "boolean", default = false }
+
+# … and under [adapters.github_release.runs], each run of gh by its role
+```
+
 The installation's `github_release` table names three keys, two of them
 required, and no others:
 
@@ -1059,47 +1169,50 @@ file holding only it, under the name the table's `credential` gives:
 flume-releases = "~/.local/share/secrets/flume-releases"
 ```
 
-`gh` reads no token file, so the target reads the file when current,
-apply or report runs, trims its trailing whitespace, and hands the
-token to that operation's runs of `gh` in `GH_TOKEN` alone: in no
-argument, no answer and no file (64). A credential the host's file does
+`gh` reads no token file, so the definition hands the credential by
+value in `GH_TOKEN`: the adapter reads the file when current, apply or
+report begins, trims its trailing whitespace, and hands the token to
+that operation's runs of `gh` in `GH_TOKEN` alone: in no argument, no
+answer and no file (64). A credential the host's file does
 not name is unreadable, naming it and the bindings file; a file that
 cannot be read is unreadable, naming the credential and the path in the
 operating system's words; a file of whitespace alone is unreadable,
 naming the credential. Nothing runs in any of them, and desired reads
 no credential.
 
-Every run of `gh` takes nothing of the host's own `gh`: it runs in a
-folder of its own under the system's temporary directory, removed when
-its operation ends, with every `GH_*` and `GITHUB_*` variable removed
-from its environment, and is given
+Every run of `gh` takes nothing of the host's own `gh`: it runs in the
+checkout, with every `GH_*` and `GITHUB_*` variable of the host's
+dropped, and is given
 
 ```text
-GH_CONFIG_DIR=<run>/config GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
+GH_CONFIG_DIR=<the operation's empty folder> GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
 ```
 
-so no sign-in, host or repository of the host's own `gh` is read. Each
-run names the host: `--repo github.com/<owner>/<name>` for `gh release`,
-and `--hostname github.com` for `gh api`.
+so no sign-in, host or repository of the host's own `gh` is read; the
+operation's folder is removed when it ends. Each run names the host and
+the repository, `--repo github.com/<owner>/<name>` for `gh release` and
+`--hostname github.com` for `gh api`, so `gh` reads nothing of the
+checkout's remote.
 
-The `gh` run is the one on `PATH`. Run `timber apply` in the
-repository's own shell, so the `gh` it runs is the one the repository
-pins.
+The `gh` run is the one on `PATH`, or the program a host's definition
+names. Run `timber apply` in the repository's own shell, so the `gh` it
+runs is the one the repository pins.
 
 ### What apply checks and runs
 
 Apply judges the channel's head as for any target, then runs these
 steps, and stops at the first that fails, answering it:
 
-1. It reads the version's index by digest, refused where it names
-   another publishing repository than the checkout's, or none, or no
-   revision (42).
-2. It reads the version's notes, the artifact its index names in the
-   ecosystem `notes`, and the file of each output `assets` names, each
-   by digest. An index naming no notes, notes that are not UTF-8, and an
-   output the index names no file of are each refused, naming the
+1. It reads the token, as the definition hands it.
+2. It reads the version's index by digest, and writes the version's
+   files and its notes, the artifact its index names in the ecosystem
+   `notes`, each by digest into a folder of the apply's own. An index
+   naming no notes, notes that are not UTF-8, and an output `assets`
+   names of which the index names no file are each refused, naming the
    version and what it lacks.
-3. It reads the token. Nothing has reached GitHub yet.
+3. The code refuses an index that names another publishing repository
+   than the checkout's, or none, or no revision (42). Nothing has
+   reached GitHub yet.
 4. It reads the version's tag on GitHub, `gh api
    repos/<owner>/<name>/git/ref/tags/<tag>`, peeled through a tag
    object to its commit. The version is refused where GitHub holds no

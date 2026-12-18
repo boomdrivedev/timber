@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-list-inside-an-argument.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names {{lacking}} inside "--files={{lacking}}" in runs.upload, and {{lacking}} fills one argument for each of its items, so it stands as a whole argument

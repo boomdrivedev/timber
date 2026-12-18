@@ -1262,6 +1262,7 @@ pub fn bind_in(
         Box::new(profiles::target::adapter::Made::new(
             Box::new(move || profiles::store::bind(&table, false, named.clone())),
             repository,
+            named_repository.clone(),
             &bindings.credentials,
         ))
     } else if command == For::Init {
@@ -1274,6 +1275,7 @@ pub fn bind_in(
                 ))
             }),
             repository,
+            named_repository.clone(),
             &bindings.credentials,
         ))
     } else {
