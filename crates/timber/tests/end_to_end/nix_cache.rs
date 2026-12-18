@@ -61,7 +61,7 @@ const CACHE: &str = "fleet";
 /// The machine's component, its one output, a closure file, and the
 /// version published.
 const COMPONENT: &str = "fleet-srv";
-const VERSION: &str = "0.4.0";
+pub const VERSION: &str = "0.4.0";
 
 /// The flake of no input the proof commits: `packages.<system>` gives
 /// one package, `root`, a derivation whose builder is `/bin/sh`, every
@@ -548,7 +548,14 @@ fn made_at_a_revision(at: &Path) -> Made {
     );
     fs::create_dir_all(at.join("build")).unwrap();
     let layout = at.join("layout");
-    let verified = publish(&layout, &at.join("build/closure"), &root, Some(&revision));
+    let verified = publish(
+        &layout,
+        COMPONENT,
+        COMPONENT,
+        &at.join("build/closure"),
+        &format!("{root}\n"),
+        Some(&revision),
+    );
     Made {
         root,
         leaf,
@@ -558,24 +565,32 @@ fn made_at_a_revision(at: &Path) -> Made {
     }
 }
 
-/// The closure file naming `root`, written at `file` as the machine's
-/// build task leaves it, packed by the file projection at [`VERSION`] and
-/// put in a layout store made at `layout` as a publish puts it: its
-/// bytes, its artifact and the version's index naming it, and `revision`
-/// where one is given; the version verified, as the core makes it after
-/// its verify (a-reconciler-verifies-before-every-apply).
-fn publish(layout: &Path, file: &Path, root: &str, revision: Option<&str>) -> Verified {
-    fs::write(file, format!("{root}\n")).unwrap();
+/// The list `list`, written at `file` as a machine's build task leaves
+/// it, packed by the file projection as the output `output` of the
+/// component `component` at [`VERSION`] and put in a layout store made at
+/// `layout` as a publish puts it: its bytes, its artifact and the
+/// version's index naming it, and `revision` where one is given; the
+/// version verified, as the core makes it after its verify
+/// (a-reconciler-verifies-before-every-apply).
+pub fn publish(
+    layout: &Path,
+    component: &str,
+    output: &str,
+    file: &Path,
+    list: &str,
+    revision: Option<&str>,
+) -> Verified {
+    fs::write(file, list).unwrap();
     let store = Layout::create(layout).expect("a layout made");
     let output = Output {
-        name: OutputName::new(COMPONENT),
+        name: OutputName::new(output),
         files: vec![file.display().to_string()],
     };
     let component = Component {
-        name: ComponentName::new(COMPONENT),
+        name: ComponentName::new(component),
         outputs: vec![output.name.clone()],
         paths: vec!["machines/srv/".into()],
-        prefix: format!("{COMPONENT}-v"),
+        prefix: format!("{component}-v"),
     };
     let holds = paths_hold(&component.paths).unwrap();
     let version = Version::new(VERSION);
