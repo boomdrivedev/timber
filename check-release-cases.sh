@@ -86,7 +86,7 @@ edit .config/timber.toml '$0 != "breaking_always_bump_major = false" { print }'
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not [version] and breaking_always_bump_major: $out" \
-  says "$out" "release: [version]: breaking_always_bump_major is unnamed, true as given, where it is false"
+  says "$out" "release: [version]: breaking_always_bump_major is unnamed, where it is false"
 
 named="A dist task deneb could take"
 fresh

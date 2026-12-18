@@ -84,9 +84,9 @@ fn highest<'a>(tags: impl Iterator<Item = &'a Tag>) -> Option<&'a Tag> {
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool). Then, in
 /// order: a tag carrying the component's prefix at the revision itself
 /// gives its version; otherwise those commits decide it, none giving no
-/// version, a feature, a fix or a breaking change a release by git-cliff's
-/// bump, and anything else a prerelease of the next patch numbered by how
-/// many there are.
+/// version, a feature, a fix or a breaking change a release by [`bump`],
+/// and anything else a prerelease of the next patch numbered by how many
+/// there are.
 pub fn derive(
     history: &History,
     landed: &Landed,
@@ -165,18 +165,34 @@ pub fn is_prerelease(version: &Named) -> bool {
     Version::parse(version.as_str()).is_ok_and(|v| !v.pre.is_empty())
 }
 
-/// Whether git-cliff reads `commit` as a conventional feature, fix or
-/// breaking change, the commits that make a release.
+/// A commit that makes a release, as git-cliff reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Breaking,
+    Feature,
+    Fix,
+}
+
+/// What git-cliff reads `commit` as: a conventional breaking change,
+/// feature or fix, or none of these.
+fn change(commit: &Commit) -> Option<Change> {
+    let conv = cliff_commit(commit).into_conventional().ok()?.conv?;
+    let kind = conv.type_();
+    if conv.breaking() {
+        Some(Change::Breaking)
+    } else if kind.as_str().eq_ignore_ascii_case("feat") {
+        Some(Change::Feature)
+    } else if kind.as_str().eq_ignore_ascii_case("fix") {
+        Some(Change::Fix)
+    } else {
+        None
+    }
+}
+
+/// Whether `commit` makes a release: a feature, a fix or a breaking
+/// change.
 fn releases(commit: &Commit) -> bool {
-    let Ok(read) = cliff_commit(commit).into_conventional() else {
-        return false;
-    };
-    read.conv.is_some_and(|conv| {
-        let kind = conv.type_();
-        conv.breaking()
-            || kind.as_str().eq_ignore_ascii_case("feat")
-            || kind.as_str().eq_ignore_ascii_case("fix")
-    })
+    change(commit).is_some()
 }
 
 pub(crate) fn cliff_commit(commit: &Commit) -> CliffCommit<'static> {
@@ -186,9 +202,25 @@ pub(crate) fn cliff_commit(commit: &Commit) -> CliffCommit<'static> {
     )
 }
 
-/// git-cliff's conventional bump of `last` over `since`, with the rule's
-/// bump settings (a-version-belongs-to-a-declared-component).
+/// The release after `last` over `since`, which hold a commit that makes
+/// one. While the major version is 0, a feature or a breaking change
+/// gives the next minor version and a fix alone the next patch, so no
+/// commit moves a component to 1.0.0, which is a person's act
+/// (a-breaking-change-bumps-the-minor-version-while-the-major-is-0).
+/// From 1.0.0, git-cliff's conventional bump gives it
+/// (a-version-belongs-to-a-declared-component).
 fn bump(rule: &VersionRule, last: &Version, since: &[Commit]) -> Result<Version, String> {
+    if last.major == 0 {
+        let minor = since
+            .iter()
+            .filter_map(change)
+            .any(|c| matches!(c, Change::Breaking | Change::Feature));
+        return Ok(if minor {
+            Version::new(0, last.minor + 1, 0)
+        } else {
+            Version::new(0, last.minor, last.patch + 1)
+        });
+    }
     let config = Config {
         changelog: ChangelogConfig::default(),
         git: GitConfig {
@@ -200,8 +232,6 @@ fn bump(rule: &VersionRule, last: &Version, since: &[Commit]) -> Result<Version,
             ..RemoteConfig::default()
         },
         bump: Bump {
-            features_always_bump_minor: Some(rule.features_always_bump_minor),
-            breaking_always_bump_major: Some(rule.breaking_always_bump_major),
             initial_tag: Some(rule.initial.to_string()),
             ..Bump::default()
         },

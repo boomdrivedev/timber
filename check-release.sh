@@ -131,9 +131,10 @@ timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64'
   fail "component: its name is $(of "$timber" '.component[0].name // "none"'), where it is timber"
 [ "$(of "$timber" '.component[0].prefix // ""')" = v ] ||
   fail "component: its prefix is $(of "$timber" '.component[0].prefix // "none"'), where it is v"
-# The bump that cliff.toml's [bump] gave: a breaking change never makes
-# timber 1.0.0 of itself.
-bump=$(of "$timber" 'if .version.breaking_always_bump_major == null then "unnamed, true as given" else (.version.breaking_always_bump_major | tostring) end')
+# The family's bump, which each component's policy names: a breaking
+# change never makes timber 1.0.0 of itself
+# (`a-breaking-change-bumps-the-minor-version-while-the-major-is-0`).
+bump=$(of "$timber" 'if .version.breaking_always_bump_major == null then "unnamed" else (.version.breaking_always_bump_major | tostring) end')
 [ "$bump" = false ] ||
   fail "[version]: breaking_always_bump_major is $bump, where it is false"
 paths=$(of "$timber" '.component[0].paths[]?')
