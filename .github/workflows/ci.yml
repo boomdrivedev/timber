@@ -1,10 +1,9 @@
 # timber on GitHub: the flake builds on macOS and Linux, and each landing
 # of main is published. timber's own gate is sluice (.config/sluice.toml),
-# whose #check-static on every branch checks the commits too
-# (root:commits); agents and people run the fast and tools layers by
-# hand. The tree names no version, and the binary names the revision it
-# was built from and its build, never a version
-# (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+# whose #check-static and #check-fast on every branch run the fast layer
+# and check the commits (root:commits). The tree names no version, and
+# the binary names the revision it was built from and its build, never a
+# version (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 #
 # Each job here is one whose owner cannot take it yet
 # (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins).

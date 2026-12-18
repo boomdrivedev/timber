@@ -99,7 +99,8 @@ tasks:
   # target's marker scripts run by the host's sh over stand-in clan and
   # Nix, and the git command's walk over a shared history that the
   # suite holds the fake to. No gate runs it: agents and people run it
-  # by hand, and every branch's gate requires check-static alone.
+  # by hand, and every branch's gate requires check-static and
+  # check-fast.
   #
   # Its key adds the herdr plugin's documents and the version of each
   # program its tests run: moon by .prototools, which pins the shell's
