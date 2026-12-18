@@ -44,7 +44,7 @@ use timber_seams::{
 use crate::bindings::Credentials;
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words, FILE};
-use definition::Definition;
+use definition::{Definition, Typed};
 use runs::{Applying, Runs};
 use table::{Named, Table};
 
@@ -264,6 +264,21 @@ impl Adapter {
         Ok(file)
     }
 
+    /// That `index` holds a file artifact of each output an outputs
+    /// setting of `table` names; refused naming the output and the
+    /// version otherwise.
+    fn outputs(&self, table: &Table, index: &IndexMeta) -> SeamResult<()> {
+        for value in table.settings.values() {
+            let Typed::Outputs(outputs) = value else {
+                continue;
+            };
+            for output in outputs {
+                file_artifact::artifact_of(index, output, WORDS, &self.source)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Each file artifact `index` holds, written under its name in
     /// `files`, its bytes read through the store by digest; unreadable
     /// naming the artifact where the store holds it not.
@@ -321,8 +336,9 @@ impl Target for Adapter {
 
     /// The definition's runs, in order: the table read, the credentials
     /// read, the checkout checked at the version's revision where the
-    /// definition says so, the version's files written, and its notes
-    /// where the definition names them, each before any program runs; the
+    /// definition says so, the version's files written, its notes where
+    /// the definition names them, and each output an outputs setting
+    /// names found among its files, each before any program runs; the
     /// files and the notes are removed once the apply ends.
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(&self.definition, installation, &self.source)?;
@@ -343,6 +359,7 @@ impl Target for Adapter {
             }
             false => None,
         };
+        self.outputs(&table, &index)?;
         let applying = Applying {
             version,
             files: files.path(),

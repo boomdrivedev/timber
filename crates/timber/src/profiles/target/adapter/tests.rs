@@ -765,6 +765,36 @@ fn a_version_with_no_notes_is_refused_where_the_definition_names_them() {
     assert_eq!(tool.calls().len(), 1);
 }
 
+// Requirement: An apply refuses an output the version holds no file of
+
+#[test]
+fn an_output_the_version_holds_no_file_of_is_refused() {
+    let tool = StandIn::quiet("tool");
+    let world = World::new(
+        "apply = [[\"tool\", \"deploy\", \"{{files}}\"]]\n\
+         [settings]\nassets = { type = \"outputs\" }\n",
+    );
+    let version = world.publish(None, &[("worker", "the worker")], &[]);
+    let refused_of = |assets: Value| {
+        refused(
+            world
+                .target
+                .apply(&installation(json!({ "assets": assets })), &version),
+        )
+    };
+    assert_eq!(
+        refused_of(json!(["worker", "web.tar.gz"])),
+        "version 1.2.0 of web names no file artifact of the output web.tar.gz, so it carries \
+         no file of it"
+    );
+    assert!(tool.calls().is_empty(), "a program was run");
+    world
+        .target
+        .apply(&installation(json!({ "assets": ["worker"] })), &version)
+        .unwrap();
+    assert_eq!(tool.calls().len(), 1);
+}
+
 // Requirement: The checkout's repository is given to every run
 
 #[test]
