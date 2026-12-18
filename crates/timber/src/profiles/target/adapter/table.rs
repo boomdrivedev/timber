@@ -15,7 +15,7 @@ use std::fmt;
 use serde_json::Value;
 use timber_seams::{Installation, SeamError, SeamResult, Source};
 
-use super::definition::{filled, Definition};
+use super::definition::{filled, Definition, Typed};
 
 /// The variables a run needs as the host gives them, which no credential
 /// stands in.
@@ -125,6 +125,9 @@ impl Table {
                         definition.name
                     ),
                 ));
+            };
+            let Typed::String(default) = default else {
+                continue;
             };
             let value =
                 filled(default, &given).expect("a default names what an installation gives");

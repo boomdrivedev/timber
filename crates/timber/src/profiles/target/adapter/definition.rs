@@ -4,8 +4,10 @@
 //! the settings its installations give, how their credentials reach its
 //! programs, the host's variables its programs must not read, the
 //! variables it sets, the runs of its apply, in order, and its read of
-//! what runs. Every string of a run, of `env` and of `folder` may name
-//! `{{<setting>}}` and what timber gives, and the reader checks each
+//! what runs. A setting is a string, where its `type` names none, a
+//! boolean or a list of the component's outputs. Every string of a run,
+//! of `env` and of `folder` may name a string setting, `{{<setting>}}`,
+//! and what timber gives, and the reader checks each
 //! placeholder against the settings and the place it stands in: a read
 //! and `folder` name nothing of the version, since the core asks what
 //! runs before it judges the version's claims
@@ -31,6 +33,8 @@
 //! is written, and the key or the placeholder.
 
 use std::collections::{BTreeMap, BTreeSet};
+
+use timber_seams::OutputName;
 
 /// What timber gives every run, beside the settings: the installation's
 /// component, its name, and an empty folder of the operation's own.
@@ -70,10 +74,110 @@ pub enum Handed {
     Value,
 }
 
-/// A setting an installation gives: required where it has no default.
+/// A setting's type: a string, where the definition writes none, a
+/// boolean, or a list of the component's outputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    String,
+    Boolean,
+    Outputs,
+}
+
+impl Kind {
+    /// The kind `text` names, as a setting's `type` writes it.
+    fn named(text: &str) -> Option<Kind> {
+        match text {
+            "string" => Some(Kind::String),
+            "boolean" => Some(Kind::Boolean),
+            "outputs" => Some(Kind::Outputs),
+            _ => None,
+        }
+    }
+
+    /// The kind as a setting's `type` writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::String => "string",
+            Kind::Boolean => "boolean",
+            Kind::Outputs => "outputs",
+        }
+    }
+
+    /// What a value of the kind is, as an answer names it.
+    pub fn what(self) -> &'static str {
+        match self {
+            Kind::String => "string",
+            Kind::Boolean => "boolean",
+            Kind::Outputs => "list of outputs",
+        }
+    }
+}
+
+/// A setting's value, of its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    String(String),
+    Boolean(bool),
+    Outputs(Vec<OutputName>),
+}
+
+/// A setting an installation gives: its kind, and its default, required
+/// where it has none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Setting {
-    pub default: Option<String>,
+    pub kind: Kind,
+    pub default: Option<Typed>,
+}
+
+/// The outputs `items` name, each `None` where it is no string: a list,
+/// possibly empty, of names each given once, each letters, digits, `.`,
+/// `-` and `_`, neither beginning nor ending with `.`, so every system
+/// keeps it as given; what keeps it from being one, by the items'
+/// places, otherwise.
+pub fn outputs<'a>(
+    items: impl IntoIterator<Item = Option<&'a str>>,
+) -> Result<Vec<OutputName>, String> {
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut names = Vec::new();
+    for (place, item) in (1..).zip(items) {
+        let name = match item {
+            Some(name) if !name.is_empty() => name,
+            _ => return Err(format!("its item {place} is no output's name")),
+        };
+        if let Some(problem) = renamed(name) {
+            return Err(format!(
+                "its item {place}, {name:?}, {problem}, and an output's name is letters, digits, \
+                 `.`, `-` and `_`, neither beginning nor ending with `.`, so every system keeps \
+                 it as given"
+            ));
+        }
+        if let Some(first) = seen.insert(name, place) {
+            return Err(format!(
+                "its items {first} and {place} name one output, {name:?}"
+            ));
+        }
+        names.push(OutputName::new(name));
+    }
+    Ok(names)
+}
+
+/// What a system may rename in `name`, an output's: a character other
+/// than a letter, a digit, `.`, `-` or `_`, or a `.` it begins or ends
+/// with.
+fn renamed(name: &str) -> Option<String> {
+    if let Some(c) = name
+        .chars()
+        .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+    {
+        return Some(format!("holds {c:?}"));
+    }
+    if name.starts_with('.') {
+        return Some("begins with `.`".into());
+    }
+    if name.ends_with('.') {
+        return Some("ends with `.`".into());
+    }
+    None
 }
 
 /// One run: the program, found on `PATH`, and its arguments, each one
@@ -240,6 +344,12 @@ impl Reader<'_> {
                      the host's credentials, never a setting",
                 ));
             }
+            if name == "credential" {
+                return Err(self.no(
+                    "names settings.credential, and credential is the installation's name of the \
+                     host's credential, never a setting",
+                ));
+            }
             if GIVEN.contains(&name.as_str()) || VERSION.contains(&name.as_str()) {
                 return Err(self.no(format!(
                     "names settings.{name}, which timber gives as {{{{{name}}}}}, and a setting \
@@ -249,27 +359,54 @@ impl Reader<'_> {
             let keys = setting.as_table().ok_or_else(|| {
                 self.no(format!(
                     "names settings.{name}, which is no table: a setting's table holds at most \
-                     default"
+                     type and default"
                 ))
             })?;
-            if let Some(key) = keys.keys().find(|k| *k != "default") {
+            if let Some(key) = keys
+                .keys()
+                .find(|k| !["type", "default"].contains(&k.as_str()))
+            {
                 return Err(self.no(format!(
-                    "names settings.{name}.{key}, and a setting's table holds at most default"
+                    "names settings.{name}.{key}, and a setting's table holds at most type and \
+                     default"
                 )));
             }
+            let kind = match keys.get("type") {
+                None => Kind::String,
+                Some(written) => written.as_str().and_then(Kind::named).ok_or_else(|| {
+                    self.no(format!(
+                        "names settings.{name}.type = {written}, and a setting's type is string, \
+                         boolean or outputs"
+                    ))
+                })?,
+            };
             let default = match keys.get("default") {
                 None => None,
-                Some(toml::Value::String(text)) => Some(text.clone()),
-                Some(_) => {
-                    return Err(self.no(format!(
-                        "names settings.{name}.default, which is no string, and a setting is a \
-                         string"
-                    )))
-                }
+                Some(default) => Some(self.default(name, kind, default)?),
             };
-            settings.insert(name.clone(), Setting { default });
+            settings.insert(name.clone(), Setting { kind, default });
         }
         Ok(settings)
+    }
+
+    /// The default of the setting `name`, of `kind`, as `value` writes it.
+    fn default(&self, name: &str, kind: Kind, value: &toml::Value) -> Result<Typed, String> {
+        let no = |said: String| {
+            self.no(format!(
+                "names settings.{name}.default, which is no {}, the type of settings.{name}{said}",
+                kind.what()
+            ))
+        };
+        match (kind, value) {
+            (Kind::String, toml::Value::String(text)) => Ok(Typed::String(text.clone())),
+            (Kind::Boolean, toml::Value::Boolean(b)) => Ok(Typed::Boolean(*b)),
+            (Kind::Outputs, toml::Value::Array(items)) => {
+                outputs(items.iter().map(toml::Value::as_str))
+                    .map(Typed::Outputs)
+                    .map_err(|problem| no(format!(": {problem}")))
+            }
+            _ => Err(no(String::new())),
+        }
     }
 
     fn env(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, String>, String> {
@@ -392,6 +529,13 @@ impl Reader<'_> {
                          {{{{installation}}}} alone"
                     )))
                 }
+                _ if settings.get(name).is_some_and(|s| s.kind != Kind::String) => {
+                    return Err(self.no(format!(
+                        "names {shown} in {named}, and settings.{name} is of type {}, and a \
+                         placeholder names a string setting alone",
+                        settings[name].kind.name()
+                    )))
+                }
                 _ if settings.contains_key(name) || GIVEN.contains(&name) => {}
                 Place::Apply if VERSION.contains(&name) => {}
                 Place::Unversioned if VERSION.contains(&name) => {
@@ -467,8 +611,8 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     )?;
     let read = reader.read(table.get("read"))?;
 
-    for (setting, Setting { default }) in &settings {
-        if let Some(default) = default {
+    for (setting, Setting { default, .. }) in &settings {
+        if let Some(Typed::String(default)) = default {
             let named = format!("settings.{setting}.default");
             reader.placeholders(default, &named, Place::Default, &settings)?;
         }
@@ -536,6 +680,9 @@ mod tests {
                 stack = { default = "{{component}}" }
                 folder = { default = "." }
                 program = { default = "alchemy.run.ts" }
+                draft = { type = "boolean", default = false }
+                assets = { type = "outputs", default = ["web.tar.gz", "web.sha256"] }
+                pages = { type = "outputs" }
 
                 [read]
                 run = [["alchemy", "state", "read", "{{stack}}/{{stage}}/output", "--config", "{{program}}"]]
@@ -548,7 +695,8 @@ mod tests {
         )
         .unwrap();
         let setting = |default: Option<&str>| Setting {
-            default: default.map(str::to_string),
+            kind: Kind::String,
+            default: default.map(|text| Typed::String(text.into())),
         };
         assert_eq!(
             definition,
@@ -574,7 +722,31 @@ mod tests {
                 .map(String::from)
                 .to_vec()],
                 settings: BTreeMap::from([
+                    (
+                        "assets".into(),
+                        Setting {
+                            kind: Kind::Outputs,
+                            default: Some(Typed::Outputs(vec![
+                                OutputName::new("web.tar.gz"),
+                                OutputName::new("web.sha256"),
+                            ])),
+                        },
+                    ),
+                    (
+                        "draft".into(),
+                        Setting {
+                            kind: Kind::Boolean,
+                            default: Some(Typed::Boolean(false)),
+                        },
+                    ),
                     ("folder".into(), setting(Some("."))),
+                    (
+                        "pages".into(),
+                        Setting {
+                            kind: Kind::Outputs,
+                            default: None,
+                        },
+                    ),
                     ("program".into(), setting(Some("alchemy.run.ts"))),
                     ("stack".into(), setting(Some("{{component}}"))),
                     ("stage".into(), setting(None)),
