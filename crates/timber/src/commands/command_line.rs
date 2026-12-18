@@ -4429,7 +4429,8 @@ fn in_ci(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
 }
 
 /// `host`, whose policy declares `cache-darwin`, run by `github-actions`,
-/// its Nix cache target naming the credential `cachix-boomdrive`.
+/// its Nix cache target naming the credential `cachix-boomdrive` in its
+/// `credentials`, for `CACHIX_AUTH_TOKEN`.
 fn with_cache_darwin(host: &mut Host) {
     let target = host.fakes.target(&TargetProfile::new("nix_cache"));
     target.credentials(&InstallationName::new("cache-darwin"), ["cachix-boomdrive"]);
@@ -4438,7 +4439,12 @@ fn with_cache_darwin(host: &mut Host) {
         in_ci(
             "cache-darwin",
             "nix_cache",
-            json!({ "cachix": "boomdrive", "credential": "cachix-boomdrive", "closures": ["set-aarch64-darwin"] }),
+            json!({
+                "cachix": "boomdrive",
+                "build": "packages",
+                "list": "set-aarch64-darwin",
+                "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
+            }),
         ),
     );
 }

@@ -1355,7 +1355,7 @@ writes the same bytes, naming no revision, host, drive, installation or
 credential. For a policy declaring the one component `flake`, the
 channel pattern `alpha/*` moved by each `bolt/*`, and the installation
 `cache-darwin` applied by `ci = "github-actions"`, whose Nix cache table
-names `credential = "cachix-boomdrive"`:
+names `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`:
 
 export const timberWorkflow = [
   "# Written by `timber init actions` from the policy at main's landed head:",

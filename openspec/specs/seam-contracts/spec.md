@@ -2153,13 +2153,18 @@ where it cannot read its settings (`timber-keeps-no-credential`).
 
 #### Scenario: A cache on Attic
 
-- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `attic = "fleet:site"` and `closures = ["site"]`, and no `credential`
+- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `attic = "fleet:site"`, `build = "packages"` and `list = "site"`, and no `credentials`
 - **THEN** it answers none
 
 #### Scenario: A key the target does not read
 
 - **WHEN** the GitHub release target is asked the credentials of an installation whose table names `token = "ghp_abc"` beside its two keys
 - **THEN** it answers unreadable naming `token`, and its words hold no `ghp_abc`
+
+#### Scenario: A cache on Cachix
+
+- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `cachix = "boomdrive"`, `build = "packages"`, `list = "set-x86_64-linux"` and `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`
+- **THEN** it answers `cachix-boomdrive`, and no file is opened
 
 ### Requirement: The policy's installations carry each one's setup
 

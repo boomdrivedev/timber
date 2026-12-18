@@ -135,13 +135,15 @@ fn naming(world: &mut World, profile: &str, name: &str, names: &[&str]) -> FakeT
 }
 
 /// `flake`'s `cache-darwin`, run by `github-actions`, whose Nix cache
-/// table names `cachix-boomdrive`, in a policy declaring `flake` alone.
+/// table names `cachix-boomdrive` in its `credentials`, in a policy
+/// declaring `flake` alone.
 fn cache_darwin() -> World {
     let mut world = world_of(&["flake"]);
     let settings = json!({
         "cachix": "boomdrive",
-        "credential": "cachix-boomdrive",
-        "closures": ["set-aarch64-darwin"],
+        "build": "packages",
+        "list": "set-aarch64-darwin",
+        "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
     });
     world.fakes.policy.declares_at(
         &world.head,
@@ -496,7 +498,12 @@ fn actions_two_heads_of_one_policy() {
     let world = cache_darwin();
     let first = asked(&world).unwrap();
     let later = world.next("feat: lib grows again");
-    let settings = json!({ "cachix": "boomdrive", "credential": "cachix-boomdrive" });
+    let settings = json!({
+        "cachix": "boomdrive",
+        "build": "packages",
+        "list": "set-x86_64-linux",
+        "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
+    });
     world.fakes.policy.declares_at(
         &later,
         installation(Some("flake"), "cache-darwin", NIX_CACHE, settings, in_ci()),

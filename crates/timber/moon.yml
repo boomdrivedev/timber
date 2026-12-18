@@ -95,7 +95,9 @@ tasks:
   # projection's and its served registry's proof with the shell's cargo,
   # the npm projection's pack and npm installing from a served layout
   # with the npm devenv.lock pins, and the Nix cache target's proof against
-  # an atticd started for the test with the host's Nix, the clan push
+  # an atticd started for the test with the host's Nix, the script of
+  # timber's own nix_cache definition run by the host's sh over stand-in
+  # Nix, attic and cachix and linted by shellcheck, the clan push
   # target's marker scripts run by the host's sh over stand-in clan and
   # Nix, and the git command's walk over a shared history that the
   # suite holds the fake to. No gate runs it: agents and people run it
@@ -103,14 +105,14 @@ tasks:
   #
   # Its key adds the herdr plugin's documents and the version of each
   # program its tests run: moon by .prototools, which pins the shell's
-  # cargo too, and git, npm, sluice, ssh-keygen, zot, the reference
-  # distribution and attic's three by the store paths devenv.nix names
-  # them by. The host's Nix is the host's own, and no file of the tree
+  # cargo too, and git, npm, shellcheck, sluice, ssh-keygen, zot, the
+  # reference distribution and attic's three by the store paths devenv.nix
+  # names them by. The host's Nix is the host's own, and no file of the tree
   # pins it.
   tools:
     extends: 'end-to-end'
     script: 'cargo test -p timber --features tools --test end_to_end -- --skip live::'
-    inputs: ['project://plugin-herdr?group=documents', '/.prototools', '$TIMBER_TOOLS_GIT', '$TIMBER_TOOLS_NPM', '$TIMBER_TOOLS_SLUICE', '$TIMBER_TOOLS_SSH_KEYGEN', '$TIMBER_TOOLS_ZOT', '$TIMBER_TOOLS_DISTRIBUTION', '$TIMBER_TOOLS_ATTIC', '$TIMBER_TOOLS_ATTICD', '$TIMBER_TOOLS_ATTICADM']
+    inputs: ['project://plugin-herdr?group=documents', '/.prototools', '$TIMBER_TOOLS_GIT', '$TIMBER_TOOLS_NPM', '$TIMBER_TOOLS_SHELLCHECK', '$TIMBER_TOOLS_SLUICE', '$TIMBER_TOOLS_SSH_KEYGEN', '$TIMBER_TOOLS_ZOT', '$TIMBER_TOOLS_DISTRIBUTION', '$TIMBER_TOOLS_ATTIC', '$TIMBER_TOOLS_ATTICD', '$TIMBER_TOOLS_ATTICADM']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/tools'}
     tags: [check-tools]
   # The registry store's group and the cache manifest's scenarios against
@@ -236,13 +238,14 @@ tasks:
     inputs: ['$TIMBER_TOOLS_ACTIONS_WORKFLOW', '$TIMBER_TOOLS_GH_CLI', '$TIMBER_TOOLS_GIT']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/actions-workflow'}
     tags: [check-actions-workflow]
-  # The Nix cache target's proof against Cachix: a closure new to the
+  # The Nix cache target's proof against Cachix: a flake's root new to the
   # throwaway public cache the host names in devenv.local.nix
-  # (env.TIMBER_TOOLS_CACHIX, as `<cache>#<token file>`) pushed through the
-  # profile with the cachix the tree pins (TIMBER_TOOLS_CACHIX_CLI),
-  # realised in a fresh Nix store from that cache alone, and the target
-  # group run there, behind the `tools` feature; it refuses to run, naming
-  # the setting, on a host that names none. Its token is a file a person
+  # (env.TIMBER_TOOLS_CACHIX, as `<cache>#<token file>`), made at its
+  # revision and pushed through timber's own nix_cache definition with the
+  # host's Nix and the cachix the tree pins (TIMBER_TOOLS_CACHIX_CLI), then
+  # realised in a fresh Nix store from that cache alone, behind the `tools`
+  # feature; it refuses to run, naming the setting, on a host that names
+  # none. Its token is a file a person
   # makes, and it reaches a hosted service, so it runs outside the gate
   # under a tag of its own, by hand with `moon run ':#check-cachix'`
   # (no-gate-check-needs-a-persons-sign-in).

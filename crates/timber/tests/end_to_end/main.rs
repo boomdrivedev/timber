@@ -47,6 +47,7 @@ mod landing_branch;
 mod landing_sluice;
 mod laptop;
 mod nix_cache;
+mod nix_cache_script;
 mod npm_projection;
 mod npm_served;
 mod policy_file;

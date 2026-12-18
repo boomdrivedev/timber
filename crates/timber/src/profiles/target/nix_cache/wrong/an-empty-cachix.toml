@@ -1,4 +1,0 @@
-# An empty Cachix cache's name.
-cachix = ""
-credential = "cachix-boomdrive"
-closures = ["boomdrive"]

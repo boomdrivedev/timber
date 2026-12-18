@@ -22,6 +22,7 @@
 
 pub mod alchemy;
 pub mod definition;
+pub mod nix_cache;
 pub mod runs;
 pub mod table;
 
