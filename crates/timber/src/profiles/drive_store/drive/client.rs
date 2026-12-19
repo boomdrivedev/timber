@@ -446,6 +446,15 @@ impl Client {
         }
     }
 
+    /// Whether the command holds no way to the store, for a test.
+    #[cfg(test)]
+    fn holds_nothing(&self) -> bool {
+        self.way
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none()
+    }
+
     /// Whether the command holds the store alone, for a test.
     #[cfg(test)]
     fn holds_alone(&self) -> bool {
@@ -536,6 +545,18 @@ impl DriveStore for Client {
 
     fn across(&self, roots: &[RepositoryName]) {
         *self.roots.borrow_mut() = roots.to_vec();
+    }
+
+    /// The way to the store let go, the store held alone shut and its
+    /// lock freed, or the socket to the serving process closed, so the
+    /// next act takes a way again as the first did: the serving process
+    /// where it answers then, else the store alone. A job's command keeps
+    /// its store alone with the job's sync for its own length, and no one
+    /// in a job is waited on, so in a job nothing is let go.
+    fn let_go(&self) {
+        if self.job.is_none() {
+            *self.way.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
     }
 }
 
@@ -880,6 +901,53 @@ mod tests {
         }
         drop(holder);
         assert!(matches!(client.chain(&beta()), Err(SeamError::Absent(_))));
+    }
+
+    #[test]
+    fn a_command_lets_its_store_go_and_takes_a_way_again_at_its_next_act() {
+        let state = TempDir::new().unwrap();
+        let (start, _) = counting();
+        let client = Client::new(state.path(), &local(), &app(), &[], None, None, start)
+            .waiting(Duration::from_millis(100));
+        client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+        assert!(client.holds_alone());
+        client.let_go();
+        assert!(client.holds_nothing(), "the store was kept");
+        // Another command takes the store at once while this one waits.
+        let (start, _) = counting();
+        let other = Client::new(state.path(), &local(), &app(), &[], None, None, start)
+            .waiting(Duration::from_millis(100));
+        other.record(&Record::Publish(publish("0.2.0"))).unwrap();
+        drop(other);
+        assert_eq!(
+            client.published(None).unwrap(),
+            [publish("0.1.0"), publish("0.2.0")]
+        );
+        assert!(client.holds_alone(), "the next act opened no store");
+
+        let leading = serving(state.path(), None);
+        client.let_go();
+        assert!(matches!(client.chain(&beta()), Err(SeamError::Absent(_))));
+        assert!(!client.holds_alone(), "the serving process was not asked");
+        assert_eq!(leading.drives(), ["local"]);
+        client.let_go();
+        assert!(client.holds_nothing(), "the socket was kept");
+        assert_eq!(
+            client.published(None).unwrap(),
+            [publish("0.1.0"), publish("0.2.0")]
+        );
+    }
+
+    #[test]
+    fn a_jobs_command_lets_nothing_go() {
+        let state = TempDir::new().unwrap();
+        let (start, _) = counting();
+        let (endpoint, cloud) = (token_endpoint(), refusing());
+        let job = standing_in(&endpoint, &cloud);
+        let client = Client::new(state.path(), &local(), &app(), &[], None, Some(job), start);
+        client.append(&beta(), &nth(&beta(), 1), None).unwrap();
+        client.let_go();
+        assert!(client.holds_alone(), "the job's command let its store go");
     }
 
     // Requirement: A job's command holds its store alone

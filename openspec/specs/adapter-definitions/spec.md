@@ -11,8 +11,8 @@ names an adapter and its settings and never a command line.
 ### Requirement: A definition holds its keys and no other
 
 A definition SHALL be a table whose keys are `settings`, `credentials`,
-`credential`, `drop`, `env`, `at_revision`, `folder`, `apply`, `read`,
-`code` and `runs`. It SHALL name `apply` where it names no `code`. Any
+`credential`, `drop`, `env`, `at_revision`, `folder`, `apply`, `asking`,
+`read`, `code` and `runs`. It SHALL name `apply` where it names no `code`. Any
 other key, or a key of another form, SHALL make the definition
 unreadable, naming the definition's table, where it is written, and the
 key (C.12, `timber-meets-each-system-through-an-adapter`).
@@ -285,6 +285,51 @@ once every run exits zero.
 
 - **WHEN** a definition names two runs, and the first exits 1 printing `no such stage` on its standard error
 - **THEN** apply answers unreadable naming the first run's program and carrying `no such stage`, and the second run is not run
+
+### Requirement: An apply's runs have timber's terminal where it runs in one
+
+Where timber runs in a terminal, its standard input one, each run of an
+apply SHALL have it: the run's standard input and output SHALL be
+timber's own, so the person there sees what it shows and answers what
+it asks, and its standard error SHALL be shown there as it is kept. With
+no terminal, as in a job, each run's standard input SHALL be
+`/dev/null` and its output SHALL be kept. A read's runs and a code's
+roles SHALL never have the terminal, since timber reads what they print.
+
+#### Scenario: An apply in a terminal
+
+- **WHEN** a definition names `apply = [["tool", "deploy"]]`, and `timber apply` runs in a terminal
+- **THEN** the standard input and output of `tool` are the terminal, so it shows its plan and reads the person's answer there, and the apply answers as `tool` exits
+
+#### Scenario: The same apply with no terminal
+
+- **WHEN** the same apply runs with no terminal, as in a job
+- **THEN** the standard input of `tool` is `/dev/null`, and its output is kept
+
+#### Scenario: A read in a terminal
+
+- **WHEN** `timber apply` runs in a terminal, and the definition's read runs
+- **THEN** no run of the read has the terminal, and timber reads the last run's standard output
+
+### Requirement: A definition says what an apply's run is given in a terminal and in a job
+
+A definition MAY name `asking`, a table of at most `terminal` and `job`,
+each a list of strings. An apply's run MAY name `{{asking}}` as a whole
+argument but its program: one argument for each item of
+`asking.terminal` where timber runs in a terminal, and of `asking.job`
+where it runs with none. So one apply runs the same runs in both places,
+and only the asking differs. Any other `{{asking}}` or `asking`, or
+`asking` beside `code`, SHALL make the definition unreadable naming it.
+
+#### Scenario: Yes in a job alone
+
+- **WHEN** a definition names `apply = [["tool", "deploy", "{{asking}}"]]` and `asking = { job = ["--yes"] }`
+- **THEN** `tool` is given `deploy` alone where `timber apply` runs in a terminal, and `deploy` and `--yes` where it runs with none
+
+#### Scenario: Asking inside an argument
+
+- **WHEN** a run of the apply names `"--approve={{asking}}"`
+- **THEN** the definition is unreadable naming `{{asking}}`
 
 ### Requirement: A push adapter answers the head it is handed
 
