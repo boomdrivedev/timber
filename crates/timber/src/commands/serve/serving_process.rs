@@ -1020,6 +1020,8 @@ fn promoted_by_ci() -> RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![NamedSigner {
             id: SignerId::new("ci"),
             verified_by: "ci's key".into(),

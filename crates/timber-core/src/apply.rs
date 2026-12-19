@@ -40,6 +40,11 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). What
 //! stops the target is the answer, in its own words
 //! (absent-refused-and-unreadable-are-three-answers).
+//!
+//! The target's apply may wait on a person, who answers what its runs ask
+//! at the terminal, so the drive store is let go before it, and opened
+//! again as usual for the report after
+//! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
@@ -265,8 +270,11 @@ pub(crate) fn target_of<'a>(seams: &'a Seams, table: &TargetTable) -> SeamResult
 /// a-channel-is-its-component-and-its-name); the target's desired, which
 /// must be that head (a-channel-moves-only-from-the-version-it-is-at),
 /// and its current, where nothing is applied if it answers the head
-/// already; and only then the verified version handed to the target, its report read
-/// after, and the report claim made of it. A refusal at any step before
+/// already; and only then the drive store let go, since the target's apply
+/// may wait on a person
+/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person), the
+/// verified version handed to the target, its report read after, and the
+/// report claim made of it, the drive store opened again for it. A refusal at any step before
 /// the report is the answer, nothing after it is asked, and the target
 /// is asked nothing before the chain's head is read; what stops the
 /// report claim is its part of the answer, the convergence answered as
@@ -424,10 +432,21 @@ fn applying(
             component,
             subject: &Subject::At(moved),
             counted: &head_move.promotion.policy.claims,
+            at: head_move.promotion.at,
+            acted: false,
         },
     )?;
     judging.built_for(seams, &ask.branch, &listed, &required, asker)?;
-    judging.judge(seams, &required)?.counted()?;
+    judging
+        .judge(
+            seams,
+            &check::for_cause(
+                &required,
+                head_move.promotion.cause.as_ref(),
+                check::back(head_move.promotion.from.as_ref(), &head_move.promotion.to),
+            ),
+        )?
+        .counted()?;
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
     // (a-published-version-stays-where-it-was-published).
@@ -453,7 +472,9 @@ fn applying(
     let already = current.as_ref() == Ok(&index);
 
     // 6: the version the move checked handed to the target, where it
-    // runs it not already.
+    // runs it not already, the drive store let go first, since the
+    // target's apply may wait on a person; its next act opens it again
+    // (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
     if !already {
         let verified = Verified::new(
             index.clone(),
@@ -461,6 +482,7 @@ fn applying(
             tag(component, &version),
             judging.store.clone(),
         );
+        seams.drive_store.let_go();
         target.apply(&installation, &verified)?;
     }
 

@@ -594,6 +594,8 @@ fn pinning_one_of_each_served(host: &Host) {
                 kind: ClaimKind::Promotion,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![NamedSigner {
                     id: SignerId::new("ci"),
                     verified_by: "ci's key".into(),
@@ -1033,6 +1035,8 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
                 kind: ClaimKind::Report,
                 check: None,
                 installation: Some(srv),
+                suite: None,
+                soak_time: None,
                 signers: vec![NamedSigner {
                     id: SignerId::new("host"),
                     verified_by: "the host's key".into(),
@@ -1167,6 +1171,8 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![host_signer()],
             asked_of: AskedOf::Every,
         }],
@@ -1352,6 +1358,24 @@ fn a_report_the_target_answers_unread_moves_no_channel_and_exits_as_unreadable()
 
 // Requirement: Follow takes a version, or none for the reports
 
+/// `timber follow --help` says what it moves with no version: each channel
+/// an `after` makes on its installations' reports, and each auto channel
+/// bound to another on its requirements, which waits on them.
+#[test]
+fn follows_help_says_it_moves_on_the_reports_and_on_the_requirements() {
+    let help = match Cli::try_parse_from(["timber", "follow", "--help"]) {
+        Err(e) if e.kind() == clap::error::ErrorKind::DisplayHelp => e.to_string(),
+        other => panic!("follow --help answered {other:?}"),
+    };
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in [
+        "each channel an `after` makes follows what its installations last reported",
+        "each auto channel bound to another moves to the newest version its bound channel held whose requirements hold, or waits on them",
+    ] {
+        assert!(help.contains(words), "follow's help does not say {words:?}: {help}");
+    }
+}
+
 /// `channel` follows each publish, requiring nothing of its own, promoted
 /// by `promoters`.
 fn following(host: &Host, channel: &str, promoters: Vec<NamedSigner>) {
@@ -1473,6 +1497,183 @@ fn follow_on_the_reports_moves_second_after_srvs_report_naming_it() {
         Some(timber_seams::Cause::Reports(vec![report.clone()]))
     );
     assert!(chain[0].policy.claims.contains(&report), "{chain:?}");
+}
+
+/// A soak of `staging` for `soak_time` by the host, which may claim a
+/// report.
+fn soak_of_staging(soak_time: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Report,
+        check: None,
+        installation: Some(InstallationName::new("staging")),
+        suite: None,
+        soak_time: Some(timber_seams::SoakTime::parse(soak_time).unwrap()),
+        signers: vec![host_signer()],
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// The host's head published as 0.1.0 in main's CI job and `beta`, which
+/// follows each publish, moved to it; then `stable`, auto, bound to `beta`
+/// and requiring a soak of `staging` for `soak_time`, promoted by the host;
+/// `staging` declared following `beta`, its one report of 0.1.0 converged
+/// `ran` seconds before [`MOMENT`]. The index, and `beta`'s promotion and
+/// the report by their digests.
+fn stable_soaking_on_beta(host: &Host, soak_time: &str, ran: u64) -> (Digest, Digest, Digest) {
+    let beta = ChannelId::new(None, ChannelName::new("beta"));
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    following(host, "beta", vec![host_signer()]);
+    in_mains_job(host);
+    let index = published_head(host);
+    let (code, printed) = host.run(&["follow", "0.1.0"]);
+    assert_eq!(code, 0, "{printed}");
+    let betas = host.fakes.drive_store.chain(&beta).unwrap().claims;
+    host.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: vec![soak_of_staging(soak_time)],
+            bound_to: Some(ChannelName::new("beta")),
+            approvers: Approvers::NoneNamed(vec![host_signer()]),
+            promoted_by: vec![host_signer()],
+        },
+    );
+    host.fakes.policy.auto(&stable, false);
+    host.fakes.policy.declares_at(
+        &host.head,
+        DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: beta,
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: None,
+            setup: vec![],
+            address: None,
+            agents: AgentRules::default(),
+        },
+    );
+    reported_on(
+        host,
+        "staging",
+        ("0.1.0", index.clone()),
+        &crate::render::utc(MOMENT - ran),
+        MOMENT - ran - 300,
+    );
+    let report = host
+        .fakes
+        .drive_store
+        .reports_recorded()
+        .last()
+        .expect("staging's report")
+        .envelope
+        .digest();
+    (index, betas[0].digest(), report)
+}
+
+/// `timber follow --json` with no version moves `stable` on its
+/// requirements, `staging`'s soak holding, and prints the core's answer
+/// value for value, naming `stable` moved to 0.1.0's index; its promotion
+/// names `ci` and as its cause `beta`'s promotion and the report; and the
+/// exit is 0 (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn follow_moves_stable_on_its_requirements_in_json_and_exits_0() {
+    let host = Host::new();
+    let (index, promotion, report) = stable_soaking_on_beta(&host, "1h", 2 * 3_600);
+    let (code, printed) = host.run(&["follow", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "ok", "{printed}");
+    let channels = printed["value"]["channels"].as_array().expect("channels");
+    assert_eq!(channels.len(), 1, "{printed}");
+    assert_eq!(
+        channels[0]["channel"],
+        json!(ChannelId::new(None, ChannelName::new("stable")))
+    );
+    assert_eq!(channels[0]["value"]["after"], "promoted", "{printed}");
+    assert_eq!(channels[0]["value"]["promoted"], "moved", "{printed}");
+    assert_eq!(channels[0]["value"]["to"]["index"], index.as_str());
+    let chain = promotions(
+        &host.fakes,
+        &ChannelId::new(None, ChannelName::new("stable")),
+    );
+    assert_eq!(chain.len(), 1);
+    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
+    assert_eq!(
+        chain[0].cause,
+        Some(timber_seams::Cause::Requirements(vec![promotion, report]))
+    );
+    assert_eq!(
+        channels[0]["value"]["policy"],
+        serde_json::to_value(&chain[0].policy).unwrap(),
+        "{printed}"
+    );
+}
+
+/// `stable`, alone answered and waiting on `staging`'s soak, prints its
+/// line naming the version, the soak of `staging`, 48h and the 20h it
+/// ran, its JSON waiting, and the exit is 0.
+#[test]
+fn follow_exits_0_where_a_channel_waits_alone() {
+    let host = Host::new();
+    let (index, _, _) = stable_soaking_on_beta(&host, "48h", 20 * 3_600);
+    let (code, printed) = host.run(&["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        printed.lines().any(|l| l
+            == format!(
+                "  stable waits for 0.1.0 ({index}): soak of staging for 48h, which ran 20h"
+            )),
+        "{printed}"
+    );
+    let (code, printed) = host.run(&["follow", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let waits = &printed["value"]["channels"][0]["value"];
+    assert_eq!(waits["after"], "waits", "{printed}");
+    assert_eq!(waits["version"], "0.1.0", "{printed}");
+    assert_eq!(waits["wanting"]["soak_time"], "48h", "{printed}");
+    assert_eq!(waits["ran"], 72_000, "{printed}");
+    assert!(promotions(
+        &host.fakes,
+        &ChannelId::new(None, ChannelName::new("stable"))
+    )
+    .is_empty());
+}
+
+/// `stable`'s line, waiting for 1.4.3 on a soak of `staging` for 48h that
+/// ran 20h, names each; one no report started says so.
+#[test]
+fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() {
+    let index = Digest::of(b"1.4.3's index");
+    let waits = |ran| {
+        Ok(crate::commands::follow::Followed::Reports(
+            timber_core::Follows {
+                channels: vec![(
+                    ChannelId::new(None, ChannelName::new("stable")),
+                    Ok(timber_core::After::Waits(timber_seams::Waits {
+                        version: Version::new("1.4.3"),
+                        index: index.clone(),
+                        wanting: soak_of_staging("48h"),
+                        ran,
+                    })),
+                )],
+            },
+        ))
+    };
+    let printed = |ran| {
+        let mut out = Vec::new();
+        crate::commands::follow::text(&mut out, &waits(ran)).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    assert_eq!(
+        printed(Some(72_000)),
+        format!("the reports:\n  stable waits for 1.4.3 ({index}): soak of staging for 48h, which ran 20h\n")
+    );
+    assert!(
+        printed(None).contains("soak of staging for 48h, which no report started"),
+        "{}",
+        printed(None)
+    );
 }
 
 #[test]
@@ -2599,6 +2800,8 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
                     kind: ClaimKind::Provenance,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![signer("laptop", &[ClaimKind::Provenance], &[])],
                     asked_of: AskedOf::Every,
                 },
@@ -2606,6 +2809,8 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
                     kind: ClaimKind::Verdict,
                     check: Some(Check::new("cli:test")),
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![signer("box", &[ClaimKind::Verdict], &["cli:test"])],
                     asked_of: AskedOf::Built,
                 },
@@ -2644,6 +2849,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             policy: PromotionPolicy::Auto,
             bound_to: None,
             after: vec![],
+            soak_time: None,
             prereleases: true,
             followers_see: vec![],
         },
@@ -2655,6 +2861,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             policy: PromotionPolicy::Manual,
             bound_to: Some(ChannelName::new("stable")),
             after: vec![],
+            soak_time: None,
             prereleases: false,
             followers_see: vec![],
         },
@@ -2841,6 +3048,8 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 kind: ClaimKind::Provenance,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![host_signer.clone()],
                 asked_of: AskedOf::Every,
             }],
@@ -3128,6 +3337,108 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     );
 }
 
+/// The line of `channel`'s claims `timber policy` prints.
+fn requires_line(printed: &str, channel: &str) -> String {
+    let lines: Vec<&str> = printed.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with(&format!("  {channel},")))
+        .unwrap_or_else(|| panic!("no line of {channel}: {printed}"));
+    lines[at + 1].to_string()
+}
+
+/// `stable`'s lines show a test of `e2e` on `staging` by `qa`, asked of
+/// built artifacts alone, then a soak of `staging` for 48h by `deployer`,
+/// each in its kind's words, and the JSON carries each suite,
+/// installation and soak time.
+#[test]
+fn policy_words_stables_suite_and_soak() {
+    let host = Host::new();
+    let qa = NamedSigner {
+        id: SignerId::new("qa"),
+        kinds: vec![ClaimKind::Test],
+        ..host_signer()
+    };
+    let deployer = NamedSigner {
+        id: SignerId::new("deployer"),
+        kinds: vec![ClaimKind::Report],
+        ..host_signer()
+    };
+    host.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: vec![
+                RequiredClaim {
+                    kind: ClaimKind::Test,
+                    check: None,
+                    installation: Some(InstallationName::new("staging")),
+                    suite: Some(timber_seams::Suite::new("e2e")),
+                    soak_time: None,
+                    signers: vec![qa],
+                    asked_of: AskedOf::Built,
+                },
+                RequiredClaim {
+                    kind: ClaimKind::Report,
+                    check: None,
+                    installation: Some(InstallationName::new("staging")),
+                    suite: None,
+                    soak_time: Some(timber_seams::SoakTime::parse("48h").unwrap()),
+                    signers: vec![deployer],
+                    asked_of: AskedOf::Every,
+                },
+            ],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![host_signer()],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    );
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        requires_line(&printed, "stable"),
+        "    requires test of e2e on staging by qa, of built artifacts alone, then soak of staging for 48h by deployer",
+        "{printed}"
+    );
+    let (code, json) = host.run(&["policy", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let claims = json["value"]["channels"]["value"]["in_force"]
+        .as_array()
+        .and_then(|channels| {
+            channels
+                .iter()
+                .find(|c| c["channel"]["name"] == "stable")
+                .map(|c| c["required"]["value"]["channel"]["claims"].clone())
+        })
+        .unwrap_or_else(|| panic!("no stable in {json}"));
+    assert_eq!(claims[0]["suite"], "e2e", "{json}");
+    assert_eq!(claims[0]["installation"], "staging", "{json}");
+    assert_eq!(claims[1]["soak_time"], "48h", "{json}");
+}
+
+/// `eu`, coming after `us` with no soak time, shows a report of `us` by
+/// the signers that may claim a report.
+#[test]
+fn policy_words_eus_report_of_us() {
+    let host = Host::new();
+    host.fakes
+        .policy
+        .require(Audience::Channel(stable()), by_the_host(None));
+    host.fakes.policy.after(
+        &ChannelId::new(None, ChannelName::new("eu")),
+        &[InstallationName::new("us")],
+        &[host_signer()],
+        moved_by_the_host(Some("stable")),
+    );
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        requires_line(&printed, "eu"),
+        "    requires report of us by host",
+        "{printed}"
+    );
+}
+
 #[test]
 fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_held_part() {
     let host = Host::new();
@@ -3137,6 +3448,7 @@ fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_
             policy: PromotionPolicy::Manual,
             bound_to: None,
             after: vec![],
+            soak_time: None,
             prereleases: false,
             followers_see: vec![],
         },
@@ -3373,20 +3685,43 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 
 /// The document of `store`, of `class`, with events 1 to `events` and a
 /// head at each of `heads`' sizes signed by its key, written as
-/// `<store>.json` in `folder`.
+/// `<store>.json` in `folder`. timber's store's events are each the start
+/// of an apply, as the store writes it, which carries no claim, so no step;
+/// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
-    use timber_core::export::{chain_of, Document, Event};
+    use crate::profiles::drive_store::drive::events::{v2, Event as Written};
+    use timber_core::export::{chain_of, Document, Event, TIMBER_STORE};
+    let written = |number: u64| -> (String, Value) {
+        if class != TIMBER_STORE {
+            return ("v1.Noted".into(), json!({ "n": number }));
+        }
+        let started = Written::from(v2::ApplyStarted {
+            at: "2026-12-03T12:34:56Z".into(),
+            by: v2::ApplyStartedBy::Cloud,
+            channel: v2::Channel("stable".into()),
+            component: v2::Component("lib".into()),
+            index: v2::Digest(Digest::of(b"an index").to_string()),
+            installation: v2::Installation("production".into()),
+            repository: v2::Repository("acme/app".into()),
+            try_: i64::try_from(number).unwrap(),
+            wait_until: "2026-12-03T12:34:56Z".into(),
+        });
+        (started.name().into(), started.args())
+    };
     let mut document = Document {
         store: store.into(),
         class: class.into(),
         events: (1..=events)
-            .map(|number| Event {
-                number,
-                parent: number - 1,
-                name: "v1.Noted".into(),
-                args: json!({ "n": number }),
-                client: "c1".into(),
-                session: "s1".into(),
+            .map(|number| {
+                let (name, args) = written(number);
+                Event {
+                    number,
+                    parent: number - 1,
+                    name,
+                    args,
+                    client: "c1".into(),
+                    session: "s1".into(),
+                }
             })
             .collect(),
         heads: Vec::new(),
@@ -4121,7 +4456,8 @@ fn in_ci(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
 }
 
 /// `host`, whose policy declares `cache-darwin`, run by `github-actions`,
-/// its Nix cache target naming the credential `cachix-boomdrive`.
+/// its Nix cache target naming the credential `cachix-boomdrive` in its
+/// `credentials`, for `CACHIX_AUTH_TOKEN`.
 fn with_cache_darwin(host: &mut Host) {
     let target = host.fakes.target(&TargetProfile::new("nix_cache"));
     target.credentials(&InstallationName::new("cache-darwin"), ["cachix-boomdrive"]);
@@ -4130,7 +4466,12 @@ fn with_cache_darwin(host: &mut Host) {
         in_ci(
             "cache-darwin",
             "nix_cache",
-            json!({ "cachix": "boomdrive", "credential": "cachix-boomdrive", "closures": ["set-aarch64-darwin"] }),
+            json!({
+                "cachix": "boomdrive",
+                "build": "packages",
+                "list": "set-aarch64-darwin",
+                "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
+            }),
         ),
     );
 }
@@ -4390,6 +4731,7 @@ fn init_actions_a_written_file_as_json() {
             "component": null,
             "name": "cache-darwin",
             "credentials": ["cachix-boomdrive"],
+            "job_token": [],
         }]),
         "{printed}"
     );

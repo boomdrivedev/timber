@@ -83,13 +83,13 @@ store SHALL keep its events across an opening.
 
 ### Requirement: A drive's store syncs while an account's host.toml names it
 
-Outside a GitHub Actions job, the store of a drive SHALL sync with its
-object while the `host.toml` of an account in flume's configuration
-folder names the drive, the first account in id order whose file reads
-and names it, and SHALL have no backend otherwise
+Outside a GitHub Actions job, a drive's store SHALL sync with its
+object while an account's `host.toml` in flume's configuration folder
+names the drive and lists the store `timber`, the first account in id
+order whose file reads and does, and SHALL have no backend otherwise
 (`a-store-syncs-with-its-object-while-host-toml-names-its-drive`). In a
-job, the store SHALL sync as the capability `ci-job-sync` says, and no
-`host.toml` SHALL be read. The drive `local` SHALL never sync.
+job, it SHALL sync as the capability `ci-job-sync` says, and read no
+`host.toml`. The drive `local` SHALL never sync.
 
 #### Scenario: A host with no host.toml
 
@@ -98,8 +98,13 @@ job, the store SHALL sync as the capability `ci-job-sync` says, and no
 
 #### Scenario: A host.toml that names the drive
 
-- **WHEN** an account's `host.toml` names the drive `d1` and the serving process leads `timber_d1`
+- **WHEN** an account's `host.toml` names the drive `d1` and lists the store `timber` among its stores, and the serving process leads `timber_d1`
 - **THEN** the store's backend is the cloud at that file's `cloud_origin`
+
+#### Scenario: A host.toml that names the drive and not the store
+
+- **WHEN** an account's `host.toml` names the drive `d1` and lists no store `timber` among its stores, and `timber_d1` is opened
+- **THEN** the store opens with no backend and opens no connection
 
 #### Scenario: A host.toml in a job
 
@@ -113,8 +118,9 @@ that a command asks of it, and sync it. Outside a GitHub Actions job, a
 command SHALL ask the serving process for each act on a store, and SHALL
 open the store alone, with no backend, for its own length, only where no
 serving process answers
-(`boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers`).
-In a job, a command SHALL hold the store as `ci-job-sync` says.
+(`boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers`),
+less any wait on a person. In a job, a command SHALL hold the store as
+`ci-job-sync` says.
 
 #### Scenario: Two commands and the serving process
 
@@ -131,12 +137,31 @@ In a job, a command SHALL hold the store as `ci-job-sync` says.
 - **WHEN** in a GitHub Actions job a serving process answers, and `timber status --drive d1` reads the chain of `beta`
 - **THEN** status does not ask the serving process, and opens `timber_d1` alone with the job's sync
 
+### Requirement: A command holds no store while it waits on a person
+
+Outside a job, before it waits on a person, a command SHALL let go of the
+store it holds alone and of its socket to the serving process, and its
+next act SHALL take a way to the store again as its first did: the
+serving process where it answers then, else the store alone
+(`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`).
+
+#### Scenario: A command that waits on a person
+
+- **WHEN** no serving process answers, `timber apply` holds `timber_local` alone, and its target's apply waits on the person at the terminal
+- **THEN** the apply lets the store go before the wait, a second command reads `timber_local` at once meanwhile, and the apply opens the store again to record its report
+
+#### Scenario: The serving process ends during the wait
+
+- **WHEN** `timber apply` asks the serving process, and the serving process ends idle while the apply waits on the person
+- **THEN** the apply's report is recorded through a way to the store taken after the wait
+
 ### Requirement: A command that opens the store alone waits its turn
 
 A command that opens a store alone SHALL wait up to 30 seconds for the
 store that another command holds, and then answer unreadable naming the
-store. Only a write to a drive that a `host.toml` names SHALL start the
-serving process, which then leads the store; a read SHALL start none.
+store. Only a write to a drive that a `host.toml` names, with the store
+`timber` among the drive's stores, SHALL start the serving process,
+which then leads the store; a read SHALL start none.
 
 #### Scenario: A store held past the wait
 
@@ -145,7 +170,7 @@ serving process, which then leads the store; a read SHALL start none.
 
 #### Scenario: A write to a synced drive
 
-- **WHEN** no serving process answers, an account's `host.toml` names `d1`, and a publish is recorded for `d1`
+- **WHEN** no serving process answers, an account's `host.toml` names `d1` and lists the store `timber` among its stores, and a publish is recorded for `d1`
 - **THEN** the serving process is started, and it records the publish and syncs `timber_d1`
 
 ### Requirement: Each publish is a Published event

@@ -68,6 +68,133 @@ fn a_release_keeps_the_commits_since_the_last_release_touching_its_paths() {
     assert_eq!(v.since[0].message.trim_end(), "fix: a bug");
 }
 
+/// A repository whose `lib` was released at 1.2.3 and then took the
+/// prerelease 1.2.4-pre.1 at a housekeeping commit on its paths, tagged
+/// there as its publish claims it; that commit.
+fn prereleased(fixture: &Fixture) -> (Repo, Revision) {
+    let repo = released(fixture);
+    let chore = repo.touch("chore: lib's build", &["crates/lib"]);
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!(v.name, "lib-v1.2.4-pre.1");
+    repo.tag(&v.name, &chore);
+    (repo, chore)
+}
+
+/// What `derived` says `lib` is unchanged since, and whether a commit
+/// since its last release touched it.
+fn unchanged(derived: Derived) -> (Option<(String, Revision)>, bool) {
+    match derived {
+        Derived::Unchanged {
+            component,
+            last,
+            touched,
+        } => {
+            assert_eq!(component.as_str(), "lib");
+            (last.map(|t| (t.name, t.revision)), touched)
+        }
+        Derived::Versioned(v) => panic!("lib was versioned {}", v.name),
+    }
+}
+
+/// A landing after a prerelease that changes none of the component's
+/// paths makes no version, and names the prerelease it is unchanged
+/// since; it never derives the prerelease's name again
+/// (a-components-paths-hold-every-file-its-release-is-built-from).
+#[test]
+fn a_landing_that_leaves_the_paths_as_the_newest_prerelease_holds_them_takes_no_version() {
+    let fixture = Fixture::new();
+    let (repo, chore) = prereleased(&fixture);
+    repo.touch("docs: the site", &["site"]);
+    assert_eq!(
+        unchanged(at_head(&repo, &lib())),
+        (Some(("lib-v1.2.4-pre.1".to_string(), chore)), true)
+    );
+}
+
+/// A change to the component's paths undone before the landing leaves
+/// them as the newest tag's revision holds them: no version.
+#[test]
+fn a_change_undone_since_the_newest_tag_takes_no_version() {
+    let fixture = Fixture::new();
+    let (repo, chore) = prereleased(&fixture);
+    repo.touch("chore: lib tries a build", &["crates/lib"]);
+    repo.commit(
+        "revert: lib tries a build",
+        &[("crates/lib/touched", "chore: lib's build")],
+    );
+    assert_eq!(
+        unchanged(at_head(&repo, &lib())),
+        (Some(("lib-v1.2.4-pre.1".to_string(), chore)), true)
+    );
+}
+
+/// A landing after a prerelease that changes the component's paths takes
+/// the next name, numbered by every commit since the last release.
+#[test]
+fn a_landing_that_changes_the_paths_after_a_prerelease_takes_the_next_name() {
+    let fixture = Fixture::new();
+    let (repo, chore) = prereleased(&fixture);
+    repo.touch("docs: the site", &["site"]);
+    let again = repo.touch("chore: lib again", &["crates/lib"]);
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!(
+        (v.name.as_str(), v.kind, v.claimed),
+        ("lib-v1.2.4-pre.2", Kind::Prerelease, false)
+    );
+    assert_eq!(since(&v), [again, chore]);
+}
+
+/// A landing after a release that changes none of the component's paths
+/// names the release it is unchanged since, and no commit since touched
+/// them.
+#[test]
+fn a_landing_after_a_release_that_leaves_the_paths_takes_no_version() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    let released_at = repo.head();
+    repo.touch("docs: the site", &["site"]);
+    assert_eq!(
+        unchanged(at_head(&repo, &lib())),
+        (Some(("lib-v1.2.3".to_string(), released_at)), false)
+    );
+}
+
+/// A repository whose `lib` was released at `version`, and whose next
+/// commit under `lib`'s paths is `message`: the version the given rule
+/// derives at that commit, the rule of a policy with no `[version]`.
+fn after(version: &str, message: &str) -> String {
+    let fixture = Fixture::new();
+    let repo = fixture.repo("repo");
+    let rev = repo.touch("feat: lib", &["crates/lib"]);
+    repo.tag(&format!("lib-v{version}"), &rev);
+    repo.touch(message, &["crates/lib"]);
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!(v.kind, Kind::Release);
+    v.version.as_str().to_string()
+}
+
+/// While the major version is 0, a breaking change bumps the minor
+/// version, from 0.0.x too, and no commit makes 1.0.0; from 1.0.0 it
+/// bumps the major version
+/// (a-breaking-change-bumps-the-minor-version-while-the-major-is-0).
+#[test]
+fn a_breaking_change_bumps_the_minor_version_while_the_major_is_0() {
+    assert_eq!(after("0.137.0", "feat!: a call that breaks"), "0.138.0");
+    assert_eq!(after("0.0.4", "refactor!: drop the old call"), "0.1.0");
+    assert_eq!(after("0.9.3", "fix!: a bug that breaks"), "0.10.0");
+    assert_eq!(after("1.0.1", "feat!: a call that breaks"), "2.0.0");
+}
+
+/// While the major version is 0, a feature bumps the minor version and a
+/// fix alone the patch version, as they do from 1.0.0
+/// (a-breaking-change-bumps-the-minor-version-while-the-major-is-0).
+#[test]
+fn a_feature_bumps_the_minor_version_and_a_fix_the_patch_while_the_major_is_0() {
+    assert_eq!(after("0.137.0", "feat: a call"), "0.138.0");
+    assert_eq!(after("0.0.4", "feat: a call"), "0.1.0");
+    assert_eq!(after("0.137.0", "fix: a bug"), "0.137.1");
+}
+
 #[test]
 fn a_tag_another_publisher_claimed_is_the_last_release() {
     let fixture = Fixture::new();
@@ -171,6 +298,12 @@ struct Expected {
     version: Option<(Version, Kind)>,
     /// The last release tag's name.
     last: Option<String>,
+    /// Where the component gets no new version, the tag whose revision
+    /// the head leaves its paths as: the last release where no commit
+    /// since it touched them, else the newest tag below the head.
+    unchanged_since: Option<String>,
+    /// Whether a commit since the last release touched `lib`'s paths.
+    touched: bool,
     /// The revisions of the commits the version is derived from.
     since: Vec<Revision>,
     /// Whether a tag of `lib` at the revision gives the version.
@@ -182,9 +315,13 @@ struct Expected {
 /// release, and the commits since it under `lib`'s paths are what the
 /// version is derived from; a tag of `lib` at the head is the version
 /// itself, a release over a prerelease; else no such commit is no
-/// version, a feature, a fix or a breaking change bumps the last release
-/// (or takes the initial version), and anything else is a prerelease of
-/// the next patch numbered by how many commits there are.
+/// version, nor is a head with no commit under `lib`'s paths since the
+/// highest tag below it, a release or a prerelease, whose revision then
+/// holds them as the head does; else a feature, a fix or a breaking
+/// change bumps the last release (or takes the initial version), a
+/// breaking change the minor version while the major is 0, and anything
+/// else is a prerelease of the next patch numbered by how many commits
+/// there are.
 fn expected(
     steps: &[Step],
     revisions: &[Revision],
@@ -201,18 +338,23 @@ fn expected(
     let subjects: Vec<Subject> = since.iter().map(|i| steps[*i - 1].subject).collect();
     let here = || tags.iter().filter(|t| t.2 == head);
     let held = highest(&mut here().filter(|t| t.1.pre.is_empty())).or(highest(&mut here()));
+    let newest = highest(&mut tags.iter().filter(|t| t.2 < head));
+    let same_as_newest = newest
+        .as_ref()
+        .filter(|t| !(t.2 + 1..=head).any(|i| steps[i - 1].lib));
 
     let version = match (&held, &last) {
         (Some((_, v, _)), _) if v.pre.is_empty() => Some((v.clone(), Kind::Release)),
         (Some((_, v, _)), _) => Some((v.clone(), Kind::Prerelease)),
-        _ if subjects.is_empty() => None,
+        _ if subjects.is_empty() || same_as_newest.is_some() => None,
         (None, None) if subjects.iter().any(|s| s.releases()) => {
             Some((rule.initial.clone(), Kind::Release))
         }
         (None, Some((_, l, _))) if subjects.iter().any(|s| s.releases()) => {
-            let bumped = if subjects.iter().any(|s| matches!(s, Subject::Breaking)) {
+            let breaking = subjects.iter().any(|s| matches!(s, Subject::Breaking));
+            let bumped = if breaking && l.major > 0 {
                 Version::new(l.major + 1, 0, 0)
-            } else if subjects.iter().any(|s| matches!(s, Subject::Feature)) {
+            } else if breaking || subjects.iter().any(|s| matches!(s, Subject::Feature)) {
                 Version::new(l.major, l.minor + 1, 0)
             } else {
                 Version::new(l.major, l.minor, l.patch + 1)
@@ -229,8 +371,15 @@ fn expected(
             Some((next, Kind::Prerelease))
         }
     };
+    let unchanged_since = match (&version, subjects.is_empty()) {
+        (Some(_), _) => None,
+        (None, true) => last.as_ref().map(|t| t.0.clone()),
+        (None, false) => same_as_newest.map(|t| t.0.clone()),
+    };
     Expected {
         version,
+        unchanged_since,
+        touched: !subjects.is_empty(),
         last: last.map(|t| t.0),
         since: since.iter().map(|i| revisions[*i].clone()).collect(),
         claimed: held.is_some(),
@@ -323,9 +472,10 @@ proptest! {
             let reached: Vec<_> = tags.iter().filter(|t| t.2 <= head).cloned().collect();
             let rule_gives = expected(&steps[..head], &revisions[..=head], &reached, &rule);
             match (derived, rule_gives.version) {
-                (Derived::Unchanged { component, last }, None) => {
+                (Derived::Unchanged { component, last, touched }, None) => {
                     prop_assert_eq!(component.as_str(), "lib");
-                    prop_assert_eq!(last.map(|t| t.name), rule_gives.last);
+                    prop_assert_eq!(last.map(|t| t.name), rule_gives.unchanged_since);
+                    prop_assert_eq!(touched, rule_gives.touched);
                 }
                 (Derived::Versioned(v), Some((version, kind))) => {
                     prop_assert_eq!(v.component.as_str(), "lib");

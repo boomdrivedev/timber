@@ -196,6 +196,30 @@ impl History {
             .collect())
     }
 
+    /// Whether a file that `paths` hold differs between the trees of
+    /// `from` and `to`, added, removed or changed, matched as
+    /// [`paths_hold`] matches a path: the test of whether a landing
+    /// changed a component since the revision of its newest tag
+    /// (a-components-paths-hold-every-file-its-release-is-built-from).
+    /// Unreadable with git's words where either tree cannot be read.
+    pub fn changes(&self, from: &Revision, to: &Revision, paths: &[String]) -> SeamResult<bool> {
+        let holds = paths_hold(paths)?;
+        let what = format!("the files that changed from {from} to {to}");
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
+        let before = self.commit(from)?.tree().map_err(unreadable)?;
+        let after = self.commit(to)?.tree().map_err(unreadable)?;
+        let diff = self
+            .git
+            .diff_tree_to_tree(Some(&before), Some(&after), None)
+            .map_err(unreadable)?;
+        Ok(diff.deltas().any(|delta| {
+            [delta.old_file().path(), delta.new_file().path()]
+                .into_iter()
+                .flatten()
+                .any(|path| holds(&path.to_string_lossy()))
+        }))
+    }
+
     /// The message of the commit `revision` names, as written, read from
     /// the local history alone and never a remote; absent naming the
     /// revision when the history holds no such commit

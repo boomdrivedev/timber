@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/asking-that-is-no-list-of-strings.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names asking.job, which is no list of strings, and asking holds terminal, the arguments {{asking}} stands for where timber runs in a terminal, and job, those where it runs with none, as in a job, each a list of strings

@@ -1,0 +1,5 @@
+# A setting named as asking, which timber gives an apply's runs.
+apply = [["tool", "deploy", "{{asking}}"]]
+
+[settings]
+asking = {}

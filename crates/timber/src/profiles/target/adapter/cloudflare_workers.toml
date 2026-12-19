@@ -1,0 +1,57 @@
+# timber's own cloudflare_workers adapter: a site deployed to a Worker
+# with static files and no script, at the version's revision, from the
+# site's folder, where its lockfile and its Wrangler configuration are
+# (timber-ships-an-adapter-for-each-place-a-site-is-served). The apply
+# installs the site's packages from the lockfile, so wrangler is the
+# version the lockfile fixes; unpacks the version's archive into a folder
+# of the operation's own; and deploys it with the version as the tag and
+# the index as the message. The configuration names the Worker and each
+# of its custom domains. No run reads the host's own Cloudflare or
+# Wrangler settings, and the token is handed by value in the variable the
+# installation names (timber-keeps-no-credential).
+#
+# It names no read: wrangler keeps the index as the deployed version's
+# message, which it answers only by the version's id, a second call that
+# a read's runs cannot make from the first's answer.
+
+[adapters.cloudflare_workers]
+at_revision = true
+folder = "{{folder}}"
+credentials = "value"
+drop = ["CLOUDFLARE_*", "CF_*", "WRANGLER_*"]
+env = { XDG_CONFIG_HOME = "{{scratch}}/config", WRANGLER_SEND_METRICS = "false" }
+apply = [
+  [
+    "bun",
+    "install",
+    "--frozen-lockfile",
+  ],
+  [
+    "mkdir",
+    "{{scratch}}/site",
+  ],
+  [
+    "tar",
+    "-xzf",
+    "{{files}}/{{archive}}",
+    "-C",
+    "{{scratch}}/site",
+  ],
+  [
+    "bun",
+    "x",
+    "--bun",
+    "wrangler",
+    "deploy",
+    "--assets",
+    "{{scratch}}/site",
+    "--tag",
+    "{{version}}",
+    "--message",
+    "{{index}}",
+  ],
+]
+
+[adapters.cloudflare_workers.settings]
+folder = { default = "." }
+archive = { default = "{{component}}.tar.gz" }

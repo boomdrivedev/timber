@@ -5,7 +5,10 @@
 //! on github.com no one uses, and `<token file>` a file holding only a
 //! token that may write its contents, which a person makes. The `gh` is
 //! the one the tree pins, `TIMBER_TOOLS_GH_CLI`, never the `gh` on a
-//! person's path.
+//! person's path: the target is the adapter over timber's own
+//! `github_release` definition with each run's program that `gh`, read
+//! as a host's definition is read, in the clone
+//! (timbers-binary-tests-key-each-program-by-its-store-path).
 //!
 //! Each test clones the repository into its own directory with the host's
 //! own git credential, and publishes five versions, A to E, of one
@@ -54,8 +57,9 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber::bindings::Credentials;
 use timber::profiles::projection::file::FileProjection;
+use timber::profiles::target::adapter::{self, definition, Adapter};
 use timber::profiles::target::file_artifact::{self, Words};
-use timber::profiles::target::github_release::{self, GithubRelease};
+use timber::profiles::target::{github_release, Reaching};
 use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
 use timber_core::{publish, Ask, History, Published};
@@ -224,7 +228,7 @@ struct Proof {
     branch: String,
     versions: [Made; 5],
     store: Aliased,
-    target: GithubRelease,
+    target: Adapter,
     /// The versions the group's rig hands out in turn, A first.
     handed: Cell<usize>,
 }
@@ -285,13 +289,16 @@ impl Proof {
                 (NO_TOKEN.to_string(), dir.path().join("no-token")),
             ]),
         };
-        let target = GithubRelease::with_program(
-            Box::new(timber_fakes::OneStore(store.clone())),
-            Box::new(timber_fakes::FakeDriveStore::new()),
-            Box::new(store.clone()),
+        let target = Adapter::new(
+            hosts_definition(&gh, &credentials.file),
+            &clone,
             Ok(setting.repository.clone()),
+            Reaching {
+                stores: Box::new(timber_fakes::OneStore(store.clone())),
+                drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
+                store: Box::new(store.clone()),
+            },
             &credentials,
-            gh,
         );
         Proof {
             dir,
@@ -431,7 +438,7 @@ impl Proof {
             index,
             version,
             tag,
-            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            Source::new(Seam::Store, timber_fakes::PROFILE),
         );
         let notes = notes(&fakes.store, &verified);
         Made {
@@ -704,9 +711,35 @@ impl Proof {
     }
 }
 
+/// timber's own `github_release` definition with each run's program
+/// `gh`, read through the one reader as the host's bindings file `file`
+/// writes it.
+fn hosts_definition(gh: &Path, file: &Path) -> definition::Definition {
+    let mut written: toml::Table = toml::from_str(adapter::github_release::DEFINITION).unwrap();
+    let own = written
+        .get_mut("adapters")
+        .and_then(|adapters| adapters.get_mut(adapter::github_release::NAME))
+        .and_then(toml::Value::as_table_mut)
+        .expect("timber's own definition holds [adapters.github_release]");
+    let runs = own
+        .get_mut("runs")
+        .and_then(toml::Value::as_table_mut)
+        .expect("timber's own definition names its runs");
+    for (_, run) in runs.iter_mut() {
+        let run = run.as_array_mut().expect("a run is a list");
+        run[0] = toml::Value::String(gh.display().to_string());
+    }
+    definition::read(
+        own,
+        adapter::github_release::NAME,
+        &file.display().to_string(),
+    )
+    .unwrap()
+}
+
 /// The notes `verified`'s index names, as the store holds them.
 fn notes(store: &FakeStore, verified: &Verified) -> String {
-    let source = GithubRelease::source();
+    let source = github_release::source();
     let words = Words {
         file: "notes",
         carries: "notes",
@@ -827,7 +860,7 @@ impl TargetRig for GithubRig {
             digest.clone(),
             version.version().clone(),
             version.tag(),
-            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            Source::new(Seam::Store, timber_fakes::PROFILE),
         )
     }
 

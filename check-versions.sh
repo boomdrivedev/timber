@@ -18,17 +18,19 @@
 # - a workflow line, but a comment, that runs `git tag` but to list tags,
 #   pushes a `refs/tags/` ref or a tag, runs `gh release` or names
 #   `set-version`;
-# - a build job of ci.yml that runs no `nix build .#default`, matches no
-#   `timber --version` to `timber revision $(git rev-parse HEAD), built by `,
-#   or runs a `nix eval` of the package's version;
-# - a conventional job of ci.yml whose range starts at no
+# - a task nix:build, in nix/moon.yml, that runs no `nix build .#default`,
+#   matches no `timber --version` to
+#   `timber revision $(git rev-parse HEAD), built by `, or runs a
+#   `nix eval` of the package's version; main's gate requires it, which
+#   root:release holds;
+# - a task root:commits, in moon.yml, whose range starts at no
 #   `git tag --list 'v*' --sort=-v:refname`, or that runs `git describe`.
 #
 # Cargo.lock's 0.0.0 for each crate is cargo's record of a crate of no
 # version, which names no release, and is not read.
 # boomdrivedev/flume's check-versions.sh at af6fa276, for timber's files,
-# with the checks of ci.yml's build and conventional jobs.
-# shellcheck disable=SC2016 # the workflow's lines, read as written.
+# with the checks of nix:build and root:commits.
+# shellcheck disable=SC2016 # the tasks' lines, read as written.
 set -u
 root=${1:-$(cd "$(dirname "$0")" && pwd)}
 cd "$root" || exit 2
@@ -125,44 +127,49 @@ for workflow in .github/workflows/*; do
   [ -f "$workflow" ] && report "$(releases "$workflow")"
 done
 
-# CI's build job holds main's binary to the commit it built, and its
-# conventional job checks the commits since the newest tag by version.
-# Each job of ci.yml is read as its lines from `  <job>:` to the next
-# job's, its comments left out.
-ci=.github/workflows/ci.yml
-if [ -f "$ci" ]; then
-  job() {
-    awk -v job="  $1:" '
-      $0 == job { inside = 1; next }
-      inside && /^  [A-Za-z0-9_-]+:$/ { exit }
-      inside && !/^ *#/ { print }
-    ' "$ci"
-  }
-  # The job $1 has a line that holds the text $2; else the finding $3.
-  names() {
-    job "$1" | grep -Fq -- "$2" || report "$ci: the $1 job $3: no line holds $2"
-  }
+# nix:build holds the flake's binary to the commit it built, and
+# root:commits checks the commits since the newest tag by version. Each
+# task is read as its lines from `  <task>:` to the next task's, in the
+# moon.yml of its project, its comments left out.
+# The lines of the task $2 of the moon file $1.
+task() {
+  awk -v task="  $2:" '
+    $0 == task { inside = 1; next }
+    inside && /^  [A-Za-z0-9_-]+:$/ { exit }
+    inside && /^[^ ]/ { exit }
+    inside && !/^ *#/ { print }
+  ' "$1"
+}
+# The task $2 of the moon file $1 has a line that holds the text $3; else
+# the finding $4.
+names() {
+  task "$1" "$2" | grep -Fq -- "$3" || report "$1: the $2 task $4: no line holds $3"
+}
+# Each line of the task $2 of the moon file $1 that matches the awk
+# pattern $3, said as the finding $4.
+holds() {
+  report "$(task "$1" "$2" | awk -v file="$1" -v task="$2" -v what="$4" "$3"' {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      print file ": the " task " task " what ": " line
+    }')"
+}
 
-  names build 'nix build .#default' "builds no package of the flake's"
-  names build '"timber revision $(git rev-parse HEAD), built by "*)' \
+if [ -f nix/moon.yml ]; then
+  names nix/moon.yml build 'nix build .#default' "builds no package of the flake's"
+  names nix/moon.yml build '"timber revision $(git rev-parse HEAD), built by "*)' \
     "holds timber --version to no revision at the commit built"
-  report "$(job build | awk -v file="$ci" '
-    /nix[ \t]+eval/ && /\.version/ {
-      line = $0
-      sub(/^[ \t]+/, "", line)
-      print file ": the build job reads the package'"'"'s version: " line ": the package names none"
-    }
-  ')"
+  holds nix/moon.yml build '/nix[ \t]+eval/ && /\.version/' "reads the package's version, which names none"
+else
+  report "nix/moon.yml: there is none, so no task builds the flake's package"
+fi
 
-  names conventional "git tag --list 'v*' --sort=-v:refname" \
+if [ -f moon.yml ]; then
+  names moon.yml commits "git tag --list 'v*' --sort=-v:refname" \
     "starts its range at no newest v* tag by version"
-  report "$(job conventional | awk -v file="$ci" '
-    /git[ \t]+describe/ {
-      line = $0
-      sub(/^[ \t]+/, "", line)
-      print file ": the conventional job runs git describe: " line ": its range starts at the newest v* tag by version"
-    }
-  ')"
+  holds moon.yml commits '/git[ \t]+describe/' "runs git describe, where its range starts at the newest v* tag by version"
+else
+  report "moon.yml: there is none, so no task checks the commits"
 fi
 
 [ "$found" -eq 0 ] || exit 1

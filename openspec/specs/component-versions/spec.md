@@ -47,13 +47,40 @@ paths SHALL not version it (22, 123).
 - **WHEN** a second component has a later tag under its own prefix
 - **THEN** the first component's version is derived from its own prefix's tags alone
 
+### Requirement: A landing that leaves a component as its newest tag holds it makes no version
+
+When commits since a component's last release tag touch its paths, and
+the landed revision holds every file its paths match as the revision of
+its newest tag holds it, the component SHALL get no version, derived
+unchanged since that tag: the highest by precedence of its tags below
+the landed revision, a release or a prerelease. No name a tag holds is
+derived again at another revision
+(`a-components-paths-hold-every-file-its-release-is-built-from`).
+
+#### Scenario: A landing after a prerelease that changes none of its paths
+
+- **WHEN** a component's last release tag is at 1.2.3, its newest tag is the prerelease 1.2.4-pre.1, and the one commit after it touches another component's paths alone
+- **THEN** the component gets no version, derived unchanged since 1.2.4-pre.1
+
+#### Scenario: A change undone before the landing
+
+- **WHEN** a commit after a component's newest tag changes a file under its paths, and a later commit restores the file
+- **THEN** the component gets no version, derived unchanged since that tag
+
+#### Scenario: A landing after a prerelease that changes its paths
+
+- **WHEN** a component's last release tag is at 1.2.3, its newest tag is the prerelease 1.2.4-pre.1, and a housekeeping commit after it touches its paths
+- **THEN** the version is the prerelease 1.2.4-pre.2, numbered by both commits since the last release tag
+
 ### Requirement: A feature or a fix makes a release, anything else a prerelease
 
 When a commit the rule runs over is a feature, a fix or a breaking
-change, the version SHALL be a release, numbered by the conventional
-bump from the last release tag. Otherwise it SHALL be a prerelease of
-the next patch, numbered by how many of the component's commits
-follow the last release tag (section 9, 21).
+change, the version SHALL be a release, bumped from the last release
+tag: while its major version is 0 as "While the major version is 0, a
+breaking change bumps the minor version" says, and from 1.0.0 by
+git-cliff's conventional bump. Otherwise it SHALL be a prerelease of the
+next patch, numbered by how many of the component's commits follow the
+last release tag (section 9, 21).
 
 #### Scenario: A feature since the last release
 
@@ -101,14 +128,21 @@ revision derives the version the first claimed (18, 21).
 ### Requirement: A publish versions the components a landing touched
 
 The core SHALL answer, for a landed revision, every component a commit
-since that component's last release tag touched. A commit under a path
-two components name SHALL version both, and a component no such commit
-touched SHALL get no version, index or move (124, S15).
+since that component's last release tag touched: its version, or
+unchanged since its newest tag where the landing leaves its paths as
+that tag's revision holds them. A commit under a path two components
+name SHALL touch both, and a component no such commit touched SHALL get
+no version, index or move (124, S15).
 
 #### Scenario: A landing that touches one component
 
 - **WHEN** a repository declares two components and the commits since their last tags touch only the first's paths
 - **THEN** only the first component is answered, its version derived from its own tags under its own prefix, and the second gets no version
+
+#### Scenario: A touched component unchanged since its newest tag
+
+- **WHEN** a repository declares two components, the first took a prerelease since its last release tag, and the one commit after that prerelease touches only the second's paths
+- **THEN** both components are answered: the first unchanged since its prerelease, and the second with its version
 
 #### Scenario: A path two components name
 
@@ -217,3 +251,31 @@ declares none (125, C.1).
 
 - **WHEN** a policy file declares components named `Lib` and `lib`
 - **THEN** reading the policy file is refused naming both components
+
+### Requirement: While the major version is 0, a breaking change bumps the minor version
+
+While a component's last release tag has the major version 0, a feature
+or a breaking change since it SHALL bump the minor version, and a fix
+alone the patch version, whatever the policy's `[version]` says or
+leaves out. No commit SHALL make the version 1.0.0, a person's act
+(`a-breaking-change-bumps-the-minor-version-while-the-major-is-0@994d8597522f`).
+
+#### Scenario: A breaking change at 0.137.0
+
+- **WHEN** a component's last release tag is at 0.137.0, its policy holds no `[version]` table, and a `feat!:` commit touching its paths follows
+- **THEN** the version is 0.138.0 ("a_breaking_change_bumps_the_minor_version_while_the_major_is_0" in `crates/timber-core/tests/core/version.rs`)
+
+#### Scenario: A breaking change at 0.0.4
+
+- **WHEN** a component's last release tag is at 0.0.4 and a `refactor!:` commit touching its paths follows
+- **THEN** the version is 0.1.0
+
+#### Scenario: A feature and a fix at 0.137.0
+
+- **WHEN** a component's last release tag is at 0.137.0 and a feature commit touching its paths follows, or a fix alone
+- **THEN** the version is 0.138.0 after the feature, and 0.137.1 after the fix
+
+#### Scenario: A breaking change at 1.0.1
+
+- **WHEN** a component's last release tag is at 1.0.1 and a `feat!:` commit touching its paths follows
+- **THEN** the version is 2.0.0, by git-cliff's conventional bump

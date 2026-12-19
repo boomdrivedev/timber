@@ -229,18 +229,20 @@ publishes under its own path in it. In a GitHub Actions job, every
 drive but `local` is an account's: publish, rebuild, push,
 `push --left` and prune reach the drive's store before anything else,
 trading the job's identity for the drive's sync token, and bind the
-registry the cloud's answer to that trade names, the drive's whole path
-in the account's registry, `<host>/<path>`, such as
-`registry.timber.dev/acme/shop`. They bind it as `[store] registry`
-binds a registry, for the checkout's repository, and never read the
+registry the cloud's answer to that trade names. The answer names the
+account's registry, `name`, such as `ghcr.io/acme-inc`, the drive's
+`path` in it, such as `shop`, and whether the registry is the cloud's
+own, `hosted`. Each command binds `<name>/<path>`, such as
+`ghcr.io/acme-inc/shop`, whatever `hosted` says, as `[store] registry`
+binds a registry, for the checkout's repository, and never reads the
 file's `[store]`. Where the account names no registry, each of them is
 refused naming the drive and the account's setting, a refused publish
 recorded, and nothing is built or written. Where the cloud's answer
-names none, as a cloud from before accounts named one answers, each is
-unreadable naming the cloud. An attached host's sign-in names no
-registry yet, so outside a job these commands are unreadable for an
-account's drive, naming it and the host's sign-in, and nothing is
-opened.
+names none, or names a registry in another form, each is unreadable
+naming the cloud, and the value where it named one. An attached host's
+sign-in names no registry yet, so outside a job these commands are
+unreadable for an account's drive, naming it and the host's sign-in,
+and nothing is opened.
 
 timber reads no registry variable: no setting of the process names a
 store, `TIMBER_REGISTRY` among them. A job's registry is its trade's

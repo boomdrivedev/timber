@@ -18,7 +18,7 @@ its `live` module by a moon task of its project tagged `check-tools`
 #### Scenario: A landing to a bolt
 
 - **WHEN** a unit is submitted to a bolt
-- **THEN** the gate runs only the tasks tagged `check-static` that the unit affects, and no task tagged `check-tools`, `check-ecr` or `check-kms`
+- **THEN** the gate runs only the tasks tagged `check-static` or `check-fast` that the unit affects, and no task tagged `check-tools`, `check-ecr` or `check-kms`
 
 #### Scenario: The fast layer alone
 
@@ -105,23 +105,23 @@ either (64, core.21).
 - **WHEN** the GHCR check runs
 - **THEN** it writes under the repository `env.TIMBER_TOOLS_GHCR` names and nowhere else, with the credential the host's Docker configuration gives for `ghcr.io`, and no file the tree tracks names either
 
-### Requirement: The workflow identity's check runs in a job dispatched by hand
+### Requirement: The workflow identity's check runs by hand in a job that holds an identity token
 
 `cli:keyless`, tagged `check-keyless`, SHALL run the workflow identity
 signer's group against Sigstore's public-good instance with the job's
-own ID token, in a GitHub Actions job that a person dispatches by hand
-and that holds the `id-token: write` permission (core.38). Run where
-the job gives no ID token, it SHALL fail naming the setting it needs,
-and pass nothing it did not run. No gate SHALL run it.
+own ID token, by hand, in a GitHub Actions job that holds
+`id-token: write` and installs no Nix (core.38). No workflow of timber's
+and no gate SHALL run it. Where the job gives no ID token, it SHALL fail
+naming the setting it needs.
 
 #### Scenario: The check in its job
 
-- **WHEN** a person dispatches the workflow `keyless` on timber's repository
-- **THEN** its one job runs `moon run cli:keyless` with the `id-token: write` permission, and the signer group passes signing as that job's workflow identity
+- **WHEN** a person runs `moon run cli:keyless` in a GitHub Actions job that holds `id-token: write`, with Rust from `rust-toolchain.toml` and moon from `.prototools`
+- **THEN** the signer group passes signing as that job's workflow identity, and `.github/workflows/` of timber's repository holds no workflow that runs it
 
 #### Scenario: The check on a host
 
-- **WHEN** `moon run cli:keyless` runs on a host whose environment names no ID token request
+- **WHEN** `moon run cli:keyless` runs on a host whose variables name no ID token request
 - **THEN** it fails naming `ACTIONS_ID_TOKEN_REQUEST_URL`, and passes nothing it did not run
 
 #### Scenario: The gate runs no keyless check

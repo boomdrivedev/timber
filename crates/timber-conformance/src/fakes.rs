@@ -19,8 +19,8 @@ use timber_seams::{
     Installation, InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output,
     OutputName, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
     Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Signature,
-    SignedOver, Signer, SignerId, Source, Store, Target, TargetProfile, Upstream, Verdict,
-    Verified, Version, IN_TOTO,
+    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream,
+    Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -181,12 +181,27 @@ impl BuildRig for FakeBuildRig {
         at
     }
 
+    /// Ensure alone faulted: the fake's other operations run no tool.
     fn unreachable(&self) -> String {
         let build = &self.fakes.build;
-        unreachable(
-            |op, f, t| build.fault(op, f, t),
-            &[BuildOp::Ensure, BuildOp::Report, BuildOp::Left],
-        )
+        unreachable(|op, f, t| build.fault(op, f, t), &[BuildOp::Ensure])
+    }
+
+    /// The output scripted made at the revision, a pass, as `revision`
+    /// scripts it; the second host is the rig's own fake build, so its
+    /// entry is where the rig's host finds it.
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+        let build = BuildId::new(format!("{output}@{}", &revision.as_str()[32..]));
+        self.second.made(
+            revision,
+            output,
+            Report {
+                build: build.clone(),
+                outcome: Outcome::Pass,
+                files: vec![format!("dist/{output}")],
+            },
+        );
+        build
     }
 
     /// The fake runs no task, so it is handed each output's own name.
@@ -639,6 +654,7 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::Declarations,
                 PolicyOp::SignedOver,
                 PolicyOp::FirstCounted,
+                PolicyOp::WorkflowAction,
             ],
         )
     }
@@ -700,6 +716,8 @@ impl PolicyRig for FakePolicyRig {
                     kind: ClaimKind::Fetch,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: signers[..1].to_vec(),
                     asked_of: AskedOf::Every,
                 }],
@@ -720,6 +738,44 @@ impl PolicyRig for FakePolicyRig {
         ];
         self.policy.signers_at(&at, &signers);
         (at, signers)
+    }
+
+    /// `second`'s channel scripted coming after `first`, bound to
+    /// `stable` and soaking for `soak_time`, its soaks by `reporters`; and
+    /// `stable` held, requiring nothing. The fake keeps them for every
+    /// revision, the rig being new for each scenario.
+    fn soaking(
+        &self,
+        first: &InstallationName,
+        second: &InstallationName,
+        soak_time: &SoakTime,
+        reporters: &[NamedSigner],
+    ) -> Revision {
+        let at = revision(&self.revisions);
+        let stable = ChannelName::new("stable");
+        self.policy.require_at(
+            &at,
+            Audience::Channel(ChannelId::new(None, stable.clone())),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        );
+        self.policy.after_soaking(
+            &ChannelId::new(None, ChannelName::new(second.as_str())),
+            std::slice::from_ref(first),
+            soak_time,
+            reporters,
+            Required::Channel {
+                claims: vec![],
+                bound_to: Some(stable),
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        );
+        at
     }
 }
 

@@ -51,6 +51,8 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
         kind,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -1372,4 +1374,101 @@ fn a_recorded_store_that_serves_no_head_refuses_the_apply_and_asks_the_target_no
     let [refusal] = <[_; 1]>::try_from(refusals).unwrap();
     assert_eq!(refusal.act, timber_seams::Act::Apply);
     assert_eq!(refusal.index, Some(second));
+}
+
+/// The drive store, keeping in `seen` each time it is let go, with what
+/// the target was asked by then, and each report recorded.
+struct LettingGo {
+    store: timber_fakes::FakeDriveStore,
+    target: FakeTarget,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl DriveStore for LettingGo {
+    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
+        self.store.append(c, p, d)
+    }
+    fn chain(&self, c: &ChannelId) -> SeamResult<timber_seams::Chain> {
+        self.store.chain(c)
+    }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        if matches!(r, timber_seams::Record::Report(_)) {
+            self.seen.lock().unwrap().push("report recorded".into());
+        }
+        self.store.record(r)
+    }
+    fn published(&self, c: Option<&ComponentName>) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.store.published(c)
+    }
+    fn reports(
+        &self,
+        i: &InstallationName,
+        c: &ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.store.reports(i, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.store.refusals()
+    }
+    fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
+        self.store.policies()
+    }
+    fn signed_policies(&self) -> SeamResult<timber_seams::HeldSignedPolicies> {
+        self.store.signed_policies()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.store.sync()
+    }
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.store.read()
+    }
+    fn let_go(&self) {
+        let asked = ops(&self.target);
+        self.seen
+            .lock()
+            .unwrap()
+            .push(format!("let go, the target asked {asked:?}"));
+    }
+}
+
+// Requirement: Apply lets the drive store go while the target applies
+
+/// The target's apply may wait on a person, so the drive store is let go
+/// once every check has read it and before the target is handed the
+/// version, and the report is recorded after, the drive store opened again;
+/// where nothing is applied, nothing is let go
+/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+#[test]
+fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_after() {
+    let Applying { world, target, .. } = applying();
+    let seen = std::sync::Arc::default();
+    let mut seams = world.fakes.seams();
+    seams.drive_store = Box::new(LettingGo {
+        store: world.fakes.drive_store.clone(),
+        target: target.clone(),
+        seen: std::sync::Arc::clone(&seen),
+    });
+    let applied = applied_over(&world, &seams, &ask()).unwrap();
+    assert!(applied.applied, "{applied:?}");
+    assert!(applied.report.is_ok(), "{applied:?}");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            format!(
+                "let go, the target asked {:?}",
+                [TargetOp::Desired, TargetOp::Current]
+            ),
+            "report recorded".to_string(),
+        ]
+    );
+    assert!(ops(&target).contains(&TargetOp::Apply));
+
+    seen.lock().unwrap().clear();
+    let again = applied_over(&world, &seams, &ask()).unwrap();
+    assert!(!again.applied, "{again:?}");
+    assert!(
+        !seen.lock().unwrap().iter().any(|s| s.starts_with("let go")),
+        "an apply that applied nothing let its store go: {:?}",
+        seen.lock().unwrap()
+    );
 }

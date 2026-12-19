@@ -47,6 +47,7 @@ mod landing_branch;
 mod landing_sluice;
 mod laptop;
 mod nix_cache;
+mod nix_cache_script;
 mod npm_projection;
 mod npm_served;
 mod policy_file;
@@ -54,6 +55,7 @@ mod policy_signed;
 mod pool_run_publish;
 mod promote;
 mod prune;
+mod publish_no_outputs;
 mod push_after_landing;
 mod registry_store;
 mod serve;
@@ -61,18 +63,21 @@ mod shared_history;
 mod status_across_machines;
 mod surfaces;
 
-/// The runs against a service of a person or a vendor: each refuses to
-/// run, naming the setting, on a host that names none, and each runs by
-/// hand under a tag of its own, filtered to its module, in no gate
+/// The runs against a service of a person or a vendor, and what those on
+/// GitHub share, `github`: each run refuses to run, naming the setting, on
+/// a host that names none, and each runs by hand under a tag of its own,
+/// filtered to its module, in no gate
 /// (no-gate-check-needs-a-persons-sign-in).
 mod live {
     mod actions_workflow;
     mod cachix;
     mod dash0;
+    mod github;
     mod github_release;
     mod keyless_instance;
     mod kms_account;
     mod nix_fleet_push;
     mod registry_ecr;
     mod registry_ghcr;
+    mod sign_in_registry;
 }

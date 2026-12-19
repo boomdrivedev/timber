@@ -1,12 +1,14 @@
 //! The build's group: an output ensured and reported with its build
-//! identity, the same on every host, and what a checkout's run left
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Each output is
-//! handed with the build task the rig makes it by, as the core hands it
-//! from the policy's declarations
+//! identity, the same on every host, what a checkout's run left
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks), and an output
+//! restored from an entry another host made while the build's tool is out
+//! of reach (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
+//! Each output is handed with the build task the rig makes it by, as the
+//! core hands it from the policy's declarations
 //! (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use timber_seams::{
-    Build, BuildTask, Outcome, OutputName, OutputTask, Revision, Seam, SeamError, Why,
+    Build, BuildId, BuildTask, Outcome, OutputName, OutputTask, Revision, Seam, SeamError, Why,
 };
 
 use crate::seams::unreadable;
@@ -40,9 +42,14 @@ pub trait BuildRig: Rig {
     /// hands with it.
     fn task(&self, output: &OutputName) -> Option<BuildTask>;
 
-    /// The build made unreachable, every operation answering unreadable,
+    /// The build's tool put out of reach, ensure answering unreadable,
     /// and the words it answers with.
     fn unreachable(&self) -> String;
+
+    /// `output` made at `revision` on the second host, and its entry
+    /// placed where the rig's host renders entries; the build identity
+    /// the second host reported.
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId;
 
     /// The checkout an ensure of `revision` ran in, as left is given it.
     fn ran_in(&self, revision: &Revision) -> String;
@@ -72,10 +79,10 @@ pub fn scenarios() -> Vec<Scenario<dyn BuildRig>> {
             run: the_same_revision_on_a_second_host,
         },
         Scenario {
-            name: "a build that cannot be reached",
+            name: "a tool that cannot be reached",
             plays: None,
             cites: &[58, 59],
-            run: a_build_that_cannot_be_reached,
+            run: a_tool_that_cannot_be_reached,
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
         Scenario {
@@ -89,6 +96,12 @@ pub fn scenarios() -> Vec<Scenario<dyn BuildRig>> {
             plays: None,
             cites: &[74, 75],
             run: a_checkout_that_ran_nothing,
+        },
+        Scenario {
+            name: "an output restored with no tool",
+            plays: None,
+            cites: &[74, 75],
+            run: an_output_restored_with_no_tool,
         },
     ]
 }
@@ -139,7 +152,7 @@ fn outputs_ensured_and_reported(rig: &dyn BuildRig) {
             "the report of {output} answered {report:?}"
         );
         assert!(
-            !report.files.is_empty(),
+            outcome == Outcome::Fail || !report.files.is_empty(),
             "the report of {output} says nowhere its files are: {report:?}"
         );
     }
@@ -185,20 +198,13 @@ fn the_same_revision_on_a_second_host(rig: &dyn BuildRig) {
     );
 }
 
-fn a_build_that_cannot_be_reached(rig: &dyn BuildRig) {
+fn a_tool_that_cannot_be_reached(rig: &dyn BuildRig) {
     let site = output("site");
     let revision = rig.revision(&[(site.clone(), Made::Pass)]);
     let site = handed(rig, &site);
     let words = rig.unreachable();
-    let build = rig.build();
-    let ensured = build.ensure(&revision, std::slice::from_ref(&site));
+    let ensured = rig.build().ensure(&revision, std::slice::from_ref(&site));
     unreadable(ensured, Seam::Build, &words, "ensure");
-    unreadable(
-        build.report(&revision, &site),
-        Seam::Build,
-        &words,
-        "report",
-    );
 }
 
 fn what_an_ensure_left(rig: &dyn BuildRig) {
@@ -236,4 +242,24 @@ fn a_checkout_that_ran_nothing(rig: &dyn BuildRig) {
         "what a checkout that ran nothing left",
     );
     assert!(left.is_empty(), "a checkout that ran nothing left {left:?}");
+}
+
+fn an_output_restored_with_no_tool(rig: &dyn BuildRig) {
+    let site = output("site");
+    let revision = rig.revision(&[(site.clone(), Made::Pass)]);
+    let build = rig.rendered(&revision, &site);
+    rig.unreachable();
+    let report = ok(
+        rig.build().restore(&revision, &handed(rig, &site), &build),
+        "the restore of site with no tool",
+    );
+    assert_eq!(
+        (&report.build, report.outcome),
+        (&build, Outcome::Pass),
+        "the restore of site answered {report:?}"
+    );
+    assert!(
+        !report.files.is_empty(),
+        "the restore of site says nowhere its files are: {report:?}"
+    );
 }

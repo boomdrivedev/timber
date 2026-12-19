@@ -227,6 +227,8 @@ fn promotion() -> RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![named(MAIN, &[ClaimKind::Promotion])],
         asked_of: AskedOf::Every,
     }
@@ -238,6 +240,8 @@ fn provenance() -> RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![named(HOST, &[ClaimKind::Provenance])],
         asked_of: AskedOf::Every,
     }
@@ -515,6 +519,8 @@ fn the_publishers_policy_through_the_hosts_trust(world: &FakeWorld) {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![
             named(MAIN, &[ClaimKind::Promotion]),
             named("box", &[ClaimKind::Promotion]),
@@ -857,6 +863,8 @@ fn a_consumers_file_reads_under_its_own_signers_alone(world: &FakeWorld) {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![
             named(HOST, &[ClaimKind::Provenance]),
             named("box", &[ClaimKind::Provenance]),
@@ -923,6 +931,8 @@ fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &Fak
             kind: ClaimKind::Promotion,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![],
             asked_of: AskedOf::Every,
         }],

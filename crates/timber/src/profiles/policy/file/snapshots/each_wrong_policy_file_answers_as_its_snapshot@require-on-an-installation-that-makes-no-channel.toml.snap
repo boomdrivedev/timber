@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber/src/profiles/policy/file/wrong/require-on-an-installation-that-makes-no-channel.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, upstream packages, cache, declarations: answered
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [installations.site] names require, and site makes no channel: the channel it follows, stable, names what a move into it requires (C.10)

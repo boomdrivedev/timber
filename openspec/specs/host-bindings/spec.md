@@ -113,7 +113,7 @@ bound to the policy file at the landed revision (C.10).
 #### Scenario: The bindings file names no build
 
 - **WHEN** the bindings file names a store, a landing and a signer and nothing else
-- **THEN** publish asks moon to ensure the outputs the policy file declares, and packs each with the projection the policy file names for it
+- **THEN** publish asks moon to ensure the outputs the policy file declares where the landing carries no verdicts, and to restore them from their entries where it carries verdicts, and packs each with the projection the policy file names for it
 
 #### Scenario: A build named in the host's file
 
@@ -1024,7 +1024,7 @@ binding of its own, opened and never made.
 #### Scenario: timber's own definition bound
 
 - **WHEN** the file defines no `[adapters.alchemy]`, and an apply binds its targets
-- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `dash0`, `github_release` and `nix_cache`
+- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `cloudflare_workers`, `dash0`, `github_release` and `nix_cache`
 
 #### Scenario: The host's definition over timber's own
 
@@ -1136,18 +1136,19 @@ file's `[store]` or the given layout
 
 In a GitHub Actions job, publish, rebuild, push, `push --left` and prune
 SHALL bind an account's drive to the registry that the job's trade
-answer names (`ci-job-sync`), as `[store] registry` binds a registry.
+answer names (`ci-job-sync`), its `name` followed by the drive's `path`,
+as `[store] registry` binds a registry, whether or not it is `hosted`.
 Each SHALL reach the drive store in binding, so that its trade is made,
 and SHALL read no `[store]` of the file.
 
 #### Scenario: A job's publish
 
-- **WHEN** a job of the drive `d1` publishes from a checkout whose `origin` is `https://github.com/Acme/Site.git`, and its trade answer names `localhost:5000/acme/shop`
+- **WHEN** a job of the drive `d1` publishes from a checkout whose `origin` is `https://github.com/Acme/Site.git`, and its trade answer's `registry` is `{ "name": "localhost:5000/acme", "path": "shop", "hosted": false }`
 - **THEN** publish puts its bytes into the repository `acme/shop/acme/site`, and records the store `registry localhost:5000/acme/shop`
 
 #### Scenario: A job's push
 
-- **WHEN** a job of the drive `d1` runs `timber push`, and its trade answer names `localhost:5000/acme/shop`
+- **WHEN** a job of the drive `d1` runs `timber push`, and its trade answer's `registry` names `localhost:5000/acme` and the path `shop`
 - **THEN** push makes a trade before it puts anything, and puts its cache entries under `localhost:5000/acme/shop`
 
 ### Requirement: A job whose account names no registry writes none
@@ -1165,16 +1166,22 @@ refused publish SHALL be recorded.
 
 ### Requirement: A job whose cloud names no registry binds none
 
-Where a job's trade answer names no registry, or one that is not a
-registry host followed by a root's path, each command that binds an
-account's drive to its registry SHALL answer unreadable. It SHALL name
-the cloud's origin, and the value where there is one. Nothing SHALL be
-built or written.
+Where a job's trade answer names no registry, or a `registry` that is
+neither `null` nor an object of `name`, `path` and `hosted` alone whose
+`<name>/<path>` is a registry host followed by a root's path, each
+command that binds an account's drive to its registry SHALL answer
+unreadable. It SHALL name the cloud's origin, and the value where there
+is one. Nothing SHALL be built or written.
 
 #### Scenario: A cloud before the registry
 
 - **WHEN** a job of the drive `d1` publishes, and its trade answer holds no `registry`
 - **THEN** publish answers unreadable naming the cloud's origin and that it names no registry, and nothing is built, put or tagged
+
+#### Scenario: A registry in version 1's form
+
+- **WHEN** a job of the drive `d1` publishes, and its trade answer's `registry` is the string `localhost:5000/acme/shop`
+- **THEN** publish answers unreadable naming the cloud's origin and that value, and nothing is built, put or tagged
 
 ### Requirement: An attached host binds no registry for an account's drive
 

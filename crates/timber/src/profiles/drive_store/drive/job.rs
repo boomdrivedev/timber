@@ -17,9 +17,9 @@
 //!
 //! Each sync token is a trade: the job's identity token, asked with the
 //! cloud's origin as its audience, sent as the bearer of
-//! `POST <origin>/ci/v1/sync-token` with the store's id, and the cloud's
-//! token taken back, or its refusal with its words, which weir keeps as
-//! the store's token refusal
+//! `POST <origin>/ci/v2/sync-token`, version 2 of the trade, with the
+//! store's id, and the cloud's token taken back, or its refusal with its
+//! words, which weir keeps as the store's token refusal
 //! (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
 //! weir asks a trade only where the token it holds is due, and each trade
 //! asks an identity token of its own, since the cloud takes each once.
@@ -32,10 +32,13 @@
 //! Each wait is a function of the sync's health at each look, and the
 //! cloud's refusal ends it at once.
 //!
-//! A trade's 200 answer names the drive's registry too, its whole path in
-//! its account's registry, `<host>/<path>`, or `null` where the account
-//! names none; the job keeps the newest answer's, and no answer's registry
-//! fails the trade, so the store syncs whatever it names
+//! A trade's 200 answer names the drive's registry too, as the cloud
+//! writes it: an object of the registry the account names, `name`, the
+//! drive's `path` in it, and whether it is the cloud's own, `hosted`, with
+//! no other field, whose root is `<name>/<path>`; or `null` where the
+//! account names none. Any other value is the cloud naming no registry,
+//! kept as its JSON text. The job keeps the newest answer's, and no
+//! answer's registry fails the trade, so the store syncs whatever it names
 //! (timber-binds-the-registry-of-the-checkouts-drive).
 
 use std::fmt;
@@ -80,30 +83,61 @@ pub fn cloud_source() -> Source {
 /// (timber-binds-the-registry-of-the-checkouts-drive).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobRegistry {
-    /// The drive's whole path in its account's registry, `<host>/<path>`,
-    /// as `[store] registry` takes a registry's host and root, such as
-    /// `registry.timber.dev/acme/shop`.
-    Named(String),
+    /// The registry the drive's account names and the drive's path in it,
+    /// whose root `[store] registry` takes as a registry's host and root.
+    Named(SignedIn),
     /// `null`: the drive's account names no registry.
     None,
     /// The cloud named none: its answer held no `registry`, or a value
-    /// that is not a registry's host and path, which is kept; and no
+    /// other than a registry's `name`, `path` and `hosted` whose root is a
+    /// registry's host and root, which is kept as its JSON text; and no
     /// answer yet, before the job's first trade.
     Unnamed(Option<String>),
 }
 
+/// A drive's registry as `/ci/v2/sync-token` answers it: the registry the
+/// drive's account names, a host and its path such as `ghcr.io/acme-inc`;
+/// the drive's path in that registry, such as `shop`; and whether the
+/// registry is the cloud's own. A job binds the root whatever `hosted`
+/// says. No other field is read, so a field the cloud adds comes in a new
+/// version of its answer (a-released-schema-version-only-grows).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedIn {
+    /// The registry the account names, such as `ghcr.io/acme-inc`.
+    pub name: String,
+    /// The drive's path in the registry, such as `shop`.
+    pub path: String,
+    /// Whether the registry is the cloud's own.
+    pub hosted: bool,
+}
+
+impl SignedIn {
+    /// The drive's root, `<name>/<path>`, such as `ghcr.io/acme-inc/shop`.
+    pub fn root(&self) -> String {
+        format!("{}/{}", self.name, self.path)
+    }
+}
+
 impl JobRegistry {
     /// The registry `answered` names, the `registry` of a trade's 200
-    /// answer, none where the answer holds no such key.
+    /// answer: an object of `name`, `path` and `hosted` alone, whose root
+    /// [`Registry::new`] takes; `null`; none where the answer holds no
+    /// such key; and any other value kept as its JSON text.
     fn of(answered: Option<&Value>) -> JobRegistry {
         match answered {
             None => JobRegistry::Unnamed(None),
             Some(Value::Null) => JobRegistry::None,
-            Some(Value::String(text)) if Registry::new(text).is_ok() => {
-                JobRegistry::Named(text.clone())
+            Some(value) => {
+                let signed = match value {
+                    Value::Object(_) => SignedIn::deserialize(value).ok(),
+                    _ => None,
+                };
+                match signed.filter(|signed| Registry::new(&signed.root()).is_ok()) {
+                    Some(signed) => JobRegistry::Named(signed),
+                    None => JobRegistry::Unnamed(Some(value.to_string())),
+                }
             }
-            Some(Value::String(text)) => JobRegistry::Unnamed(Some(text.clone())),
-            Some(other) => JobRegistry::Unnamed(Some(other.to_string())),
         }
     }
 }
@@ -271,7 +305,7 @@ impl JobSync {
 
 /// The path of the cloud's trade of a job's identity token for a sync
 /// token, under its origin.
-pub const TRADE: &str = "/ci/v1/sync-token";
+pub const TRADE: &str = "/ci/v2/sync-token";
 
 /// A job's source of sync tokens: each ask a trade, at the cloud's origin,
 /// of an identity token the job is asked for then, the registry each 200
@@ -691,7 +725,8 @@ mod tests {
         let asked = endpoint.asked_at("/token");
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert_eq!(asked[0].query("audience"), Some(cloud.address()));
-        let traded = cloud.asked_at(TRADE);
+        assert_eq!(TRADE, "/ci/v2/sync-token");
+        let traded = cloud.asked_at("/ci/v2/sync-token");
         assert_eq!(traded.len(), 1, "{traded:?}");
         assert_eq!(traded[0].method, "POST");
         assert_eq!(traded[0].header("authorization"), Some("Bearer id-1"));
@@ -734,23 +769,66 @@ mod tests {
         job.registry()
     }
 
+    /// The registry `name` names, with the drive's `path` in it, `hosted`
+    /// or not.
+    fn signed(name: &str, path: &str, hosted: bool) -> SignedIn {
+        SignedIn {
+            name: name.into(),
+            path: path.into(),
+            hosted,
+        }
+    }
+
+    /// A trade answer's `registry` that names `name`, `path` and `hosted`.
+    fn answering(name: &str, path: &str, hosted: bool) -> Value {
+        json!({ "name": name, "path": path, "hosted": hosted })
+    }
+
     #[test]
     fn a_trades_registry_is_kept_as_the_jobs_and_names_no_failure() {
+        let outside = registry_after(&[Some(answering("ghcr.io/acme-inc", "shop", false))]);
         assert_eq!(
-            registry_after(&[Some(json!("registry.timber.dev/acme/shop"))]),
-            JobRegistry::Named("registry.timber.dev/acme/shop".into())
+            outside,
+            JobRegistry::Named(signed("ghcr.io/acme-inc", "shop", false))
         );
+        let JobRegistry::Named(outside) = outside else {
+            unreachable!()
+        };
+        assert_eq!(outside.root(), "ghcr.io/acme-inc/shop");
         assert_eq!(registry_after(&[Some(Value::Null)]), JobRegistry::None);
         assert_eq!(registry_after(&[None]), JobRegistry::Unnamed(None));
+        for value in [
+            json!("registry.timber.dev/acme/shop"),
+            json!({ "name": "ghcr.io/acme-inc", "path": "shop" }),
+            json!({ "name": "ghcr.io/acme-inc", "path": "shop", "hosted": false, "region": "eu" }),
+            json!({ "name": "ghcr.io/acme-inc", "path": "shop", "hosted": "false" }),
+            answering("https://ghcr.io", "shop", false),
+        ] {
+            assert_eq!(
+                registry_after(&[Some(value.clone())]),
+                JobRegistry::Unnamed(Some(value.to_string())),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_clouds_own_registry_is_kept_hosted() {
+        let hosted = registry_after(&[Some(answering("registry.timber.dev/acme", "shop", true))]);
         assert_eq!(
-            registry_after(&[Some(json!("https://ghcr.io"))]),
-            JobRegistry::Unnamed(Some("https://ghcr.io".into()))
+            hosted,
+            JobRegistry::Named(signed("registry.timber.dev/acme", "shop", true))
         );
+        let JobRegistry::Named(hosted) = hosted else {
+            unreachable!()
+        };
+        assert_eq!(hosted.root(), "registry.timber.dev/acme/shop");
+        assert!(hosted.hosted);
     }
 
     #[test]
     fn a_job_a_test_stands_in_answers_its_registry_and_syncs_with_no_cloud() {
-        let named = JobRegistry::Named("localhost:5000/acme/shop".into());
+        let named = JobRegistry::Named(signed("localhost:5000/acme", "shop", false));
         let job = JobSync::answered(named.clone(), &[]);
         assert_eq!(job.registry(), named);
         assert!(!job.syncs());
@@ -762,13 +840,16 @@ mod tests {
     fn a_second_trades_registry_replaces_the_firsts() {
         assert_eq!(
             registry_after(&[
-                Some(json!("registry.timber.dev/acme/shop")),
-                Some(json!("registry.timber.dev/acme/store")),
+                Some(answering("registry.timber.dev/acme", "shop", true)),
+                Some(answering("ghcr.io/acme-inc", "store", false)),
             ]),
-            JobRegistry::Named("registry.timber.dev/acme/store".into())
+            JobRegistry::Named(signed("ghcr.io/acme-inc", "store", false))
         );
         assert_eq!(
-            registry_after(&[Some(json!("registry.timber.dev/acme/shop")), None]),
+            registry_after(&[
+                Some(answering("registry.timber.dev/acme", "shop", true)),
+                None
+            ]),
             JobRegistry::Unnamed(None)
         );
     }
@@ -852,6 +933,7 @@ mod tests {
             last_error: None,
             token_refusal: None,
             push_refusal: None,
+            last_answer: None,
         }
     }
 

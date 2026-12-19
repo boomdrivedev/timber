@@ -17,10 +17,11 @@ fileGroups:
   sources: ['tests/files/**/*']
 
 tasks:
-  # statix over the flake's own files.
+  # statix over the flake's own files: flake.nix, and the .nix files under
+  # nix/ that .gitignore leaves in.
   lint:
     script: 'statix check flake.nix && statix check nix'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/.gitignore', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Every system's package evaluates, each module in a system of its
@@ -45,3 +46,29 @@ tasks:
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # The flake's default package built, and its binary held to the commit
+  # it was built from: `timber --version` names that revision and its
+  # build, and no version; it reads no version of the package
+  # (timbers-binary-names-its-revision-and-its-build,
+  # a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
+  # It builds Nix packages, so it runs under a tag of its own, which main's
+  # gate requires by the task's name, on deneb, where Nix is, in the
+  # gate's clean checkout, whose revision the flake names; and by hand on
+  # a host, on a clean tree. No workflow runs it, and no GitHub-hosted
+  # runner installs Nix for it
+  # (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins,
+  # nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
+  build:
+    script: |
+      nix build .#default --print-build-logs
+      said="$(./result/bin/timber --version)"
+      case "$said" in
+      "timber revision $(git rev-parse HEAD), built by "*) echo "$said" ;;
+      *)
+        echo "timber --version says '$said', not revision $(git rev-parse HEAD) and no version" >&2
+        exit 1
+        ;;
+      esac
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*']
+    tags: [check-flake]
+    options: {cache: false, runFromWorkspaceRoot: true}

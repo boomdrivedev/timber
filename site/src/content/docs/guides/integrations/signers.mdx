@@ -298,8 +298,10 @@ repository names an instance of its own.
 
 Every host binds the workflow identity verify-only. verify reaches no
 service, the instance's included: it rebuilds Sigstore's bundle from the
-envelope and the signature's certificate and log entry, and tells it
-under the bound trusted root, the certificate chaining to a certificate
+envelope and the signature's certificate and log entry, or, for a
+verdict of sluice's pool, takes the bundle the verdict carries whole, as
+sluice wrote it, where that bundle's envelope is the verdict's own, and
+tells it under the bound trusted root, the certificate chaining to a certificate
 authority the root names and naming the listed identity with GitHub
 Actions' token issuer, its certificate timestamp from a log the root
 names, its entry included under a log key the root names, and the

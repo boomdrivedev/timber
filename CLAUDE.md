@@ -32,12 +32,16 @@ the tools differ.
 
 ## Specs
 
-**Specs.** `openspec/specs/` changes only through an OpenSpec change: a
-proposal, a delta spec, and tasks, validated with
-`openspec validate --strict` and archived with `openspec archive`, so
-the spec reconciles. This holds for a fix or a chore too. Where the work
-changes a requirement, it carries that change in the same branch. Never
-edit a spec file directly.
+**Specs.** A change, new behaviour designed as one, alters
+`openspec/specs/` through an OpenSpec change: a proposal, a delta spec,
+and tasks, validated with `openspec validate --strict` and archived with
+`openspec archive`, so the spec reconciles. A fix or a chore that
+changes what a spec states edits that spec's text in the same commit as
+the fix, and writes no OpenSpec change: no proposal, no design, no tasks
+and no archive. `moon run root:specs` holds the edited spec to the same
+strict validation. The person's direction, 2026-12-18: "It just seems
+ridiculous to write an OpenSpec change for what amounts to one tiny
+config version fix".
 
 ## Rules and decisions
 
@@ -50,8 +54,12 @@ accepted version binds work. A design or a commit that relies on a claim
 names it. One that departs from a claim names it and says why. Where a
 claim and any other document disagree, the claim wins.
 
-A new rule or decision is proposed to Boom as a claim, with
-`boom propose` and its provenance. A change to one is a new version of
+A new rule or decision that guides other work in its scope (the whole
+system, a context or this repository) is proposed to Boom as a claim,
+with `boom propose` and its provenance; what one change builds stays in
+its OpenSpec change
+(`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`).
+A change to one is a new version of
 the claim that covers it. A claim cites another claim by its name, never
 by a number (`claims-cite-claims-by-name`). The claim stays proposed
 until the person accepts it in Boom. No one writes a rule or a decision
@@ -62,23 +70,39 @@ as a file.
 Run a repository tool through the shell per command,
 `devenv shell -- <command>`.
 
-A bolt's gate requires `check-static` alone, for the projects a
-candidate affects, and runs no test. Main's gate adds the archives,
-`check-binary`, each built on its own Linux system on timber's pool. The
-other layers are run by hand.
+Every branch's gate requires `check-static` and `check-fast`, for the
+projects a candidate affects. Main's gate adds the archives,
+`check-binary`, each built on its own Linux system on timber's pool, the
+site's archive `site:release` on the pool, and the flake, `nix:build`, on
+deneb. Run the gate's layers before a submit with `sluice exec`, outside
+the devenv shell, whose sluice is older than the host's. The slow layers,
+`check-tools` and each live check's tag, are run by hand.
 
 | layer | what | about |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny and the flake's evaluation against no store among them: `moon run ':#check-static'` | the gate |
-| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | under a minute |
+| `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `moon run ':#check-static'` | the gate |
+| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | the gate, about two minutes |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | by hand |
 | `check-binary` | the release's Linux archives, `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux`, each on its own system: deneb builds no Linux binary | main's gate, on the pool |
+| `check-flake` | the flake's `default` package built, and its binary held to the commit: `moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
 
 ## The site
 
-`site/` is the Starlight site at https://timber.dev,
-published by `.github/workflows/pages.yml`. `site/README.md` says where
-its pages and diagram live.
+`site/` is the Starlight site at https://timber.dev, the component `site`
+of timber's policy: main's gate builds its archive, and timber's apply
+deploys each version `beta` takes to the Worker `timber-site` through
+`cloudflare_workers`, in `.github/workflows/timber.yml`. `site/README.md`
+says where its pages and diagram live.
+
+## The workflows
+
+`.github/workflows/` holds three files: sluice's pool, `sluice.yml` and
+`sluice-pr.yml`, and timber's one workflow, `timber.yml`, which publishes
+and follows each landing of main and applies each installation the cloud
+dispatches. `root:release` fails on any other file there. `timber init
+actions` writes `timber.yml`, at the commit of timber's action that the
+policy's `[workflow] action` names while timber's release is stuck; the
+step's `registry` line is the one written by hand.
 
 ## Claude Code
 

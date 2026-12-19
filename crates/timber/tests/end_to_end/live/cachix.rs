@@ -1,25 +1,27 @@
-//! The Nix cache target's proof against Cachix by hand: the throwaway
-//! public cache the host names in `env.TIMBER_TOOLS_CACHIX` of its
-//! `devenv.local.nix`, as `<cache>#<token file>`, where `<cache>` is a
-//! cache's name on Cachix no one uses, and `<token file>` a file holding
-//! only a token that may push to it, which a person makes. The `cachix`
-//! is the one the tree pins, `TIMBER_TOOLS_CACHIX_CLI`, never the
-//! `cachix` on a person's path.
+//! The Nix cache target's proof against Cachix by hand, through timber's
+//! own `nix_cache` definition: the throwaway public cache the host names
+//! in `env.TIMBER_TOOLS_CACHIX` of its `devenv.local.nix`, as
+//! `<cache>#<token file>`, where `<cache>` is a cache's name on Cachix no
+//! one uses, and `<token file>` a file holding only a token that may push
+//! to it, which a person makes. The `cachix` the run finds first on its
+//! `PATH` is the one the tree pins, `TIMBER_TOOLS_CACHIX_CLI`, linked into
+//! the test's own `bin` folder, never the `cachix` on a person's path.
 //!
 //! The cache's public signing key is read from Cachix's API with no
-//! token. A closure of two store paths is built with the host's Nix, a
-//! root whose output names a leaf, the leaf holding a nonce of the run's
-//! own so the cache holds neither; the root's line is packed by the file
-//! projection into a layout store with its index, and the version
-//! verified as the core makes it. The test's own environment is given
-//! wrong `CACHIX_AUTH_TOKEN` and `CACHIX_SIGNING_KEY` values, the host's
-//! credentials name `cachix-proof` at the token file, and the version is
-//! applied through the Nix cache target. A fresh Nix store in the test's
-//! directory, the cache's address its only source and its key the only
-//! one trusted, realises the root and holds the leaf after. A second
-//! apply converges, and the target group runs over a rig of the profile
-//! naming the same cache (a-reconciler-verifies-before-every-apply,
-//! timber-keeps-no-credential;
+//! token. A scratch flake is committed at a revision, as the attic proof
+//! (`nix_cache.rs`) makes one, its package a root that refers to a leaf,
+//! each named with a nonce of the run's own so the cache holds neither;
+//! the version publishes the root's line as its list, its index naming
+//! the commit, and is verified as the core makes it. The test's own
+//! process is given wrong `CACHIX_AUTH_TOKEN` and `CACHIX_SIGNING_KEY`
+//! values, the host's credentials name `cachix-proof` at the token file,
+//! and the version is applied through the definition with
+//! `build = "packages"`, the checkout at the revision, so the script makes
+//! the root with the host's Nix, checks it is the list, and pushes it. A
+//! fresh Nix store in the test's directory, the cache's address its only
+//! source and its key the only one trusted, realises the root and holds
+//! the leaf after. A second apply converges
+//! (a-reconciler-verifies-before-every-apply, timber-keeps-no-credential,
 //! the-nix-cache-target-pushes-to-cachix-and-to-attic).
 //!
 //! Its token is a file a person makes, and it reaches a hosted service,
@@ -29,26 +31,19 @@
 //! running. The paths it pushed stay in the cache until Cachix's own
 //! retention collects them.
 
-use std::cell::Cell;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output as Ran, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber::bindings::Credentials;
-use timber::profiles::projection::file::FileProjection;
 use timber::profiles::store::layout::Layout;
-use timber::profiles::target::nix_cache::{self, NixCache};
-use timber_conformance::seams::target::{self, TargetRig};
-use timber_conformance::Rig;
-use timber_core::paths_hold;
-use timber_seams::{
-    Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, IndexMeta,
-    Installation, InstallationName, Manifest, Output, OutputName, PackAt, Projection, Store,
-    Target, Verified, Version,
-};
+use timber::profiles::target::adapter::Adapter;
+use timber_seams::{ChannelId, ChannelName, ComponentName, Installation, InstallationName, Target};
+
+use crate::nix_cache::{adapter_over, made_at_a_revision, Made};
 
 /// The setting a host names its throwaway cache by.
 const SETTING: &str = "TIMBER_TOOLS_CACHIX";
@@ -59,26 +54,8 @@ const CLI: &str = "TIMBER_TOOLS_CACHIX_CLI";
 /// The credential's name, as the installations' tables give it.
 const CREDENTIAL: &str = "cachix-proof";
 
-/// The closure's component, its one output, a closure file, and the
-/// version published.
+/// The flake's component, and its one output, the version's list.
 const COMPONENT: &str = "timber-cachix-proof";
-const VERSION: &str = "0.1.0";
-
-/// A closure of two store paths built with the host's Nix and nothing
-/// else: a leaf holding the run's nonce, and a root whose output names
-/// it, so the root refers to the leaf. `/bin/sh` is every builder's, the
-/// sandbox's among them.
-const CLOSURE: &str = r#"let
-  sh = name: script: derivation {
-    inherit name;
-    system = builtins.currentSystem;
-    builder = "/bin/sh";
-    args = [ "-c" script ];
-  };
-  leaf = sh "timber-cachix-leaf" "echo @NONCE@ > $out";
-in
-sh "timber-cachix-root" "echo ${leaf} > $out"
-"#;
 
 /// The cache the host names, and the token's file; a panic naming the
 /// setting where it names none, or names one of another form.
@@ -173,98 +150,6 @@ fn public_keys(cache: &str) -> Vec<String> {
     keys
 }
 
-/// A nonce of the run's own, so the cache holds none of its closure.
-fn nonce() -> String {
-    let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    format!("timber-cachix-{}-{}", at.as_nanos(), std::process::id())
-}
-
-/// The closure built with the host's Nix under `dir`, its root held by a
-/// link there; the root's store path and the leaf's, which it refers to.
-fn build(dir: &Path) -> (String, String) {
-    fs::create_dir_all(dir).unwrap();
-    fs::write(
-        dir.join("closure.nix"),
-        CLOSURE.replace("@NONCE@", &nonce()),
-    )
-    .unwrap();
-    succeeds(
-        Command::new("nix-build")
-            .arg(dir.join("closure.nix"))
-            .arg("--out-link")
-            .arg(dir.join("result")),
-    );
-    let root = fs::read_link(dir.join("result"))
-        .expect("nix-build linked its output")
-        .display()
-        .to_string();
-    let references = succeeds(Command::new("nix-store").args(["--query", "--references", &root]));
-    let references: Vec<&str> = references.lines().collect();
-    let [leaf] = references.as_slice() else {
-        panic!("the root {root} refers to {references:?}, not to its leaf alone");
-    };
-    assert!(leaf.ends_with("-timber-cachix-leaf"), "{leaf}");
-    (root, leaf.to_string())
-}
-
-/// The closure file naming `root`, written at `file` as a build task
-/// leaves it, packed by the file projection at [`VERSION`] and put in a
-/// layout store made at `layout` as a publish puts it: its bytes, its
-/// artifact and the version's index naming it; the version verified, as
-/// the core makes it after its verify
-/// (a-reconciler-verifies-before-every-apply).
-fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
-    fs::write(file, format!("{root}\n")).unwrap();
-    let store = Layout::create(layout).expect("a layout made");
-    let output = Output {
-        name: OutputName::new(COMPONENT),
-        files: vec![file.display().to_string()],
-    };
-    let component = Component {
-        name: ComponentName::new(COMPONENT),
-        outputs: vec![output.name.clone()],
-        paths: vec!["proof/".into()],
-        prefix: format!("{COMPONENT}-v"),
-    };
-    let holds = paths_hold(&component.paths).unwrap();
-    let version = Version::new(VERSION);
-    let packed = FileProjection::new()
-        .pack(
-            &output,
-            &BuildId::new("c4c1"),
-            Some(&PackAt {
-                version: &version,
-                component: &component,
-                outputs: std::slice::from_ref(&output),
-                holds: &holds,
-            }),
-        )
-        .unwrap_or_else(|not| panic!("the closure file packed: {not}"));
-    let meta = packed.meta.expect("the file projection names its artifact");
-    let layer = store.put_bytes(&packed.bytes).unwrap().digest;
-    let digest = store
-        .put_artifact(&Manifest::Artifact {
-            meta: meta.clone(),
-            layers: vec![layer],
-        })
-        .unwrap()
-        .digest;
-    let index = IndexMeta::new(
-        component.name.clone(),
-        version.clone(),
-        vec![Artifact { digest, meta }],
-    )
-    .unwrap();
-    let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-    let tag = format!("{}{version}", component.prefix);
-    Verified::new(
-        index,
-        version,
-        tag,
-        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
-    )
-}
-
 /// `nix` run as another host runs it: none of this host's configuration
 /// read, its cache of what binary caches hold its own under `at`, so the
 /// only key it trusts and the only source it reads are its arguments'.
@@ -282,17 +167,16 @@ fn fresh_nix(at: &Path) -> Command {
 }
 
 /// What the proof stands up: the cache and its keys, the host's
-/// credentials naming the token, the closure built and the version
-/// publishing it.
+/// credentials naming the token, the folder the run finds the pinned
+/// cachix in first, and the flake made at a revision with the version
+/// publishing its root.
 struct Proof {
     dir: TempDir,
     cache: String,
     keys: Vec<String>,
     credentials: Credentials,
-    root: String,
-    leaf: String,
-    layout: PathBuf,
-    verified: Verified,
+    bin: PathBuf,
+    made: Made,
 }
 
 impl Proof {
@@ -306,18 +190,17 @@ impl Proof {
             file: at.join("config.toml"),
             paths: [(CREDENTIAL.to_string(), setting.token)].into(),
         };
-        let (root, leaf) = build(&at.join("build"));
-        let layout = at.join("layout");
-        let verified = publish(&layout, &at.join("build/closure"), &root);
+        let bin = at.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        symlink(cli(), bin.join("cachix")).unwrap();
+        let made = made_at_a_revision(&at, COMPONENT);
         Proof {
             dir,
             cache: setting.cache,
             keys,
             credentials,
-            root,
-            leaf,
-            layout,
-            verified,
+            bin,
+            made,
         }
     }
 
@@ -325,22 +208,17 @@ impl Proof {
         fs::canonicalize(self.dir.path()).unwrap()
     }
 
-    /// The Nix cache target over a store binding of its own, opened and
-    /// never made, running the cachix the tree pins and the host's
-    /// nix-store.
-    fn target(&self) -> NixCache {
-        let store = Layout::open(&self.layout).expect("the layout the test published into");
-        NixCache::with_programs(
-            Box::new(timber_fakes::OneStore(store)),
-            &self.credentials,
-            "attic",
-            cli(),
-            "nix-store",
-        )
+    /// The target over timber's own definition, through a store binding
+    /// of its own, opened and never made, in the flake's checkout, its run
+    /// finding the cachix the tree pins first and the host's nix after.
+    fn target(&self) -> Adapter {
+        let store = Layout::open(&self.made.layout).expect("the layout the test published into");
+        adapter_over(&self.bin, &self.made.checkout, store, &self.credentials)
     }
 
-    /// The cache installation `name` of the closure's component, following
-    /// `beta`, its table naming the cache, the credential and the closure.
+    /// The cache installation `name` of the flake's component, following
+    /// `beta`, its table naming the cache, the flake's attribute, the list
+    /// and the credential.
     fn installation(&self, name: &str) -> Installation {
         Installation {
             name: InstallationName::new(name),
@@ -351,8 +229,9 @@ impl Proof {
             waits: false,
             settings: json!({
                 "cachix": self.cache,
-                "credential": CREDENTIAL,
-                "closures": [COMPONENT],
+                "build": "packages",
+                "list": COMPONENT,
+                "credentials": { "CACHIX_AUTH_TOKEN": CREDENTIAL },
             }),
         }
     }
@@ -363,13 +242,17 @@ impl Proof {
     }
 }
 
-/// The proof: the version applied through the Nix cache target from the
-/// host that built its closure, with the host's own cachix settings
-/// wrong in timber's environment; then a fresh Nix store realises the
-/// root and its leaf from the cache alone, and a second apply converges
+/// The proof: the version of a flake's revision applied through timber's
+/// own definition, with the host's own cachix settings wrong in the test's
+/// process; then a fresh Nix store realises the root and its leaf from the
+/// cache alone, and a second apply converges
 /// (a-reconciler-verifies-before-every-apply,
 /// timber-keeps-no-credential).
-fn realised_from_the_cache_alone(proof: &Proof) {
+#[test]
+fn a_closure_made_at_the_revision_is_realised_from_cachix_alone() {
+    let setting = setting();
+    cli();
+    let proof = Proof::new(setting);
     let target = proof.target();
     let installation = proof.installation("cachix");
     // A token Cachix refuses and a key that is none: a run that read
@@ -377,7 +260,7 @@ fn realised_from_the_cache_alone(proof: &Proof) {
     std::env::set_var("CACHIX_AUTH_TOKEN", "not-the-caches-token");
     std::env::set_var("CACHIX_SIGNING_KEY", "not-a-signing-key");
     target
-        .apply(&installation, &proof.verified)
+        .apply(&installation, &proof.made.verified)
         .unwrap_or_else(|not| panic!("the apply: {not}"));
 
     let at = proof.at();
@@ -389,9 +272,9 @@ fn realised_from_the_cache_alone(proof: &Proof) {
             .args(["--from", &proof.address()])
             .arg("--to")
             .arg(format!("local?root={}", fresh.display()))
-            .arg(&proof.root),
+            .arg(&proof.made.root),
     );
-    for path in [&proof.root, &proof.leaf] {
+    for path in [&proof.made.root, &proof.made.leaf] {
         let realised = fresh.join(path.trim_start_matches('/'));
         assert_eq!(
             fs::read(&realised).unwrap_or_else(|e| panic!("the fresh store holds no {path}: {e}")),
@@ -401,105 +284,6 @@ fn realised_from_the_cache_alone(proof: &Proof) {
     }
 
     target
-        .apply(&installation, &proof.verified)
+        .apply(&installation, &proof.made.verified)
         .unwrap_or_else(|not| panic!("the second apply: {not}"));
-}
-
-/// The target group's rig over the Nix cache target and the proof's
-/// cache: the target holds no marker, every installation names the
-/// closure the version published, and its foreign settings add a `token`
-/// (timber-keeps-no-credential).
-struct CachixRig {
-    target: NixCache,
-    verified: Verified,
-    cache: String,
-    settings: Value,
-    installations: Cell<u32>,
-}
-
-impl CachixRig {
-    fn new(proof: &Proof) -> CachixRig {
-        CachixRig {
-            target: proof.target(),
-            verified: proof.verified.clone(),
-            cache: proof.cache.clone(),
-            settings: proof.installation("cachix").settings,
-            installations: Cell::new(0),
-        }
-    }
-
-    fn next(&self) -> Installation {
-        self.installations.set(self.installations.get() + 1);
-        Installation {
-            name: InstallationName::new(format!("cachix-{}", self.installations.get())),
-            channel: ChannelId::new(
-                Some(ComponentName::new(COMPONENT)),
-                ChannelName::new("beta"),
-            ),
-            waits: false,
-            settings: self.settings.clone(),
-        }
-    }
-}
-
-impl Rig for CachixRig {
-    fn profile(&self) -> String {
-        nix_cache::PROFILE.into()
-    }
-}
-
-impl TargetRig for CachixRig {
-    fn target(&self) -> &dyn Target {
-        &self.target
-    }
-
-    /// The version the test published, whatever `digest` the suite
-    /// names: a store holds an index only at its own digest.
-    fn verified(&self, _digest: &Digest) -> Verified {
-        self.verified.clone()
-    }
-
-    /// The cache is pushed to, handed the head at desired, so `head` is
-    /// left unread.
-    fn installation(&self, _head: Option<&Digest>) -> Installation {
-        self.next()
-    }
-
-    /// No installation of a cache can be read, for the cache keeps no
-    /// marker of what was pushed to it.
-    fn unreadable_installation(&self) -> (Installation, String) {
-        (
-            self.next(),
-            format!(
-                "the Nix binary cache {} on Cachix holds store paths by their hash and keeps no \
-                 marker of what was pushed to it",
-                self.cache
-            ),
-        )
-    }
-
-    fn holds_marker(&self) -> bool {
-        false
-    }
-
-    fn foreign_settings(&self) -> (Installation, String) {
-        let mut installation = self.next();
-        installation.settings["token"] = json!("a credential");
-        (installation, "token".into())
-    }
-}
-
-#[test]
-fn a_closure_built_here_is_realised_from_cachix_alone_and_the_target_group_passes() {
-    let setting = setting();
-    cli();
-    let proof = Proof::new(setting);
-    realised_from_the_cache_alone(&proof);
-
-    let report = timber_conformance::run(target::GROUP, &target::scenarios(), &|| {
-        Box::new(CachixRig::new(&proof)) as Box<dyn TargetRig>
-    });
-    report.assert();
-    let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
-    assert_eq!(inapplicable, ["converged and reported"], "{report}");
 }
