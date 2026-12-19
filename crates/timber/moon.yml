@@ -239,6 +239,32 @@ tasks:
     inputs: ['$TIMBER_TOOLS_ACTIONS_WORKFLOW', '$TIMBER_TOOLS_GH_CLI', '$TIMBER_TOOLS_GIT']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/actions-workflow'}
     tags: [check-actions-workflow]
+  # A job's publish to the registry that staging's sign-in names, run on
+  # GitHub on a real push in the repository registered with a staging
+  # drive that the host names in devenv.local.nix
+  # (env.TIMBER_TOOLS_SIGN_IN_REPOSITORY, as `<owner>/<name>`), beside the
+  # drive's registry as the sign-in names it
+  # (env.TIMBER_TOOLS_SIGN_IN_REGISTRY, as `<name>/<path>`) and a token's
+  # file (env.TIMBER_TOOLS_SIGN_IN_TOKEN), with the gh the tree pins
+  # (TIMBER_TOOLS_GH_CLI), behind the `tools` feature; it passes only where
+  # the publish's answer names that registry and the registry serves the
+  # version's index, and refuses to run, naming each setting the host does
+  # not name, before anything reaches GitHub. The push's job runs timber by
+  # timber's action at a version
+  # (a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action), so ops
+  # run it once timber's action at a version carries the trade's version 2
+  # and its registry's form. Its token is a file a person makes, which
+  # writes that repository's contents and workflows and runs its actions,
+  # so it runs outside the gate under a tag of its own, by hand with `moon
+  # run ':#check-sign-in-registry'`, uncached, so each run reaches GitHub
+  # (no-gate-check-needs-a-persons-sign-in).
+  sign-in-registry:
+    extends: 'end-to-end'
+    script: 'cargo test -p timber --features tools --test end_to_end live::sign_in_registry:: -- --nocapture'
+    inputs: ['$TIMBER_TOOLS_SIGN_IN_REPOSITORY', '$TIMBER_TOOLS_SIGN_IN_REGISTRY', '$TIMBER_TOOLS_SIGN_IN_TOKEN', '$TIMBER_TOOLS_GH_CLI', '$TIMBER_TOOLS_GIT']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/sign-in-registry'}
+    options: {cache: false}
+    tags: [check-sign-in-registry]
   # The Nix cache target's proof against Cachix: a flake's root new to the
   # throwaway public cache the host names in devenv.local.nix
   # (env.TIMBER_TOOLS_CACHIX, as `<cache>#<token file>`), made at its
