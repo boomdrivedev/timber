@@ -1,0 +1,41 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 111,
+  "branch": "main",
+  "head": "3ca371936687932c4f834b04ee4b3e8b60596cd9",
+  "from": {
+    "agent": "fix/main--the-linux-archives-build-with-zig",
+    "worktree": "pull/118",
+    "head": "fix/main--the-linux-archives-build-with-zig"
+  },
+  "submitted": "2026-12-17T17:57:04Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "openspec/specs/releases/spec.md"
+    ],
+    "with": [
+      {
+        "id": 110,
+        "from": {
+          "agent": "fix/main--the-release-check-reads-the-push-through-timber-action",
+          "worktree": "pull/117",
+          "head": "fix/main--the-release-check-reads-the-push-through-timber-action"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T17:59:24Z"
+  },
+  "subject": "fix/main--the-linux-archives-build-with-zig",
+  "span": "00-c8ac0fb9ac4fbd94172cd140f274c733-9bf44201db1c40fe-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T17:57:12Z"
+  }
+}

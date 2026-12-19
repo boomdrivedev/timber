@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 112,
+  "branch": "main",
+  "head": "3ca371936687932c4f834b04ee4b3e8b60596cd9",
+  "from": {
+    "agent": "fix/main--the-linux-archives-build-with-zig",
+    "worktree": "pull/118",
+    "head": "fix/main--the-linux-archives-build-with-zig"
+  },
+  "submitted": "2026-12-17T17:59:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "landed",
+  "tested": {
+    "combination": "7e96a39b4169f63c9da4733a544925a65a9270d1",
+    "on": "b02d85f914b9aada5bbaf2ec420e6cc3a8bb4cb4",
+    "submissions": [
+      112
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f39631290f6e05cba4131532cebb7adb0c4010dc",
+  "subject": "fix/main--the-linux-archives-build-with-zig",
+  "under_test_ms": 541000,
+  "span": "00-565cd5ea74d57d540f136e01ab9555d4-10886b4af78217f6-01"
+}

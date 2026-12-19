@@ -1,0 +1,55 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 46,
+  "branch": "main",
+  "head": "079e8c9c71827db5f984f5269ad28fd6791f5ae6",
+  "from": {
+    "agent": "bolt/timber-counts-a-signed-approver-change",
+    "worktree": "pull/99",
+    "head": "bolt/timber-counts-a-signed-approver-change"
+  },
+  "submitted": "2026-12-13T18:59:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-conformance/src/seams/policy.rs",
+      "crates/timber-core/src/in_force.rs",
+      "crates/timber-core/src/lib.rs",
+      "crates/timber-core/tests/core/in_force.rs",
+      "crates/timber-fakes/src/policy.rs",
+      "crates/timber-seams/src/error.rs",
+      "crates/timber/src/commands/policy.rs",
+      "crates/timber/src/profiles/policy/file/mod.rs",
+      "crates/timber/tests/end_to_end/policy_file.rs",
+      "openspec/specs/policy-file/spec.md"
+    ],
+    "with": [
+      {
+        "id": 45,
+        "from": {
+          "agent": "bolt/timber-gates-a-channel-by-require-policy-and-approvers",
+          "worktree": "pull/98",
+          "head": "bolt/timber-gates-a-channel-by-require-policy-and-approvers"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-13T20:35:00Z"
+  },
+  "subject": "bolt/timber-counts-a-signed-approver-change",
+  "beside": {
+    "behind": 45,
+    "why": "conflict"
+  },
+  "span": "00-dddf9f8506c8bcb92a0ff9977222d29f-8596bc2ca6904c2e-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-13T19:00:12Z"
+  }
+}

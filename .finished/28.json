@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 28,
+  "branch": "main",
+  "head": "6b34cae4df15e22682d098f01fb50498fafac932",
+  "from": {
+    "agent": "bolt/timbers-verify-checks-a-drive-anywhere",
+    "worktree": "pull/94",
+    "head": "bolt/timbers-verify-checks-a-drive-anywhere"
+  },
+  "submitted": "2026-12-11T01:26:53Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8dcbc5974f1c8b819abc2ab3384f93c726a9292d",
+    "on": "10b5f96347cd6d49513fe27c652c7e2e0523aac3",
+    "submissions": [
+      28
+    ]
+  },
+  "result": "passed",
+  "landed_as": "270988a281173e2c025c74101ee6b3e523c4ca8a",
+  "subject": "bolt/timbers-verify-checks-a-drive-anywhere",
+  "under_test_ms": 195000
+}

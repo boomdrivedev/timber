@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 206,
+  "branch": "main",
+  "head": "ec7d33c59df94805b1093b99b42c5572111df6d2",
+  "from": {
+    "agent": "fix/a-verdict-of-another-components-task-is-asked-of-none-of-its-artifacts",
+    "worktree": "pull/133",
+    "head": "fix/a-verdict-of-another-components-task-is-asked-of-none-of-its-artifacts"
+  },
+  "submitted": "2026-12-18T08:26:42Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fecd2ae8778a825ea77d21e7131167f52a9e5e1c",
+    "on": "a212b63ed85ab7be2b75ac4e360c0c13b21ae389",
+    "submissions": [
+      206
+    ]
+  },
+  "result": "passed",
+  "landed_as": "07afabcd01b4e71a53feb39128969599ee8be812",
+  "subject": "fix/a-verdict-of-another-components-task-is-asked-of-none-of-its-artifacts",
+  "under_test_ms": 516000,
+  "span": "00-67df50af97193e6695ada79f64d29ba0-7f9e0f884ce6a5f4-01"
+}

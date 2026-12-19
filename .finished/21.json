@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 21,
+  "branch": "main",
+  "head": "620fd30bed2d86b45d30409a40b9656ddbab935e",
+  "from": {
+    "agent": "fix/main--its-sqlite-builds-without-the-runners-libclang",
+    "worktree": "pull/89",
+    "head": "fix/main--its-sqlite-builds-without-the-runners-libclang"
+  },
+  "submitted": "2026-12-10T00:00:10Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "269df153a12bef2b0796db8d4fa21e35bfdac809",
+    "on": "2ac705c338f7c9d9645b58645201323df7202b82",
+    "submissions": [
+      21
+    ]
+  },
+  "result": "passed",
+  "landed_as": "47e5ee01da8a710f4ee81fde222a03a95c0c6998",
+  "subject": "fix/main--its-sqlite-builds-without-the-runners-libclang",
+  "under_test_ms": 226000
+}

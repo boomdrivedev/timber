@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 72,
+  "branch": "main",
+  "head": "b2dc910abd959969eb9c860ff240ba311d7d481f",
+  "from": {
+    "agent": "bolt/timber-reads-public-packages-through-a-cache",
+    "worktree": "pull/107",
+    "head": "bolt/timber-reads-public-packages-through-a-cache"
+  },
+  "submitted": "2026-12-14T22:40:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "10e76f3d74ed4459ec2707df39e42935f3804c71",
+    "on": "3d224b5f81838e4edf8335993d26e690699a22c5",
+    "submissions": [
+      72
+    ]
+  },
+  "result": "passed",
+  "landed_as": "fe637b85aa8cdfb0670f4f626e7f4d4496eb4e69",
+  "subject": "bolt/timber-reads-public-packages-through-a-cache",
+  "under_test_ms": 153000,
+  "span": "00-54bc33d1e54629445f4b9d7331a6e4d7-8341a9a558a92a2c-01"
+}

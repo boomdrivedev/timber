@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 85,
+  "branch": "main",
+  "head": "9df7a8c9ef3faa46ddf80dfc4628be3183ddcc48",
+  "from": {
+    "agent": "bolt/timber-is-released-by-its-own-publish",
+    "worktree": "pull/110",
+    "head": "bolt/timber-is-released-by-its-own-publish"
+  },
+  "submitted": "2026-12-15T20:31:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c9a0fba808161e4442a2fd760fd9f3721ec4b8f0",
+    "on": "6f4cd5ac07b232cd350b1beb62a7a580cb3d9c37",
+    "submissions": [
+      85
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c062e7596f53741a22a29ef980df206f061dcb7f",
+  "subject": "bolt/timber-is-released-by-its-own-publish",
+  "under_test_ms": 348000,
+  "span": "00-82213e8d717210639ef9d2cd59be1f31-cf6d90406d27a401-01"
+}

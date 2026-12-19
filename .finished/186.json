@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 186,
+  "branch": "main",
+  "head": "4dfbb3d65d24f9abec7d5c2743126b2415a754bd",
+  "from": {
+    "agent": "fix/a-major-0-component-never-reaches-1-by-itself",
+    "worktree": "pull/128",
+    "head": "fix/a-major-0-component-never-reaches-1-by-itself"
+  },
+  "submitted": "2026-12-18T04:40:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "987eb05e30eedeb635af4bbb9eb3d3b70ab58efb",
+    "on": "dea86775b66bbac7b174b6995e0af840fd888a5c",
+    "submissions": [
+      186
+    ]
+  },
+  "result": "passed",
+  "landed_as": "9bece5723d83873876eaadd0817efe543db38be3",
+  "subject": "fix/a-major-0-component-never-reaches-1-by-itself",
+  "under_test_ms": 567000,
+  "span": "00-e9967eed80c34d9be275cba88ac6758d-6ce9f64f7d5d9e6d-01"
+}

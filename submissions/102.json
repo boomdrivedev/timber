@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 102,
+  "branch": "main",
+  "head": "2f401fbc3c269e79c193105bd32c6387799ca615",
+  "from": {
+    "agent": "bolt/the-nix-cache-target-builds-the-versions-list",
+    "worktree": "pull/116",
+    "head": "bolt/the-nix-cache-target-builds-the-versions-list"
+  },
+  "submitted": "2026-12-17T15:28:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "failed",
+  "tested": {
+    "combination": "f46ed7059f5038c4c5e17ba980210a00a75270cb",
+    "on": "88c6fcd72c26baf10e5516b7a8dee15590eb99a1",
+    "submissions": [
+      102
+    ]
+  },
+  "result": "failed",
+  "subject": "bolt/the-nix-cache-target-builds-the-versions-list",
+  "under_test_ms": 152000,
+  "span": "00-1180c7c7b6140c92c3bcfb8dadede4b6-c9a5a88c7b22d026-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-17T15:31:29Z"
+  }
+}

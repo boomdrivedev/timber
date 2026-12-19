@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 143,
+  "branch": "main",
+  "head": "5cd78ba1789e363cbcac900f4abafe6a43bc31c0",
+  "from": {
+    "agent": "fix/main--the-sluice-reader-takes-a-pool-signed-record",
+    "worktree": "pull/120",
+    "head": "fix/main--the-sluice-reader-takes-a-pool-signed-record"
+  },
+  "submitted": "2026-12-17T19:58:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "7dbe39bc044a3bde087dfa48db377020c0799828",
+    "on": "b728271d73fa69ce967b25beec2374575e4c31e7",
+    "submissions": [
+      143
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ac03380445b28d6f45efd62322278d26cbc6612c",
+  "subject": "fix/main--the-sluice-reader-takes-a-pool-signed-record",
+  "under_test_ms": 782000,
+  "span": "00-d4112c400c1e8ffb6bf2239301682c1f-ae1e75859b484ad1-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 229,
+  "branch": "main",
+  "head": "261464685cac8c53d1b9bd31c13ca3630762c2bf",
+  "from": {
+    "agent": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud",
+    "worktree": "pull/139",
+    "head": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud"
+  },
+  "submitted": "2026-12-19T03:55:01Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "landed",
+  "tested": {
+    "combination": "02f7a28c67c2ed1f081e7d13d0978c600930d507",
+    "on": "84443cdbdc71871e0ff188684bc2f94b1f61706d",
+    "submissions": [
+      229
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0643f301ad6f169489b1fdd8d35002b408d15167",
+  "subject": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud",
+  "under_test_ms": 729000,
+  "runs_with_no_outcome": 2,
+  "span": "00-124a068f45e33dbed1f38ce70735f4e6-c81ce8979acaf06d-01"
+}

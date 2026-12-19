@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 79,
+  "branch": "main",
+  "head": "08c83d7fa0599350dc78860fa133b0ac2560c4ae",
+  "from": {
+    "agent": "fix/main--a-referrer-joins-its-subjects-referrers-tag-by-a-merge",
+    "worktree": "pull/108",
+    "head": "fix/main--a-referrer-joins-its-subjects-referrers-tag-by-a-merge"
+  },
+  "submitted": "2026-12-15T14:00:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "197c3970cd088f92f7c53e4712223195aca42b3c",
+    "on": "fe637b85aa8cdfb0670f4f626e7f4d4496eb4e69",
+    "submissions": [
+      79
+    ]
+  },
+  "result": "passed",
+  "landed_as": "0fda7d466894568fd21e5f44a963e2a776e1e888",
+  "subject": "fix/main--a-referrer-joins-its-subjects-referrers-tag-by-a-merge",
+  "under_test_ms": 121000,
+  "span": "00-18d3984caa960654a074702f2d81a3da-d28f6913acfd3dbc-01"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 37,
+  "branch": "main",
+  "head": "1204b0e64408d06b31339aa30cc07d28f04a2edd",
+  "from": {
+    "agent": "bolt/timber-is-licensed",
+    "worktree": "pull/97",
+    "head": "bolt/timber-is-licensed"
+  },
+  "submitted": "2026-12-12T21:44:54Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ac5cc166039032a2bfff41a47cf99c8ab3f25301",
+    "on": "8fd95c4b4e9f4cfd7ee2fab6412ec53b79a503c9",
+    "submissions": [
+      37
+    ]
+  },
+  "result": "passed",
+  "landed_as": "75d7c0332d29868f75a6095c626b77ec20783d75",
+  "subject": "bolt/timber-is-licensed",
+  "under_test_ms": 156000,
+  "span": "00-620fb80fadabff3e36bf6748e9d59fe9-d0cb3c62383d5874-01"
+}

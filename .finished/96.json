@@ -1,0 +1,43 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 96,
+  "branch": "main",
+  "head": "cb25e681cef8838a0e02b12167146a25f8f7ec97",
+  "from": {
+    "agent": "bolt/an-environment-names-the-setup-its-ci-runs",
+    "worktree": "pull/114",
+    "head": "bolt/an-environment-names-the-setup-its-ci-runs"
+  },
+  "submitted": "2026-12-16T14:32:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "8be229ecf208da70446532fe167e3070df7ff30e",
+    "on": "5438db1952296043b571a7eb776d56062da3ca07",
+    "submissions": [
+      96
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:dist-x86_64-linux",
+      "system": "linux-x64",
+      "not_run": "pool/forge/60's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/49821057778"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T18:18:05Z"
+  },
+  "subject": "bolt/an-environment-names-the-setup-its-ci-runs",
+  "under_test_ms": 130000,
+  "runs_with_no_outcome": 2,
+  "span": "00-6f0f5cc132bd4d1a688cebfb53a1282e-a6f8914cf4256458-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-16T14:34:23Z"
+  }
+}

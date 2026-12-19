@@ -1,0 +1,43 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 100,
+  "branch": "main",
+  "head": "d1b47a7c2948d7876868dd3a42013f994cc0c0e6",
+  "from": {
+    "agent": "bolt/timbers-words-cite-only-standing-claims",
+    "worktree": "pull/115",
+    "head": "bolt/timbers-words-cite-only-standing-claims"
+  },
+  "submitted": "2026-12-16T21:41:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "2ed69f52456cfc037efb77292ce6c766a252f6a8",
+    "on": "5438db1952296043b571a7eb776d56062da3ca07",
+    "submissions": [
+      100
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:dist-aarch64-linux",
+      "system": "linux-arm64",
+      "not_run": "pool/forge/65's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/49912188491"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T21:58:31Z"
+  },
+  "subject": "bolt/timbers-words-cite-only-standing-claims",
+  "under_test_ms": 119000,
+  "runs_with_no_outcome": 2,
+  "span": "00-b3e0fe780319bec6ecd3a1bb1910e48c-d246e2e715240ae3-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-16T21:43:47Z"
+  }
+}

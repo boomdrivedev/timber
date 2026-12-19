@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 121,
+  "branch": "main",
+  "head": "16506441a8f875f9b0946acce9ff1cb8fb62e27e",
+  "from": {
+    "agent": "bolt/a-publish-runs-no-build-tool",
+    "worktree": "pull/113",
+    "head": "bolt/a-publish-runs-no-build-tool"
+  },
+  "submitted": "2026-12-17T18:18:18Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 4,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "openspec/specs/seam-contracts/spec.md"
+    ],
+    "with": [
+      {
+        "id": 120,
+        "from": {
+          "agent": "bolt/an-environment-names-the-setup-its-ci-runs",
+          "worktree": "pull/114",
+          "head": "bolt/an-environment-names-the-setup-its-ci-runs"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-17T20:00:17Z"
+  },
+  "subject": "bolt/a-publish-runs-no-build-tool",
+  "beside": {
+    "behind": 120,
+    "why": "conflict"
+  },
+  "span": "00-5f24b1d24c1921d0d39a76c87172e1f7-cfa09f33d88317c5-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T18:18:24Z"
+  }
+}

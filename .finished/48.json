@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 48,
+  "branch": "main",
+  "head": "6a814372ba07b238272f3b11e03811dce51d39e3",
+  "from": {
+    "agent": "bolt/timber-is-built-in-sluices-shape",
+    "worktree": "pull/101",
+    "head": "bolt/timber-is-built-in-sluices-shape"
+  },
+  "submitted": "2026-12-13T19:00:08Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0f0ff241fd102d6a3a2fbd08fefeeabd12d5b470",
+    "on": "0668081391678095f33bf3b7c001501d8710818a",
+    "submissions": [
+      48
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e932f667fc5aebe59ca1d5ccc40c8d4b4cc3c020",
+  "subject": "bolt/timber-is-built-in-sluices-shape",
+  "under_test_ms": 39000,
+  "span": "00-bfe841b4d13d000eccff0939ce85c0e3-37b29a7ae77c3c48-01"
+}

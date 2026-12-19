@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 66,
+  "branch": "main",
+  "head": "2d257a46aa583f0c534a91421fd70ea3578d3e09",
+  "from": {
+    "agent": "bolt/timbers-comments-name-the-drive-store",
+    "worktree": "pull/104",
+    "head": "bolt/timbers-comments-name-the-drive-store"
+  },
+  "submitted": "2026-12-14T13:02:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3151c01cf2b13d840be2a31981d84aa3108c0d01",
+    "on": "1fe3b6674824d8321522aae4ce8f6ac77f2c9185",
+    "submissions": [
+      66
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8a4ecc34a3d4acdc49832b68fc3f63eae534d4f2",
+  "subject": "bolt/timbers-comments-name-the-drive-store",
+  "under_test_ms": 23000,
+  "span": "00-0fc5f2d5eada1db143ca5b0a0dab6264-585f6c402dd6f78b-01"
+}

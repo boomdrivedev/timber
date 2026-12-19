@@ -1,0 +1,50 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 226,
+  "branch": "main",
+  "head": "bba2358c7e863d8c96cc92ca06b8d6284b3a9894",
+  "from": {
+    "agent": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud",
+    "worktree": "pull/139",
+    "head": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud"
+  },
+  "submitted": "2026-12-19T02:38:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "b1e8ddfe698a4b01aab65424a8fe9c902cd9255e",
+    "on": "5f95d8143c65ede888e6a30166b0f2b9f00ae0de",
+    "submissions": [
+      226
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "root:lint-biome",
+      "hash": "c1ae93f4a76653f08fcfa9132638394a9fdf12a56978a25344a16c6cbd0cee9b",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c69-macos-arm64/root:lint-biome.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/main/c69-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-19T03:02:03Z"
+  },
+  "subject": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud",
+  "under_test_ms": 176000,
+  "runs_with_no_outcome": 2,
+  "span": "00-bd3186d3d3c3f5a11e43d4a933770006-3c63ccd8be0dda71-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-19T02:41:53Z"
+  }
+}

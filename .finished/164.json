@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 164,
+  "branch": "main",
+  "head": "366c44644136dd109a265ffe03d75cb4251ff6f6",
+  "from": {
+    "agent": "bolt/timbers-words-cite-only-standing-claims",
+    "worktree": "pull/115",
+    "head": "bolt/timbers-words-cite-only-standing-claims"
+  },
+  "submitted": "2026-12-17T21:58:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "727a95557fde0d00b897b7937c48564be18244ff",
+    "on": "e83b47087bd2f9b63f7f303e2da843fd1ff402dd",
+    "submissions": [
+      164
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2bf1d79283a2d3532a0eb346e03278207cd2c94d",
+  "subject": "bolt/timbers-words-cite-only-standing-claims",
+  "under_test_ms": 1924000,
+  "runs_with_no_outcome": 2,
+  "span": "00-d140ddc60b09944129c3b931f8a0845a-b308e875d1057fe4-01"
+}

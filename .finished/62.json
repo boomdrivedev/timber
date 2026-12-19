@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 62,
+  "branch": "main",
+  "head": "6f90fd97b6286d59ee7ed0962f1e9bb42ade984c",
+  "from": {
+    "agent": "bolt/timber-gates-and-chains-every-promotion",
+    "worktree": "pull/103",
+    "head": "bolt/timber-gates-and-chains-every-promotion"
+  },
+  "submitted": "2026-12-14T03:29:35Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d27921170f342fbd2647bf6aa65e1427f8f3f510",
+    "on": "6bd0536e1c3c10ba961bdb9575b3938a9af36411",
+    "submissions": [
+      62
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1fe3b6674824d8321522aae4ce8f6ac77f2c9185",
+  "subject": "bolt/timber-gates-and-chains-every-promotion",
+  "under_test_ms": 110000,
+  "span": "00-25e7b3e21850fffbb00934ed8d8dc48d-1f759ac8379c2f06-01"
+}

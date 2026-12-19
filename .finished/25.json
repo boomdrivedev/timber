@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 25,
+  "branch": "main",
+  "head": "180602e883740e066d18b0545d723a899c926630",
+  "from": {
+    "agent": "bolt/timbers-tests-prove-what-is-relied-on",
+    "worktree": "pull/93",
+    "head": "bolt/timbers-tests-prove-what-is-relied-on"
+  },
+  "submitted": "2026-12-10T21:34:37Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "54365e49795a7800484b1bebe47f0594268047f1",
+    "on": "34dc46ceb08d169df8f65e0ba9cd3a98b9d28eb4",
+    "submissions": [
+      25
+    ]
+  },
+  "result": "passed",
+  "landed_as": "10b5f96347cd6d49513fe27c652c7e2e0523aac3",
+  "subject": "bolt/timbers-tests-prove-what-is-relied-on",
+  "under_test_ms": 145000
+}

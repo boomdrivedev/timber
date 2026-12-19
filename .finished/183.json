@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 183,
+  "branch": "main",
+  "head": "090bb775083df0ae7f79cd188e9752914a8c5843",
+  "from": {
+    "agent": "bolt/timbers-workflows-are-its-pool-and-timber-workflow",
+    "worktree": "pull/127",
+    "head": "bolt/timbers-workflows-are-its-pool-and-timber-workflow"
+  },
+  "submitted": "2026-12-18T04:17:04Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "1d4f28a94dcfd8541d64549fdb09efdfbef698a9",
+    "on": "f3246936cc5c00b5fae5301f31eab099562dc5a1",
+    "submissions": [
+      183
+    ]
+  },
+  "result": "passed",
+  "landed_as": "dea86775b66bbac7b174b6995e0af840fd888a5c",
+  "subject": "bolt/timbers-workflows-are-its-pool-and-timber-workflow",
+  "under_test_ms": 659000,
+  "span": "00-7278c221dff99a95329cf01138fcdcfb-e5154bf1797fc64c-01"
+}

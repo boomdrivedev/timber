@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 230,
+  "branch": "main",
+  "head": "a02f7053c7e413b0c345225ed9b99641cfe2efe5",
+  "from": {
+    "agent": "fix/main--biomes-lint-task-reads-the-whole-tree",
+    "worktree": "pull/141",
+    "head": "fix/main--biomes-lint-task-reads-the-whole-tree"
+  },
+  "submitted": "2026-12-19T03:56:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "moon.yml"
+    ],
+    "with": [
+      {
+        "id": 229,
+        "from": {
+          "agent": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud",
+          "worktree": "pull/139",
+          "head": "elaboration/how-timbers-rule-of-when-an-apply-starts-runs-in-timber-and-the-cloud"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-19T04:43:42Z"
+  },
+  "subject": "fix/main--biomes-lint-task-reads-the-whole-tree",
+  "beside": {
+    "behind": 229,
+    "why": "conflict"
+  },
+  "span": "00-bffbf7c7b9544e64eeb31068270dc120-1bcca5ce59a2c7f9-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-19T03:56:46Z"
+  }
+}
