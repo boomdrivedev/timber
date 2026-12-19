@@ -2219,6 +2219,29 @@ fn a_job_whose_cloud_names_no_registry_is_unreadable_naming_the_cloud() {
     }
 }
 
+#[test]
+fn a_job_whose_cloud_names_a_registry_in_version_1s_form_is_unreadable_naming_it() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let version_1 = JobRegistry::Unnamed(Some("\"localhost:5000/acme/shop\"".into()));
+    match host.bind_job(&repo, For::Publish, JobSync::answered(version_1, &[])) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source, job::cloud_source());
+            assert!(u.what.contains("https://app.timber.dev"), "{u:?}");
+            assert!(u.what.contains("d1"), "{u:?}");
+            let said = u.said.unwrap_or_default();
+            assert!(
+                said.contains("https://app.timber.dev named \"localhost:5000/acme/shop\""),
+                "{said}"
+            );
+            assert!(said.contains("name, path and hosted"), "{said}");
+            assert!(said.contains("/ci/v2/sync-token"), "{said}");
+        }
+        Err(other) => panic!("the job's publish answered {other:?}"),
+        Ok(_) => panic!("the job's publish bound"),
+    }
+}
+
 // Requirement: A drive of no account is bound by the file
 
 #[test]

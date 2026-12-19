@@ -1503,12 +1503,13 @@ impl Roots for HostRoots {
 }
 
 /// The store an account's drive in a job binds, once its store is reached
-/// and its trade made: the registry the trade's answer names, `<host>/<path>`,
-/// as `[store] registry` binds one, the file's `[store]` not read; where
-/// the account names none, no store, every act refused
-/// [`Why::NoRegistry`] naming the drive; and unreadable naming the cloud's
-/// origin, and the value where it named one, where the cloud named no
-/// registry, nothing bound
+/// and its trade made: the registry the trade's answer names in the
+/// cloud's form, its `name`, the drive's `path` in it and `hosted`, bound
+/// at its root `<name>/<path>` as `[store] registry` binds one, whatever
+/// `hosted` says, the file's `[store]` not read; where the account names
+/// none, no store, every act refused [`Why::NoRegistry`] naming the drive;
+/// and unreadable naming the cloud's origin, and the value where it named
+/// one, where the cloud named no registry in that form, nothing bound
 /// (timber-binds-the-registry-of-the-checkouts-drive).
 fn signed_in_registry(
     file: &Path,
@@ -1545,8 +1546,9 @@ fn signed_in_registry(
             ),
             Some(match value {
                 Some(value) => format!(
-                    "{origin} named {value}, which is not a registry's host followed by a root's \
-                     path"
+                    "{origin} named {value}, which is not a registry's name, path and hosted, as \
+                     {} answers one",
+                    crate::profiles::drive_store::drive::job::TRADE
                 ),
                 None => format!("{origin} named no registry"),
             }),
