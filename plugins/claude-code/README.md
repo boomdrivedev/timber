@@ -3,7 +3,7 @@
 Keeps a Claude Code session publishing a timber repository only through
 `timber publish`: an ecosystem's own publish command is refused before
 it runs, and the refusal names `timber publish` for a landed revision
-instead.
+instead. Its two skills teach an agent timber's rules and its setup.
 
 ```
 /plugin marketplace add boomdrivedev/timber
@@ -38,6 +38,34 @@ whether HEAD holds `.config/timber.toml`, never the file's contents, and
 never runs `timber`, so it refuses the same on a host that has none. Its
 refusal names the command to run and no version, component or channel,
 each of which is the core's to derive.
+
+## Skills
+
+Two skills, each a `SKILL.md` under `skills/`, teach an agent timber's
+rules, each rule beside the name of the claim it rests on, so they hold
+in a session that reads nothing else.
+
+`using-timber` loads in a repository whose HEAD holds
+`.config/timber.toml`, when work names a version, a tag, a release pin,
+a channel, a promotion, a deploy, an installation, a fix build or an
+Action's `v<major>`, and before any `timber` command. It teaches that a
+version comes only from the path from a landing, which timber's publish
+names and tags; that a fix build is named by its commit's hash, and only
+while a release is stuck; that the timber workflow moves beta and a
+person's signed yes moves stable; that an installation deploys only
+through `timber apply` and its adapter; and which acts are a person's.
+
+`setting-up-timber` loads when a session sets timber up, writes or
+explains `.config/timber.toml` or `.github/workflows/timber.yml`, or
+meets a publish refused naming its registry or its drive. It teaches
+each table of the policy, that the policy lands before `timber init
+actions` writes the workflow whole, which no one edits by hand, and that
+a job learns its registry when it signs in.
+
+`plugin-claude-code:validate` reads the skills in the pinned Claude
+Code's strict validation, and `plugin-claude-code:skills`
+(`tests/skills.sh`) finds each at its path. The skills are checked for
+their place and their form, never for their words.
 
 Guide: <https://timber.dev/guides/claude-code/>.
 

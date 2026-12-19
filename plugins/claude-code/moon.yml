@@ -1,6 +1,7 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# The Claude Code plugin: its manifest, and its hook in shell.
+# The Claude Code plugin: its manifest, its hook in shell, and its
+# skills, which teach an agent timber's rules and its setup.
 language: 'bash'
 layer: 'application'
 
@@ -10,11 +11,17 @@ tasks:
     command: 'bash tests/hooks.sh'
     inputs: ['scripts/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
-  # The manifest and its hooks, by the pinned Claude Code's strict
-  # validation, which fails a warning as an error, over a copy whose
-  # manifest names the version a package writes, since the tree's names
-  # none (../validate.sh; no-file-of-a-tree-carries-a-version).
+  # Each skill at its path, using-timber and setting-up-timber, listed
+  # and never read (no-task-reads-markdown, one-task-per-check).
+  skills:
+    command: 'bash tests/skills.sh'
+    inputs: ['skills/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+  # The manifest, its hooks and its skills, by the pinned Claude Code's
+  # strict validation, which fails a warning as an error, over a copy
+  # whose manifest names the version a package writes, since the tree's
+  # names none (../validate.sh; no-file-of-a-tree-carries-a-version).
   validate:
     command: '../validate.sh .'
-    inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'scripts/**/*', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'scripts/**/*', 'skills/**/*', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
