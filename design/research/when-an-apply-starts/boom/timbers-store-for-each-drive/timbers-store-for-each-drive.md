@@ -1,4 +1,4 @@
-timber's store for a drive holds timber's records of the drive as events. It records each publish, each policy that a landing declares, each promotion, each apply's report and each refusal, each start of an apply with its run's begin and end and each ask to try it again, each policy that a member signed, and each signature of a change of approvers that a member offered. The store's id is `timber_<drive>`, such as `timber_7c9e6679-7425-40de-944b-e07fc1f90ae7`, and a host keeps each drive that no account holds on the host, with timber's store of it as `timber_<drive>` and no backend. This narrative explains who writes the store, who reads it, the entities that its records describe, and each event of its schema. (`timbers-records-are-events-of-its-store-for-each-drive`, `timber-takes-the-named-drive-else-its-repositorys-else-the-default`, `a-store-of-a-drive-is-named-by-its-store-and-its-drive`)
+timber's store for a drive holds timber's records of the drive as events. It records each publish, each policy that a landing declares, each promotion, each apply's report and each refusal, each start of an apply with its run's begin and end, its lapse and each ask to try it again, each policy that a member signed, and each signature of a change of approvers that a member offered. The store's id is `timber_<drive>`, such as `timber_7c9e6679-7425-40de-944b-e07fc1f90ae7`, and a host keeps each drive that no account holds on the host, with timber's store of it as `timber_<drive>` and no backend. This narrative explains who writes the store, who reads it, the entities that its records describe, and each event of its schema. (`timbers-records-are-events-of-its-store-for-each-drive`, `timber-takes-the-named-drive-else-its-repositorys-else-the-default`, `a-store-of-a-drive-is-named-by-its-store-and-its-drive`)
 
 ## Who writes the store and who reads it
 
@@ -11,6 +11,7 @@ flowchart LR
   A["timber's apply"] -->|"report, refusal, run's begin and end"| K
   K -->|"events"| S[("timber's store")]
   W["the cloud or timber's command line"] -->|"start of an apply, by timber's rule"| S
+  L["the cloud's object"] -->|"lapse"| S
   M["member on the page"] -->|"signature offered, ask"| S
   S -->|"events"| H["timber on each host"]
   S -->|"channels"| O["Operation on the page"]
@@ -20,20 +21,20 @@ flowchart LR
 
 ## The schema and its versions
 
-boomdrive-cloud defines timber's schema before timber writes it: closed JSON Schema at `workers/control-plane/stores/timber/schema/`, one folder for each version. Each event is one file, `<Name>.schema.json`, named `v<N>.<Name>`, and its root names its one permission in `x-permission`. The cloud publishes each version in a schema set to `boomdrivedev/schemas`, and timber builds from that copy, not from a folder of its own. This narrative draws versions 1 to 5, version 5 the newest, as the cloud's set holds them. (`each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published`, `each-stores-schema-is-closed-json-schema-one-folder-per-version`, `a-stores-narrative-draws-its-newest-schema-version`)
+boomdrive-cloud defines timber's schema before timber writes it: closed JSON Schema at `workers/control-plane/stores/timber/schema/`, one folder for each version. Each event is one file, `<Name>.schema.json`, named `v<N>.<Name>`, and its root names its one permission in `x-permission`. The cloud publishes each version in a schema set to `boomdrivedev/schemas`, and timber builds from that copy, not from a folder of its own. This narrative draws versions 1 to 4, version 4 the newest, as the cloud's set holds them. (`each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published`, `each-stores-schema-is-closed-json-schema-one-folder-per-version`, `a-stores-narrative-draws-its-newest-schema-version`)
 
 ```console
 $ ls workers/control-plane/stores/timber/schema
-v1  v2  v3  v4  v5
-$ ls workers/control-plane/stores/timber/schema/v5
-ApplyAsked.schema.json  ApplyBegan.schema.json  ApplyEnded.schema.json  ApplyStarted.schema.json  shared.schema.json
+v1  v2  v3  v4
+$ ls workers/control-plane/stores/timber/schema/v4
+ApplyAsked.schema.json  ApplyBegan.schema.json  ApplyEnded.schema.json  ApplyLapsed.schema.json  ApplyStarted.schema.json  Declared.schema.json  PolicySigned.schema.json  Refused.schema.json  SignedPolicyOffered.schema.json  shared.schema.json
 ```
 
 ## What the records describe
 
 A repository publishes versions, and each landing on its main or on a bolt declares a policy: its installations and its channels. Each installation follows one channel, and a channel moves by promotions, each of which follows the promotion before it. An apply reports what an installation runs. A refusal records an act that timber refused, and why. Each record that timber signs carries its signed claim whole, so a verify checks each signature. (`timbers-records-are-events-of-its-store-for-each-drive`)
 
-A start records that the cloud or timber's command line started an installation's apply, by timber's rule of when, with its try, when its wait ends, its id and the start that it replaces. A run records its begin and its end under its start, and the end gives timber's answer. An ask names an ended start to try again. Each installation of a policy also carries its rules for agents' acts. A member signs a policy at a landed revision. Where a channel's approvers in the newest policy differ from those of the policy that counts for it, a change waits for a signature: an approver of the counted policy signs timber's statement over the revision and offers the signature in the store, and timber holds the offer or refuses it. (`timber-records-each-apply-start-in-its-own-store`, `each-run-of-an-apply-records-its-begin-and-its-end-under-its-start`)
+A start records that the cloud or timber's command line started an installation's apply, by timber's rule of when, with its try, when its wait ends, its id and the start that it replaces. A run records its begin and its end under its start, and the end gives timber's answer. The cloud's object records a lapse by its own clock, and an ask names an ended start to try again. Each installation of a policy also carries its rules for agents' acts. A member signs a policy at a landed revision. Where a channel's approvers in the newest policy differ from those of the policy that counts for it, a change waits for a signature: an approver of the counted policy signs timber's statement over the revision and offers the signature in the store, and timber holds the offer or refuses it. (`timber-records-each-apply-start-in-its-own-store`, `each-run-of-an-apply-records-its-begin-and-its-end-under-its-start`)
 
 ```mermaid
 erDiagram
@@ -104,7 +105,7 @@ erDiagram
     string words
   }
   ASK {
-    string by "a member, or none for a host"
+    string member
   }
   REFUSAL {
     string act
@@ -147,16 +148,17 @@ erDiagram
 | `v4.SignedPolicyOffered` | A member's signature of a change of approvers, offered for timber to hold or refuse | `id`, `repository`, `branch`, `revision`, `statement`, `signature`, `at` | `boomdrive.read` |
 | `v4.PolicySigned` | timber's hold of an offer, its claim whole in timber's envelope, and each channel whose counted policy it moves | `repository`, `branch`, `revision`, `policy`, `digest`, `envelope`, `offer`, `channels` | `timber.promote` |
 | `v4.Refused` | An act refused, and the offer that it refuses, or none | the fields of `v1.Refused`, and `offer` | `timber.refuse` |
-| `v5.ApplyStarted` | A start of an installation's apply, with its id and the start that it replaces | the fields of `v2.ApplyStarted`, and `id`, `replaces` | `timber.start` |
-| `v5.ApplyBegan` | A run's begin, before it changes anything | `repository`, `component`, `installation`, `start`, `at` | `timber.report` |
-| `v5.ApplyEnded` | A run's end and timber's answer, with the source's words | `repository`, `component`, `installation`, `start`, `answer`, `index`, `source`, `words`, `at` | `timber.report` |
-| `v5.ApplyAsked` | An ask to try an ended start again, by a member or a host | `id`, `repository`, `component`, `installation`, `start`, `by`, `at` | `boomdrive.read` |
+| `v4.ApplyStarted` | A start of an installation's apply, with its id, the start that it replaces, and the person's ask where it carries one | the fields of `v2.ApplyStarted`, and `id`, `replaces`, `asked` | `timber.start` |
+| `v4.ApplyBegan` | A run's begin, before it changes anything | `repository`, `component`, `installation`, `start`, `at` | `timber.report` |
+| `v4.ApplyEnded` | A run's end: `converged`, `refused`, `unreadable` or `absent`, with the source's words | `repository`, `component`, `installation`, `start`, `answer`, `index`, `source`, `words`, `at` | `timber.report` |
+| `v4.ApplyLapsed` | A start that no run began by its wait's end, or whose run passed one hour, by the store's object's clock | `repository`, `component`, `installation`, `start`, `at` | `timber.lapse` |
+| `v4.ApplyAsked` | A member's ask to try an ended start again | `id`, `repository`, `component`, `installation`, `start`, `member`, `at` | `boomdrive.rail.answer` |
 
 Each installation of `v4.Declared` holds its `component`, its `installation`, its `channel`, `applied_by`, an `address` where the policy gives one, and `agents`, its rules for agents' acts. Each channel holds its `component`, its `channel`, `bound_to`, the installations that it comes `after`, and its gate where the policy gives one. Each change that waits names its channel, the `counted` revision, the teams that it `adds` and `removes`, a `domain` where the trust domain moves, and the teams that may sign it in `may_sign`.
 
 ## Starts and runs
 
-Each start, each run's begin and end, and each ask is the one record of when an installation's apply starts. timber's rule of when reads them, and the cloud's TimberStore object takes a start only where the rule makes it. timber reads them into its table `starts`: each installation's newest start, its run's begin and end, and the asks after it. The narrative `how-timbers-command-line-starts-and-runs-an-apply` explains what timber writes, and when. (`timbers-store-takes-a-start-only-where-timbers-rule-makes-it`, `each-run-of-an-apply-records-its-begin-and-its-end-under-its-start`)
+Each start, each run's begin and end, and each ask is the one record of when an installation's apply starts. timber's rule of when reads them in the store's order, and a start counts only where the rule makes it. timber reads them into its table `starts`: each installation's newest start that counts, its run's begin and end, its lapse, and the asks after it. The narrative `how-timbers-command-line-starts-and-runs-an-apply` explains what timber writes, and when. (`a-start-counts-only-where-timbers-rule-makes-it`, `each-run-of-an-apply-records-its-begin-and-its-end-under-its-start`)
 
 ```json
 {

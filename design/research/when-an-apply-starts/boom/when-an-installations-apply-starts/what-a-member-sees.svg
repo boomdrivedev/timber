@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="system-ui, sans-serif" font-size="13">
   <rect width="880" height="330" fill="#fbfaf7"/>
-  <text x="20" y="28" font-size="14" font-weight="700" fill="#1d1c1a">Operation · site · channel beta 2.4.0</text>
+  <text x="20" y="28" font-size="14" font-weight="700" fill="#1d1c1a">Operation · site · channel stable 2.4.0</text>
   <rect x="20" y="40" width="400" height="120" rx="8" fill="#ffffff" stroke="#dedad2"/>
   <text x="36" y="68" fill="#1d1c1a">production</text>
   <text x="404" y="68" text-anchor="end" fill="#8a6d1f">2.4.0 could not apply · try 2 · next 14:32</text>
   <line x1="36" y1="82" x2="404" y2="82" stroke="#dedad2" stroke-dasharray="4 3"/>
-  <text x="36" y="104" fill="#1d1c1a">github</text>
+  <text x="36" y="104" fill="#1d1c1a">production-eu</text>
   <text x="404" y="104" text-anchor="end" fill="#a3431f">2.4.0 refused · waits for you</text>
   <line x1="36" y1="118" x2="404" y2="118" stroke="#dedad2" stroke-dasharray="4 3"/>
-  <text x="36" y="140" fill="#1d1c1a">staging</text>
+  <text x="36" y="140" fill="#1d1c1a">production-us</text>
   <text x="404" y="140" text-anchor="end" fill="#2e7d4f">runs 2.4.0 · since 14:03</text>
 
   <text x="460" y="28" font-size="14" font-weight="700" fill="#1d1c1a">Inbox</text>
   <rect x="460" y="40" width="400" height="120" rx="8" fill="#ffffff" stroke="#dedad2"/>
-  <text x="476" y="66" fill="#1d1c1a">github refused 2.4.0: lacks tests/passed.</text>
+  <text x="476" y="66" fill="#1d1c1a">production-eu refused 2.4.0: lacks tests/passed.</text>
   <text x="476" y="86" fill="#6b675f">Starts again when stable moves, or when you ask.</text>
   <rect x="476" y="112" width="90" height="28" rx="5" fill="#2f5d8a"/>
   <text x="521" y="131" text-anchor="middle" fill="#ffffff">Try again</text>
@@ -21,7 +21,7 @@
   <text x="618" y="131" text-anchor="middle" fill="#1d1c1a">Leave it</text>
 
   <rect x="460" y="176" width="400" height="120" rx="8" fill="#ffffff" stroke="#dedad2"/>
-  <text x="476" y="202" fill="#1d1c1a">site · production could not read cloudflare-sites.</text>
+  <text x="476" y="202" fill="#1d1c1a">production could not read cloudflare-sites.</text>
   <text x="476" y="222" fill="#6b675f">Next try 14:32, then on each wait up to 4 hours.</text>
   <rect x="476" y="248" width="90" height="28" rx="5" fill="#2f5d8a"/>
   <text x="521" y="267" text-anchor="middle" fill="#ffffff">Try now</text>
@@ -29,6 +29,6 @@
   <text x="20" y="200" font-size="14" font-weight="700" fill="#1d1c1a">A host, by hand</text>
   <rect x="20" y="212" width="400" height="84" rx="8" fill="#f1eee8" stroke="#dedad2"/>
   <text x="36" y="238" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#1d1c1a">$ timber apply production</text>
-  <text x="36" y="258" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#a3431f">refused: production's apply of 2.4.0 runs in CI,</text>
-  <text x="36" y="276" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#a3431f">began 14:03. One apply at a time.</text>
+  <text x="36" y="258" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#8a6d1f">nothing: production's apply of 2.4.0 runs in CI,</text>
+  <text x="36" y="276" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#8a6d1f">began 14:03. One apply at a time.</text>
 </svg>
