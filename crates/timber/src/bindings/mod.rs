@@ -1521,11 +1521,11 @@ fn signed_in_registry(
         None => crate::profiles::drive_store::drive::job::CLOUD.to_string(),
     };
     match client.registry().unwrap_or(JobRegistry::Unnamed(None)) {
-        JobRegistry::Named(path) => Ok(Ok(Table::given(
+        JobRegistry::Named(signed) => Ok(Ok(Table::given(
             file,
             "store",
             "registry",
-            toml::Value::String(path),
+            toml::Value::String(signed.root()),
         ))),
         JobRegistry::None => Ok(Err(SeamError::refused(
             &Source::new(

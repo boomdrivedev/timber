@@ -2104,7 +2104,11 @@ fn a_jobs_checkout_naming_another_registry(host: &Host) -> PathBuf {
 
 /// The registry a job's trade answers the drive `d1`'s path in.
 fn acme_shop() -> JobRegistry {
-    JobRegistry::Named("localhost:5000/acme/shop".into())
+    JobRegistry::Named(job::SignedIn {
+        name: "localhost:5000/acme".into(),
+        path: "shop".into(),
+        hosted: false,
+    })
 }
 
 #[test]
