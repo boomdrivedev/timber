@@ -1,0 +1,25 @@
+--- stdout ---
+Checked 34 files in 66ms. No fixes applied.
+Found 1 info.
+--- stderr ---
+biome.json:36:13 deserialize  DEPRECATED  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  i The use of the recommended field has been deprecated, and will removed in the next major version of Biome. Use preset instead.
+  
+    34 │     }
+    35 │   },
+  > 36 │   "linter": {
+       │             ^
+  > 37 │     "rules": {
+  > 38 │       "recommended": true
+  > 39 │     }
+  > 40 │   }
+       │   ^
+    41 │ }
+    42 │ 
+  
+  i Migrate the configuration with the proper command
+  
+  $ biome migrate
+  
+
