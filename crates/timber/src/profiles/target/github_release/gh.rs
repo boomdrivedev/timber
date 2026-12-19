@@ -723,7 +723,12 @@ mod tests {
                 source: &source,
             };
             let operation = runs.begin().unwrap();
-            let version = Verified::new(Digest::of(b"index"), Version::new("0.31.0"), TAG);
+            let version = Verified::new(
+                Digest::of(b"index"),
+                Version::new("0.31.0"),
+                TAG,
+                timber_seams::Source::new(timber_seams::Seam::Store, timber_fakes::PROFILE),
+            );
             let (files, notes) = (self.files(), self.notes());
             let applying = Applying {
                 version: &version,

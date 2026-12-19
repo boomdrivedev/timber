@@ -22,8 +22,9 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
+use timber_core::stored::Reach;
 use timber_seams::{
-    Digest, IndexMeta, Installation, RepositoryName, Running, SeamResult, Source, Store, Verified,
+    Digest, IndexMeta, Installation, RepositoryName, Running, SeamResult, Source, Verified,
 };
 
 use super::definition::Kind;
@@ -91,13 +92,14 @@ pub trait Code {
 }
 
 /// What the adapter hands its code for each operation: the installation's
-/// table as read, the installation, the adapter's own store binding, the
-/// checkout's repository, the source the adapter's answers name, and the
-/// operation's runs by role.
+/// table as read, the installation, what the adapter finds a version by
+/// its tag through, its own (a-published-version-stays-where-it-was-published),
+/// the checkout's repository, the source the adapter's answers name, and
+/// the operation's runs by role.
 pub struct Handed<'a> {
     pub table: &'a Table,
     pub installation: &'a Installation,
-    pub store: &'a dyn Store,
+    pub reach: Reach<'a>,
     pub repository: &'a RepositoryName,
     pub source: &'a Source,
     pub roles: Roles<'a>,

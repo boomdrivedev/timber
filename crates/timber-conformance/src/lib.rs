@@ -137,7 +137,7 @@ fn group<R: ?Sized>(name: &'static str, scenarios: Vec<Scenario<R>>) -> Group {
 pub fn groups() -> Vec<Group> {
     use crate::core::{
         after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record,
-        status, surfaces, verify, version,
+        status, surfaces, verify, version, version_stores,
     };
     use crate::seams::{
         adapters, binding, build, drive_store, host, landing, policy, projection, signer, store,
@@ -169,6 +169,7 @@ pub fn groups() -> Vec<Group> {
         group(naming::GROUP, naming::scenarios()),
         group(apply::GROUP, apply::scenarios()),
         group(after::GROUP, after::scenarios()),
+        group(version_stores::GROUP, version_stores::scenarios()),
         group(adapters::GROUP, adapters::scenarios()),
     ]
 }

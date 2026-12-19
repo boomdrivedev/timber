@@ -15,7 +15,7 @@
 
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::{Landed, Published};
-use timber_fakes::{FakeLanding, FakeSigner, FakeStore, StoreOp};
+use timber_fakes::{DriveStoreOp, FakeLanding, FakeSigner, FakeStore, OneStore, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, Claim, ClaimKind,
     DeclaredChannel, Digest, Envelope, Held, InstallationName, Manifest, Moved, Name, NamedSigner,
@@ -487,9 +487,10 @@ fn judged_by_the_claims_the_landing_and_the_policy_alone(world: &FakeWorld) {
     );
     assert_eq!(world.writes().len(), written);
 
-    // A counted version: the index read, the claims of each digest, and
-    // nothing of any artifact's bytes; the build, the drive store and the
-    // target asked nothing, and nothing written.
+    // A counted version: its record found, the index read, the claims of
+    // each digest, and nothing of any artifact's bytes; the build and the
+    // target asked nothing, the drive store asked for the version's record
+    // alone, and nothing written.
     let (store, build, drive_store, target) = (
         world.fakes.store.calls().len(),
         world.build_calls().len(),
@@ -520,10 +521,10 @@ fn judged_by_the_claims_the_landing_and_the_policy_alone(world: &FakeWorld) {
         build,
         "the check asked the build"
     );
-    assert_eq!(
-        world.drive_store_calls().len(),
-        drive_store,
-        "the check asked the drive store"
+    let asked = &world.drive_store_calls()[drive_store..];
+    assert!(
+        asked.iter().all(|op| *op == DriveStoreOp::Published),
+        "the check asked the drive store {asked:?}"
     );
     assert_eq!(
         world.target_calls().len(),
@@ -601,6 +602,7 @@ fn the_claims_each_version_requires_come_before_the_channels(world: &FakeWorld) 
 
 /// A store that hands every operation to the world's, but answers no
 /// claim of `hidden`.
+#[derive(Clone)]
 pub(crate) struct Hiding {
     pub inner: FakeStore,
     pub hidden: Digest,
@@ -667,11 +669,15 @@ fn each_artifact_by_its_making(world: &FakeWorld) {
         "the check did not count the notes' provenance: {claims:?}"
     );
 
-    let mut seams = world.seams();
-    seams.store = Box::new(Hiding {
+    // The notes' claims hidden in the store the version's record names,
+    // where the check reads them (a-published-version-stays-where-it-was-published).
+    let hiding = Hiding {
         inner: world.fakes.store.clone(),
         hidden: notes.clone(),
-    });
+    };
+    let mut seams = world.seams();
+    seams.stores = Box::new(OneStore(hiding.clone()));
+    seams.store = Box::new(hiding);
     let (artifact, wanting, why) = wanting(checked_over(world, &seams, &beta_requiring(vec![])));
     assert_eq!(artifact, notes, "the refusal names another artifact");
     assert_eq!(

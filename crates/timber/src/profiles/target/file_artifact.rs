@@ -373,12 +373,22 @@ mod tests {
     fn an_index_of_another_version_is_refused_naming_both() {
         let store = FakeStore::default();
         let digest = put_index(&store, "1.3.0", Vec::new());
-        let verified = Verified::new(digest.clone(), Version::new("1.4.0"), "dashboards-v1.4.0");
+        let verified = Verified::new(
+            digest.clone(),
+            Version::new("1.4.0"),
+            "dashboards-v1.4.0",
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        );
         assert_eq!(
             refused_said(index(&store, &verified, &source())),
             format!("the index {digest} names version 1.3.0, and the version verified is 1.4.0")
         );
-        let same = Verified::new(digest, Version::new("1.3.0"), "dashboards-v1.3.0");
+        let same = Verified::new(
+            digest,
+            Version::new("1.3.0"),
+            "dashboards-v1.3.0",
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        );
         assert_eq!(
             index(&store, &same, &source()).map(|m| m.version().clone()),
             Ok(Version::new("1.3.0"))
@@ -445,6 +455,7 @@ mod tests {
             Digest::of(b"no index"),
             Version::new("1.3.0"),
             "dashboards-v1.3.0",
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
         );
         match index(&store, &gone, &source()) {
             Err(SeamError::Unreadable(u)) => {
@@ -465,7 +476,12 @@ mod tests {
         let digest = put_index(&store, "1.3.0", vec![theirs]);
         let meta = index(
             &store,
-            &Verified::new(digest, Version::new("1.3.0"), "dashboards-v1.3.0"),
+            &Verified::new(
+                digest,
+                Version::new("1.3.0"),
+                "dashboards-v1.3.0",
+                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            ),
             &source(),
         )
         .unwrap();
@@ -506,7 +522,12 @@ mod tests {
 
     /// The index `digest` names, as a target reads it.
     fn read_index(store: &dyn Store, digest: Digest) -> IndexMeta {
-        let verified = Verified::new(digest, Version::new("1.3.0"), "dashboards-v1.3.0");
+        let verified = Verified::new(
+            digest,
+            Version::new("1.3.0"),
+            "dashboards-v1.3.0",
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        );
         index(store, &verified, &source()).unwrap()
     }
 

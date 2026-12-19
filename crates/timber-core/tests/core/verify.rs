@@ -53,7 +53,14 @@ fn acceptance() -> Required {
 /// the landing's on each output's build, `test`, `lint` and its task's,
 /// under the acceptance policy.
 fn published() -> (World, Published) {
+    published_recorded_as(&world::store().profile)
+}
+
+/// [`published`], the publish recorded as made into the store `name`,
+/// which the fakes open as their bound store, where the bytes went.
+fn published_recorded_as(name: &str) -> (World, Published) {
     let world = World::new();
+    world.fakes.stores.bind(name, world.fakes.store.clone());
     for o in ["lib-pack", "lib-docs"] {
         let build = build_of(o, &world.head);
         world.verdict("test", &build, Outcome::Pass, LANDING);
@@ -65,7 +72,11 @@ fn published() -> (World, Published) {
         .policy
         .require(Audience::Acceptance, acceptance());
     world.pushed(&["lib-pack", "lib-docs"]);
-    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let recorded = timber_core::Ask {
+        store: timber_seams::Source::new(Seam::Store, name),
+        ..world.ask_for("lib")
+    };
+    let published = world.publish_one(&recorded).unwrap();
     (world, published)
 }
 
@@ -98,7 +109,7 @@ fn carried(verified: &Verified) -> Vec<&Told> {
         .collect()
 }
 
-// Requirement: Verify resolves the version to its index first
+// Requirement: Verify finds the version's index by its record first
 
 #[test]
 fn a_declared_components_version_is_verified_by_its_component_and_tag() {
@@ -107,9 +118,11 @@ fn a_declared_components_version_is_verified_by_its_component_and_tag() {
     let before = world.fakes.store.calls().len();
     let verified = verified(&world, &ask("0.2.0")).unwrap();
     assert_eq!(&verified.index, index);
+    assert_eq!(verified.tag, "lib-v0.2.0");
     assert_eq!(
         world::resolved_since(&world.fakes.store, before),
-        ["lib:lib-v0.2.0"]
+        Vec::<String>::new(),
+        "a recorded version's name was resolved"
     );
 }
 
@@ -453,7 +466,10 @@ fn notes_whose_bytes_are_not_text_are_unreadable_naming_the_digest() {
         .name(&Name::new("lib:lib-v0.2.0"), &other, Some(index))
         .unwrap();
 
-    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    // No record names the version, so its name is read in the store.
+    let mut seams = world.fakes.seams();
+    seams.drive_store = Box::new(timber_fakes::FakeDriveStore::new());
+    let verified = verify(&seams, &world.history(), &ask("0.2.0")).unwrap();
     assert_eq!(verified.index, other);
     let Some(Err(SeamError::Unreadable(u))) = &verified.notes else {
         panic!("bytes that are not text were shown: {:?}", verified.notes)
@@ -462,4 +478,58 @@ fn notes_whose_bytes_are_not_text_are_unreadable_naming_the_digest() {
     assert!(u.said.as_deref().unwrap().contains(bytes.as_str()), "{u:?}");
     let json = serde_json::to_value(&verified).unwrap();
     assert_eq!(json["notes"]["answer"], "unreadable");
+}
+
+// Requirement: Verify finds the version's index by its record first
+// Requirement: A version with no record is read as its drive allows
+
+#[test]
+fn a_version_recorded_in_first_names_its_index_and_reads_its_artifacts_there() {
+    let (world, published) = published_recorded_as("first");
+    let Published::Version {
+        index, artifacts, ..
+    } = &published
+    else {
+        unreachable!()
+    };
+    let second = timber_fakes::FakeStore::named("second");
+    let mut seams = world.fakes.seams();
+    seams.store = Box::new(second.clone());
+    let before = world.fakes.store.calls().len();
+    let verified = verify(&seams, &world.history(), &ask("0.2.0")).unwrap();
+    assert_eq!(&verified.index, index);
+    let asked: Vec<serde_json::Value> = world.fakes.store.calls()[before..]
+        .iter()
+        .filter(|c| c.op == timber_fakes::StoreOp::ClaimsOf)
+        .map(|c| c.given["digest"].clone())
+        .collect();
+    for artifact in artifacts {
+        assert!(
+            asked.contains(&serde_json::json!(artifact.digest)),
+            "{} was not read in first",
+            artifact.digest
+        );
+    }
+    assert!(
+        second.calls().is_empty(),
+        "second was asked: {:?}",
+        second.calls()
+    );
+}
+
+#[test]
+fn a_version_with_no_record_reads_the_bound_store_as_before() {
+    let (world, published) = published();
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    let mut seams = world.fakes.seams();
+    seams.drive_store = Box::new(timber_fakes::FakeDriveStore::new());
+    let before = world.fakes.store.calls().len();
+    let verified = verify(&seams, &world.history(), &ask("0.2.0")).unwrap();
+    assert_eq!(&verified.index, index);
+    assert_eq!(
+        world::resolved_since(&world.fakes.store, before),
+        vec!["lib:lib-v0.2.0".to_string()]
+    );
 }

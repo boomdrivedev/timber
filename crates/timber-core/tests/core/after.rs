@@ -315,3 +315,38 @@ fn reports_the_drive_store_answers_as_last_read_are_unreadable_naming_the_store_
         other => panic!("answered {other:?}, not unreadable"),
     }
 }
+
+// Requirement: A check finds the version's index by its record first
+
+#[test]
+fn a_move_on_reports_judges_the_reported_index_in_its_recorded_store() {
+    use crate::follow::{
+        after, bound, followed_over, gate, move_to, moved_to, only, report, to, two_recorded_as,
+        Two, AT, DEPLOYER as REPORTER, HOUR,
+    };
+    let Two { world, second, .. } = two_recorded_as("first");
+    after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
+    move_to(&world, to("0.1.0"), AT);
+    move_to(&world, to("0.2.0"), AT + HOUR);
+    report(&world, REPORTER, "srv", ("0.2.0", &second), AT + 2 * HOUR);
+    let bound_store = timber_fakes::FakeStore::named("second");
+    let mut seams = world.fakes.seams();
+    seams.store = Box::new(bound_store.clone());
+    let before = world.fakes.store.calls().len();
+    let answer = only(followed_over(&world, &seams, AT + 2 * HOUR), "second");
+    assert_eq!(moved_to(&answer), (Version::new("0.2.0"), second.clone()));
+    assert!(
+        world.fakes.store.calls()[before..].iter().any(|c| {
+            c.op == timber_fakes::StoreOp::Read && c.given["digest"] == serde_json::json!(second)
+        }),
+        "the reported index was not read in first"
+    );
+    assert!(
+        !bound_store
+            .calls()
+            .iter()
+            .any(|c| c.op == timber_fakes::StoreOp::Read),
+        "the bound store was asked of the index: {:?}",
+        bound_store.calls()
+    );
+}

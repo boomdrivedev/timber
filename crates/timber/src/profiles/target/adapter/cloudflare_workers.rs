@@ -104,7 +104,7 @@ mod tests {
                 owner: "boomdrivedev".into(),
                 name: "timber".into(),
             }),
-            Box::new(store.clone()),
+            crate::profiles::target::one_store(store.clone()),
             credentials,
         )
     }

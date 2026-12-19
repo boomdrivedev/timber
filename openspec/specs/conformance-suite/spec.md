@@ -1557,7 +1557,7 @@ made (30).
 #### Scenario: Judged by the claims, the landing and the policy alone
 
 - **WHEN** a move of `beta` to a version is checked
-- **THEN** the fake store is asked for the index and the claims on each digest and never for an artifact's bytes, and no seam but the landing, the policy, the store and the signer is asked
+- **THEN** the fake store is asked for the index and the claims on each digest and never for an artifact's bytes, the fake drive store is asked for the version's record alone, and no other seam but the landing, the policy and the signer is asked
 
 #### Scenario: One artifact wanting refuses the version
 
@@ -1571,7 +1571,7 @@ made (30).
 
 #### Scenario: Each artifact by its making
 
-- **WHEN** the claims each version requires ask the landing's verdict of built artifacts alone and the publisher's provenance of every artifact, a version's notes carry that provenance and no verdict, and a move to the version is checked, then checked again over a store that answers no claim of the notes' provenance
+- **WHEN** the claims each version requires ask the landing's verdict of built artifacts alone and the publisher's provenance of every artifact, a version's notes carry that provenance and no verdict, and a move to the version is checked, then checked again where the store that the version's record names answers no claim of the notes' provenance
 - **THEN** the first check counts the version, and the second is refused naming the notes and the publisher's provenance
 
 #### Scenario: An independent rebuild

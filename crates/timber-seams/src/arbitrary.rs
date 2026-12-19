@@ -571,7 +571,18 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             .prop_map(|(signer, waiting)| Why::CountsForNoChannel { signer, waiting }),
     ]
     .boxed();
-    prop_oneof![10 => of_names, 10 => of_outputs, 10 => of_moves, 8 => of_signers]
+    let of_stores = prop_oneof![
+        words().prop_map(|drive| Why::NoRegistry { drive }),
+        (words(), digest()).prop_map(|(store, index)| Why::Unserved { store, index }),
+    ]
+    .boxed();
+    prop_oneof![
+        10 => of_names,
+        10 => of_outputs,
+        10 => of_moves,
+        8 => of_signers,
+        2 => of_stores
+    ]
 }
 
 /// A root file a policy names, by any name and path.

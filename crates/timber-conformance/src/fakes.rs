@@ -18,9 +18,9 @@ use timber_seams::{
     DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, HeldChannel,
     Installation, InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output,
     OutputName, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
-    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seams, Signature, SignedOver,
-    Signer, SignerId, SoakTime, Store, Target, TargetProfile, Upstream, Verdict, Verified, Version,
-    IN_TOTO,
+    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Signature,
+    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream,
+    Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -1063,7 +1063,12 @@ impl TargetRig for FakeTargetRig {
         // `Verified` after its verify
         // (a-reconciler-verifies-before-every-apply); no profile makes
         // one.
-        Verified::new(digest.clone(), Version::new("1.0.0"), "v1.0.0")
+        Verified::new(
+            digest.clone(),
+            Version::new("1.0.0"),
+            "v1.0.0",
+            Source::new(Seam::Store, timber_fakes::PROFILE),
+        )
     }
 
     /// The fake answers desired with the head the suite hands it, so the
@@ -1358,6 +1363,11 @@ impl AdaptersRig for FakeAdaptersRig {
     fn verified(&self, digest: &Digest) -> Verified {
         // The suite stands in the core's place here, as the target rig's
         // does (a-reconciler-verifies-before-every-apply).
-        Verified::new(digest.clone(), Version::new("1.0.0"), "web-v1.0.0")
+        Verified::new(
+            digest.clone(),
+            Version::new("1.0.0"),
+            "web-v1.0.0",
+            Source::new(Seam::Store, timber_fakes::PROFILE),
+        )
     }
 }
