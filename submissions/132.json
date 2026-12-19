@@ -1,0 +1,69 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 132,
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "head": "5407f20333c7ac59fe7dcf36ba7e87cc6155b667",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T19:06:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "failed",
+  "tested": {
+    "combination": "64ce8a6eaf1b5977070ef3be58d6139d3c017193",
+    "on": "94471d9ecaa78d1be77e2f3cd84a22c1dd4c2fa0",
+    "submissions": [
+      132
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:lint",
+      "hash": "6abf41d1c3141944458780bb34065d89c99b2a0f00c83a16c0c7b47022975568",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-publishes-to-the-registry-sign-in-names/c4/cli:lint.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "cli:schema-generated",
+      "hash": "f2b2df5dcd9e34664b80983b4e61c7c8d3a680a893169dcd7cec77189b6f8a0e",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-publishes-to-the-registry-sign-in-names/c4/cli:schema-generated.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "cli:typecheck",
+      "hash": "ab53453b3a68edb66e21779c7116acd4556f97b43f7d2cbf210556e17628a472",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-publishes-to-the-registry-sign-in-names/c4/cli:typecheck.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "conformance:lint",
+      "hash": "a6eddd3a6f795f55904882d53272859172c0bd16239f577d07132a6a6a6ca4e4",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-publishes-to-the-registry-sign-in-names/c4/conformance:lint.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "conformance:typecheck",
+      "hash": "63131e04688d995dc4a52e4bbfd234035301af342938e6e125565f6760cfa382",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-publishes-to-the-registry-sign-in-names/c4/conformance:typecheck.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-publishes-to-the-registry-sign-in-names/c4/run.out"
+    }
+  ],
+  "under_test_ms": 170000,
+  "span": "00-7555ccd53c3cc90475362afe7a090d0f-ada51fa310d4bbf1-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-17T19:10:51Z"
+  }
+}
