@@ -24,13 +24,20 @@
 //! pseudo-terminal, as a person runs it, `timber apply` hands the run its
 //! terminal, so the test sees the plan and the question and its answer
 //! decides; run with no terminal, the same apply of a second installation,
-//! `staging`, runs the job's way.
+//! `staging`, runs the job's way. While the apply waits on the person, it
+//! holds no store: a second command reads the drive store at once, and the
+//! report written after the wait lands, with timber's serving process
+//! answering and with none
+//! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
 use std::io::{Read as _, Write as _};
+use std::net::SocketAddr;
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use timber::commands::serve::{serve_on, Served};
 
 use crate::keyless::StandIn;
 use crate::scratch;
@@ -213,9 +220,16 @@ impl Host {
 
     /// The built binary run in the repository with `args` under a
     /// pseudo-terminal of the test's own, its stdin, stdout and stderr, as
-    /// a person runs it: once the terminal shows `asked`, the test types
-    /// `answer` and a newline there. Its exit, and all the terminal showed.
-    fn at_terminal(&self, args: &[&str], asked: &str, answer: &str) -> (Option<i32>, String) {
+    /// a person runs it: once the terminal shows `asked`, the test does
+    /// `meanwhile`, then types `answer` and a newline there. Its exit, and
+    /// all the terminal showed.
+    fn at_terminal(
+        &self,
+        args: &[&str],
+        asked: &str,
+        meanwhile: impl FnOnce(),
+        answer: &str,
+    ) -> (Option<i32>, String) {
         let (mut leader, mut follower) = (0, 0);
         let opened = unsafe {
             libc::openpty(
@@ -268,12 +282,69 @@ impl Host {
             );
             std::thread::sleep(Duration::from_millis(20));
         }
+        meanwhile();
         let mut keys = std::fs::File::from(leader);
         writeln!(keys, "{answer}").unwrap();
         let status = child.wait().unwrap();
         drop(keys);
         reader.join().unwrap();
         (status.code(), text(&shown))
+    }
+
+    /// The built binary's `timber status` with no terminal, while an apply
+    /// waits on its person: it answers at once, well inside the 30 seconds
+    /// a command waits for a store another holds, and never says another
+    /// holds the store.
+    fn status_answers_at_once(&self) {
+        let started = Instant::now();
+        let out = self
+            .command(&["status", "--json"])
+            .output()
+            .expect("the binary runs");
+        let (took, said) = (
+            started.elapsed(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        );
+        assert!(!said.contains("holds the store"), "{said}");
+        assert!(
+            took < Duration::from_secs(15),
+            "status took {took:?}: {said}"
+        );
+        assert_eq!(out.status.code(), Some(0), "{said}");
+    }
+
+    /// timber's serving process over this host, in a thread of the test's
+    /// own, ending once nothing asks it for `idle`: once its socket
+    /// answers, the thread it serves on.
+    fn serving(&self, idle: Duration) -> std::thread::JoinHandle<timber_seams::SeamResult<Served>> {
+        use std::sync::atomic::{AtomicU16, Ordering};
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        // A port of the test's own, beyond the serving process's tests'.
+        let port =
+            28_000 + (std::process::id() % 400) as u16 * 4 + NEXT.fetch_add(1, Ordering::SeqCst);
+        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        let host = timber::commands::serve::host::Host {
+            state: self.drive.join("timber"),
+            config: self.config.join("timber/config.toml"),
+            home: Some(self.home.clone()),
+            data: None,
+        };
+        let socket = host.state.join("drive-store.sock");
+        let served = std::thread::spawn(move || serve_on(address, &host, idle));
+        let until = Instant::now() + Duration::from_secs(30);
+        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+            assert!(
+                !served.is_finished(),
+                "the serving process ended before it answered"
+            );
+            assert!(Instant::now() < until, "the serving process never answered");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        served
     }
 
     /// How many times `deploy.sh` ran for `production`.
@@ -366,15 +437,23 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     let (_, version) = host.offered();
     let plan = format!("plan: deploy {version} to {}", host.state.display());
 
-    let (code, shown) = host.at_terminal(&["apply", "production"], "Deploy? [y/n] ", "n");
+    let (code, shown) = host.at_terminal(&["apply", "production"], "Deploy? [y/n] ", || {}, "n");
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
     assert!(shown.contains("not deployed"), "{shown}");
     assert_eq!(host.deploys(), 0, "a no deployed: {shown}");
 
-    let (code, shown) = host.at_terminal(&["apply", "production"], "Deploy? [y/n] ", "y");
+    // With no serving process, the apply held the store alone until it
+    // let it go to wait; the report it writes after opens it again.
+    let (code, shown) = host.at_terminal(
+        &["apply", "production"],
+        "Deploy? [y/n] ",
+        || host.status_answers_at_once(),
+        "y",
+    );
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
+    assert!(shown.contains("report: sha256:"), "{shown}");
     assert_eq!(host.runs(&host.state), ["asked"], "{shown}");
 
     let staging = host.state.with_file_name("staging.state");
@@ -382,4 +461,28 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     assert_eq!(code, Some(0), "{applied}");
     assert_eq!(applied["value"]["applied"], true, "{applied}");
     assert_eq!(host.runs(&staging), ["--yes"], "{applied}");
+}
+
+#[test]
+fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
+    let host = Host::new();
+    host.offered();
+    let served = host.serving(Duration::from_secs(2));
+
+    // The apply asks the serving process, lets its socket go to wait, and
+    // the serving process ends idle meanwhile; the report it writes after
+    // takes a way to the store again.
+    let (code, shown) = host.at_terminal(
+        &["apply", "production"],
+        "Deploy? [y/n] ",
+        || {
+            host.status_answers_at_once();
+            let ended = served.join().expect("the serving process ran");
+            assert!(matches!(ended, Ok(Served::Idle)), "{ended:?}");
+        },
+        "y",
+    );
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(shown.contains("report: sha256:"), "{shown}");
+    assert_eq!(host.runs(&host.state), ["asked"], "{shown}");
 }
