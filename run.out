@@ -1,0 +1,855 @@
+:target::github_release::gh::tests::a_draft_is_written_on_the_tag_with_its_title_and_notes_alone ... ok
+            cli:test | test profiles::target::github_release::gh::tests::a_release_is_published_on_the_tag_not_a_prerelease_and_marked_latest ... ok
+            cli:test | test profiles::target::github_release::gh::tests::a_release_is_viewed_by_its_tag_with_each_assets_name_state_and_digest ... ok
+            cli:test | test profiles::target::github_release::gh::tests::a_tag_github_does_not_hold_is_none ... ok
+            cli:test | test profiles::target::github_release::gh::tests::a_tag_object_is_peeled_to_its_commit ... ok
+            cli:test | test profiles::target::github_release::gh::tests::a_tag_with_no_release_is_none ... ok
+            cli:test | test profiles::target::github_release::gh::tests::assets_are_uploaded_in_one_run_each_under_its_outputs_name ... ok
+            cli:test | test profiles::target::github_release::gh::tests::another_failure_is_unreadable_naming_the_command_and_carrying_ghs_words ... ok
+            cli:test | test profiles::target::github_release::gh::tests::listed_releases_are_read_on_every_page_drafts_among_them ... ok
+            cli:test | test profiles::target::github_release::gh::tests::listed_tags_are_read_on_every_page_each_peeled_to_its_commit ... ok
+            cli:test | test profiles::target::github_release::gh::tests::major_tag_answer_that_is_not_githubs_is_unreadable_naming_the_run ... ok
+            cli:test | test profiles::target::github_release::gh::tests::major_tag_github_does_not_hold_is_none ... ok
+            cli:test | test profiles::target::github_release::gh::tests::major_tag_is_made_from_no_object ... ok
+            cli:test | test profiles::target::github_release::gh::tests::major_tag_is_moved_from_the_object_read ... ok
+            cli:test | test profiles::target::github_release::gh::tests::major_tag_move_github_refuses_is_unreadable_in_its_words ... ok
+            cli:test | test profiles::target::github_release::gh::tests::major_tag_is_read_with_the_repositorys_id ... ok
+            cli:test | test profiles::target::github_release::gh::tests::the_latest_release_is_read_with_its_tag_and_when_it_was_updated ... ok
+            cli:test | test profiles::target::github_release::gh::tests::the_hosts_own_gh_settings_reach_no_run ... ok
+            cli:test | test profiles::target::github_release::tests::applies::a_failure_at_each_step_is_the_answer_in_ghs_words_and_nothing_runs_after ... ok
+            cli:test | test profiles::target::github_release::tests::applies::a_first_apply_makes_a_draft_uploads_its_assets_and_publishes_it_latest ... ok
+            cli:test | test profiles::target::github_release::tests::applies::a_move_back_marks_the_earlier_release_latest_again_with_its_notes ... ok
+            cli:test | test profiles::target::dash0::marker::tests::a_record_written_reads_back_from_dash0s_answer ... ok
+            cli:test | test profiles::target::github_release::tests::credential::a_file_that_cannot_be_read_is_unreadable_naming_the_credential_and_the_path ... ok
+            cli:test | test profiles::target::github_release::tests::credential::the_token_is_handed_with_its_trailing_newline_trimmed ... ok
+            cli:test | test profiles::target::github_release::tests::credential::the_token_is_in_no_answers_words ... ok
+            cli:test | test profiles::target::github_release::tests::credentials_are_the_tables_credential ... ok
+            cli:test | test profiles::target::github_release::tests::credentials_of_a_key_the_target_does_not_read ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_at_the_major_tags_commit_sets_nothing ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_failure_at_each_step_is_the_answer_and_nothing_runs_after ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_leaves_a_release_a_person_published_as_they_left_it ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_makes_the_major_tag_where_github_holds_none ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_moves_the_major_tag_back_within_a_major ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_of_a_first_version_leaves_a_draft_with_its_assets_unmarked ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_of_a_table_that_does_not_write_draft_publishes_marked_latest ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_of_a_version_that_is_no_semantic_version_is_refused_with_nothing_run ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_of_another_major_leaves_the_major_tag_where_it_is ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_runs_its_steps_in_order ... ok
+            cli:test | test profiles::target::github_release::tests::draft_applies::draft_apply_whose_major_tag_moved_after_its_read_is_unreadable_and_tries_no_second_move ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_current_after_a_converged_apply_answers_the_index ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_current_of_a_major_tag_made_by_hand_is_unread_naming_it_and_the_commit ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_current_of_a_version_of_another_major_at_the_commit_is_unread ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_current_of_several_versions_at_the_commit_is_unread_naming_each ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_current_of_two_majors_answers_the_highest ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_current_with_no_major_tag_is_unread_naming_the_repository ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_report_answers_the_index_and_its_releases_updated_at ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_report_of_a_release_with_no_updated_at_is_unread_naming_its_tag ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_report_of_a_version_with_no_release_is_unread_naming_its_tag ... ok
+            cli:test | test profiles::target::github_release::tests::draft_reads::draft_report_where_current_is_unread_is_unread_with_its_reason ... ok
+            cli:test | test profiles::target::github_release::tests::a_table_reads_as_its_credential_assets_and_draft_were_written ... ok
+            cli:test | test profiles::target::github_release::tests::each_wrong_table_answers_as_its_snapshot ... ok
+            cli:test | test profiles::target::github_release::tests::group::the_target_group_passes_over_the_scripted_github_holding_a_marker_for_a_draft_table ... ok
+            cli:test | test profiles::target::github_release::tests::group::the_target_group_passes_over_the_scripted_github_holding_a_marker ... ok
+            cli:test | test profiles::target::github_release::tests::reads::a_latest_release_whose_tag_github_holds_elsewhere_is_unread_naming_both_revisions ... ok
+            cli:test | test profiles::target::github_release::tests::reads::an_unread_checkout_repository_is_the_answer_with_nothing_asked ... ok
+            cli:test | test profiles::target::github_release::tests::reads::another_components_version_under_the_same_tag_is_not_taken ... ok
+            cli:test | test profiles::target::github_release::tests::reads::no_release_marked_latest_is_unread_naming_the_repository ... ok
+            cli:test | test profiles::target::github_release::tests::refusals::a_tag_github_does_not_hold_is_refused_naming_it_and_the_repository ... ok
+            cli:test | test profiles::target::github_release::tests::refusals::a_tag_at_another_revision_is_refused_naming_it_and_both_revisions ... ok
+            cli:test | test profiles::target::github_release::tests::refusals::an_index_naming_no_revision_is_refused ... ok
+            cli:test | test profiles::target::github_release::tests::refusals::notes_that_are_not_utf8_are_refused ... ok
+            cli:test | test profiles::target::github_release::tests::refusals::another_repositorys_index_is_refused_naming_both ... ok
+            cli:test | test profiles::store::registry::tests::the_stub_keeps_the_stores_contract ... ok
+            cli:test | test profiles::target::nix_closure::tests::an_empty_file_is_refused_as_holding_no_line ... ok
+            cli:test | test profiles::target::nix_closure::tests::the_store_directory_is_nix_store_unless_nix_store_dir_names_another ... ok
+            cli:test | test profiles::target::nix_closure::tests::two_lines_are_two_roots_in_their_order ... ok
+            cli:test | test profiles::target::nix_fleet::push::fleet::tests::a_realise_builds_nothing_on_the_builders_the_hosts_nix_names ... ok
+            cli:test | test profiles::target::nix_fleet::push::marker::tests::a_mark_is_finished_only_where_its_end_line_is_printed ... ok
+            cli:test | test profiles::target::nix_fleet::push::marker::tests::a_part_that_is_no_one_part_of_a_path_is_unreadable_naming_it ... ok
+            cli:test | test profiles::target::nix_fleet::push::marker::tests::a_read_is_parsed_with_or_without_a_marker_and_with_words_around_it ... ok
+            cli:test | test profiles::target::nix_fleet::push::table::tests::each_wrong_table_answers_as_its_snapshot ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_checkout_whose_repository_is_unread_answers_so_at_every_operation_and_nothing_runs ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_closure_of_two_roots_is_refused_naming_the_artifact_and_both_and_clan_is_not_run ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_converged_update_runs_once_from_the_revisions_worktree_and_reuses_it ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_flake_evaluating_to_another_path_is_refused_naming_both_and_no_update_runs ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_machine_deployed_by_hand_after_timber_is_unread_naming_both ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_machine_timber_never_applied_is_unread_naming_what_it_runs_and_no_marker ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_marker_that_cannot_be_written_is_unreadable_naming_it_and_saying_the_switch_was_made ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_marker_timber_did_not_write_is_unreadable_naming_it ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_path_no_substituter_holds_is_refused_in_nixs_words_and_clan_is_not_run ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_read_back_naming_another_closure_is_unread_naming_what_runs ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::a_revision_the_checkout_lacks_is_absent_naming_it_and_nothing_runs ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::an_index_of_another_repository_or_of_no_revision_is_refused_and_nothing_runs ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::an_update_clan_refuses_answers_its_words_verbatim ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::credentials_of_a_clan_push_are_none ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::no_artifact_of_the_output_is_absent_naming_it_and_the_index_and_nothing_runs ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::the_marker_names_the_index_the_version_the_root_and_the_time_of_the_switch ... ok
+            cli:test | test profiles::target::nix_fleet::push::tests::the_target_group_passes_over_the_scripted_fleet_holding_a_marker ... ok
+            cli:test | test profiles::target::tests::the_hosts_definition_stands_over_timbers_code ... ok
+            cli:test | test profiles::target::tests::the_hosts_definition_stands_over_timbers_shipped_nix_cache ... ok
+            cli:test | test profiles::target::tests::timbers_own_github_release_is_its_definition ... ok
+            cli:test | test profiles::target::token::tests::a_credential_the_host_does_not_name_is_unreadable_naming_it_and_the_bindings_file ... ok
+            cli:test | test profiles::target::nix_closure::tests::a_file_of_store_paths_reads_as_its_roots_in_their_order ... ok
+            cli:test | test profiles::target::token::tests::a_path_is_looked_up_and_its_file_not_opened ... ok
+            cli:test | test profiles::target::token::tests::the_token_is_in_no_answers_words_nor_its_debug_print ... ok
+            cli:test | test render::tests::a_report_is_one_line_naming_its_installation_and_its_signer ... ok
+            cli:test | test profiles::target::nix_closure::tests::a_line_that_names_no_root_is_refused_naming_its_place_and_its_text ... ok
+            cli:test | test profiles::target::token::tests::a_file_reads_as_its_token_less_its_trailing_whitespace ... ok
+            cli:test | test profiles::target::github_release::tests::applies::an_apply_uploads_each_named_asset_the_release_lacks_and_removes_none ... ok
+            cli:test | 
+            cli:test | test result: ok. 870 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.39s
+            cli:test | 
+            cli:test | 
+            cli:test | running 0 tests
+            cli:test | 
+            cli:test | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+            cli:test | 
+            cli:test | 
+            cli:test | running 0 tests
+            cli:test | 
+            cli:test | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+            cli:test | 
+            cli:test | 
+            cli:test | running 59 tests
+            cli:test | test kms_signer::a_key_of_the_wrong_kind_is_refused_naming_it ... ok
+            cli:test | test kms_signer::a_disabled_key_a_key_pending_deletion_and_no_key_are_absent_in_kmss_words ... ok
+            cli:test | test kms_signer::a_host_keys_envelope_is_refused_reaching_nothing ... ok
+            cli:test | test kms_signer::a_key_the_host_may_not_read_is_unreadable_carrying_kmss_message ... ok
+            cli:test | test kms_signer::a_key_pending_deletion_is_unreadable_carrying_kmss_words ... ok
+            cli:test | test kms_signer::a_listed_key_of_another_spec_is_unreadable_naming_it ... ok
+            cli:test | test kms_signer::a_disabled_key_is_told_expired_and_enabled_again_not ... ok
+            cli:test | test kms_signer::a_listing_naming_an_alias_is_unreadable_naming_the_signer ... ok
+            cli:test | test kms_signer::bound_by_an_alias_the_binding_is_unreadable_naming_the_value ... ok
+            cli:test | test kms_signer::a_role_the_key_does_not_let_sign_is_absent_carrying_kmss_message ... ok
+            cli:test | test kms_signer::asked_to_sign_as_another_it_is_absent_and_reaches_nothing ... ok
+            cli:test | test kms_signer::the_envelope_holds_nothing_of_the_credentials ... ok
+            cli:test | test kms_signer::signed_as_the_key_the_envelope_names_its_arn_and_verifies_over_its_encoding ... ok
+            cli:test | test kms_signer::a_listed_key_whose_material_left_kms_is_unreadable_naming_its_origin ... ok
+            cli:test | test kms_signer::the_verify_only_profile_signs_as_nothing_and_reaches_nothing ... ok
+            cli:test | test kms_signer::the_name_the_envelope_gives_decides_nothing ... ok
+            cli:test | test kms_signer::verified_on_a_host_bound_to_no_key ... ok
+            cli:test | test npm_projection::the_projection_group_over_npm_but_its_pack ... ok
+            cli:test | test passkey_signer::a_certificate_from_another_authority_is_refused ... ok
+            cli:test | test passkey_signer::a_host_keys_envelope_is_refused_unreached ... ok
+            cli:test | test passkey_signer::a_certificate_with_no_assertion_is_refused ... ok
+            cli:test | test passkey_signer::a_listing_whose_root_does_not_parse_is_unreadable ... ok
+            cli:test | test passkey_signer::a_listing_whose_root_names_no_log_is_unreadable ... ok
+            cli:test | test passkey_signer::a_member_listed_under_a_root_is_read_and_nothing_else ... ok
+            cli:test | test passkey_signer::a_members_yes_is_told_with_every_service_gone ... ok
+            cli:test | test passkey_signer::a_payload_changed_after_signing_is_refused ... ok
+            cli:test | test passkey_signer::a_yes_under_a_root_that_rotated_its_authority_counts ... ok
+            cli:test | test kms_signer::kmss_own_failure_at_sign_is_unreadable_naming_the_key ... ok
+            cli:test | test passkey_signer::an_assertion_over_another_key_is_refused ... ok
+            cli:test | test passkey_signer::a_yes_verified_a_day_after_its_certificates_life_is_not_expired ... ok
+            cli:test | test passkey_signer::an_assertion_with_the_user_not_verified_is_refused ... ok
+            cli:test | test passkey_signer::an_entry_no_log_of_the_root_holds_is_refused ... ok
+            cli:test | test passkey_signer::another_member_of_the_same_account_is_refused_naming_the_member ... ok
+            cli:test | test passkey_signer::the_first_listing_naming_the_member_answers ... ok
+            cli:test | test passkey_signer::the_profile_never_signs ... ok
+            cli:test | test passkey_signer::the_name_the_envelope_gives_its_signer_decides_nothing ... ok
+            cli:test | test projections::the_pack_scenarios_over_the_file_projection ... ok
+            cli:test | test passkey_signer::the_same_member_under_another_root_is_refused ... ok
+            cli:test | test projections::the_pack_scenarios_over_the_image_projection ... ok
+            cli:test | test passkey_signer::a_members_passkey_keeps_the_signers_contract ... ok
+            cli:test | test workflow_signer::a_certificate_another_issuer_issued_is_refused_naming_github_actions_issuer ... ok
+            cli:test | test workflow_signer::a_certificate_from_another_authority_is_refused_with_the_verifiers_words_on_the_chain ... ok
+            cli:test | test workflow_signer::a_host_keys_envelope_is_refused_reaching_nothing ... ok
+            cli:test | test workflow_signer::a_job_with_no_id_token_permission_is_absent_naming_the_identity ... ok
+            cli:test | test workflow_signer::a_claim_signed_in_a_job_carries_its_certificate_and_the_logs_entry ... ok
+            cli:test | test workflow_signer::a_keys_envelope_against_a_listing_that_names_no_ref_is_unreadable_naming_main ... ok
+            cli:test | test workflow_signer::a_token_endpoint_nothing_listens_at_is_unreadable_naming_it ... ok
+            cli:test | test workflow_signer::an_envelope_a_job_signed_under_the_public_good_instance_is_refused_under_the_stand_ins_root ... ok
+            cli:test | test workflow_signer::a_run_of_a_tag_is_a_run_on_no_branch ... ok
+            cli:test | test workflow_signer::asked_to_sign_as_another_it_is_absent_and_reaches_nothing ... ok
+            cli:test | test workflow_signer::an_entry_the_log_does_not_hold_is_refused ... ok
+            cli:test | test workflow_signer::no_log_at_its_address_is_unreadable_naming_the_log ... ok
+            cli:test | test workflow_signer::the_name_the_envelope_gives_decides_nothing ... ok
+            cli:test | test workflow_signer::the_verify_only_profile_signs_nothing_and_verifies_alike ... ok
+            cli:test | test workflow_signer::verified_a_day_after_its_certificates_life_it_is_not_expired ... ok
+            cli:test | test workflow_signer::two_signatures_in_one_job_each_ask_a_token_and_a_certificate_of_their_own ... ok
+            cli:test | test workflow_signer::with_no_signer_listed_by_a_workflow_the_refusal_names_the_certificates_identity ... ok
+            cli:test | test workflow_signer::the_workflow_identity_keeps_the_signers_contract ... ok
+            cli:test | test kms_signer::the_kms_key_keeps_the_signers_contract ... ok
+            cli:test | 
+            cli:test | test result: ok. 59 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.50s
+            cli:test | Compiling unicode-ident v1.0.27
+            cli:test |    Compiling ctutils v0.4.5
+            cli:test |    Compiling const-oid v0.10.2
+            cli:test |    Compiling smallvec v1.16.4
+            cli:test |    Compiling proc-macro2 v1.0.107
+            cli:test |    Compiling aho-corasick v1.1.5
+            cli:test |    Compiling heck v0.5.0
+            cli:test |    Compiling parking_lot_core v0.9.12
+            cli:test |    Compiling quote v1.0.47
+            cli:test |    Compiling pem-rfc7468 v1.0.0
+            cli:test |    Compiling parking_lot v0.12.5
+            cli:test |    Compiling regex-automata v0.4.18
+            cli:test |    Compiling syn v2.0.119
+            cli:test |    Compiling syn v3.0.9
+            cli:test |    Compiling minimal-lexical v0.2.1
+            cli:test |    Compiling nom v7.1.3
+            cli:test |    Compiling regex v1.13.1
+            cli:test |    Compiling zeroize_derive v1.5.0
+            cli:test |    Compiling serde_derive v1.0.229
+            cli:test |    Compiling tokio-macros v2.7.2
+            cli:test |    Compiling futures-macro v0.3.34
+            cli:test |    Compiling zeroize v1.9.1
+            cli:test |    Compiling tokio v1.54.1
+            cli:test |    Compiling futures-util v0.3.34
+            cli:test |    Compiling hybrid-array v0.4.15
+            cli:test |    Compiling crypto-common v0.2.2
+            cli:test |    Compiling block-buffer v0.12.1
+            cli:test |    Compiling digest v0.11.3
+            cli:test |    Compiling tracing-attributes v0.1.31
+            cli:test |    Compiling serde v1.0.229
+            cli:test |    Compiling tracing v0.1.44
+            cli:test |    Compiling generic-array v0.14.7
+            cli:test |    Compiling synstructure v0.14.0
+            cli:test |    Compiling zerofrom-derive v0.1.8
+            cli:test |    Compiling crypto-common v0.1.7
+            cli:test |    Compiling yoke-derive v0.8.4
+            cli:test |    Compiling block-buffer v0.10.4
+            cli:test |    Compiling digest v0.10.7
+            cli:test |    Compiling zerofrom v0.1.8
+            cli:test |    Compiling zerovec-derive v0.11.7
+            cli:test |    Compiling displaydoc v0.2.7
+            cli:test |    Compiling yoke v0.8.4
+            cli:test |    Compiling thiserror-impl v2.0.21
+            cli:test |    Compiling zerocopy-derive v0.8.63
+            cli:test |    Compiling zerovec v0.11.9
+            cli:test |    Compiling thiserror v2.0.21
+            cli:test |    Compiling tinystr v0.8.5
+            cli:test |    Compiling zerocopy v0.8.63
+            cli:test |    Compiling potential_utf v0.1.6
+            cli:test |    Compiling tokio-util v0.7.20
+            cli:test |    Compiling icu_locale_core v2.4.0
+            cli:test |    Compiling zerotrie v0.2.5
+            cli:test |    Compiling icu_collections v2.4.0
+            cli:test |    Compiling rustls-pki-types v1.15.1
+            cli:test |    Compiling aws-lc-rs v1.19.0
+            cli:test |    Compiling der_derive v0.7.3
+            cli:test |    Compiling rustls-webpki v0.103.16
+            cli:test |    Compiling icu_provider v2.4.0
+            cli:test |    Compiling sha2 v0.10.9
+            cli:test |    Compiling rustls v0.23.46
+            cli:test |    Compiling der v0.7.10
+            cli:test |    Compiling icu_properties v2.4.0
+            cli:test |    Compiling icu_normalizer v2.4.0
+            cli:test |    Compiling sha2 v0.11.1
+            cli:test |    Compiling h2 v0.4.20
+            cli:test |    Compiling spki v0.7.3
+            cli:test |    Compiling idna_adapter v1.2.2
+            cli:test |    Compiling tokio-rustls v0.26.6
+            cli:test |    Compiling idna v1.1.0
+            cli:test |    Compiling ref-cast-impl v1.0.27
+            cli:test |    Compiling url v2.5.8
+            cli:test |    Compiling ref-cast v1.0.27
+            cli:test |    Compiling rustls-native-certs v0.8.5
+            cli:test |    Compiling aws-smithy-types v1.9.0
+            cli:test |    Compiling tower v0.5.3
+            cli:test |    Compiling aws-smithy-async v1.3.1
+            cli:test |    Compiling aws-smithy-runtime-api-macros v1.1.0
+            cli:test |    Compiling async-compression v0.4.54
+            cli:test |    Compiling rustls-platform-verifier v0.7.1
+            cli:test |    Compiling tower-http v0.6.11
+            cli:test |    Compiling serde_urlencoded v0.7.1
+            cli:test |    Compiling aws-smithy-runtime-api v1.19.1
+            cli:test |    Compiling ahash v0.8.16
+            cli:test |    Compiling curve25519-dalek v5.1.0
+            cli:test |    Compiling hmac v0.12.1
+            cli:test |    Compiling hyper v1.12.0
+            cli:test |    Compiling serde_json_canonicalizer v0.4.1
+            cli:test |    Compiling hmac v0.13.0
+            cli:test |    Compiling der v0.8.3
+            cli:test |    Compiling tls_codec_derive v0.4.2
+            cli:test |    Compiling sigstore-types v0.18.0
+            cli:test |    Compiling fluent-uri v0.4.1
+            cli:test |    Compiling tls_codec v0.4.2
+            cli:test |    Compiling hyper-util v0.1.21
+            cli:test |    Compiling pkcs8 v0.10.2
+            cli:test |    Compiling signature v2.2.0
+            cli:test |    Compiling sec1 v0.7.3
+            cli:test |    Compiling spki v0.8.1
+            cli:test |    Compiling hkdf v0.12.4
+            cli:test |    Compiling x509-cert v0.2.5
+            cli:test |    Compiling crypto-bigint v0.5.5
+            cli:test |    Compiling strum_macros v0.28.0
+            cli:test |    Compiling cpubits v0.1.1
+            cli:test |    Compiling elliptic-curve v0.13.8
+            cli:test |    Compiling crypto-bigint v0.7.9
+            cli:test |    Compiling pkcs8 v0.11.0
+            cli:test |    Compiling hyper-rustls v0.27.10
+            cli:test |    Compiling email_address v0.2.10
+            cli:test |    Compiling ff v0.14.0
+            cli:test |    Compiling sigstore-crypto v0.18.0
+            cli:test |    Compiling reqwest v0.13.5
+            cli:test |    Compiling aws-smithy-schema v1.1.0
+            cli:test |    Compiling strum v0.28.0
+            cli:test |    Compiling rfc6979 v0.4.0
+            cli:test |    Compiling ecdsa v0.16.9
+            cli:test |    Compiling group v0.14.0
+            cli:test |    Compiling curve25519-dalek v4.1.3
+            cli:test |    Compiling primeorder v0.13.6
+            cli:test |    Compiling ed25519 v2.2.3
+            cli:test |    Compiling futures-executor v0.3.34
+            cli:test |    Compiling inout v0.1.4
+            cli:test |    Compiling signature v3.0.0
+            cli:test |    Compiling cexpr v0.6.0
+            cli:test |    Compiling thiserror-impl v1.0.69
+            cli:test |    Compiling base16ct v1.0.0
+            cli:test |    Compiling bindgen v0.72.1
+            cli:test |    Compiling sec1 v0.8.1
+            cli:test |    Compiling cipher v0.4.4
+            cli:test |    Compiling futures v0.3.34
+            cli:test |    Compiling ed25519-dalek v2.2.0
+            cli:test |    Compiling thiserror v1.0.69
+            cli:test |    Compiling half v2.7.1
+            cli:test |    Compiling ssh-encoding v0.2.0
+            cli:test |    Compiling livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+            cli:test |    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+            cli:test |    Compiling chrono v0.4.45
+            cli:test |    Compiling ssh-cipher v0.2.0
+            cli:test |    Compiling livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+            cli:test |    Compiling elliptic-curve v0.14.3
+            cli:test |    Compiling jsonschema-value v0.60.2
+            cli:test |    Compiling p256 v0.13.2
+            cli:test |    Compiling primefield v0.14.0
+            cli:test |    Compiling referencing v0.60.2
+            cli:test |    Compiling aws-smithy-http v0.64.2
+            cli:test |    Compiling aws-credential-types v1.3.1
+            cli:test |    Compiling parse-zoneinfo v0.3.1
+            cli:test |    Compiling proc-macro-error-attr3 v3.1.1
+            cli:test |    Compiling libsqlite3-sys v0.35.0
+            cli:test |    Compiling ciborium-ll v0.2.2
+            cli:test |    Compiling proc-macro-error3 v3.1.1
+            cli:test |    Compiling chrono-tz-build v0.3.0
+            cli:test |    Compiling jsonschema v0.60.2
+            cli:test |    Compiling wnaf v0.14.1
+            cli:test |    Compiling ssh-key v0.6.7
+            cli:test |    Compiling getrandom v0.4.3
+            cli:test |    Compiling rfc6979 v0.6.0
+            cli:test |    Compiling aws-smithy-observability v0.3.0
+            cli:test |    Compiling indexmap v2.14.2
+            cli:test |    Compiling toml_edit v0.25.17+spec-1.1.0
+            cli:test |    Compiling aws-smithy-runtime v1.16.1
+            cli:test |    Compiling ecdsa v0.17.0
+            cli:test |    Compiling include-flate-codegen v0.3.4
+            cli:test |    Compiling primeorder v0.14.0
+            cli:test |    Compiling chrono-tz v0.9.0
+            cli:test |    Compiling aws-types v1.7.0
+            cli:test |    Compiling serde_json v1.0.154
+            cli:test |    Compiling ciborium v0.2.2
+            cli:test |    Compiling aws-sigv4 v1.6.3
+            cli:test |    Compiling sigstore-tuf v0.18.0
+            cli:test |    Compiling cms v0.2.3
+            cli:test |    Compiling ppv-lite86 v0.2.21
+            cli:test |    Compiling webpki-roots v1.0.11
+            cli:test |    Compiling async-trait v0.1.92
+            cli:test |    Compiling miette-derive v5.10.0
+            cli:test |    Compiling rusqlite v0.37.0
+            cli:test |    Compiling miette v5.10.0
+            cli:test |    Compiling sigstore-trust-root v0.18.0
+            cli:test |    Compiling rand_chacha v0.3.1
+            cli:test |    Compiling referencing v0.61.2
+            cli:test |    Compiling sigstore-tsa v0.18.0
+            cli:test |    Compiling aws-runtime v1.10.2
+            cli:test |    Compiling include-flate v0.3.4
+            cli:test |    Compiling pest_generator v2.9.4
+            cli:test |    Compiling rust-embed-utils v8.13.0
+            cli:test |    Compiling proc-macro-crate v3.5.0
+            cli:test |    Compiling sigstore-rekor v0.18.0
+            cli:test |    Compiling aws-smithy-json v0.65.0
+            cli:test |    Compiling sigstore-bundle v0.18.0
+            cli:test |    Compiling sha-1 v0.10.1
+            cli:test |    Compiling sha1 v0.10.7
+            cli:test |    Compiling fancy-regex v0.20.2
+            cli:test |    Compiling keccak v0.2.2
+            cli:test |    Compiling jsonschema-regex v0.61.2
+            cli:test |    Compiling sponge-cursor v0.1.0
+            cli:test |    Compiling ssri v9.2.0
+            cli:test |    Compiling jsonschema-macros-core v0.61.2
+            cli:test |    Compiling weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+            cli:test |    Compiling shake v0.1.0
+            cli:test |    Compiling rust-embed-impl v8.13.0
+            cli:test |    Compiling pest_derive v2.9.4
+            cli:test |    Compiling rand v0.8.8
+            cli:test |    Compiling livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+            cli:test |    Compiling astral-reqwest-middleware v0.5.1
+            cli:test |    Compiling ed25519 v3.0.0
+            cli:test |    Compiling sigstore-merkle v0.18.0
+            cli:test |    Compiling timber-seams v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/crates/timber-seams)
+            cli:test |    Compiling tokio-stream v0.1.19
+            cli:test |    Compiling weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+            cli:test |    Compiling sha1 v0.11.0
+            cli:test |    Compiling module-lattice v0.2.3
+            cli:test |    Compiling secrecy v0.10.3
+            cli:test |    Compiling serde_derive_internals v0.29.1
+            cli:test |    Compiling humantime-serde v1.1.1
+            cli:test |    Compiling schemars_derive v0.8.22
+            cli:test |    Compiling tera v1.20.1
+            cli:test |    Compiling cacache v13.1.0
+            cli:test |    Compiling jsonschema-macros v0.61.2
+            cli:test |    Compiling ambient-id v0.0.11
+            cli:test |    Compiling ml-dsa v0.1.1
+            cli:test |    Compiling tungstenite v0.30.0
+            cli:test |    Compiling sigstore-verify v0.18.0
+            cli:test |    Compiling ed25519-dalek v3.0.0
+            cli:test |    Compiling livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+            cli:test |    Compiling rust-embed v8.13.0
+            cli:test |    Compiling jsonschema-value v0.61.2
+            cli:test |    Compiling webpki-roots v0.26.11
+            cli:test |    Compiling coset v0.4.2
+            cli:test |    Compiling p384 v0.14.0
+            cli:test |    Compiling p521 v0.14.0
+            cli:test |    Compiling p256 v0.14.0
+            cli:test |    Compiling git-conventional v0.12.9
+            cli:test |    Compiling aws-smithy-xml v0.64.0
+            cli:test |    Compiling weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+            cli:test |    Compiling signed_note v0.2.0
+            cli:test |    Compiling tlog_tiles v0.2.0
+            cli:test |    Compiling p384 v0.13.1
+            cli:test |    Compiling version-ranges v0.1.3
+            cli:test |    Compiling secrecy v0.8.0
+            cli:test |    Compiling serde_regex v1.2.0
+            cli:test |    Compiling strum_macros v0.27.2
+            cli:test |    Compiling yansi v1.0.1
+            cli:test |    Compiling separator v0.4.1
+            cli:test |    Compiling bs58 v0.5.1
+            cli:test |    Compiling diff v0.1.13
+            cli:test |    Compiling jsonschema v0.61.2
+            cli:test |    Compiling pretty_assertions v1.4.1
+            cli:test |    Compiling cbor-diag v0.1.12
+            cli:test |    Compiling git-cliff-core v2.14.2
+            cli:test |    Compiling strum v0.27.2
+            cli:test |    Compiling sigstore-oidc v0.18.0
+            cli:test |    Compiling timber-verify v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/crates/timber-verify)
+            cli:test |    Compiling codespace v0.1.1
+            cli:test |    Compiling passkey-crypto v0.1.2
+            cli:test |    Compiling weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+            cli:test |    Compiling aws-smithy-query v0.64.0
+            cli:test |    Compiling tokio-tungstenite v0.30.0
+            cli:test |    Compiling schemars v0.8.22
+            cli:test |    Compiling roxmltree v0.14.1
+            cli:test |    Compiling backon v1.7.0
+            cli:test |    Compiling assert-json-diff v2.0.2
+            cli:test |    Compiling miette-derive v7.6.0
+            cli:test |    Compiling http v0.2.12
+            cli:test |    Compiling regress v0.12.0
+            cli:test |    Compiling aws-smithy-protocol-test v0.64.0
+            cli:test |    Compiling timber-core v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/crates/timber-core)
+            cli:test |    Compiling miette v7.6.0
+            cli:test |    Compiling weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+            cli:test |    Compiling passkey-types v0.6.1
+            cli:test |    Compiling process-wrap v11.0.0
+            cli:test |    Compiling livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+            cli:test |    Compiling aws-sdk-sts v1.122.0
+            cli:test |    Compiling sigstore-fulcio v0.18.0
+            cli:test |    Compiling livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+            cli:test |    Compiling aws-sdk-sso v1.117.0
+            cli:test |    Compiling aws-sdk-ssooidc v1.119.0
+            cli:test |    Compiling typespace v0.1.4
+            cli:test |    Compiling clap_derive v4.6.7
+            cli:test |    Compiling ureq v3.5.0
+            cli:test |    Compiling timber v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/crates/timber)
+            cli:test |    Compiling aws-config v1.13.0
+            cli:test |    Compiling weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+            cli:test |    Compiling clap v4.6.7
+            cli:test |    Compiling sigstore-sign v0.18.0
+            cli:test |    Compiling typify-impl v0.10.2
+            cli:test |    Compiling nodejs-semver v4.2.0
+            cli:test |    Compiling aws-smithy-http-client v1.5.1
+            cli:test |    Compiling aws-sdk-kms v1.126.0
+            cli:test |    Compiling docker_credential v1.4.0
+            cli:test |    Compiling wait-timeout v0.2.1
+            cli:test |    Compiling bit-vec v0.10.2
+            cli:test |    Compiling quick-error v1.2.3
+            cli:test |    Compiling rusty-fork v0.3.1
+            cli:test |    Compiling bit-set v0.11.1
+            cli:test |    Compiling typify v0.10.2
+            cli:test |    Compiling prettyplease v0.3.0
+            cli:test |    Compiling timber-fakes v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/crates/timber-fakes)
+            cli:test |    Compiling weir-branch v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+            cli:test |    Compiling rand_xorshift v0.5.0
+            cli:test |    Compiling console v0.16.6
+            cli:test |    Compiling core_detect v1.0.0
+            cli:test |    Compiling similar v2.7.0
+            cli:test |    Compiling unarray v0.1.4
+            cli:test |    Compiling proptest v1.12.0
+            cli:test |    Compiling timber-conformance v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/crates/timber-conformance)
+            cli:test |    Compiling insta v1.49.0
+            cli:test |    Compiling weir-schema v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+            cli:test |    Compiling passkey-authenticator v0.6.1
+            cli:test |     Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 00s
+            cli:test |      Running unittests src/lib.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/target/debug/deps/timber-bc71d715bf9dc2cc)
+            cli:test |      Running unittests src/main.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/target/debug/deps/timber-d3d3647b12f68325)
+            cli:test |      Running tests/end_to_end/main.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/target/debug/deps/end_to_end-a45b11cb08aba669)
+            cli:test |      Running tests/profiles/main.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--main--timbers-workflow-runs-timber-action-at-v1/target/debug/deps/profiles-e3caf6e5bc53d585)
+       verify:module | Compiling unicode-ident v1.0.27
+       verify:module |    Compiling proc-macro2 v1.0.107
+       verify:module |    Compiling quote v1.0.47
+       verify:module |    Compiling cfg-if v1.0.5
+       verify:module |    Compiling wasm-bindgen-shared v0.2.127
+       verify:module |    Compiling rustversion v1.0.23
+       verify:module |    Compiling version_check v0.9.5
+       verify:module |    Compiling once_cell v1.21.4
+       verify:module |    Compiling bumpalo v3.20.3
+       verify:module |    Compiling const-oid v0.9.6
+       verify:module |    Compiling subtle v2.6.1
+       verify:module |    Compiling generic-array v0.14.7
+       verify:module |    Compiling wasm-bindgen v0.2.127
+       verify:module |    Compiling serde_core v1.0.229
+       verify:module |    Compiling syn v2.0.119
+       verify:module |    Compiling syn v3.0.9
+       verify:module |    Compiling zeroize_derive v1.5.0
+       verify:module |    Compiling wasm-bindgen-macro-support v0.2.127
+       verify:module |    Compiling pin-project-lite v0.2.17
+       verify:module |    Compiling typenum v1.20.1
+       verify:module |    Compiling slab v0.4.12
+       verify:module |    Compiling wasm-bindgen-macro v0.2.127
+       verify:module |    Compiling zeroize v1.9.1
+       verify:module |    Compiling futures-task v0.3.34
+       verify:module |    Compiling futures-core v0.3.34
+       verify:module |    Compiling futures-util v0.3.34
+       verify:module |    Compiling crypto-common v0.1.7
+       verify:module |    Compiling memchr v2.8.3
+       verify:module |    Compiling serde v1.0.229
+       verify:module |    Compiling block-buffer v0.10.4
+       verify:module |    Compiling serde_derive v1.0.229
+       verify:module |    Compiling digest v0.10.7
+       verify:module |    Compiling equivalent v1.0.3
+       verify:module |    Compiling base64ct v1.8.3
+       verify:module |    Compiling zmij v1.0.23
+       verify:module |    Compiling foldhash v0.2.0
+       verify:module |    Compiling allocator-api2 v0.2.21
+       verify:module |    Compiling js-sys v0.3.104
+       verify:module |    Compiling pem-rfc7468 v0.7.0
+       verify:module |    Compiling hashbrown v0.17.1
+       verify:module |    Compiling serde_json v1.0.154
+       verify:module |    Compiling synstructure v0.14.0
+       verify:module |    Compiling indexmap v2.14.2
+       verify:module |    Compiling itoa v1.0.18
+       verify:module |    Compiling der_derive v0.7.3
+       verify:module |    Compiling flagset v0.4.7
+       verify:module |    Compiling zerofrom-derive v0.1.8
+       verify:module |    Compiling yoke-derive v0.8.4
+       verify:module |    Compiling der v0.7.10
+       verify:module |    Compiling zerofrom v0.1.8
+       verify:module |    Compiling stable_deref_trait v1.2.1
+       verify:module |    Compiling semver v1.0.28
+       verify:module |    Compiling rustc_version v0.4.1
+       verify:module |    Compiling yoke v0.8.4
+       verify:module |    Compiling getrandom v0.2.17
+       verify:module |    Compiling rand_core v0.6.4
+       verify:module |    Compiling zerovec-derive v0.11.7
+       verify:module |    Compiling autocfg v1.5.1
+       verify:module |    Compiling num-traits v0.2.19
+       verify:module |    Compiling displaydoc v0.2.7
+       verify:module |    Compiling thiserror v2.0.21
+       verify:module |    Compiling zerovec v0.11.9
+       verify:module |    Compiling spki v0.7.3
+       verify:module |    Compiling thiserror-impl v2.0.21
+       verify:module |    Compiling smallvec v1.16.4
+       verify:module |    Compiling sha2 v0.10.9
+       verify:module |    Compiling jiff-tzdb v1.0.0
+       verify:module |    Compiling tinystr v0.8.5
+       verify:module |    Compiling writeable v0.6.4
+       verify:module |    Compiling jiff-tzdb-platform v1.0.0
+       verify:module |    Compiling base64 v0.23.1
+       verify:module |    Compiling ryu-js v1.0.4
+       verify:module |    Compiling litemap v0.8.3
+       verify:module |    Compiling jiff-core v1.1.0
+       verify:module |    Compiling pem v4.0.0
+       verify:module |    Compiling icu_locale_core v2.4.0
+       verify:module |    Compiling serde_json_canonicalizer v0.4.1
+       verify:module |    Compiling jiff v1.1.0
+       verify:module |    Compiling num-integer v0.1.47
+       verify:module |    Compiling potential_utf v0.1.6
+       verify:module |    Compiling zerotrie v0.2.5
+       verify:module |    Compiling tls_codec_derive v0.4.2
+       verify:module |    Compiling icu_normalizer_data v2.4.0
+       verify:module |    Compiling icu_properties_data v2.4.0
+       verify:module |    Compiling utf8_iter v1.0.4
+       verify:module |    Compiling hex v0.4.3
+       verify:module |    Compiling icu_provider v2.4.0
+       verify:module |    Compiling icu_collections v2.4.0
+       verify:module |    Compiling tls_codec v0.4.2
+       verify:module |    Compiling pkcs8 v0.10.2
+       verify:module |    Compiling signature v2.2.0
+       verify:module |    Compiling curve25519-dalek v5.1.0
+       verify:module |    Compiling hmac v0.12.1
+       verify:module |    Compiling getrandom v0.4.3
+       verify:module |    Compiling zerocopy v0.8.63
+       verify:module |    Compiling base16ct v0.2.0
+       verify:module |    Compiling regex-syntax v0.8.11
+       verify:module |    Compiling percent-encoding v2.3.2
+       verify:module |    Compiling sec1 v0.7.3
+       verify:module |    Compiling x509-cert v0.2.5
+       verify:module |    Compiling num-bigint v0.4.8
+       verify:module |    Compiling ff v0.13.1
+       verify:module |    Compiling aho-corasick v1.1.5
+       verify:module |    Compiling rustls-pki-types v1.15.1
+       verify:module |    Compiling ahash v0.8.16
+       verify:module |    Compiling parking_lot_core v0.9.12
+       verify:module |    Compiling ref-cast v1.0.27
+       verify:module |    Compiling getrandom v0.3.4
+       verify:module |    Compiling group v0.13.0
+       verify:module |    Compiling num-rational v0.4.2
+       verify:module |    Compiling icu_properties v2.4.0
+       verify:module |    Compiling icu_normalizer v2.4.0
+       verify:module |    Compiling sigstore-types v0.18.0
+       verify:module |    Compiling regex-automata v0.4.18
+       verify:module |    Compiling hkdf v0.12.4
+       verify:module |    Compiling num-iter v0.1.46
+       verify:module |    Compiling num-complex v0.4.6
+       verify:module |    Compiling crypto-bigint v0.5.5
+       verify:module |    Compiling curve25519-dalek v4.1.3
+       verify:module |    Compiling ref-cast-impl v1.0.27
+       verify:module |    Compiling futures-io v0.3.34
+       verify:module |    Compiling scopeguard v1.2.0
+       verify:module |    Compiling lock_api v0.4.14
+       verify:module |    Compiling elliptic-curve v0.13.8
+       verify:module |    Compiling sigstore-crypto v0.18.0
+       verify:module |    Compiling num v0.4.3
+       verify:module |    Compiling idna_adapter v1.2.2
+       verify:module |    Compiling tracing-attributes v0.1.31
+       verify:module |    Compiling tracing-core v0.1.36
+       verify:module |    Compiling heck v0.5.0
+       verify:module |    Compiling unicode-general-category v1.1.0
+       verify:module |    Compiling bit-vec v0.8.0
+       verify:module |    Compiling borrow-or-share v0.2.4
+       verify:module |    Compiling jsonschema-value v0.60.2
+       verify:module |    Compiling thiserror v1.0.69
+       verify:module |    Compiling fluent-uri v0.4.1
+       verify:module |    Compiling tracing v0.1.44
+       verify:module |    Compiling bit-set v0.8.0
+       verify:module |    Compiling strum_macros v0.28.0
+       verify:module |    Compiling parking_lot v0.12.5
+       verify:module |    Compiling idna v1.1.0
+       verify:module |    Compiling fraction v0.17.0
+       verify:module |    Compiling form_urlencoded v1.2.2
+       verify:module |    Compiling rfc6979 v0.4.0
+       verify:module |    Compiling ed25519 v2.2.3
+       verify:module |    Compiling inout v0.1.4
+       verify:module |    Compiling thiserror-impl v1.0.69
+       verify:module |    Compiling micromap v0.3.0
+       verify:module |    Compiling num-cmp v0.1.0
+       verify:module |    Compiling bytecount v0.6.9
+       verify:module |    Compiling vsimd v0.8.0
+       verify:module |    Compiling outref v0.5.2
+       verify:module |    Compiling untrusted v0.9.0
+       verify:module |    Compiling regex v1.13.1
+       verify:module |    Compiling uuid-simd v0.8.0
+       verify:module |    Compiling rustls-webpki v0.103.16
+       verify:module |    Compiling fancy-regex v0.19.2
+       verify:module |    Compiling referencing v0.60.2
+       verify:module |    Compiling strum v0.28.0
+       verify:module |    Compiling cipher v0.4.4
+       verify:module |    Compiling url v2.5.8
+       verify:module |    Compiling ed25519-dalek v2.2.0
+       verify:module |    Compiling ecdsa v0.16.9
+       verify:module |    Compiling primeorder v0.13.6
+       verify:module |    Compiling jsonschema-regex v0.60.2
+       verify:module |    Compiling cms v0.2.3
+       verify:module |    Compiling ssh-encoding v0.2.0
+       verify:module |    Compiling email_address v0.2.10
+       verify:module |    Compiling base64 v0.21.7
+       verify:module |    Compiling base64 v0.22.1
+       verify:module |    Compiling winnow v1.0.4
+       verify:module |    Compiling data-encoding v2.11.1
+       verify:module |    Compiling ssh-cipher v0.2.0
+       verify:module |    Compiling sigstore-tsa v0.18.0
+       verify:module |    Compiling toml_parser v1.1.5+spec-1.1.0
+       verify:module |    Compiling jsonschema v0.60.2
+       verify:module |    Compiling sigstore-merkle v0.18.0
+       verify:module |    Compiling sigstore-trust-root v0.18.0
+       verify:module |    Compiling sigstore-bundle v0.18.0
+       verify:module |    Compiling sigstore-rekor v0.18.0
+       verify:module |    Compiling livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+       verify:module |    Compiling toml_datetime v0.7.5+spec-1.1.0
+       verify:module |    Compiling serde_spanned v1.1.2
+       verify:module |    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+       verify:module |    Compiling winnow v0.7.15
+       verify:module |    Compiling toml_writer v1.1.3+spec-1.1.0
+       verify:module |    Compiling timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fmain+2F164/crates/timber-seams)
+       verify:module |    Compiling toml v0.9.12+spec-1.1.0
+       verify:module |    Compiling livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=fc59ceea48433714d97ba23bd27273d40aac11a2#fc59ceea)
+       verify:module |    Compiling sigstore-verify v0.18.0
+       verify:module |    Compiling ssh-key v0.6.7
+       verify:module |    Compiling tlog_tiles v0.2.0
+       verify:module |    Compiling signed_note v0.2.0
+       verify:module |    Compiling p256 v0.13.2
+       verify:module |    Compiling p384 v0.13.1
+       verify:module |    Compiling weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=c85d94c1c5c51663934381b78efae65daa237460#c85d94c1)
+       verify:module |    Compiling timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fmain+2F164/crates/timber-verify)
+       verify:module |     Finished `wasm` profile [optimized] target(s) in 35.76s
+       verify:module | 
+       verify:module | crates/timber-verify/module/exports.test.mjs:
+       verify:module | (pass) timber-verify as WebAssembly > exports verify [0.16ms]
+       verify:module | (pass) timber-verify as WebAssembly > holds no custom section: no debug data, no names, no producers and no target features [3.39ms]
+       verify:module | (pass) timber-verify as WebAssembly > finds the custom section of a module that holds one [1.77ms]
+       verify:module | (pass) timber-verify as WebAssembly > finds example exports [0.81ms]
+       verify:module | (pass) timber-verify as WebAssembly > answers the example export event-changed-after-its-head as written [22.93ms]
+       verify:module | (pass) timber-verify as WebAssembly > answers the example export head-of-another-key as written [5.06ms]
+       verify:module | (pass) timber-verify as WebAssembly > answers the example export holds as written [7.36ms]
+       verify:module | (pass) timber-verify as WebAssembly > answers the example export lapsed-signer as written [3.49ms]
+       verify:module | (pass) timber-verify as WebAssembly > answers the example export sigstore-in-files as written [0.87ms]
+       verify:module | (pass) timber-verify as WebAssembly > answers the example export unproved-head as written [3.15ms]
+       verify:module | (pass) timber-verify as WebAssembly > answers the example export unreadable-document as written [5.32ms]
+       verify:module | (pass) timber-verify as WebAssembly > answers the example export workflow-identity as written [2.20ms]
+       verify:module | 
+       verify:module |  12 pass
+       verify:module |  0 fail
+       verify:module |  4 expect() calls
+       verify:module | Ran 12 tests across 1 file. [244.00ms]
+▮▮▮▮ cli:test (cached, 2ms, abcc0b9a)
+       verify:module | bun test v1.4.4 (38afee6c8)
+▮▮▮▮ verify:module (cached, 3ms, 284e1204)
+▮▮▮▮ root:commits (bdc4fd26)
+▮▮▮▮ root:lint-biome (c1ae93f4)
+▮▮▮▮ root:format (aae3ae42)
+▮▮▮▮ cli:schema-generated (7c3ba004)
+        root:commits | no errors in 6 commits
+▮▮▮▮ root:commits (101ms, bdc4fd26)
+     root:lint-biome | biome.json:36:13 deserialize  DEPRECATED  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+     root:lint-biome | 
+     root:lint-biome |   i The use of the recommended field has been deprecated, and will removed in the next major version of Biome. Use preset instead.
+     root:lint-biome |   
+     root:lint-biome |     34 │     }
+     root:lint-biome |     35 │   },
+     root:lint-biome |   > 36 │   "linter": {
+     root:lint-biome |        │             ^
+     root:lint-biome |   > 37 │     "rules": {
+     root:lint-biome |   > 38 │       "recommended": true
+     root:lint-biome |   > 39 │     }
+     root:lint-biome |   > 40 │   }
+     root:lint-biome |        │   ^
+     root:lint-biome |     41 │ }
+     root:lint-biome |     42 │ 
+     root:lint-biome |   
+     root:lint-biome |   i Migrate the configuration with the proper command
+     root:lint-biome |   
+     root:lint-biome |   $ biome migrate
+     root:lint-biome |   
+     root:lint-biome | 
+     root:lint-biome | design/research/when-an-apply-starts/boom/how-the-cloud-starts-an-installations-apply/what-a-member-sees.svg:1:1 lint/a11y/noSvgWithoutTitle ━━━━━━━━━━
+     root:lint-biome | 
+     root:lint-biome |   × Alternative text title element cannot be empty
+     root:lint-biome |   
+     root:lint-biome |    > 1 │ <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="system-ui, sans-serif" font-size="13">
+     root:lint-biome |        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     root:lint-biome |    > 2 │   <rect width="880" height="330" fill="#fbfaf7"/>
+     root:lint-biome |    > 3 │   <text x="20" y="28" font-size="14" font-weight="700" fill="#1d1c1a">Operation · site · channel stable 2.4.0</text>
+     root:lint-biome |    > 4 │   <rect x="20" y="40" width="400" height="120" rx="8" fill="#ffffff" stroke="#dedad2"/>
+     root:lint-biome |         ...
+     root:lint-biome |   > 32 │   <text x="36" y="258" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#8a6d1f">nothing: production's apply of 2.4.0 runs in CI,</text>
+     root:lint-biome |   > 33 │   <text x="36" y="276" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#8a6d1f">began 14:03. One apply at a time.</text>
+     root:lint-biome |   > 34 │ </svg>
+     root:lint-biome |        │ ^^^^^^
+     root:lint-biome |     35 │ 
+     root:lint-biome |   
+     root:lint-biome |   i For accessibility purposes, SVGs should have an alternative text, provided via title element. If the svg element has role="img", you should add the aria-label or aria-labelledby attribute.
+     root:lint-biome |   
+     root:lint-biome | 
+     root:lint-biome | design/research/when-an-apply-starts/boom/when-an-installations-apply-starts/what-a-member-sees.svg:1:1 lint/a11y/noSvgWithoutTitle ━━━━━━━━━━
+     root:lint-biome | 
+     root:lint-biome |   × Alternative text title element cannot be empty
+     root:lint-biome |   
+     root:lint-biome |    > 1 │ <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="system-ui, sans-serif" font-size="13">
+     root:lint-biome |        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     root:lint-biome |    > 2 │   <rect width="880" height="330" fill="#fbfaf7"/>
+     root:lint-biome |    > 3 │   <text x="20" y="28" font-size="14" font-weight="700" fill="#1d1c1a">Operation · site · channel stable 2.4.0</text>
+     root:lint-biome |    > 4 │   <rect x="20" y="40" width="400" height="120" rx="8" fill="#ffffff" stroke="#dedad2"/>
+     root:lint-biome |         ...
+     root:lint-biome |   > 32 │   <text x="36" y="258" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#8a6d1f">nothing: production's apply of 2.4.0 runs in CI,</text>
+     root:lint-biome |   > 33 │   <text x="36" y="276" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#8a6d1f">began 14:03. One apply at a time.</text>
+     root:lint-biome |   > 34 │ </svg>
+     root:lint-biome |        │ ^^^^^^
+     root:lint-biome |     35 │ 
+     root:lint-biome |   
+     root:lint-biome |   i For accessibility purposes, SVGs should have an alternative text, provided via title element. If the svg element has role="img", you should add the aria-label or aria-labelledby attribute.
+     root:lint-biome |   
+     root:lint-biome | 
+     root:lint-biome | design/research/when-an-apply-starts/index.html:80:1 lint/a11y/noSvgWithoutTitle ━━━━━━━━━━━━━━━━━━━
+     root:lint-biome | 
+     root:lint-biome |   × Alternative text title element cannot be empty
+     root:lint-biome |   
+     root:lint-biome |     78 │ <body>
+     root:lint-biome |     79 │ <main>
+     root:lint-biome |   > 80 │ <svg width="0" height="0" style="position:absolute"><defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs></svg>
+     root:lint-biome |        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     root:lint-biome |     81 │ 
+     root:lint-biome |     82 │ <h1>When an apply starts</h1>
+     root:lint-biome |   
+     root:lint-biome |   i For accessibility purposes, SVGs should have an alternative text, provided via title element. If the svg element has role="img", you should add the aria-label or aria-labelledby attribute.
+     root:lint-biome |   
+     root:lint-biome | 
+     root:lint-biome | design/research/when-an-apply-starts/index.html:108:17 lint/a11y/useButtonType ━━━━━━━━━━━━━━━━━━━━━
+     root:lint-biome | 
+     root:lint-biome |   × Provide an explicit type attribute for the button element.
+     root:lint-biome |   
+     root:lint-biome |     106 │ <div class="mock" style="margin-top:8px"><div class="hd"><span>Inbox</span></div>
+     root:lint-biome |     107 │ <div class="bd">site · production could not read <code>cloudflare-sites</code>. Next try 14:32.</div>
+     root:lint-biome |   > 108 │ <div class="ft"><button class="btn primary">Try now</button></div></div>
+     root:lint-biome |         │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     root:lint-biome |     109 │ </div>
+     root:lint-biome |     110 │ </div>
+     root:lint-biome |   
+     root:lint-biome |   i The default type of a button is submit, which causes the submission of a form when placed inside a `form` element.
+     root:lint-biome |   
+     root:lint-biome |   i Allowed button types are: submit, button or reset
+     root:lint-biome |   
+     root:lint-biome | 
+     root:lint-biome | design/research/when-an-apply-starts/index.html:132:17 lint/a11y/useButtonType ━━━━━━━━━━━━━━━━━━━━━
+     root:lint-biome | 
+     root:lint-biome |   × Provide an explicit type attribute for the button element.
+     root:lint-biome |   
+     root:lint-biome |     130 │ <div class="mock" style="margin-top:8px"><div class="hd"><span>Inbox</span></div>
+     root:lint-biome |     131 │ <div class="bd">github refused 2.4.0: lacks <code>tests/passed</code>. Starts again when stable moves, or when you ask.</div>
+     root:lint-biome |   > 132 │ <div class="ft"><button class="btn primary">Try again</button><button class="btn">Leave it</button></div></div>
+     root:lint-biome |         │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     root:lint-biome |     133 │ </div>
+     root:lint-biome |     134 │ </div>
+     root:lint-biome |   
+     root:lint-biome |   i The default type of a button is submit, which causes the submission of a form when placed inside a `form` element.
+     root:lint-biome |   
+     root:lint-biome |   i Allowed button types are: submit, button or reset
+     root:lint-biome |   
+     root:lint-biome | 
+     root:lint-biome | design/research/when-an-apply-starts/index.html:132:63 lint/a11y/useButtonType ━━━━━━━━━━━━━━━━━━━━━
+     root:lint-biome | 
+     root:lint-biome |   × Provide an explicit type attribute for the button element.
+     root:lint-biome |   
+     root:lint-biome |     130 │ <div class="mock" style="margin-top:8px"><div class="hd"><span>Inbox</span></div>
+     root:lint-biome |     131 │ <div class="bd">github refused 2.4.0: lacks <code>tests/passed</code>. Starts again when stable moves, or when you ask.</div>
+     root:lint-biome |   > 132 │ <div class="ft"><button class="btn primary">Try again</button><button class="btn">Leave it</button></div></div>
+     root:lint-biome |         │                                                               ^^^^^^^^^^^^^^^^^^^^
+     root:lint-biome |     133 │ </div>
+     root:lint-biome |     134 │ </div>
+     root:lint-biome |   
+     root:lint-biome |   i The default type of a button is submit, which causes the submission of a form when placed inside a `form` element.
+     root:lint-biome |   
+     root:lint-biome |   i Allowed button types are: submit, button or reset
+     root:lint-biome |   
+     root:lint-biome | 
+     root:lint-biome | lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+     root:lint-biome | 
+     root:lint-biome |   × Some errors were emitted while running checks.
+     root:lint-biome |   
+     root:lint-biome | 
+     root:lint-biome | Checked 34 files in 71ms. No fixes applied.
+     root:lint-biome | Found 6 errors.
+     root:lint-biome | Found 1 info.
+▮▮▮▮ root:lint-biome (159ms, c1ae93f4)
+         root:format | traversed 2364 files
+         root:format | emitted 573 files for processing
+         root:format | formatted 573 files (0 changed) in 1.477s
+▮▮▮▮ root:format (1s 551ms, aae3ae42)
+▮▮▮▮ cli:schema-generated (running for 30s)
+▮▮▮▮ cli:schema-generated (running for 60s)
+▮▮▮▮ cli:schema-generated (running for 90s)
+cli:schema-generated | schema-generated: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fmain+2F172/crates/timber/../timber-verify/src/events is what weir writes from the schema
+▮▮▮▮ cli:schema-generated (1m 44s 376ms, 7c3ba004)
+
+Tasks: 5 completed (2 cached), 1 failed
+ Time: 1m 44s 620ms
+
