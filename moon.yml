@@ -91,11 +91,14 @@ tasks:
     inputs: ['/.github/workflows/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Biome's recommended rules over the TypeScript, JavaScript, CSS and
-  # JSON that biome.json includes, the files treefmt.nix's Biome lays out.
+  # Biome's recommended rules over the TypeScript, JavaScript, CSS, JSON,
+  # HTML and SVG that biome.json includes. Its inputs hold each kind of
+  # file it lints, so a fix to a design page changes what the gate reads.
   lint-biome:
     command: 'biome lint'
     inputs:
+      - '/**/*.html'
+      - '/**/*.svg'
       - '/**/*.js'
       - '/**/*.ts'
       - '/**/*.mjs'
