@@ -50,11 +50,11 @@ pub(crate) struct GitHub {
 }
 
 impl GitHub {
-    /// `repository` cloned with the token in `token_file` alone, and its
-    /// default branch read; a panic where the tree pins no `gh`, where the
-    /// file is not read, naming `setting`, the setting that named it, and
-    /// where the branch holds no commit.
-    pub(crate) fn cloned(repository: &str, token_file: &Path, setting: &str) -> GitHub {
+    /// `repository`, with the token in `token_file` read and the test's
+    /// directory made, and nothing reached; a panic where the tree pins no
+    /// `gh`, and where the file is not read, naming `setting`, the setting
+    /// that named it.
+    pub(crate) fn new(repository: &str, token_file: &Path, setting: &str) -> GitHub {
         cli();
         let token = fs::read_to_string(token_file)
             .unwrap_or_else(|e| panic!("{setting} names {}: {e}", token_file.display()))
@@ -62,27 +62,38 @@ impl GitHub {
             .to_string();
         let dir = TempDir::new().unwrap();
         let clone = dir.path().join("clone");
-        let mut github = GitHub {
+        GitHub {
             dir,
             repository: repository.to_string(),
             token_file: token_file.to_path_buf(),
             token,
             clone,
             branch: String::new(),
-        };
-        let address = format!("https://github.com/{repository}.git");
-        let clone = github.clone.to_str().unwrap().to_string();
-        github.git_at(github.dir.path(), &["clone", "-q", &address, &clone]);
-        github.branch = github.git(&["symbolic-ref", "--short", "HEAD"]);
+        }
+    }
+
+    /// `repository` cloned with the token in `token_file` alone, as
+    /// [`GitHub::new`] and [`GitHub::clone_default_branch`] make it.
+    pub(crate) fn cloned(repository: &str, token_file: &Path, setting: &str) -> GitHub {
+        let mut github = GitHub::new(repository, token_file, setting);
+        github.clone_default_branch();
+        github
+    }
+
+    /// The repository cloned with the token alone, and its default branch
+    /// read; a panic where the branch holds no commit.
+    pub(crate) fn clone_default_branch(&mut self) {
+        let address = format!("https://github.com/{}.git", self.repository);
+        let clone = self.clone.to_str().unwrap().to_string();
+        self.git_at(self.dir.path(), &["clone", "-q", &address, &clone]);
+        self.branch = self.git(&["symbolic-ref", "--short", "HEAD"]);
         assert!(
-            github
-                .try_git(&["rev-parse", "--verify", "-q", "HEAD"])
+            self.try_git(&["rev-parse", "--verify", "-q", "HEAD"])
                 .is_ok(),
             "{}'s {} holds no commit: the proof commits on a branch that holds one",
-            github.repository,
-            github.branch
+            self.repository,
+            self.branch
         );
-        github
     }
 
     /// A panic where the default branch holds one of `files`, which a

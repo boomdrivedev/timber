@@ -79,4 +79,5 @@ mod live {
     mod nix_fleet_push;
     mod registry_ecr;
     mod registry_ghcr;
+    mod sign_in_registry;
 }
