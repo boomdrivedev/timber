@@ -23,6 +23,14 @@
 //! (a-reconciler-verifies-before-every-apply). `{{at}}`, and `TIMBER_AT`
 //! with it, is the moment the apply's first run starts, read once from the
 //! host's clock, so every run of one apply sees the same.
+//!
+//! Where timber runs in a terminal, each run of an apply has that
+//! terminal, so the person there sees what it shows and answers what it
+//! asks, and `{{asking}}` stands for the definition's `asking.terminal`;
+//! where it runs with none, as in a job, each run's stdin is `/dev/null`
+//! and its output is kept, and `{{asking}}` stands for `asking.job`. A
+//! read, and a role its code runs, never has the terminal, since timber
+//! reads what it prints.
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -32,10 +40,10 @@ use std::path::{Component, Path, PathBuf};
 use tempfile::TempDir;
 use timber_seams::{utc, Installation, RepositoryName, SeamError, SeamResult, Source, Verified};
 
-use super::definition::{filled, pieces, Definition, Handed, Piece, Run};
+use super::definition::{filled, pieces, Definition, Handed, Piece, Run, ASKING};
 use super::table::{Named, Table, TIMBER};
 use crate::bindings::Credentials;
-use crate::profiles::run::{Ran, Tool};
+use crate::profiles::run::{in_terminal, Ran, Tool};
 use crate::profiles::target::token::{self, Credential, Token};
 
 /// The variables of the host's an adapter's run never sees, beside those
@@ -316,9 +324,11 @@ impl Operation<'_> {
 
     /// Each of `runs` run in order, in the operation's folder, and what
     /// the last one printed on its standard output; for an apply,
-    /// `applying` handed to each, with one moment for all. The first run
-    /// that exits other than zero, or cannot start, answers unreadable
-    /// naming its command and carrying its words, and no later run is run.
+    /// `applying` handed to each, with one moment for all, and, where
+    /// timber runs in a terminal, the terminal, so what it printed there
+    /// is the person's and none is answered. The first run that exits
+    /// other than zero, or cannot start, answers unreadable naming its
+    /// command and carrying its words, and no later run is run.
     pub fn run(&self, runs: &[Run], applying: Option<&Applying<'_>>) -> SeamResult<Vec<u8>> {
         let at = applying.map(|_| self.at());
         let values = self.values(applying.zip(at));
@@ -328,17 +338,38 @@ impl Operation<'_> {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
             .collect();
+        let terminal = applying.is_some() && in_terminal();
+        let asking = &self.runs.definition.asking;
+        let asking = if terminal {
+            &asking.terminal
+        } else {
+            &asking.job
+        };
+        let fill = |text: &String| {
+            filled(text, &values).expect("a definition read names only what a run is given")
+        };
         let mut last = None;
         for run in runs {
-            let mut filled_run = run.iter().map(|text| {
-                filled(text, &values).expect("a definition read names only what a run is given")
-            });
+            let mut filled_run = Vec::new();
+            for text in run {
+                match pieces(text).as_deref() {
+                    Some([Piece::Placeholder(ASKING)]) => {
+                        filled_run.extend(asking.iter().map(fill))
+                    }
+                    _ => filled_run.push(fill(text)),
+                }
+            }
+            let mut filled_run = filled_run.into_iter();
             let program = filled_run
                 .next()
                 .expect("a definition read has no empty run");
             let args: Vec<String> = filled_run.collect();
             let tool = Tool::new(program, self.runs.source.clone());
-            last = Some(tool.output(Some(&dir), &args, &drop, &set, &[0])?.stdout);
+            let ran = match terminal {
+                true => tool.attended(Some(&dir), &args, &drop, &set, &[0])?,
+                false => tool.output(Some(&dir), &args, &drop, &set, &[0])?,
+            };
+            last = Some(ran.stdout);
         }
         Ok(last.expect("a definition read has no empty list of runs"))
     }
@@ -434,7 +465,7 @@ mod tests {
 
     use super::super::definition;
     use super::*;
-    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::stand_in::{at_terminal, StandIn};
     use crate::profiles::run::under_env;
 
     const BINDINGS: &str = "/home/a/.config/timber/config.toml";
@@ -526,6 +557,52 @@ mod tests {
         let call = tool.calls().remove(0);
         assert_eq!(call.args_text(), ["--note", "two words"]);
         assert_eq!(call.dir.as_deref(), Some(Path::new("/work/checkout")));
+    }
+
+    #[test]
+    fn an_apply_in_a_terminal_has_it_and_asking_stands_for_each_case() {
+        let tool = StandIn::quiet("tool");
+        let definition = read(
+            "apply = [[\"tool\", \"plan\"], [\"tool\", \"deploy\", \"{{asking}}\", \"{{stage}}\"]]\n\
+             asking = { terminal = [\"--ask\", \"--on={{stage}}\"], job = [\"--yes\"] }\n\
+             [settings]\nstage = {}\n\
+             [read]\nrun = [[\"tool\", \"status\"]]\nindex = \"/index\"\nat = \"/at\"\n",
+        );
+        let version = version();
+        let applying = Applying {
+            version: &version,
+            files: Path::new("/tmp/the-files"),
+            notes: None,
+        };
+        let operated = |runs: &Runs<'_>| {
+            let operation = runs.begin().unwrap();
+            operation.run(&definition.apply, Some(&applying)).unwrap();
+            operation
+                .run(&definition.read.as_ref().unwrap().run, None)
+                .unwrap();
+        };
+        let settings = json!({ "stage": "production" });
+        at_terminal(|| operating(&definition, settings.clone(), &credentials(&[]), operated));
+        operating(&definition, settings, &credentials(&[]), operated);
+        let ran: Vec<(Vec<String>, bool)> = tool
+            .calls()
+            .iter()
+            .map(|call| (call.args_text(), call.terminal))
+            .collect();
+        let run =
+            |args: &[&str], terminal| (args.iter().map(|a| a.to_string()).collect(), terminal);
+        assert_eq!(
+            ran,
+            [
+                run(&["plan"], true),
+                run(&["deploy", "--ask", "--on=production", "production"], true),
+                run(&["status"], false),
+                run(&["plan"], false),
+                run(&["deploy", "--yes", "production"], false),
+                run(&["status"], false),
+            ]
+        );
+        assert!(tool.calls().iter().all(|call| call.input.is_none()));
     }
 
     #[test]

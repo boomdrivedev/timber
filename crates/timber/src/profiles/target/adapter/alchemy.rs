@@ -1,8 +1,10 @@
 //! timber's own `alchemy` adapter, a definition timber ships, read by the
 //! one reader as a host's or a repository's is, and bound on every host by
 //! its name: a stage of an Alchemy program, deployed with `alchemy deploy
-//! <program> --stage <stage> --yes` in the program's folder of the checkout
-//! at the version's revision, and read with `alchemy state read
+//! <program> --stage <stage>` in the program's folder of the checkout at
+//! the version's revision, which in a terminal shows its plan and asks the
+//! person there, and with no terminal, as in a job, is given `--yes`; and
+//! read with `alchemy state read
 //! <stack>/<stage>/output`. The program returns `timber`, holding
 //! `TIMBER_INDEX` as `index` and `TIMBER_AT` as `at`, among its stack's
 //! outputs. No run reads the host's own Alchemy or Cloudflare settings:
@@ -37,7 +39,7 @@ mod tests {
     use super::super::Adapter;
     use super::*;
     use crate::bindings::Credentials;
-    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::stand_in::{at_terminal, StandIn};
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::shipped;
 
@@ -173,6 +175,49 @@ mod tests {
                 "the deploy saw no {variable}"
             );
         }
+    }
+
+    #[test]
+    fn in_a_terminal_the_deploy_asks_the_person_there_and_in_a_job_is_given_yes() {
+        let dir = TempDir::new().unwrap();
+        let store = FakeStore::new();
+        let alchemy = alchemy();
+        let _git = git_at("r2", "");
+        let target = target(&store, &credentials(dir.path()));
+        let installation = production(json!({ "stage": "production" }));
+        let version = publish(&store, Some("r2"), &[], &[]);
+        at_terminal(|| target.apply(&installation, &version)).unwrap();
+        at_terminal(|| target.current(&installation)).unwrap();
+        target.apply(&installation, &version).unwrap();
+        let ran: Vec<(Vec<String>, bool)> = alchemy
+            .calls()
+            .iter()
+            .map(|call| (call.args_text(), call.terminal))
+            .collect();
+        let deploy = |yes: &[&str]| -> Vec<String> {
+            ["deploy", "alchemy.run.ts", "--stage", "production"]
+                .iter()
+                .chain(yes)
+                .map(|arg| arg.to_string())
+                .collect()
+        };
+        let read: Vec<String> = [
+            "state",
+            "read",
+            "control-plane/production/output",
+            "--config",
+            "alchemy.run.ts",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            ran,
+            [
+                (deploy(&[]), true),
+                (read, false),
+                (deploy(&["--yes"]), false),
+            ]
+        );
     }
 
     #[test]

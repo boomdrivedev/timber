@@ -265,6 +265,7 @@ at = "/timber/at"
 | key | what |
 |---|---|
 | `apply` | required where it names no `code`: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
+| `asking` | the arguments `{{asking}}` stands for in an apply's run: `terminal`, where timber runs in a terminal, and `job`, where it runs with none, such as `job = ["--yes"]`; see [in a terminal and in a job](#in-a-terminal-and-in-a-job) |
 | `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
 | `credentials` | `path`, each credential handed as its file's path, or `value`, as its file's text |
 | `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
@@ -291,8 +292,9 @@ what timber gives every run: `{{component}}`, `{{installation}}`,
 remote, `{{repository}}`, `<owner>/<name>`, with `{{repository_owner}}`
 and `{{repository_name}}`. An apply's runs and `env` also name the
 version, `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}`
-and `{{at}}`. Each placeholder is filled inside one argument, and no run
-passes through a shell, so a setting holding a space is one argument.
+and `{{at}}`, and an apply's run names `{{asking}}` as a whole argument.
+Each placeholder is filled inside one argument, and no run passes
+through a shell, so a setting holding a space is one argument.
 Any other key, or a placeholder that names nothing, makes the definition
 unreadable, naming its table, where it is written and the key (45).
 Where the checkout's repository is unread, an operation of a definition
@@ -400,6 +402,30 @@ its notes are removed once the operation ends, whatever it answers. The runs of 
 that exits other than zero stops it, its standard error the answer
 (59, 90).
 
+### In a terminal and in a job
+
+Where `timber apply` runs in a terminal, its standard input one, each run
+of the apply has that terminal: the run's standard input and output are
+the person's, so it shows its plan and asks, and their answer decides,
+and its standard error is shown there as timber keeps it. Where timber
+runs with no terminal, as in a job, each run's standard input is
+`/dev/null` and its output is kept. The read's runs never have the
+terminal, since timber reads what they print.
+
+A run of the apply names `{{asking}}` as a whole argument for what it
+is given in each case: one argument for each item of `asking.terminal`
+in a terminal, and of `asking.job` with none. So one apply runs the same
+runs in both places, and only the asking differs:
+
+```toml
+[adapters.pulumi]
+apply = [["pulumi", "up", "--stack", "{{stack}}", "{{asking}}"]]
+asking = { job = ["--yes"] }
+
+[adapters.pulumi.settings]
+stack = {}
+```
+
 ### The read
 
 `current` and `report` run the read and take the last run's standard
@@ -493,9 +519,12 @@ alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
 
 ### Apply
 
-The apply runs `alchemy deploy <program> --stage <stage> --yes`, once, in
-the program's folder. The signed move is the yes: each apply checks the
-move and the claims the channel requires before it runs anything (42).
+The apply runs `alchemy deploy <program> --stage <stage>`, once, in the
+program's folder. In a terminal, Alchemy shows its plan and asks the
+person there, and their answer decides. With no terminal, as in a job,
+the signed move is the yes, and the deploy is given `--yes`. Either way,
+each apply checks the move and the claims the channel requires before it
+runs anything (42).
 The program is the repository's own source, so the definition names
 `at_revision = true`: the apply runs only in a checkout at the revision
 the version's index names, with no change to a tracked file, and is
