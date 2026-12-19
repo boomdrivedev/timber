@@ -17,10 +17,11 @@ fileGroups:
   sources: ['tests/files/**/*']
 
 tasks:
-  # statix over the flake's own files.
+  # statix over the flake's own files: flake.nix, and the .nix files under
+  # nix/ that .gitignore leaves in.
   lint:
     script: 'statix check flake.nix && statix check nix'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/.gitignore', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Every system's package evaluates, each module in a system of its
