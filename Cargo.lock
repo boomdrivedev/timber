@@ -5609,6 +5609,7 @@ dependencies = [
  "aws-credential-types",
  "aws-sdk-kms",
  "aws-smithy-http-client",
+ "backon",
  "base64 0.22.1",
  "clap",
  "coset",

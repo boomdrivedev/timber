@@ -48,6 +48,9 @@ sigstore-trust-root = { workspace = true, features = [
 ] }
 sigstore-types.workspace = true
 sigstore-verify = { workspace = true, features = ["rustls", "aws-lc-rs"] }
+# The workflow identity signer's tries of a signature whose service could
+# not be reached, on the family's backoff.
+backon.workspace = true
 ssh-key.workspace = true
 tar.workspace = true
 tempfile.workspace = true
