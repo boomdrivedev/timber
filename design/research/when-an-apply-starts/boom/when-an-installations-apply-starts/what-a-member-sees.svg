@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="system-ui, sans-serif" font-size="13">
+  <title>Operation, the inbox and a host's terminal: an installation that could not apply, one that was refused, and an apply that waits for another</title>
   <rect width="880" height="330" fill="#fbfaf7"/>
   <text x="20" y="28" font-size="14" font-weight="700" fill="#1d1c1a">Operation · site · channel stable 2.4.0</text>
   <rect x="20" y="40" width="400" height="120" rx="8" fill="#ffffff" stroke="#dedad2"/>
