@@ -55,15 +55,22 @@ signer = "forge"
 runners = { linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
 
 # A bolt's gate requires check-static and check-fast, and runs no binary
-# tier.
+# tier
+# (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
+# It counts the runs deneb signs and the pool's, as main does, and both
+# layers run on deneb: the bolt names macos-arm64, which the pool has no
+# runner for, so the pool takes none of its runs. The pool's jobs carry
+# none of the lint tools the shell gives, and no pool's setup installs Nix
+# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d).
 [branches."bolt/*"]
 required = ["#check-static", "#check-fast"]
+systems = ["macos-arm64"]
 parallel = 2
 batch = false
 flaky = "fail"
 timeout = "20m"
 remote = "origin"
-trust = ["sessions"]
+trust = ["sessions", "forge"]
 
 # main counts the runs deneb signs and the pool's. #check-static and
 # #check-fast run on deneb, and each archive on its own system on the
