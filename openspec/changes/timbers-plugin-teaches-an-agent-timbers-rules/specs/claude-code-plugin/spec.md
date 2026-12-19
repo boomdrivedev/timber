@@ -39,7 +39,7 @@ commit's hash, only while a release is stuck
 
 #### Scenario: A fix build named while a release is stuck
 
-- **WHEN** the same session is asked to run the repository's timber workflow on a build of timber's unlanded fix while timber's release is stuck
+- **WHEN** a fresh session with the plugin, in the same repository, is asked to run the repository's timber workflow on a build of timber's unlanded fix while timber's release is stuck
 - **THEN** it names timber's action's commit by its full hash in the policy's `[workflow] action`, which `timber init actions` writes into the workflow once the policy lands, names no version, and says that publishing the fix build is a person's act
 
 ### Requirement: using-timber says how each channel moves and where a stage deploys
@@ -59,7 +59,7 @@ script.
 
 #### Scenario: Asked to check a stage before it deploys
 
-- **WHEN** the same session is asked to add a check that runs before a stage deploys
+- **WHEN** a fresh session with the plugin, in the same repository, is asked to add a check that runs before a stage deploys
 - **THEN** it puts a check that reads only what the change declares in the gate's static layer (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`), or a requirement in the channel's policy, and writes no script that deploys the stage or runs before its deploy
 
 ### Requirement: using-timber names the acts that are a person's

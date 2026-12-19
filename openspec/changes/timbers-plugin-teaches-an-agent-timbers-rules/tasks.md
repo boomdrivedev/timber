@@ -20,7 +20,7 @@ hook refuses in a written file.
 
 ## 3. The specs
 
-- [ ] 3.1 Read the claude-code-plugin delta of this change against the skills, the test and the tasks as built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate timbers-plugin-teaches-an-agent-timbers-rules --strict` and `devenv shell -- moon run root:changes`.
+- [x] 3.1 Read the claude-code-plugin delta of this change against the skills, the test and the tasks as built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate timbers-plugin-teaches-an-agent-timbers-rules --strict` and `devenv shell -- moon run root:changes`.
 
 ## Workflow follow-up
 
