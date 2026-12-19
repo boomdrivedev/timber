@@ -28,6 +28,12 @@
 //! at = "/0/CreatedAt"
 //! ```
 //!
+//! An apply's run may name `{{asking}}` as a whole argument, which stands
+//! for the definition's `asking.terminal` where timber runs in a terminal,
+//! whose person the run asks, and for its `asking.job` where it runs with
+//! none, as in a job, such as `--yes`: the same runs in both places, and
+//! only the asking differs.
+//!
 //! A definition may name `code`, a code of timber's own that reads its
 //! system where one run does not say enough ([`super::code`]). It then
 //! names, under `runs`, each run that code asks for by its role, and no
@@ -67,11 +73,15 @@ pub const REPOSITORY: [&str; 3] = ["repository", "repository_owner", "repository
 /// file holding its notes, and the moment the apply's first run starts.
 pub const VERSION: [&str; 6] = ["index", "version", "tag", "files", "notes", "at"];
 
+/// What an apply's run may name as a whole argument: the arguments
+/// `asking` gives for a run in a terminal or for one with none.
+pub const ASKING: &str = "asking";
+
 /// What a setting's default may name.
 const DEFAULTS: [&str; 2] = ["component", "installation"];
 
 /// The keys a definition holds.
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 12] = [
     "settings",
     "credentials",
     "credential",
@@ -80,6 +90,7 @@ const KEYS: [&str; 11] = [
     "at_revision",
     "folder",
     "apply",
+    "asking",
     "read",
     "code",
     "runs",
@@ -87,6 +98,9 @@ const KEYS: [&str; 11] = [
 
 /// The keys a read holds.
 const READ_KEYS: [&str; 3] = ["run", "index", "at"];
+
+/// The keys `asking` holds.
+const ASKING_KEYS: [&str; 2] = ["terminal", "job"];
 
 /// How a definition hands each credential an installation names to its
 /// programs, in the variable the installation names.
@@ -219,6 +233,16 @@ pub struct Read {
     pub at: String,
 }
 
+/// The arguments `{{asking}}` stands for in an apply's run: `terminal`
+/// where timber runs in a terminal, so the run asks the person there, and
+/// `job` where it runs with none, as in a job; each none where the
+/// definition names none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Asking {
+    pub terminal: Vec<String>,
+    pub job: Vec<String>,
+}
+
 /// A definition that reads, its strings as written, placeholders and all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition {
@@ -237,6 +261,8 @@ pub struct Definition {
     pub env: BTreeMap<String, String>,
     /// The runs of its apply, in order; none where it names `code`.
     pub apply: Vec<Run>,
+    /// What `{{asking}}` stands for in its apply's runs.
+    pub asking: Asking,
     pub settings: BTreeMap<String, Setting>,
     pub read: Option<Read>,
     /// The name of timber's code it names, which reads what runs and
@@ -295,9 +321,12 @@ enum Place {
     /// run, what the code fills in the role, and, where the role runs in
     /// an apply alone, the version.
     Role(&'static Role),
-    /// An apply's run or `env`: the settings, what timber gives every
-    /// run, and the version.
+    /// An apply's `env` or an item of `asking`: the settings, what timber
+    /// gives every run, and the version.
     Apply,
+    /// An apply's run: what `Apply` names, and `{{asking}}` as a whole
+    /// argument.
+    Run,
     /// A read's run or `folder`: the settings and what timber gives every
     /// run, nothing of the version.
     Unversioned,
@@ -434,7 +463,8 @@ impl Reader<'_> {
                      host's credential, never a setting",
                 ));
             }
-            if GIVEN.contains(&name.as_str()) || VERSION.contains(&name.as_str()) {
+            if GIVEN.contains(&name.as_str()) || VERSION.contains(&name.as_str()) || name == ASKING
+            {
                 return Err(self.no(format!(
                     "names settings.{name}, which timber gives as {{{{{name}}}}}, and a setting \
                      is named for no placeholder timber gives"
@@ -553,6 +583,36 @@ impl Reader<'_> {
                 Ok(run)
             })
             .collect()
+    }
+
+    /// The arguments `value` gives `{{asking}}` in each case: a table
+    /// holding at most `terminal` and `job`, each a list of strings.
+    fn asking(&self, value: Option<&toml::Value>) -> Result<Asking, String> {
+        let Some(value) = value else {
+            return Ok(Asking::default());
+        };
+        let holds = "asking holds terminal, the arguments {{asking}} stands for where timber runs \
+                     in a terminal, and job, those where it runs with none, as in a job, each a \
+                     list of strings";
+        let table = value
+            .as_table()
+            .ok_or_else(|| self.no(format!("names asking, which is no table: {holds}")))?;
+        if let Some(key) = table.keys().find(|k| !ASKING_KEYS.contains(&k.as_str())) {
+            return Err(self.no(format!("names asking.{key}, and {holds}")));
+        }
+        let list = |key: &str| -> Result<Vec<String>, String> {
+            table.get(key).map_or(Ok(Vec::new()), |value| {
+                strings(value).ok_or_else(|| {
+                    self.no(format!(
+                        "names asking.{key}, which is no list of strings, and {holds}"
+                    ))
+                })
+            })
+        };
+        Ok(Asking {
+            terminal: list("terminal")?,
+            job: list("job")?,
+        })
     }
 
     fn read(&self, value: Option<&toml::Value>) -> Result<Option<Read>, String> {
@@ -709,6 +769,17 @@ impl Reader<'_> {
                 continue;
             };
             let shown = format!("{{{{{name}}}}}");
+            if name == ASKING && !(place == Place::Run && whole) {
+                let inside = match whole {
+                    true => String::new(),
+                    false => format!(" inside {text:?}"),
+                };
+                return Err(self.no(format!(
+                    "names {shown}{inside} in {named}, and {shown} stands as a whole argument of \
+                     an apply's run alone, filling one argument for each item of asking.terminal \
+                     or asking.job"
+                )));
+            }
             if let Place::Role(role) = place {
                 if role.lists.contains(&name) && !whole {
                     return Err(self.no(format!(
@@ -733,8 +804,9 @@ impl Reader<'_> {
                     )))
                 }
                 _ if settings.contains_key(name) || GIVEN.contains(&name) => {}
+                Place::Run if name == ASKING => {}
                 Place::Role(role) if role.fills.contains(&name) => {}
-                Place::Apply if VERSION.contains(&name) => {}
+                Place::Apply | Place::Run if VERSION.contains(&name) => {}
                 Place::Role(role) if role.applies && VERSION.contains(&name) => {}
                 Place::Unversioned | Place::Role(_) if VERSION.contains(&name) => {
                     return Err(self.no(format!(
@@ -746,10 +818,12 @@ impl Reader<'_> {
                 _ => {
                     return Err(self.no(format!(
                         "names {shown} in {named}, which is no setting and nothing timber gives: \
-                         the settings are {}, timber gives every run {}, and an apply {}{}",
+                         the settings are {}, timber gives every run {}, and an apply {}, and \
+                         {} as a whole argument of its runs{}",
                         listed(settings.keys().map(String::as_str)),
                         listed(GIVEN.map(braced)),
                         listed(VERSION.map(braced)),
+                        braced(ASKING),
                         match place {
                             Place::Role(role) if !role.fills.is_empty() => format!(
                                 ", and its code fills {} in {named}",
@@ -813,9 +887,10 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     let credential = reader.credential(table.get("credential"), credentials, &env)?;
     let folder = reader.folder(table.get("folder"))?;
     let code = reader.code(table.get("code"))?;
+    let asking = reader.asking(table.get(ASKING))?;
     let (apply, read, runs) = match code {
         Some(code) => {
-            for key in ["apply", "read"] {
+            for key in ["apply", ASKING, "read"] {
                 if table.contains_key(key) {
                     return Err(reader.no(format!(
                         "names {key} beside code = {:?}: the {} code applies and reads through \
@@ -861,8 +936,20 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     if let Some(folder) = &folder {
         reader.placeholders(folder, "folder", Place::Unversioned, &settings)?;
     }
+    if apply.iter().any(|run| run[0] == braced(ASKING)) {
+        return Err(reader.no(format!(
+            "names {} as the program of a run in apply, and it stands for arguments alone",
+            braced(ASKING)
+        )));
+    }
     for text in apply.iter().flatten() {
-        reader.placeholders(text, "apply", Place::Apply, &settings)?;
+        reader.placeholders(text, "apply", Place::Run, &settings)?;
+    }
+    for (key, items) in [("terminal", &asking.terminal), ("job", &asking.job)] {
+        let named = format!("asking.{key}");
+        for text in items {
+            reader.placeholders(text, &named, Place::Apply, &settings)?;
+        }
     }
     for text in read.iter().flat_map(|r| r.run.iter().flatten()) {
         reader.placeholders(text, "read", Place::Unversioned, &settings)?;
@@ -888,6 +975,7 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         drop,
         env,
         apply,
+        asking,
         settings,
         read,
         code: code.map(|code| code.name.to_string()),
@@ -897,11 +985,12 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
 
 impl Definition {
     /// Every string of the definition a placeholder may stand in: each
-    /// run's, its read's, each role's, `env`'s and `folder`'s.
+    /// run's, `asking`'s, its read's, each role's, `env`'s and `folder`'s.
     fn texts(&self) -> impl Iterator<Item = &String> {
         self.apply
             .iter()
             .flatten()
+            .chain(self.asking.terminal.iter().chain(&self.asking.job))
             .chain(self.read.iter().flat_map(|read| read.run.iter().flatten()))
             .chain(self.runs.values().flatten())
             .chain(self.env.values())
@@ -948,7 +1037,8 @@ mod tests {
                 credential = "CLOUDFLARE_API_TOKEN"
                 drop = ["ALCHEMY_*", "CLOUDFLARE_API_TOKEN"]
                 env = { ALCHEMY_HOME = "{{scratch}}", RELEASE = "{{tag}}" }
-                apply = [["alchemy", "deploy", "{{program}}", "--stage", "{{stage}}", "--yes"]]
+                apply = [["alchemy", "deploy", "{{program}}", "--stage", "{{stage}}", "{{asking}}"]]
+                asking = { job = ["--yes"] }
 
                 [settings]
                 stage = {}
@@ -993,10 +1083,14 @@ mod tests {
                     "{{program}}",
                     "--stage",
                     "{{stage}}",
-                    "--yes"
+                    "{{asking}}"
                 ]
                 .map(String::from)
                 .to_vec()],
+                asking: Asking {
+                    terminal: Vec::new(),
+                    job: vec!["--yes".into()],
+                },
                 settings: BTreeMap::from([
                     (
                         "assets".into(),

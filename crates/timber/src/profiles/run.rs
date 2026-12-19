@@ -1,6 +1,10 @@
 //! The one way the profiles run a tool, git or moon, answering what it
 //! printed or unreadable with the tool's own words
-//! (absent-refused-and-unreadable-are-three-answers).
+//! (absent-refused-and-unreadable-are-three-answers). A run is given
+//! `/dev/null` or what it is fed on its stdin and its output is kept;
+//! a run of an adapter's apply, where timber runs in a terminal, has that
+//! terminal instead, so a person sees what it shows and answers what it
+//! asks.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -48,8 +52,10 @@ pub(crate) struct Ran {
 
 /// One run of a program as the runner starts it: the program, its
 /// arguments, the folder it runs in where one is given, the whole
-/// environment it starts with, and what it is fed on its stdin, `/dev/null`
-/// where nothing is.
+/// environment it starts with, what it is fed on its stdin, `/dev/null`
+/// where nothing is, and whether it has timber's terminal: its stdin and
+/// stdout timber's own, and its stderr shown on timber's own as it is
+/// kept, in place of `/dev/null` and its output kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Call {
     pub program: PathBuf,
@@ -57,6 +63,21 @@ pub(crate) struct Call {
     pub dir: Option<PathBuf>,
     pub env: Vec<(OsString, OsString)>,
     pub input: Option<Vec<u8>>,
+    pub terminal: bool,
+}
+
+/// Whether timber runs in a terminal: its stdin is one, so a person is
+/// there to answer what a run asks, as boomdrive's setup asks only there.
+#[cfg(not(test))]
+pub(crate) fn in_terminal() -> bool {
+    std::io::IsTerminal::is_terminal(&std::io::stdin())
+}
+
+/// Whether a unit test runs in a terminal: only inside
+/// [`stand_in::at_terminal`], so no test answers by how it was started.
+#[cfg(test)]
+pub(crate) fn in_terminal() -> bool {
+    stand_in::TERMINAL.with(std::cell::Cell::get)
 }
 
 /// The environment a run starts with: timber's own, less each variable
@@ -87,7 +108,14 @@ fn started(call: &Call) -> std::io::Result<Ran> {
     command
         .args(&call.args)
         .env_clear()
-        .envs(call.env.iter().map(|(name, value)| (name, value)))
+        .envs(call.env.iter().map(|(name, value)| (name, value)));
+    if let Some(dir) = &call.dir {
+        command.current_dir(dir);
+    }
+    if call.terminal {
+        return on_terminal(command);
+    }
+    command
         .stdin(if call.input.is_some() {
             Stdio::piped()
         } else {
@@ -95,9 +123,6 @@ fn started(call: &Call) -> std::io::Result<Ran> {
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(dir) = &call.dir {
-        command.current_dir(dir);
-    }
     let mut child = command.spawn()?;
     let stdin = child.stdin.take();
     let out = std::thread::scope(|scope| {
@@ -113,6 +138,45 @@ fn started(call: &Call) -> std::io::Result<Ran> {
         status: out.status.to_string(),
         stdout: out.stdout,
         stderr: out.stderr,
+    })
+}
+
+/// `command` run with timber's own stdin and stdout, so the person at the
+/// terminal sees what it shows and answers what it asks, and its stderr
+/// copied to timber's own as it comes and kept, so a run that fails
+/// answers in its own words. What it printed on its stdout is the
+/// person's and is not kept.
+#[cfg(not(test))]
+fn on_terminal(mut command: Command) -> std::io::Result<Ran> {
+    use std::io::{ErrorKind, Read, Write};
+
+    command
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn()?;
+    let mut stderr = child.stderr.take().expect("the run's stderr is piped");
+    let mut kept = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let read = loop {
+        match stderr.read(&mut chunk) {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                let mut shown = std::io::stderr().lock();
+                let _ = shown.write_all(&chunk[..n]).and_then(|()| shown.flush());
+                kept.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => break Err(e),
+        }
+    };
+    let status = child.wait()?;
+    read?;
+    Ok(Ran {
+        code: status.code(),
+        status: status.to_string(),
+        stdout: Vec::new(),
+        stderr: kept,
     })
 }
 
@@ -176,7 +240,7 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
     ) -> SeamResult<Ran> {
-        self.spawn(dir, args, env_drop, env_set, None)
+        self.spawn(dir, args, env_drop, env_set, None, false)
     }
 
     /// The tool run as [`ran`](Tool::ran) runs it, with `input` on its
@@ -189,7 +253,27 @@ impl Tool {
         env_set: EnvSet<'_>,
         input: &[u8],
     ) -> SeamResult<Ran> {
-        self.spawn(dir, args, env_drop, env_set, Some(input))
+        self.spawn(dir, args, env_drop, env_set, Some(input), false)
+    }
+
+    /// The tool run as [`output`](Tool::output) runs it, but with timber's
+    /// terminal: its stdin and stdout timber's own, so the person there
+    /// sees what it shows and answers what it asks, and its stderr shown
+    /// on timber's own as it is kept. It answers no stdout, which was the
+    /// person's.
+    pub fn attended<S: AsRef<OsStr>>(
+        &self,
+        dir: Option<&Path>,
+        args: &[S],
+        env_drop: &[&str],
+        env_set: EnvSet<'_>,
+        allowed: &[i32],
+    ) -> SeamResult<Ran> {
+        let ran = self.spawn(dir, args, env_drop, env_set, None, true)?;
+        if ran.code.is_some_and(|code| allowed.contains(&code)) {
+            return Ok(ran);
+        }
+        Err(self.failed(args, &ran))
     }
 
     fn spawn<S: AsRef<OsStr>>(
@@ -199,6 +283,7 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
         input: Option<&[u8]>,
+        terminal: bool,
     ) -> SeamResult<Ran> {
         let call = Call {
             program: self.program.clone(),
@@ -206,6 +291,7 @@ impl Tool {
             dir: dir.map(Path::to_path_buf),
             env: environment(env_drop, env_set),
             input: input.map(<[u8]>::to_vec),
+            terminal,
         };
         started(&call).map_err(|e| self.unreadable(args, e.to_string()))
     }
@@ -289,6 +375,17 @@ pub(crate) mod stand_in {
     thread_local! {
         static STANDING: RefCell<Vec<Standing>> = const { RefCell::new(Vec::new()) };
         static MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        /// Whether this thread's test runs timber in a terminal.
+        pub(super) static TERMINAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// What `f` answers with timber in a terminal, as a person runs it,
+    /// on this thread alone; and no terminal after.
+    pub(crate) fn at_terminal<T>(f: impl FnOnce() -> T) -> T {
+        TERMINAL.with(|terminal| terminal.set(true));
+        let answer = f();
+        TERMINAL.with(|terminal| terminal.set(false));
+        answer
     }
 
     /// A stand-in for one program, answering each run of it on this
@@ -483,6 +580,26 @@ mod tests {
             .unwrap();
         let inputs: Vec<Option<Vec<u8>>> = sh.calls().into_iter().map(|c| c.input).collect();
         assert_eq!(inputs, [Some(b"fed\n".to_vec()), None]);
+        assert!(sh.calls().iter().all(|c| !c.terminal));
+    }
+
+    #[test]
+    fn an_attended_run_has_the_terminal_and_fails_in_its_own_words() {
+        let sh = StandIn::new("sh", |call| {
+            Ok(match call.args_text().as_slice() {
+                [no] if no == "no" => Ran::exited(1, "", "not deployed\n"),
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        tool(sh.program())
+            .attended(None, &["yes"], &[], &[], &[0])
+            .unwrap();
+        assert_eq!(
+            said(tool(sh.program()).attended(None, &["no"], &[], &[], &[0])),
+            "not deployed"
+        );
+        let calls = sh.calls();
+        assert!(calls.iter().all(|c| c.terminal && c.input.is_none()));
     }
 
     #[test]
