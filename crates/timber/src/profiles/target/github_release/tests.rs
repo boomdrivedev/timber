@@ -1,5 +1,7 @@
-//! The GitHub release target over a scripted GitHub: the token read at
-//! use, its reads, its refusals, its applies and the target group.
+//! The GitHub release target, the adapter over timber's own
+//! `github_release` definition with its code over a scripted GitHub: the
+//! token read at use, its reads, its refusals, its applies and the target
+//! group.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -9,14 +11,21 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber_fakes::{FakeStore, OneStore};
+use timber_fakes::{FakeDriveStore, FakeStore, FakeStores, OneStore};
 use timber_seams::{
-    version_name, Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem,
-    EcosystemName, Envelope, Held as Holds, InstallationName, Manifest, Name, Put, Version,
+    version_name, Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, CredentialName,
+    Ecosystem, EcosystemName, Envelope, Held as Holds, Installation, InstallationName, Manifest,
+    Name, Put, Seam, Store, Target, Version,
 };
 
 use super::scripted::{Asked, Held, Scripted, CLOCK};
 use super::*;
+use crate::bindings::Credentials;
+use crate::profiles::target::adapter::definition::Typed;
+use crate::profiles::target::adapter::table::Table;
+use crate::profiles::target::adapter::{self, Adapter};
+use crate::profiles::target::{read_shipped, Reaching};
+use proptest::prelude::*;
 
 const COMPONENT: &str = "flume";
 const CREDENTIAL: &str = "flume-releases";
@@ -167,16 +176,19 @@ impl<'a> Publishing<'a> {
     }
 }
 
+/// The checkout every run runs in.
+const CHECKOUT: &str = "/work/flume";
+
 /// A folder holding the token's file, a store, a drive store holding no
-/// record until a test records one, a scripted GitHub and the target over
-/// them.
+/// record until a test records one, a scripted GitHub and the adapter over
+/// timber's own definition, its code over them.
 struct World {
     /// Holds the token's file for the world's life.
     _dir: TempDir,
     store: Aliased,
-    drive_store: timber_fakes::FakeDriveStore,
+    drive_store: FakeDriveStore,
     github: Scripted,
-    target: GithubRelease,
+    target: Adapter,
 }
 
 impl World {
@@ -199,15 +211,17 @@ impl World {
         credentials: &Credentials,
     ) -> World {
         let store = Aliased::default();
-        let drive_store = timber_fakes::FakeDriveStore::new();
-        let github = Scripted::new(&GithubRelease::source());
-        let target = GithubRelease::with_backend(
-            Box::new(OneStore(store.clone())),
-            Box::new(drive_store.clone()),
-            Box::new(store.clone()),
+        let drive_store = FakeDriveStore::new();
+        let github = Scripted::new(&source());
+        let target = over(
+            &github,
+            Reaching {
+                stores: Box::new(OneStore(store.clone())),
+                drive_store: Box::new(drive_store.clone()),
+                store: Box::new(store.clone()),
+            },
             repository,
             credentials,
-            Box::new(github.clone()),
         );
         World {
             _dir: dir,
@@ -255,12 +269,7 @@ impl World {
         store
             .name(&version_name(&component, &tag), &digest, None)
             .unwrap();
-        Verified::new(
-            digest,
-            version,
-            tag,
-            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
-        )
+        Verified::new(digest, version, tag, Source::new(Seam::Store, "fake"))
     }
 
     /// Version `version` of the component published, and GitHub holding
@@ -284,6 +293,31 @@ impl World {
     }
 }
 
+/// The adapter over timber's own definition in a checkout of `repository`,
+/// reading through `reaching`, its code over `github`.
+fn over(
+    github: &Scripted,
+    reaching: Reaching,
+    repository: SeamResult<RepositoryName>,
+    credentials: &Credentials,
+) -> Adapter {
+    let definition = read_shipped(
+        adapter::github_release::NAME,
+        adapter::github_release::DEFINITION,
+    )
+    .unwrap();
+    Adapter::new(
+        definition,
+        Path::new(CHECKOUT),
+        repository,
+        reaching,
+        credentials,
+    )
+    .with_code(Box::new(GithubRelease::with_backend(Box::new(
+        github.clone(),
+    ))))
+}
+
 /// The host's credentials, each name the path of its file.
 fn credentials(paths: &[(&str, &Path)]) -> Credentials {
     Credentials {
@@ -299,7 +333,7 @@ fn credentials(paths: &[(&str, &Path)]) -> Credentials {
 fn refused_said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
         Err(SeamError::Refused(r)) => {
-            assert_eq!(r.source, GithubRelease::source());
+            assert_eq!(r.source, source());
             assert_eq!(r.why, Why::Said);
             r.said.expect("the target's words")
         }
@@ -311,7 +345,7 @@ fn refused_said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
 fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
     match answer {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, GithubRelease::source());
+            assert_eq!(u.source, source());
             (u.what, u.said.expect("the words"))
         }
         other => panic!("answered {other:?}, not unreadable"),
@@ -450,21 +484,19 @@ mod reads {
     /// A target over `world`'s GitHub and drive store, opening each
     /// record's store through `stores` and bound beside `bound`, its token
     /// in a folder of its own, which the answer holds.
-    fn beside(
-        world: &World,
-        stores: timber_fakes::FakeStores,
-        bound: &FakeStore,
-    ) -> (TempDir, GithubRelease) {
+    fn beside(world: &World, stores: FakeStores, bound: &FakeStore) -> (TempDir, Adapter) {
         let dir = TempDir::new().unwrap();
         let token = dir.path().join(CREDENTIAL);
         fs::write(&token, format!("{TOKEN}\n")).unwrap();
-        let target = GithubRelease::with_backend(
-            Box::new(stores),
-            Box::new(world.drive_store.clone()),
-            Box::new(bound.clone()),
+        let target = over(
+            &world.github,
+            Reaching {
+                stores: Box::new(stores),
+                drive_store: Box::new(world.drive_store.clone()),
+                store: Box::new(bound.clone()),
+            },
             Ok(repository()),
             &credentials(&[(CREDENTIAL, &token)]),
-            Box::new(world.github.clone()),
         );
         (dir, target)
     }
@@ -475,7 +507,7 @@ mod reads {
         let published = converged(&world, "0.31.0");
         let first = world.store.store.clone();
         let second = FakeStore::named("second");
-        let stores = timber_fakes::FakeStores::new(second.clone());
+        let stores = FakeStores::new(second.clone());
         stores.bind("first", first.clone());
         timber_seams::DriveStore::record(
             &world.drive_store,
@@ -514,11 +546,7 @@ mod reads {
         let world = World::new();
         world.github.marks_latest("nightly");
         let second = FakeStore::named("second");
-        let (_dir, target) = beside(
-            &world,
-            timber_fakes::FakeStores::new(second.clone()),
-            &second,
-        );
+        let (_dir, target) = beside(&world, FakeStores::new(second.clone()), &second);
         let (what, said) = unreadable(target.current(&github()));
         assert_eq!(what, "what installation github of flume runs");
         assert!(said.contains("the tag nightly"), "{said}");
@@ -858,8 +886,6 @@ mod applies {
     //! Apply attaches each asset the release does not hold; Apply
     //! publishes the release last, marked latest; GitHub's words are the
     //! answer.
-
-    use proptest::prelude::*;
 
     use super::*;
 
@@ -1362,7 +1388,7 @@ mod group {
                 digest.clone(),
                 published.version().clone(),
                 published.tag(),
-                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+                Source::new(Seam::Store, "fake"),
             )
         }
 
@@ -1422,6 +1448,76 @@ mod group {
     }
 }
 
+// Requirement: The definition holds the credential, the settings and the
+// variables of every run
+
+/// timber's own `github_release` definition.
+fn own() -> adapter::definition::Definition {
+    read_shipped(
+        adapter::github_release::NAME,
+        adapter::github_release::DEFINITION,
+    )
+    .unwrap()
+}
+
+/// Names GitHub keeps an asset under as they are given, each once, in an
+/// order of their own, possibly none: letters, digits, `.`, `-` and `_`,
+/// neither beginning nor ending with `.`.
+fn kept_names() -> impl Strategy<Value = Vec<String>> {
+    prop::collection::btree_set("[A-Za-z0-9_-]([A-Za-z0-9._-]{0,20}[A-Za-z0-9_-])?", 0..4)
+        .prop_map(Vec::from_iter)
+        .prop_shuffle()
+}
+
+proptest! {
+    /// A table naming a credential and assets GitHub keeps as they are
+    /// named, none among them for a release of notes alone, reads against
+    /// timber's own definition as each name was written, so the release
+    /// carries each asset under its output's name and an apply finds it
+    /// held again; its `draft` reads as written, and false where it is
+    /// not; and its credential stands in `GH_TOKEN`
+    /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
+    #[test]
+    fn a_table_reads_as_its_credential_assets_and_draft_were_written(
+        credential in "[!-~]{1,24}",
+        assets in kept_names(),
+        draft in proptest::option::of(any::<bool>()),
+    ) {
+        let mut settings = json!({ "credential": credential, "assets": assets });
+        if let Some(draft) = draft {
+            settings["draft"] = json!(draft);
+        }
+        prop_assert_eq!(
+            Table::read(&own(), &installation("github", settings), &source()),
+            Ok(Table {
+                settings: BTreeMap::from([
+                    (
+                        "assets".to_string(),
+                        Typed::Outputs(assets.iter().map(|a| OutputName::new(a.as_str())).collect()),
+                    ),
+                    ("draft".to_string(), Typed::Boolean(draft.unwrap_or(false))),
+                ]),
+                credentials: BTreeMap::from([("GH_TOKEN".to_string(), credential.clone())]),
+            })
+        );
+    }
+}
+
+/// Each case of `wrong/`, a github_release table with one kind of
+/// refusal, read for its installation against timber's own definition
+/// and the answer compared with its snapshot
+/// (wrong-input-is-one-table-of-cases-for-each-input).
+#[test]
+fn each_wrong_table_answers_as_its_snapshot() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::glob!("wrong/*.toml", |case| {
+            let installation = installation("github", crate::wrong::settings(case));
+            let read = Table::read(&own(), &installation, &source());
+            insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+        });
+    });
+}
+
 // Requirement: A target answers the credentials its installation names
 
 /// The GitHub release target answers its table's `credential`, read as
@@ -1473,25 +1569,27 @@ mod stores {
         let world = World::new();
         let published = world.version("0.31.0");
         let first = world.store.store.clone();
-        let second = timber_fakes::FakeStore::named("second");
-        let stores = timber_fakes::FakeStores::new(second.clone());
+        let second = FakeStore::named("second");
+        let stores = FakeStores::new(second.clone());
         stores.bind("first", first.clone());
         let dir = TempDir::new().unwrap();
         let token = dir.path().join("flume-releases");
         fs::write(&token, format!("{TOKEN}\n")).unwrap();
-        let target = GithubRelease::with_backend(
-            Box::new(stores),
-            Box::new(world.drive_store.clone()),
-            Box::new(second.clone()),
+        let target = over(
+            &world.github,
+            Reaching {
+                stores: Box::new(stores),
+                drive_store: Box::new(world.drive_store.clone()),
+                store: Box::new(second.clone()),
+            },
             Ok(repository()),
             &credentials(&[(CREDENTIAL, &token)]),
-            Box::new(world.github.clone()),
         );
         let handed = Verified::new(
             published.index().clone(),
             published.version().clone(),
             published.tag(),
-            timber_seams::Source::new(timber_seams::Seam::Store, "first"),
+            Source::new(Seam::Store, "first"),
         );
         let before = first.calls().len();
         target.apply(&github(), &handed).unwrap();

@@ -40,7 +40,21 @@ mod fixtures {
     /// of `refs/sluice/runs/forge` at bf3c5deb7e76, which timber v0.16.1's
     /// publish refused as no DSSE envelope.
     pub const POOL: &str = include_str!("fixtures/pool-record-linux-arm64.json");
+
+    /// sluice 0.135.0's pool records, as sluice's GitHub Actions pool
+    /// signed them for the combination
+    /// `5307e627d375c13ea6f473bd1393a643affd32b2`, which landed as c04db597
+    /// on boomdrivedev/sluice's main: the files
+    /// `linux-x64/4a273cee9eb3422e.json` and
+    /// `linux-arm64/2dfdd7a9cfa05c0c.json` under it in
+    /// `refs/sluice/runs/forge`, which the publish of 0.135.0 counted and
+    /// its follow to beta refused.
+    pub const SLUICE_X64: &str = include_str!("fixtures/sluice-0.135.0-linux-x64.json");
+    pub const SLUICE_ARM64: &str = include_str!("fixtures/sluice-0.135.0-linux-arm64.json");
 }
+
+#[cfg(test)]
+mod followed;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

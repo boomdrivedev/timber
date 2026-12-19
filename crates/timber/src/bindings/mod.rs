@@ -237,6 +237,7 @@ use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
+use crate::profiles::target::Reaching;
 use crate::{profiles, Binding};
 
 #[cfg(test)]
@@ -825,6 +826,16 @@ impl NoStores {
     fn unopened() -> Box<dyn Store> {
         Unopened::absent("binding of the store, which timber init binds none".into())
     }
+
+    /// What init's targets read through: no store opened, and the drive
+    /// store init asks nothing.
+    fn reaching() -> SeamResult<Reaching> {
+        Ok(Reaching {
+            stores: Box::new(NoStores),
+            drive_store: Box::new(NoDriveStore(For::Init)),
+            store: NoStores::unopened(),
+        })
+    }
 }
 
 impl Stores for NoStores {
@@ -1154,7 +1165,11 @@ pub fn bind_in(
     drive: &weir_resident::store::DriveId,
     place: &DriveStorePlace,
 ) -> SeamResult<Binding> {
-    if let Some(job) = place.job.as_ref().filter(|_| !drive.is_local()) {
+    if let Some(job) = place
+        .job
+        .as_ref()
+        .filter(|_| !crate::profiles::drive_store::drive::open::is_local(drive))
+    {
         job.cloud()?;
     }
     let bindings = read(file, home)?;
@@ -1199,7 +1214,7 @@ pub fn bind_in(
     // drive binds none, reading each version where its record names; and
     // sync, the policy command and every command for a drive of no account
     // bind the file's `[store]`, or the given layout.
-    let in_job = place.job.is_some() && !drive.is_local();
+    let in_job = place.job.is_some() && !crate::profiles::drive_store::drive::open::is_local(drive);
     let attached_by = match (&place.job, &place.accounts) {
         (None, Some(folder)) => Accounts::at(folder).naming(drive),
         _ => None,
@@ -1328,9 +1343,7 @@ pub fn bind_in(
         // `[credentials]` is handed on as paths, no file opened
         // (timber-keeps-no-credential).
         let targets = profiles::target::bound(
-            &NoStores,
-            Box::new(NoDriveStore(For::Init)),
-            NoStores::unopened(),
+            &NoStores::reaching,
             repository,
             named_repository.clone(),
             &bindings.credentials,
@@ -1340,13 +1353,20 @@ pub fn bind_in(
         (NoStores::unopened(), drive_store, BTreeMap::new(), targets)
     } else if command == For::Apply {
         // Apply judges the claims attached to the head's index, and each
-        // target reads through a store of its own; neither is made
-        // (a-reconciler-verifies-before-every-apply).
+        // target reads each version in the store its record names, through
+        // an opener, a drive store and a bound store of its own; none is
+        // made (a-reconciler-verifies-before-every-apply,
+        // a-published-version-stays-where-it-was-published).
         let bound = open(false, None, false)?;
+        let reaching = || -> SeamResult<Reaching> {
+            Ok(Reaching {
+                stores: Box::new(recorded.clone()),
+                drive_store: Box::new(client.clone()),
+                store: open(false, None, false)?,
+            })
+        };
         let targets = profiles::target::bound(
-            &recorded,
-            Box::new(client.clone()),
-            open(false, None, false)?,
+            &reaching,
             repository,
             named_repository.clone(),
             &bindings.credentials,
@@ -1377,17 +1397,32 @@ pub fn bind_in(
     // (timber-meets-each-system-through-an-adapter); every other command
     // binds no adapter.
     let adapters: Box<dyn Adapters> = if command == For::Apply {
+        let (recorded, client) = (recorded.clone(), client.clone());
+        let (table, named) = (bound_store.clone(), named_repository.clone());
         Box::new(profiles::target::adapter::Made::new(
-            recorded.clone(),
+            Box::new(move || {
+                Ok(Reaching {
+                    stores: Box::new(recorded.clone()),
+                    drive_store: Box::new(client.clone()),
+                    store: match &table {
+                        Ok(table) => {
+                            profiles::store::bind_for(table, false, None, false, named.clone())?
+                        }
+                        Err(not) => Unopened::answering(not.clone()),
+                    },
+                })
+            }),
             repository,
+            named_repository.clone(),
             &bindings.credentials,
         ))
     } else if command == For::Init {
         // Init asks a target made from a definition its credentials alone,
         // over a store never opened.
         Box::new(profiles::target::adapter::Made::new(
-            NoStores,
+            Box::new(NoStores::reaching),
             repository,
+            named_repository.clone(),
             &bindings.credentials,
         ))
     } else {

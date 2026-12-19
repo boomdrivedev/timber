@@ -14,7 +14,8 @@ use timber_conformance::{run, Rig};
 use timber_seams::{
     AppliedBy, Approvers, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner, Policy, PolicyDigests,
-    PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError, SignerId, Source,
+    PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError, SignerId, SoakTime,
+    Source,
 };
 
 /// Where the repository commits the root named `name`.
@@ -73,11 +74,15 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 /// person's move, under `[signers]`, verified by the text, a member by
 /// `passkey` under its root's `[roots]` table, and claiming the kinds
 /// each is named with; each audience's table, a channel's naming its
-/// approvers where it names any; and a channel one of them is bound to
-/// and `policies` names no policy for, requiring nothing, since the file
-/// binds a channel only to one it declares
-/// (a-channel-is-its-component-and-its-name). The file names no
-/// promoters: it answers them from the signers and the channel's origin.
+/// approvers where it names any, each claim with its check, its suite,
+/// its installation and its soak time where it names them; a channel one
+/// of them is bound to and `policies` names no policy for, requiring
+/// nothing, since the file binds a channel only to one it declares
+/// (a-channel-is-its-component-and-its-name); and each installation a
+/// claim names, following the channel that claim's channel is bound to,
+/// since the file requires a test or a soak only of an installation it
+/// declares. The file names no promoters: it answers them from the
+/// signers and the channel's origin.
 /// Beside the text, each root a member is listed under, whose file the
 /// repository commits.
 fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
@@ -147,13 +152,19 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
         }
         text.push_str("require = [\n");
         for claim in required.claims() {
-            let check = claim
-                .check
-                .as_ref()
-                .map_or_else(String::new, |c| format!(", check = {}", quoted(c.as_str())));
+            let key = |key: &str, value: Option<&str>| {
+                value.map_or_else(String::new, |v| format!(", {key} = {}", quoted(v)))
+            };
             text.push_str(&format!(
-                "  {{ kind = {}{check}, signers = {} }},\n",
+                "  {{ kind = {}{}{}{}{}, signers = {} }},\n",
                 quoted(claim.kind.name()),
+                key("check", claim.check.as_ref().map(|c| c.as_str())),
+                key("suite", claim.suite.as_ref().map(|s| s.as_str())),
+                key(
+                    "installation",
+                    claim.installation.as_ref().map(|i| i.as_str())
+                ),
+                key("soak_time", claim.soak_time.as_ref().map(|t| t.as_str())),
                 list(claim.signers.iter().map(|s| s.id.as_str())),
             ));
         }
@@ -175,6 +186,21 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
     for channel in bound {
         text.push_str(&format!(
             "[channels.{channel}]\nrequire = []\npolicy = \"manual\"\n\n"
+        ));
+    }
+    let mut ran_on: BTreeMap<&InstallationName, &ChannelName> = BTreeMap::new();
+    for (_, required) in policies {
+        for claim in required.claims() {
+            if let (Some(installation), Some(bound_to)) = (&claim.installation, required.bound_to())
+            {
+                ran_on.entry(installation).or_insert(bound_to);
+            }
+        }
+    }
+    for (installation, channel) in ran_on {
+        text.push_str(&format!(
+            "[installations.{installation}]\nchannel = {}\n\n",
+            quoted(channel.as_str())
         ));
     }
     (text, roots)
@@ -337,6 +363,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
                     policy,
                     bound_to: bound_to.clone(),
                     after: vec![],
+                    soak_time: None,
                     prereleases,
                     followers_see: vec![],
                 },
@@ -521,6 +548,36 @@ impl PolicyRig for PolicyFileRig {
         let signers = [("box", ClaimKind::Fetch), ("ci", ClaimKind::Promotion)];
         self.committed(&signers_file(&signers), &signers)
     }
+
+    /// A policy file naming each of `reporters` by its key, claiming a
+    /// report alone, `first` following the given `stable`, and `second`
+    /// after `first` naming `soak_time`, committed
+    /// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+    fn soaking(
+        &self,
+        first: &InstallationName,
+        second: &InstallationName,
+        soak_time: &SoakTime,
+        reporters: &[NamedSigner],
+    ) -> Revision {
+        let mut text = String::new();
+        for reporter in reporters {
+            text.push_str(&format!(
+                "[signers.{}]\nkey = {}\nkinds = [\"report\"]\nchecks = []\n\n",
+                reporter.id,
+                quoted(&reporter.verified_by),
+            ));
+        }
+        text.push_str(&format!(
+            "[installations.{first}]\nchannel = \"stable\"\n\n\
+             [installations.{second}]\nchannel = \"stable\"\nafter = [{}]\nsoak_time = {}\n",
+            quoted(first.as_str()),
+            quoted(soak_time.as_str()),
+        ));
+        let repo = &self.scratch.repo;
+        repo.write(POLICY_FILE, &text);
+        Revision::new(repo.commit("chore: an installation after another that soaks"))
+    }
 }
 
 impl PolicyFileRig {
@@ -586,14 +643,6 @@ fn declarations_file(declarations: &timber_seams::Declarations) -> String {
     version.insert("prefix".into(), Value::String(rule.prefix.clone()));
     version.insert("initial".into(), Value::String(rule.initial.to_string()));
     version.insert("prerelease".into(), Value::String(rule.prerelease.clone()));
-    version.insert(
-        "features_always_bump_minor".into(),
-        Value::Boolean(rule.features_always_bump_minor),
-    );
-    version.insert(
-        "breaking_always_bump_major".into(),
-        Value::Boolean(rule.breaking_always_bump_major),
-    );
     file.insert("version".into(), Value::Table(version));
     match declarations.components.as_slice() {
         [one] if one.name.as_str() == timber_seams::REPOSITORY_COMPONENT => {

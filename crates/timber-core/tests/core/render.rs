@@ -168,6 +168,8 @@ fn promotion() -> RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![named(CI, &[ClaimKind::Promotion], &[])],
         asked_of: AskedOf::Every,
     }
@@ -179,6 +181,8 @@ fn provenance() -> RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
         asked_of: AskedOf::Every,
     }
@@ -428,6 +432,8 @@ fn verdict(check: &str) -> RequiredClaim {
         kind: ClaimKind::Verdict,
         check: Some(Check::new(check)),
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![named(LANDING, &[ClaimKind::Verdict], &[check])],
         asked_of: AskedOf::Every,
     }
@@ -567,7 +573,7 @@ proptest! {
         for signer in &expired {
             fakes.signer.expire(&SignerId::new(SIGNERS[*signer]));
         }
-        let required = RequiredClaim {
+        let required = RequiredClaim { suite: None, soak_time: None,
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
@@ -650,6 +656,8 @@ fn files_given(fakes: &Fakes, located: &Located, signers: Vec<NamedSigner>) -> V
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![],
         asked_of: AskedOf::Every,
     };
@@ -1076,6 +1084,8 @@ fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers,
         asked_of: AskedOf::Every,
     };
@@ -2404,6 +2414,8 @@ mod pull_through {
                 kind: ClaimKind::Fetch,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![ci.clone()],
                 asked_of: AskedOf::Every,
             }],
@@ -2503,6 +2515,8 @@ mod pull_through {
                     kind: ClaimKind::Fetch,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![],
                     asked_of: AskedOf::Every,
                 }],

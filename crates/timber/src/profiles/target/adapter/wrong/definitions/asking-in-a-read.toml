@@ -1,0 +1,8 @@
+# A read naming asking, which a read is never given.
+apply = [["tool", "deploy", "{{asking}}"]]
+asking = { job = ["--yes"] }
+
+[read]
+run = [["tool", "status", "{{asking}}"]]
+index = "/index"
+at = "/at"

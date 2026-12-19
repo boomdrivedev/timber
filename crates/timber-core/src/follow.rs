@@ -13,8 +13,11 @@
 //! channel it is bound to, to the version where that channel's chain
 //! holds it, and is left unanswered where that chain never held it
 //! (a-channel-is-its-component-and-its-name). A manual channel moves by a
-//! person's move alone. A publish moves nothing, and nothing here starts
-//! on its own (the-core-starts-nothing-after-an-offer-or-a-landing).
+//! person's move alone. A version wanting a test naming an installation,
+//! or a soak, waits, recording nothing, since the installation may yet
+//! run it; one wanting any other claim is refused and recorded. A publish
+//! moves nothing, and nothing here starts on its own
+//! (the-core-starts-nothing-after-an-offer-or-a-landing).
 //!
 //! The auto channels are learned through the policy seam alone, its
 //! channels answer and the policy for each channel listed, never a key of
@@ -31,7 +34,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Subject};
-use crate::promotion::{moved, Asking, Move};
+use crate::promotion::{moved, Asking, Move, Moving};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
     Landed, Refusing,
@@ -205,6 +208,8 @@ fn publish_followed(
             component,
             subject: &Subject::Named(ask.version.clone()),
             counted: &[],
+            at: ask.at,
+            acted: true,
         },
     )?;
     let judging = Found {
@@ -280,7 +285,10 @@ fn publish_followed(
                         &mut refusing,
                     )
                 })
-                .map(After::Promoted);
+                .and_then(|moving| match moving {
+                    Moving::Promoted(promoted) => Ok(After::Promoted(promoted)),
+                    Moving::Wants(wants) => wants.answered(false),
+                });
             let answer = recorded(seams.drive_store.as_ref(), answer, refusing);
             Some((listed.channel, answer))
         })

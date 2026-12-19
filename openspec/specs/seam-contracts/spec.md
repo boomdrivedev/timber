@@ -20,7 +20,7 @@ a projection (84 to 86, 137, 140), a target (88 to 91) and the drive store
 
 #### Scenario: Each seam's operations
 - **WHEN** a reader lists the operations of each seam's interface
-- **THEN** the store has put-bytes, put-artifact, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report and left; the landing has landed and verdicts-of; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply and report; the drive store has append and chain; and no interface has any other
+- **THEN** the store has put-bytes, put-artifact, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed and verdicts-of; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply and report; the drive store has append and chain; and no interface has any other
 
 #### Scenario: The seams name no tool
 - **WHEN** the seams' code is searched for the names core.1 rules out
@@ -480,16 +480,22 @@ C.14).
 ### Requirement: The refusals a promotion gives
 
 A promotion's refusal SHALL name, as Part A says each names: the first
-claim found wanting, by its kind, its check where it is a verdict, and
-the signers that may make it (58); the version and index a channel is
-at, or that it is empty, where a promotion expected it elsewhere (35);
-and the channel a bound channel is bound to, where the version was
-never a subject of its chain (37).
+claim found wanting, by its kind, its check, suite, installation and
+soak time where it names them, and the signers that may make it, and
+for a soak the time it ran, none where no report started it (57, 58);
+the version and index a channel is at, or that it is empty, where a
+promotion expected it elsewhere (35); and the channel a bound channel
+is bound to, where the version was never a subject of its chain (37).
 
 #### Scenario: Each refusal read back
 
 - **WHEN** each of the three refusals is written in its machine-readable form and read back
 - **THEN** it is the same refusal, naming what it names
+
+#### Scenario: A soak's refusal read back
+
+- **WHEN** a refusal wanting a soak of `staging` for `48h` by `deployer`, which ran `20h`, is written in its machine-readable form and read back
+- **THEN** it is the same refusal, naming `staging`, `48h`, the seconds of `20h` and `deployer`, and a refusal wanting a review names no suite, soak time or time run
 
 ### Requirement: Not landed as last fetched is a refusal of its own
 
@@ -1154,9 +1160,9 @@ remote.
 A promotion claim's body SHALL name its asker's kind: `ci` for a move
 the policy makes, or `person` for a move a person asks for. A `ci` body
 SHALL also name its cause: `{ "publish": { "revision", "index" } }`,
-the publish it follows, or `{ "reports": [<digest>…] }`, the reports it
-moved on by their digests. A body that names no asker's kind SHALL be
-read naming none and no cause, and SHALL be no host's move
+`{ "reports": [<digest>…] }`, or `{ "requirements": [<digest>…] }`, the
+claims that met its requirements. A body naming no asker's kind SHALL
+be read naming none and no cause, and SHALL be no host's move
 (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
 
 #### Scenario: The policy's move on a publish read back
@@ -1178,6 +1184,11 @@ read naming none and no cause, and SHALL be no host's move
 
 - **WHEN** a promotion's body that names no asker's kind is read
 - **THEN** it reads naming no asker's kind and no cause, and written again it gives the same form
+
+#### Scenario: The policy's move on requirements read back
+
+- **WHEN** a promotion's body names the asker's kind `ci` and the cause of requirements, a promotion, a test and a report by their digests, and is written in its machine-readable form and read back
+- **THEN** it is the same body, naming `ci` and the three digests in the order made
 
 ### Requirement: An acceptance is read as made and never signed
 
@@ -1979,6 +1990,68 @@ may claim, in the same machine-readable form as a layout's (C.10).
 - **WHEN** a policy for upstream packages, marked as given and requiring a fetch by `ci`, is written in its machine-readable form and read back
 - **THEN** it is the same policy, still marked as given, requiring that fetch asked of the package's artifact, with the same signers
 
+### Requirement: A required claim carries its suite and its soak time
+
+A required claim SHALL carry, beside its kind, its check, its
+installation and its signers, the suite a test is of and the soak time
+of a soak, each none where it names none and left out of its
+machine-readable form then, so a claim made before reads and writes as
+it did. A soak time SHALL be text of a whole number from 1 and `m`, `h`
+or `d`, answering its seconds, a day 24 hours, and no other text
+SHALL make one.
+
+#### Scenario: A soak read back
+
+- **WHEN** the policy for `stable` requiring a soak of `staging` for `48h` by `deployer` is written in its machine-readable form and read back
+- **THEN** it is the same policy, its claim a report of `staging` with the soak time `48h`, which is 172800 seconds
+
+#### Scenario: A claim made before
+
+- **WHEN** a required verdict naming no suite and no soak time is written in its machine-readable form
+- **THEN** its form names neither, as it did before
+
+#### Scenario: A soak time outside its form
+
+- **WHEN** a soak time is made of `"1w"`, `"0m"`, `"1.5h"` or `"h"`
+- **THEN** none is made, and the answer names the text
+
+### Requirement: A test's body names its suite, its installation and its result
+
+A test claim's body SHALL be one type defined with the claims, read
+back the same: `result`, `PASSED`, `WARNED` or `FAILED` in in-toto's
+Test Result words, `suite`, the suite's name, and `installation`, the
+installation it ran on, the last two none where it names none. A test
+SHALL be passed only where its result is `PASSED`, and one whose body
+is not of this type SHALL read as no test's
+(`timbers-claims-move-to-the-catalogued-kinds`).
+
+#### Scenario: A passed test read back
+
+- **WHEN** a test's body naming `result` `PASSED`, the suite `e2e` and the installation `staging` is written and read back
+- **THEN** it is the same body, and the test passed
+
+#### Scenario: A test that warned
+
+- **WHEN** a test's body names `result` `WARNED`
+- **THEN** the test did not pass
+
+#### Scenario: A body of another form
+
+- **WHEN** a test claim's body is `{ "says": "ok" }`
+- **THEN** it reads as no test's body, and the test did not pass
+
+### Requirement: A channel that waits is answered with its version and its requirement
+
+The policy's move SHALL answer a channel that waits with the version it
+judged and the first requirement that version wants, a soak with the
+time its installation ran the version or a later one, or none, in its
+machine-readable form as in its words, read back the same (57).
+
+#### Scenario: A wait read back
+
+- **WHEN** an answer that `stable` waits naming `1.4.3` and a soak of `staging` for `48h` that ran `20h` is written in its machine-readable form and read back
+- **THEN** it is the same answer, naming `stable`, `1.4.3`, `staging`, `48h` and `20h`
+
 ### Requirement: The policy's installations carry each one's rules for agents' acts
 
 The policy's installations answer SHALL carry, for each installation,
@@ -2022,6 +2095,25 @@ no `agents` as `manual`, naming no approver and no access, and an
 - **WHEN** an installations answer whose installations carry no `agents` is read
 - **THEN** each installation reads as its agents' acts `manual`, naming no approver and no access, and writes back with `agents` `{ "policy": "manual", "approvers": [] }`
 
+### Requirement: The build restores an output from its rendered entry
+
+The build SHALL answer restore, given an output, its build task and a
+build identity whose cache entry a projection rendered on the host, with
+that build identity, a pass, and where the output's files are, read from
+that entry alone, or absent naming the output where no entry of that
+build identity holds its files. Restore SHALL run no build tool and make
+nothing (`a-publish-with-verdicts-asks-the-build-seam-for-nothing@46d5e8f58815`).
+
+#### Scenario: An output restored
+
+- **WHEN** restore is asked for `site` with the build identity whose entry a projection rendered on the host
+- **THEN** the answer is that build identity, a pass and where `site`'s files are, and no build tool ran
+
+#### Scenario: No entry of the build identity
+
+- **WHEN** restore is asked for `site` with a build identity no entry on the host holds
+- **THEN** the answer is absent naming `site`
+
 ### Requirement: The channels answer carries the channel patterns apart
 
 The same channels answer SHALL carry, apart from the channels in force
@@ -2061,13 +2153,18 @@ where it cannot read its settings (`timber-keeps-no-credential`).
 
 #### Scenario: A cache on Attic
 
-- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `attic = "fleet:site"` and `closures = ["site"]`, and no `credential`
+- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `attic = "fleet:site"`, `build = "packages"` and `list = "site"`, and no `credentials`
 - **THEN** it answers none
 
 #### Scenario: A key the target does not read
 
 - **WHEN** the GitHub release target is asked the credentials of an installation whose table names `token = "ghp_abc"` beside its two keys
 - **THEN** it answers unreadable naming `token`, and its words hold no `ghp_abc`
+
+#### Scenario: A cache on Cachix
+
+- **WHEN** the Nix cache target is asked the credentials of an installation whose table names `cachix = "boomdrive"`, `build = "packages"`, `list = "set-x86_64-linux"` and `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`
+- **THEN** it answers `cachix-boomdrive`, and no file is opened
 
 ### Requirement: The policy's installations carry each one's setup
 
@@ -2105,3 +2202,21 @@ naming none (57).
 
 - **WHEN** an installations answer whose installations carry no `setup` is read
 - **THEN** each installation reads as naming no setup, and writes back with no `setup`
+
+### Requirement: The policy answers the commit of timber's action it names
+
+The policy SHALL answer, for a landed revision, the commit of
+`boomdrivedev/timber-action` that its policy names for
+`.github/workflows/timber.yml` while timber's release is stuck, and none,
+never absent, where it names none or the revision holds no policy
+(`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
+
+#### Scenario: A commit named
+
+- **WHEN** the policy at the head names timber's action's commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
+- **THEN** the answer is that commit
+
+#### Scenario: No commit named
+
+- **WHEN** the policy at the head names no commit of timber's action
+- **THEN** the answer is none

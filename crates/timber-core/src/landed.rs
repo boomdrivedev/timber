@@ -126,6 +126,7 @@ mod tests {
                 policy: PromotionPolicy::Manual,
                 bound_to: None,
                 after: vec![],
+                soak_time: None,
                 prereleases: false,
                 followers_see: vec![],
             },

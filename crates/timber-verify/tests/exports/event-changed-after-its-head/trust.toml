@@ -1,6 +1,6 @@
 [heads]
-keys = ["oRgqzmUFNRcSrvrpD3qf0ENrjvPAGykm+3pzUQN86O8="]
+keys = ["jLIa3bHi3I+gzoyV87IY1TnRd3SRc/MQgDHoT76RUvI="]
 
 [signers.ops]
-ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEvNM1dZQNSTHxnzNtED0qYaEdrTP8iSiaVGQmlKvpSI ops"
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKiHZZKnY2LLPJnTRR2LqjtWmlt2N6LFvscHHg9vuaDK ops"
 kinds = ["promotion", "report"]

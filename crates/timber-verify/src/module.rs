@@ -100,6 +100,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::events::{self as store, v1, v2};
     use crate::export::{chain_of, Document, Event};
     use crate::profiles::signer::host_key::{pae, NAMESPACE};
 
@@ -177,19 +178,48 @@ mod tests {
                 material: None,
             },
         );
+        as_written(
+            number,
+            v1::Promoted {
+                channel: v1::Channel("stable".into()),
+                component: v1::Component("lib".into()),
+                digest: v1::Digest(envelope.digest().to_string()),
+                envelope: v1::Envelope(STANDARD.encode(canonical(&envelope))),
+                index: v1::Digest(index.to_string()),
+                predecessor: None,
+                repository: v1::Repository("acme/app".into()),
+            },
+        )
+    }
+
+    /// `written`, an event of timber's store, as event `number` of an
+    /// export: its name and its arguments as the store writes them.
+    fn as_written(number: u64, written: impl Into<store::Event>) -> Event {
+        let written: store::Event = written.into();
         Event {
-            name: "v1.Promoted".into(),
-            args: json!({
-                "repository": "acme/app",
-                "component": "lib",
-                "channel": "stable",
-                "index": index,
-                "digest": envelope.digest(),
-                "predecessor": null,
-                "envelope": STANDARD.encode(canonical(&envelope)),
-            }),
+            name: written.name().into(),
+            args: written.args(),
             ..event(number)
         }
+    }
+
+    /// Event `number` of timber's store that carries no claim, as the store
+    /// writes it: the start of an apply of `production`.
+    fn no_step(number: u64) -> Event {
+        as_written(
+            number,
+            v2::ApplyStarted {
+                at: "2026-12-07T09:25:07Z".into(),
+                by: v2::ApplyStartedBy::Cloud,
+                channel: v2::Channel("stable".into()),
+                component: v2::Component("lib".into()),
+                index: v2::Digest(Digest::of(b"an index").to_string()),
+                installation: v2::Installation("production".into()),
+                repository: v2::Repository("acme/app".into()),
+                try_: 1,
+                wait_until: "2026-12-07T09:30:07Z".into(),
+            },
+        )
     }
 
     /// The document of `store`, of `class`, with `events`, and a head at
@@ -219,7 +249,11 @@ mod tests {
     /// timber's store: a promotion signed by ops at event 2, of 3, its
     /// heads at 2 and 3 signed by `seed` for the second.
     fn timber(second: [u8; 32]) -> String {
-        let events = vec![event(1), promoted(2, &Digest::of(b"an index")), event(3)];
+        let events = vec![
+            no_step(1),
+            promoted(2, &Digest::of(b"an index")),
+            no_step(3),
+        ];
         document(
             "timber_d1",
             "TimberStore",

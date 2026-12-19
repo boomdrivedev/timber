@@ -119,6 +119,25 @@ followed by the version, and the store that the index's record names
 - **WHEN** the head `1.2.0`'s index is recorded in the store `registry localhost:5000/r1`, and the target is asked to apply it
 - **THEN** the verified version it is handed names the store `registry localhost:5000/r1`
 
+### Requirement: Apply lets the drive store go while the target applies
+
+The target's apply MAY wait on a person, who answers what its runs ask at
+the terminal. So once every check has read the drive store, the core
+SHALL let the drive store go before it hands the target the version, and
+SHALL write the report through the drive store opened again after
+(`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`). An
+apply that applies nothing SHALL let nothing go.
+
+#### Scenario: The store let go for the target's apply
+
+- **WHEN** the target is asked to apply `1.2.0`, and its apply waits on the person at the terminal
+- **THEN** the drive store is let go after the target's desired and current are asked and before its apply, and the report is recorded after through the drive store opened again
+
+#### Scenario: The serving process ends while the target applies
+
+- **WHEN** the serving process answers the apply's reads, and ends idle while the target's apply waits on the person
+- **THEN** the report is recorded through a way to the store taken after the wait, and the apply answers its report
+
 ### Requirement: Apply does not apply what the installation already runs
 
 Where the target's `current` answers the digest the chain's head names,

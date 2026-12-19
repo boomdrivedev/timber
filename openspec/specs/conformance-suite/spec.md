@@ -144,14 +144,15 @@ are listed (138).
 
 The build's group SHALL hold a build to 74 to 76: every output ensured
 in one asking or the unmade ones named, the same revision giving the
-same build identity on every host, and what a checkout's run left
-answered with each build identity, its tasks, its outcome and its files,
-or an empty list for a checkout that ran nothing.
+same build identity on every host, what a checkout's run left answered
+with each build identity, its tasks, its outcome and its files, or an
+empty list for a checkout that ran nothing, and an output restored from
+an entry another host made while the build's tool is out of reach.
 
 #### Scenario: Outputs ensured and reported
 
-- **WHEN** every declared output of a revision is ensured in one asking and each is reported
-- **THEN** each report names a build identity, a pass and where the output's files are
+- **WHEN** every declared output of a revision is ensured in one asking, one of them by a build that fails, and each is reported
+- **THEN** each report names a build identity and the build's outcome, and each that passed names where the output's files are
 
 #### Scenario: Outputs the build could not make
 
@@ -172,6 +173,16 @@ or an empty list for a checkout that ran nothing.
 
 - **WHEN** left is asked of a checkout the rig gives in which nothing has run
 - **THEN** it answers an empty list
+
+#### Scenario: An output restored with no tool
+
+- **WHEN** a revision's output is made on the second host the rig gives, its entry is rendered on the rig's host, the build's tool is put out of reach, and restore is asked of the output with the build identity the second host reported
+- **THEN** the answer names that build identity, a pass and where the output's files are
+
+#### Scenario: A tool that cannot be reached
+
+- **WHEN** the build's tool is put out of reach and ensure is asked
+- **THEN** ensure answers unreadable carrying the words the rig gives
 
 ### Requirement: The landing's contract
 
@@ -429,9 +440,9 @@ revision again.
 ### Requirement: Publish's refusals over the fakes
 
 The publish group SHALL hold publish to 14 to 18, 102 and 111 over the
-fakes: what has not landed, what did not pass, what no verdict names,
-a publish that stops before its index, a store that names bytes
-wrongly, and a repeat that packs differently.
+fakes: what has not landed, what did not pass, an output whose task no
+verdict is of, a publish that stops before its index, a store that names
+bytes wrongly, and a repeat that packs differently.
 
 #### Scenario: A revision not landed
 
@@ -440,13 +451,13 @@ wrongly, and a repeat that packs differently.
 
 #### Scenario: An output that did not pass
 
-- **WHEN** one of two outputs is unmade, or its build reports a failure, or only a failing verdict names its build
+- **WHEN** on a landing with no verdicts one of two outputs is unmade or its build reports a failure, or on a landing with verdicts only a failing verdict is of an output's task
 - **THEN** the version is refused whole naming that output, no name is claimed, and nothing is offered
 
 #### Scenario: A build no verdict names
 
-- **WHEN** the landing carries verdicts and none names an output's build identity
-- **THEN** the publish is refused naming the output and the identities the verdicts carry
+- **WHEN** the landing carries verdicts and none is of an output's task
+- **THEN** the publish is refused naming the output, its task and the checks the verdicts are of
 
 #### Scenario: A publish that stops before its index
 
@@ -1414,19 +1425,6 @@ core.38).
 - **WHEN** the GitHub release target's tests run
 - **THEN** the target group passes over the GitHub release target with the scripted GitHub
 
-### Requirement: The Nix cache target on Cachix runs the target group
-
-The target group SHALL run over the Nix cache target naming a Cachix
-cache, in its own tests with a stand-in `cachix` and `nix-store`,
-declaring that its target holds no marker, its foreign settings a
-`token` key. It SHALL also run by hand against one cache, under
-`check-cachix` (93, 119; rule core.38).
-
-#### Scenario: The stand-in Cachix
-
-- **WHEN** the Nix cache target's tests run
-- **THEN** the target group passes over the Nix cache target naming a Cachix cache, and "converged and reported" is reported not applicable
-
 ### Requirement: The store's group lists and removes cache entries
 
 The store group SHALL hold, below its line, scenarios citing 145, 54
@@ -2292,6 +2290,93 @@ claim one, marked as given; each carrying the policy's signers (82,
 
 - **WHEN** the policy for upstream packages is asked at a revision whose policy lets `box` claim a fetch and writes no policy for upstream packages
 - **THEN** it answers a fetch by `box`, marked as given
+
+### Requirement: The policy's group holds a suite and a soak
+
+The policy's group SHALL hold a policy to a channel's requirements of an
+installation: a channel requiring a test of a suite on an installation
+and a soak of an installation for a soak time, each answered with its
+suite, installation, soak time and signers as written, and a channel an
+`after` makes whose installation names a soak time requiring a soak of
+each installation it comes after (9, 83, 131).
+
+#### Scenario: stable's suite and soak
+
+- **WHEN** the policy for `stable`, bound to `beta`, is asked at a revision whose policy requires a test of `e2e` on `staging` by `qa` and a soak of `staging` for `48h` by `deployer`
+- **THEN** it answers both requirements in order, each with its suite or soak time, its installation and its signers
+
+#### Scenario: A canary's soak
+
+- **WHEN** the policy for `eu`, made by an `after` of `us` that names `soak_time = "1h"`, is asked
+- **THEN** it requires a soak of `us` for `1h` by the signers that may claim a report
+
+### Requirement: The checks over the fakes judge a test and a soak
+
+The check group, over the fakes, SHALL hold each check to a required
+test counted only passed, of its suite and on its installation, and to
+a soak that counts the versions after it, ended by a failed apply and by
+a move back, each judged as of the move's moment (9, 43, 91,
+`a-soak-counts-the-versions-after-it`).
+
+#### Scenario: A failed test
+
+- **WHEN** a version's index carries a test of `e2e` on `staging` that failed, and `stable` requires a test of `e2e` on `staging`
+- **THEN** the check refuses the move naming the required test
+
+#### Scenario: A test of another suite or on another installation
+
+- **WHEN** a version's index carries a passed test of `smoke` on `staging` and a passed test of `e2e` on `qa-eu`, and `stable` requires a test of `e2e` on `staging`
+- **THEN** the check refuses the move naming the required test
+
+#### Scenario: A soak across three versions
+
+- **WHEN** `staging` reported `1.4.1`, `1.4.2` and `1.4.3` a day apart, and the check judges a soak of `staging` for `48h` as of the third report
+- **THEN** the soak of `1.4.1` counts, met by the report of `1.4.1`, and the soak of `1.4.2` is wanting, naming `24h` run
+
+#### Scenario: A failed apply ends a soak
+
+- **WHEN** `staging`'s target refused an apply after it reported `1.4.1`, and it reported `1.4.2` after that
+- **THEN** the soak of `1.4.1` runs from the report of `1.4.2`
+
+#### Scenario: A move back ends a soak
+
+- **WHEN** `staging` follows `beta` and reported `1.4.2`, `beta` was then moved back to `1.4.1`, and `staging` reported `1.4.1` after that
+- **THEN** the soak of `1.4.1` runs from the report of `1.4.1` after the move back
+
+#### Scenario: An apply's check as of the move's moment
+
+- **WHEN** `stable` moved on a soak of `staging` that held, `staging`'s target then refused an apply, and an installation on `stable` is applied
+- **THEN** the apply's check counts the move, and the target is asked to apply its version
+
+### Requirement: The policy's move on requirements over the fakes
+
+The policy's move's group SHALL hold the core's `timber follow` with no
+version over the fakes: an auto channel bound to another moved to the
+newest version its bound channel held whose requirements hold, naming
+each claim as its cause, never to a version older than its head; a
+channel whose requirement is wanting answered waiting, with nothing
+signed, appended or recorded; and a channel an `after` makes that soaks,
+moved on its installations' soaks (32, 33, 37, 39).
+
+#### Scenario: stable one soak behind beta
+
+- **WHEN** the fake policy lists `beta` auto and `stable` auto, bound to `beta` and requiring a soak of `staging` for `48h`, `beta` held three versions a day apart, each reported by `staging`, and `timber follow` is run with no version
+- **THEN** `stable` moves to the oldest of the three, its promotion naming `ci` and as its cause `beta`'s promotion and the report that started the soak
+
+#### Scenario: stable waits
+
+- **WHEN** the same `stable` is asked again before any soak of a newer version holds
+- **THEN** `stable`'s answer waits naming the newest version and the soak, nothing is signed, and the fake drive store records no refusal and no append
+
+#### Scenario: A version older than stable's head
+
+- **WHEN** `stable` is at a version, `beta` was moved back to an older version whose soak holds, and `beta`'s chain holds no version newer than `stable`'s head
+- **THEN** `stable` is not moved, and its answer is that it is there already
+
+#### Scenario: eu after us's soak
+
+- **WHEN** the fake policy lists `eu` made by an `after` of `us` that names a soak time of `1h`, `us` has run a version for two hours, and `timber follow` is run with no version
+- **THEN** `eu` moves to that version, its cause naming `us`'s report that started the soak
 
 ### Requirement: The policy's group holds each installation's rules for agents' acts
 

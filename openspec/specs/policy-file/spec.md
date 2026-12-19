@@ -441,17 +441,23 @@ a file whose `[signers]` lists no signer with `report` lets none
 - **WHEN** `[signers.laptop]` names `kinds = ["provenance"]` alone, and no other signer is named
 - **THEN** `laptop` may claim provenance alone, and no promotion and no report
 
-### Requirement: A require names no report
+### Requirement: A require names a report only as a soak
 
-A `require` entry of kind `report` SHALL make the file unreadable naming
-its table. An entry has no key to name the installation a report is of,
-and a report is required only of the installations an `after` names
-(C.10).
+A `require` entry of kind `report` that names no `soak_time` SHALL make
+the file unreadable naming its table: a report is required of an
+installation as a soak, naming the installation and its soak time, or
+by the channel an `after` makes, of the installations it names (C.10,
+`a-soak-names-an-installation-and-a-duration-in-timber-and-weir`).
 
 #### Scenario: A report a require names
 
 - **WHEN** `[channels.us]` writes `require = [{ kind = "report", signers = ["deployer"] }]`
 - **THEN** the policy file is unreadable naming `[channels.us]` and the report
+
+#### Scenario: A report of an installation with no soak time
+
+- **WHEN** `[channels.stable]` writes `require = [{ kind = "report", installation = "staging", signers = ["deployer"] }]`
+- **THEN** the policy file is unreadable naming `[channels.stable]`, the report and `soak_time`
 
 ### Requirement: A channel an after makes lists its installations
 
@@ -723,13 +729,14 @@ The profile SHALL write nothing into any file (118, C.10).
 
 ### Requirement: A given or made channel's policy is its line, promoted by the file's promoters
 
-The policy for a given channel in force, or one an installation's words
-make, SHALL require the claims a line under it names, in order, then,
-for one an `after` makes, its installations' reports, and nothing else;
-and SHALL name as its promoters every signer but a member that
-`[signers]` lets claim a promotion, whatever the line names (C.10). A
-hand-declared channel's promoters SHALL be the signers but members its
-`require` names that may claim one.
+The policy for a given or made channel in force SHALL require the
+claims its installation's `require` names, then those a line under it
+names, in order, then, for one an `after` makes, its installations'
+reports or soaks, and nothing else; and SHALL name as its promoters
+every signer but a member that `[signers]` lets claim a promotion,
+whatever the line names (C.10). A hand-declared channel's promoters
+SHALL be the signers but members its `require` names that may claim
+one.
 
 #### Scenario: beta with no line
 
@@ -755,6 +762,11 @@ hand-declared channel's promoters SHALL be the signers but members its
 
 - **WHEN** `[signers.ci]` and `[signers.desk]` each name a key and kinds `promotion`, and the manual installation `prod` names `stable`
 - **THEN** the policy for `prod` requires no claim and names `ci` and `desk` as its promoters
+
+#### Scenario: An installation's require before its line's
+
+- **WHEN** the manual installation `prod` names `require = [{ kind = "review", signers = ["qa"] }]`, and `[channels.prod]` requires a rebuild from `box`
+- **THEN** the policy for `prod` requires the review by `qa`, then the rebuild by `box`
 
 ### Requirement: The given policy for a layout admits what a counted move reached
 
@@ -962,12 +974,12 @@ signer's table.
 ### Requirement: The installations' words are read
 
 An installation's keys SHALL be C.10's words, `runs`, `setup`, `address`
-and `agents`, and no others: its `channel`, `policy` (`auto` or
-`manual`, `auto` where unwritten), `after`, installations of the same
-component, `target`, `runs`, what runs its apply (`an-apply-runs-wherever-the-operator-binds-it`),
-`setup`, `address`, `agents`, and, where it is manual, `approvers`, the
-teams whose members may say yes, read as a channel's `approvers` is
-(C.10, as ruled at boomdrivedev/blueprints 088430c).
+and `agents`: its `channel`, `policy` (`auto` where unwritten), `after`,
+installations of its component, `target`, `runs` (`an-apply-runs-wherever-the-operator-binds-it`),
+`setup`, `address`, `agents`, `approvers` where it is manual, read as a
+channel's are, `require` where it makes a channel, and `soak_time` where
+it names `after`
+(`a-canary-waits-for-the-first-installations-smoke-check-and-soak`).
 
 #### Scenario: An installation naming its target
 
@@ -1023,6 +1035,11 @@ teams whose members may say yes, read as a channel's `approvers` is
 
 - **WHEN** `[installations.prod]` names `policy = "sometimes"`
 - **THEN** the channels are unreadable naming `[installations.prod]` and `sometimes`
+
+#### Scenario: A canary's second installation
+
+- **WHEN** `[installations.us]` names `channel = "stable"`, and `[installations.eu]` names `channel = "stable"`, `after = ["us"]`, `soak_time = "1h"` and `require = [{ kind = "test", suite = "smoke", installation = "us", signers = ["deployer"] }]`
+- **THEN** the channels answer is read, listing `eu` auto, bound to `stable` and coming after `us`
 
 ### Requirement: An installation's channel is named for it
 
@@ -1111,11 +1128,11 @@ answers the channels.
 Any `policy` but `auto` or `manual`, or a `channel` the file does not
 declare, give or make, SHALL be unreadable naming the table.
 `approvers` on an installation that is not manual SHALL be unreadable
-naming the table and the key, since no one says yes to it. Any key but
-`channel`, `policy`, `after`, `target`, `runs`, `setup`, `address`,
-`agents` and `approvers` SHALL be unreadable naming the table and the
-key, since a target's own settings sit in the target's table and
-nowhere else (C.10).
+naming the table and the key. Any key but `channel`, `policy`, `after`,
+`target`, `runs`, `setup`, `address`, `agents`, `approvers`, `require`
+and `soak_time` SHALL be unreadable naming the table and the key, since
+a target's own settings sit in the target's table and nowhere else
+(C.10).
 
 #### Scenario: A channel the file does not give
 
@@ -1536,6 +1553,158 @@ until the repository's line names some (C.10).
 - **WHEN** the file at the revision holds `[acceptance]` and no `[channels]`, over the fragment shipped
 - **THEN** `beta` and `stable` are each answered with no installation their followers see
 
+### Requirement: A test in a channel's require names its suite and its installation
+
+A `require` entry of kind `test` in a channel's table, or an
+installation's, MAY name `suite`, the suite it is of by the name the
+policy gives it, text of one character or more, and `installation`, the
+installation the suite passed on, and the policy for the channel SHALL
+answer both
+(`stable-moves-once-every-requirement-of-its-policy-holds`). An entry of
+`[acceptance]`, `[layout]` or `[upstream]` naming either SHALL be
+unreadable naming the table and the key.
+
+#### Scenario: stable's suite on staging
+
+- **WHEN** `[installations.staging]` follows `beta`, and `[channels.stable]` requires `{ kind = "test", suite = "e2e", installation = "staging", signers = ["qa"] }`
+- **THEN** the policy for `stable` requires a test of the suite `e2e` on `staging` by `qa`
+
+#### Scenario: A suite of no characters
+
+- **WHEN** `[channels.stable]` requires `{ kind = "test", suite = "", signers = ["qa"] }`
+- **THEN** the policy file is unreadable naming `[channels.stable]` and `suite`
+
+#### Scenario: A suite the claims each version requires name
+
+- **WHEN** `[acceptance]` requires `{ kind = "test", suite = "e2e", signers = ["qa"] }`
+- **THEN** the policy file is unreadable naming `[acceptance]` and `suite`
+
+### Requirement: A soak in a channel's require names its installation and its soak time
+
+A `require` entry of kind `report` naming `installation` and `soak_time`
+SHALL be a soak: that the installation ran the version, or a later one,
+for the soak time with no failed apply and no move back
+(`soak@8dc7f78bd4a9`,
+`a-soak-names-an-installation-and-a-duration-in-timber-and-weir`). The
+policy for the channel SHALL answer it as a required report of that
+installation with that soak time, by the signers it names.
+
+#### Scenario: stable waits on staging's soak
+
+- **WHEN** `[signers.deployer]` may claim a report, `[installations.staging]` follows `beta`, and `[channels.stable]` requires `{ kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] }`
+- **THEN** the policy for `stable` requires a soak of `staging` for `48h` by `deployer`
+
+#### Scenario: A soak in acceptance
+
+- **WHEN** `[acceptance]` requires `{ kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] }`
+- **THEN** the policy file is unreadable naming `[acceptance]`
+
+### Requirement: A soak time is a whole number of minutes, hours or days
+
+A `soak_time` SHALL be text of a whole number from 1 and `m`, `h` or
+`d`, such as `"30m"`, `"48h"` or `"2d"`, a day 24 hours, matching
+`^[1-9][0-9]*[mhd]$`, the form the cloud's version 4 of timber's store
+checks too; the profile SHALL answer it as written. Any other value
+SHALL be unreadable naming the table and the value (58).
+
+#### Scenario: Two days
+
+- **WHEN** a soak names `soak_time = "2d"`
+- **THEN** the policy answers the soak time `2d`, which is 172800 seconds
+
+#### Scenario: A soak time of no unit
+
+- **WHEN** a soak names `soak_time = "48"`
+- **THEN** the policy file is unreadable naming the table and `48`
+
+#### Scenario: A soak time of zero
+
+- **WHEN** a soak names `soak_time = "0h"`
+- **THEN** the policy file is unreadable naming the table and `0h`
+
+### Requirement: A suite's or a soak's installation is one of the channel's component
+
+The `installation` a test or a soak names SHALL be one the file
+declares in the channel's component, whichever channel it follows. An
+installation the file does not declare there SHALL make the channels
+and the policy for the channel unreadable, naming the table and the
+installation.
+
+#### Scenario: A soak of an installation not declared
+
+- **WHEN** `[channels.stable]` requires a soak of `qa`, and the file declares no installation `qa`
+- **THEN** the policy file is unreadable naming `[channels.stable]` and `qa`
+
+### Requirement: A channel that takes each publish requires nothing of an installation
+
+A test naming an installation, or a soak, in the table in force of an
+auto channel bound to no other SHALL be unreadable naming the table,
+since that channel takes each publish at once and no installation runs
+a version before a channel names it (C.10). A manual channel, or one
+bound to another, MAY require either.
+
+#### Scenario: beta waiting on a soak
+
+- **WHEN** `[channels.beta]` requires a soak of `staging` for `1h`
+- **THEN** the policy file is unreadable naming `[channels.beta]` and the soak
+
+#### Scenario: A manual channel's soak
+
+- **WHEN** `[channels.stable]`, manual and bound to `beta`, requires a soak of `staging` for `48h`
+- **THEN** the policy for `stable` requires that soak
+
+### Requirement: A check is named on a verdict alone
+
+A `require` entry naming `check` SHALL be of kind `verdict`; one of any
+other kind naming `check` SHALL be unreadable naming the table, the
+kind and `check`, since a check is the landing's name of a verdict and
+no check of a move reads one on another kind.
+
+#### Scenario: A review naming a check
+
+- **WHEN** `[channels.stable]` requires `{ kind = "review", check = "cli:test", signers = ["qa"] }`
+- **THEN** the policy file is unreadable naming `[channels.stable]`, `review` and `check`
+
+### Requirement: An installation's require is its channel's own claims
+
+An installation that makes a channel, manual or naming `after`, MAY
+name `require`, a list of entries in a channel's form, and its channel
+SHALL require them first among its own claims. `require` on an
+installation that makes no channel SHALL be unreadable naming the table
+and the key, saying that the channel it follows names what a move into
+it requires
+(`a-canary-waits-for-the-first-installations-smoke-check-and-soak`).
+
+#### Scenario: eu waits for the smoke check on us
+
+- **WHEN** `[installations.eu]` names `after = ["us"]` and `require = [{ kind = "test", suite = "smoke", installation = "us", signers = ["deployer"] }]`
+- **THEN** the policy for `eu` requires the test of `smoke` on `us` by `deployer`, then a report of `us`
+
+#### Scenario: require on an installation that makes no channel
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `require = [{ kind = "review", signers = ["qa"] }]`
+- **THEN** the channels are unreadable naming `[installations.site]` and `require`
+
+### Requirement: An after installation's soak time makes each of its reports a soak
+
+An installation naming `after` MAY name `soak_time`, in a soak time's
+form, and the channel it makes SHALL require, in place of a report of
+each installation it comes after, a soak of each for that time, by the
+signers `[signers]` lets claim a report
+(`a-canary-waits-for-the-first-installations-smoke-check-and-soak`).
+`soak_time` on an installation naming no `after` SHALL be unreadable
+naming the table and the key.
+
+#### Scenario: eu soaks on us
+
+- **WHEN** `[signers.deployer]` may claim a report, and `[installations.eu]` names `after = ["us"]` and `soak_time = "1h"`
+- **THEN** the policy for `eu` requires a soak of `us` for `1h` by `deployer`
+
+#### Scenario: A soak time with no after
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `soak_time = "1h"`
+- **THEN** the channels are unreadable naming `[installations.site]` and `soak_time`
+
 ### Requirement: An installation's `agents` holds its rules for agents' acts
 
 An installation's table MAY hold `agents`, a table of its rules for an
@@ -1862,3 +2031,57 @@ their own tools (`an-installation-applied-in-ci-names-its-setup`).
 
 - **WHEN** `[installations.close]` names `runs = { schedule = "dagu" }` and `setup = []`
 - **THEN** the installations answer `close` applied by the scheduler `dagu`, naming no setup
+
+### Requirement: A `[version]` key that would bump a 0.x component otherwise is refused
+
+The profile SHALL refuse declarations whose `[version]` gives
+`breaking_always_bump_major = true` or `features_always_bump_minor =
+false`, naming the key and
+`a-breaking-change-bumps-the-minor-version-while-the-major-is-0`.
+`breaking_always_bump_major = false` and `features_always_bump_minor =
+true` SHALL read, and the rule SHALL be the one a file that names
+neither gives.
+
+#### Scenario: A breaking change bumping the major version
+
+- **WHEN** the file at the revision gives `[version] breaking_always_bump_major = true`
+- **THEN** declarations are refused, naming `breaking_always_bump_major = true` and `a-breaking-change-bumps-the-minor-version-while-the-major-is-0` (the case `a-breaking-change-bumping-the-major-version.toml` of the policy file's `wrong/` table)
+
+#### Scenario: A feature bumping the patch version
+
+- **WHEN** the file at the revision gives `[version] features_always_bump_minor = false`
+- **THEN** declarations are refused, naming `features_always_bump_minor = false` and the claim (the case `a-feature-bumping-the-patch-version.toml`)
+
+#### Scenario: The family's bump named
+
+- **WHEN** the file at the revision gives `[version] features_always_bump_minor = true` and `breaking_always_bump_major = false`, as timber's own `.config/timber.toml` does
+- **THEN** declarations read, under the rule its prefix, initial version and prerelease give ("the_one_component_is_read_from_the_top_level_under_its_rule" and "timbers_own_policy_reads")
+
+### Requirement: `[workflow] action` names timber's action's commit while timber's release is stuck
+
+The profile SHALL answer `[workflow] action`: the commit of
+`boomdrivedev/timber-action`, by its full 40-hex hash, that `timber.yml`
+names in place of `v1`; none where the file names no `[workflow]`
+(`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
+A `[workflow]` outside that form SHALL answer unreadable, naming the
+file, the revision and `[workflow]`.
+
+#### Scenario: A fix build's commit
+
+- **WHEN** the file holds `[workflow]` with `action = "ac1f56638787cfcb935fb41984584ae95ca201f5"`
+- **THEN** the profile answers the commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
+
+#### Scenario: No workflow table
+
+- **WHEN** the file names no `[workflow]`
+- **THEN** the profile answers none
+
+#### Scenario: A short hash
+
+- **WHEN** the file holds `[workflow]` with `action = "ac1f566"`
+- **THEN** the answer is unreadable, naming the file, the revision, `[workflow]` and `ac1f566`
+
+#### Scenario: A key besides action
+
+- **WHEN** the file holds `[workflow]` with `action` and `release = "v1"`
+- **THEN** the answer is unreadable, naming `[workflow]` and `release`

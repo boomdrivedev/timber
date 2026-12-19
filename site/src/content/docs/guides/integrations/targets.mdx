@@ -23,7 +23,7 @@ naming an adapter no one defines is answered absent, naming it. See
 ```toml
 [installations.example-srv.cache]
 channel = "beta"
-target.nix_cache = { attic = "fleet:example", closures = ["example-srv"] }
+target.nix_cache = { attic = "fleet:example", build = "packages", list = "example-srv" }
 ```
 
 ## What runs an installation's apply
@@ -215,7 +215,7 @@ credential has nowhere in the repository's file to sit (45).
 | Kubernetes, via Flux or Argo | pull: the channel's tag, its move's signer checked by Flux or Argo against the policy; current reported by a watcher | designed |
 | a Nix fleet, via Clan, pushed | push: one machine switched with `clan machines update` to the one root its version's closure names, checked against the revision's flake and realised from substituters alone, from the host that holds the machine's key; a marker on the machine, and a report claim beside the version; see below | built, `clan` |
 | a Nix fleet, via Clan, pulled | pull: each machine verifies and applies the release assigned to it, realising store paths from the cache | designed |
-| a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
+| a Nix binary cache, through Attic or Cachix | push: the version's list of store paths made with one `nix build` of the flake at the version's revision, checked against the list, and pushed to the cache with `attic push` or `cachix push`, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
 | a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
@@ -232,13 +232,16 @@ operation's runs of the tool alone, writing it nowhere (64).
 
 ## Adapters
 
-timber meets each system through an adapter. The four built above,
-`clan`, `nix_cache`, `dash0` and `github_release`, are adapters of
-timber's own held in code by those names, since each reads more than one
-run of a tool says. Every other system is an adapter written as a
-definition: a table of TOML naming the programs an apply runs, the
-settings an installation gives them, how the installation's credentials
-reach them, and how to read what runs. An installation names an adapter
+timber meets each system through an adapter. Two built above, `clan`
+and `dash0`, are adapters of timber's own held in code by those names,
+since each reads more than one run of a tool says. `github_release` is
+a definition timber ships that names timber's code for its reads, and
+every run of `gh` by its role (see [timber's code](#timbers-code)), and
+`alchemy` and `nix_cache` are definitions timber ships with no code.
+Every other system is an adapter written as a definition: a table of
+TOML naming the programs an apply runs, the settings an installation
+gives them, how the installation's credentials reach them, and how to
+read what runs. An installation names an adapter
 and its settings, never a command line.
 
 ### A definition
@@ -261,23 +264,41 @@ at = "/timber/at"
 
 | key | what |
 |---|---|
-| `apply` | required: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
-| `settings` | each setting an installation gives, `{}` where it is required, `{ default = "…" }` where it may be left out; a default may name `{{component}}` and `{{installation}}` |
+| `apply` | required where it names no `code`: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
+| `asking` | the arguments `{{asking}}` stands for in an apply's run: `terminal`, where timber runs in a terminal, and `job`, where it runs with none, such as `job = ["--yes"]`; see [in a terminal and in a job](#in-a-terminal-and-in-a-job) |
+| `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
 | `credentials` | `path`, each credential handed as its file's path, or `value`, as its file's text |
+| `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
 | `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
 | `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer |
+| `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
+| `runs` | beside `code`, each run the code asks for, by its role |
+
+A setting's `type` is `string`, where it is not written, `boolean`, or
+`outputs`: a list of the component's outputs, possibly empty, each named
+once and each of letters, digits, `.`, `-` and `_`, neither beginning
+nor ending with `.`, a name every system keeps as it is given. A default
+is of its setting's type, and a string default may name `{{component}}`
+and `{{installation}}`. A placeholder names a string setting alone; a
+boolean or a list of outputs goes into no argument, and is read by
+timber's code.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
-what timber gives every run, `{{component}}`, `{{installation}}` and
-`{{scratch}}`; an apply's runs and `env` also name the version,
-`{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}` and `{{at}}`. Each
-placeholder is filled inside one argument, and no run passes through a
-shell, so a setting holding a space is one argument. Any other key, or a
-placeholder that names nothing, makes the definition unreadable, naming
-its table, where it is written and the key (45).
+what timber gives every run: `{{component}}`, `{{installation}}`,
+`{{scratch}}`, and the checkout's repository as timber reads it from its
+remote, `{{repository}}`, `<owner>/<name>`, with `{{repository_owner}}`
+and `{{repository_name}}`. An apply's runs and `env` also name the
+version, `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}`
+and `{{at}}`, and an apply's run names `{{asking}}` as a whole argument.
+Each placeholder is filled inside one argument, and no run passes
+through a shell, so a setting holding a space is one argument.
+Any other key, or a placeholder that names nothing, makes the definition
+unreadable, naming its table, where it is written and the key (45).
+Where the checkout's repository is unread, an operation of a definition
+that names it is unread with the reason, and nothing runs.
 
 ### Timber's own, the host's and the repository's
 
@@ -309,14 +330,37 @@ credentials = { FLY_API_TOKEN = "fly-production" }
 ```
 
 The table under `target.<adapter>` holds the definition's settings, each
-a string, and, where the definition takes credentials, `credentials`:
+of its type, and, where the definition takes credentials, `credentials`:
 each variable a run reads a credential in, mapped to the name the host's
-`[credentials]` gives that credential's file. A key the definition does
-not name, a setting that is no string, or a required setting left out
-answers desired, current and apply unreadable, naming the installation
-and the key, and nothing runs. No credential may sit in `PATH`, `HOME`,
-`TMPDIR`, a variable the definition's `env` sets, or one beginning
-`TIMBER_`. A credential by `value` is read from its file at the moment of
+`[credentials]` gives that credential's file. A boolean is `true` or
+`false`, and an `outputs` setting a list of output names as the
+definition's settings say. A key the definition does not name, a setting
+of another type, or a required setting left out answers desired, current
+and apply unreadable, naming the installation and the key, and nothing
+runs; a value that may be a credential is in no answer's words. No
+credential may sit in `PATH`, `HOME`, `TMPDIR`, a variable the
+definition's `env` sets, or one beginning `TIMBER_`.
+
+Where the definition names `credential`, the variable of its one
+credential, the installation names the host's credential by
+`credential`, a name with no whitespace, and no `credentials`:
+
+```toml
+[adapters.fly]
+credentials = "value"
+credential = "FLY_API_TOKEN"
+apply = [["flyctl", "deploy", "--app", "{{app}}"]]
+
+[adapters.fly.settings]
+app = {}
+
+[installations.web.production.target.fly]
+app = "acme-web"
+credential = "fly-production"
+```
+
+An apply refuses, before any run, an output an `outputs` setting names
+of which the version holds no file, naming the output and the version. A credential by `value` is read from its file at the moment of
 the operation, its trailing whitespace trimmed, and handed to that
 operation's runs alone; one the host's file does not name, a file that
 cannot be read, or a file of whitespace alone stops the operation before
@@ -350,10 +394,37 @@ for an apply, the verified version:
 
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
-read; it and the version's files are removed once the operation ends,
-whatever it answers. The runs of an apply run in order, and the first
+read. Where a definition names `{{notes}}`, the apply writes the
+version's notes, read by digest, to `notes.md` in a folder of its own,
+and refuses, before any run, a version whose index names no notes or
+whose notes are not UTF-8. The scratch folder, the version's files and
+its notes are removed once the operation ends, whatever it answers. The runs of an apply run in order, and the first
 that exits other than zero stops it, its standard error the answer
 (59, 90).
+
+### In a terminal and in a job
+
+Where `timber apply` runs in a terminal, its standard input one, each run
+of the apply has that terminal: the run's standard input and output are
+the person's, so it shows its plan and asks, and their answer decides,
+and its standard error is shown there as timber keeps it. Where timber
+runs with no terminal, as in a job, each run's standard input is
+`/dev/null` and its output is kept. The read's runs never have the
+terminal, since timber reads what they print.
+
+A run of the apply names `{{asking}}` as a whole argument for what it
+is given in each case: one argument for each item of `asking.terminal`
+in a terminal, and of `asking.job` with none. So one apply runs the same
+runs in both places, and only the asking differs:
+
+```toml
+[adapters.pulumi]
+apply = [["pulumi", "up", "--stack", "{{stack}}", "{{asking}}"]]
+asking = { job = ["--yes"] }
+
+[adapters.pulumi.settings]
+stack = {}
+```
 
 ### The read
 
@@ -371,6 +442,50 @@ where its read finds it; an apply hands it `TIMBER_INDEX` and
 A definition with no `read` holds no marker: current and report answer
 unread, saying the adapter reads nothing of what runs, and every apply
 runs its runs again (119).
+
+### Timber's code
+
+timber holds code for an adapter only where one run does not say
+enough: where what runs is read across several answers, or where an
+apply must decide its next run from what it read. Such a definition
+names `code`, a code of timber's own, and, under `runs`, each run that
+code asks for by its role, and no `apply` or `read`. The code picks which
+run runs, fills the placeholders only a read can answer, and reads each
+run's answer; it holds no program, argument, variable or credential, so
+a host or a repository changes any run by its own definition, as it
+would an `apply`.
+
+```toml
+[adapters.github_release]
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+
+[adapters.github_release.runs]
+latest = ["gh", "api", "--hostname", "github.com", "repos/{{repository}}/releases/latest"]
+upload = ["gh", "release", "upload", "{{tag}}", "--repo", "github.com/{{repository}}", "--clobber", "{{lacking}}"]
+# … and each other role the code asks for
+```
+
+Each code declares its roles, the placeholders it fills in each, and
+the settings it reads with their types. A role run outside an apply
+names nothing of the version. A placeholder the code fills with a list,
+such as `{{lacking}}`, stands as a whole argument and fills one argument
+for each item, none for an empty list. A `code` timber holds none of, a
+role left out or one the code does not ask for, a setting the code reads
+left out or of another type, a role run outside an apply that names the
+version, or a list inside a longer argument makes the definition
+unreadable, naming it. So a host's or a repository's own copy of such a
+definition names every role its timber's code asks for: a timber that
+adds a role refuses the copy, naming the role, until the copy names it
+too.
+
+Every run of a role is run as every run of a definition is, in the
+checkout or `folder`, through `drop`, `env` and the credentials. current,
+report and apply are the code's, once the table, the checkout's
+repository and the credentials are read, and, for an apply, the
+version's index, files and notes; desired answers the head the core
+hands it, and runs nothing (88, 89, 91).
 
 ## An Alchemy program's stage
 
@@ -404,9 +519,12 @@ alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
 
 ### Apply
 
-The apply runs `alchemy deploy <program> --stage <stage> --yes`, once, in
-the program's folder. The signed move is the yes: each apply checks the
-move and the claims the channel requires before it runs anything (42).
+The apply runs `alchemy deploy <program> --stage <stage>`, once, in the
+program's folder. In a terminal, Alchemy shows its plan and asks the
+person there, and their answer decides. With no terminal, as in a job,
+the signed move is the yes, and the deploy is given `--yes`. Either way,
+each apply checks the move and the claims the channel requires before it
+runs anything (42).
 The program is the repository's own source, so the definition names
 `at_revision = true`: the apply runs only in a checkout at the revision
 the version's index names, with no change to a tracked file, and is
@@ -451,18 +569,21 @@ returns no `timber` holds no marker: current is unread naming
 
 ## The Nix binary cache
 
-The Nix cache target, `nix_cache`, pushes a version's closures to a Nix
-binary cache, the fleet's own with
+`nix_cache` is an adapter timber ships, a definition read and bound as
+any other: it makes a version's list of store paths at the version's
+revision and pushes them to a Nix binary cache, the fleet's own with
 [attic](https://github.com/zhaofengli/attic) or one on
-[Cachix](https://www.cachix.org) with `cachix`, so a closure built on one
-host is realised on another from the cache alone (C.12).
+[Cachix](https://www.cachix.org) with `cachix`, so a closure made on one
+machine is realised on another from the cache alone (C.12). A host's or
+a repository's `[adapters.nix_cache]` stands over it.
 
-A closure is one artifact naming its roots. A machine's build task
-leaves one file naming its closure's root store paths, one absolute
-store path per line, as `nix build --print-out-paths` prints them, and
-declares that file as the task's output. The component declares it as an
-output packed by the file projection, as any file is, so its digest, its
-provenance and the landing's verdicts name it as they name any output:
+A version's list is one artifact naming the roots of a closure. A
+machine's build task leaves one file naming the store paths of every
+package the flake gives for its system, one absolute store path per
+line, as `nix build --print-out-paths` prints them, and declares that
+file as the task's output. The component declares it as an output packed
+by the file projection, as any file is, so its digest, its provenance
+and the landing's verdicts name it as they name any output:
 
 ```toml
 [[component]]
@@ -478,96 +599,41 @@ and the references among them, are the cache's, kept and collected by
 the cache; a machine that misses a path the cache has collected builds
 it again (54).
 
-The installation's `nix_cache` table names one cache, by `attic`, or by
-`cachix` with `credential`, and `closures`, and no other key:
+### An installation's table
+
+The installation's `nix_cache` table names one cache, by `attic` or by
+`cachix`, then `build` and `list`, and, with `cachix` alone,
+`credentials`. It names no other key:
 
 | key | what |
 |---|---|
 | `attic` | an attic cache, as attic's own command names it, `<server>:<cache>` |
 | `cachix` | a cache on Cachix, by its name, as `cachix push` takes it: one or more lowercase letters, digits and `-`, beginning with no `-`, and never its address |
-| `credential` | with `cachix` alone: the name of the host's credential, which its bindings file's `[credentials]` gives the path of, a file holding a token that may push to that cache |
-| `closures` | one or more of the component's outputs whose artifacts name closures |
+| `build` | required: the one attribute of the flake whose packages, keyed by system, the apply makes, such as `packages`; never a system, which is the applying machine's own |
+| `list` | required: the component's output whose file is the version's list for the applying machine's system |
+| `credentials` | with `cachix` alone: `{ CACHIX_AUTH_TOKEN = "<name>" }`, the name the host's `[credentials]` gives the file holding a token that may push to that cache |
 
-Boomdrive's cache on Cachix, for one system:
+Boomdrive's cache on Cachix, for `aarch64-darwin`:
 
 ```toml
-[installations.boomdrive.cachix-x86_64-linux]
+[installations.flake.cache-aarch64-darwin-beta]
 channel = "beta"
-target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["boomdrive-x86_64-linux"] }
+target.nix_cache = { cachix = "boomdrive", build = "packages", list = "set-aarch64-darwin", credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" } }
 ```
 
-Any other key, both caches or neither, a `credential` beside `attic`, a
-`cachix` with no `credential`, an empty `closures`, an `attic` that is
-not `<server>:<cache>`, or a `cachix` or `credential` of another form is
-unreadable naming the installation and the key, or the table where it
-names no cache, and nothing is pushed. There is no key for a token.
+The reader refuses another key, such as `token`, `closures` or
+`credential`, and a setting that is no string, naming the installation
+and the key, before any program runs. There is no key for a token. The
+script refuses the rest before Nix runs, in one line of its own,
+`nix_cache: <words>`: both caches or neither, an `attic` that is not
+`<server>:<cache>`, a credential beside `attic`, a `cachix` of another
+form or with no `CACHIX_AUTH_TOKEN`, a `build` holding a `.` or that is
+no name, and a `list` that is no output's name. Nothing is pushed.
 
-### Attic
-
-An attic cache's token is not the host's credential. attic's own
-configuration holds it, on the host that pushes,
-`$XDG_CONFIG_HOME/attic/config.toml`, with the server's address and a
-token that may push and pull on the cache:
-
-```toml
-[servers.fleet]
-endpoint = "https://cache.example.org/"
-token = "…"
-```
-
-timber passes attic no token, sets none of its variables and reads
-nothing of its configuration: attic reads it at the push (45).
-
-### Cachix
-
-A Cachix cache's token is the host's. The host's bindings file names
-the path of a file holding only it, under the name the table's
-`credential` gives, a token that may push to that cache alone:
-
-```toml
-[credentials]
-cachix-boomdrive = "~/.local/share/secrets/cachix-boomdrive"
-```
-
-`cachix` reads no token file, so apply looks the credential up once the
-table is read, before the store is asked anything, reads the file when
-it pushes, once every root is held, trims its trailing whitespace, and
-hands the token to that one run of `cachix` alone, in
-`CACHIX_AUTH_TOKEN`: in no argument, no answer and no file (64). A
-credential the host's file does not name is unreadable, naming it and
-the bindings file; a file that cannot be read is unreadable, naming the
-credential and the path in the operating system's words; a file of
-whitespace alone is unreadable, naming the credential. cachix runs in
-none of them. current, report and desired read no credential.
-
-The run takes nothing of the host's own `cachix`: every `CACHIX_*`
-variable of the host's is removed from its environment, its signing key
-among them, and it runs
-
-```sh
-cachix --config <run>/cachix.dhall push boomdrive <root> <root>…
-```
-
-with `--config` naming a file never made, in an empty folder of the
-run's own under the system's temporary directory, removed when apply
-answers. So the host's `~/.config/cachix/cachix.dhall`, which
-`cachix authtoken` writes and which holds a token for every cache its
-owner holds, is never read. `cachix push` pushes each root with its
-closure, at `cachix.org`, with Cachix's own defaults, and skips what the
-cache holds already.
-
-The `cachix` run is the one on `PATH`. Run `timber apply` in the
-repository's own shell, so the `cachix` it runs is the one the
-repository pins.
-
-A cache whose owner holds its signing key, rather than Cachix, also
-wants that key, which the table has no key for: such a cache is not
-pushed to, and cachix refuses the push in its own words.
-
-A host pushes only the closures it holds, so a repository releasing for
-several systems declares a cache installation per system, each naming
-that system's closure output, and applies each from a host of that
-system.
+A machine makes the packages of its own system, so a repository
+releasing for several systems declares one cache installation for each
+system, each naming that system's list, and applies each on a machine of
+that system.
 
 ### Apply
 
@@ -590,44 +656,146 @@ refusal of the apply, and the target is asked nothing. A claim a move
 counted keeps counting though its signer has since expired. It moves no
 name and no channel.
 
-Run it from the host that built the closure. The target reads the
-version's index and each closure's file through the store by digest,
-checks every root valid in this host's Nix store with `nix-store
---check-validity`, and only then runs `attic push <server>:<cache>
-<roots…>`, or `cachix push` as above, which pushes each root with its
-closure and skips what the cache holds already. A root this host's store
-does not hold refuses the apply, naming the root and the host, and
-nothing is pushed: the target builds nothing, substitutes nothing and
-fetches nothing (15). attic's or cachix's words on a failure are the
-answer, unread, as the tool wrote them.
+The flake is the repository's own source, so the definition names
+`at_revision = true`: the apply runs in the checkout at the revision the
+version's index names, with no change to a tracked file, and makes no
+worktree of its own. It is refused otherwise, naming both revisions, the
+checkout, or the index that names no revision, and nothing runs. What
+runs the apply checks the version's revision out first; in CI, timber's
+action does.
+
+The apply writes each file of the version into a folder of its own, then
+runs `sh` once:
+
+```sh
+sh -c <script> nix_cache <component> <installation> <attic> <cachix> <build> <list> <files> <scratch>
+```
+
+The script is the definition's own text. Each setting is one argument,
+never part of the script's text, so a setting's words are never run.
+In order, the script:
+
+1. takes the Cachix token and unsets `CACHIX_AUTH_TOKEN`;
+2. checks each setting, as above;
+3. reads the version's list, the file `list` names in the folder of
+   files, and refuses one the version holds no file of, one that names
+   no path, an empty line, a line that is no absolute path, and a line
+   named twice, naming the output and the version;
+4. reads the machine's system, `nix eval --raw --impure --expr
+   builtins.currentSystem`;
+5. lists the packages of `<build>.<system>` in the checkout's flake,
+   `.`, and refuses an attribute with no package, naming it;
+6. makes them all with one `nix build --no-link --print-out-paths
+   --accept-flake-config --no-update-lock-file
+   .#<build>.<system>."<name>"…`, with the flake's own `nixConfig`, so a
+   path the cache holds is fetched and not built, and the revision's
+   lock file as it is;
+7. compares the paths made with the list, as sets, and refuses the first
+   path that differs, a path the list names that Nix did not make before
+   a path made that the list does not name, naming the list, the version
+   and `<build>.<system>`, so nothing is pushed;
+8. pushes the list's paths, in its order: `attic push <server>:<cache>
+   <path>…`, or `cachix push` as below. Each pushes each path with its
+   closure and skips what the cache holds already.
+
+Each run of `nix` enables `nix-command` and `flakes`. Nix's, attic's or
+cachix's words on a failure are the answer, unread, as the program wrote
+them. A run that fails is answered naming its command whole, the
+script's text among it, and its words end with the script's own line.
+`sh`, `nix`, `attic` and `cachix` are found on `PATH`: run `timber apply`
+in the repository's own shell, so the `attic` and `cachix` it runs are
+the ones the repository pins.
 
 ```sh
 timber apply cache --component example-srv
 ```
 
+### Attic
+
+An attic cache's token is not the host's credential. attic's own
+configuration holds it, on the host that pushes,
+`$XDG_CONFIG_HOME/attic/config.toml`, with the server's address and a
+token that may push and pull on the cache:
+
+```toml
+[servers.fleet]
+endpoint = "https://cache.example.org/"
+token = "…"
+```
+
+timber passes attic no token, sets none of its variables and reads
+nothing of its configuration: attic reads it at the push (45). A
+`credentials` beside `attic` is refused.
+
+### Cachix
+
+A Cachix cache's token is the host's. The host's bindings file names
+the path of a file holding only it, under the name the table's
+`credentials` maps `CACHIX_AUTH_TOKEN` to, a token that may push to that
+cache alone:
+
+```toml
+[credentials]
+cachix-boomdrive = "~/.local/share/secrets/cachix-boomdrive"
+```
+
+`cachix` reads no token file, so the token is handed by value, as an
+adapter hands any credential: the file is read once the apply begins,
+its trailing whitespace trimmed, and set in `CACHIX_AUTH_TOKEN` for the
+apply's run (64). A credential the host's file does not name is
+unreadable, naming it and the bindings file; a file that cannot be read
+is unreadable, naming the credential and the path in the operating
+system's words; a file of whitespace alone is unreadable, naming the
+credential. Nothing runs in any of them. current, report and desired
+read no credential.
+
+The run takes nothing of the host's own `cachix`: the definition drops
+every `CACHIX_*` variable of the host's, its signing key among them,
+before it sets the token. The script takes the token into a variable of
+its own and unsets `CACHIX_AUTH_TOKEN` before any run of Nix, so no run
+of `nix` sees it, and hands it back to `cachix`'s one command alone, in
+no argument and no answer:
+
+```sh
+CACHIX_AUTH_TOKEN=$token cachix --config <scratch>/cachix.dhall push boomdrive <path> <path>…
+```
+
+`--config` names a file absent from the operation's own folder, which
+the apply makes empty and removes when it answers. So the host's
+`~/.config/cachix/cachix.dhall`, which `cachix authtoken` writes and
+which holds a token for every cache its owner holds, is never read.
+`cachix push` pushes at `cachix.org`, with Cachix's own defaults.
+
+A cache whose owner holds its signing key, rather than Cachix, also
+wants that key, which the table has no key for: such a cache is not
+pushed to, and cachix refuses the push in its own words.
+
+### What the cache runs
+
+The definition names no read. A Nix binary cache holds store paths by
+their hash and keeps no name a marker could be held under, so current
+and report are always unread, in the adapter's words, never the digest
+last pushed and never converged (119, 89):
+
 ```text
 cache of example-srv follows beta: 0.4.0 (sha256:…) applied
   before:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
   runs:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
   report:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
 ```
 
-A Nix binary cache holds store paths by their hash and keeps no name a
-marker could be held under, so current and report are always unread,
-saying so and naming the cache, `fleet:example` or `boomdrive on
-Cachix`, never the digest last pushed and never converged (119, 89).
 Apply therefore runs whenever it is asked, and an apply of a version
-already pushed uploads nothing. With no report, no report claim is
-signed, and the apply exits as unreadable, 3, after
-every push it makes: apply's exit is the worst of its parts, and the
-report is one. Nothing in timber runs it when the channel moves: the
-host names what does (C.16).
+already pushed fetches what the cache holds and uploads nothing. With
+no report, no report claim is signed, and the apply exits as
+unreadable, 3, after every push it makes: apply's exit is the worst of
+its parts, and the report is one. Nothing in timber runs it when the
+channel moves: the host names what does (C.16).
 
 ## The clan push profile
 
@@ -791,8 +959,47 @@ The policy for `second` requires, after the claims each version
 requires and any claim its line adds, a report of `first` by every
 signer that may claim one, and by no signer where none may, so `second` never moves on a
 report nobody may make. A `require` entry of kind `report` is unreadable
-naming its table, since an entry has no key to name the installation a
-report is of.
+naming its table, the report and `soak_time` unless it names a soak
+time, since an installation's report is required as a soak, or by the
+channel an `after` makes.
+
+An installation that makes a channel, manual or naming `after`, may
+name `require`, entries in a channel's form, which its channel requires
+before any line under it. One naming `after` may also name
+`soak_time`, and its channel then requires, in place of each report, a
+soak of each installation it comes after: that installation has run the
+version, or a later one, for the soak time, with no failed apply and no
+move back. A canary is one installation that takes each version first,
+and the rest after it, once its smoke check passes and, where a soak
+time is set, once its soak holds:
+
+```toml
+[installations.us]
+channel = "stable"
+
+# eu takes a version once us has passed its smoke check on it and has
+# run it, or a later one, for an hour.
+[installations.eu]
+channel = "stable"
+after = ["us"]
+soak_time = "1h"
+require = [{ kind = "test", suite = "smoke", installation = "us", signers = ["deployer"] }]
+```
+
+The policy for `eu` requires the smoke check passed on `us` by
+`deployer`, then a soak of `us` for `1h` by every signer that may claim
+a report. With a soak time, `eu`'s channel moves on its requirements
+and not on its installations' reports alone: `timber follow` moves it to
+the newest version its bound channel held whose soak holds on every
+installation it comes after and whose other requirements hold, and it
+waits, naming the soak and the time it ran, until one does. It still
+follows its installations back at once: where every installation it
+comes after last reported one version older than the one it is at, it
+moves back to it on their reports, with no soak, since a soak gates only
+a move forward. `require` on an installation that makes no channel is
+unreadable naming its table and `require`, since the channel it follows
+names what a move into it requires; `soak_time` on one naming no
+`after` is unreadable naming its table and `soak_time`.
 
 A yes moves `first`'s channel, and `second`'s stays where it is. Then
 `timber apply first --component boxes` switches `box-1` and signs its
@@ -826,7 +1033,7 @@ claims. No person moves such a channel: `timber promote 0.2.0 --to
 second` is refused naming `second` and `first`, whoever signs, with
 nothing signed or appended. An unread report signs nothing. The exit of
 an apply is the worst of its answer and the report's; `timber follow`
-exits 0 where every channel moved, was there or was held.
+exits 0 where every channel moved, was there, was held or waits.
 
 ## Dash0's dashboards
 
@@ -985,6 +1192,30 @@ carry its binaries declares each binary as an output, packed by the
 file projection as any file is, and an installation that follows the
 channel the authors promote releases to.
 
+`github_release` is a definition timber ships, read and bound as any
+other, that names timber's code for its reads (see
+[timber's code](#timbers-code)). The code reads the tag, the release and
+`v<major>` on GitHub, and picks each run of `gh` by its role; the
+definition names every run, its arguments, its variables and the
+credential. A host's or a repository's `[adapters.github_release]`
+stands over it whole, so a host can run another `gh`, or change a run's
+arguments, with no release of timber. Its settings and its credential:
+
+```toml
+[adapters.github_release]
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+drop = ["GH_*", "GITHUB_*"]
+env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
+
+[adapters.github_release.settings]
+assets = { type = "outputs" }
+draft = { type = "boolean", default = false }
+
+# … and under [adapters.github_release.runs], each run of gh by its role
+```
+
 The installation's `github_release` table names three keys, two of them
 required, and no others:
 
@@ -1020,47 +1251,50 @@ file holding only it, under the name the table's `credential` gives:
 flume-releases = "~/.local/share/secrets/flume-releases"
 ```
 
-`gh` reads no token file, so the target reads the file when current,
-apply or report runs, trims its trailing whitespace, and hands the
-token to that operation's runs of `gh` in `GH_TOKEN` alone: in no
-argument, no answer and no file (64). A credential the host's file does
+`gh` reads no token file, so the definition hands the credential by
+value in `GH_TOKEN`: the adapter reads the file when current, apply or
+report begins, trims its trailing whitespace, and hands the token to
+that operation's runs of `gh` in `GH_TOKEN` alone: in no argument, no
+answer and no file (64). A credential the host's file does
 not name is unreadable, naming it and the bindings file; a file that
 cannot be read is unreadable, naming the credential and the path in the
 operating system's words; a file of whitespace alone is unreadable,
 naming the credential. Nothing runs in any of them, and desired reads
 no credential.
 
-Every run of `gh` takes nothing of the host's own `gh`: it runs in a
-folder of its own under the system's temporary directory, removed when
-its operation ends, with every `GH_*` and `GITHUB_*` variable removed
-from its environment, and is given
+Every run of `gh` takes nothing of the host's own `gh`: it runs in the
+checkout, with every `GH_*` and `GITHUB_*` variable of the host's
+dropped, and is given
 
 ```text
-GH_CONFIG_DIR=<run>/config GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
+GH_CONFIG_DIR=<the operation's empty folder> GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
 ```
 
-so no sign-in, host or repository of the host's own `gh` is read. Each
-run names the host: `--repo github.com/<owner>/<name>` for `gh release`,
-and `--hostname github.com` for `gh api`.
+so no sign-in, host or repository of the host's own `gh` is read; the
+operation's folder is removed when it ends. Each run names the host and
+the repository, `--repo github.com/<owner>/<name>` for `gh release` and
+`--hostname github.com` for `gh api`, so `gh` reads nothing of the
+checkout's remote.
 
-The `gh` run is the one on `PATH`. Run `timber apply` in the
-repository's own shell, so the `gh` it runs is the one the repository
-pins.
+The `gh` run is the one on `PATH`, or the program a host's definition
+names. Run `timber apply` in the repository's own shell, so the `gh` it
+runs is the one the repository pins.
 
 ### What apply checks and runs
 
 Apply judges the channel's head as for any target, then runs these
 steps, and stops at the first that fails, answering it:
 
-1. It reads the version's index by digest, refused where it names
-   another publishing repository than the checkout's, or none, or no
-   revision (42).
-2. It reads the version's notes, the artifact its index names in the
-   ecosystem `notes`, and the file of each output `assets` names, each
-   by digest. An index naming no notes, notes that are not UTF-8, and an
-   output the index names no file of are each refused, naming the
+1. It reads the token, as the definition hands it.
+2. It reads the version's index by digest, and writes the version's
+   files and its notes, the artifact its index names in the ecosystem
+   `notes`, each by digest into a folder of the apply's own. An index
+   naming no notes, notes that are not UTF-8, and an output `assets`
+   names of which the index names no file are each refused, naming the
    version and what it lacks.
-3. It reads the token. Nothing has reached GitHub yet.
+3. The code refuses an index that names another publishing repository
+   than the checkout's, or none, or no revision (42). Nothing has
+   reached GitHub yet.
 4. It reads the version's tag on GitHub, `gh api
    repos/<owner>/<name>/git/ref/tags/<tag>`, peeled through a tag
    object to its commit. The version is refused where GitHub holds no

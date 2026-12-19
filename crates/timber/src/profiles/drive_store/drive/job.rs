@@ -852,6 +852,7 @@ mod tests {
             last_error: None,
             token_refusal: None,
             push_refusal: None,
+            last_answer: None,
         }
     }
 

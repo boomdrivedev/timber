@@ -4,10 +4,11 @@
 //! of it, the approvers it names or, none named, the signers a test lets
 //! claim a promotion (a-channel-move-is-signed-by-whoever-makes-it);
 //! which channels are auto and which manual, which come after
-//! installations, the installations each channel's followers see at a
-//! revision, the givens it holds off, the channel patterns it declares
-//! (each-bolt-moves-an-alpha-channel-of-its-own), and the installations
-//! each revision declares, as a test scripts it
+//! installations and the soak time each names, each required claim with
+//! its suite and soak time as scripted, the installations each channel's
+//! followers see at a revision, the givens it holds off, the channel
+//! patterns it declares (each-bolt-moves-an-alpha-channel-of-its-own), and
+//! the installations each revision declares, as a test scripts it
 //! (every-tools-policy-spells-a-gate-with-require-policy-and-approvers). A channel carries its
 //! component (a-channel-is-its-component-and-its-name), and the fake
 //! gives and holds off no channel a test did not script: the channels a
@@ -32,10 +33,10 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    given_upstream, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind, ComponentName,
-    Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping,
-    NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, SignedOver,
+    given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
+    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
+    InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -55,6 +56,7 @@ pub enum PolicyOp {
     Declarations,
     SignedOver,
     FirstCounted,
+    WorkflowAction,
 }
 
 /// What each audience requires, at every revision and at one, the
@@ -66,8 +68,9 @@ pub enum PolicyOp {
 /// line, the channel patterns, the installations each revision declares, by component and
 /// then name, the days cache entries are kept, at every revision and at
 /// one, the declarations, at every revision and at one, what a signature
-/// at each revision is about, and the first policy, from every revision
-/// and from one.
+/// at each revision is about, the first policy, from every revision
+/// and from one, and the commit of timber's action the policy names for
+/// its workflow at every revision.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
     every: BTreeMap<Audience, Required>,
@@ -75,6 +78,7 @@ pub struct PolicyState {
     auto: BTreeMap<ChannelId, bool>,
     auto_at: BTreeMap<(Revision, ChannelId), bool>,
     after: BTreeMap<ChannelId, Vec<InstallationName>>,
+    soaks: BTreeMap<ChannelId, SoakTime>,
     reporters: Vec<NamedSigner>,
     followers_see: BTreeMap<(Revision, ChannelId), Vec<InstallationName>>,
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
@@ -89,6 +93,7 @@ pub struct PolicyState {
     first_from: BTreeMap<Revision, Option<Revision>>,
     signers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
+    action: Option<ActionCommit>,
 }
 
 /// The installations one revision declares, by component and then name.
@@ -184,6 +189,39 @@ impl FakePolicy {
         channel: &ChannelId,
         installations: &[InstallationName],
         reporters: &[NamedSigner],
+        required: Required,
+    ) {
+        self.made_after(channel, installations, None, reporters, required);
+    }
+
+    /// `channel` comes after `installations` as [`FakePolicy::after`]
+    /// scripts it, its installation naming `soak_time`: each report its
+    /// policy requires is a soak for that time, and the channels answer
+    /// names the soak time on it, so it moves on its requirements
+    /// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+    pub fn after_soaking(
+        &self,
+        channel: &ChannelId,
+        installations: &[InstallationName],
+        soak_time: &SoakTime,
+        reporters: &[NamedSigner],
+        required: Required,
+    ) {
+        self.made_after(
+            channel,
+            installations,
+            Some(soak_time.clone()),
+            reporters,
+            required,
+        );
+    }
+
+    fn made_after(
+        &self,
+        channel: &ChannelId,
+        installations: &[InstallationName],
+        soak_time: Option<SoakTime>,
+        reporters: &[NamedSigner],
         mut required: Required,
     ) {
         if let Required::Channel { claims, .. } = &mut required {
@@ -191,12 +229,18 @@ impl FakePolicy {
                 kind: ClaimKind::Report,
                 check: None,
                 installation: Some(installation.clone()),
+                suite: None,
+                soak_time: soak_time.clone(),
                 signers: reporters.to_vec(),
                 asked_of: AskedOf::Every,
             }));
         }
         let mut state = self.state();
         state.after.insert(channel.clone(), installations.to_vec());
+        match soak_time {
+            Some(soak_time) => state.soaks.insert(channel.clone(), soak_time),
+            None => state.soaks.remove(channel),
+        };
         for reporter in reporters {
             if !state.reporters.iter().any(|r| r.id == reporter.id) {
                 state.reporters.push(reporter.clone());
@@ -302,6 +346,13 @@ impl FakePolicy {
     pub fn first_policy_from(&self, from: &Revision, first: Option<Revision>) {
         self.state().first_from.insert(from.clone(), first);
     }
+
+    /// The policy names `action` as timber's action's commit for its
+    /// workflow at every revision
+    /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+    pub fn names_action(&self, action: &ActionCommit) {
+        self.state().action = Some(action.clone());
+    }
 }
 
 /// The policy for a layout `scripted`, or one requiring nothing where
@@ -347,7 +398,8 @@ impl Policy for FakePolicy {
     /// then component, each in the component its identity carries
     /// (a-channel-is-its-component-and-its-name): bound where its policy
     /// names a binding, and then coming after the installations the test
-    /// scripted it after; auto where the test marked it so or scripted its
+    /// scripted it after, with the soak time scripted for them; auto where
+    /// the test marked it so or scripted its
     /// `after`, and manual otherwise; taking prereleases as marked; its
     /// followers seeing the installations scripted for it at `revision`,
     /// none where none are. Its shape is answered as scripted, never
@@ -389,6 +441,7 @@ impl Policy for FakePolicy {
                         channel: channel.clone(),
                         policy,
                         bound_to: required.bound_to().cloned(),
+                        soak_time: s.soaks.get(channel).filter(|_| !after.is_empty()).cloned(),
                         after,
                         prereleases: auto.copied().unwrap_or(false),
                         followers_see: s
@@ -495,6 +548,16 @@ impl Policy for FakePolicy {
                     None => s.first.clone(),
                 })
             },
+        )
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        let given = json!({ "revision": revision });
+        self.ask(
+            PolicyOp::WorkflowAction,
+            given,
+            format!("the commit of timber's action at {revision}"),
+            |s, _| Ok(s.action.clone()),
         )
     }
 }

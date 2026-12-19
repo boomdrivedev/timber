@@ -280,6 +280,8 @@ mod tests {
                     kind: *kind,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![named(signer, &[*kind])],
                     asked_of: AskedOf::Every,
                 })
@@ -706,22 +708,20 @@ mod tests {
             json!({ "attic": "fleet:swancloud", "closures": [COMPONENT] }),
         );
         let mut binding = s.binding();
-        let store = timber_fakes::OneStore(s.fakes.store.clone());
+        let reaching = || {
+            Ok(profiles::target::Reaching {
+                stores: Box::new(timber_fakes::OneStore(s.fakes.store.clone())),
+                drive_store: Box::new(s.fakes.drive_store.clone()),
+                store: Box::new(s.fakes.store.clone()),
+            })
+        };
         let repository = timber_seams::RepositoryName {
             owner: "afterthought".into(),
             name: "swancloud".into(),
         };
         let credentials = crate::bindings::Credentials::default();
-        binding.seams.targets = profiles::target::bound(
-            &store,
-            Box::new(s.fakes.drive_store.clone()),
-            Box::new(s.fakes.store.clone()),
-            &s.repo,
-            Ok(repository),
-            &credentials,
-            &[],
-        )
-        .unwrap();
+        binding.seams.targets =
+            profiles::target::bound(&reaching, &s.repo, Ok(repository), &credentials, &[]).unwrap();
         let before = files(s.dir.path());
         let (_, printed) = s.run_over(&Ok(binding), &["apply", "cache", "--json"]);
         let printed: Value = serde_json::from_str(&printed).unwrap();
