@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 131,
+  "branch": "bolt/the-nix-cache-target-builds-the-versions-list",
+  "head": "5407f20333c7ac59fe7dcf36ba7e87cc6155b667",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T19:06:18Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "landed",
+  "tested": {
+    "combination": "b1239e2a285dd2036bf657c8b15d38b4c631f929",
+    "on": "f79b6bd14433586a0369b2de6563b001a6c1e5fc",
+    "submissions": [
+      131
+    ]
+  },
+  "result": "passed",
+  "landed_as": "5cac25053097c911f6945f33d5e3acdd7b2181b1",
+  "under_test_ms": 203000,
+  "span": "00-169162ad3cc0cfefb9cbff3645417747-38ce5dcdb3c2e3b6-01"
+}

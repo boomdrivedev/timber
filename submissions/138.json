@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 138,
+  "branch": "bolt/the-nix-cache-target-builds-the-versions-list",
+  "head": "b728271d73fa69ce967b25beec2374575e4c31e7",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T19:27:53Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 4,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber/src/profiles/target/nix_cache/mod.rs",
+      "crates/timber/src/profiles/target/nix_fleet/push/mod.rs"
+    ],
+    "with": []
+  },
+  "span": "00-4404ecdc8caa7eb6d77a87b3818f14ec-d51edcca8a50f353-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T19:28:13Z"
+  }
+}
