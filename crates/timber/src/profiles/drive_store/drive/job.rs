@@ -17,9 +17,9 @@
 //!
 //! Each sync token is a trade: the job's identity token, asked with the
 //! cloud's origin as its audience, sent as the bearer of
-//! `POST <origin>/ci/v1/sync-token` with the store's id, and the cloud's
-//! token taken back, or its refusal with its words, which weir keeps as
-//! the store's token refusal
+//! `POST <origin>/ci/v2/sync-token`, version 2 of the trade, with the
+//! store's id, and the cloud's token taken back, or its refusal with its
+//! words, which weir keeps as the store's token refusal
 //! (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
 //! weir asks a trade only where the token it holds is due, and each trade
 //! asks an identity token of its own, since the cloud takes each once.
@@ -271,7 +271,7 @@ impl JobSync {
 
 /// The path of the cloud's trade of a job's identity token for a sync
 /// token, under its origin.
-pub const TRADE: &str = "/ci/v1/sync-token";
+pub const TRADE: &str = "/ci/v2/sync-token";
 
 /// A job's source of sync tokens: each ask a trade, at the cloud's origin,
 /// of an identity token the job is asked for then, the registry each 200
@@ -691,7 +691,8 @@ mod tests {
         let asked = endpoint.asked_at("/token");
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert_eq!(asked[0].query("audience"), Some(cloud.address()));
-        let traded = cloud.asked_at(TRADE);
+        assert_eq!(TRADE, "/ci/v2/sync-token");
+        let traded = cloud.asked_at("/ci/v2/sync-token");
         assert_eq!(traded.len(), 1, "{traded:?}");
         assert_eq!(traded[0].method, "POST");
         assert_eq!(traded[0].header("authorization"), Some("Bearer id-1"));
