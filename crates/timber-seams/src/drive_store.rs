@@ -655,6 +655,15 @@ pub trait DriveStore {
     fn across(&self, roots: &[RepositoryName]) {
         let _ = roots;
     }
+
+    /// The store, and any connection to what leads it, let go before the
+    /// command waits on a person, as a target's apply may when it asks
+    /// the person at the terminal; the next act opens the drive store's
+    /// way again as its first did, so nothing is held through the wait
+    /// and nothing held is lost
+    /// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+    /// A drive store that holds nothing lets go of nothing.
+    fn let_go(&self) {}
 }
 
 #[cfg(test)]

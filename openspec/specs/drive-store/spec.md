@@ -118,8 +118,9 @@ that a command asks of it, and sync it. Outside a GitHub Actions job, a
 command SHALL ask the serving process for each act on a store, and SHALL
 open the store alone, with no backend, for its own length, only where no
 serving process answers
-(`boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers`).
-In a job, a command SHALL hold the store as `ci-job-sync` says.
+(`boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers`),
+less any wait on a person. In a job, a command SHALL hold the store as
+`ci-job-sync` says.
 
 #### Scenario: Two commands and the serving process
 
@@ -135,6 +136,24 @@ In a job, a command SHALL hold the store as `ci-job-sync` says.
 
 - **WHEN** in a GitHub Actions job a serving process answers, and `timber status --drive d1` reads the chain of `beta`
 - **THEN** status does not ask the serving process, and opens `timber_d1` alone with the job's sync
+
+### Requirement: A command holds no store while it waits on a person
+
+Outside a job, before it waits on a person, a command SHALL let go of the
+store it holds alone and of its socket to the serving process, and its
+next act SHALL take a way to the store again as its first did: the
+serving process where it answers then, else the store alone
+(`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`).
+
+#### Scenario: A command that waits on a person
+
+- **WHEN** no serving process answers, `timber apply` holds `timber_local` alone, and its target's apply waits on the person at the terminal
+- **THEN** the apply lets the store go before the wait, a second command reads `timber_local` at once meanwhile, and the apply opens the store again to record its report
+
+#### Scenario: The serving process ends during the wait
+
+- **WHEN** `timber apply` asks the serving process, and the serving process ends idle while the apply waits on the person
+- **THEN** the apply's report is recorded through a way to the store taken after the wait
 
 ### Requirement: A command that opens the store alone waits its turn
 

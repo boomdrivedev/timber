@@ -1,0 +1,3 @@
+# asking naming a setting the definition does not name.
+apply = [["tool", "deploy", "{{asking}}"]]
+asking = { job = ["--region={{region}}"] }
