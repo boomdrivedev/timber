@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When an apply starts</title>
+<meta name="description" content="How timber's rule of when an installation's apply starts moves out of the cloud's TypeScript into one crate of timber's, which timber's command line and the cloud both run, and what each end of a run does to its start.">
+<style>
+:root {
+  --bg: #fbfaf7; --fg: #1d1c1a; --muted: #6b675f; --line: #dedad2; --card: #ffffff;
+  --accent: #2f5d8a; --built: #2e7d4f; --decided: #8a6d1f; --proposed: #8a3a6d; --warn: #a3431f;
+  --code: #f1eee8; --svg-fill: #ffffff; --svg-soft: #eef2f7;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --fg: #ebe8e1; --muted: #a29d93; --line: #34322e; --card: #1e1d1b;
+    --accent: #7fb0e0; --built: #6cc391; --decided: #d9b75a; --proposed: #d982b9; --warn: #e08a63;
+    --code: #24231f; --svg-fill: #1e1d1b; --svg-soft: #22303e;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --fg: #ebe8e1; --muted: #a29d93; --line: #34322e; --card: #1e1d1b;
+  --accent: #7fb0e0; --built: #6cc391; --decided: #d9b75a; --proposed: #d982b9; --warn: #e08a63;
+  --code: #24231f; --svg-fill: #1e1d1b; --svg-soft: #22303e;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 940px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 1.3rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.05rem; margin: 28px 0 8px; }
+p, li { max-width: 74ch; }
+.lede { color: var(--muted); font-size: 1.05rem; }
+code, pre { font: 0.88em/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code); border-radius: 4px; }
+code { padding: 1px 4px; }
+pre { padding: 12px 14px; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 0.93rem; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+.wrap { overflow-x: auto; }
+.tag { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.built { color: var(--built); } .decided { color: var(--decided); } .proposed { color: var(--proposed); } .warn { color: var(--warn); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin: 16px 0; }
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.choice.three { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 760px) { .choice, .choice.three { grid-template-columns: 1fr; } }
+.choice .card { margin: 0; }
+.rec { border-color: var(--accent); border-width: 2px; }
+.rec-label { color: var(--accent); font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.status { font-size: 0.9rem; color: var(--muted); }
+.q { border-left: 4px solid var(--accent); padding-left: 14px; }
+figure { margin: 20px 0; }
+figcaption { color: var(--muted); font-size: 0.88rem; margin-top: 6px; }
+svg { width: 100%; height: auto; display: block; }
+svg text { fill: var(--fg); font: 13px system-ui, sans-serif; }
+svg .muted { fill: var(--muted); font-size: 11.5px; }
+svg .box { fill: var(--svg-fill); stroke: var(--line); stroke-width: 1.5; }
+svg .anchor { fill: var(--svg-soft); stroke: var(--accent); stroke-width: 1.5; }
+svg .edge { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+svg .good { stroke: var(--built); }
+svg .bad { stroke: var(--warn); stroke-dasharray: 5 4; }
+svg .arrow { fill: var(--muted); }
+.mock { font-family: system-ui, sans-serif; border: 1px solid var(--line); border-radius: 10px; background: var(--card); max-width: 600px; margin: 12px 0; }
+.mock .hd { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.9rem; }
+.mock .bd { padding: 12px 14px; font-size: 0.92rem; }
+.mock .bd p { margin: 6px 0; }
+.mock .ft { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { font: inherit; font-size: 0.88rem; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.kbd { font: 0.8rem ui-monospace, monospace; color: var(--muted); }
+.decided-box { border: 2px solid var(--decided); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>When an apply starts</h1>
+<p class="lede">timber's rule of when an installation's apply starts runs today only in the cloud's TypeScript. This page moves it into one crate of timber's, which timber's command line runs on a host and the cloud runs as WebAssembly, and settles what each end of a run does to its start.</p>
+<p class="status">Elaboration of 2026-12-18 in timber, from boomdrive-design's brief. Each step says whether it is <span class="tag built">built</span>, <span class="tag decided">decided</span> or <span class="tag proposed">proposed</span>, and where it was read. Code was read at timber main <code>5f95d8143</code> and boomdrive-cloud main <code>0911635d3</code>; claims at Boom entry 6803.</p>
+
+<div class="card decided-box">
+<strong>Decided before this page.</strong> The person chose on Pending You, 2026-12-18: “timber's code holds the rule; the cloud runs it.” The accepted <code>timber-records-each-apply-start-in-its-own-store@5559db5284b3</code> says the same: a start is an event of timber's store, timber's code holds the rule, and the cloud and the command line each run it.
+<p><strong>Decided on this page:</strong> <em>nothing yet</em>. Each question below carries a recommendation for the person to take or change.</p>
+</div>
+
+<h2>What runs today</h2>
+
+<div class="wrap"><table>
+<tr><th>Step</th><th>State</th><th>Where it was read</th></tr>
+<tr><td>The rule runs in the cloud's <strong>Planning</strong> object, in TypeScript, for installations bound to <code>{ ci = "github-actions" }</code> alone. The brief says the broker; the code says Planning.</td><td><span class="tag built">built</span></td><td>boomdrive-cloud <code>planning/applies.ts:95-167</code>, <code>planning.ts:240</code></td></tr>
+<tr><td>An installation wants a start while its channel names a version that its last report does not. A start is out until a report, the end of its wait, or a move. Waits run 15 min, 30 min, 1 h, 2 h, then 4 h for every later try.</td><td><span class="tag built">built</span> <span class="tag decided">decided</span></td><td><code>applies.ts:29-54, 112-124</code>; decision points 2 and 3</td></tr>
+<tr><td>The cloud records each start as its <em>own</em> event, in Planning's store, and copies timber's policies, heads and reports into it. timber's own start event is ignored.</td><td><span class="tag built">built</span>, against the decision</td><td><code>planning/timber.ts:23-30, 146</code>; decision points 1 and 5</td></tr>
+<tr><td>No part of the cloud can write timber's store. Only a host holds the permission to write a start.</td><td><span class="tag built">built</span></td><td><code>timber-store/permissions.ts:7-9, 53</code></td></tr>
+<tr><td>timber's command line runs no rule, writes no start and reads none. Its spec says no core crate holds a watcher or a timer, and that timber reads no start from its store.</td><td><span class="tag built">built</span>, against decision point 4</td><td><code>installation-apply/spec.md:348</code>, <code>drive-store/spec.md:558</code></td></tr>
+<tr><td>The dispatch names the component, the installation and the drive. It names no start, try or version. The job reads its channel when it runs.</td><td><span class="tag built">built</span></td><td>cloud <code>github/index.ts:519-539</code>; timber <code>apply.rs:349-355</code></td></tr>
+<tr><td>A report ends any start of its installation, whatever version it names. So a late report of the old version, while the new one's job waits in line, ends the new start and dispatches the new version a second time.</td><td><span class="tag built">built</span> <span class="tag warn">defect</span></td><td>cloud <code>planning/store.ts:361</code>, <code>applies.test.ts:196-207</code></td></tr>
+<tr><td>A refusal is not read. A refused start keeps its wait and is tried again at each wait's end.</td><td><span class="tag built">built</span> <span class="tag decided">decided</span></td><td><code>timber.ts:146</code>; decision point 2</td></tr>
+<tr><td>An apply that cannot read a credential or reach its target answers <em>unreadable</em>, and timber records nothing. The store, the cloud and the inbox never learn that the deploy failed.</td><td><span class="tag built">built</span> <span class="tag warn">gap</span></td><td>timber <code>refused.rs:56-57</code>, <code>drive-store/spec.md:295</code>; against <code>operation-draws-each-repositorys-channels-from-timbers-store</code> point 5</td></tr>
+<tr><td>One apply at a time holds between two CI jobs only, by the job's concurrency group. A person's apply on a host and a CI job of the same installation can overlap, and so can a run that outlasts its wait and the next try.</td><td><span class="tag built">built</span> <span class="tag warn">gap</span></td><td><code>.github/workflows/timber.yml:30-32</code>; cloud <code>applies.ts:12-16</code></td></tr>
+<tr><td>An installation bound to a kind: the cloud offers its launch and the start stays out while the launch's lease is held.</td><td><span class="tag decided">decided</span>, not built</td><td><code>an-apply-runs-wherever-the-operator-binds-it</code> point 4; cloud <code>applies.ts:98-100</code></td></tr>
+<tr><td>The precedent: Boom's judge is one Rust crate. Boom's flake builds it as WebAssembly; the cloud pins Boom's flake by revision, bundles the module (2.9 MB) and replays Boom's examples against it.</td><td><span class="tag built">built</span></td><td><code>booms-judge-is-one-crate-that-the-page-runs-as-webassembly</code>; cloud <code>devenv.yaml:14-15</code>, <code>boom-store/judge.ts</code></td></tr>
+<tr><td>timber already builds one crate as WebAssembly, the check of a drive's export, as the flake package <code>timber-verify-wasm</code>. The cloud does not pin timber's flake yet.</td><td><span class="tag built">built</span></td><td>timber <code>nix/packages/timber-verify-wasm.nix</code>; cloud <code>devenv.yaml</code></td></tr>
+</table></div>
+
+<h2>The design</h2>
+
+<figure>
+<svg viewBox="0 0 900 360" role="img" aria-label="timber's rule, one crate, run by the command line natively and by the cloud's timber store object as WebAssembly; both write starts to timber's store; the cloud dispatches the CI job naming the start; the job records its run's begin and end.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrow"/></marker></defs>
+<rect x="330" y="14" width="240" height="56" rx="8" class="anchor"/>
+<text x="450" y="38" text-anchor="middle" font-weight="600">timber's rule of when</text>
+<text x="450" y="56" text-anchor="middle" class="muted">one Rust crate, timber-starts</text>
+<rect x="40" y="120" width="250" height="60" rx="8" class="box"/>
+<text x="165" y="145" text-anchor="middle">timber's command line</text>
+<text x="165" y="163" text-anchor="middle" class="muted">native · on a host, by hand or a scheduler</text>
+<rect x="610" y="120" width="250" height="60" rx="8" class="box"/>
+<text x="735" y="145" text-anchor="middle">the cloud's timber store object</text>
+<text x="735" y="163" text-anchor="middle" class="muted">WebAssembly · on each event and its alarm</text>
+<path d="M390,70 L200,118" class="edge" marker-end="url(#a)"/>
+<path d="M510,70 L700,118" class="edge" marker-end="url(#a)"/>
+<rect x="340" y="216" width="220" height="62" rx="8" class="anchor"/>
+<text x="450" y="242" text-anchor="middle" font-weight="600">timber's store</text>
+<text x="450" y="260" text-anchor="middle" class="muted">start · run's begin · run's end</text>
+<path d="M200,180 L370,214" class="edge" marker-end="url(#a)"/>
+<text x="230" y="214" class="muted">start, then its own run</text>
+<path d="M680,180 L530,214" class="edge" marker-end="url(#a)"/>
+<text x="610" y="214" class="muted">start</text>
+<rect x="640" y="290" width="230" height="56" rx="8" class="box"/>
+<text x="755" y="314" text-anchor="middle">the repository's CI job</text>
+<text x="755" y="332" text-anchor="middle" class="muted">timber apply --start &lt;id&gt;</text>
+<path d="M800,180 L800,288" class="edge" marker-end="url(#a)"/>
+<text x="808" y="236" class="muted">dispatch names</text>
+<text x="808" y="250" class="muted">the start</text>
+<path d="M640,318 L560,268" class="edge" marker-end="url(#a)"/>
+<text x="560" y="310" class="muted">begin, end, report</text>
+<text x="450" y="300" text-anchor="middle" class="muted">the store's object takes a start</text>
+<text x="450" y="315" text-anchor="middle" class="muted">only where the rule makes it</text>
+</svg>
+<figcaption>One rule, two runners, one record. The cloud's runner is the object that already holds timber's store for the drive, so it checks every start pushed to it, a host's too.</figcaption>
+</figure>
+
+<h3>The one record</h3>
+<p>Both runners write and read three events of timber's store, and nothing else decides when an apply starts:</p>
+<ol>
+<li><strong>A start</strong>: the installation, the version its channel named, the try, when its wait ends, its own id, the start it takes the place of, and who made it: the cloud or the command line. This is today's <code>v2.ApplyStarted</code>, with the id and the start it replaces added. <span class="tag proposed">proposed</span></li>
+<li><strong>A run's begin</strong>: the start it runs, written by the CI job or the host as it begins, before it touches the target. <span class="tag proposed">proposed</span></li>
+<li><strong>A run's end</strong>: the start it ran, and timber's answer: converged, refused, unreadable or absent, with the source's own words. Written in every case, so a failed deploy is in the store. The report and the refusal stay as they are, and each names the start too. <span class="tag proposed">proposed</span></li>
+</ol>
+<p>The schemas are the cloud's, published in boomdrivedev/schemas (<code>each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published</code>), so the new versions are made in boomdrive-cloud first and timber takes them by its pin.</p>
+
+<h3>The rule</h3>
+<pre>for one installation, at the time now, from timber's store:
+  head   = the version its channel names
+  report = the version its last report names
+  start  = its newest start, with that start's run
+
+  if head == report:                    nothing: it runs its channel's version
+  if start is out:
+     if its run has begun:              nothing: one apply at a time
+     if start.version == head:          nothing: its job waits its turn
+     otherwise:                         start head at try 1, in start's place
+  if start ended refused,
+     and nothing new came after it:     nothing: the inbox asks a member
+  if start ended unreadable, or lapsed,
+     and its wait has not ended:        nothing
+  otherwise:                            start head
+                                        at try 1 for a new version or a new fact,
+                                        else at start's try + 1
+
+a start is out from when it is made until
+  its run ends, or
+  its wait ends and no run began, or
+  its run began an hour ago and has not ended, or
+  a move takes its place before its run begins
+
+the wait of try n: 15 min × 2^(n−1), and never more than 4 h</pre>
+<p>The cloud runs the rule for an installation bound to <code>ci</code> or to a kind. The command line runs it for the installation it applies, whatever its binding, and applies only on its own host: it never starts a CI job or offers a launch (<code>installation-apply/spec.md:348</code> stays true).</p>
+
+<figure>
+<svg viewBox="0 0 900 300" role="img" aria-label="Life of a start: made, then begun, then ended converged, refused, unreadable or absent; or replaced by a move before it begins; or lapsed.">
+<defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrow"/></marker></defs>
+<rect x="20" y="120" width="110" height="46" rx="8" class="anchor"/><text x="75" y="148" text-anchor="middle">made</text>
+<rect x="210" y="120" width="110" height="46" rx="8" class="box"/><text x="265" y="148" text-anchor="middle">begun</text>
+<path d="M130,143 L208,143" class="edge" marker-end="url(#b)"/>
+<rect x="190" y="20" width="150" height="46" rx="8" class="box"/><text x="265" y="40" text-anchor="middle">replaced</text><text x="265" y="56" text-anchor="middle" class="muted">a move, before begin</text>
+<path d="M90,120 L200,66" class="edge" marker-end="url(#b)"/>
+<rect x="190" y="230" width="150" height="46" rx="8" class="box"/><text x="265" y="250" text-anchor="middle">lapsed</text><text x="265" y="266" text-anchor="middle" class="muted">no begin by its wait's end</text>
+<path d="M90,166 L200,230" class="edge" marker-end="url(#b)"/>
+<rect x="420" y="12" width="150" height="42" rx="8" class="box"/><text x="495" y="38" text-anchor="middle">converged</text>
+<rect x="420" y="80" width="150" height="42" rx="8" class="box"/><text x="495" y="106" text-anchor="middle">refused</text>
+<rect x="420" y="160" width="150" height="42" rx="8" class="box"/><text x="495" y="186" text-anchor="middle">unreadable</text>
+<rect x="420" y="232" width="150" height="42" rx="8" class="box"/><text x="495" y="252" text-anchor="middle">absent</text><text x="495" y="266" text-anchor="middle" class="muted"> </text>
+<path d="M320,135 L418,36" class="edge" marker-end="url(#b)"/>
+<path d="M320,140 L418,101" class="edge" marker-end="url(#b)"/>
+<path d="M320,148 L418,180" class="edge" marker-end="url(#b)"/>
+<path d="M320,156 L418,250" class="edge" marker-end="url(#b)"/>
+<path d="M320,160 Q370,210 418,190" class="edge bad"/>
+<text x="330" y="222" class="muted">run past an hour</text>
+<text x="590" y="38" class="muted">the start ends; its report names the version</text>
+<text x="590" y="98" class="muted">the start ends; the installation waits for a move,</text>
+<text x="590" y="113" class="muted">a change of its own policy entry, a credential's move,</text>
+<text x="590" y="128" class="muted">or a member's “try again”</text>
+<text x="590" y="182" class="muted">the start keeps its wait; at its end, the next try</text>
+<text x="590" y="197" class="muted">(a lapsed start goes the same way)</text>
+<text x="590" y="254" class="muted">the start ends; the rule reads the policy again</text>
+</svg>
+<figcaption>Every end of a run is recorded and names its start. Only a refusal waits for a person or a new fact; what could not be read is tried again on the wait.</figcaption>
+</figure>
+
+<h3>What the four cases look like</h3>
+<div class="wrap"><table>
+<tr><th>Case</th><th>Today</th><th>Designed</th></tr>
+<tr><td>A move of <code>timber/beta</code> while the old version's job runs</td><td>The new version is dispatched at once, and again when the old report arrives</td><td>The new start is made at once and its job waits its turn behind the running one. The old report ends the old start alone. One job for the move.</td></tr>
+<tr><td>A deploy whose credential cannot be read</td><td>Nothing recorded; tried again at each wait's end; the inbox never hears of it</td><td>Its end is recorded, unreadable, naming the credential. The inbox shows it after the first try, with the time of the next. Tried again on the wait.</td></tr>
+<tr><td>A version whose move the apply refuses (a claim it lacks, a credential that waits on a yes)</td><td>Tried again every 4 h for good, until a move or a report</td><td>Its end is recorded, refused. No timer tries it again. The inbox asks a member: try again, or leave it until the channel moves.</td></tr>
+<tr><td>A person applies production from their Mac while the cloud's job waits</td><td>Both apply</td><td>The host's start is refused by the store's object while the cloud's start is out, and the command line says whose start it waits on. On a drive with no cloud, the host's own store is the one writer.</td></tr>
+</table></div>
+
+<h2>The questions</h2>
+
+<div class="q">
+<h3>1. Where the cloud runs the rule</h3>
+<p>The person chose that the cloud runs it. The question is which part of the cloud.</p>
+</div>
+<div class="choice">
+<div class="card rec">
+<div class="rec-label">Recommended</div>
+<h4>A. The timber store object of the drive</h4>
+<p>The object that already holds timber's store runs the rule on each event it takes and on its alarm. It writes the cloud's starts by a typed method of its own, and checks every start a host pushes, as Boom's store object calls Boom's judge where its definition checks a pushed event.</p>
+<pre># boomdrive-cloud devenv.yaml
+inputs:
+  timber:
+    url: github:boomdrivedev/timber/&lt;revision&gt;
+# devenv.nix: TIMBER_STARTS = timber's package timber-starts-wasm</pre>
+<p><strong>Costs.</strong> One more module in the Worker, likely a few hundred kilobytes beside Boom's 2.9 MB. Planning's apply code, its store's start, policy, head and report events and their tables go. The rule in the cloud moves only when the cloud moves its pin of timber.</p>
+<p><strong>Why.</strong> One object orders every start of the drive, so a host's start and the cloud's never both stand, and nothing copies timber's facts into another store.</p>
+</div>
+<div class="card">
+<h4>B. A separate object that reads timber's store</h4>
+<p>Planning, or an object that takes its place, reads timber's store from its position as today, runs the module, and pushes the cloud's starts under a principal that holds the permission to write a start.</p>
+<pre># control-plane permissions
+startsSet = ["boomdrive.read", "timber.start"]</pre>
+<p><strong>Costs.</strong> The store object must still check a host's start against the rule, so the module runs in two objects. The separate object keeps its copy of timber's policies, heads and reports, which decision point 5 forbids the broker and which today's Planning holds.</p>
+</div>
+</div>
+
+<div class="q">
+<h3>2. Which crate holds the rule</h3>
+</div>
+<div class="choice">
+<div class="card rec">
+<div class="rec-label">Recommended</div>
+<h4>A. A crate of its own, <code>timber-starts</code></h4>
+<p>It reads timber's store events for one installation and answers: nothing, with why, or a start. It holds no I/O, no clock and no runtime; the time is given. timber's binary runs it natively; the flake package <code>timber-starts-wasm</code> builds it as WebAssembly by the same recipe as <code>timber-verify-wasm</code>, and its test replays the rule's cases against both builds.</p>
+<p><strong>Costs.</strong> timber's seventh crate, a second module and a second flake package.</p>
+</div>
+<div class="card">
+<h4>B. Inside <code>timber-verify</code></h4>
+<p>One module and one package for the cloud.</p>
+<p><strong>Costs.</strong> The check of a drive's export and the rule of when change for different reasons, and each change of one rebuilds the other's module. <code>the-check-of-a-drives-export-is-one-crate-that-the-binary-and-the-page-run</code> names that crate for the check alone.</p>
+</div>
+</div>
+
+<div class="q">
+<h3>3. What each end of a run does to its start</h3>
+<p>The accepted decision says a refusal ends no start and keeps its wait, because a refusal does not say whether a new try can pass. timber already tells three answers apart (<code>absent-refused-and-unreadable-are-three-answers</code>); it records only one of them.</p>
+</div>
+<div class="choice three">
+<div class="card rec">
+<div class="rec-label">Recommended</div>
+<h4>A. By timber's answer</h4>
+<ul>
+<li><strong>Refused</strong>, a source or the policy said no: the start ends. No timer tries it again; a move, a change of the installation's own policy entry, a credential's signed move or a member's “try again” starts it.</li>
+<li><strong>Unreadable</strong>, timber could not read a credential, reach the target, or the target's own tool failed: the start keeps its wait and is tried again at its end.</li>
+<li><strong>Absent</strong>, the installation or its target is not in the policy: the start ends.</li>
+<li>A lost run lapses and goes as unreadable.</li>
+</ul>
+<p><strong>Why.</strong> As sluice tries a push again only where the remote never judged it (<code>a-push-is-tried-again-only-with-its-first-lease</code>), and the cloud never retries a refused bolt launch on a timer (<code>a-refused-bolt-launch-ends-refused-and-asks-retry-or-drop</code>).</p>
+</div>
+<div class="card">
+<h4>B. All alike, on the wait</h4>
+<p>Today's decision: every end keeps its wait. Six jobs a day for a version that can never pass, and the inbox learns nothing of a credential it could not read.</p>
+</div>
+<div class="card">
+<h4>C. All alike, end and ask</h4>
+<p>Every failure ends the start and waits for a member. A vault that was down for a minute stops the deploy until someone answers.</p>
+</div>
+</div>
+<p>A credential that changed on an installation that waits on a yes is a refusal (<code>a-waiting-installation-takes-a-changed-credential-only-on-a-yes</code>), so its signed move is the new fact that starts it (<code>a-changed-credential-reaches-a-waiting-installation-by-a-signed-move</code>). The credential's own claim says “its refusal”; timber answers <em>unreadable</em> there, so that claim takes a new version that says so.</p>
+
+<div class="q">
+<h3>4. A member's “try again”</h3>
+</div>
+<div class="choice">
+<div class="card rec">
+<div class="rec-label">Recommended</div>
+<h4>A. An ask, an event of timber's store</h4>
+<p>The member's ask names the ended start, and the store's object takes it only from the member it names. The rule reads it as a new fact and starts the installation at try 1. On a host, <code>timber apply &lt;installation&gt; --again</code> writes the same ask under the host's identity. As a member moves a place's question by one event in flume's store (<code>a-members-move-on-a-places-question-is-an-event-in-flumes-store</code>).</p>
+</div>
+<div class="card">
+<h4>B. The page asks the cloud to start it</h4>
+<p>A route of the Worker writes the start. Nothing in timber's store says who asked, and timber with no cloud has no way to ask.</p>
+</div>
+</div>
+
+<div class="mock" aria-label="Mockup: the inbox card of a refused deploy">
+<div class="hd"><strong>timber · github · 2.4.0 refused</strong><span class="kbd">inbox</span></div>
+<div class="bd">
+<p>The apply of <code>2.4.0</code> on <strong>github</strong> was refused at 14:02, try 1.</p>
+<p class="status">timber: the move to 2.4.0 lacks the claim <code>tests/passed</code> that channel <code>stable</code> requires.</p>
+<p>It starts again when <code>stable</code> moves, or when you ask.</p>
+</div>
+<div class="ft"><button class="btn primary">Try again</button><button class="btn">Leave it</button></div>
+</div>
+<div class="mock" aria-label="Mockup: the inbox card of a deploy that could not read its credential">
+<div class="hd"><strong>timber · site · 2.4.0 could not apply</strong><span class="kbd">inbox</span></div>
+<div class="bd">
+<p>The apply of <code>2.4.0</code> on <strong>site</strong> could not read the credential <code>cloudflare-sites</code> from the installation's store, at 14:02, try 2.</p>
+<p>Next try at 14:32, then on each wait up to 4 hours.</p>
+</div>
+<div class="ft"><button class="btn primary">Try now</button></div>
+</div>
+
+<div class="q">
+<h3>5. What a new policy does</h3>
+<p>A publish records its landing's policy when it differs from the newest. Today each new policy makes the rule look again at every installation it declares.</p>
+</div>
+<div class="choice">
+<div class="card rec">
+<div class="rec-label">Recommended</div>
+<h4>A. Only a change of the installation's own entry</h4>
+<p>A refused installation starts again on a new policy only where its own entry changed: its channel, its binding or its address. A landing of unrelated work starts nothing. A fix to a target's settings, which the recorded policy does not carry, reaches it by a new version or a “try again”.</p>
+</div>
+<div class="card">
+<h4>B. Every new policy</h4>
+<p>Each landing that changes any policy tries every refused installation once more. Simple, and noisy: the same refusal again in the inbox for each landing.</p>
+</div>
+</div>
+
+<div class="q">
+<h3>6. Each end names its start, and a run records its begin</h3>
+<p>That a report or a refusal ends only the start whose run wrote it is not a choice: it is what stops the second dispatch above. The dispatch carries the start's id as a seventh input, the action passes it to <code>timber apply --start</code>, and the run's begin, end, report and refusal name it.</p>
+<p>The run's begin is the one real choice here. Without it the rule cannot tell a start whose job waits in line from one whose job runs, so a move could not keep decision point 3 (“a move never replaces a start whose run goes on”) except by GitHub's queue, and a host's apply and a CI job could overlap. With it, a run holds its start until it ends or an hour passes; the CI job's <code>timeout-minutes: 60</code> and the host's apply both take that hour. This is sluice's rule for a pool's job, whose start is the claim of its run (<code>a-pools-job-start-is-its-claim-and-a-lost-job-lapses</code>). <strong>Recommended: record the begin.</strong> Its cost is one more write of the store per run, a second or so.</p>
+</div>
+
+<h3>The command line by hand</h3>
+<pre>$ timber apply production
+refused: a start of production is out: the cloud's start of 2.4.0, try 1, made 14:02,
+its run begun 14:03 in CI. One apply of an installation runs at a time.
+
+$ timber apply production --again
+start 2.4.0 on production, try 1, by the command line
+applied 2.4.0 on production; report signed beside sha256:9f2c…</pre>
+
+<h2>What changes where</h2>
+<div class="wrap"><table>
+<tr><th>Repository</th><th>Change</th></tr>
+<tr><td>boomdrive-cloud, schemas</td><td>New versions of the start, the report and the refusal that name the start; the run's begin and end; the member's ask. Published to boomdrivedev/schemas first.</td></tr>
+<tr><td>timber</td><td>The crate <code>timber-starts</code> and its flake package. <code>timber apply</code> runs the rule, writes the start, the begin and the end, and takes <code>--start</code> and <code>--again</code>. Every end is recorded. The store reads starts into a table. <code>timber init actions</code> writes the <code>start</code> input and the job's hour. The queued <code>timbers-command-line-records-each-apply-start-by-the-rule-of-when</code> becomes this work.</td></tr>
+<tr><td>timber-action</td><td>Passes the dispatch's <code>start</code> to <code>timber apply --start</code>.</td></tr>
+<tr><td>boomdrive-cloud</td><td>Pins timber's flake; the timber store object runs the module, writes the cloud's starts, checks a host's, and dispatches with the start's id; kind bindings offer their launch. Planning's apply code and copies go. The queued <code>the-planning-object-starts-no-apply</code> becomes this work.</td></tr>
+</table></div>
+
+<h2>What the person decided</h2>
+<p class="status">Filled in as the person answers. Nothing is decided on this page yet.</p>
+
+</main>
+</body>
+</html>
