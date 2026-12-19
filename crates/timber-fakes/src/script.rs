@@ -49,8 +49,14 @@ pub struct Script<Op> {
 
 impl<Op: Copy + PartialEq> Script<Op> {
     pub fn new(seam: Seam) -> Self {
+        Script::named(seam, PROFILE)
+    }
+
+    /// A script whose every answer names `profile` in place of
+    /// [`PROFILE`], as a second fake of one seam answers.
+    pub fn named(seam: Seam, profile: &str) -> Self {
         Script {
-            source: Source::new(seam, PROFILE),
+            source: Source::new(seam, profile),
             faults: Vec::new(),
             calls: Vec::new(),
         }
@@ -131,6 +137,16 @@ impl<S, Op> Clone for Fake<S, Op> {
 impl<S, Op: Copy + PartialEq> Fake<S, Op> {
     pub(crate) fn with(seam: Seam, state: S) -> Self {
         Fake(Rc::new(RefCell::new((state, Script::new(seam)))))
+    }
+
+    /// A fake answering as `profile` in place of [`PROFILE`].
+    pub(crate) fn with_profile(seam: Seam, profile: &str, state: S) -> Self {
+        Fake(Rc::new(RefCell::new((state, Script::named(seam, profile)))))
+    }
+
+    /// The seam and profile every answer of this fake names.
+    pub fn source(&self) -> Source {
+        self.0.borrow().1.source().clone()
     }
 
     /// `op` answers `fault` from its next asking, for as long as `times`

@@ -65,7 +65,7 @@ use std::path::{Path, PathBuf};
 
 use timber_seams::{
     CredentialName, Digest, Head, IndexMeta, Installation, RepositoryName, Revision, Running, Seam,
-    SeamError, SeamResult, Source, Store, Target, Verified, Why,
+    SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
@@ -77,10 +77,12 @@ use table::{Named, Table};
 /// The profile name an installation's `target` table names this target by.
 pub const PROFILE: &str = "clan";
 
-/// The clan push target over the checkout at `checkout`, reading through
-/// a store binding of its own, opened and never made.
+/// The clan push target over the checkout at `checkout`, reading each
+/// version in the store its record names, opened through the binding's
+/// opener and never made
+/// (a-published-version-stays-where-it-was-published).
 pub struct ClanPush {
-    store: Box<dyn Store>,
+    stores: Box<dyn Stores>,
     checkout: PathBuf,
     repository: SeamResult<RepositoryName>,
     git: Tool,
@@ -89,22 +91,22 @@ pub struct ClanPush {
 }
 
 impl ClanPush {
-    /// The target reading through `store`, its markers under
-    /// `repository`, the checkout's, running git in the checkout at
+    /// The target reading each version through `stores`, its markers
+    /// under `repository`, the checkout's, running git in the checkout at
     /// `checkout` and the fleet's `clan`, `nix` and `nix-store` as found
     /// on `PATH`.
     pub fn new(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         checkout: &Path,
         repository: SeamResult<RepositoryName>,
     ) -> ClanPush {
-        ClanPush::with_programs(store, checkout, repository, "clan", "nix", "nix-store")
+        ClanPush::with_programs(stores, checkout, repository, "clan", "nix", "nix-store")
     }
 
     /// The target as [`ClanPush::new`] makes it, running clan as `clan`,
     /// nix as `nix` and nix-store as `nix_store`.
     pub fn with_programs(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         checkout: &Path,
         repository: SeamResult<RepositoryName>,
         clan: impl Into<PathBuf>,
@@ -112,17 +114,17 @@ impl ClanPush {
         nix_store: impl Into<PathBuf>,
     ) -> ClanPush {
         let fleet = Clan::with_programs(clan, nix, nix_store, &ClanPush::source());
-        ClanPush::with_fleet(store, checkout, repository, Box::new(fleet))
+        ClanPush::with_fleet(stores, checkout, repository, Box::new(fleet))
     }
 
     fn with_fleet(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         checkout: &Path,
         repository: SeamResult<RepositoryName>,
         fleet: Box<dyn Fleet>,
     ) -> ClanPush {
         ClanPush {
-            store,
+            stores,
             checkout: checkout.to_path_buf(),
             repository,
             git: Tool::new("git", ClanPush::source()),
@@ -201,7 +203,13 @@ impl ClanPush {
     /// The one root the closure file of the table's output names in
     /// `index`: absent where the index names no file of the output, and
     /// refused where its file names no root or several.
-    fn root(&self, table: &Table, version: &Verified, index: &IndexMeta) -> SeamResult<StorePath> {
+    fn root(
+        &self,
+        store: &dyn Store,
+        table: &Table,
+        version: &Verified,
+        index: &IndexMeta,
+    ) -> SeamResult<StorePath> {
         let artifact = nix_closure::file_of(index, &table.closure).ok_or_else(|| {
             SeamError::absent(
                 &self.source,
@@ -213,7 +221,7 @@ impl ClanPush {
                 ),
             )
         })?;
-        let bytes = nix_closure::bytes(self.store.as_ref(), artifact, &self.source)?;
+        let bytes = nix_closure::bytes(store, artifact, &self.source)?;
         let roots = nix_closure::roots(artifact, &bytes, &nix_closure::store_dir(), &self.source)?;
         match <[StorePath; 1]>::try_from(roots) {
             Ok([root]) => Ok(root),
@@ -325,7 +333,8 @@ impl Target for ClanPush {
     fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
         let (repository, path) = self.marker(installation)?;
-        let index = nix_closure::index(self.store.as_ref(), version, &self.source)?;
+        let store = self.stores.open(version.store())?;
+        let index = nix_closure::index(store.as_ref(), version, &self.source)?;
         if let Some(named) = index.repository().filter(|named| **named != repository) {
             return Err(self.refused(format!(
                 "the index {} of version {} names the publishing repository {named}, and this \
@@ -335,7 +344,7 @@ impl Target for ClanPush {
                 Named(installation)
             )));
         }
-        let root = self.root(&table, version, &index)?;
+        let root = self.root(store.as_ref(), &table, version, &index)?;
         let revision = index.revision().ok_or_else(|| {
             self.refused(format!(
                 "the index {} of version {} names no revision, so no flake can be evaluated \

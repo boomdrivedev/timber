@@ -33,7 +33,7 @@ use timber_seams::{
     Revision, SeamError, SeamResult, Seams, SignerId, Version, Why,
 };
 
-use crate::check::{self, Judging, Subject};
+use crate::check::{self, Subject};
 use crate::promotion::{moved, Asking, Move, Moving};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
@@ -168,6 +168,14 @@ pub fn follow_publish(
     recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
+/// The version the policy's move moves each channel to: its index, its
+/// version and its tag's revision.
+struct Found {
+    index: Digest,
+    version: Version,
+    revision: Revision,
+}
+
 /// The policy's move `ask` names, its refusals of the whole act
 /// unrecorded, `refusing` naming the component and the index it resolved;
 /// each channel's refusal recorded on its own.
@@ -186,9 +194,12 @@ fn publish_followed(
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());
 
-    // The version's name resolved, and its tag's revision landed, before
-    // anything else of it is read (every-act-resolves-a-name-to-a-digest-first).
-    let judging = Judging::read(
+    // The version's index taken from its record, else its name resolved,
+    // and its tag's revision landed, before anything else of it is read;
+    // each channel's move reads it in the store its record names
+    // (every-act-resolves-a-name-to-a-digest-first,
+    // a-published-version-stays-where-it-was-published).
+    let judging = check::locate(
         seams,
         history,
         &check::Asked {
@@ -201,6 +212,11 @@ fn publish_followed(
             acted: true,
         },
     )?;
+    let judging = Found {
+        index: judging.stored.index.clone(),
+        version: judging.version,
+        revision: judging.revision,
+    };
     refusing.index = Some(judging.index.clone());
     let to = Moved {
         version: judging.version.clone(),

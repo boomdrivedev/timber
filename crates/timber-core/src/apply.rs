@@ -51,12 +51,13 @@ use timber_seams::{
     Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
     ComponentName, Digest, Envelope, Held, Installation, InstallationName, InstallationReport,
     Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Target, TargetTable, Verified, Version, Why,
+    SignerId, Source, Store, Target, TargetTable, Verified, Version, Why,
 };
 
 use crate::check::{self, Subject};
 use crate::counted::{self, Waits};
 use crate::promotion::{held, listed, promotion_of};
+use crate::stored;
 use crate::{
     acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
     History, Landed, Promotion, Refusing, BOUND, LOCAL,
@@ -446,6 +447,10 @@ fn applying(
             ),
         )?
         .counted()?;
+    // The store the head's record names, which the version was judged in,
+    // its report is attached in and the target reads it in
+    // (a-published-version-stays-where-it-was-published).
+    let stored = stored::reopened(seams, &index, &judging.store)?;
 
     // 5: what the target says the installation should run, handed the
     // head, which it must answer
@@ -471,7 +476,12 @@ fn applying(
     // target's apply may wait on a person; its next act opens it again
     // (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
     if !already {
-        let verified = Verified::new(index.clone(), version.clone(), tag(component, &version));
+        let verified = Verified::new(
+            index.clone(),
+            version.clone(),
+            tag(component, &version),
+            judging.store.clone(),
+        );
         seams.drive_store.let_go();
         target.apply(&installation, &verified)?;
     }
@@ -490,6 +500,7 @@ fn applying(
             profile: table.profile.as_str(),
             version: &version,
             index: &index,
+            store: stored.store(),
             already,
         },
         &running,
@@ -522,6 +533,8 @@ struct Converged<'a> {
     profile: &'a str,
     version: &'a Version,
     index: &'a Digest,
+    /// The store the index's record names, its report attached there.
+    store: &'a dyn Store,
     already: bool,
 }
 
@@ -572,8 +585,8 @@ fn reported(
                     .iter()
                     .find(|r| r.envelope.digest() == counted.newest.claim);
                 if let Some(kept) = kept {
-                    if !seams.store.claims_of(c.index)?.contains(&kept.envelope) {
-                        seams.store.attach(c.index, &kept.envelope)?;
+                    if !c.store.claims_of(c.index)?.contains(&kept.envelope) {
+                        c.store.attach(c.index, &kept.envelope)?;
                     }
                 }
                 return Ok(counted.newest.claim);
@@ -588,7 +601,7 @@ fn reported(
     // an-artifacts-name-points-at-its-versions-index); for an index
     // published before indexes named one, the revision its version's tag
     // names, as a promotion finds it.
-    let revision = match seams.store.read(c.index)? {
+    let revision = match c.store.read(c.index)? {
         Held::Manifest(Manifest::Index(meta)) => match meta.revision() {
             Some(revision) => revision.clone(),
             None => tagged(c)?,
@@ -629,7 +642,7 @@ fn reported(
             index: c.index.clone(),
             envelope: envelope.clone(),
         }))?;
-    seams.store.attach(c.index, &envelope)?;
+    c.store.attach(c.index, &envelope)?;
     Ok(envelope.digest())
 }
 

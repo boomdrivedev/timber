@@ -839,10 +839,7 @@ fn the_store_rewritten_from_the_promotion_chain(world: &FakeWorld) {
     );
     let appends = written(world).1;
     assert_eq!(
-        ok(
-            mirror(&world.fakes.store, &world.fakes.drive_store, &stable()),
-            "the mirror"
-        ),
+        ok(mirror(&world.fakes.seams(), &stable()), "the mirror"),
         Mirrored {
             attached: vec![],
             name: Followed::LostRace {

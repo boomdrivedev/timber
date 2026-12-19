@@ -46,6 +46,7 @@ use timber::bindings::Credentials;
 use timber::profiles::projection::file::FileProjection;
 use timber::profiles::store::layout::Layout;
 use timber::profiles::target::adapter::{definition, nix_cache, Adapter};
+use timber::profiles::target::Reaching;
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, IndexMeta, Installation,
@@ -313,12 +314,12 @@ pub fn definition_over(bin: &Path) -> definition::Definition {
 
 /// The target over timber's own `nix_cache` definition, its run finding
 /// `bin`'s programs first, in `checkout` of the repository `acme/flake`,
-/// which no run of the definition names, through `store`, with the host's
-/// `credentials`.
+/// which no run of the definition names, reading each version in `store`,
+/// whatever its record names, with the host's `credentials`.
 pub fn adapter_over(
     bin: &Path,
     checkout: &Path,
-    store: Box<dyn Store>,
+    store: Layout,
     credentials: &Credentials,
 ) -> Adapter {
     let repository = RepositoryName {
@@ -329,7 +330,11 @@ pub fn adapter_over(
         definition_over(bin),
         checkout,
         Ok(repository),
-        store,
+        Reaching {
+            stores: Box::new(timber_fakes::OneStore(store.clone())),
+            drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
+            store: Box::new(store),
+        },
         credentials,
     )
 }
@@ -460,12 +465,7 @@ impl Fleet {
     /// finding attic as this host runs it first and the host's nix after.
     fn target(&self) -> Adapter {
         let store = Layout::open(&self.layout).expect("the layout the test published into");
-        adapter_over(
-            &self.bin,
-            &self.checkout,
-            Box::new(store),
-            &Credentials::default(),
-        )
+        adapter_over(&self.bin, &self.checkout, store, &Credentials::default())
     }
 
     /// The cache installation `name` of the machine's component, following
@@ -636,7 +636,12 @@ pub fn publish(
     .with(revision.map(Revision::new), None);
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let tag = format!("{}{version}", component.prefix);
-    Verified::new(index, version, tag)
+    Verified::new(
+        index,
+        version,
+        tag,
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// `nix` run as another host runs it: none of this host's configuration

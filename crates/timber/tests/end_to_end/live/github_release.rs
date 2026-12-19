@@ -59,7 +59,7 @@ use timber::bindings::Credentials;
 use timber::profiles::projection::file::FileProjection;
 use timber::profiles::target::adapter::{self, definition, Adapter};
 use timber::profiles::target::file_artifact::{self, Words};
-use timber::profiles::target::github_release;
+use timber::profiles::target::{github_release, Reaching};
 use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
 use timber_core::{publish, Ask, History, Published};
@@ -293,7 +293,11 @@ impl Proof {
             hosts_definition(&gh, &credentials.file),
             &clone,
             Ok(setting.repository.clone()),
-            Box::new(store.clone()),
+            Reaching {
+                stores: Box::new(timber_fakes::OneStore(store.clone())),
+                drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
+                store: Box::new(store.clone()),
+            },
             &credentials,
         );
         Proof {
@@ -430,7 +434,12 @@ impl Proof {
             panic!("version {n} was not published")
         };
         assert!(tag.starts_with(prefix), "{tag}");
-        let verified = Verified::new(index, version, tag);
+        let verified = Verified::new(
+            index,
+            version,
+            tag,
+            Source::new(Seam::Store, timber_fakes::PROFILE),
+        );
         let notes = notes(&fakes.store, &verified);
         Made {
             verified,
@@ -847,7 +856,12 @@ impl TargetRig for GithubRig {
             .borrow_mut()
             .insert(digest.clone(), version.index().clone());
         self.proof.named_at(n, digest);
-        Verified::new(digest.clone(), version.version().clone(), version.tag())
+        Verified::new(
+            digest.clone(),
+            version.version().clone(),
+            version.tag(),
+            Source::new(Seam::Store, timber_fakes::PROFILE),
+        )
     }
 
     fn installation(&self, _head: Option<&Digest>) -> Installation {
