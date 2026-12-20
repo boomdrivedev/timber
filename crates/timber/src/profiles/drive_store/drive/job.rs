@@ -26,8 +26,11 @@
 //!
 //! A job's runner ends with the job, so a job's command waits: before its
 //! first act, until its store is read from its source, by the rule a
-//! read follows
-//! (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting),
+//! read follows, its copy caught up with its object as well as connected
+//! with nothing waiting, since a new runner's copy holds nothing until its
+//! first pull lands
+//! (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting,
+//! a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up),
 //! and after each write, until the store's object has taken its events.
 //! Each wait is a function of the sync's health at each look, and the
 //! cloud's refusal ends it at once.
@@ -488,10 +491,12 @@ pub enum Wait {
 
 /// The wait before a job's first act on the store `id`, whose sync's
 /// health is `health`, `waited` into a wait of `limit`: done once the
-/// store is read from its source, connected with nothing waiting, as
-/// [`read_of`] reads it, and for a store with no backend; ended at once
-/// by the cloud's refusal of the sync's token, in its words; and ended
-/// past `limit` with the sync's words, as [`read_of`] gives them.
+/// store is read from its source, connected with nothing waiting and its
+/// copy caught up with its object, as [`read_of`] reads it, and for a
+/// store with no backend; ended at once by the cloud's refusal of the
+/// sync's token, in its words; and ended past `limit` with the sync's
+/// words, as [`read_of`] gives them, weir's words of a copy behind among
+/// them.
 pub fn reached(health: &SyncHealth, id: &str, waited: Duration, limit: Duration) -> Wait {
     let SyncHealth::Cloud(cloud) = health else {
         return Wait::Done;
@@ -590,11 +595,31 @@ pub(crate) mod stand_ins {
         Loopback::start(move |_| (status, body.to_string()))
     }
 
+    /// A stand-in of the token endpoint of the job `job`, its n-th ask
+    /// answered with the identity token `<job>-<n>`, so a stand-in cloud
+    /// knows each trade by its job.
+    pub(crate) fn token_endpoint_of(job: &'static str) -> Loopback {
+        let asks = Arc::new(AtomicUsize::new(0));
+        Loopback::start(move |_| {
+            let n = asks.fetch_add(1, Ordering::SeqCst) + 1;
+            (
+                200,
+                json!({ "count": 1, "value": format!("{job}-{n}") }).to_string(),
+            )
+        })
+    }
+
     /// The job whose token URL is `endpoint`'s and whose cloud is
     /// `cloud`'s, of the repository `7`.
     pub(crate) fn standing_in(endpoint: &Loopback, cloud: &Loopback) -> JobSync {
+        standing_in_at(endpoint, cloud.address())
+    }
+
+    /// The job whose token URL is `endpoint`'s and whose cloud is at
+    /// `address`, of the repository `7`.
+    pub(crate) fn standing_in_at(endpoint: &Loopback, address: &str) -> JobSync {
         let url = format!("{}/token?api-version=2.0", endpoint.address());
-        let address = cloud.address().to_string();
+        let address = address.to_string();
         JobSync::reading(move |name| match name {
             GITHUB_ACTIONS => Some("true".into()),
             GITHUB_REPOSITORY_ID => Some("7".into()),
@@ -924,12 +949,26 @@ mod tests {
     // Requirement: A job's command reaches its store before it acts
     // Requirement: A job's write waits until its object takes it
 
-    /// A store's sync, connected or not, with `waiting` events, and no
-    /// failure or refusal.
+    /// A store's sync, connected or not, with `waiting` events, its copy
+    /// caught up with its object at event 3, and no failure or refusal.
     fn sync(connected: bool, waiting: usize) -> weir_resident::health::CloudSync {
         weir_resident::health::CloudSync {
-            connected,
             waiting,
+            ..at(connected, Some(3), 3)
+        }
+    }
+
+    /// A store's sync, connected or not, with nothing waiting, whose
+    /// object's head is `object` as its last pull had it, or none where no
+    /// pull has had its answer, and whose copy holds its events up to
+    /// `copy`, caught up as weir's heads say.
+    fn at(connected: bool, object: Option<i64>, copy: i64) -> weir_resident::health::CloudSync {
+        let heads = weir_resident::health::Heads { object, copy };
+        weir_resident::health::CloudSync {
+            connected,
+            waiting: 0,
+            caught_up: heads.caught_up(),
+            heads,
             last_error: None,
             token_refusal: None,
             push_refusal: None,
@@ -954,7 +993,8 @@ mod tests {
     }
 
     #[test]
-    fn a_store_not_connected_then_connected_with_nothing_waiting_is_read_from_its_source() {
+    fn a_store_not_connected_then_connected_with_nothing_waiting_and_caught_up_is_read_from_its_source(
+    ) {
         let healths = [
             SyncHealth::Cloud(sync(false, 0)),
             SyncHealth::Cloud(sync(false, 0)),
@@ -963,6 +1003,55 @@ mod tests {
         ];
         assert_eq!(walk(&healths, reached), (3, Wait::Done));
         assert_eq!(walk(&[SyncHealth::NoBackend], reached), (0, Wait::Done));
+    }
+
+    #[test]
+    fn a_new_runners_copy_connected_with_nothing_waiting_is_waited_for_until_it_has_caught_up() {
+        let healths = [
+            SyncHealth::Cloud(at(false, None, 0)),
+            SyncHealth::Cloud(at(true, None, 0)),
+            SyncHealth::Cloud(at(true, Some(3), 0)),
+            SyncHealth::Cloud(at(true, Some(3), 2)),
+            SyncHealth::Cloud(at(true, Some(3), 3)),
+        ];
+        assert_eq!(walk(&healths, reached), (4, Wait::Done));
+        let empty = SyncHealth::Cloud(at(true, Some(0), 0));
+        assert_eq!(walk(&[empty], reached), (0, Wait::Done));
+    }
+
+    #[test]
+    fn a_copy_that_has_not_caught_up_past_the_wait_ends_it_in_weirs_words() {
+        let past = WAIT + LOOK_EVERY;
+        let behind = SyncHealth::Cloud(at(true, Some(3), 1));
+        assert_eq!(
+            reached(&behind, "timber_d1", WAIT - LOOK_EVERY, WAIT),
+            Wait::Waiting
+        );
+        let Wait::Ended(said) = reached(&behind, "timber_d1", past, WAIT) else {
+            panic!("the first wait did not end past its limit");
+        };
+        assert_eq!(
+            said,
+            "the copy of the store timber_d1 has not caught up with its object: the object's \
+             head was event 3 when the sync connected, and the copy holds its events up to \
+             event 1, and timber waited 60 seconds for its sync"
+        );
+        let Wait::Ended(said) = reached(
+            &SyncHealth::Cloud(at(true, None, 0)),
+            "timber_d1",
+            past,
+            WAIT,
+        ) else {
+            panic!("the first wait did not end past its limit");
+        };
+        assert!(
+            said.contains("no pull of the sync has had the object's answer"),
+            "{said}"
+        );
+        assert!(
+            !said.contains("absent") && !said.contains("empty"),
+            "{said}"
+        );
     }
 
     #[test]

@@ -111,6 +111,13 @@ passkey-crypto = "=0.1.2"
 ssh-key = { version = "0.6", features = ["ed25519", "getrandom"] }
 tar = "0.4"
 tempfile = "3"
+# LiveStore's socket on the server's side, for the tests' stand-in of the
+# cloud's object, at the version and with the handshake that weir's
+# tokio-tungstenite takes, so a build holds one copy
+# (weir-resident-builds-on-livestore-tokio-and-tokio-tungstenite).
+tungstenite = { version = "0.30", default-features = false, features = [
+  "handshake",
+] }
 # Azul's C2SP checkpoint and RFC 6962's proofs, which RFC 9162 keeps:
 # reads the checkpoint each signed tree head holds, and checks each
 # consistency and inclusion proof of a drive's export against it
@@ -132,27 +139,38 @@ toml_edit = "0.25"
 # and the check that the store's committed Rust is what weir's generator
 # writes from the published schema set the shell pins, with no weir binary
 # and no Node. Both at one
-# revision of weir's main, c85d94c1, the landing of
-# `fix/a-push-that-meets-server-ahead-rebases-and-pushes-again`, whose
-# sync pulls from the store's head, rebases and pushes again where the
-# store's object answers a push that it is ahead, and whose weir-resident
-# opens a store with a sync of the tool's own
+# revision of weir's main, ebe20357, the landing of
+# `fix/main--a-stores-sync-health-says-when-its-copy-has-caught-up`, whose
+# sync health says whether a store's copy has caught up with its object
+# (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up),
+# whose sync pulls from the store's head, rebases and pushes again where
+# the store's object answers a push that it is ahead, and whose
+# weir-resident opens a store with a sync of the tool's own
 # (a-store-syncs-with-the-sync-its-tool-gives).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "c85d94c1c5c51663934381b78efae65daa237460" }
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "c85d94c1c5c51663934381b78efae65daa237460" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
 # weir's one check of an event against the file of its version, which the
 # Rust that weir writes from the published schema set calls, at the revision of weir's
 # other crates (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "c85d94c1c5c51663934381b78efae65daa237460" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
 # the drives whose stores sync, and the host's key the sync's tokens are
 # asked with, at the revision of weir's other crates
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "c85d94c1c5c51663934381b78efae65daa237460" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
 # The halt that ends a store's ask of a sync token, which weir-resident
 # gives a tool's own source of tokens, at the revision of weir's other
 # crates (a-store-syncs-with-the-sync-its-tool-gives).
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "c85d94c1c5c51663934381b78efae65daa237460" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb" }
+# The family's retry crate: exponential backoff with jitter, slept on
+# tokio, as weir-attach's calls to the cloud and every call that sluice
+# makes to a remote take it, at the version weir takes. The workflow
+# identity signer tries a signature again under it
+# (weirs-retry-policy-is-the-familys-backon).
+backon = { version = "1.6", default-features = false, features = [
+  "std",
+  "tokio-sleep",
+] }
 # The tasks a store's opening runs on and their stop, at the version
 # weir-resident takes.
 tokio-util = { version = "0.7", features = ["rt"] }
