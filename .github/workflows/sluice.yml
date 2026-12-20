@@ -156,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [linux-arm64, linux-x64] # the pool's systems
+        system: [linux-arm64, linux-x64, pool-macos-arm64] # the pool's systems
     runs-on: ubuntu-latest
     environment: sluice
     permissions:

@@ -282,11 +282,14 @@ tasks:
     inputs: ['$TIMBER_TOOLS_CACHIX', '$TIMBER_TOOLS_CACHIX_CLI']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/cachix'}
     tags: [check-cachix]
-  # The release's archives, one for each Linux system, `timber` packed
-  # alone as dist/timber-<system>.tar.gz by dist.sh: the binary tier, which
-  # main's gate requires, each on its own system on timber's pool, and no
-  # bolt's gate does
-  # (`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`).
+  # The release's archives, one for each system timber runs on, `timber`
+  # packed alone as dist/timber-<system>.tar.gz by dist.sh: the binary
+  # tier, which main's gate and each bolt's require, each on its own system
+  # on timber's pool, the two Linux ones on its Linux runners and the macOS
+  # one on its Mac, so a bolt's merge builds the same files as a merge into
+  # main
+  # (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`,
+  # `each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`).
   # Each refuses a host of another system. Their inputs are everything a
   # version of timber is made from, and the script: the crates, the
   # schema, the toolchain, the plugins and the flake, which the Boomdrive
@@ -297,9 +300,10 @@ tasks:
   # (root:targets). A machine that proto alone set up runs them, as
   # timber's pool does: of the inputs, .prototools and rust-toolchain.toml
   # are the whole toolchain they build with, the Rust, zig and
-  # cargo-zigbuild that proto installs and the musl targets rustup adds at
-  # the first cargo
-  # (`the-linux-archives-build-with-zig-from-the-trees-pins@abbffdfad5ef`).
+  # cargo-zigbuild that proto installs, the musl targets rustup adds at
+  # the first cargo, and the Mac's own target, which rustup installs with
+  # the toolchain
+  # (`the-linux-archives-build-with-zig-from-the-trees-pins@ec57965d6bd8`).
   # devenv.nix and devenv.lock are among the inputs as the component's
   # paths: a pool runs the tasks with no devenv shell.
   dist-x86_64-linux:
@@ -315,4 +319,11 @@ tasks:
     outputs: ['dist/timber-aarch64-linux.tar.gz']
     tags: [check-binary]
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dist-aarch64-linux'}
+    options: {runFromWorkspaceRoot: true}
+  dist-aarch64-darwin:
+    command: 'sh crates/timber/dist.sh aarch64-darwin'
+    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
+    outputs: ['dist/timber-aarch64-darwin.tar.gz']
+    tags: [check-binary]
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dist-aarch64-darwin'}
     options: {runFromWorkspaceRoot: true}

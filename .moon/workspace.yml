@@ -6,10 +6,11 @@
 #                 run no test and build nothing, the flake's evaluation
 #                 against no store among them: the one tag every branch
 #                 of every boomdrive kit requires (the user, 2026-12-03)
-# And main's gate requires the binary tier, which no bolt's does
-# (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier):
+# And every branch's gate requires the binary tier, main's and each
+# bolt's alike, so a bolt's merge builds the same files as a merge into
+# main (a-bolts-merge-builds-the-same-files-as-a-merge-into-main):
 #   check-binary  the release's archives, cli:dist-<system>, the archives
-#                 that main's gate builds, each on its own system on
+#                 that each gate builds, each on its own system on
 #                 timber's pool; no layer run by hand takes it
 # Each check is tagged with its layer too, which agents and people run by
 # hand and no gate requires:

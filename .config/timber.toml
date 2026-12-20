@@ -1,7 +1,7 @@
 # timber's policy for timber, read by timber at a landed revision: timber
-# and its site as components, timber's two Linux archives and the site's
-# archive, what accepts a version, the site's Worker, and the GitHub
-# release that follows beta
+# and its site as components, timber's archives, the two Linux ones and
+# the macOS one, and the site's archive, what accepts a version, the
+# site's Worker, and the GitHub release that follows beta
 # (openspec/changes/timbers-github-release-follows-its-stable, design.md,
 # decisions 7 and 8, and timbers-github-release-follows-beta, design.md,
 # decision 1), in the form of sluice's .config/timber.toml at
@@ -13,20 +13,26 @@
 # policy, and the policy file profile's test timbers_own_policy_reads
 # holds the tree's timber to it.
 
-# timber: one version for its two archives, each `timber` alone for one
-# Linux system, packed in the `file` ecosystem as their own bytes, so an
-# installer writes the version beside them. They are the names and the
-# form of the Linux assets of every release up to v0.16.1, which
-# timber-action and the site's self-hosting guide download. Its paths are
-# the inputs of the tasks that build the archives: the crates, the schema,
-# the toolchain, the plugins and the flake, which the Boomdrive set takes
-# at a version's tag (`plugins-come-from-the-tools-flake`). So each
+# timber: one version for its three archives, each `timber` alone for one
+# system, the two Linux ones and the macOS one, packed in the `file`
+# ecosystem as their own bytes, so an installer writes the version beside
+# them (`every-family-tool-has-a-command-line-for-each-system-and-a-site@1c08e84c50cd`).
+# They are the names and the form of the assets of every release up to
+# v0.19.0, which timber-action and the site's self-hosting guide
+# download. Its paths are the inputs of the tasks that build the
+# archives: the crates, the schema, the toolchain, the plugins and the
+# flake, which the Boomdrive set takes at a version's tag
+# (`plugins-come-from-the-tools-flake`). So each
 # landing that changes what a version of timber is made from moves its
 # version, and no other landing makes one. The prefix `v` carries on from
 # timber's releases before timber's publish named them.
 [[component]]
 name = "timber"
-outputs = ["timber-x86_64-linux.tar.gz", "timber-aarch64-linux.tar.gz"]
+outputs = [
+  "timber-x86_64-linux.tar.gz",
+  "timber-aarch64-linux.tar.gz",
+  "timber-aarch64-darwin.tar.gz",
+]
 paths = [
   "crates/**",
   "schema/**",
@@ -43,7 +49,7 @@ paths = [
   "nix/**",
 ]
 prefix = "v"
-projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar.gz" = "file" }
+projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar.gz" = "file", "timber-aarch64-darwin.tar.gz" = "file" }
 
 # The site, https://timber.dev: one archive of the pages site:build
 # writes, packed in the `file` ecosystem as its own bytes
@@ -80,6 +86,9 @@ task = "cli:dist-x86_64-linux"
 [build.outputs."timber-aarch64-linux.tar.gz"]
 task = "cli:dist-aarch64-linux"
 
+[build.outputs."timber-aarch64-darwin.tar.gz"]
+task = "cli:dist-aarch64-darwin"
+
 # The site's archive, which main's gate builds on the pool's linux-x64 as
 # the archives are, so the publish takes its cache entry: timber's policy
 # names no component setup a publish could build it under.
@@ -93,7 +102,12 @@ task = "site:release"
 [signers.forge]
 workflow = "https://github.com/boomdrivedev/timber/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
-checks = ["cli:dist-x86_64-linux", "cli:dist-aarch64-linux", "site:release"]
+checks = [
+  "cli:dist-x86_64-linux",
+  "cli:dist-aarch64-linux",
+  "cli:dist-aarch64-darwin",
+  "site:release",
+]
 
 # main's timber job, the workflow identity of .github/workflows/timber.yml
 # on main, which publishes each landing and follows it, and applies each
@@ -124,6 +138,9 @@ require = [
   { kind = "verdict", check = "cli:dist-aarch64-linux", signers = [
     "forge",
   ] },
+  { kind = "verdict", check = "cli:dist-aarch64-darwin", signers = [
+    "forge",
+  ] },
   { kind = "verdict", check = "site:release", signers = [
     "forge",
   ] },
@@ -133,7 +150,7 @@ require = [
 # version to have its GitHub release: "Why don't we just fucking publish a
 # release for each beta? I don't get why it has to go to stable"
 # (2026-12-18). Each version that beta takes is released by the tag of the
-# landed commit, with the two archives that main's gate built as its
+# landed commit, with the three archives that main's gate built as its
 # assets, applied by a GitHub Actions job. This departs from
 # `timbers-own-github-release-follows-its-stable@839a27c286cc`, as the
 # person ruled the channel this file's choice and no rule
@@ -149,6 +166,7 @@ runs = { ci = "github-actions" }
 target.github_release = { credential = "timber-releases", assets = [
   "timber-x86_64-linux.tar.gz",
   "timber-aarch64-linux.tar.gz",
+  "timber-aarch64-darwin.tar.gz",
 ] }
 
 # The site's Worker, timber-site, in production's Cloudflare account,

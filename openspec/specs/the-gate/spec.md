@@ -27,7 +27,7 @@ name the tasks and the folder (core.25).
 #### Scenario: The tree as it is
 
 - **WHEN** `root:targets` reads the tree
-- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, each by-hand task of `cli`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
+- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, each by-hand task of `cli`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
 
 ### Requirement: Each crate's tests build into two programs
 
@@ -219,13 +219,13 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 - **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate named `option-ext` under MPL-2.0, and over one whose crate takes a crate of another name under MPL-2.0
 - **THEN** cargo-deny passes the first, and fails the second naming MPL-2.0
 
-### Requirement: Every gate requires the static and fast layers, and main's adds the archives
+### Requirement: Every gate requires the static and fast layers and the archives
 
-timber's `.config/sluice.toml` SHALL require `#check-static` and
-`#check-fast` of `bolt/*`, and of `main` those two and each Linux
-archive's `cli:dist-<system>`. No gate SHALL require `#check-tools` or a
+timber's `.config/sluice.toml` SHALL require of `bolt/*` and of `main`
+`#check-static`, `#check-fast` and each output's task, and of `main`
+`nix:build` too. No gate SHALL require `#check-tools` or a
 live check's tag, which agents and people run by hand
-(`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`).
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 The tasks tagged `check-static` SHALL be the tree's format, lint and
 typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 `check-fast` too (core.25).
@@ -233,7 +233,7 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static` and `#check-fast` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `site:release` and `nix:build` and nothing else
 
 #### Scenario: The static checks
 

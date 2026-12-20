@@ -27,7 +27,7 @@ task is missing or reads outside its component's paths.
 #### Scenario: timber reads its own policy
 
 - **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
-- **THEN** nothing of it is unreadable, and it declares `timber` with its two outputs and their tasks, `site` with `site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow]`
+- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow]`
 
 #### Scenario: A task that moon lacks
 
@@ -49,15 +49,15 @@ task is missing or reads outside its component's paths.
 - **WHEN** `[build.outputs."site.tar.gz"]` names `task = "site:build"`
 - **THEN** `root:release` fails, naming `site.tar.gz`, `site:build` and `site:release`
 
-### Requirement: Each Linux archive is built on its own system
+### Requirement: Each archive is built on its own system
 
-`cli:dist-<system>` SHALL build `timber` with `cargo zigbuild`,
-`--release --locked`, for its system's musl target, in a target folder
-of its own, and pack it alone into `timber-<system>.tar.gz` as the
-task's output. Each task SHALL refuse to run on another system, naming
-both, and pack nothing. Each SHALL fail unless the binary prints its
-revision line and asks for no program interpreter
-(`a-timber-release-runs-on-a-runner-with-no-nix@333abd580bb6`).
+`cli:dist-<system>`, for `x86_64-linux`, `aarch64-linux` and
+`aarch64-darwin`, SHALL build `timber` with `cargo zigbuild --release
+--locked` for its system's target in a target folder of its own, and
+pack it alone into `timber-<system>.tar.gz`. Each SHALL refuse another
+system, naming both, and pack nothing. Each SHALL fail unless the binary
+prints its revision line and, on Linux, asks for no program interpreter,
+or, on macOS, links no library outside `/usr/lib` and `/System`.
 
 #### Scenario: Another system
 
@@ -69,30 +69,50 @@ revision line and asks for no program interpreter
 - **WHEN** `cli:dist-x86_64-linux` runs on an `x86_64` Linux runner that proto alone set up from `.prototools`
 - **THEN** `timber-x86_64-linux.tar.gz` holds `timber` alone, which asks for no program interpreter and whose `timber --version` begins `timber revision ` and the checkout's HEAD
 
-### Requirement: Main's gate requires the archives, built on the pool
+#### Scenario: The macOS archive
 
-`main` SHALL require `#check-static` on `macos-arm64`, each
-`cli:dist-<system>` on its own system, `linux-x64` or `linux-arm64`,
-and `site:release` on `linux-x64`, which only the pool `forge` has
-runners for. deneb's signer SHALL claim `macos-arm64` alone, so no
-archive is built on deneb. A bolt's gate SHALL require none of the
-archives' tasks
-(`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`).
+- **WHEN** `cli:dist-aarch64-darwin` runs on an Apple-silicon Mac
+- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, and whose `timber --version` begins `timber revision ` and the checkout's HEAD
+
+#### Scenario: A macOS binary that links a library of Nix
+
+- **WHEN** the `timber` that `cli:dist-aarch64-darwin` built links a library under `/nix/store`
+- **THEN** it exits non-zero, naming the library, and packs nothing
+
+### Requirement: Every gate requires the archives, built on the pool
+
+`main` and `bolt/*` SHALL each require `#check-static` on `macos-arm64`,
+each `cli:dist-<system>` on its own system, `linux-x64`, `linux-arm64`
+or the pool's Mac `pool-macos-arm64`, and `site:release` on
+`linux-x64`, which only the pool `forge` has runners for, so a bolt's
+merge builds the same files as a merge into main. deneb's signer SHALL
+claim `macos-arm64` alone, so no archive is built on deneb
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`).
 
 #### Scenario: The policy
 
 - **WHEN** `root:release` reads `.config/sluice.toml`
-- **THEN** `main` requires each output's task, `site:release` among them, on a system that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim, and `bolt/*` requires none of them
+- **THEN** `main` and `bolt/*` each require each output's task, `site:release` among them, on the same system, one that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim
 
 #### Scenario: A dist task deneb could take
 
 - **WHEN** `[signers.sessions]` claims every system
 - **THEN** `root:release` fails, naming `sessions` and `linux-x64`
 
-#### Scenario: A bolt's gate that builds the archives
+#### Scenario: The macOS archive on deneb's system
 
-- **WHEN** `[branches."bolt/*"]` requires `cli:dist-x86_64-linux`
-- **THEN** `root:release` fails, naming `bolt/*` and `cli:dist-x86_64-linux`
+- **WHEN** `[branches.main.systems_for]` runs `cli:dist-aarch64-darwin` on `macos-arm64`
+- **THEN** `root:release` fails, naming `cli:dist-aarch64-darwin`, `macos-arm64` and `pool-macos-arm64`
+
+#### Scenario: A bolt's gate that builds no macOS archive
+
+- **WHEN** `[branches."bolt/*"]` does not require `cli:dist-aarch64-darwin`
+- **THEN** `root:release` fails, naming `bolt/*`, `cli:dist-aarch64-darwin` and `timber-aarch64-darwin.tar.gz`
+
+#### Scenario: A bolt's archive on another system than main's
+
+- **WHEN** `[branches."bolt/*".systems_for]` runs `cli:dist-x86_64-linux` on `macos-arm64`
+- **THEN** `root:release` fails, naming `bolt/*`, `cli:dist-x86_64-linux`, `macos-arm64` and `linux-x64`
 
 ### Requirement: A version is accepted on the pool's verdicts of the archives
 
@@ -148,7 +168,7 @@ in progress cancelled.
 
 `.config/timber.toml` SHALL declare the installation `github` of
 `timber`: it follows `beta`, GitHub Actions applies it, and its target
-is `github_release`, with the credential `timber-releases` and the two
+is `github_release`, with the credential `timber-releases` and the three
 archives as its assets. So each version that `beta` takes has its
 GitHub release: the tag of the landed commit, with the archives that
 main's gate built. `stable` SHALL stay as timber gives it.
@@ -218,7 +238,7 @@ A step that runs timber by hand is no such push
 - **WHEN** the push ran timber 0.18.0 through `timber-action/push@v1`, the `publish` job runs timber v0.16.1, and the publish renders no cache entry of `timber-x86_64-linux.tar.gz`'s build from the store
 - **THEN** the publish refuses the version whole, naming the output and its build, and claims, packs and names nothing (`a-version-with-one-refused-artifact-is-refused-whole@9f2e272be4b5`; the conformance case "an entry missing from the store")
 
-### Requirement: The Linux archives link with the tree's zig
+### Requirement: The archives link with the tree's zig
 
 `cli:dist-<system>` SHALL compile the C code of timber's crates and link
 the binary with the zig and cargo-zigbuild that `.prototools` pins, on
