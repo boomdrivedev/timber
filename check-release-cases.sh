@@ -140,6 +140,14 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not sessions and linux-x64: $out" \
   says "$out" "release: sessions claims linux-x64, so deneb could build cli:dist-x86_64-linux"
 
+named="The macOS archive on deneb's system"
+fresh
+edit .config/sluice.toml '{ sub(/^"cli:dist-aarch64-darwin" = \["pool-macos-arm64"\]$/, "\"cli:dist-aarch64-darwin\" = [\"macos-arm64\"]"); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not cli:dist-aarch64-darwin and pool-macos-arm64: $out" \
+  says "$out" "release: main: runs cli:dist-aarch64-darwin on macos-arm64, where it runs on pool-macos-arm64"
+
 named="A bolt's gate that builds the archives"
 fresh
 edit .config/sluice.toml '

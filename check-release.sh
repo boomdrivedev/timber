@@ -17,9 +17,10 @@
 #   input of that task among its component's paths; and [version] keeps
 #   the major version, `breaking_always_bump_major = false`;
 # - main's gate requires #check-static on macos-arm64 and each archive's
-#   task on its own system, which only the pool has a runner for and
-#   deneb's signer does not claim; no bolt's gate requires them
-#   (`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`);
+#   task on its own system, the two Linux ones and the pool's Mac,
+#   pool-macos-arm64, which only the pool has a runner for and deneb's
+#   signer does not claim; no bolt's gate requires them
+#   (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
 #   and main requires nix:build on macos-arm64, which the pool has no
 #   runner for, so deneb builds the flake;
 # - the pool's run job pushes each build's cache entry as the
@@ -148,6 +149,7 @@ fi
 # The outputs: each `<component> <output> <task> <system>`.
 outputs='timber timber-x86_64-linux.tar.gz cli:dist-x86_64-linux linux-x64
 timber timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64
+timber timber-aarch64-darwin.tar.gz cli:dist-aarch64-darwin pool-macos-arm64
 site site.tar.gz site:release linux-x64'
 
 # The components: timber, prefix v, and its site, prefix site-v

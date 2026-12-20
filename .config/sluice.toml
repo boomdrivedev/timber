@@ -3,8 +3,8 @@
 # the tasks tagged check-static, each project's format, lint and
 # typecheck, and those tagged check-fast, each crate's unit and seam tests
 # and the tree's fast checks, for the projects a candidate affects; main's
-# gate adds the binary tier, the release's Linux archives, each built on
-# its own system on timber's pool
+# gate adds the binary tier, the release's archives, the two Linux ones and
+# the macOS one, each built on its own system on timber's pool
 # (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
 # The slow tests stay out of every gate of a boomdrive kit: the user,
 # 2026-12-03, through afterthought-design and boomdrive-design: "We still
@@ -21,12 +21,16 @@
 runner = "moon"
 toolchain = ["devenv", "print-dev-env"]
 
-# The systems a run says it ran on. deneb is macos-arm64, and its signer
-# claims that alone, so no archive is built on deneb, which builds no
-# Linux binary and whose processor the sessions keep. The two Linux
-# systems are the pool's.
+# The systems a run says it ran on, as sluice's own policy names them.
+# The two macOS names are of one operating system and one architecture.
+# A host is the first name, by name, of its own: deneb is macos-arm64, and
+# its signer claims that alone, so no archive is built on deneb, which
+# builds no Linux binary and whose processor the sessions keep.
+# pool-macos-arm64 names the pool's Mac, and the two Linux systems are the
+# pool's too.
 [systems]
 macos-arm64 = { os = "macos", arch = "aarch64" }
+pool-macos-arm64 = { os = "macos", arch = "aarch64" }
 linux-x64 = { os = "linux", arch = "x86_64" }
 linux-arm64 = { os = "linux", arch = "aarch64" }
 
@@ -45,21 +49,25 @@ systems = ["macos-arm64"]
 [signers.forge]
 github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 
-# The pool that builds the archives, each on GitHub's Linux runner of its
-# system; boomdrivedev/timber is public, so the runners cost nothing. Its
-# run job pushes each build's cache entry to timber's store
+# The pool that builds the archives, each on GitHub's runner of its
+# system, the Linux ones on GitHub's Linux runners and the macOS one on its
+# arm64 macOS image; boomdrivedev/timber is public, so the runners cost
+# nothing. Its Mac is pool-macos-arm64, never macos-arm64, so the pool
+# takes none of the runs that main's and each bolt's systems name. Its run
+# job pushes each build's cache entry to timber's store
 # (.github/workflows/sluice.yml).
 [pools.forge]
 github = { workflow = ".github/workflows/sluice.yml" }
 signer = "forge"
-runners = { linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
+runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
 
 # A bolt's gate requires check-static and check-fast, and runs no binary
 # tier
 # (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
 # It counts the runs deneb signs and the pool's, as main does, and both
 # layers run on deneb: the bolt names macos-arm64, which the pool has no
-# runner for, so the pool takes none of its runs. The pool's jobs carry
+# runner for (its Mac is pool-macos-arm64), so the pool takes none of its
+# runs. The pool's jobs carry
 # none of the lint tools the shell gives, and no pool's setup installs Nix
 # (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d).
 [branches."bolt/*"]
@@ -74,11 +82,12 @@ trust = ["sessions", "forge"]
 
 # main counts the runs deneb signs and the pool's. #check-static and
 # #check-fast run on deneb, and each archive on its own system on the
-# pool, the site's archive on linux-x64, whose verdicts of them timber's
-# publish takes. nix:build builds the flake's default package and holds
-# its binary to the commit, on deneb: main's system is macos-arm64, which
-# the pool has no runner for, so the check stays on the hosts, where Nix
-# is. [place] would say so by name, `"nix:build" = ["hosts"]`
+# pool, the macOS one on pool-macos-arm64 and the site's archive on
+# linux-x64, whose verdicts of them timber's publish takes. nix:build
+# builds the flake's default package and holds its binary to the commit,
+# on deneb: main's system is macos-arm64, which the pool has no runner for
+# (its Mac is pool-macos-arm64), so the check stays on the hosts, where
+# Nix is. [place] would say so by name, `"nix:build" = ["hosts"]`
 # (a-policy-lists-where-a-check-may-run), and deneb's sluice 0.133.0
 # refuses the table; it is written once deneb's sluice reads it. The
 # flake's Linux build comes with timber's nix_cache installation.
@@ -88,6 +97,7 @@ required = [
   "#check-fast",
   "cli:dist-x86_64-linux",
   "cli:dist-aarch64-linux",
+  "cli:dist-aarch64-darwin",
   "site:release",
   "nix:build",
 ]
@@ -106,4 +116,5 @@ reviews = 0
 [branches.main.systems_for]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]
+"cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
 "site:release" = ["linux-x64"]
