@@ -79,20 +79,20 @@ or, on macOS, links no library outside `/usr/lib` and `/System`.
 - **WHEN** the `timber` that `cli:dist-aarch64-darwin` built links a library under `/nix/store`
 - **THEN** it exits non-zero, naming the library, and packs nothing
 
-### Requirement: Main's gate requires the archives, built on the pool
+### Requirement: Every gate requires the archives, built on the pool
 
-`main` SHALL require `#check-static` on `macos-arm64`, each
-`cli:dist-<system>` on its own system, `linux-x64`, `linux-arm64` or
-the pool's Mac `pool-macos-arm64`, and `site:release` on `linux-x64`,
-which only the pool `forge` has runners for. deneb's signer SHALL claim
-`macos-arm64` alone, so no archive is built on deneb. A bolt's gate
-SHALL require none of the archives' tasks
-(`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`).
+`main` and `bolt/*` SHALL each require `#check-static` on `macos-arm64`,
+each `cli:dist-<system>` on its own system, `linux-x64`, `linux-arm64`
+or the pool's Mac `pool-macos-arm64`, and `site:release` on
+`linux-x64`, which only the pool `forge` has runners for, so a bolt's
+merge builds the same files as a merge into main. deneb's signer SHALL
+claim `macos-arm64` alone, so no archive is built on deneb
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`).
 
 #### Scenario: The policy
 
 - **WHEN** `root:release` reads `.config/sluice.toml`
-- **THEN** `main` requires each output's task, `site:release` among them, on a system that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim, and `bolt/*` requires none of them
+- **THEN** `main` and `bolt/*` each require each output's task, `site:release` among them, on the same system, one that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim
 
 #### Scenario: A dist task deneb could take
 
@@ -104,10 +104,15 @@ SHALL require none of the archives' tasks
 - **WHEN** `[branches.main.systems_for]` runs `cli:dist-aarch64-darwin` on `macos-arm64`
 - **THEN** `root:release` fails, naming `cli:dist-aarch64-darwin`, `macos-arm64` and `pool-macos-arm64`
 
-#### Scenario: A bolt's gate that builds the archives
+#### Scenario: A bolt's gate that builds no macOS archive
 
-- **WHEN** `[branches."bolt/*"]` requires `cli:dist-x86_64-linux`
-- **THEN** `root:release` fails, naming `bolt/*` and `cli:dist-x86_64-linux`
+- **WHEN** `[branches."bolt/*"]` does not require `cli:dist-aarch64-darwin`
+- **THEN** `root:release` fails, naming `bolt/*`, `cli:dist-aarch64-darwin` and `timber-aarch64-darwin.tar.gz`
+
+#### Scenario: A bolt's archive on another system than main's
+
+- **WHEN** `[branches."bolt/*".systems_for]` runs `cli:dist-x86_64-linux` on `macos-arm64`
+- **THEN** `root:release` fails, naming `bolt/*`, `cli:dist-x86_64-linux`, `macos-arm64` and `linux-x64`
 
 ### Requirement: A version is accepted on the pool's verdicts of the archives
 

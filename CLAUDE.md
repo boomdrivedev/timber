@@ -71,26 +71,28 @@ Run a repository tool through the shell per command,
 `devenv shell -- <command>`.
 
 Every branch's gate requires `check-static` and `check-fast`, for the
-projects a candidate affects. Main's gate adds the archives,
-`check-binary`, each built on its own system on timber's pool, the two
-Linux ones on its Linux runners and the macOS one on its Mac, the
-site's archive `site:release` on the pool, and the flake, `nix:build`, on
-deneb. Run the gate's layers before a submit with `sluice exec`, outside
-the devenv shell, whose sluice is older than the host's. The slow layers,
-`check-tools` and each live check's tag, are run by hand.
+projects a candidate affects, and the archives, `check-binary`, each
+built on its own system on timber's pool, the two Linux ones on its
+Linux runners and the macOS one on its Mac, and the site's archive
+`site:release` on the pool, so a bolt's merge builds the same files as a
+merge into main (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
+Main's gate adds the flake, `nix:build`, on deneb. Run the gate's layers
+before a submit with `sluice exec`, outside the devenv shell, whose
+sluice is older than the host's. The slow layers, `check-tools` and each
+live check's tag, are run by hand.
 
 | layer | what | about |
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `moon run ':#check-static'` | the gate |
 | `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | the gate, about two minutes |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | by hand |
-| `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | main's gate, on the pool |
+| `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | every gate, on the pool |
 | `check-flake` | the flake's `default` package built, and its binary held to the commit: `moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
 
 ## The site
 
 `site/` is the Starlight site at https://timber.dev, the component `site`
-of timber's policy: main's gate builds its archive, and timber's apply
+of timber's policy: every gate builds its archive, and timber's apply
 deploys each version `beta` takes to the Worker `timber-site` through
 `cloudflare_workers`, in `.github/workflows/timber.yml`. `site/README.md`
 says where its pages and diagram live.

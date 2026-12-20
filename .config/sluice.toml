@@ -2,10 +2,13 @@
 # checks moon tags, in timber's devenv shell. Every branch's gate requires
 # the tasks tagged check-static, each project's format, lint and
 # typecheck, and those tagged check-fast, each crate's unit and seam tests
-# and the tree's fast checks, for the projects a candidate affects; main's
-# gate adds the binary tier, the release's archives, the two Linux ones and
-# the macOS one, each built on its own system on timber's pool
-# (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
+# and the tree's fast checks, for the projects a candidate affects; and
+# every output task, the release's archives, the two Linux ones and the
+# macOS one, and the site's archive, each built on its own system on
+# timber's pool, so a bolt's merge builds the same files as a merge into
+# main; main's gate adds the flake's build, nix:build, on deneb
+# (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908,
+# a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787).
 # The slow tests stay out of every gate of a boomdrive kit: the user,
 # 2026-12-03, through afterthought-design and boomdrive-design: "We still
 # want Crew, Flume, and Sluice running but we do not want the slow tests
@@ -61,17 +64,27 @@ github = { workflow = ".github/workflows/sluice.yml" }
 signer = "forge"
 runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
 
-# A bolt's gate requires check-static and check-fast, and runs no binary
-# tier
-# (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
-# It counts the runs deneb signs and the pool's, as main does, and both
-# layers run on deneb: the bolt names macos-arm64, which the pool has no
-# runner for (its Mac is pool-macos-arm64), so the pool takes none of its
-# runs. The pool's jobs carry
-# none of the lint tools the shell gives, and no pool's setup installs Nix
+# A bolt's gate requires check-static and check-fast, and every output
+# task main's gate requires, each archive's and the site's, each on the
+# system main runs it on, so a bolt's merge builds the same files as a
+# merge into main and each version of a bolt can be installed or deployed
+# (a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787,
+# each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
+# It counts the runs deneb signs and the pool's, as main does. Both layers
+# run on deneb: the bolt names macos-arm64, which the pool has no runner
+# for (its Mac is pool-macos-arm64), so the pool takes only the output
+# tasks, each on its own system. The pool's jobs carry none of the lint
+# tools the shell gives, and no pool's setup installs Nix
 # (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d).
 [branches."bolt/*"]
-required = ["#check-static", "#check-fast"]
+required = [
+  "#check-static",
+  "#check-fast",
+  "cli:dist-x86_64-linux",
+  "cli:dist-aarch64-linux",
+  "cli:dist-aarch64-darwin",
+  "site:release",
+]
 systems = ["macos-arm64"]
 parallel = 2
 batch = false
@@ -79,6 +92,14 @@ flaky = "fail"
 timeout = "20m"
 remote = "origin"
 trust = ["sessions", "forge"]
+
+# Each output task on the system main runs it on, which only the pool has
+# runners for.
+[branches."bolt/*".systems_for]
+"cli:dist-x86_64-linux" = ["linux-x64"]
+"cli:dist-aarch64-linux" = ["linux-arm64"]
+"cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
+"site:release" = ["linux-x64"]
 
 # main counts the runs deneb signs and the pool's. #check-static and
 # #check-fast run on deneb, and each archive on its own system on the
