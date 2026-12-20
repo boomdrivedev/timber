@@ -15,7 +15,7 @@ use p256::ecdsa::{Signature as EcdsaSignature, VerifyingKey};
 use p256::pkcs8::DecodePublicKey;
 use serde_json::json;
 use timber::profiles::signer::host_key::pae;
-use timber::profiles::signer::workflow::{Job, Workflow};
+use timber::profiles::signer::workflow::{Job, Retry, Workflow};
 use timber_seams::{
     Claim, ClaimKind, Digest, Envelope, Revision, SeamError, SeamResult, Signer, SignerId, IN_TOTO,
 };
@@ -40,6 +40,11 @@ fn main() -> SignerId {
 /// job's ID token.
 fn bound(stand_in: &StandIn) -> Workflow {
     Workflow::new(main(), stand_in.instance()).asking(stand_in.job())
+}
+
+/// A test's retry policy: three tries, ten milliseconds apart.
+fn three_tries() -> Retry {
+    Retry::fixed(3, Duration::from_millis(10))
 }
 
 /// The one signature's certificate, as DER, from its material.
@@ -150,7 +155,9 @@ fn a_job_with_no_id_token_permission_is_absent_naming_the_identity() {
 fn no_log_at_its_address_is_unreadable_naming_the_log() {
     let stand_in = StandIn::start();
     let log = format!("http://127.0.0.1:{}", ports::unanswered());
-    let signer = Workflow::new(main(), stand_in.instance_with_log_at(&log)).asking(stand_in.job());
+    let signer = Workflow::new(main(), stand_in.instance_with_log_at(&log))
+        .asking(stand_in.job())
+        .retrying(three_tries());
     let answer = signer.sign(&provenance("published"), &main());
     let Err(SeamError::Unreadable(u)) = answer else {
         panic!("a log nothing listens at answered {answer:?}")
@@ -158,6 +165,85 @@ fn no_log_at_its_address_is_unreadable_naming_the_log() {
     assert_eq!(u.what, format!("the log at {log}"));
     let said = u.said.unwrap_or_default().to_lowercase();
     assert!(said.contains("connect"), "{said}");
+    assert_eq!(
+        stand_in.asked(),
+        [
+            "/token",
+            "/api/v2/signingCert",
+            "/api/v2/signingCert",
+            "/api/v2/signingCert"
+        ],
+        "each try is a signature of its own, with the one ID token"
+    );
+}
+
+// Requirement: A signature whose service is unreached or busy is made again
+
+#[test]
+fn a_busy_log_is_tried_again_and_the_claim_signed_at_the_try_it_takes() {
+    let stand_in = StandIn::start();
+    stand_in.log_answering(&[503, 504]);
+    let signer = bound(&stand_in).retrying(three_tries());
+    let claim = provenance("published");
+    let envelope = signer.sign(&claim, &main()).unwrap();
+    assert_eq!(Claim::from_envelope(&envelope), Some(claim));
+    let material = envelope.sole().unwrap().material.clone().unwrap();
+    assert_eq!(
+        material["tlogEntries"].as_array().map(Vec::len),
+        Some(1),
+        "{material}"
+    );
+    assert_eq!(
+        stand_in.asked(),
+        [
+            "/token",
+            "/api/v2/signingCert",
+            "/api/v1/log/entries",
+            "/api/v2/signingCert",
+            "/api/v1/log/entries",
+            "/api/v2/signingCert",
+            "/api/v1/log/entries",
+        ]
+    );
+    assert_eq!(stand_in.tokens(), 1);
+}
+
+#[test]
+fn a_log_busy_past_the_last_try_is_unreadable_naming_the_log() {
+    let stand_in = StandIn::start();
+    stand_in.log_answering(&[503, 503, 503]);
+    let answer = bound(&stand_in)
+        .retrying(three_tries())
+        .sign(&provenance("published"), &main());
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("a log busy at every try answered {answer:?}")
+    };
+    assert_eq!(u.what, format!("the log at {}", stand_in.address));
+    assert!(u.said.unwrap_or_default().contains("503"));
+    let logged = stand_in
+        .asked()
+        .iter()
+        .filter(|path| *path == "/api/v1/log/entries")
+        .count();
+    assert_eq!(logged, 3);
+}
+
+#[test]
+fn a_log_that_refuses_the_entry_is_not_tried_again() {
+    let stand_in = StandIn::start();
+    stand_in.log_answering(&[409]);
+    let answer = bound(&stand_in)
+        .retrying(three_tries())
+        .sign(&provenance("published"), &main());
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("a log that refused the entry answered {answer:?}")
+    };
+    assert_eq!(u.what, format!("the log at {}", stand_in.address));
+    assert!(u.said.unwrap_or_default().contains("409"));
+    assert_eq!(
+        stand_in.asked(),
+        ["/token", "/api/v2/signingCert", "/api/v1/log/entries"]
+    );
 }
 
 #[test]

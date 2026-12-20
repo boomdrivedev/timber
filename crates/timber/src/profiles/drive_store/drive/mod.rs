@@ -12,6 +12,8 @@ pub use timber_verify::events;
 pub mod alone;
 pub mod client;
 #[cfg(test)]
+mod cloud;
+#[cfg(test)]
 mod conformance;
 pub mod job;
 pub mod live;

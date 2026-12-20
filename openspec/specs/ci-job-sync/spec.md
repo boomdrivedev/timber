@@ -116,11 +116,11 @@ as a command that opens a store alone waits.
 ### Requirement: A job's command reaches its store before it acts
 
 In a job, a command SHALL wait up to 60 seconds for its drive's store to
-be read from its source before its first act on it. `publish`,
-`rebuild`, `promote`, `follow`, `apply` and `policy` SHALL wait so
-before they read or write anything else. The cloud's refusal of the
-trade SHALL end the wait at once. A wait that ends so, or runs out,
-SHALL be unreadable naming the store with the sync's words.
+be read from its source, its copy caught up, before its first act on it:
+`publish`, `rebuild`, `promote`, `follow`, `apply` and `policy` before
+they read or write anything else. The cloud's refusal of the trade SHALL
+end the wait at once. A wait that ends so, or runs out, SHALL be
+unreadable naming the store with the sync's words, never absent.
 
 #### Scenario: The cloud refuses a job's publish
 
@@ -129,8 +129,13 @@ SHALL be unreadable naming the store with the sync's words.
 
 #### Scenario: A read on a new runner
 
-- **WHEN** in a job, the chain of `beta` is read from a new store `timber_d1` whose sync is not connected at the read, and connects with nothing waiting within the wait
-- **THEN** the chain is answered as read from the source, and not as never read
+- **WHEN** in a job, a first job moved `beta` in `timber_d1`, and a second job on a new runner reads the chain of `beta` from its new store `timber_d1`, whose sync connects with nothing waiting before its first pull has had the object's answer, and whose copy takes the move within the wait
+- **THEN** the chain is answered as read from the source once the copy has caught up, holding the first job's move, and never absent or empty before it
+
+#### Scenario: A new runner's copy still behind past the wait
+
+- **WHEN** in a job, a first job moved `beta` in `timber_d1`, and a second job's new store `timber_d1` connects with nothing waiting and its first pull has no answer for the whole wait
+- **THEN** the read of `beta` is unreadable naming `timber_d1` and saying that its copy has not caught up with its object, and never absent
 
 ### Requirement: A job's write waits until its object takes it
 

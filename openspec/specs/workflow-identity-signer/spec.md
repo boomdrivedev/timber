@@ -104,12 +104,38 @@ no ID token, and SHALL reach nothing (79).
 Where the job's token endpoint, the certificate authority or the log
 cannot be reached, or answers with a failure of its own, sign SHALL
 answer unreadable naming which and carrying its words, never absent and
-never refused, within seconds, and nothing SHALL be signed (58, 59).
+never refused, once its last try ends, and nothing SHALL be signed (58,
+59).
 
 #### Scenario: No log at its address
 
 - **WHEN** the bound instance's log is a loopback port nothing listens on, and the profile signs a claim
-- **THEN** the answer is unreadable within ten seconds, naming the log and carrying the client's words for the failed connection
+- **THEN** the answer is unreadable once its last try ends, naming the log and carrying the client's words for the failed connection, and each try asked a certificate of its own with the one ID token
+
+### Requirement: A signature whose service is unreached or busy is made again
+
+Where the certificate authority, the log or the timestamp authority
+cannot be reached, does not answer within five seconds, or answers 429,
+502, 503 or 504, sign SHALL make the whole signature again, a key, a
+certificate and an entry of its own, with the one ID token, on the
+family's backoff: five tries at most, the waits from one second, twice
+as long after each, thirty seconds in all. Any other answer of a service
+SHALL NOT be tried again.
+
+#### Scenario: A busy log
+
+- **WHEN** the bound instance's log answers 503 to the first upload and 504 to the second, and takes the third, and the profile signs a claim
+- **THEN** the claim is signed with the third try's certificate and the log's one entry, and the job's ID token was asked once
+
+#### Scenario: A log busy at every try
+
+- **WHEN** the bound instance's log answers 503 to every upload, and the profile signs a claim
+- **THEN** the answer is unreadable naming the log and carrying its 503, once the last try ends
+
+#### Scenario: A log that refuses the entry
+
+- **WHEN** the bound instance's log answers 409 to the upload, and the profile signs a claim
+- **THEN** the answer is unreadable naming the log and carrying its 409, and the log was asked once
 
 ### Requirement: verify reaches no service
 

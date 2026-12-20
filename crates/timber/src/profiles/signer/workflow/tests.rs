@@ -63,3 +63,57 @@ fn a_job_that_gives_no_token_url_names_the_setting_and_reaches_nothing() {
          GitHub Actions or in a job without the id-token: write permission"
     );
 }
+
+// Requirement: A signature whose service is unreached or busy is made again
+
+/// A failure of a service's client to reach it.
+fn unreached() -> Box<dyn std::error::Error + Send + Sync> {
+    Box::new(std::io::Error::other("operation timed out"))
+}
+
+#[test]
+fn a_service_unreached_or_busy_is_tried_again_and_a_refusal_is_not() {
+    use sigstore_sign::{fulcio, rekor, tsa, Error};
+    assert!(tried_again(&Error::Rekor(rekor::Error::Transport(
+        unreached()
+    ))));
+    assert!(tried_again(&Error::Fulcio(fulcio::Error::Transport(
+        unreached()
+    ))));
+    assert!(tried_again(&Error::Tsa(tsa::Error::Transport(unreached()))));
+    for status in [429, 502, 503, 504] {
+        let message = String::new();
+        assert!(tried_again(&Error::Rekor(rekor::Error::Status {
+            status,
+            message: message.clone()
+        })));
+        assert!(tried_again(&Error::Fulcio(fulcio::Error::Status {
+            status,
+            message: message.clone()
+        })));
+        assert!(tried_again(&Error::Tsa(tsa::Error::Status {
+            status,
+            message
+        })));
+    }
+    for status in [400, 401, 403, 409, 422, 500] {
+        let message = String::new();
+        assert!(
+            !tried_again(&Error::Rekor(rekor::Error::Status {
+                status,
+                message: message.clone()
+            })),
+            "the log's {status} was tried again"
+        );
+        assert!(
+            !tried_again(&Error::Fulcio(fulcio::Error::Status { status, message })),
+            "the certificate authority's {status} was tried again"
+        );
+    }
+    assert!(!tried_again(&Error::Rekor(rekor::Error::InvalidResponse(
+        "no entry".into()
+    ))));
+    assert!(!tried_again(&Error::Fulcio(
+        fulcio::Error::InvalidResponse("no certificate".into())
+    )));
+}

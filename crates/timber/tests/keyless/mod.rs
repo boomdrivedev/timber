@@ -112,6 +112,9 @@ struct State {
     asked: Vec<String>,
     tokens: usize,
     leaves: Vec<[u8; 32]>,
+    /// The statuses the log answers its next uploads with, in order,
+    /// each with no entry, before it logs one again.
+    log_answers: Vec<u16>,
 }
 
 /// The keys the stand-in made when it started.
@@ -453,6 +456,7 @@ impl StandIn {
             asked: Vec::new(),
             tokens: 0,
             leaves: Vec::new(),
+            log_answers: Vec::new(),
         }));
         let done = Arc::new(AtomicBool::new(false));
         let serving = {
@@ -589,6 +593,12 @@ impl StandIn {
     /// How many ID tokens the job handed.
     pub fn tokens(&self) -> usize {
         self.state.lock().unwrap().tokens
+    }
+
+    /// The log answers its next uploads with `statuses`, in order, each
+    /// with no entry, and logs the one after them.
+    pub fn log_answering(&self, statuses: &[u16]) {
+        self.state.lock().unwrap().log_answers = statuses.to_vec();
     }
 }
 
@@ -730,7 +740,19 @@ fn answer(
     let (status, answer) = match path.as_str() {
         "/token" => token(&target, &headers, state),
         "/api/v2/signingCert" => certify(&body, keys, state),
-        "/api/v1/log/entries" => log(&body, keys, state, address),
+        "/api/v1/log/entries" => {
+            let answered = {
+                let mut s = state.lock().unwrap();
+                (!s.log_answers.is_empty()).then(|| s.log_answers.remove(0))
+            };
+            match answered {
+                Some(status) => (
+                    status,
+                    json!({ "message": format!("the log answers {status}") }),
+                ),
+                None => log(&body, keys, state, address),
+            }
+        }
         _ => (404, json!({ "message": format!("no {path} here") })),
     };
     let text = answer.to_string();

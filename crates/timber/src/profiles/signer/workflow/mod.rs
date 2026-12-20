@@ -15,6 +15,11 @@
 //! half, which the page runs too, rebuilds the bundle from the envelope and
 //! that material and tells it under the bound trusted root, reaching no
 //! service (a-bundle-is-verified-under-a-given-root-with-no-service).
+//!
+//! A signature whose certificate authority, log or timestamp authority
+//! could not be reached, did not answer within [`WITHIN`], or answered
+//! that it is busy is made again, whole, on the family's backoff
+//! ([`Retry`]); a service's refusal is never tried again.
 
 use std::fmt;
 use std::fs;
@@ -22,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use backon::{ExponentialBuilder, Retryable as _};
 use sigstore_sign::oidc::IdentityToken;
 use sigstore_sign::{SigningContext, SigningServices};
 use sigstore_trust_root::{SigningConfig, SigstoreInstance, TrustedRoot};
@@ -47,6 +53,76 @@ const AUDIENCE: &str = "sigstore";
 /// How long one request to a service is waited on before the service is
 /// told as one that cannot be reached.
 pub const WITHIN: Duration = Duration::from_secs(5);
+
+/// The longest base of a wait between two tries of a signature, and the
+/// waits' bound in all.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
+
+/// The most waits a signature takes, so it makes five tries at most.
+const WAITS: usize = 4;
+
+/// The retry policy of a signature's calls to the instance's services:
+/// backon's exponential backoff with jitter, the family's crate at the
+/// numbers weir-attach's calls to the cloud take
+/// (weirs-retry-policy-is-the-familys-backon,
+/// weir-attach-calls-the-worker-with-reqwest-under-one-retry-policy). A
+/// signature makes five tries at most; the wait after the n-th is drawn
+/// from 2^(n-1) seconds up to twice that, and the waits add up to thirty
+/// seconds at most.
+#[derive(Clone, Copy, Debug)]
+pub struct Retry(ExponentialBuilder);
+
+impl Default for Retry {
+    /// The family's policy: from one second, twice as long after each
+    /// try, with jitter, four waits at most and thirty seconds in all.
+    fn default() -> Retry {
+        Retry(
+            ExponentialBuilder::new()
+                .with_jitter()
+                .with_factor(2.0)
+                .with_min_delay(Duration::from_secs(1))
+                .with_max_delay(LONGEST_WAIT)
+                .with_max_times(WAITS)
+                .with_total_delay(Some(LONGEST_WAIT)),
+        )
+    }
+}
+
+impl Retry {
+    /// A test's policy: `tries` tries at most, with the one wait `wait`
+    /// between each two and no jitter.
+    pub fn fixed(tries: usize, wait: Duration) -> Retry {
+        Retry(
+            ExponentialBuilder::new()
+                .with_factor(1.0)
+                .with_min_delay(wait)
+                .with_max_delay(wait)
+                .with_max_times(tries.saturating_sub(1)),
+        )
+    }
+}
+
+/// Whether a signature that failed with `error` is made again: where the
+/// certificate authority, the log or the timestamp authority could not be
+/// reached or did not answer within [`WITHIN`], or answered that it is
+/// busy, 429, 502, 503 or 504, as weir-attach's calls are tried again; and
+/// never where a service refused it or answered what does not read. Each
+/// try is a whole signature, with a key, a certificate and a log entry of
+/// its own: an upload that ran out may still have been logged, and an
+/// entry that no envelope carries vouches for nothing.
+fn tried_again(error: &sigstore_sign::Error) -> bool {
+    use sigstore_sign::{fulcio, rekor, tsa, Error};
+    let busy = |status: &u16| matches!(status, 429 | 502 | 503 | 504);
+    match error {
+        Error::Fulcio(fulcio::Error::Transport(_))
+        | Error::Rekor(rekor::Error::Transport(_))
+        | Error::Tsa(tsa::Error::Transport(_)) => true,
+        Error::Fulcio(fulcio::Error::Status { status, .. })
+        | Error::Rekor(rekor::Error::Status { status, .. })
+        | Error::Tsa(tsa::Error::Status { status, .. }) => busy(status),
+        _ => false,
+    }
+}
 
 /// A Sigstore instance: the trusted root a signature is told under,
 /// timber-verify's, and the signing configuration that names its
@@ -269,12 +345,14 @@ impl fmt::Display for Unasked {
 /// A signer bound to a CI job's workflow identity, signing as the name
 /// the host's `[signing]` gives it, or bound to none on a host that only
 /// verifies; the instance it signs through and verifies under; and how it
-/// asks the job's ID token.
+/// asks the job's ID token, and the policy it tries a signature again
+/// under.
 #[derive(Clone, Debug)]
 pub struct Workflow {
     signing: Option<SignerId>,
     instance: Instance,
     job: Job,
+    retry: Retry,
 }
 
 impl Workflow {
@@ -286,6 +364,7 @@ impl Workflow {
             signing: Some(signer),
             instance,
             job: Job::process(),
+            retry: Retry::default(),
         }
     }
 
@@ -297,12 +376,19 @@ impl Workflow {
             signing: None,
             instance,
             job: Job::process(),
+            retry: Retry::default(),
         }
     }
 
     /// The same profile, asking the job's ID token by `job`.
     pub fn asking(self, job: Job) -> Workflow {
         Workflow { job, ..self }
+    }
+
+    /// The same profile, trying a signature again under `retry` in place
+    /// of the family's policy.
+    pub fn retrying(self, retry: Retry) -> Workflow {
+        Workflow { retry, ..self }
     }
 
     /// The name this profile signs as, `None` where it only verifies.
@@ -327,7 +413,10 @@ impl Signer for Workflow {
     /// where none is bound, and absent naming the identity where the job
     /// gives no ID token, each reaching nothing; unreadable naming the
     /// service, with its words, where the token endpoint, the certificate
-    /// authority or the log cannot be reached or fails (58, 59).
+    /// authority or the log cannot be reached or fails (58, 59). A
+    /// signature that [`tried_again`] takes is made again, with the one ID
+    /// token, under the profile's [`Retry`], and the last try's failure is
+    /// the answer.
     fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
         let source = Workflow::source();
         let Some(bound) = &self.signing else {
@@ -366,8 +455,14 @@ impl Signer for Workflow {
             .map_err(|e| unreadable("a client to reach the instance".into(), e.to_string()))?;
         let context = SigningContext::new(services.clone()).with_http_client(http);
         let payload = claim.payload();
+        let signed = || async {
+            context
+                .signer(token.clone())
+                .sign_raw_statement(&payload)
+                .await
+        };
         let bundle = runtime
-            .block_on(context.signer(token).sign_raw_statement(&payload))
+            .block_on(signed.retry(self.retry.0).when(tried_again))
             .map_err(|e| {
                 let what = match &e {
                     sigstore_sign::Error::Fulcio(_) => {
