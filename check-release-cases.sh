@@ -140,19 +140,38 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not sessions and linux-x64: $out" \
   says "$out" "release: sessions claims linux-x64, so deneb could build cli:dist-x86_64-linux"
 
-named="A bolt's gate that builds the archives"
+named="The macOS archive on deneb's system"
+fresh
+edit .config/sluice.toml '{ sub(/^"cli:dist-aarch64-darwin" = \["pool-macos-arm64"\]$/, "\"cli:dist-aarch64-darwin\" = [\"macos-arm64\"]"); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not cli:dist-aarch64-darwin and pool-macos-arm64: $out" \
+  says "$out" "release: main: runs cli:dist-aarch64-darwin on macos-arm64, where it runs on pool-macos-arm64"
+
+named="A bolt's gate that builds no macOS archive"
 fresh
 edit .config/sluice.toml '
   /^\[/ { table = $0 }
-  table == "[branches.\"bolt/*\"]" && $0 == "required = [\"#check-static\", \"#check-fast\"]" {
-    $0 = "required = [\"#check-static\", \"#check-fast\", \"cli:dist-x86_64-linux\"]"
+  !(table == "[branches.\"bolt/*\"]" && $0 == "  \"cli:dist-aarch64-darwin\",") { print }
+'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not bolt/* and cli:dist-aarch64-darwin: $out" \
+  says "$out" "release: bolt/*: requires no cli:dist-aarch64-darwin, so a merge into it builds no timber-aarch64-darwin.tar.gz"
+
+named="A bolt's archive on another system than main's"
+fresh
+edit .config/sluice.toml '
+  /^\[/ { table = $0 }
+  table == "[branches.\"bolt/*\".systems_for]" && $0 == "\"cli:dist-x86_64-linux\" = [\"linux-x64\"]" {
+    $0 = "\"cli:dist-x86_64-linux\" = [\"macos-arm64\"]"
   }
   { print }
 '
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not bolt/* and cli:dist-x86_64-linux: $out" \
-  says "$out" "release: bolt/*: requires cli:dist-x86_64-linux, which only main's gate runs"
+expect "$named" "it names not bolt/*, cli:dist-x86_64-linux and linux-x64: $out" \
+  says "$out" "release: bolt/*: runs cli:dist-x86_64-linux on macos-arm64, where it runs on linux-x64"
 
 # The run job's push step, from its uses line to the line after its
 # checkout, as the tree's sluice.yml writes it.

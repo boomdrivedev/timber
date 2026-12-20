@@ -9,8 +9,8 @@
 //! the bytes the first clone's tasks wrote, restored from their cache
 //! entries, and moving no channel (a-publish-runs-no-build-tool). It holds
 //! for two outputs of the one component a repository is, and for timber's
-//! own shape: one component `timber` and its two Linux archives, each an
-//! output whose name holds dots. A run whose archive is gone before the
+//! own shape: one component `timber` and its three archives, the two
+//! Linux ones and the macOS one, each an output whose name holds dots. A run whose archive is gone before the
 //! push is the moon profile's unit tests', and the publish's refusal of an
 //! output the store does not hold the core's. The tasks write random
 //! bytes, so bytes a task made again would differ. The hosts are homes,
@@ -68,9 +68,9 @@ impl Shape {
     }
 
     /// timber's own shape: the one component `timber`, prefix `v`, its
-    /// two Linux archives packed as files, made by
-    /// `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` of the project
-    /// `cli` at `crates/timber`.
+    /// three archives packed as files, made by `cli:dist-x86_64-linux`,
+    /// `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin` of the
+    /// project `cli` at `crates/timber`.
     fn timbers() -> Shape {
         Shape {
             projects: &[("cli", "crates/timber")],
@@ -85,12 +85,19 @@ impl Shape {
                     "cli:dist-aarch64-linux",
                     "crates/timber/dist/timber-aarch64-linux.tar.gz",
                 ),
+                (
+                    "timber-aarch64-darwin.tar.gz",
+                    "cli:dist-aarch64-darwin",
+                    "crates/timber/dist/timber-aarch64-darwin.tar.gz",
+                ),
             ],
             declared: "[[component]]\nname = \"timber\"\n\
-                       outputs = [\"timber-x86_64-linux.tar.gz\", \"timber-aarch64-linux.tar.gz\"]\n\
+                       outputs = [\"timber-x86_64-linux.tar.gz\", \"timber-aarch64-linux.tar.gz\", \
+                       \"timber-aarch64-darwin.tar.gz\"]\n\
                        paths = [\"crates/**\"]\nprefix = \"v\"\n\
                        projections = { \"timber-x86_64-linux.tar.gz\" = \"file\", \
-                       \"timber-aarch64-linux.tar.gz\" = \"file\" }\n"
+                       \"timber-aarch64-linux.tar.gz\" = \"file\", \
+                       \"timber-aarch64-darwin.tar.gz\" = \"file\" }\n"
                 .into(),
             adds: "crates/timber/x.txt",
         }
@@ -380,6 +387,6 @@ fn a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone() {
 }
 
 #[test]
-fn timbers_two_archives_are_published_from_their_cache_entries_with_no_moon() {
+fn timbers_archives_are_published_from_their_cache_entries_with_no_moon() {
     published_from_the_store_with_no_moon(&Pool::new(Shape::timbers()));
 }
