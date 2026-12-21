@@ -842,6 +842,10 @@ impl Stores for NoStores {
     fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
         Ok(NoStores::unopened())
     }
+
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.open(store)
+    }
 }
 
 impl Store for Unopened {
