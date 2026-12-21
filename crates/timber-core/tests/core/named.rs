@@ -1,0 +1,158 @@
+//! Which cache entries each branch's newest landing names, over the fake
+//! landing: each passing verdict of each branch's newest revision,
+//! nothing of a failing verdict or of an older landing, and the first
+//! answer that cannot be read the whole answer
+//! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+
+use std::collections::BTreeSet;
+
+use serde_json::json;
+use timber_core::{named, NamedLanding};
+use timber_fakes::{FakeLanding, FakeSigner, Fault, LandingOp, Times};
+use timber_seams::{
+    Branch, BuildId, Check, Claim, ClaimKind, Digest, Outcome, Read, Revision, SeamError, Signer,
+    SignerId, Verdict,
+};
+
+/// A verdict of `test` on `build` at `revision`, signed as the landing
+/// signs.
+fn verdict(revision: &Revision, build: &str, outcome: Outcome) -> Verdict {
+    let id = SignerId::new("landing");
+    let theirs = FakeSigner::new();
+    theirs.hold(&id);
+    let claim = Claim {
+        subject: Digest::of(build.as_bytes()),
+        kind: ClaimKind::Verdict,
+        revision: revision.clone(),
+        build: Some(BuildId::new(build)),
+        body: json!({ "check": "test", "outcome": outcome }),
+    };
+    Verdict {
+        check: Check::new("test"),
+        build: BuildId::new(build),
+        outcome,
+        signer: id.clone(),
+        envelope: theirs.sign(&claim, &id).unwrap(),
+        found: format!("the fake landing's record of test on {build}"),
+    }
+}
+
+fn builds(names: &[&str]) -> BTreeSet<BuildId> {
+    names.iter().map(|n| BuildId::new(*n)).collect()
+}
+
+/// `main`'s newest landing and `bolt/x`'s each name the builds of their
+/// passing verdicts, by branch, read from the landing itself; a build
+/// both name is named by both.
+#[test]
+fn named_takes_each_passing_verdict_of_each_branchs_newest_landing() {
+    let landing = FakeLanding::new();
+    let (main, bolt) = (Branch::new("main"), Branch::new("bolt/x"));
+    let (m1, b1) = (Revision::new("m1"), Revision::new("b1"));
+    landing.land(&main, &m1);
+    landing.land(&bolt, &b1);
+    landing.verdict(&m1, verdict(&m1, "aaaa", Outcome::Pass));
+    landing.verdict(&m1, verdict(&m1, "shared", Outcome::Pass));
+    landing.verdict(&b1, verdict(&b1, "bbbb", Outcome::Pass));
+    landing.verdict(&b1, verdict(&b1, "shared", Outcome::Pass));
+
+    let named = named(&landing).unwrap();
+
+    assert_eq!(
+        named.landings,
+        [
+            NamedLanding {
+                branch: bolt.clone(),
+                revision: b1.clone(),
+                builds: builds(&["bbbb", "shared"]),
+            },
+            NamedLanding {
+                branch: main.clone(),
+                revision: m1.clone(),
+                builds: builds(&["aaaa", "shared"]),
+            },
+        ]
+    );
+    assert_eq!(named.read, Read::Source);
+    assert_eq!(
+        named.builds(&BuildId::new("shared")),
+        [bolt.clone(), main.clone()]
+    );
+    assert_eq!(named.builds(&BuildId::new("aaaa")), [main]);
+    assert_eq!(named.builds(&BuildId::new("none")), Vec::<Branch>::new());
+    assert_eq!(named.every_build(), builds(&["aaaa", "bbbb", "shared"]));
+    assert_eq!(
+        landing.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
+        [
+            LandingOp::Newest,
+            LandingOp::VerdictsOf,
+            LandingOp::VerdictsOf
+        ]
+    );
+}
+
+/// A failing verdict of `main`'s newest landing names nothing, and
+/// neither does a passing verdict of the landing before it.
+#[test]
+fn named_takes_no_failing_verdict_and_no_older_landing() {
+    let landing = FakeLanding::new();
+    let main = Branch::new("main");
+    let (older, newest) = (Revision::new("m1"), Revision::new("m2"));
+    landing.land(&main, &older);
+    landing.land(&main, &newest);
+    landing.verdict(&older, verdict(&older, "older", Outcome::Pass));
+    landing.verdict(&newest, verdict(&newest, "failed", Outcome::Fail));
+    landing.verdict(&newest, verdict(&newest, "passed", Outcome::Pass));
+
+    let named = named(&landing).unwrap();
+
+    assert_eq!(
+        named.landings,
+        [NamedLanding {
+            branch: main,
+            revision: newest,
+            builds: builds(&["passed"]),
+        }]
+    );
+}
+
+/// Where the verdicts of the first branch's newest landing cannot be
+/// read, that answer is the whole answer, and no later branch's verdicts
+/// are asked; where the newest landings cannot be read, no verdicts are.
+#[test]
+fn named_answers_the_first_verdicts_that_cannot_be_read() {
+    let landing = FakeLanding::new();
+    let (main, bolt) = (Branch::new("main"), Branch::new("bolt/x"));
+    landing.land(&main, &Revision::new("m1"));
+    landing.land(&bolt, &Revision::new("b1"));
+    landing.fault(
+        LandingOp::VerdictsOf,
+        Fault::Unreadable("the run records of b1 are gone".into()),
+        Times::Once,
+    );
+
+    let answer = named(&landing);
+
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u))
+            if u.said.as_deref() == Some("the run records of b1 are gone")),
+        "{answer:?}"
+    );
+    assert_eq!(
+        landing.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
+        [LandingOp::Newest, LandingOp::VerdictsOf]
+    );
+
+    let unread = FakeLanding::new();
+    unread.land(&main, &Revision::new("m1"));
+    unread.fault(
+        LandingOp::Newest,
+        Fault::Unreadable("connection refused".into()),
+        Times::Once,
+    );
+    assert!(matches!(named(&unread), Err(SeamError::Unreadable(_))));
+    assert_eq!(
+        unread.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
+        [LandingOp::Newest]
+    );
+}
