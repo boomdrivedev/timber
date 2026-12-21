@@ -14,7 +14,7 @@ use timber_seams::{Branch, SeamError, SeamResult};
 use super::{Opened, Sluice};
 
 /// The log's file, in a branch's records.
-const LOG_FILE: &str = "log.jsonl";
+pub(super) const LOG_FILE: &str = "log.jsonl";
 
 /// A landing the log records done: the revision it moved the branch
 /// from, and the one it moved it to.

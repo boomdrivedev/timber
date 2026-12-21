@@ -81,6 +81,40 @@ impl LandingRig for BranchRig {
         landed
     }
 
+    /// A commit on `branch`, made from `main`'s head where the repository
+    /// does not hold it, pushed where the landing reads a remote; `main`
+    /// checked out after.
+    fn landed_on(&self, branch: &Branch, verdicts: &[Recorded]) -> Revision {
+        assert!(verdicts.is_empty(), "a plain branch records no verdicts");
+        let repo = &self.scratch.repo;
+        let held = format!("refs/heads/{branch}");
+        if repo
+            .git(&["for-each-ref", "--format=%(refname)", &held])
+            .contains(&held)
+        {
+            repo.git(&["checkout", "-q", branch.as_str()]);
+        } else {
+            repo.git(&["checkout", "-q", "-b", branch.as_str()]);
+        }
+        repo.write("landed.txt", &repo.head());
+        let landed = Revision::new(repo.commit(&format!("feat: landed on {branch}")));
+        if self.remote {
+            repo.git(&["push", "-q", "origin", branch.as_str()]);
+        }
+        repo.git(&["checkout", "-q", MAIN]);
+        landed
+    }
+
+    /// `branch` deleted, from the remote where the landing reads one, and
+    /// from the repository.
+    fn delete(&self, branch: &Branch) {
+        let repo = &self.scratch.repo;
+        if self.remote {
+            repo.git(&["push", "-q", "origin", &format!(":refs/heads/{branch}")]);
+        }
+        repo.git(&["branch", "-q", "-D", branch.as_str()]);
+    }
+
     /// A commit on another branch only.
     fn not_landed(&self) -> Revision {
         let repo = &self.scratch.repo;
