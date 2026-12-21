@@ -261,11 +261,11 @@ tasks:
   # How a landing of main becomes a release of timber, as the spec
   # releases has it: the repository's three workflows and no fourth,
   # timber's components and their archives against cli's and the site's
-  # tasks, main's gate building them on the pool and no bolt's, and the
-  # flake on deneb, the pool's push of each cache entry, timber's
-  # acceptance and signers against sluice's, timber.yml's job and the
-  # GitHub release (check-release.sh;
-  # a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601).
+  # tasks, main's gate and each bolt's building them on the pool, and
+  # main's the flake on deneb, the pool's push of each cache entry,
+  # timber's acceptance and signers against sluice's, timber.yml's job and
+  # the GitHub release (check-release.sh;
+  # a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787).
   # It reads the tasks by `moon query tasks`, so moon's own configuration
   # and the projects' are inputs too. nix and jq are devenv's.
   release:

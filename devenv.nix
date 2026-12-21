@@ -439,7 +439,7 @@ let
 in
 {
   # The system tools are this file's, pinned by devenv.lock; the application
-  # tools (moon, Rust, and the zig and cargo-zigbuild that build the Linux
+  # tools (moon, Rust, and the zig and cargo-zigbuild that build the
   # archives) are .prototools', installed by the timber:proto:install task
   # on entering the shell and activated by enterShell. The shell gives no C
   # compiler of its own for the archives: zig links them on a host and on a
