@@ -5,7 +5,9 @@
 //! kept, a mount it may decline, repositories it may make on push or hold
 //! only where made, a tag list it pages, a blob it may serve only beside a
 //! manifest, and a manifest deleted by its digest with every tag at it, or
-//! a delete it refuses. Where a test asks, it plays GitHub's REST API for
+//! a delete it refuses. An upload takes its bytes in one `PUT`, or in
+//! parts, each a `PATCH` naming its byte range, which it appends where the
+//! range starts at the length held, before a closing `PUT`. Where a test asks, it plays GitHub's REST API for
 //! a namespace: the namespace's type, each repository under it a package
 //! whose versions are its manifests, named by their digests, read page by
 //! page and deleted by their ids with every tag at them, each request kept
@@ -19,11 +21,14 @@ use timber_seams::Digest;
 
 use super::served::{self, Request};
 
-/// One request the stub was asked: its method and its path with query.
+/// One request the stub was asked: its method, its path with query, and
+/// the byte range its `content-range` names, as an upload's part names
+/// one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Asked {
     pub method: String,
     pub path: String,
+    pub range: Option<String>,
 }
 
 impl Asked {
@@ -56,6 +61,11 @@ struct State {
     repositories: BTreeMap<String, Held>,
     asked: Vec<Asked>,
     uploads: u64,
+    /// The bytes each open upload's parts held, by the upload's number.
+    parts: BTreeMap<String, Vec<u8>>,
+    /// How many parts the stub has taken, which numbers each location a
+    /// part's answer gives.
+    patches: u64,
     /// The namespaces GitHub's API answers, each with its type.
     namespaces: BTreeMap<String, String>,
     /// Every request to GitHub's API, with its headers.
@@ -308,11 +318,12 @@ fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u
     let (method, path) = (request.method(), request.path());
     let reply = {
         let mut state = state.lock().unwrap();
+        let (headers, body) = (request.headers(), request.body.clone());
         state.asked.push(Asked {
             method: method.to_string(),
             path: path.to_string(),
+            range: header(&headers, "content-range").map(str::to_string),
         });
-        let (headers, body) = (request.headers(), request.body.clone());
         handle(&mut state, behaviour, port, method, path, &headers, body)
     };
     let head = method == "HEAD";
@@ -329,6 +340,23 @@ fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u
         bytes.extend_from_slice(&reply.body);
     }
     bytes
+}
+
+/// The header `name`'s value, its name lowercased.
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, v)| v.as_str())
+}
+
+/// The first and the last byte a `content-range` of `<start>-<end>`
+/// names, the end inclusive.
+fn range(text: &str) -> Option<(usize, usize)> {
+    let text = text.trim();
+    let text = text.strip_prefix("bytes ").unwrap_or(text);
+    let (start, end) = text.split_once('-')?;
+    Some((start.trim().parse().ok()?, end.trim().parse().ok()?))
 }
 
 /// The query's value of `key`, percent-decoded.
@@ -407,13 +435,14 @@ fn handle(
     let asked = Asked {
         method: method.into(),
         path: path.into(),
+        range: None,
     };
     let Some(repository) = asked.repository().map(str::to_string) else {
         return Reply::error(404, "NOT_FOUND", "no such route");
     };
     let rest = &path["/v2/".len() + repository.len()..];
     let bare = rest.split('?').next().unwrap_or(rest);
-    let write = matches!(method, "PUT" | "POST");
+    let write = matches!(method, "PUT" | "POST" | "PATCH");
     if !state.repositories.contains_key(&repository) {
         if write && behaviour.makes_on_push {
             state
@@ -474,11 +503,42 @@ fn handle(
             ),
         );
     }
-    if bare.starts_with("/blobs/uploads/") && method == "PUT" {
+    if let (Some(upload), "PATCH") = (bare.strip_prefix("/blobs/uploads/"), method) {
+        let held = state.parts.get(upload).map_or(0, Vec::len);
+        let named = header(headers, "content-range").and_then(range);
+        let Some((start, end)) = named.filter(|(start, end)| {
+            *start == held && !body.is_empty() && *end == start + body.len() - 1
+        }) else {
+            return Reply::error(
+                416,
+                "BLOB_UPLOAD_INVALID",
+                &format!("the part's range is not the {held} bytes held and its own"),
+            )
+            .header("range", format!("0-{}", held.saturating_sub(1)));
+        };
+        state
+            .parts
+            .entry(upload.to_string())
+            .or_default()
+            .extend_from_slice(&body);
+        state.patches += 1;
+        return Reply::new(202)
+            .header(
+                "location",
+                format!(
+                    "/v2/{repository}/blobs/uploads/{upload}?part={}",
+                    state.patches
+                ),
+            )
+            .header("range", format!("{start}-{end}"));
+    }
+    if let (Some(upload), "PUT") = (bare.strip_prefix("/blobs/uploads/"), method) {
         let Some(digest) = query(path, "digest").and_then(|d| Digest::parse(&d).ok()) else {
             return Reply::error(400, "DIGEST_INVALID", "no digest");
         };
-        if Digest::of(&body) != digest {
+        let mut whole = state.parts.remove(upload).unwrap_or_default();
+        whole.extend_from_slice(&body);
+        if Digest::of(&whole) != digest {
             return Reply::error(400, "DIGEST_INVALID", "the bytes are not the digest's");
         }
         state
@@ -486,7 +546,7 @@ fn handle(
             .get_mut(&repository)
             .unwrap()
             .blobs
-            .insert(digest.clone(), body);
+            .insert(digest.clone(), whole);
         return Reply::new(201).header("docker-content-digest", digest.as_str());
     }
     if let Some(reference) = bare.strip_prefix("/manifests/") {
