@@ -178,7 +178,10 @@ names, reached when the registry asks for one and kept nowhere (64). A
 read asks the registry's token service for the scope its challenge
 names, a delete for pulling and deleting in its repository, and any
 other write for pulling and pushing its repository, whatever the
-challenge names. Bytes a registry answers held and will not serve, as
+challenge names. A file over 64 MiB goes to every registry in parts of
+64 MiB or less, each part a request of its own through the upload,
+naming its byte range, and a last request naming the file's digest; a
+file of 64 MiB or less goes in one request. Bytes a registry answers held and will not serve, as
 GitHub's registry does in a package that holds no manifest yet, are
 unreadable in the registry's words, never absent (59).
 
