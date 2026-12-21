@@ -25,7 +25,7 @@
 
 ## 4. The check on staging
 
-- [ ] 4.1 Move the steps of `live::sign_in_registry` that the hosted check takes, its clone, commit, workflow lines, push, wait and read of the publish's answer, into `crates/timber/tests/end_to_end/live/github.rs`, with what `sign_in_registry` does unchanged. Verify with `devenv shell -- moon run cli:lint` passing.
+- [x] 4.1 Move the steps of `live::sign_in_registry` that the hosted check takes, its clone, commit, workflow lines, push, wait and read of the publish's answer, into `crates/timber/tests/end_to_end/live/github.rs`, with what `sign_in_registry` does unchanged. Verify with `devenv shell -- moon run cli:lint` passing.
 - [ ] 4.2 Write `live::hosted_registry` in `crates/timber/tests/end_to_end/live/hosted_registry.rs` and its module in `live`, as design decision 6 says, and the task `sign-in-hosted-registry` in `crates/timber/moon.yml`: `--features tools`, `live::hosted_registry::`, its three settings, `TIMBER_TOOLS_GH_CLI` and `TIMBER_TOOLS_GIT` as inputs, a target folder of its own, `options: {cache: false}`, the tag `check-sign-in-hosted-registry`, and a comment naming why no gate runs it. Verify that `devenv shell -- moon run cli:sign-in-hosted-registry`, on a host that names none of the three settings, fails naming `TIMBER_TOOLS_HOSTED_REPOSITORY`, `TIMBER_TOOLS_HOSTED_REGISTRY` and `TIMBER_TOOLS_HOSTED_TOKEN`, and reaches no GitHub.
 
 ## Workflow follow-up

@@ -5,17 +5,28 @@
 //! steps and GitHub's words printed. The `gh` is the one the tree pins,
 //! `TIMBER_TOOLS_GH_CLI`, never the `gh` on a person's path, and git reads
 //! the token alone, none of the host's credentials.
+//!
+//! And what the proofs of a job's publish on staging share, [`Proof`]:
+//! their three settings read, each one missing named; the repository's
+//! drive read and the repository cloned; a policy that declares nothing,
+//! a file of the run's own and the workflow that `timber init actions`
+//! writes, with the job's `TIMBER_CLOUD` and the step's `registry` added,
+//! committed and pushed; the push's run waited for; the publish's answer
+//! read from the run's log and held to the store the settings name; and
+//! the three files removed by a commit pushed at the proof's end.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use tempfile::TempDir;
+use timber::profiles::store::registry::Registry;
+use timber_seams::{Digest, REPOSITORY_COMPONENT};
 
-use crate::scratch::{git_command, HOME_ENV};
+use crate::scratch::{git_command, HOME_ENV, POLICY_FILE};
 
 /// The setting naming the `gh` the tree pins.
 pub(crate) const CLI: &str = "TIMBER_TOOLS_GH_CLI";
@@ -373,5 +384,442 @@ impl GitHub {
             .env("GH_NO_UPDATE_NOTIFIER", "1")
             .stdin(Stdio::null())
             .output()
+    }
+}
+
+/// A setting a proof of a job's publish is given by, and what it holds.
+pub(crate) struct Setting {
+    pub(crate) name: &'static str,
+    pub(crate) holds: &'static str,
+}
+
+/// A proof of a job's publish on staging: its word in its commits'
+/// subjects, such as `sign-in` in `chore: timber's sign-in proof lands a
+/// policy`; what it proves, as its policy file and its refusal name it;
+/// and its three settings, the repository, `<owner>/<name>`, the drive's
+/// registry as the sign-in names it, `<name>/<path>`, and the token's
+/// file.
+pub(crate) struct Check {
+    pub(crate) word: &'static str,
+    pub(crate) proves: &'static str,
+    pub(crate) repository: Setting,
+    pub(crate) registry: Setting,
+    pub(crate) token: Setting,
+}
+
+/// The repository's variable that names the drive its workflow publishes
+/// to.
+const DRIVE: &str = "TIMBER_DRIVE";
+
+/// Staging's address, the cloud the job trades at.
+const STAGING: &str = "https://timber.codecorral.dev";
+
+/// The path, under the registry's host and the first part of its root,
+/// that the action's `registry` input names.
+const INPUT: &str = "timber-input";
+
+/// How long a proof waits for the push's run to complete.
+const COMPLETES: Duration = Duration::from_secs(900);
+
+/// A proof's settings: the repository, `<owner>/<name>`; the drive's
+/// registry as the sign-in names it, `<name>/<path>`; and the token's
+/// file.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Settings {
+    pub(crate) repository: String,
+    pub(crate) registry: String,
+    pub(crate) token: PathBuf,
+}
+
+/// `check`'s settings as `var` answers each, or words naming each setting
+/// that is missing, empty or of no form, and what it holds.
+pub(crate) fn settings(
+    check: &Check,
+    var: impl Fn(&str) -> Option<String>,
+) -> Result<Settings, String> {
+    let read = |name: &str| {
+        var(name)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let mut wanting = Vec::new();
+    let repository = read(check.repository.name).filter(|named| {
+        named.split_once('/').is_some_and(|(owner, name)| {
+            !owner.is_empty() && !name.is_empty() && !name.contains('/')
+        })
+    });
+    if repository.is_none() {
+        wanting.push(&check.repository);
+    }
+    let registry = read(check.registry.name).filter(|named| Registry::new(named).is_ok());
+    if registry.is_none() {
+        wanting.push(&check.registry);
+    }
+    let token = read(check.token.name);
+    if token.is_none() {
+        wanting.push(&check.token);
+    }
+    match (repository, registry, token) {
+        (Some(repository), Some(registry), Some(token)) => Ok(Settings {
+            repository,
+            registry,
+            token: PathBuf::from(token),
+        }),
+        _ => Err(format!(
+            "the proof of {} runs only where the host names each of its settings: in \
+             devenv.local.nix, set env.{}",
+            check.proves,
+            wanting
+                .iter()
+                .map(|setting| format!("{}, {}", setting.name, setting.holds))
+                .collect::<Vec<_>>()
+                .join("; set env.")
+        )),
+    }
+}
+
+/// The repository a proof of a job's publish stands on, the check, the
+/// settings it was given, the word of its own file under `proof/`, and
+/// the commit it pushed.
+pub(crate) struct Proof {
+    pub(crate) github: GitHub,
+    check: &'static Check,
+    pub(crate) settings: Settings,
+    nonce: String,
+    head: Option<String>,
+}
+
+/// What a job's publish answered: the repository's component's value,
+/// and the index it names.
+pub(crate) struct Answered {
+    pub(crate) published: Value,
+    pub(crate) digest: Digest,
+}
+
+impl Proof {
+    /// `check`'s settings read, the repository's drive read, the
+    /// repository cloned and its default branch read; a panic naming each
+    /// setting the host does not name before anything reaches GitHub,
+    /// naming the repository and `TIMBER_DRIVE` where it sets none, and
+    /// where the branch holds no commit, or holds timber's policy file or
+    /// workflow.
+    pub(crate) fn new(check: &'static Check) -> Proof {
+        let settings = settings(check, |name| std::env::var(name).ok())
+            .unwrap_or_else(|words| panic!("{words}"));
+        let mut github = GitHub::new(&settings.repository, &settings.token, check.token.name);
+        let drive = drive(&github);
+        println!("{} publishes to the drive {drive}", settings.repository);
+        github.clone_default_branch();
+        let nonce = nonce();
+        github.holds_none(&[POLICY_FILE, WORKFLOW, &proof_file(&nonce)]);
+        Proof {
+            github,
+            check,
+            settings,
+            nonce,
+            head: None,
+        }
+    }
+
+    /// The policy, the run's own file and the workflow, with its two lines
+    /// added, committed on the default branch and pushed, answering the
+    /// commit pushed.
+    pub(crate) fn push(&mut self) -> String {
+        let github = &self.github;
+        let word = self.check.word;
+        let proof = proof_file(&self.nonce);
+        fs::create_dir_all(github.clone.join(".config")).unwrap();
+        fs::write(github.clone.join(POLICY_FILE), policy(self.check)).unwrap();
+        github.git(&["add", "--", POLICY_FILE]);
+        github.git(&[
+            "commit",
+            "-q",
+            "-m",
+            &format!("chore: timber's {word} proof lands a policy"),
+        ]);
+        fs::create_dir_all(github.clone.join("proof")).unwrap();
+        fs::write(github.clone.join(&proof), format!("{}\n", self.nonce)).unwrap();
+        github.git(&["add", "--", &proof]);
+        github.git(&["commit", "-q", "-m", &format!("fix(proof): {}", self.nonce)]);
+        let (code, printed) = github.timber(&["init", "actions", "--branch", &github.branch]);
+        assert_eq!(code, 0, "timber init actions: {printed}");
+        println!("{printed}");
+        let at = github.clone.join(WORKFLOW);
+        let written = fs::read_to_string(&at).unwrap();
+        let signed = signed_in(&written, &input(&self.settings.registry))
+            .unwrap_or_else(|words| panic!("{words}: {written}"));
+        fs::write(&at, signed).unwrap();
+        github.git(&["add", "--", WORKFLOW]);
+        github.git(&[
+            "commit",
+            "-q",
+            "-m",
+            &format!("chore: timber's {word} proof adds the workflow timber writes"),
+        ]);
+        let head = github.git(&["rev-parse", "HEAD"]);
+        github.git(&["push", "-q", "origin", &github.branch]);
+        self.head = Some(head.clone());
+        println!(
+            "pushed {head} to {}'s {}",
+            self.settings.repository, github.branch
+        );
+        head
+    }
+
+    /// The publish of the push's run of `head`, once the run is complete:
+    /// a panic where the run's log holds no publish's answer, where the
+    /// answer names no repository's component, where it published no
+    /// version, where it went to a store other than the registry the
+    /// settings name, naming both and the action's input, where it names
+    /// no index, and where the run did not conclude success.
+    pub(crate) fn answered(&self, head: &str) -> Answered {
+        let registry = &self.settings.registry;
+        let run = self.github.run_of("push", head, COMPLETES);
+        self.github.printed("the push", &run);
+        let log = self.log(&run);
+        let Some(answer) = publish_answer(&log) else {
+            for line in steps_lines(&log) {
+                println!("  {line}");
+            }
+            panic!(
+                "the log of {} holds no publish's answer after a line `timber publish ...`",
+                run["html_url"]
+            );
+        };
+        let Some(component) = repositorys(&answer) else {
+            panic!("the publish's answer names no component {REPOSITORY_COMPONENT}: {answer}");
+        };
+        let published = &component["value"];
+        assert_eq!(
+            component["answer"], "ok",
+            "the publish of {REPOSITORY_COMPONENT} answered: {component}"
+        );
+        assert_eq!(
+            published["published"], "version",
+            "the publish of {REPOSITORY_COMPONENT} published no version: {component}"
+        );
+        let named = format!("registry {registry}");
+        let went = published["store"]["profile"].as_str().unwrap_or_default();
+        assert_eq!(
+            went,
+            named,
+            "the publish went to {went:?}, and the sign-in names {named:?}, the action's input \
+             being {}",
+            input(registry)
+        );
+        let index = published["index"].as_str().unwrap_or_default();
+        let digest = Digest::parse(index)
+            .unwrap_or_else(|e| panic!("the publish names no index's digest ({index:?}): {e:?}"));
+        assert_eq!(
+            run["conclusion"], "success",
+            "the push's run {} concluded {}",
+            run["html_url"], run["conclusion"]
+        );
+        Answered {
+            published: published.clone(),
+            digest,
+        }
+    }
+
+    /// What the publish put, printed: the repository's component's
+    /// version, its tag, its index and where.
+    pub(crate) fn print(&self, answered: &Answered) {
+        let published = &answered.published;
+        println!(
+            "the publish put {REPOSITORY_COMPONENT} {} ({}) at {} in {}/{}",
+            published["version"].as_str().unwrap_or("no version"),
+            published["tag"].as_str().unwrap_or("no tag"),
+            published["index"].as_str().unwrap_or("no index"),
+            self.settings.registry,
+            self.settings.repository.to_lowercase()
+        );
+    }
+
+    /// The log of `run`, as `gh run view --log` prints it, asked again
+    /// while GitHub does not yet give it.
+    fn log(&self, run: &Value) -> String {
+        let id = run["id"].to_string();
+        let repository = &self.github.repository;
+        let started = Instant::now();
+        loop {
+            let ran = self
+                .github
+                .gh(&["run", "view", &id, "--repo", repository, "--log"]);
+            if ran.status.success() {
+                return String::from_utf8_lossy(&ran.stdout).to_string();
+            }
+            assert!(
+                started.elapsed() < STARTS,
+                "GitHub gave no log of the run {id} within {}s: {}",
+                STARTS.as_secs(),
+                String::from_utf8_lossy(&ran.stderr)
+            );
+            sleep(ASKS);
+        }
+    }
+}
+
+impl Drop for Proof {
+    /// The policy, the run's own file and the workflow removed by a commit
+    /// pushed to the default branch, where the run pushed them, whatever
+    /// the run answered; saying what was not removed, and never panicking,
+    /// since a drop runs while a failed run unwinds.
+    fn drop(&mut self) {
+        if self.head.is_none() {
+            return;
+        }
+        let github = &self.github;
+        let proof = proof_file(&self.nonce);
+        let removed = github
+            .try_git(&["rm", "-q", "--", POLICY_FILE, WORKFLOW, &proof])
+            .and_then(|_| {
+                github.try_git(&[
+                    "commit",
+                    "-q",
+                    "-m",
+                    &format!(
+                        "chore: timber's {} proof removes its files",
+                        self.check.word
+                    ),
+                ])
+            })
+            .and_then(|_| github.try_git(&["push", "-q", "origin", &github.branch]));
+        if let Err(words) = removed {
+            eprintln!(
+                "{POLICY_FILE}, {WORKFLOW} and {proof} were not removed from {}'s {}: {words}",
+                github.repository, github.branch
+            );
+        }
+    }
+}
+
+/// The policy a proof commits: no component, no channel pattern and no
+/// installation, so the one component is the repository.
+fn policy(check: &Check) -> String {
+    format!(
+        "# timber's proof of {}, removed at the proof's end.\n# It declares no component, no \
+         channel pattern and no installation.\n",
+        check.proves
+    )
+}
+
+/// The drive the repository's variable `TIMBER_DRIVE` names; a panic
+/// naming the repository and the variable where it names none.
+fn drive(github: &GitHub) -> String {
+    let ran = github.gh(&["variable", "get", DRIVE, "--repo", &github.repository]);
+    let drive = String::from_utf8_lossy(&ran.stdout).trim().to_string();
+    assert!(
+        ran.status.success() && !drive.is_empty(),
+        "{} sets no variable {DRIVE}, which names the drive its timber workflow publishes to: \
+         register it with a staging drive and set {DRIVE} to the drive's id; gh said: {}",
+        github.repository,
+        String::from_utf8_lossy(&ran.stderr).trim()
+    );
+    drive
+}
+
+/// A word no earlier run's file carries.
+fn nonce() -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_secs();
+    format!("run{now}-{}", std::process::id())
+}
+
+/// The file of the run's own, under `proof/`.
+fn proof_file(nonce: &str) -> String {
+    format!("proof/{nonce}")
+}
+
+/// The action's `registry` input for the sign-in's registry `registry`:
+/// its host, the first part of its root, and `timber-input`, a root that
+/// the account does not name.
+pub(crate) fn input(registry: &str) -> String {
+    let mut parts = registry.split('/');
+    let host = parts.next().unwrap_or_default();
+    let first = parts.next().unwrap_or_default();
+    format!("{host}/{first}/{INPUT}")
+}
+
+/// The workflow `written` with the job's `TIMBER_CLOUD`, staging's
+/// address, and the step's `registry`, `input`, added; the words naming
+/// what it does not hold once where it does not.
+pub(crate) fn signed_in(written: &str, input: &str) -> Result<String, String> {
+    const STEPS: &str = "    steps:\n";
+    const WITH: &str = "        with:\n";
+    for line in [STEPS, WITH] {
+        if written.matches(line).count() != 1 {
+            return Err(format!(
+                "the written workflow holds no one line `{}` to add the sign-in's lines at",
+                line.trim()
+            ));
+        }
+    }
+    Ok(written
+        .replacen(
+            STEPS,
+            &format!("    env:\n      TIMBER_CLOUD: {STAGING}\n{STEPS}"),
+            1,
+        )
+        .replacen(WITH, &format!("{WITH}          registry: {input}\n"), 1))
+}
+
+/// A line of `gh run view --log`, with its job's name, its step's name
+/// and its moment taken off.
+fn text_of(line: &str) -> &str {
+    let text = line.splitn(3, '\t').nth(2).unwrap_or(line);
+    let text = text.trim_start_matches('\u{feff}');
+    let (moment, rest) = text.split_once(' ').unwrap_or((text, ""));
+    let a_moment = moment.len() >= 20
+        && moment.ends_with('Z')
+        && moment.as_bytes()[4] == b'-'
+        && moment.contains('T');
+    if a_moment {
+        rest
+    } else {
+        text
+    }
+}
+
+/// The publish's answer that timber's action printed in `log`, the text
+/// of `gh run view --log`: the JSON document after the action's line
+/// `timber publish ...`; none where the log holds no such line, or no
+/// document after it.
+pub(crate) fn publish_answer(log: &str) -> Option<Value> {
+    let lines: Vec<&str> = log.lines().map(text_of).collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("timber publish "))?;
+    let after = lines[at + 1..].join("\n");
+    serde_json::Deserializer::from_str(&after)
+        .into_iter::<Value>()
+        .next()?
+        .ok()
+}
+
+/// The answer of the repository's component in the publish's `answer`.
+pub(crate) fn repositorys(answer: &Value) -> Option<&Value> {
+    answer["value"]["components"]
+        .as_array()?
+        .iter()
+        .find(|c| c["component"] == REPOSITORY_COMPONENT)
+}
+
+/// The lines of `log` of timber's action's step, or every line where none
+/// names the action.
+fn steps_lines(log: &str) -> Vec<&str> {
+    let ours: Vec<&str> = log
+        .lines()
+        .filter(|l| {
+            l.split('\t')
+                .nth(1)
+                .is_some_and(|s| s.contains("timber-action"))
+        })
+        .collect();
+    if ours.is_empty() {
+        log.lines().collect()
+    } else {
+        ours
     }
 }
