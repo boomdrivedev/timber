@@ -518,9 +518,10 @@ answer as it counts a layout's (57).
 
 `timber prune [revision] [--branch <name>] [--json]` SHALL ask the core
 to prune at the revision, by default the local branch's head, with the
-host's clock as the moment. Its text SHALL name the keeping time and
-each entry's answer, `--json` SHALL print the answer as one document,
-and its exit SHALL be the worst of the entries' answers (145, 57).
+host's clock as the moment. Its text SHALL name the keeping time, each
+branch's newest landing and each entry's answer, `--json` SHALL print
+the answer as one document, and its exit SHALL be the worst of the
+entries' answers (145, 57).
 
 #### Scenario: The text of a prune
 
@@ -531,6 +532,11 @@ and its exit SHALL be the worst of the entries' answers (145, 57).
 
 - **WHEN** one entry is answered unreadable and the rest are removed
 - **THEN** the exit is unreadable's, and the JSON answer carries each entry's answer
+
+#### Scenario: An entry a newest landing names
+
+- **WHEN** prune keeps an entry that the newest landing of `bolt/x` names
+- **THEN** the text names `bolt/x` at its newest revision, and the entry kept, named by `bolt/x`, and the exit is 0
 
 ### Requirement: Policy shows how long cache entries are kept
 
@@ -1065,3 +1071,15 @@ is left for.
 
 - **WHEN** `timber init actions --json` leaves a file that differs at its line 3
 - **THEN** it prints one JSON document naming refused, the path, and line 3 with what it holds and what timber writes there, and exits 1
+
+### Requirement: Publish prints the cache entries it carried
+
+`timber publish`'s text SHALL name, where its store moved, the store
+left, the store bound and how many entries it carried and found held
+already, with a line for each entry the store left did not hold, and
+its `--json` SHALL carry the move as `moved` (57).
+
+#### Scenario: The text of a carry
+
+- **WHEN** a publish carries two entries and one is not held in the store left
+- **THEN** the text names both stores, two entries carried, and the build identity the store left did not hold
