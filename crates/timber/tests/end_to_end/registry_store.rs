@@ -3,9 +3,10 @@
 //! group over each, and what only a real registry proves beside it, a
 //! signature another tool pushed left as it was, in the referrers API or
 //! the referrers tag, an attestation's referrers tag another writer
-//! put over merged again until it lists the attestation, and a registry
+//! put over merged again until it lists the attestation, a registry
 //! reached through a Docker credential helper, which no file is written
-//! with. The profile's own cases, its
+//! with, and a blob over 64 MiB put in parts and read back whole. The
+//! profile's own cases, its
 //! repositories, tags, cache manifests, a race read back, a mount and a
 //! moved root, are its unit tests' over the stub registry. Needs the
 //! registries the devenv shell pins, so it is in the tools layer.
@@ -138,6 +139,57 @@ fn zot_keeps_the_stores_contract() {
 #[test]
 fn the_reference_distribution_keeps_the_stores_contract() {
     group(Kind::Distribution);
+}
+
+/// On each registry, a blob of 64 MiB and one byte goes through its
+/// upload in two parts, each a `PATCH` the registry takes, and a closing
+/// `PUT`, and a read by its digest answers the same bytes
+/// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
+#[test]
+fn a_file_over_64_mib_is_put_in_parts_to_each_registry() {
+    let blob: Vec<u8> = (0..64 * 1024 * 1024 + 1).map(|i| (i % 251) as u8).collect();
+    let digest = Digest::of(&blob);
+    for kind in [Kind::Zot, Kind::Distribution] {
+        let server = Server::start(kind);
+        let proxy = Proxy::before(&server);
+        let repository = server.repository();
+        let put = proxy
+            .store(&repository)
+            .put_bytes(&blob)
+            .unwrap_or_else(|e| panic!("{} did not take the blob: {e}", kind.name()));
+        assert_eq!(put.digest, digest, "{}", kind.name());
+        assert!(!put.held_already, "{}", kind.name());
+        let upload: Vec<(String, u16)> = proxy
+            .passed()
+            .into_iter()
+            .filter(|p| p.path.contains("/blobs/uploads/"))
+            .map(|p| (p.method, p.status))
+            .collect();
+        assert_eq!(
+            upload,
+            [
+                ("POST".to_string(), 202),
+                ("PATCH".to_string(), 202),
+                ("PATCH".to_string(), 202),
+                ("PUT".to_string(), 201),
+            ],
+            "{}",
+            kind.name()
+        );
+        match registry::site(&repository).read(&digest) {
+            Ok(Held::Bytes(read)) => assert!(
+                read == blob,
+                "{} answered {} other bytes for {digest}",
+                kind.name(),
+                read.len()
+            ),
+            other => panic!(
+                "{} answered {:?} for {digest}",
+                kind.name(),
+                other.map(|_| "a manifest")
+            ),
+        }
+    }
 }
 
 /// A signature another tool pushes as a referrer of `subject`, listed
