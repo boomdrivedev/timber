@@ -4,7 +4,10 @@
 //! the layout writes, an attestation as a referrer of its subject, and a
 //! name as a tag, at bytes through a cache manifest of its own, naming the
 //! name and the moment the store put it by the store's clock
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
+//! blob of more than 64 MiB goes by the protocol's chunked upload, in parts
+//! of 64 MiB or less, and a smaller one in one request
+//! (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
 //!
 //! The host names a registry and a root, `<host>[:<port>]/<root>`, and
 //! every name of the store is a tag of a repository under the root
@@ -121,6 +124,12 @@ const MANIFESTS: &str = "application/vnd.oci.image.manifest.v1+json, \
 /// (the-registry-store-checks-a-tag-before-and-after-its-put).
 const BOUND: Duration = Duration::from_secs(30);
 
+/// The most bytes one request of an upload carries: a blob of more goes
+/// in parts of this size or less, since a registry served by a Worker
+/// takes a body of 100 MB at most
+/// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
+const PART: usize = 64 * 1024 * 1024;
+
 /// The wait before a tag is read again the first time; each wait after
 /// is twice the one before.
 const FIRST_WAIT: Duration = Duration::from_millis(250);
@@ -150,6 +159,7 @@ pub struct Registry {
     pace: Box<dyn Pace>,
     github: Option<String>,
     namespace: RefCell<Option<Namespace>>,
+    part: usize,
 }
 
 /// What a tag's read back is paced by: the time passed since the pace
@@ -312,6 +322,7 @@ impl Registry {
             pace: Box::new(SystemPace::default()),
             github: (host == GHCR).then(|| GITHUB_API.to_string()),
             namespace: RefCell::new(None),
+            part: PART,
         })
     }
 
@@ -390,6 +401,15 @@ impl Registry {
     #[cfg(test)]
     pub(crate) fn paced_by(mut self, pace: impl Pace + 'static) -> Registry {
         self.pace = Box::new(pace);
+        self
+    }
+
+    /// The store sending a blob of more than `part` bytes in parts of
+    /// `part` bytes or less, in place of [`PART`], so a test puts a few
+    /// bytes in parts.
+    #[cfg(test)]
+    pub(crate) fn in_parts_of(mut self, part: usize) -> Registry {
+        self.part = part;
         self
     }
 
@@ -628,8 +648,8 @@ impl Registry {
             })
     }
 
-    /// `bytes` uploaded as the blob `digest` in one request after the
-    /// upload is opened.
+    /// `bytes` uploaded as the blob `digest` after the upload is opened,
+    /// as [`Registry::upload_to`] sends them.
     fn upload(&self, repository: &str, digest: &Digest, bytes: &[u8]) -> SeamResult<()> {
         let url = self.url_in(repository, "blobs/uploads/");
         let opened = self.send(repository, Method::POST, &url, &[], Some(&[]))?;
@@ -647,7 +667,15 @@ impl Registry {
     }
 
     /// `bytes` put as the blob `digest` of `repository` through the
-    /// upload the registry opened at `location`, in one request.
+    /// upload the registry opened at `location`: in one `PUT` naming the
+    /// digest where they are the store's part size or fewer; otherwise a
+    /// `PATCH` of each part in order, each to the location the registry
+    /// answered last and naming its byte range, then a `PUT` of the last
+    /// location naming the digest with no body. A part answered other
+    /// than 202 ends the upload, refused in the registry's words naming
+    /// the upload, or unreadable for a 5xx or a 202 with no `Location`,
+    /// and nothing more is sent; no part is sent again
+    /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
     fn upload_to(
         &self,
         repository: &str,
@@ -655,7 +683,16 @@ impl Registry {
         digest: &Digest,
         bytes: &[u8],
     ) -> SeamResult<()> {
-        let location = self.absolute(location);
+        let mut location = self.absolute(location);
+        let mut body = bytes;
+        if bytes.len() > self.part {
+            for (at, part) in bytes.chunks(self.part).enumerate() {
+                let start = at * self.part;
+                let range = format!("{start}-{}", start + part.len() - 1);
+                location = self.part_to(repository, &location, &range, part)?;
+            }
+            body = &[];
+        }
         let sep = if location.contains('?') { '&' } else { '?' };
         let url = format!("{location}{sep}digest={}", encoded(digest.as_str()));
         let put = self.send(
@@ -663,12 +700,58 @@ impl Registry {
             Method::PUT,
             &url,
             &[("content-type", OCTETS)],
-            Some(bytes),
+            Some(body),
         )?;
         if !put.status.is_success() {
             return Err(self.other_put(repository, &url, &put));
         }
         self.named(digest, &put)
+    }
+
+    /// `part`, the bytes `range` names, sent to the upload at `location`
+    /// by a `PATCH`, answering the location the registry gives the next
+    /// request of the upload.
+    fn part_to(
+        &self,
+        repository: &str,
+        location: &str,
+        range: &str,
+        part: &[u8],
+    ) -> SeamResult<String> {
+        let patched = self.send(
+            repository,
+            Method::PATCH,
+            location,
+            &[("content-type", OCTETS), ("content-range", range)],
+            Some(part),
+        )?;
+        if patched.status != StatusCode::ACCEPTED {
+            if patched.status.is_server_error() {
+                return Err(SeamError::unreadable(
+                    &self.source,
+                    location,
+                    Some(patched.words()),
+                ));
+            }
+            return Err(SeamError::refused(
+                &self.source,
+                Why::Said,
+                Some(format!(
+                    "the registry refused the bytes {range} of the upload {location}: {}",
+                    patched.words()
+                )),
+            ));
+        }
+        match patched.header("location") {
+            Some(next) => Ok(self.absolute(next)),
+            None => Err(SeamError::unreadable(
+                &self.source,
+                location,
+                Some(format!(
+                    "the registry took the bytes {range} of the upload and answered no Location"
+                )),
+            )),
+        }
     }
 
     /// `bytes` of `media_type` put as the manifest `reference`, a digest
@@ -4610,6 +4693,178 @@ mod tests {
         ] {
             let words = refused(Registry::new(text));
             assert!(words.contains(&format!("{text:?}")), "{text}: {words}");
+        }
+    }
+    /// A blob over the store's part size goes in parts
+    /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts), at a
+    /// part size of 8 bytes in place of 64 MiB.
+    mod parts {
+        use super::super::stub::PART_REFUSED;
+        use super::*;
+
+        /// The part size these tests put at.
+        const PART: usize = 8;
+
+        /// Each request of an upload `stub` was asked since `since`: its
+        /// method, its path with query, and the range it names.
+        fn uploads(stub: &Stub, since: usize) -> Vec<(String, String, Option<String>)> {
+            stub.asked()[since..]
+                .iter()
+                .filter(|a| a.path.contains("/blobs/uploads/"))
+                .map(|a| (a.method.clone(), a.path.clone(), a.range.clone()))
+                .collect()
+        }
+
+        /// `bytes` count of bytes, each its place modulo 251.
+        fn bytes(count: usize) -> Vec<u8> {
+            (0..count).map(|i| (i % 251) as u8).collect()
+        }
+
+        #[test]
+        fn a_blob_one_byte_over_the_part_size_goes_in_two_parts_and_a_closing_put() {
+            let stub = Stub::start(Behaviour::default(), &[]);
+            let site = store(&stub).in_parts_of(PART);
+            let blob = bytes(PART + 1);
+            let before = stub.asked().len();
+            let put = site.put_bytes(&blob).unwrap();
+            assert_eq!(put.digest, Digest::of(&blob));
+
+            let own = "/v2/acme/store/acme/site/blobs/uploads/";
+            let digest = encoded(put.digest.as_str());
+            assert_eq!(
+                uploads(&stub, before),
+                [
+                    ("POST".into(), own.into(), None),
+                    ("PATCH".into(), format!("{own}1"), Some("0-7".into())),
+                    ("PATCH".into(), format!("{own}1?part=1"), Some("8-8".into())),
+                    ("PUT".into(), format!("{own}1?part=2&digest={digest}"), None),
+                ]
+            );
+            let held = stub.held("acme/store/acme/site").unwrap();
+            assert_eq!(held.blobs.get(&put.digest), Some(&blob));
+            assert_eq!(site.read(&put.digest), Ok(Held::Bytes(blob)));
+        }
+
+        #[test]
+        fn a_blob_of_the_part_size_goes_in_one_put() {
+            let stub = Stub::start(Behaviour::default(), &[]);
+            let site = store(&stub).in_parts_of(PART);
+            let blob = bytes(PART);
+            let before = stub.asked().len();
+            let put = site.put_bytes(&blob).unwrap();
+
+            let own = "/v2/acme/store/acme/site/blobs/uploads/";
+            let digest = encoded(put.digest.as_str());
+            assert_eq!(
+                uploads(&stub, before),
+                [
+                    ("POST".into(), own.into(), None),
+                    ("PUT".into(), format!("{own}1?digest={digest}"), None),
+                ]
+            );
+            let held = stub.held("acme/store/acme/site").unwrap();
+            assert_eq!(held.blobs.get(&put.digest), Some(&blob));
+        }
+
+        #[test]
+        fn a_declined_mount_of_a_large_blob_sends_it_in_parts_through_its_upload() {
+            let stub = Stub::start(
+                Behaviour {
+                    declines_mounts: true,
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let site = store(&stub).bound_for("moon", false).in_parts_of(PART);
+            let blob = bytes(PART + PART / 2);
+            let digest = site.put_bytes(&blob).unwrap().digest;
+            let before = stub.asked().len();
+            let entry = Name::new("cache/b7e1");
+            site.name(&entry, &digest, None).unwrap();
+            assert_eq!(site.resolve(&entry), Ok(digest.clone()));
+
+            let read = stub.asked()[before..]
+                .iter()
+                .position(|a| a.method == "GET" && a.path.ends_with(&format!("/blobs/{digest}")))
+                .expect("the bytes were not read from the repository they were mounted from");
+            assert_eq!(
+                stub.asked()[before + read].repository(),
+                Some("acme/store/acme/site")
+            );
+            let cache = "/v2/acme/store/acme/site/cache/moon/blobs/uploads/";
+            let mount = format!("?mount={}", encoded(digest.as_str()));
+            let into: Vec<(String, Option<String>)> = uploads(&stub, before)
+                .into_iter()
+                .filter(|(_, path, _)| path.starts_with(cache))
+                .skip_while(|(_, path, _)| !path.contains(&mount))
+                .take(4)
+                .map(|(method, _, range)| (method, range))
+                .collect();
+            assert_eq!(
+                into,
+                [
+                    ("POST".into(), None),
+                    ("PATCH".into(), Some("0-7".into())),
+                    ("PATCH".into(), Some("8-11".into())),
+                    ("PUT".into(), None),
+                ]
+            );
+            let held = stub.held("acme/store/acme/site/cache/moon").unwrap();
+            assert_eq!(held.blobs.get(&digest), Some(&blob));
+        }
+
+        #[test]
+        fn a_part_the_registry_refuses_ends_the_upload_in_its_words() {
+            let stub = Stub::start(
+                Behaviour {
+                    refuses_parts: true,
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let site = store(&stub).in_parts_of(PART);
+            let before = stub.asked().len();
+            match site.put_bytes(&bytes(PART * 2 + 1)) {
+                Err(SeamError::Refused(r)) => {
+                    assert_eq!(r.why, Why::Said);
+                    let said = r.said.unwrap();
+                    assert!(said.contains(PART_REFUSED), "{said}");
+                    assert!(said.contains("/blobs/uploads/1"), "{said}");
+                }
+                other => panic!("a refused part answered {other:?}"),
+            }
+            let sent: Vec<String> = uploads(&stub, before)
+                .into_iter()
+                .map(|(method, _, _)| method)
+                .collect();
+            assert_eq!(sent, ["POST", "PATCH"], "a part or a PUT was sent after");
+            assert!(stub.held("acme/store/acme/site").unwrap().blobs.is_empty());
+        }
+
+        #[test]
+        fn a_part_answered_with_no_location_is_unreadable_and_ends_the_upload() {
+            let stub = Stub::start(
+                Behaviour {
+                    loses_part_locations: true,
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let site = store(&stub).in_parts_of(PART);
+            let before = stub.asked().len();
+            match site.put_bytes(&bytes(PART * 2 + 1)) {
+                Err(SeamError::Unreadable(u)) => {
+                    assert!(u.what.ends_with("/blobs/uploads/1"), "{}", u.what);
+                    let said = u.said.unwrap();
+                    assert!(said.contains("answered no Location"), "{said}");
+                }
+                other => panic!("a part with no location answered {other:?}"),
+            }
+            let sent: Vec<String> = uploads(&stub, before)
+                .into_iter()
+                .map(|(method, _, _)| method)
+                .collect();
+            assert_eq!(sent, ["POST", "PATCH"], "a part or a PUT was sent after");
         }
     }
 }

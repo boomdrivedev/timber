@@ -122,6 +122,12 @@ pub(crate) struct Behaviour {
     /// It answers a package version's delete through GitHub's API 403,
     /// in [`GITHUB_FORBIDDEN`]'s words.
     pub github_refuses_deletes: bool,
+    /// It answers every part of an upload 416, in [`PART_REFUSED`]'s
+    /// words, as a registry that takes no upload in chunks may.
+    pub refuses_parts: bool,
+    /// It takes each part of an upload and answers 202 with no
+    /// `Location`.
+    pub loses_part_locations: bool,
 }
 
 impl Default for Behaviour {
@@ -134,6 +140,8 @@ impl Default for Behaviour {
             serves_blobs_beside_a_manifest_alone: false,
             refuses_deletes: false,
             github_refuses_deletes: false,
+            refuses_parts: false,
+            loses_part_locations: false,
         }
     }
 }
@@ -153,6 +161,10 @@ pub(crate) const NAME_UNKNOWN: &str =
 /// not enabled.
 pub(crate) const UNSUPPORTED: &str =
     r#"{"errors":[{"code":"UNSUPPORTED","message":"The operation is unsupported."}]}"#;
+
+/// The registry's words for a part of an upload it refuses.
+pub(crate) const PART_REFUSED: &str =
+    r#"{"errors":[{"code":"BLOB_UPLOAD_INVALID","message":"the upload takes no part"}]}"#;
 
 /// GitHub's API's words for a delete the token may not make.
 pub(crate) const GITHUB_FORBIDDEN: &str = r#"{"message":"Must have admin rights to Repository.","documentation_url":"https://docs.github.com/rest/packages/packages#delete-package-version-for-an-organization","status":"403"}"#;
@@ -504,6 +516,11 @@ fn handle(
         );
     }
     if let (Some(upload), "PATCH") = (bare.strip_prefix("/blobs/uploads/"), method) {
+        if behaviour.refuses_parts {
+            return Reply::new(416)
+                .header("content-type", "application/json")
+                .body(PART_REFUSED);
+        }
         let held = state.parts.get(upload).map_or(0, Vec::len);
         let named = header(headers, "content-range").and_then(range);
         let Some((start, end)) = named.filter(|(start, end)| {
@@ -522,6 +539,9 @@ fn handle(
             .or_default()
             .extend_from_slice(&body);
         state.patches += 1;
+        if behaviour.loses_part_locations {
+            return Reply::new(202).header("range", format!("{start}-{end}"));
+        }
         return Reply::new(202)
             .header(
                 "location",
