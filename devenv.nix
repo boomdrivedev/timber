@@ -607,8 +607,13 @@ in
 
   # Claude Code's project files
   # (timbers-shell-declares-and-approves-its-mcp-servers): .mcp.json from
-  # the servers below and .claude/settings.json, each a link devenv makes
-  # into the store and git ignores. A Claude Code setting of the
+  # the servers below and .claude/settings.json, each a copy devenv writes
+  # afresh at every shell and readiness, and git ignores. Neither is a link
+  # into the store: Claude Code watches a project's settings by the file's
+  # real path, so a link had every session watching the store and reading
+  # all of it again whenever a build added or removed a path. Those reads
+  # froze deneb on 2026-11-11 and again on 2026-12-21, when every program
+  # launch stalled behind them. A Claude Code setting of the
   # repository's goes here, never into those files. devenv's hosted server
   # searches packages and devenv's options and starts no process on the
   # host; it is named because a list of the repository's own replaces
@@ -627,8 +632,11 @@ in
     # the pre-commit hook runs treefmt and clippy on what is staged.
     hooks.git-hooks-run.enable = false;
   };
-  files.${config.claude.code.settingsPath}.json.enabledMcpjsonServers =
-    lib.attrNames config.claude.code.mcpServers;
+  files.${config.claude.code.settingsPath} = {
+    json.enabledMcpjsonServers = lib.attrNames config.claude.code.mcpServers;
+    copyMode = "copy";
+  };
+  files.".mcp.json".copyMode = "copy";
 
   # moon's task archives (.moon/cache/outputs) are a link into the git common
   # dir, so every worktree shares them; the rest of .moon/cache records the
