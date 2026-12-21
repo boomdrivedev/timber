@@ -126,24 +126,23 @@ sources of each project it depends on, and the workspace's `Cargo.toml`,
 - **WHEN** a file under `crates/timber/tests/profiles` changes, and nothing else
 - **THEN** `cli:tools` replays from moon's cache, and `cli:test` runs again
 
-### Requirement: A binary or live test task's key names its programs' versions, not the shell's files
+### Requirement: A binary or live test task's key names the files that pin its programs
 
 Each task that runs `end_to_end` SHALL add what its own tests read: the
-files of another project through that project's group, the store path
-of each program of the tree they run, `.prototools` where they run moon,
-and the host's settings they read. Its key SHALL change with neither
-`devenv.nix` nor `devenv.lock` as files
+files of another project through that project's group, `devenv.nix` and
+`devenv.lock` where they run a program those files pin, `.prototools`
+where they run moon, and the host's settings they read
 (a-test-tasks-key-changes-only-with-what-its-tests-read).
 
-#### Scenario: A change to the shell that moves no program
+#### Scenario: A change to the shell
 
-- **WHEN** `devenv.nix` changes, and the store path of each program `cli:tools` runs stays as it was
-- **THEN** `cli:tools` replays from moon's cache
+- **WHEN** `devenv.nix` changes, and nothing else
+- **THEN** `cli:tools` runs again, and `cli:kms`'s key stays as it was
 
 #### Scenario: A program's version
 
-- **WHEN** the store path the shell names zot by, `TIMBER_TOOLS_ZOT`, changes, and nothing else
-- **THEN** `cli:tools` runs again, and each live task's key stays as it was
+- **WHEN** `devenv.lock` moves the nixpkgs that the shell's zot and git are built from, and nothing else
+- **THEN** `cli:tools` runs again, and `cli:kms`'s key stays as it was
 
 #### Scenario: The herdr plugin's documents
 
@@ -154,6 +153,24 @@ and the host's settings they read. Its key SHALL change with neither
 
 - **WHEN** the host's `TIMBER_TOOLS_KMS_KEY` changes, and nothing else
 - **THEN** `cli:kms`'s key changes, and `cli:tools` replays from moon's cache
+
+### Requirement: No task names a variable that the shell sets from its pins
+
+No task SHALL name among its inputs a variable that the devenv shell
+sets from a pin of `devenv.nix` or `devenv.lock`; it SHALL name those
+two files in its place. moon counts a task whose input is a variable
+that is set as affected by every change, and every task downstream of
+it (a-test-tasks-key-changes-only-with-what-its-tests-read).
+
+#### Scenario: A change to design text
+
+- **WHEN** a commit changes one file under `design/` and nothing else, and `moon query tasks --affected --downstream deep` is asked in the devenv shell with `MOON_BASE` and `MOON_HEAD` naming the commit's parent and the commit, as sluice asks it
+- **THEN** it lists `root:format`, `root:commits` and `root:lint-biome`, and no task of `cli` or `verify`
+
+#### Scenario: A change to the shell's lock
+
+- **WHEN** a commit changes `devenv.lock` and nothing else, asked the same way
+- **THEN** it lists `cli:test`, `cli:schema-generated`, `cli:tools` and `verify:module` among the tasks
 
 ### Requirement: The gate holds each git crate's hash to its tree
 
