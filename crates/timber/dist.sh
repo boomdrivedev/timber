@@ -3,14 +3,16 @@
 # for each landing on timber's pool
 # (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`),
 # copied from boomdrivedev/sluice's crates/sluice/dist.sh at 024439c75, for
-# timber's one binary and its three systems: `timber`, built by
-# `cargo zigbuild` for the system's target, --release --locked, in the
-# target folder the task names, and packed alone into
-# crates/timber/dist/timber-<system>.tar.gz, the task's one output, which
-# timber's publish takes from the cache entry the pool pushed. zig
-# compiles the C code of timber's crates and links the binary: the zig
-# and cargo-zigbuild that .prototools pins, on a host and on a pool set up
-# by proto alike
+# timber's two binaries and its three systems: `timber` and
+# `docker-credential-timber`, the credential helper for the cloud's own
+# registry (`docker-credential-timber-signs-in-to-the-clouds-registry`),
+# both built by one `cargo zigbuild` of the timber crate for the system's
+# target, --release --locked, in the target folder the task names, and
+# packed alone into crates/timber/dist/timber-<system>.tar.gz, the task's
+# one output, which timber's publish takes from the cache entry the pool
+# pushed. zig compiles the C code of timber's crates and links the
+# binaries: the zig and cargo-zigbuild that .prototools pins, on a host
+# and on a pool set up by proto alike
 # (`the-linux-archives-build-with-zig-from-the-trees-pins`), for the musl
 # targets rust-toolchain.toml lists and for aarch64-apple-darwin, the
 # target of the Mac that builds it. A Linux binary is static, so it runs
@@ -21,9 +23,10 @@
 # Nix and no library of a package manager. It refuses a host of another
 # system, naming both, and packs nothing; fails unless the zig and
 # cargo-zigbuild it runs are the pinned releases
-# (`tools-at-their-pinned-versions`); and fails unless the binary it built
-# names its revision and, on Linux, asks for no program interpreter, or,
-# on macOS, links no library outside /usr/lib and /System.
+# (`tools-at-their-pinned-versions`); and fails, naming the binary, unless
+# each binary it built names its revision, the same for both, and, on
+# Linux, asks for no program interpreter, or, on macOS, links no library
+# outside /usr/lib and /System.
 #
 # Usage: sh crates/timber/dist.sh x86_64-linux|aarch64-linux|aarch64-darwin
 set -eu
@@ -92,28 +95,41 @@ said=$("$zigbuild" --version 2>&1) || fail "$zigbuild did not answer --version: 
 cargo zigbuild --release --locked -p timber --target "$target"
 built=$CARGO_TARGET_DIR/$target/release
 
-line=$("$built/timber" --version)
-case $line in
-"timber revision "*) ;;
-*) fail "the timber it built says $line, where it names its revision" ;;
-esac
-case $system in
-*-linux)
-  if readelf -l "$built/timber" | grep -q 'INTERP'; then
-    fail "timber for $system asks for a program interpreter, where a Linux archive's binary is static"
-  fi
-  ;;
-*-darwin)
-  # Each library the binary loads, as otool names it on the lines after
-  # the binary's own, each outside /usr/lib and /System refused.
-  said=$(otool -L "$built/timber") || fail "otool could not read timber for $system: $said"
-  outside=$(printf '%s\n' "$said" | sed -n '2,$s/^[[:space:]]*\([^[:space:]]*\) (.*$/\1/p' |
-    grep -v -e '^/usr/lib/' -e '^/System/') || true
-  [ -z "$outside" ] ||
-    fail "timber for $system links $(printf '%s' "$outside" | tr '\n' ' ')where a macOS archive's binary links only the system's libraries, under /usr/lib and /System"
-  ;;
-esac
+# Each binary's revision line, `timber --version` and
+# `docker-credential-timber version`, and what it links.
+revision=
+for binary in timber docker-credential-timber; do
+  case $binary in
+  timber) verb=--version ;;
+  *) verb=version ;;
+  esac
+  line=$("$built/$binary" "$verb") || fail "the $binary it built did not answer $verb: $line"
+  case $line in
+  "$binary revision "*) ;;
+  *) fail "the $binary it built says $line, where it names its revision" ;;
+  esac
+  named=${line#"$binary "}
+  [ -z "$revision" ] || [ "$named" = "$revision" ] ||
+    fail "the $binary it built names $named, where timber names $revision"
+  revision=$named
+  case $system in
+  *-linux)
+    if readelf -l "$built/$binary" | grep -q 'INTERP'; then
+      fail "$binary for $system asks for a program interpreter, where a Linux archive's binary is static"
+    fi
+    ;;
+  *-darwin)
+    # Each library the binary loads, as otool names it on the lines after
+    # the binary's own, each outside /usr/lib and /System refused.
+    said=$(otool -L "$built/$binary") || fail "otool could not read $binary for $system: $said"
+    outside=$(printf '%s\n' "$said" | sed -n '2,$s/^[[:space:]]*\([^[:space:]]*\) (.*$/\1/p' |
+      grep -v -e '^/usr/lib/' -e '^/System/') || true
+    [ -z "$outside" ] ||
+      fail "$binary for $system links $(printf '%s' "$outside" | tr '\n' ' ')where a macOS archive's binary links only the system's libraries, under /usr/lib and /System"
+    ;;
+  esac
+done
 
 mkdir -p crates/timber/dist
-tar -czf "crates/timber/dist/timber-$system.tar.gz" -C "$built" timber
-echo "dist: crates/timber/dist/timber-$system.tar.gz holds timber: $line"
+tar -czf "crates/timber/dist/timber-$system.tar.gz" -C "$built" timber docker-credential-timber
+echo "dist: crates/timber/dist/timber-$system.tar.gz holds timber and docker-credential-timber: $revision"

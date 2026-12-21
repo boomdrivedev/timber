@@ -283,7 +283,9 @@ tasks:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/cachix'}
     tags: [check-cachix]
   # The release's archives, one for each system timber runs on, `timber`
-  # packed alone as dist/timber-<system>.tar.gz by dist.sh: the binary
+  # and `docker-credential-timber`, the credential helper for the cloud's
+  # own registry, packed alone as dist/timber-<system>.tar.gz by dist.sh,
+  # each binary held to its revision line and what it links: the binary
   # tier, which main's gate and each bolt's require, each on its own system
   # on timber's pool, the two Linux ones on its Linux runners and the macOS
   # one on its Mac, so a bolt's merge builds the same files as a merge into
