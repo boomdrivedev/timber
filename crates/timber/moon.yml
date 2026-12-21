@@ -265,6 +265,33 @@ tasks:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/sign-in-registry'}
     options: {cache: false}
     tags: [check-sign-in-registry]
+  # A job's publish to the cloud's own registry, which staging's sign-in
+  # marks hosted, run on GitHub on a real push in the repository the host
+  # names in devenv.local.nix (env.TIMBER_TOOLS_HOSTED_REPOSITORY, as
+  # `<owner>/<name>`), registered with a staging drive whose account keeps
+  # the cloud's own registry, beside the drive's registry as the sign-in
+  # names it (env.TIMBER_TOOLS_HOSTED_REGISTRY, as `<name>/<path>`) and a
+  # token's file (env.TIMBER_TOOLS_HOSTED_TOKEN), with the gh the tree pins
+  # (TIMBER_TOOLS_GH_CLI), behind the `tools` feature. The step's
+  # `registry` input is under the hosted host, so it passes only where
+  # timber signs in there as the job, with its identity token, and the
+  # publish's answer names that registry and a version's index; it refuses
+  # to run, naming each setting the host does not name, before anything
+  # reaches GitHub. The push's job runs timber by timber's action at a
+  # version (a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action),
+  # so ops run it once timber's action at a version carries the hosted
+  # sign-in. No gate runs it: its token is a file a person makes, which
+  # writes that repository's contents and workflows and runs its actions,
+  # so it runs under a tag of its own, by hand with `moon run
+  # ':#check-sign-in-hosted-registry'`, uncached, so each run reaches
+  # GitHub (no-gate-check-needs-a-persons-sign-in).
+  sign-in-hosted-registry:
+    extends: 'end-to-end'
+    script: 'cargo test -p timber --features tools --test end_to_end live::hosted_registry:: -- --nocapture'
+    inputs: ['$TIMBER_TOOLS_HOSTED_REPOSITORY', '$TIMBER_TOOLS_HOSTED_REGISTRY', '$TIMBER_TOOLS_HOSTED_TOKEN', '$TIMBER_TOOLS_GH_CLI', '$TIMBER_TOOLS_GIT']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/sign-in-hosted-registry'}
+    options: {cache: false}
+    tags: [check-sign-in-hosted-registry]
   # The Nix cache target's proof against Cachix: a flake's root new to the
   # throwaway public cache the host names in devenv.local.nix
   # (env.TIMBER_TOOLS_CACHIX, as `<cache>#<token file>`), made at its
