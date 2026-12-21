@@ -1,17 +1,21 @@
 //! Prune over the fakes, one property over every listing: the keeping
 //! time read at a landed revision, each cache entry past it removed at
-//! the digest it was listed at, each answered on its own, and nothing but
-//! those entries removed or asked
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
-//! released version reading back whole after prune is the conformance
+//! the digest it was listed at but each a branch's newest landing names,
+//! each answered on its own, and nothing but those entries removed or
+//! asked (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+//! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store);
+//! and the store asked nothing where the newest landings cannot be read.
+//! A released version reading back whole after prune is the conformance
 //! suite's scenario.
 
 use proptest::prelude::*;
+use serde_json::json;
 use timber_core::{cache_name, prune, Fate, PruneAsk};
-use timber_fakes::{FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
+use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    Branch, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Keeping, Manifest, Name,
-    Pushed, Put, Revision, Seam, SeamError, SeamResult, Source, Store, TargetProfile, Version, Why,
+    Branch, BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName, Envelope, Held,
+    Keeping, Manifest, Name, NewestLanding, Outcome, Pushed, Put, Read, Revision, Seam, SeamError,
+    SeamResult, Signer, SignerId, Source, Store, TargetProfile, Verdict, Version, Why,
 };
 
 /// The moment every prune here runs at.
@@ -79,6 +83,39 @@ fn moment() -> impl Strategy<Value = Moment> {
         (0..61 * DAY).prop_map(Moment::Ago),
         (-2i64..=2).prop_map(Moment::Edge),
     ]
+}
+
+/// Which branch's newest landing names an entry by a passing verdict:
+/// none, `main`'s, or `bolt/x`'s.
+fn namer() -> impl Strategy<Value = Option<&'static str>> {
+    prop_oneof![
+        3 => Just(None),
+        1 => Just(Some("main")),
+        1 => Just(Some("bolt/x")),
+    ]
+}
+
+/// A passing verdict of `test` on `build` at `revision`, signed as the
+/// landing signs.
+fn passing(revision: &Revision, build: &BuildId) -> Verdict {
+    let id = SignerId::new("landing");
+    let theirs = FakeSigner::new();
+    theirs.hold(&id);
+    let claim = Claim {
+        subject: Digest::of(build.as_str().as_bytes()),
+        kind: ClaimKind::Verdict,
+        revision: revision.clone(),
+        build: Some(build.clone()),
+        body: json!({ "check": "test", "outcome": Outcome::Pass }),
+    };
+    Verdict {
+        check: Check::new("test"),
+        build: build.clone(),
+        outcome: Outcome::Pass,
+        signer: id.clone(),
+        envelope: theirs.sign(&claim, &id).unwrap(),
+        found: format!("the fake landing's record of test on {build}"),
+    }
 }
 
 fn keep() -> impl Strategy<Value = Keep> {
@@ -172,29 +209,36 @@ proptest! {
     /// Whatever the store lists and whatever keeping time the policy
     /// gives, prune refuses a revision its branch has not landed and
     /// removes nothing while it cannot read the keeping time; else it
-    /// answers each entry in the listing's order: one listed unreadable
-    /// carried as listed, one pushed within its time kept until it passes,
-    /// and any other, one with no moment among them, removed at the digest
-    /// it was listed at: gone already where it went before, refused where
-    /// it was pushed again since, which keeps the newer push. Every name
-    /// outside the cache, every entry kept and every held object stays,
-    /// and nothing is asked of the store but its two cache operations, nor
-    /// of the policy but the keeping time, nor of any other seam
+    /// reads each branch's newest landing and its verdicts, and answers
+    /// each entry in the listing's order: one listed unreadable carried as
+    /// listed, one a passing verdict of a branch's newest landing names
+    /// kept however old naming that branch, one pushed within its time
+    /// kept until it passes, and any other, one with no moment among them,
+    /// removed at the digest it was listed at: gone already where it went
+    /// before, refused where it was pushed again since, which keeps the
+    /// newer push. Every name outside the cache, every entry kept and
+    /// every held object stays, and nothing is asked of the store but its
+    /// two cache operations, nor of the policy but the keeping time, nor
+    /// of the landing but landed, newest and the newest landings'
+    /// verdicts, nor of any other seam
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+    /// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store,
     /// publish-refuses-a-revision-that-has-not-landed).
     #[test]
     fn prune_removes_each_entry_past_its_keeping_time_at_its_listed_digest_and_nothing_else(
         landed in prop::bool::weighted(0.9),
         keeping in keep(),
-        entries in prop::collection::vec((kind(), moment()), 0..8),
+        entries in prop::collection::vec((kind(), moment(), namer()), 0..8),
     ) {
         let mut fakes = Fakes::new();
         let projection = fakes.projection(&Ecosystem::new("eco-a"));
         let target = fakes.target(&TargetProfile::new("pushed"));
         let (main, revision) = (Branch::new("main"), Revision::new("4f2a9c1"));
+        let (bolt, on_the_bolt) = (Branch::new("bolt/x"), Revision::new("b0172a"));
         if landed {
             fakes.landing.land(&main, &revision);
         }
+        fakes.landing.land(&bolt, &on_the_bolt);
         let days = match keeping {
             Keep::Given => GIVEN_DAYS,
             Keep::Written(days) => {
@@ -219,18 +263,27 @@ proptest! {
         }
         let mut listed = Vec::new();
         let mut unread = Vec::new();
-        for (n, (kind, moment)) in entries.iter().enumerate() {
+        for (n, (kind, moment, namer)) in entries.iter().enumerate() {
             let build = BuildId::new(format!("b{n:02}"));
             let at = match *moment {
                 Moment::None => None,
                 Moment::Ago(seconds) => Some(NOW - seconds),
                 Moment::Edge(seconds) => Some((NOW - kept_for).saturating_add_signed(seconds)),
             };
+            let named = namer.map(|name| {
+                let (branch, at) = if name == "main" {
+                    (&main, &revision)
+                } else {
+                    (&bolt, &on_the_bolt)
+                };
+                fakes.landing.verdict(at, passing(at, &build));
+                branch.clone()
+            });
             if *kind == Kind::Unreadable {
                 unread.push(build);
             } else {
                 let digest = entry(store, &build, at);
-                listed.push((build, *kind, at, digest));
+                listed.push((build, *kind, at, digest, named));
             }
         }
         let before = store.contents();
@@ -258,10 +311,7 @@ proptest! {
         prop_assert!(fakes.roots.calls().is_empty(), "the roots were asked");
         prop_assert!(projection.calls().is_empty(), "a projection was asked");
         prop_assert!(target.calls().is_empty(), "a target was asked");
-        prop_assert_eq!(
-            fakes.landing.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
-            [LandingOp::Landed]
-        );
+        let landing_ops: Vec<LandingOp> = fakes.landing.calls().iter().map(|c| c.op).collect();
         let policy: Vec<PolicyOp> = fakes.policy.calls().iter().map(|c| c.op).collect();
 
         if !landed {
@@ -269,6 +319,7 @@ proptest! {
                 panic!("a revision not landed was pruned: {answer:?}")
             };
             prop_assert_eq!(&r.why, &Why::NotLanded { branch: main, revision });
+            prop_assert_eq!(&landing_ops, &[LandingOp::Landed]);
             prop_assert!(policy.is_empty(), "the policy was asked");
             prop_assert!(asked.is_empty(), "the store was asked {asked:?}");
             return Ok(());
@@ -280,18 +331,38 @@ proptest! {
                 matches!(&answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some(POLICY_WORDS)),
                 "{:?}", answer
             );
+            prop_assert_eq!(&landing_ops, &[LandingOp::Landed]);
             prop_assert!(asked.is_empty(), "the store was asked {asked:?}");
             prop_assert_eq!(store.contents(), before);
             return Ok(());
         }
+        prop_assert_eq!(
+            &landing_ops,
+            &[LandingOp::Landed, LandingOp::Newest, LandingOp::VerdictsOf, LandingOp::VerdictsOf]
+        );
         let pruned = answer.unwrap_or_else(|not| panic!("prune answered {not:?}"));
         prop_assert_eq!(pruned.keeping, Keeping { days, given: matches!(keeping, Keep::Given) });
+        prop_assert_eq!(
+            &pruned.landings,
+            &[
+                NewestLanding { branch: bolt.clone(), revision: on_the_bolt.clone() },
+                NewestLanding { branch: main.clone(), revision: revision.clone() },
+            ]
+        );
+        prop_assert_eq!(&pruned.read, &Read::Source);
 
         let passed = |at: Option<u64>| at.is_none_or(|at| at.saturating_add(kept_for) <= NOW);
         let mut removals = Vec::new();
         prop_assert_eq!(pruned.entries.len(), listed.len() + unread.len());
-        for ((build, fate), (listed_as, kind, at, digest)) in pruned.entries.iter().zip(&listed) {
+        for ((build, fate), (listed_as, kind, at, digest, named)) in pruned.entries.iter().zip(&listed) {
             prop_assert_eq!(build, listed_as);
+            if let Some(branch) = named {
+                prop_assert_eq!(
+                    fate,
+                    &Ok(Fate::Named { pushed: *at, branches: vec![branch.clone()] })
+                );
+                continue;
+            }
             if !passed(*at) {
                 let at = at.unwrap();
                 prop_assert_eq!(fate, &Ok(Fate::Kept { pushed: at, until: at + kept_for }));
@@ -328,9 +399,10 @@ proptest! {
         for digest in before.held.keys() {
             prop_assert!(after.held.contains_key(digest), "{} is no longer held", digest);
         }
-        for (build, kind, at, digest) in &listed {
+        for (build, kind, at, digest, named) in &listed {
             let now = after.names.get(&cache_name(build));
             match kind {
+                Kind::Held if named.is_some() => prop_assert_eq!(now, Some(digest)),
                 Kind::Held if passed(*at) => prop_assert_eq!(now, None),
                 Kind::Held => prop_assert_eq!(now, Some(digest)),
                 Kind::Gone => prop_assert_eq!(now, None),
@@ -338,4 +410,51 @@ proptest! {
             }
         }
     }
+}
+
+/// Where the landing answers the newest landings unreadable, prune
+/// answers that, after the keeping time, and the store is asked nothing
+/// and holds what it held (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+#[test]
+fn prune_asks_the_store_nothing_where_the_newest_landings_cannot_be_read() {
+    let fakes = Fakes::new();
+    let (main, revision) = (Branch::new("main"), Revision::new("4f2a9c1"));
+    fakes.landing.land(&main, &revision);
+    entry(&fakes.store, &BuildId::new("b00"), None);
+    fakes.landing.fault(
+        LandingOp::Newest,
+        Fault::Unreadable("connection refused".into()),
+        Times::Once,
+    );
+    let before = fakes.store.contents();
+    let since = fakes.store.calls().len();
+
+    let answer = prune(
+        &fakes.seams(),
+        &PruneAsk {
+            branch: main,
+            revision,
+            now: NOW,
+        },
+    );
+
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("connection refused")),
+        "{answer:?}"
+    );
+    assert_eq!(
+        fakes
+            .policy
+            .calls()
+            .iter()
+            .map(|c| c.op)
+            .collect::<Vec<_>>(),
+        [PolicyOp::CacheKept]
+    );
+    assert!(
+        fakes.store.calls()[since..].is_empty(),
+        "the store was asked {:?}",
+        &fakes.store.calls()[since..]
+    );
+    assert_eq!(fakes.store.contents(), before);
 }

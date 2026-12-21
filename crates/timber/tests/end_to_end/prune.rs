@@ -3,8 +3,11 @@
 //! file writing `keep_days`
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed): its
 //! main path as text, and its answer as the one JSON document a program
-//! reads. A revision not landed and an entry that cannot be read are the
-//! core's tests'.
+//! reads, over a landing that records no verdicts, so no branch's newest
+//! landing names an entry
+//! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+//! A revision not landed, an entry that cannot be read and an entry a
+//! newest landing names are the core's tests'.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -158,9 +161,10 @@ fn prune_removes_an_entry_past_its_time_and_keeps_one_within() {
         lines[1],
         "cache entries are kept 7 days from their push (written)"
     );
-    assert_eq!(lines[2], format!("b7e1 removed, pushed {}", utc(old)));
+    assert_eq!(lines[2], format!("newest landing of main at {head}"));
+    assert_eq!(lines[3], format!("b7e1 removed, pushed {}", utc(old)));
     assert_eq!(
-        lines[3],
+        lines[4],
         format!(
             "c9d2 kept until {}, pushed {}",
             utc(recent + 7 * DAY),
@@ -196,5 +200,48 @@ fn prune_prints_its_answer_as_json() {
     assert_eq!(entry["answer"], "ok");
     assert_eq!(entry["value"]["fate"], "removed");
     assert_eq!(entry["value"]["pushed"], old);
+    assert!(host.listed().is_empty());
+}
+
+/// The plain branch records no verdicts: prune reads `main`'s newest
+/// landing, at its head, and the branch `next` beside it, and removes an
+/// entry past its time as an entry no landing names, naming each newest
+/// landing in its text and its JSON
+/// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+#[test]
+fn prune_keeps_nothing_a_landing_with_no_verdicts_names() {
+    let host = Host::new();
+    git(&host.repo, &["branch", "next"]);
+    let head = git(&host.repo, &["rev-parse", "HEAD"]);
+    let old = now() - 8 * DAY;
+    host.entry(&format!("site@{head}"), old);
+
+    let out = host.timber(&["prune"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines[2..],
+        [
+            format!("newest landing of main at {head}"),
+            format!("newest landing of next at {head}"),
+            format!("site@{head} removed, pushed {}", utc(old)),
+        ]
+    );
+    assert!(host.listed().is_empty());
+
+    host.entry("b7e1", old);
+    let out = host.timber(&["prune", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let value = &json(&out)["value"];
+    assert_eq!(
+        value["landings"],
+        serde_json::json!([
+            { "branch": "main", "revision": head },
+            { "branch": "next", "revision": head },
+        ])
+    );
+    assert_eq!(value["read"], "source");
+    assert_eq!(value["entries"][0]["value"]["fate"], "removed");
     assert!(host.listed().is_empty());
 }

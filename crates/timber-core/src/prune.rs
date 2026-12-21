@@ -1,16 +1,22 @@
 //! `timber prune`: a repository's cache entries removed once the keeping
-//! time its policy gives at a landed revision has passed since their push
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). The
-//! landing is asked first, and a revision its branch has not landed is
-//! refused before anything else is asked
+//! time its policy gives at a landed revision has passed since their push,
+//! but each that a branch's newest landing names, which stays however old
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+//! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+//! The landing is asked first, and a revision its branch has not landed
+//! is refused before anything else is asked
 //! (publish-refuses-a-revision-that-has-not-landed); then the keeping
 //! time, read from the policy at that revision, and nothing is removed
-//! while it is not known; then the store's cache entries, each answered
-//! on its own: an entry the store could not read carried as answered and
-//! never removed, an entry with no push moment removed, since it was
-//! pushed before moments were written, an entry whose time has passed
-//! removed at the digest it was listed at, and any other kept, naming
-//! when its time passes. One removal never stops the next, and a removal
+//! while it is not known; then each branch's newest landing and the
+//! verdicts of each, read through [`named`], and the store asked nothing
+//! while they cannot be read; then the store's cache entries, each
+//! answered on its own: an entry the store could not read carried as
+//! answered and never removed, an entry whose build identity a passing
+//! verdict of a branch's newest landing names kept naming each such
+//! branch, an entry with no push moment removed, since it was pushed
+//! before moments were written, an entry whose time has passed removed at
+//! the digest it was listed at, and any other kept, naming when its time
+//! passes. One removal never stops the next, and a removal
 //! answered absent is gone already, which another prune or the store's
 //! own retention did.
 //!
@@ -29,9 +35,11 @@
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
-use timber_seams::{Branch, BuildId, Keeping, Revision, SeamError, SeamResult, Seams};
+use timber_seams::{
+    Branch, BuildId, Keeping, NewestLanding, Read, Revision, SeamError, SeamResult, Seams,
+};
 
-use crate::{answer_json, Landed};
+use crate::{answer_json, named, Landed};
 
 /// The seconds of a day of the keeping time.
 const DAY: u64 = 86_400;
@@ -60,16 +68,27 @@ pub enum Fate {
     GoneAlready { pushed: Option<u64> },
     /// Kept: pushed at `pushed`, its time passing at `until`.
     Kept { pushed: u64, until: u64 },
+    /// Kept however old: pushed at `pushed`, or, where none, before push
+    /// moments were written, and named by a passing verdict of the newest
+    /// landing of each of `branches`
+    /// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+    Named {
+        pushed: Option<u64>,
+        branches: Vec<Branch>,
+    },
 }
 
 /// What a prune answers: the branch, the landed revision and the
-/// keeping time read there, and each entry the store listed, in its
-/// order, with its own answer.
+/// keeping time read there, each branch's newest landing it kept by and
+/// how those were read, and each entry the store listed, in its order,
+/// with its own answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pruned {
     pub branch: Branch,
     pub revision: Revision,
     pub keeping: Keeping,
+    pub landings: Vec<NewestLanding>,
+    pub read: Read,
     pub entries: Vec<(BuildId, SeamResult<Fate>)>,
 }
 
@@ -92,6 +111,8 @@ impl Serialize for Pruned {
             "branch": self.branch,
             "revision": self.revision,
             "keeping": self.keeping,
+            "landings": self.landings,
+            "read": self.read,
             "entries": entries_json(&self.entries),
         })
         .serialize(serializer)
@@ -100,21 +121,32 @@ impl Serialize for Pruned {
 
 /// Each cache entry the store holds removed once `keeping`'s days have
 /// passed since its push by `ask.now`, at or after the moment its time
-/// passes, as the module says; refused naming the branch and the
-/// revision where the branch has not landed it, and the policy's or the
-/// store's own answer where the keeping time or the listing cannot be
-/// had, nothing removed
-/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+/// passes, but each that a passing verdict of a branch's newest landing
+/// names, kept however old, as the module says; refused naming the branch
+/// and the revision where the branch has not landed it, and the policy's,
+/// the landing's or the store's own answer where the keeping time, the
+/// newest landings and their verdicts, or the listing cannot be had,
+/// nothing removed and, but for the listing, the store asked nothing
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+/// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 pub fn prune(seams: &Seams, ask: &PruneAsk) -> SeamResult<Pruned> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let keeping = seams.policy.cache_kept(landed.revision())?;
     let kept_for = u64::from(keeping.days) * DAY;
+    let named = named(seams.landing.as_ref())?;
     let store = seams.store.as_ref();
     let entries = store
         .cache_entries()?
         .into_iter()
         .map(|(build, listed)| {
             let fate = listed.and_then(|pushed| {
+                let branches = named.builds(&build);
+                if !branches.is_empty() {
+                    return Ok(Fate::Named {
+                        pushed: pushed.at,
+                        branches,
+                    });
+                }
                 if let Some(at) = pushed.at {
                     let until = at.saturating_add(kept_for);
                     if until > ask.now {
@@ -134,6 +166,8 @@ pub fn prune(seams: &Seams, ask: &PruneAsk) -> SeamResult<Pruned> {
         branch: ask.branch.clone(),
         revision: landed.revision().clone(),
         keeping,
+        landings: named.newest(),
+        read: named.read,
         entries,
     })
 }
