@@ -7,7 +7,10 @@
 //! manifest, and a manifest deleted by its digest with every tag at it, or
 //! a delete it refuses. An upload takes its bytes in one `PUT`, or in
 //! parts, each a `PATCH` naming its byte range, which it appends where the
-//! range starts at the length held, before a closing `PUT`. Where a test asks, it plays GitHub's REST API for
+//! range starts at the length held, before a closing `PUT`. Where a test
+//! asks, it challenges each request for a credential, `Basic`, or a
+//! `Bearer` token of a realm the test serves, a write's token naming
+//! `push`. Where a test asks, it plays GitHub's REST API for
 //! a namespace: the namespace's type, each repository under it a package
 //! whose versions are its manifests, named by their digests, read page by
 //! page and deleted by their ids with every tag at them, each request kept
@@ -21,14 +24,15 @@ use timber_seams::Digest;
 
 use super::served::{self, Request};
 
-/// One request the stub was asked: its method, its path with query, and
-/// the byte range its `content-range` names, as an upload's part names
-/// one.
+/// One request the stub was asked: its method, its path with query, the
+/// byte range its `content-range` names, as an upload's part names one,
+/// and its `authorization`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Asked {
     pub method: String,
     pub path: String,
     pub range: Option<String>,
+    pub authorization: Option<String>,
 }
 
 impl Asked {
@@ -95,9 +99,23 @@ impl ApiAsked {
     }
 }
 
+/// The credential the stub challenges each request for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asks {
+    /// `Basic`, any credential taken.
+    Basic,
+    /// A `Bearer` token of the realm `/token` of the host served at this
+    /// port of `127.0.0.1`, any token taken for a read and a token that
+    /// names `push` for a write.
+    TokenOf(u16),
+}
+
 /// What the stub does beside holding what it is given.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Behaviour {
+    /// The credential it challenges each request for; none where it asks
+    /// none.
+    pub asks: Option<Asks>,
     /// It makes a repository at its first write, as zot does; otherwise
     /// a write to one it does not hold is `NAME_UNKNOWN`, as ECR answers
     /// where no creation template applies.
@@ -133,6 +151,7 @@ pub(crate) struct Behaviour {
 impl Default for Behaviour {
     fn default() -> Self {
         Behaviour {
+            asks: None,
             makes_on_push: true,
             declines_mounts: false,
             page: 100,
@@ -335,6 +354,7 @@ fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u
             method: method.to_string(),
             path: path.to_string(),
             range: header(&headers, "content-range").map(str::to_string),
+            authorization: header(&headers, "authorization").map(str::to_string),
         });
         handle(&mut state, behaviour, port, method, path, &headers, body)
     };
@@ -424,6 +444,42 @@ fn named(bytes: &[u8]) -> Vec<(bool, Digest)> {
     blobs
 }
 
+/// The challenge `asked` is answered with where the stub asks a
+/// credential and the request carries none it takes: `Basic`, or a
+/// `Bearer` naming the realm, the stub's host as the service, and the
+/// repository's scope, `pull` for a read and `pull,push` for a write.
+fn challenged(
+    behaviour: Behaviour,
+    port: u16,
+    method: &str,
+    asked: &Asked,
+    headers: &[(String, String)],
+) -> Option<Reply> {
+    let given = header(headers, "authorization").unwrap_or_default();
+    let write = !matches!(method, "GET" | "HEAD");
+    let header = match behaviour.asks? {
+        Asks::Basic if given.starts_with("Basic ") => return None,
+        Asks::Basic => "Basic realm=\"stub\"".to_string(),
+        Asks::TokenOf(_) if given.starts_with("Bearer ") && (!write || given.contains("push")) => {
+            return None
+        }
+        Asks::TokenOf(realm) => {
+            let actions = if write { "pull,push" } else { "pull" };
+            let scope = asked
+                .repository()
+                .map(|r| format!(",scope=\"repository:{r}:{actions}\""))
+                .unwrap_or_default();
+            format!(
+                "Bearer realm=\"http://127.0.0.1:{realm}/token\",service=\"127.0.0.1:{port}\"{scope}"
+            )
+        }
+    };
+    Some(
+        Reply::error(401, "UNAUTHORIZED", "authentication required")
+            .header("www-authenticate", header),
+    )
+}
+
 fn handle(
     state: &mut State,
     behaviour: Behaviour,
@@ -448,7 +504,11 @@ fn handle(
         method: method.into(),
         path: path.into(),
         range: None,
+        authorization: None,
     };
+    if let Some(challenge) = challenged(behaviour, port, method, &asked, headers) {
+        return challenge;
+    }
     let Some(repository) = asked.repository().map(str::to_string) else {
         return Reply::error(404, "NOT_FOUND", "no such route");
     };

@@ -84,6 +84,7 @@
 //! (absent-refused-and-unreadable-are-three-answers).
 
 mod client;
+mod hosted;
 mod tag;
 
 #[cfg(test)]
@@ -106,7 +107,9 @@ use ureq::http::{Method, StatusCode};
 use super::oci::{
     self, Descriptor, Referrers, EMPTY_JSON, ENVELOPE, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
 };
+use super::SignIn;
 use client::{encoded, Answered, Client};
+pub use hosted::Hosted;
 
 /// What a cache entry's name begins with, and the space of repositories
 /// under the repository's own its entries are held in, one per build
@@ -363,6 +366,16 @@ impl Registry {
                 &format!("the repository {named}"),
             )
         });
+        self
+    }
+
+    /// The store signing in as `sign_in` says: as the job, with its
+    /// identity token for the cloud's origin, where `sign_in` marks this
+    /// registry's host the cloud's own registry's, and through the host's
+    /// Docker configuration otherwise, for every other host
+    /// (docker-credential-timber-signs-in-to-the-clouds-registry).
+    pub fn signing_in(mut self, sign_in: &SignIn) -> Registry {
+        self.client.signing_in(sign_in.at(&self.host).cloned());
         self
     }
 
@@ -4865,6 +4878,347 @@ mod tests {
                 .map(|(method, _, _)| method)
                 .collect();
             assert_eq!(sent, ["POST", "PATCH"], "a part or a PUT was sent after");
+        }
+    }
+
+    /// A job signs in to the cloud's own registry with its identity token
+    /// for the cloud's origin, sent only to a realm there, and reads no
+    /// Docker configuration for the registry's host
+    /// (docker-credential-timber-signs-in-to-the-clouds-registry), each
+    /// test under a Docker configuration of its own that holds a password
+    /// for the hosted host.
+    mod hosted {
+        use std::sync::{Arc, Mutex};
+
+        use base64::Engine as _;
+        use weir_attach::Origin;
+
+        use super::super::stub::Asks;
+        use super::*;
+        use crate::profiles::drive_store::drive::job::stand_ins::{standing_in_at, token_endpoint};
+        use crate::profiles::loopback::Loopback;
+        use crate::profiles::store::SignIn;
+
+        /// One request a realm was asked: its method, its path with
+        /// query, its `authorization`, and its body as text.
+        #[derive(Clone, Debug)]
+        struct Realmed {
+            method: String,
+            path: String,
+            authorization: Option<String>,
+            body: String,
+        }
+
+        impl Realmed {
+            /// The form's or the query's value of `key`, decoded.
+            fn field(&self, key: &str) -> Option<String> {
+                let query = self.path.split_once('?').map(|(_, q)| q).unwrap_or("");
+                [self.body.as_str(), query]
+                    .into_iter()
+                    .flat_map(|text| text.split('&'))
+                    .filter_map(|pair| pair.split_once('='))
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| {
+                        url::form_urlencoded::parse(format!("v={v}").as_bytes())
+                            .next()
+                            .map(|(_, v)| v.into_owned())
+                            .unwrap_or_default()
+                    })
+            }
+        }
+
+        /// A realm served in the test's process, answering each ask with
+        /// a token that is the scope it was asked for; its port and every
+        /// request it was asked.
+        fn realm() -> (u16, Arc<Mutex<Vec<Realmed>>>) {
+            let asked: Arc<Mutex<Vec<Realmed>>> = Arc::default();
+            let kept = asked.clone();
+            let port = super::super::served::serve(move |request| {
+                let realmed = Realmed {
+                    method: request.method().to_string(),
+                    path: request.path().to_string(),
+                    authorization: request
+                        .headers()
+                        .into_iter()
+                        .find(|(n, _)| n == "authorization")
+                        .map(|(_, v)| v),
+                    body: String::from_utf8_lossy(&request.body).into_owned(),
+                };
+                let token = realmed.field("scope").unwrap_or_default();
+                kept.lock().unwrap().push(realmed);
+                let body = serde_json::json!({ "token": token }).to_string();
+                Some(
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                         content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .into_bytes(),
+                )
+            });
+            (port, asked)
+        }
+
+        /// A Docker configuration holding `someone:password` for each of
+        /// `stubs`' hosts.
+        fn passwords(stubs: &[&Stub]) -> tempfile::TempDir {
+            let dir = tempfile::TempDir::new().unwrap();
+            let basic = base64::engine::general_purpose::STANDARD.encode("someone:password");
+            let auths: serde_json::Map<String, serde_json::Value> = stubs
+                .iter()
+                .map(|stub| {
+                    (
+                        format!("127.0.0.1:{}", stub.port),
+                        serde_json::json!({ "auth": basic }),
+                    )
+                })
+                .collect();
+            std::fs::write(
+                dir.path().join("config.json"),
+                serde_json::json!({ "auths": auths }).to_string(),
+            )
+            .unwrap();
+            dir
+        }
+
+        /// A job whose cloud is at the realm served at `cloud`, its token
+        /// endpoint `endpoint`'s, signed in as itself at `stub`'s host.
+        fn signed_in(endpoint: &Loopback, cloud: u16, stub: &Stub) -> SignIn {
+            let address = format!("http://127.0.0.1:{cloud}");
+            SignIn::hosted(Hosted::new(
+                &format!("127.0.0.1:{}", stub.port),
+                Origin::of_address(&address).unwrap(),
+                standing_in_at(endpoint, &address),
+            ))
+        }
+
+        /// A store under the root `acme/shop` of `stub`, bound for
+        /// `acme/site`, signed in as `sign_in` says.
+        fn shop(stub: &Stub, sign_in: &SignIn) -> Registry {
+            Registry::new(&stub.repository("acme/shop"))
+                .unwrap()
+                .for_repository(Ok(repository("acme", "site")))
+                .with_clock(Box::new(|| AT))
+                .paced_by(Paused::default())
+                .signing_in(sign_in)
+        }
+
+        /// The audience of each identity token `endpoint` was asked for.
+        fn audiences(endpoint: &Loopback) -> Vec<String> {
+            endpoint
+                .asked_at("/token")
+                .iter()
+                .map(|asked| asked.query("audience").unwrap_or_default().to_string())
+                .collect()
+        }
+
+        #[test]
+        fn a_hosted_registry_takes_the_jobs_identity_token_and_never_the_password_beside_it() {
+            let (cloud, asked) = realm();
+            let stub = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::TokenOf(cloud)),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let endpoint = token_endpoint();
+            let sign_in = signed_in(&endpoint, cloud, &stub);
+            let login = passwords(&[&stub]);
+            let site = shop(&stub, &sign_in);
+            let manifest = logged_in(&login, || {
+                let layer = site.put_bytes(b"a hosted artifact").unwrap().digest;
+                let manifest = Manifest::Artifact {
+                    meta: meta("eco", "site"),
+                    layers: vec![layer],
+                };
+                site.put_artifact(&manifest).unwrap().digest
+            });
+
+            let cloud = format!("http://127.0.0.1:{cloud}");
+            let realmed = asked.lock().unwrap().clone();
+            assert!(!realmed.is_empty(), "the realm was asked nothing");
+            let push = "repository:acme/shop/acme/site:pull,push";
+            for (n, ask) in realmed.iter().enumerate() {
+                assert_eq!(ask.method, "POST", "{ask:?}");
+                assert_eq!(ask.path, "/token", "{ask:?}");
+                assert_eq!(ask.authorization, None, "{ask:?}");
+                assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
+                assert_eq!(
+                    ask.field("refresh_token"),
+                    Some(format!("id-{}", n + 1)),
+                    "{ask:?}"
+                );
+                assert_eq!(
+                    ask.field("service"),
+                    Some(format!("127.0.0.1:{}", stub.port))
+                );
+            }
+            assert!(
+                realmed
+                    .iter()
+                    .any(|a| a.field("scope").as_deref() == Some(push)),
+                "no token was asked to push: {realmed:#?}"
+            );
+            assert_eq!(audiences(&endpoint), vec![cloud; realmed.len()]);
+
+            let sent = stub.asked();
+            assert!(
+                sent.iter().all(|a| !a
+                    .authorization
+                    .as_deref()
+                    .is_some_and(|given| given.starts_with("Basic "))),
+                "a password was sent: {sent:#?}"
+            );
+            let bearer = format!("Bearer {push}");
+            let opened: Vec<Option<&str>> = sent
+                .iter()
+                .filter(|a| a.method == "POST" && a.path.ends_with("/blobs/uploads/"))
+                .map(|a| a.authorization.as_deref())
+                .take(2)
+                .collect();
+            assert_eq!(
+                opened,
+                [
+                    Some("Bearer repository:acme/shop/acme/site:pull"),
+                    Some(bearer.as_str())
+                ],
+                "the first write was not challenged and sent once more with the token \
+                 answered: {sent:#?}"
+            );
+            let put = sent
+                .iter()
+                .filter(|a| {
+                    a.method == "PUT" && a.path.ends_with(&format!("/manifests/{manifest}"))
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(put.len(), 1, "{put:#?}");
+            assert_eq!(put[0].authorization.as_deref(), Some(bearer.as_str()));
+            assert!(stub
+                .held("acme/shop/acme/site")
+                .unwrap()
+                .manifests
+                .contains_key(&manifest));
+        }
+
+        #[test]
+        fn another_registry_in_the_same_job_reaches_its_credential_through_the_docker_configuration(
+        ) {
+            let (cloud, hosted_realm) = realm();
+            let hosted = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::TokenOf(cloud)),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let (other_realm, asked) = realm();
+            let other = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::TokenOf(other_realm)),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let endpoint = token_endpoint();
+            let sign_in = signed_in(&endpoint, cloud, &hosted);
+            let login = passwords(&[&hosted, &other]);
+            let site = shop(&other, &sign_in);
+            logged_in(&login, || site.put_bytes(b"an outside artifact").unwrap());
+
+            let basic = base64::engine::general_purpose::STANDARD.encode("someone:password");
+            let realmed = asked.lock().unwrap().clone();
+            assert!(!realmed.is_empty(), "the realm was asked nothing");
+            for ask in &realmed {
+                assert_eq!(ask.method, "GET", "{ask:?}");
+                assert_eq!(
+                    ask.authorization.as_deref(),
+                    Some(format!("Basic {basic}").as_str())
+                );
+            }
+            assert!(
+                audiences(&endpoint).is_empty(),
+                "an identity token was asked"
+            );
+            assert!(hosted_realm.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn a_realm_at_another_origin_than_the_clouds_is_refused_and_asked_nothing() {
+            let (cloud, at_cloud) = realm();
+            let (elsewhere, asked) = realm();
+            let stub = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::TokenOf(elsewhere)),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let endpoint = token_endpoint();
+            let sign_in = signed_in(&endpoint, cloud, &stub);
+            let login = passwords(&[&stub]);
+            let site = shop(&stub, &sign_in);
+            let read = logged_in(&login, || site.resolve(&Name::new("v0.1.0")));
+
+            match read {
+                Err(SeamError::Refused(r)) => {
+                    assert_eq!(r.why, Why::Said);
+                    let said = r.said.unwrap();
+                    let realm = format!("http://127.0.0.1:{elsewhere}/token");
+                    assert!(said.contains(&realm), "{said}");
+                    assert!(
+                        said.contains(&format!("http://127.0.0.1:{cloud}")),
+                        "{said}"
+                    );
+                }
+                other => panic!("a realm elsewhere answered {other:?}"),
+            }
+            assert!(
+                audiences(&endpoint).is_empty(),
+                "an identity token was asked"
+            );
+            assert!(
+                asked.lock().unwrap().is_empty(),
+                "the realm elsewhere was asked"
+            );
+            assert!(at_cloud.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn a_basic_challenge_from_the_hosted_host_is_its_answer() {
+            let (cloud, _) = realm();
+            let stub = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::Basic),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let endpoint = token_endpoint();
+            let sign_in = signed_in(&endpoint, cloud, &stub);
+            let login = passwords(&[&stub]);
+            let site = shop(&stub, &sign_in);
+            let put = logged_in(&login, || site.put_bytes(b"an artifact"));
+
+            match put {
+                Err(SeamError::Refused(r)) => {
+                    let said = r.said.unwrap();
+                    assert!(
+                        said.contains("UNAUTHORIZED") || said.contains("401"),
+                        "{said}"
+                    );
+                }
+                other => panic!("a Basic challenge answered {other:?}"),
+            }
+            let sent = stub.asked();
+            assert!(
+                sent.iter().all(|a| a.authorization.is_none()),
+                "a credential was sent: {sent:#?}"
+            );
+            assert!(
+                audiences(&endpoint).is_empty(),
+                "an identity token was asked"
+            );
         }
     }
 }

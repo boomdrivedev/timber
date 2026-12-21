@@ -19,7 +19,35 @@ use timber_seams::{
 
 use crate::bindings::{self, Table};
 use layout::Layout;
-use registry::Registry;
+use registry::{Hosted, Registry};
+
+/// How each registry a binding builds signs in: through the host's Docker
+/// configuration, as the default signs in, or, at the host of the
+/// registry a job's trade answer marks hosted, as the job, with its
+/// identity token for the cloud's origin
+/// (docker-credential-timber-signs-in-to-the-clouds-registry).
+#[derive(Clone, Debug, Default)]
+pub struct SignIn {
+    hosted: Option<Hosted>,
+}
+
+impl SignIn {
+    /// The sign-in as the job at `hosted`'s host, and through the host's
+    /// Docker configuration at every other.
+    pub fn hosted(hosted: Hosted) -> SignIn {
+        SignIn {
+            hosted: Some(hosted),
+        }
+    }
+
+    /// The job's sign-in at `host`, where it is the hosted registry's
+    /// host; none at any other.
+    pub fn at(&self, host: &str) -> Option<&Hosted> {
+        self.hosted
+            .as_ref()
+            .filter(|hosted| hosted.host().eq_ignore_ascii_case(host))
+    }
+}
 
 /// The keys of `[store]`, one per profile.
 const KEYS: [&str; 2] = ["layout", "registry"];

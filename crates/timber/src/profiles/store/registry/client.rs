@@ -15,7 +15,11 @@
 //! `service` is the challenge's either way. What authorizes the next
 //! request to each repository is held in memory by the one handle and
 //! written nowhere, so a token scoped to one repository is kept beside
-//! another's.
+//! another's. The client of the cloud's own registry, where a job's
+//! sign-in marks it hosted, reads no Docker configuration: its credential
+//! is the job's identity token for the cloud's origin, asked at each
+//! challenge and sent only to a realm at that origin, and a `Basic`
+//! challenge is answered with none ([`super::hosted`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -27,6 +31,8 @@ use docker_credential::{CredentialRetrievalError, DockerCredential};
 use serde::Deserialize;
 use timber_seams::{SeamError, SeamResult, Source, Why};
 use ureq::http::{HeaderMap, Method, Request, StatusCode};
+
+use super::hosted::Hosted;
 
 /// What the registry answered: its status, headers and whole body.
 #[derive(Debug)]
@@ -184,13 +190,15 @@ struct Token {
 }
 
 /// The connection to one registry host: the agent, the host the
-/// credential is the host's for, and what authorizes the next request
-/// to each repository it has been answered for.
+/// credential is the host's for, what authorizes the next request to
+/// each repository it has been answered for, and the job's sign-in where
+/// the host is the cloud's own registry's.
 pub(super) struct Client {
     agent: ureq::Agent,
     host: String,
     source: Source,
     authorization: RefCell<BTreeMap<String, String>>,
+    hosted: Option<Hosted>,
 }
 
 impl Client {
@@ -201,7 +209,15 @@ impl Client {
             host: host.to_string(),
             source: source.clone(),
             authorization: RefCell::new(BTreeMap::new()),
+            hosted: None,
         }
+    }
+
+    /// The client signing in as the job at the cloud's own registry where
+    /// `hosted` is given, and through the host's Docker configuration
+    /// otherwise.
+    pub(super) fn signing_in(&mut self, hosted: Option<Hosted>) {
+        self.hosted = hosted;
     }
 
     /// `method` of `url`, a request for `repository`, with `headers` and
@@ -340,13 +356,21 @@ impl Client {
     /// challenge names, a delete's for pulling and deleting in
     /// `repository` and another write's for pulling and pushing it;
     /// none where the host holds no credential for the registry, so the
-    /// challenge is the answer.
+    /// challenge is the answer. The hosted registry's client answers a
+    /// `Basic` challenge with none, and a realm not at the cloud's origin
+    /// is refused before any token is asked.
     fn authorize(
         &self,
         challenge: &Challenge,
         method: &Method,
         repository: &str,
     ) -> SeamResult<Option<String>> {
+        if let Some(hosted) = &self.hosted {
+            match challenge {
+                Challenge::Basic => return Ok(None),
+                Challenge::Bearer { realm, .. } => hosted.admits(realm, &self.source)?,
+            }
+        }
         let credential = self.credential()?;
         match challenge {
             Challenge::Basic => Ok(match credential {
@@ -431,8 +455,15 @@ impl Client {
     /// configuration and the helper it names, read now and kept nowhere;
     /// none where the configuration names none for the registry. A
     /// configuration or helper that cannot be read is unreadable naming
-    /// the credential, in the reader's words.
+    /// the credential, in the reader's words. The hosted registry's is the
+    /// job's identity token for the cloud's origin, asked now, and no
+    /// Docker configuration is read.
     fn credential(&self) -> SeamResult<Option<DockerCredential>> {
+        if let Some(hosted) = &self.hosted {
+            return Ok(Some(DockerCredential::IdentityToken(
+                hosted.token(&self.source)?,
+            )));
+        }
         let named = std::env::var_os("DOCKER_CONFIG").filter(|d| !d.is_empty());
         // A test that read the host's configuration would ask the helper
         // it names, the keychain among them, which no gate check may
