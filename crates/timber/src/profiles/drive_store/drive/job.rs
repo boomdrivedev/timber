@@ -278,6 +278,23 @@ impl JobSync {
         self.job.gives_token()
     }
 
+    /// The job's identity token for the cloud's origin, asked now, as a
+    /// trade asks it: its own token, which the cloud's token service takes
+    /// for a registry's token, and the credential helper answers
+    /// (docker-credential-timber-signs-in-to-the-clouds-registry). The
+    /// words that refuse `TIMBER_CLOUD`, and nothing asked, where weir
+    /// does not take the cloud's address; the setting not set where the
+    /// job gives no means to ask a token; and the token endpoint's words
+    /// where it cannot be reached or answers no token. The token is kept
+    /// nowhere (timber-keeps-no-credential).
+    pub fn identity_token(&self) -> Result<String, Unasked> {
+        let cloud = self
+            .cloud
+            .as_ref()
+            .map_err(|words| Unasked::Unreadable(words.clone()))?;
+        self.job.identity_token(cloud.as_str())
+    }
+
     /// The source of the store's sync tokens, each a trade of the job's
     /// identity token at the cloud's origin; or the words that refuse
     /// `TIMBER_CLOUD`.
@@ -720,6 +737,52 @@ mod tests {
             not.to_string().contains("ACTIONS_ID_TOKEN_REQUEST_URL"),
             "{not}"
         );
+    }
+
+    #[test]
+    fn a_jobs_identity_token_is_asked_for_its_clouds_origin() {
+        let endpoint = token_endpoint();
+        let url = format!("{}/token?api-version=2.0", endpoint.address());
+        let settings = [
+            (GITHUB_ACTIONS, "true"),
+            (TOKEN_URL, url.as_str()),
+            (TOKEN_BEARER, "the job's bearer"),
+        ];
+        let timbers = job(&settings).unwrap();
+        assert_eq!(timbers.identity_token(), Ok("id-1".to_string()));
+        let mut staging = settings.to_vec();
+        staging.push((TIMBER_CLOUD, "https://timber.codecorral.dev"));
+        let staging = job(&staging).unwrap();
+        assert_eq!(staging.identity_token(), Ok("id-2".to_string()));
+
+        let audiences: Vec<_> = endpoint
+            .asked_at("/token")
+            .iter()
+            .map(|asked| asked.query("audience").map(str::to_string))
+            .collect();
+        assert_eq!(
+            audiences,
+            [
+                Some("https://app.timber.dev".to_string()),
+                Some("https://timber.codecorral.dev".to_string())
+            ]
+        );
+        let asked = endpoint.asked_at("/token");
+        assert_eq!(
+            asked[0].header("authorization"),
+            Some("bearer the job's bearer")
+        );
+
+        let mut refused = settings.to_vec();
+        refused.push((TIMBER_CLOUD, "ftp://timber.example"));
+        match job(&refused).unwrap().identity_token() {
+            Err(Unasked::Unreadable(words)) => {
+                assert!(words.starts_with("TIMBER_CLOUD: "), "{words}");
+                assert!(words.contains("ftp://timber.example"), "{words}");
+            }
+            other => panic!("a cloud of no origin answered {other:?}"),
+        }
+        assert_eq!(endpoint.asked_at("/token").len(), 2, "a token was asked");
     }
 
     /// The source's answer to an ask for `store`, on a runtime of its own.
