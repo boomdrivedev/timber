@@ -236,6 +236,7 @@ use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::signer::{Signing, Sigstore};
+use crate::profiles::store::SignIn;
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
 use crate::{profiles, Binding};
@@ -1309,9 +1310,14 @@ pub fn bind_in(
     // registry, one whose every act answers so.
     let open = |make: bool, build: Option<&str>, push: bool| -> SeamResult<Box<dyn Store>> {
         match &bound_store {
-            Ok(table) => {
-                profiles::store::bind_for(table, make, build, push, named_repository.clone())
-            }
+            Ok(table) => profiles::store::bind_for(
+                table,
+                make,
+                build,
+                push,
+                named_repository.clone(),
+                &SignIn::default(),
+            ),
             Err(not) => Ok(Unopened::answering(not.clone())),
         }
     };
@@ -1405,9 +1411,14 @@ pub fn bind_in(
                     stores: Box::new(recorded.clone()),
                     drive_store: Box::new(client.clone()),
                     store: match &table {
-                        Ok(table) => {
-                            profiles::store::bind_for(table, false, None, false, named.clone())?
-                        }
+                        Ok(table) => profiles::store::bind_for(
+                            table,
+                            false,
+                            None,
+                            false,
+                            named.clone(),
+                            &SignIn::default(),
+                        )?,
                         Err(not) => Unopened::answering(not.clone()),
                     },
                 })
@@ -1493,7 +1504,7 @@ impl Roots for HostRoots {
     fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
         let table = self.store.as_ref().map_err(Clone::clone)?;
         let to = self.repository.clone()?;
-        let store = profiles::store::left(table, from, &to)?;
+        let store = profiles::store::left(table, from, &to, &SignIn::default())?;
         Ok(RootLeft {
             store,
             drive_store: Box::new(self.drive_store.for_root(from)),

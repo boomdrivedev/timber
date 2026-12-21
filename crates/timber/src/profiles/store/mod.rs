@@ -97,13 +97,15 @@ pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) ->
 /// `repository`, the checkout's as the binding answered it, whose own
 /// repository under the root holds its versions, channels and cache
 /// entries, and which a layout ignores
-/// (one-serving-process-answers-a-host); unreadable naming any other key.
+/// (one-serving-process-answers-a-host), signed in as `sign_in` says;
+/// unreadable naming any other key.
 pub fn bind(
     table: &Table,
     make: bool,
     repository: SeamResult<RepositoryName>,
+    sign_in: &SignIn,
 ) -> SeamResult<Box<dyn Store>> {
-    bind_for(table, make, None, false, repository)
+    bind_for(table, make, None, false, repository, sign_in)
 }
 
 /// The store `[store]` names as [`bind`] binds it, bound for the build
@@ -116,13 +118,16 @@ pub fn bind(
 /// `repository` all the same where the binding answered it absent or
 /// unreadable, that answer kept for every write and every name of the
 /// repository's own spaces. A layout holds every name as written,
-/// whatever it is bound for.
+/// whatever it is bound for. A registry signs in as `sign_in` says: as
+/// the job at the cloud's own registry's host, and through the host's
+/// Docker configuration at every other.
 pub fn bind_for(
     table: &Table,
     make: bool,
     build: Option<&str>,
     push: bool,
     repository: SeamResult<RepositoryName>,
+    sign_in: &SignIn,
 ) -> SeamResult<Box<dyn Store>> {
     match table.key() {
         "layout" => {
@@ -136,7 +141,9 @@ pub fn bind_for(
             Ok(Box::new(Layout::open(&path)?))
         }
         "registry" => {
-            let registry = registry(table)?.for_repository(repository);
+            let registry = registry(table)?
+                .for_repository(repository)
+                .signing_in(sign_in);
             Ok(Box::new(match build {
                 Some(build) => registry.bound_for(build, push),
                 None => registry,
@@ -149,13 +156,14 @@ pub fn bind_for(
 /// The store `[store]` names bound for `from`, a root the repository left
 /// for `to`: on a registry, the same registry and root bound for `from`
 /// and carrying to `to`, so it reads and writes past a mark naming `to`
-/// and is refused naming any other; absent naming the table for a layout,
-/// which places no name by repository, and unreadable naming any other
-/// key.
+/// and is refused naming any other, signed in as `sign_in` says; absent
+/// naming the table for a layout, which places no name by repository, and
+/// unreadable naming any other key.
 pub fn left(
     table: &Table,
     from: &RepositoryName,
     to: &RepositoryName,
+    sign_in: &SignIn,
 ) -> SeamResult<Box<dyn Store>> {
     match table.key() {
         "layout" => Err(table.absent(format!(
@@ -164,7 +172,8 @@ pub fn left(
         "registry" => Ok(Box::new(
             registry(table)?
                 .for_repository(Ok(from.clone()))
-                .carrying_to(to.clone()),
+                .carrying_to(to.clone())
+                .signing_in(sign_in),
         )),
         _ => Err(table.unknown(&KEYS)),
     }
@@ -315,8 +324,8 @@ mod tests {
                 "repository",
             ))
         };
-        let store = bind(&table, true, unnamed()).unwrap();
-        let cache = bind(&table, true, unnamed()).unwrap();
+        let store = bind(&table, true, unnamed(), &SignIn::default()).unwrap();
+        let cache = bind(&table, true, unnamed(), &SignIn::default()).unwrap();
         assert!(!path.exists(), "binding made {}", path.display());
         assert!(matches!(
             cache.resolve(&Name::new("v0.1.0")),
@@ -328,7 +337,7 @@ mod tests {
         );
         let put = store.put_bytes(b"abc").unwrap();
         assert_eq!(cache.read(&put.digest), Ok(Held::Bytes(b"abc".to_vec())));
-        assert!(bind(&table, false, unnamed()).is_ok());
+        assert!(bind(&table, false, unnamed(), &SignIn::default()).is_ok());
     }
 
     #[test]

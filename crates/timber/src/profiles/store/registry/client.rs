@@ -653,10 +653,7 @@ pub(super) mod tests {
     /// names (no-gate-check-needs-a-persons-sign-in); one test at a time,
     /// since the variable is the process's, and the variable as it was
     /// after.
-    pub(in crate::profiles::store::registry) fn under_docker_config<T>(
-        dir: &std::path::Path,
-        f: impl FnOnce() -> T,
-    ) -> T {
+    pub(crate) fn under_docker_config<T>(dir: &std::path::Path, f: impl FnOnce() -> T) -> T {
         static ENVIRONMENT: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _environment = ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
         let before = std::env::var_os("DOCKER_CONFIG");

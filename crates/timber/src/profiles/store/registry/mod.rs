@@ -88,6 +88,11 @@ mod hosted;
 mod tag;
 
 #[cfg(test)]
+pub(crate) use client::tests::under_docker_config;
+#[cfg(test)]
+pub(crate) use hosted::stand_ins;
+
+#[cfg(test)]
 pub(crate) mod served;
 #[cfg(test)]
 pub(crate) mod stub;
@@ -4888,109 +4893,11 @@ mod tests {
     /// test under a Docker configuration of its own that holds a password
     /// for the hosted host.
     mod hosted {
-        use std::sync::{Arc, Mutex};
-
-        use base64::Engine as _;
-        use weir_attach::Origin;
-
+        use super::super::hosted::stand_ins::{audiences, basic, passwords, realm, signed_in};
         use super::super::stub::Asks;
         use super::*;
-        use crate::profiles::drive_store::drive::job::stand_ins::{standing_in_at, token_endpoint};
-        use crate::profiles::loopback::Loopback;
+        use crate::profiles::drive_store::drive::job::stand_ins::token_endpoint;
         use crate::profiles::store::SignIn;
-
-        /// One request a realm was asked: its method, its path with
-        /// query, its `authorization`, and its body as text.
-        #[derive(Clone, Debug)]
-        struct Realmed {
-            method: String,
-            path: String,
-            authorization: Option<String>,
-            body: String,
-        }
-
-        impl Realmed {
-            /// The form's or the query's value of `key`, decoded.
-            fn field(&self, key: &str) -> Option<String> {
-                let query = self.path.split_once('?').map(|(_, q)| q).unwrap_or("");
-                [self.body.as_str(), query]
-                    .into_iter()
-                    .flat_map(|text| text.split('&'))
-                    .filter_map(|pair| pair.split_once('='))
-                    .find(|(k, _)| *k == key)
-                    .map(|(_, v)| {
-                        url::form_urlencoded::parse(format!("v={v}").as_bytes())
-                            .next()
-                            .map(|(_, v)| v.into_owned())
-                            .unwrap_or_default()
-                    })
-            }
-        }
-
-        /// A realm served in the test's process, answering each ask with
-        /// a token that is the scope it was asked for; its port and every
-        /// request it was asked.
-        fn realm() -> (u16, Arc<Mutex<Vec<Realmed>>>) {
-            let asked: Arc<Mutex<Vec<Realmed>>> = Arc::default();
-            let kept = asked.clone();
-            let port = super::super::served::serve(move |request| {
-                let realmed = Realmed {
-                    method: request.method().to_string(),
-                    path: request.path().to_string(),
-                    authorization: request
-                        .headers()
-                        .into_iter()
-                        .find(|(n, _)| n == "authorization")
-                        .map(|(_, v)| v),
-                    body: String::from_utf8_lossy(&request.body).into_owned(),
-                };
-                let token = realmed.field("scope").unwrap_or_default();
-                kept.lock().unwrap().push(realmed);
-                let body = serde_json::json!({ "token": token }).to_string();
-                Some(
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
-                         content-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .into_bytes(),
-                )
-            });
-            (port, asked)
-        }
-
-        /// A Docker configuration holding `someone:password` for each of
-        /// `stubs`' hosts.
-        fn passwords(stubs: &[&Stub]) -> tempfile::TempDir {
-            let dir = tempfile::TempDir::new().unwrap();
-            let basic = base64::engine::general_purpose::STANDARD.encode("someone:password");
-            let auths: serde_json::Map<String, serde_json::Value> = stubs
-                .iter()
-                .map(|stub| {
-                    (
-                        format!("127.0.0.1:{}", stub.port),
-                        serde_json::json!({ "auth": basic }),
-                    )
-                })
-                .collect();
-            std::fs::write(
-                dir.path().join("config.json"),
-                serde_json::json!({ "auths": auths }).to_string(),
-            )
-            .unwrap();
-            dir
-        }
-
-        /// A job whose cloud is at the realm served at `cloud`, its token
-        /// endpoint `endpoint`'s, signed in as itself at `stub`'s host.
-        fn signed_in(endpoint: &Loopback, cloud: u16, stub: &Stub) -> SignIn {
-            let address = format!("http://127.0.0.1:{cloud}");
-            SignIn::hosted(Hosted::new(
-                &format!("127.0.0.1:{}", stub.port),
-                Origin::of_address(&address).unwrap(),
-                standing_in_at(endpoint, &address),
-            ))
-        }
 
         /// A store under the root `acme/shop` of `stub`, bound for
         /// `acme/site`, signed in as `sign_in` says.
@@ -5001,15 +4908,6 @@ mod tests {
                 .with_clock(Box::new(|| AT))
                 .paced_by(Paused::default())
                 .signing_in(sign_in)
-        }
-
-        /// The audience of each identity token `endpoint` was asked for.
-        fn audiences(endpoint: &Loopback) -> Vec<String> {
-            endpoint
-                .asked_at("/token")
-                .iter()
-                .map(|asked| asked.query("audience").unwrap_or_default().to_string())
-                .collect()
         }
 
         #[test]
@@ -5126,7 +5024,7 @@ mod tests {
             let site = shop(&other, &sign_in);
             logged_in(&login, || site.put_bytes(b"an outside artifact").unwrap());
 
-            let basic = base64::engine::general_purpose::STANDARD.encode("someone:password");
+            let basic = basic();
             let realmed = asked.lock().unwrap().clone();
             assert!(!realmed.is_empty(), "the realm was asked nothing");
             for ask in &realmed {

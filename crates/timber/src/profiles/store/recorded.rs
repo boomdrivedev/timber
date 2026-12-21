@@ -5,7 +5,11 @@
 //! `layout <path>`, and each is bound as `[store]` binds that key, for the
 //! checkout's repository, opened and never made. The core names the
 //! binding's own store [`BOUND`], for a version no record names, and the
-//! opener opens it as the binding bound it.
+//! opener opens it as the binding bound it. Each registry it opens, the
+//! binding's own among them, signs in as the binding does: as the job at
+//! the cloud's own registry's host, and through the host's Docker
+//! configuration at every other
+//! (docker-credential-timber-signs-in-to-the-clouds-registry).
 
 use std::path::Path;
 
@@ -13,16 +17,19 @@ use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source, Store, S
 
 use super::layout::Layout;
 use super::registry::Registry;
+use super::SignIn;
 use crate::bindings::Table;
 
 /// The opener of each store a record names, for the repository the
 /// checkout is of as the binding answered it, its absent or unreadable
 /// answer kept as a registry bound for it keeps it
-/// (one-serving-process-answers-a-host).
+/// (one-serving-process-answers-a-host), and the sign-in each registry
+/// it opens signs in with.
 #[derive(Clone)]
 pub struct Recorded {
     repository: SeamResult<RepositoryName>,
     own: Option<Result<Table, SeamError>>,
+    sign_in: SignIn,
 }
 
 impl Recorded {
@@ -32,7 +39,14 @@ impl Recorded {
         Recorded {
             repository,
             own: None,
+            sign_in: SignIn::default(),
         }
+    }
+
+    /// The opener signing in each registry it opens, the binding's own
+    /// and each a record names, as `sign_in` says.
+    pub fn signing_in(self, sign_in: SignIn) -> Recorded {
+        Recorded { sign_in, ..self }
     }
 
     /// The opener opening [`BOUND`] as the binding's own store, `own`:
@@ -57,7 +71,7 @@ impl Stores for Recorded {
         let text = store.profile.as_str();
         if let (Seam::Store, BOUND, Some(own)) = (store.seam, text, &self.own) {
             let table = own.as_ref().map_err(Clone::clone)?;
-            return super::bind(table, false, self.repository.clone());
+            return super::bind(table, false, self.repository.clone(), &self.sign_in);
         }
         let other = |said: String| {
             SeamError::unreadable(
@@ -78,7 +92,11 @@ impl Stores for Recorded {
                     SeamError::Refused(r) => other(r.said.unwrap_or_else(|| r.why.to_string())),
                     not => not,
                 })?;
-                Ok(Box::new(registry.for_repository(self.repository.clone())))
+                Ok(Box::new(
+                    registry
+                        .for_repository(self.repository.clone())
+                        .signing_in(&self.sign_in),
+                ))
             }
             Some(("layout", at)) if Path::new(at).is_absolute() => Ok(Box::new(Layout::open(at)?)),
             Some(("layout", at)) => Err(other(format!(
@@ -95,8 +113,11 @@ impl Stores for Recorded {
 mod tests {
     use timber_seams::Name;
 
-    use super::super::registry::stub::{Behaviour, Stub};
+    use super::super::registry::stand_ins::{audiences, basic, passwords, realm, signed_in};
+    use super::super::registry::stub::{Asks, Behaviour, Stub};
+    use super::super::registry::under_docker_config;
     use super::*;
+    use crate::profiles::drive_store::drive::job::stand_ins::token_endpoint;
 
     fn acme_site() -> SeamResult<RepositoryName> {
         Ok(RepositoryName {
@@ -163,5 +184,92 @@ mod tests {
             assert!(matches!(not, SeamError::Unreadable(_)), "{text}: {not:?}");
             assert!(said(not).contains(text), "the answer names no {text}");
         }
+    }
+
+    /// A stub that asks a `Bearer` token of the realm served at `realm`.
+    fn asking(realm: u16) -> Stub {
+        Stub::start(
+            Behaviour {
+                asks: Some(Asks::TokenOf(realm)),
+                ..Behaviour::default()
+            },
+            &[],
+        )
+    }
+
+    #[test]
+    fn a_recorded_registry_at_the_hosted_host_signs_in_as_the_job() {
+        let (cloud, asked) = realm();
+        let stub = asking(cloud);
+        let endpoint = token_endpoint();
+        let sign_in = signed_in(&endpoint, cloud, &stub);
+        let login = passwords(&[&stub]);
+        let own = Table::given(
+            Path::new("/config/timber/config.toml"),
+            "store",
+            "registry",
+            stub.repository("r1").into(),
+        );
+        let opener = Recorded::new(acme_site())
+            .binding(Ok(own))
+            .signing_in(sign_in);
+        for store in [
+            named(&format!("registry {}", stub.repository("r1"))),
+            named(BOUND),
+        ] {
+            let store = opener.open(&store).unwrap();
+            let read = under_docker_config(login.path(), || store.resolve(&Name::new("v0.1.0")));
+            assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+        }
+
+        let realmed = asked.lock().unwrap().clone();
+        assert_eq!(realmed.len(), 2, "{realmed:#?}");
+        for (n, ask) in realmed.iter().enumerate() {
+            assert_eq!(ask.method, "POST", "{ask:?}");
+            assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
+            assert_eq!(ask.field("refresh_token"), Some(format!("id-{}", n + 1)));
+        }
+        assert_eq!(
+            audiences(&endpoint),
+            vec![format!("http://127.0.0.1:{cloud}"); 2]
+        );
+        let sent = stub.asked();
+        assert!(
+            sent.iter().all(|a| !a
+                .authorization
+                .as_deref()
+                .is_some_and(|g| g.starts_with("Basic "))),
+            "a password was sent: {sent:#?}"
+        );
+    }
+
+    #[test]
+    fn a_recorded_registry_at_another_host_signs_in_as_before() {
+        let (cloud, at_cloud) = realm();
+        let hosted = asking(cloud);
+        let (other_realm, asked) = realm();
+        let other = asking(other_realm);
+        let endpoint = token_endpoint();
+        let sign_in = signed_in(&endpoint, cloud, &hosted);
+        let login = passwords(&[&hosted, &other]);
+        let store = Recorded::new(acme_site())
+            .signing_in(sign_in)
+            .open(&named(&format!("registry {}", other.repository("r1"))))
+            .unwrap();
+        let read = under_docker_config(login.path(), || store.resolve(&Name::new("v0.1.0")));
+        assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+
+        let realmed = asked.lock().unwrap().clone();
+        assert_eq!(realmed.len(), 1, "{realmed:#?}");
+        assert_eq!(realmed[0].method, "GET");
+        assert_eq!(
+            realmed[0].authorization.as_deref(),
+            Some(format!("Basic {}", basic()).as_str())
+        );
+        assert!(
+            audiences(&endpoint).is_empty(),
+            "an identity token was asked"
+        );
+        assert!(at_cloud.lock().unwrap().is_empty());
     }
 }
