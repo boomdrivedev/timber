@@ -9,7 +9,7 @@ The core's cache group SHALL hold, over the fakes, scenarios citing 52,
 newest landing names into the bound store, an entry the bound store
 holds answered held already with the store left not read, an entry
 neither store holds answered not held, and a store left that cannot be
-read refusing the publish, recorded.
+read ending the publish with its answer, no publish recorded.
 
 #### Scenario: The carry over the fakes
 

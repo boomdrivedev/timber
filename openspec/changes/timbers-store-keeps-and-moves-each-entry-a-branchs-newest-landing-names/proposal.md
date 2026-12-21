@@ -44,8 +44,8 @@ timber breaks this in two places today:
   left into the bound store, before any component is built. An entry
   that the bound store holds is not read again, and an entry that the
   store left does not hold is answered and carried nowhere. Any other
-  answer refuses the publish, recorded, so the next publish carries
-  again.
+  answer ends the publish, and no publish is recorded, so the next
+  publish carries again.
 - The opener of the store that a record names gains a second open: the
   store bound for the build profile's cache repository, read only.
 - The publish's answer names the move and each entry carried, and

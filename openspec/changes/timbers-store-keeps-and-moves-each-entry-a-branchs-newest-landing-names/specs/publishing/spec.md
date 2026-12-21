@@ -64,18 +64,24 @@ and the carry SHALL go on.
 - **WHEN** a named entry is in neither store
 - **THEN** it is answered not held, the carry goes on, and a version whose output it is refuses naming the output and its build identity
 
-### Requirement: A carry that cannot finish refuses the publish
+### Requirement: A carry that cannot finish ends the publish
 
 Any answer of either store in a carry but held, absent or a name made,
-the opening of the store left among them, SHALL refuse the publish with
-that answer, before any tag is claimed, and the refusal SHALL be
-recorded, so the newest record still names the store left and the next
-publish carries again (58, 59).
+the opening of the store left among them, SHALL be the publish's answer
+before any tag is claimed. A refusal SHALL be recorded as each refusal
+of a publish is, and an answer absent or unreadable SHALL record none.
+No publish SHALL be recorded, so the newest record still names the
+store left and the next publish carries again (58, 59).
 
 #### Scenario: A store left that cannot be read
 
 - **WHEN** the store the newest record names answers unreadable, and a named entry is not in the bound store
-- **THEN** the publish answers unreadable in that store's words, no tag is claimed, the drive store records the refusal, and its newest publish still names the store left
+- **THEN** the publish answers unreadable in that store's words, no tag is claimed, the drive store records no publish and no refusal, and its newest publish still names the store left
+
+#### Scenario: A carry the bound store refuses
+
+- **WHEN** the bound store refuses the bytes of a named entry that the store left holds
+- **THEN** the publish is refused in the bound store's words, no tag is claimed, the drive store records the refusal, and its newest publish still names the store left
 
 #### Scenario: The publish after a refused carry
 

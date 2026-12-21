@@ -206,11 +206,13 @@ A publish gains a step after rooted and before the policy, `moved`:
    make the name from nothing. A name made: `carried`. A name held at
    any digest: `held_already` at that digest, unmoved, as `cache::write`
    answers it (a-name-moves-only-from-the-digest-it-is-expected-at).
-5. Any other answer of either store, the opening among them, refuses
-   the publish with that answer, through `refused::recorded`. A refused
-   publish writes no `Publish`, so the newest record still names the
-   store left, and the next publish carries again. Each entry carried
-   before the refusal is held already then.
+5. Any other answer of either store, the opening among them, is the
+   publish's answer, through `refused::recorded`, which records a
+   refusal and records nothing of an answer absent or unreadable, as
+   the drive-store spec's "Each refused act is a Refused event" says. A
+   publish that ends so writes no `Publish`, so the newest record still
+   names the store left, and the next publish carries again. Each entry
+   carried before it is held already then.
 
 `Publish` gains `moved: Option<Moved>`:
 

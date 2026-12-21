@@ -15,12 +15,18 @@
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 //! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store,
 //! the-version-is-derived-and-claimed-before-anything-is-packed,
-//! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
+//! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved); and
+//! the carry after a move of the store, which puts each entry a branch's
+//! newest landing names into the store bound from the store the newest
+//! record names, reading that store only for an entry the bound store
+//! lacks
+//! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 
 use timber_core::{
-    cache_name, prune, push, push_left, sync, write, Fate, Filled, LeftAsk, PruneAsk, Pruned,
-    Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, Verified,
+    cache_name, prune, push, push_left, sync, write, Fate, Filled, LeftAsk, MovedEntry, PruneAsk,
+    Pruned, Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, Verified,
 };
+use timber_fakes::FakeStore;
 use timber_fakes::{
     DriveStoreOp, Fault, LandingOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times,
 };
@@ -154,6 +160,30 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[145, 54],
             run: prune_reads_the_newest_landings_before_the_store,
+        },
+        Scenario {
+            name: "a move carries each entry a newest landing names",
+            plays: None,
+            cites: &[52, 16, 58],
+            run: a_move_carries_each_entry_a_newest_landing_names,
+        },
+        Scenario {
+            name: "an entry held already, the store left unread",
+            plays: None,
+            cites: &[52, 16, 58],
+            run: an_entry_held_already_the_store_left_unread,
+        },
+        Scenario {
+            name: "an entry neither store holds",
+            plays: None,
+            cites: &[52, 16, 58],
+            run: an_entry_neither_store_holds,
+        },
+        Scenario {
+            name: "a store left that cannot be read",
+            plays: None,
+            cites: &[52, 16, 58],
+            run: a_store_left_that_cannot_be_read,
         },
     ]
 }
@@ -1318,4 +1348,159 @@ fn prune_reads_the_newest_landings_before_the_store(world: &FakeWorld) {
     let mut both = vec![site, server];
     both.sort();
     assert_eq!(held, both, "an entry was removed");
+}
+
+/// The store the start's publish records, which the store left is once
+/// the world's bound store is named.
+const FIRST: &str = "first";
+
+/// The start landed and published into [`FIRST`], its entries pushed
+/// there, then the head landed with passing verdicts on both outputs and
+/// their entries pushed into `first` alone, as a check job bound to the
+/// store left pushed them: the store left, and the head's two build
+/// identities.
+fn moved_from_first(world: &FakeWorld) -> (FakeStore, BuildId, BuildId) {
+    let at_start = landed(world, &world.start);
+    let left = world.fakes.stores.add(FIRST);
+    world.pushed_into(&left, &at_start);
+    ok(
+        one(world.publish_into(FIRST, &world.ask(&world.start))),
+        "the start's publish into first",
+    );
+    let at_head = landed(world, &world.head);
+    world.pushed_into(&left, &at_head);
+    (
+        left,
+        build_of("site", &world.head),
+        build_of("server", &world.head),
+    )
+}
+
+/// The newest record names `first`, the publish binds the world's own
+/// store, and the head's passing verdicts name entries `first` alone
+/// holds: the bound store holds each at `first`'s digest, the answer
+/// names each carried, and the version is offered from them
+/// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+fn a_move_carries_each_entry_a_newest_landing_names(world: &FakeWorld) {
+    let (left, site, server) = moved_from_first(world);
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    let moved = publish.moved.clone().expect("the publish read no move");
+    assert_eq!(
+        moved.from.profile, FIRST,
+        "the move names another store left"
+    );
+    for build in [&site, &server] {
+        let at = ok(left.resolve(&cache_name(build)), "first's entry");
+        assert!(
+            moved
+                .entries
+                .contains(&(build.clone(), MovedEntry::Carried { digest: at.clone() })),
+            "{build} was not carried at {at}: {moved:?}"
+        );
+        assert_eq!(
+            world.fakes.store.resolve(&cache_name(build)),
+            Ok(at),
+            "the bound store does not hold {build} at first's digest"
+        );
+    }
+    let [(_, published)] = <[_; 1]>::try_from(publish.components).expect("one component");
+    assert!(
+        matches!(published, Ok(Published::Version { .. })),
+        "the version was not offered from the entries carried: {published:?}"
+    );
+}
+
+/// Each entry the head's verdicts name is in the bound store already:
+/// each is answered held already at the bound store's digest, and the
+/// store left is not read (a-name-moves-only-from-the-digest-it-is-expected-at).
+fn an_entry_held_already_the_store_left_unread(world: &FakeWorld) {
+    let (left, site, server) = moved_from_first(world);
+    world.pushed(&crate::core::publish::tasks_passed(world, &world.head));
+    let since = left.calls().len();
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    let moved = publish.moved.expect("the publish read no move");
+    for build in [&site, &server] {
+        let at = ok(world.fakes.store.resolve(&cache_name(build)), "the entry");
+        assert!(
+            moved
+                .entries
+                .contains(&(build.clone(), MovedEntry::HeldAlready { digest: at })),
+            "{build} was not answered held already: {moved:?}"
+        );
+    }
+    assert_eq!(
+        left.calls().len(),
+        since,
+        "the store left was read: {:?}",
+        &left.calls()[since..]
+    );
+}
+
+/// A named entry is in neither store: it is answered not held, the carry
+/// goes on, and the version whose output it is refuses naming the output
+/// and its build identity.
+fn an_entry_neither_store_holds(world: &FakeWorld) {
+    let (left, site, server) = moved_from_first(world);
+    left.forget(&cache_name(&server));
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    let moved = publish.moved.expect("the publish read no move");
+    assert!(
+        moved
+            .entries
+            .contains(&(server.clone(), MovedEntry::NotHeld)),
+        "the entry in neither store was not answered not held: {moved:?}"
+    );
+    assert!(
+        moved
+            .entries
+            .iter()
+            .any(|(b, e)| *b == site && matches!(e, MovedEntry::Carried { .. })),
+        "the carry stopped at the entry not held: {moved:?}"
+    );
+    let [(_, published)] = <[_; 1]>::try_from(publish.components).expect("one component");
+    match published {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::NotInStore {
+                output: OutputName::new("server"),
+                build: server,
+            },
+            "the version refused naming another output or build"
+        ),
+        other => panic!("a version whose entry is in neither store answered {other:?}"),
+    }
+}
+
+/// The store left answers unreadable, and a named entry is not in the
+/// bound store: the publish answers unreadable in that store's words, no
+/// tag is claimed, and the drive store's newest publish still names the
+/// store left, so the next publish carries again (58).
+fn a_store_left_that_cannot_be_read(world: &FakeWorld) {
+    let (left, _, _) = moved_from_first(world);
+    left.fault(
+        StoreOp::Resolve,
+        Fault::Unreadable("first does not answer".into()),
+        Times::Once,
+    );
+    let tags = (world.repo().tags(), world.shared().tags());
+    let answer = world.publish(&world.ask(&world.head));
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u))
+            if u.said.as_deref() == Some("first does not answer")),
+        "the publish answered {answer:?}"
+    );
+    assert_eq!(
+        (world.repo().tags(), world.shared().tags()),
+        tags,
+        "a tag was claimed"
+    );
+    let newest = ok(
+        timber_seams::DriveStore::published(&world.fakes.drive_store, None),
+        "the publishes",
+    );
+    assert_eq!(
+        newest.last().map(|p| p.store.profile.as_str()),
+        Some(FIRST),
+        "the newest publish names another store than the store left"
+    );
 }
