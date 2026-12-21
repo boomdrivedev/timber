@@ -84,6 +84,7 @@
 //! (absent-refused-and-unreadable-are-three-answers).
 
 mod client;
+pub mod helper;
 mod hosted;
 mod tag;
 

@@ -109,7 +109,7 @@ registry profile (`the-core-names-no-outside-system`).
 | `store`, `erase` | err `docker-credential-timber keeps no credential`, code 1 |
 | `list` | `{}`, code 0 |
 | `version`, `--version` | `docker-credential-timber ` and `timber::VERSION_LINE`, code 0 |
-| anything else | err naming the verbs, code 2 |
+| anything else | err naming the verbs, code 1 |
 
 `main` passes `JobSync::process()`. `JobSync` gains
 `identity_token(&self) -> Result<String, Unasked>`, which asks the job's
