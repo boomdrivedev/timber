@@ -258,6 +258,29 @@ sign-in names no registry yet, so outside a job these commands are
 unreadable for an account's drive, naming it and the host's sign-in,
 and nothing is opened.
 
+A job's other tools, docker among them, sign in to the cloud's registry
+through `docker-credential-timber`, the credential helper that ships
+beside `timber` in each release archive and in the flake's package. A
+Docker configuration names it for the registry's host:
+
+```json
+{"credHelpers": {"registry.timber.dev": "timber"}}
+```
+
+In a GitHub Actions job, its `get` answers the address it is given as
+`ServerURL`, `<token>` as `Username`, and, as `Secret`, the job's
+identity token, asked at that moment for the cloud's origin,
+`TIMBER_CLOUD`'s or `https://app.timber.dev`, and written nowhere.
+Outside a job, and in a job that gives no token URL or bearer, as a job
+without the `id-token: write` permission gives none, it answers
+`credentials not found in native keychain`, as Docker's helpers answer
+no credential, names why on its standard error, asks nothing, and exits
+1. Where the cloud's address is no origin, or the token cannot be had,
+it exits 1 naming `TIMBER_CLOUD` or the token URL's answer, and answers
+no credential. It keeps none: `store` and `erase` write nothing and exit
+1, `list` answers `{}`, and `version` names the revision that
+`timber --version` names.
+
 timber reads no registry variable: no setting of the process names a
 store, `TIMBER_REGISTRY` among them. A job's registry is its trade's
 answer alone. sync and the serving process read names other
