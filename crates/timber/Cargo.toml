@@ -4,10 +4,18 @@ edition.workspace = true
 license.workspace = true
 description = "Build once, sign everything, promote with proof, in your own account."
 build = "build.rs"
+default-run = "timber"
 
 [[bin]]
 name = "timber"
 path = "src/main.rs"
+
+# The credential helper for the cloud's own registry, which Docker runs by
+# the name `credHelpers` gives it, beside `timber` in each archive and in
+# the flake's package (docker-credential-timber-signs-in-to-the-clouds-registry).
+[[bin]]
+name = "docker-credential-timber"
+path = "src/bin/docker_credential_timber.rs"
 
 [dependencies]
 timber-seams = { path = "../timber-seams" }
