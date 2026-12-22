@@ -592,8 +592,21 @@ pub fn publish(
     list: &str,
     revision: Option<&str>,
 ) -> Verified {
-    fs::write(file, list).unwrap();
     let store = Layout::create(layout).expect("a layout made");
+    publish_in(&store, component, output, file, list, revision)
+}
+
+/// The version as [`publish`] makes it, put in `store`, a layout made
+/// already, `bytes` written at `file` as the output's one file.
+pub fn publish_in(
+    store: &Layout,
+    component: &str,
+    output: &str,
+    file: &Path,
+    bytes: impl AsRef<[u8]>,
+    revision: Option<&str>,
+) -> Verified {
+    fs::write(file, bytes).unwrap();
     let output = Output {
         name: OutputName::new(output),
         files: vec![file.display().to_string()],
