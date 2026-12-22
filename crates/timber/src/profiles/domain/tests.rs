@@ -21,7 +21,7 @@ use super::events;
 use super::local::LocalLedger;
 use super::map::{FIRST, LATER, MACHINE_REGISTERED, MACHINE_REVOKED, REVOKED};
 use super::open::{self, leaf, STORE_ID};
-use super::{MAKERS, SPOKEN};
+use super::MAKERS;
 
 /// The check of `cli:ledger-generated`, the example's own file.
 #[path = "../../../examples/ledger-generated/check.rs"]
@@ -233,7 +233,7 @@ fn an_append_of_an_event_its_check_refuses_is_refused_and_writes_nothing() {
 }
 
 #[test]
-fn the_spoken_versions_are_those_the_pinned_set_marks_stable() {
+fn the_events_spoken_are_the_generated_ones_of_the_versions_marked_stable() {
     let marks: Value = serde_json::from_slice(
         &std::fs::read(check::schema().unwrap().join("marks.json")).unwrap(),
     )
@@ -245,13 +245,8 @@ fn the_spoken_versions_are_those_the_pinned_set_marks_stable() {
         .filter(|mark| mark["mark"] == "stable")
         .map(|mark| u32::try_from(mark["version"].as_u64().unwrap()).unwrap())
         .collect();
-    assert_eq!(SPOKEN, stable.as_slice());
-    for spoken in SPOKEN {
-        assert!(
-            events::VERSIONS.contains(spoken),
-            "{spoken} is not generated"
-        );
-    }
+    assert_eq!(events::VERSIONS, stable.as_slice());
+    assert_eq!(super::open::spoken().names, events::NAMES);
     assert!(MAKERS.is_empty());
 }
 

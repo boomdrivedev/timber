@@ -9,7 +9,6 @@
     Debug
 )]
 #[event(name = "v2.ApplyStarted")]
-#[serde(deny_unknown_fields)]
 pub struct ApplyStarted {
     ///When the start was made.
     pub at: ::std::string::String,

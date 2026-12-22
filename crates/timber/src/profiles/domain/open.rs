@@ -17,7 +17,7 @@ use weir_resident::check::Spoken;
 use weir_resident::store::{OpenError, OpenStore, Opening, STORES};
 
 use super::events::{self, v1, v2};
-use super::{MAKERS, SPOKEN};
+use super::MAKERS;
 use crate::profiles::drive_store::drive::open::{build, folders, LOCAL};
 
 /// The store's name: the ledger's store is `ledger_<drive>`.
@@ -34,11 +34,11 @@ pub fn folder(state: &Path) -> PathBuf {
 }
 
 /// The ledger's store as the cloud speaks it, given beside its schema at
-/// each opening: the versions [`SPOKEN`] lists, the generated check, and
-/// [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
+/// each opening: each event name of the generated Rust, which is every event
+/// of the pinned schema set, the generated check, and [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     Spoken {
-        versions: SPOKEN,
+        names: events::NAMES,
         check: events::check,
         makers: MAKERS,
     }

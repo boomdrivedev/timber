@@ -11,13 +11,13 @@ reads an event of an account's ledger but through `weir_ledger`.
 
 ## 1. weir v0.5.0
 
-- [ ] 1.1 Move weir's crates in `Cargo.toml` to the commit of weir's tag `v0.5.0`, add `weir-ledger` at it, move LiveStore's crates to `8e86c50f94291a0bdddc81b25e3c1d4ddb45d274`, write `Cargo.lock`, and bring the workspace to compile: both `spoken()` functions give the generated `NAMES`, `SPOKEN` leaves both modules, the host's key is read through weir-resident's children, and each weir signature that changed is followed. Write both folders of generated events again with v0.5.0's generator, from the set `devenv.yaml` already pins (design 1; drive-store: The store opens as the cloud speaks it; domain-ledger: The ledger takes only events of its pinned schema). Check: `devenv shell -- cargo clippy --workspace --all-targets --all-features -- -D warnings`.
-- [ ] 1.2 Hold the generated events of timber's store to the generator (design 1). Check: `devenv shell -- moon run cli:schema-generated`.
-- [ ] 1.3 Hold the generated events of the ledger to the generator (design 1). Check: `devenv shell -- moon run cli:ledger-generated`.
-- [ ] 1.4 Correct the unit tests of the opening of timber's store for the event names it speaks and the key read through a child, with a test that the events spoken are the generated ones (drive-store: The store opens as the cloud speaks it). Check: `devenv shell -- cargo test -p timber --lib profiles::drive_store::drive::open::`.
-- [ ] 1.5 Bring the job's sync and the client's stand-ins to v0.5.0's calls (design 1). Check: `devenv shell -- cargo test -p timber --lib profiles::drive_store::drive::client::`.
-- [ ] 1.6 Move each weir and LiveStore entry of `nix/git-crates.nix` to its new revision and hash, taken from `git archive` of the revision, and add the crates new to `Cargo.lock` (design 1). Check: `devenv shell -- moon run nix:typecheck`.
-- [ ] 1.7 Hold the license of each crate new to the build to `deny.toml` (`a-tools-dependencies-leave-its-license-free`). Check: `devenv shell -- moon run root:lint-cargo-deny`.
+- [x] 1.1 Move weir's crates in `Cargo.toml` to the commit of weir's tag `v0.5.0`, add `weir-ledger` at it, move LiveStore's crates to `8e86c50f94291a0bdddc81b25e3c1d4ddb45d274`, write `Cargo.lock`, and bring the workspace to compile: both `spoken()` functions give the generated `NAMES`, `SPOKEN` leaves both modules, the host's key is read through weir-resident's children, and each weir signature that changed is followed. Write both folders of generated events again with v0.5.0's generator, from the set `devenv.yaml` already pins (design 1; drive-store: The store opens as the cloud speaks it; domain-ledger: The ledger takes only events of its pinned schema). Check: `devenv shell -- cargo clippy --workspace --all-targets --all-features -- -D warnings`.
+- [x] 1.2 Hold the generated events of timber's store to the generator (design 1). Check: `devenv shell -- moon run cli:schema-generated`.
+- [x] 1.3 Hold the generated events of the ledger to the generator (design 1). Check: `devenv shell -- moon run cli:ledger-generated`.
+- [x] 1.4 Correct the unit tests of the opening of timber's store for the event names it speaks and the key read through a child, with a test that the events spoken are the generated ones (drive-store: The store opens as the cloud speaks it). Check: `devenv shell -- cargo test -p timber --lib profiles::drive_store::drive::open::`.
+- [x] 1.5 Bring the job's sync and the client's stand-ins to v0.5.0's calls (design 1). Check: `devenv shell -- cargo test -p timber --lib profiles::drive_store::drive::client::`.
+- [x] 1.6 Move each weir and LiveStore entry of `nix/git-crates.nix` to its new revision and hash, taken from `git archive` of the revision, and add the crates new to `Cargo.lock` (design 1). Check: `devenv shell -- moon run nix:typecheck`.
+- [x] 1.7 Hold the license of each crate new to the build to `deny.toml` (`a-tools-dependencies-leave-its-license-free`). Check: `devenv shell -- moon run root:lint-cargo-deny`.
 
 ## 2. The seams
 

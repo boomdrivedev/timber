@@ -20,30 +20,10 @@ pub mod live;
 pub mod open;
 pub mod protocol;
 
-/// The versions of timber's store that timber writes and the cloud speaks:
-/// each version of the published schema set the shell pins, a set the
-/// cloud publishes only once production runs it, so timber keeps no list
-/// of its own and commits no event the cloud would refuse
-/// (each-tool-offers-only-schema-versions-the-cloud-speaks,
-/// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-pub const SPOKEN: &[u32] = events::VERSIONS;
-
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it: none, since a host makes every event of timber's and no event
 /// names a member (an-event-that-names-its-maker-is-pushed-by-its-maker).
 pub const MAKERS: &[(&str, &str)] = &[];
-
-/// The spoken versions are the generated ones, beside the events.
-#[cfg(test)]
-mod events_spoken {
-    use super::*;
-
-    #[test]
-    fn each_version_the_pinned_set_holds_is_spoken_and_no_event_names_its_maker() {
-        assert_eq!(SPOKEN, events::VERSIONS);
-        assert!(MAKERS.is_empty());
-    }
-}
 
 /// The check of `cli:schema-generated`, the example's own file.
 #[cfg(test)]

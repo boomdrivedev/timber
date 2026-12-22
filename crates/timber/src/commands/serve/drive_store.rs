@@ -18,13 +18,12 @@ use std::time::{Duration, Instant};
 
 use timber_seams::{Seam, SeamError, SeamResult, Source};
 use tokio::runtime::Runtime;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError, OpenStore};
+use weir_resident::tasks::Tasks;
 
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
-use crate::profiles::drive_store::drive::open::{self, Accounts, SyncBy};
+use crate::profiles::drive_store::drive::open::{self, Accounts, HostCredentials, SyncBy};
 use crate::profiles::drive_store::drive::protocol::{answer, Answer, Asked, Hello};
 
 /// How long the serving process waits for a store a command holds alone
@@ -43,9 +42,9 @@ type Led = Arc<Mutex<OpenStore>>;
 pub struct Leading {
     state: PathBuf,
     accounts: Option<Accounts>,
+    credentials: Arc<HostCredentials>,
     runtime: Runtime,
-    tasks: TaskTracker,
-    stop: CancellationToken,
+    tasks: Tasks,
     stores: Mutex<BTreeMap<String, Led>>,
 }
 
@@ -61,12 +60,13 @@ impl Leading {
             .worker_threads(2)
             .enable_all()
             .build()?;
+        let tasks = Tasks::new();
         Ok(Leading {
             state: state.to_path_buf(),
             accounts,
+            credentials: Arc::new(HostCredentials::new(state, &tasks)),
             runtime,
-            tasks: TaskTracker::new(),
-            stop: CancellationToken::new(),
+            tasks,
             stores: Mutex::default(),
         })
     }
@@ -82,7 +82,7 @@ impl Leading {
         let attached = || {
             self.accounts
                 .as_ref()
-                .and_then(|accounts| accounts.attached(drive))
+                .and_then(|accounts| accounts.attached(drive, &self.credentials))
                 .map(SyncBy::Host)
         };
         let until = Instant::now() + WAIT;
@@ -91,8 +91,8 @@ impl Leading {
                 &self.state,
                 drive,
                 attached(),
-                &self.tasks,
-                self.stop.child_token(),
+                self.tasks.tracker(),
+                self.tasks.token().child_token(),
             ));
             match opened {
                 Ok(store) => break store,
@@ -181,14 +181,16 @@ impl Drop for Leading {
                 let _ = self.runtime.block_on(store.shut());
             }
         }
-        self.stop.cancel();
-        self.tasks.close();
-        self.runtime.block_on(self.tasks.wait());
+        self.tasks.token().cancel();
+        self.tasks.tracker().close();
+        self.runtime.block_on(self.tasks.tracker().wait());
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
+    use std::pin::Pin;
     use std::sync::Arc;
 
     use serde_json::{json, Value};
@@ -198,6 +200,7 @@ mod tests {
         Source, Version,
     };
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
+    use weir_bounded::Halt;
 
     use super::*;
     use crate::profiles::drive_store::drive::alone::Alone;
@@ -348,8 +351,12 @@ mod tests {
             Err(KeyError::NoStore("no key".into()))
         }
 
-        fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            Err(KeyError::NoStore("no key".into()))
+        fn read<'a>(
+            &'a self,
+            _: &'a KeyName,
+            _: &'a Halt,
+        ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Err(KeyError::NoStore("no key".into()))))
         }
     }
 

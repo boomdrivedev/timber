@@ -65,6 +65,8 @@ semver.workspace = true
 weir-resident.workspace = true
 weir-attach.workspace = true
 weir-bounded.workspace = true
+# The reader of the host's copy of an account's ledger.
+weir-ledger.workspace = true
 time.workspace = true
 tokio-util.workspace = true
 # The check of each event against its version, which the generated events

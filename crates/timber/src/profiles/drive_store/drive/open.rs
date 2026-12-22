@@ -6,7 +6,9 @@
 //! a-store-of-a-drive-is-named-by-its-store-and-its-drive,
 //! a-store-syncs-with-its-object-while-host-toml-names-its-drive).
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, LazyLock};
 
 use livestore_schema::query_builder::{OnConflict, QueryBuilderError, SqlQuery};
@@ -18,13 +20,16 @@ use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
+use weir_bounded::Halt;
 use weir_resident::check::Spoken;
+use weir_resident::children::Children;
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens};
+use weir_resident::tasks::Tasks;
 
 use super::events::{self, v1, v2, v3};
 use super::job::JobSync;
-use super::{MAKERS, SPOKEN};
+use super::MAKERS;
 
 /// The store's name: a drive's store is `timber_<drive>`.
 pub const STORE: &str = "timber";
@@ -98,48 +103,101 @@ pub fn store_id(drive: &DriveId) -> String {
 
 /// timber's store as the cloud speaks it, given beside its schema at each
 /// opening, so weir checks each event of a commit as the cloud would check
-/// its push: the versions [`SPOKEN`] lists, the generated check, and
-/// [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
+/// its push: each event name of the generated Rust, which is every event of
+/// the pinned schema set, the generated check, and [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     Spoken {
-        versions: SPOKEN,
+        names: events::NAMES,
         check: events::check,
         makers: MAKERS,
     }
 }
 
+/// The most children of a process that reads the host's key: weir-resident
+/// runs a read of the key beside this limit, and timber starts no other
+/// child through it.
+const CHILDREN: usize = 1;
+
 /// The host's credential store, reached at each ask for a sync token and
 /// at no other time, so no opening, and no store with no backend, reads
-/// it.
-struct HostCredentials;
+/// it. Its program runs as a child of this process, through weir-resident's
+/// child call, whose records lie in `children/` of timber's state folder
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call). One
+/// process makes one of it, so one sweep of that folder comes before its
+/// first child.
+pub struct HostCredentials {
+    state: PathBuf,
+    tasks: Tasks,
+    children: tokio::sync::OnceCell<Children>,
+}
 
-impl KeyStore for HostCredentials {
-    fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
-        weir_attach::credential_store()?.keep(name, key)
+impl HostCredentials {
+    /// The host's credential store, read by children of this process under
+    /// `tasks`, with timber's state folder `state`.
+    pub fn new(state: &Path, tasks: &Tasks) -> HostCredentials {
+        HostCredentials {
+            state: state.to_path_buf(),
+            tasks: tasks.clone(),
+            children: tokio::sync::OnceCell::new(),
+        }
     }
 
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        weir_attach::credential_store()?.read(name)
+    /// This process's children, owned from the first read of the key.
+    async fn children(&self) -> Result<Children, KeyError> {
+        self.children
+            .get_or_try_init(|| Children::own(&self.state, &self.tasks, CHILDREN))
+            .await
+            .cloned()
+            .map_err(|error| KeyError::Store {
+                run: "the read of the host's key".into(),
+                why: format!(
+                    "could not be started from {}: {error}",
+                    self.state.display()
+                ),
+            })
+    }
+}
+
+impl KeyStore for HostCredentials {
+    fn keep(&self, _: &KeyName, _: &HostKey) -> Result<(), KeyError> {
+        Err(KeyError::Store {
+            run: "the keep of a host's key".into(),
+            why: "is not timber's: flume keeps the host's key as it attaches the host".into(),
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        name: &'a KeyName,
+        halt: &'a Halt,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+        Box::pin(async move {
+            let children = self.children().await?;
+            weir_attach::credential_store(Arc::new(children), halt)
+                .await?
+                .read(name, halt)
+                .await
+        })
     }
 }
 
 /// Where the host's attachments lie, as sluice, flume and boom find them:
 /// flume's accounts folder, each account's `host.toml` in a folder of its
 /// own (a-hosts-attachment-lies-in-flumes-configuration-folder), with the
-/// store of the host's key.
+/// store of the host's key that a test gives, where one does.
 #[derive(Clone)]
 pub struct Accounts {
     folder: PathBuf,
-    keys: Arc<dyn KeyStore + Send + Sync>,
+    given: Option<Arc<dyn KeyStore + Send + Sync>>,
 }
 
 impl Accounts {
-    /// The accounts of the folder `folder`, with the host's credential
-    /// store.
+    /// The accounts of the folder `folder`, whose host's key the host's
+    /// credential store keeps.
     pub fn at(folder: &Path) -> Accounts {
         Accounts {
             folder: folder.to_path_buf(),
-            keys: Arc::new(HostCredentials),
+            given: None,
         }
     }
 
@@ -148,7 +206,7 @@ impl Accounts {
     pub fn with_keys(folder: &Path, keys: Arc<dyn KeyStore + Send + Sync>) -> Accounts {
         Accounts {
             folder: folder.to_path_buf(),
-            keys,
+            given: Some(keys),
         }
     }
 
@@ -183,16 +241,24 @@ impl Accounts {
 
     /// What attaches `drive`'s store to its object, where a `host.toml`
     /// names it and lists the store: none otherwise, and the store has no
-    /// backend.
-    pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
-        let host_toml = self.naming(drive)?;
+    /// backend. The host's key is read from `host`, this process's reader of
+    /// the host's credential store, but where a test gave a store of its
+    /// own.
+    pub fn attached(&self, drive: &DriveId, host: &Arc<HostCredentials>) -> Option<Attached> {
+        Some(self.through(self.naming(drive)?, host))
+    }
+
+    /// What attaches a store through the `host.toml` at `host_toml`, the
+    /// host's key read as [`Accounts::attached`] reads it.
+    fn through(&self, host_toml: PathBuf, host: &Arc<HostCredentials>) -> Attached {
+        let keys = self.given.clone().unwrap_or_else(|| host.clone());
         let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
             .expect("the host's calls' labels are labels");
-        let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), labels);
-        Some(Attached {
+        let tokens = AttachedTokens::new(&host_toml, keys, labels);
+        Attached {
             host_toml,
             tokens: Arc::new(tokens),
-        })
+        }
     }
 }
 
@@ -613,6 +679,11 @@ mod tests {
         .unwrap_or_else(|error| panic!("the store did not open: {error}"))
     }
 
+    /// The host's credential store, read by children of the kit's tasks.
+    fn credentials(kit: &Kit) -> Arc<HostCredentials> {
+        Arc::new(HostCredentials::new(kit.state(), kit.tasks()))
+    }
+
     /// Example `n` of `event` at `version` of timber's store in the
     /// published schema set the shell pins.
     fn example_of(version: u32, event: &str, n: usize) -> Value {
@@ -685,7 +756,12 @@ mod tests {
             let accounts = Accounts::at(&kit.state().join("accounts"));
             attach(accounts.folder(), "acc-a", &[LOCAL, "d1"]);
             assert_eq!(accounts.naming(&local()), None);
-            let store = opened(&kit, &local(), accounts.attached(&local())).await;
+            let store = opened(
+                &kit,
+                &local(),
+                accounts.attached(&local(), &credentials(&kit)),
+            )
+            .await;
             assert!(matches!(store.backend(), Backend::None));
             assert_eq!(store.health(), SyncHealth::NoBackend);
         });
@@ -715,7 +791,9 @@ mod tests {
                 Some(accounts.folder().join("acc-b").join(HOST_TOML))
             );
             assert_eq!(accounts.naming(&DriveId::new("d4").unwrap()), None);
-            let attached = accounts.attached(&d2).expect("acc-b attaches d2");
+            let attached = accounts
+                .attached(&d2, &credentials(&kit))
+                .expect("acc-b attaches d2");
             assert_eq!(
                 attached.host_toml,
                 accounts.folder().join("acc-b").join(HOST_TOML)
@@ -723,7 +801,7 @@ mod tests {
             let none = opened(
                 &kit,
                 &DriveId::new("d4").unwrap(),
-                accounts.attached(&DriveId::new("d4").unwrap()),
+                accounts.attached(&DriveId::new("d4").unwrap(), &credentials(&kit)),
             )
             .await;
             assert_eq!(none.health(), SyncHealth::NoBackend);
@@ -740,20 +818,51 @@ mod tests {
             let d1 = DriveId::new("d1").unwrap();
             attach_listing(accounts.folder(), "acc-a", &["d1"], &["boom"]);
             assert_eq!(accounts.naming(&d1), None);
-            assert!(accounts.attached(&d1).is_none());
-            let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME).unwrap();
+            assert!(accounts.attached(&d1, &credentials(&kit)).is_none());
             let host_toml = accounts.folder().join("acc-a").join(HOST_TOML);
-            let attached = Attached {
-                tokens: Arc::new(AttachedTokens::new(
-                    &host_toml,
-                    Arc::new(HostCredentials),
-                    labels,
-                )),
-                host_toml,
-            };
+            let attached = accounts.through(host_toml, &credentials(&kit));
             let store = opened(&kit, &d1, Some(attached)).await;
             assert!(matches!(store.backend(), Backend::None));
             assert_eq!(store.health(), SyncHealth::NoBackend);
+        });
+    }
+
+    // Requirement: The store opens as the cloud speaks it
+    // Scenario: The spoken versions
+
+    #[test]
+    fn the_events_spoken_are_the_generated_ones_and_none_names_its_maker() {
+        let spoken = spoken();
+        assert_eq!(spoken.names, events::NAMES);
+        assert!(!spoken.names.is_empty());
+        assert!(spoken.makers.is_empty(), "{:?}", spoken.makers);
+        let schema = schema().build();
+        let defined: std::collections::BTreeSet<&str> = schema
+            .events()
+            .iter()
+            .map(|event| event.name.as_str())
+            .collect();
+        assert_eq!(defined, events::NAMES.iter().copied().collect());
+    }
+
+    /// The host's key is read by a child of this process, through
+    /// weir-resident's child call, so a halt set before the read starts no
+    /// program and the read says so
+    /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+    #[test]
+    fn the_hosts_key_is_read_through_a_child_that_a_halt_never_starts() {
+        kit::run(Setup::default(), |kit| async move {
+            let credentials = credentials(&kit);
+            assert!(!kit.state().join("children").exists(), "a child was made");
+            let name = KeyName::of(&kit.state().join("accounts/acc-a").join(HOST_TOML)).unwrap();
+            let halt = Halt::default();
+            halt.halt();
+            match credentials.read(&name, &halt).await {
+                Err(KeyError::Halted { .. }) => {}
+                Err(other) => panic!("the read ended with {other}"),
+                Ok(_) => panic!("a key was read past its halt"),
+            }
+            assert!(kit.state().join("children").is_dir());
         });
     }
 
@@ -1189,9 +1298,11 @@ mod tests {
     // Requirement: A Declared channel's gate holds to limits both ends check
 
     /// Version 3 refuses a gate outside its limits, and an approver that
-    /// is no team; version 1 holds no gate at all, so a channel's gate
-    /// written at version 1 is refused
+    /// is no team; version 1 holds no gate at all, so its check refuses a
+    /// channel's gate written at version 1, and a read of one that is held
+    /// is without it
     /// (a-stores-gate-records-use-the-gates-words,
+    /// a-reader-ignores-properties-its-pinned-set-lacks,
     /// a-released-schema-version-never-changes).
     #[test]
     fn gate_outside_version_3_is_refused() {
@@ -1221,7 +1332,13 @@ mod tests {
         }
         let gated_at_1 = stable(example_of(1, "Declared", 0), "policy", json!("manual"));
         assert!(
-            Event::read("v1.Declared", gated_at_1).is_err(),
+            events::check("v1.Declared", &gated_at_1).is_err(),
+            "version 1's check took a channel's gate"
+        );
+        let read = Event::read("v1.Declared", gated_at_1).expect("the rest passes version 1");
+        assert_eq!(
+            read.input().unwrap().args()["channels"][1].get("policy"),
+            None,
             "version 1 read a channel's gate"
         );
 

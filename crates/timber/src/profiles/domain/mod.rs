@@ -10,7 +10,7 @@
 //! shell pins in `TIMBER_PUBLISHED_SCHEMAS`; timber defines none
 //! (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published,
 //! timbers-ledger-is-one-object-for-each-account). It opens with each
-//! version that the pinned set's marks mark stable, [`SPOKEN`], and the
+//! event of the pinned set, the names that the generated Rust gives, and the
 //! generated check, so an event that fails its check is refused whole
 //! before the store takes it
 //! (each-tool-offers-only-schema-versions-the-cloud-speaks).
@@ -43,12 +43,6 @@ mod conformance;
 mod tests;
 
 pub use local::{LocalLedger, WAIT};
-
-/// The versions of the ledger's schema that timber opens its store with:
-/// each version the pinned set's `stores/ledger/marks.json` marks stable,
-/// versions 1 and 2 at the pin, so timber writes only versions production
-/// speaks (each-tool-offers-only-schema-versions-the-cloud-speaks).
-pub const SPOKEN: &[u32] = &[1, 2];
 
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it: none of a local domain's, whose owner signs each of its own

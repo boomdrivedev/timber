@@ -573,7 +573,9 @@ impl DriveStore for Client {
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
     use std::os::unix::net::UnixListener;
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -582,6 +584,7 @@ mod tests {
         AppliedBy, Branch, ChannelName, PolicyChannel, PolicyInstallation, Revision, Version,
     };
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
+    use weir_bounded::Halt;
 
     use serde_json::json;
 
@@ -693,8 +696,12 @@ mod tests {
             Err(KeyError::NoStore("no key".into()))
         }
 
-        fn read(&self, _: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            Err(KeyError::NoStore("no key".into()))
+        fn read<'a>(
+            &'a self,
+            _: &'a KeyName,
+            _: &'a Halt,
+        ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Err(KeyError::NoStore("no key".into()))))
         }
     }
 
