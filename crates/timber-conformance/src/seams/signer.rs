@@ -59,12 +59,16 @@ pub trait SignerRig: Rig {
     /// profile reaches one to verify.
     fn offline(&self);
 
-    /// The root the identity at hand's signatures are told under rotated
-    /// from now: the certificate authority that issued them ended, and a
-    /// newer one named beside it, so [`SignerRig::named`] hands the root as
-    /// it now stands (143). Where the rig's profile verifies under no root
-    /// a policy names, the scenario named not applicable, saying why.
-    fn rotate(&self);
+    /// `claim` signed as the identity at hand by a key that only another
+    /// domain than its listing pins holds, for the same principal (143).
+    /// Where the rig's profile verifies under no domain a policy pins, the
+    /// scenario named not applicable, saying why.
+    fn signed_elsewhere(&self, claim: &Claim) -> Envelope;
+
+    /// The key of the identity at hand revoked from now in the domain its
+    /// listing pins (9). Where the rig's profile verifies under no domain a
+    /// policy pins, the scenario named not applicable, saying why.
+    fn revoke(&self);
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
@@ -131,10 +135,16 @@ pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
             run: verified_with_no_service_reached,
         },
         Scenario {
-            name: "a root that rotated",
+            name: "a domain the policy does not pin",
             plays: None,
-            cites: &[81, 143],
-            run: a_root_that_rotated,
+            cites: &[143],
+            run: a_domain_the_policy_does_not_pin,
+        },
+        Scenario {
+            name: "a key revoked since it signed",
+            plays: None,
+            cites: &[9],
+            run: a_key_revoked_since_it_signed,
         },
     ]
 }
@@ -346,13 +356,23 @@ fn verified_with_no_service_reached(rig: &dyn SignerRig) {
     );
 }
 
-fn a_root_that_rotated(rig: &dyn SignerRig) {
+fn a_domain_the_policy_does_not_pin(rig: &dyn SignerRig) {
+    let identity = rig.identity();
+    let envelope = rig.signed_elsewhere(&claim("published"));
+    no_named_signer(
+        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        std::slice::from_ref(&identity),
+        "verify of a signature by a key that only a domain the listing does not pin holds",
+    );
+}
+
+fn a_key_revoked_since_it_signed(rig: &dyn SignerRig) {
     let identity = rig.identity();
     let envelope = signed(rig);
-    rig.rotate();
+    rig.revoke();
     let made = ok(
         rig.signer().verify(&envelope, &[rig.named(&identity)]),
-        "verify once the root ended the authority that issued the signature's certificate",
+        "verify once the key that signed was revoked",
     );
     assert_eq!(
         made,
@@ -362,6 +382,6 @@ fn a_root_that_rotated(rig: &dyn SignerRig) {
             ran: rig.ran(),
             member: rig.member(),
         },
-        "a signature made while its authority stood was not told as made, or was told expired"
+        "a signature by a key revoked since was not told as made, or was told expired"
     );
 }

@@ -5,6 +5,7 @@
 
 pub mod host_key;
 pub mod kms;
+pub mod person_key;
 #[cfg(test)]
 mod tests;
 pub mod workflow;

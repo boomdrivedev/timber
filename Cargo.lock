@@ -6427,6 +6427,7 @@ version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=69cb5c1c5790d9baf6a5f2d7c9d524a2431997a5#69cb5c1c5790d9baf6a5f2d7c9d524a2431997a5"
 dependencies = [
  "base64 0.22.1",
+ "ed25519-dalek",
  "p256",
  "sha2 0.11.1",
  "ssh-key",

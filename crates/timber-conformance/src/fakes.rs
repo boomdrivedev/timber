@@ -404,10 +404,10 @@ impl FakeSignerRig {
     }
 }
 
-/// Why the signer group's scenario of a root that rotated is not one the
+/// Why the signer group's scenarios of a pinned domain are not ones the
 /// fake signer plays.
-pub const NO_ROOT: &str = "the fake signer verifies under no root: it tells a scripted member by \
-                           the name of the root its listing carries, and reads no authority";
+pub const NO_DOMAIN: &str = "the fake signer verifies under no domain: it tells a scripted member \
+                             by the name of the root its listing carries, and asks no ledger";
 
 /// The root named `name` as a policy holds it, pinning a trust domain of
 /// its own.
@@ -522,8 +522,12 @@ impl SignerRig for FakeSignerRig {
         unreachable(|op, f, t| signer.fault(op, f, t), &[SignerOp::Sign]);
     }
 
-    fn rotate(&self) {
-        crate::not_applicable(NO_ROOT)
+    fn signed_elsewhere(&self, _: &Claim) -> Envelope {
+        crate::not_applicable(NO_DOMAIN)
+    }
+
+    fn revoke(&self) {
+        crate::not_applicable(NO_DOMAIN)
     }
 }
 

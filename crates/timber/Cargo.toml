@@ -96,6 +96,9 @@ weir-schema.workspace = true
 # kit's state folder on tokio's paused clock
 # (weir-residents-kit-makes-a-unit-test-the-easy-test).
 weir-resident = { workspace = true, features = ["kit"] }
+# weir's keys made in software, the passkey among them, sign as a person
+# signs in the tests of a person's key.
+weir-sign = { workspace = true, features = ["soft"] }
 timber-fakes = { path = "../timber-fakes" }
 git2.workspace = true
 timber-conformance = { path = "../timber-conformance" }
