@@ -22,6 +22,7 @@ pub mod crypto;
 pub mod events;
 pub mod export;
 pub mod module;
+pub mod policy;
 pub mod profiles;
 pub mod trust;
 #[cfg(target_arch = "wasm32")]

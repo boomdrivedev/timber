@@ -1,6 +1,6 @@
 ---
 source: crates/timber/src/profiles/target/adapter/definition.rs
-expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/asking-inside-an-argument.toml
 ---
 read: [adapters.fly] in the repository's .config/timber.toml names {{asking}} inside "--approve={{asking}}" in apply, and {{asking}} stands as a whole argument of an apply's run alone, filling one argument for each item of asking.terminal or asking.job

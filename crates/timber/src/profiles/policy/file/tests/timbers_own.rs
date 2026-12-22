@@ -11,7 +11,7 @@
 
 use timber_conformance::world::{build_of, FakeWorld, WHEN};
 use timber_core::{follow_publish, publish, After, FollowPublish, Promoted, Published};
-use timber_seams::{Outcome, Seams, Verdict};
+use timber_seams::{Outcome, Seams, SignerId, Verdict};
 
 use super::*;
 
@@ -38,50 +38,46 @@ const OUTPUTS: [(&str, &str, &str); 4] = [
 
 /// timber's own policy as this profile reads it from the tree's file,
 /// answered at every revision the world asks it at.
-struct TimbersOwn {
-    repo: Repo,
-    at: Revision,
-}
+struct TimbersOwn(AtRevision);
 
 impl TimbersOwn {
     fn new() -> TimbersOwn {
-        let repo = Repo::new();
-        let at = repo.at(TIMBERS_OWN);
-        TimbersOwn { repo, at }
+        TimbersOwn(read(TIMBERS_OWN, &Revision::new(OWN_AT)).expect("timber's own policy reads"))
     }
 }
 
 impl Policy for TimbersOwn {
     fn policy_for(&self, _: &Revision, audience: &Audience) -> SeamResult<Required> {
-        self.repo.policy().policy_for(&self.at, audience)
+        self.0.policy_for(audience)
     }
 
     fn channels(&self, _: &Revision) -> SeamResult<PolicyChannels> {
-        self.repo.policy().channels(&self.at)
+        self.0.channels()
     }
 
     fn installations(&self, _: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
-        self.repo.policy().installations(&self.at)
+        self.0.installations()
     }
 
     fn cache_kept(&self, _: &Revision) -> SeamResult<Keeping> {
-        self.repo.policy().cache_kept(&self.at)
+        self.0.cache_kept()
     }
 
     fn declarations(&self, _: &Revision) -> SeamResult<Declarations> {
-        self.repo.policy().declarations(&self.at)
+        self.0.declarations()
     }
 
     fn signed_over(&self, _: &Revision) -> SeamResult<SignedOver> {
-        self.repo.policy().signed_over(&self.at)
+        Ok(self.0.signed_over())
     }
 
-    fn first_counted(&self, _: &Revision) -> SeamResult<Option<Revision>> {
-        self.repo.policy().first_counted(&self.at)
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        let line = [revision.clone()];
+        Ok(first_of(&line, &|at| read(TIMBERS_OWN, at)))
     }
 
     fn workflow_action(&self, _: &Revision) -> SeamResult<Option<ActionCommit>> {
-        self.repo.policy().workflow_action(&self.at)
+        self.0.workflow_action()
     }
 }
 

@@ -272,8 +272,8 @@ mod tests {
     fn each_wrong_table_answers_as_its_snapshot() {
         insta::with_settings!({ prepend_module_to_snapshot => false }, {
             insta::glob!("wrong/*.toml", |case| {
-                let read = Table::read(&deneb(crate::wrong::settings(case)), &source());
-                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+                let read = Table::read(&deneb(timber_fakes::wrong::settings(case)), &source());
+                insta::assert_snapshot!(timber_fakes::wrong::answers([("read".to_string(), read)]));
             });
         });
     }

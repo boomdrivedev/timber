@@ -1,7 +1,0 @@
----
-source: crates/timber/src/profiles/policy/file/tests.rs
-expression: "asked(&text, &givens, held.as_deref())"
-input_file: crates/timber/src/profiles/policy/file/wrong/a-suite-in-acceptance.toml
----
-acceptance: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [acceptance] requires a test naming suite, and a suite, an installation and a soak time are named in a channel's require alone: no installation has run a version [acceptance] judges (C.10)
-layout, upstream packages, channels, the channel beta, the channel stable, installations, cache, declarations: answered

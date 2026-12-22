@@ -3509,7 +3509,7 @@ fn parsed(case: &str) -> String {
         .collect();
     let answer = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
         .map_err(|not| format!("exit {}\n{not}", not.exit_code()));
-    crate::wrong::answers([(format!("timber {}", args.join(" ")), answer)])
+    timber_fakes::wrong::answers([(format!("timber {}", args.join(" ")), answer)])
 }
 
 /// Each case of `wrong/`, a command line with one kind of refusal,
