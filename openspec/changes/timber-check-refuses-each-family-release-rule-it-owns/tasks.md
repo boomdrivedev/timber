@@ -13,6 +13,7 @@ of them here.
 - [x] 1.3 Hold the new crates' licenses to `deny.toml`. Check: `devenv shell -- moon run root:lint-cargo-deny`.
 - [x] 1.4 Give `PolicyFile` `read_in(checkout)`, which answers `Stated`, the channel patterns and the signers, each a `SeamResult`, from one reading of the working tree's file, and make `stated_in` its `stated`; give one function that reads any file of the working tree as `in_checkout` does, for the two files beside the policy (design 4). Tests hold the patterns and signers of a file, and that a signer that cannot be read hides no other part. Check: `devenv shell -- moon run cli:test-files -- --lib profiles::policy::file::tests::read_in`.
 - [x] 1.5 Split `crates/timber-core/src/actions.rs`: a public function makes the workflow from the branch, the patterns, the declared installations, the targets and the action, and `actions()` calls it after the landing, the policy's answers unchanged in their order. A test holds that the function gives the bytes that `actions()` gives of the same policy. Check: `devenv shell -- moon run core:test-files -- --test core actions::`.
+- [x] 1.6 Bring `stated_in_reads_a_symbolic_link_by_its_text` to what `read_in` answers: a root's file beneath a linked folder leaves the signers and the acceptance unreadable, naming the file, and hides no other part (design 4). Check, whole and not by a filter: `devenv shell -- moon run cli:test`.
 
 ## 2. The workflows
 

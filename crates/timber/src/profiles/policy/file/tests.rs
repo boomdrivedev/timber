@@ -3647,7 +3647,7 @@ fn stated_in_a_tree_with_no_policy_is_absent_naming_the_file() {
 
 /// A policy that is a symbolic link is its link's text, as git holds it,
 /// and a root's file beneath a linked folder is none, whatever each points
-/// at.
+/// at: the signers and the acceptance are unreadable in the root's words.
 #[cfg(unix)]
 #[test]
 fn stated_in_reads_a_symbolic_link_by_its_text() {
@@ -3673,13 +3673,15 @@ fn stated_in_reads_a_symbolic_link_by_its_text() {
         ("elsewhere/acme.json", &trusted_root()),
     ]);
     symlink("elsewhere", tree.path().join("roots")).unwrap();
-    match stated_in(&tree) {
-        Err(SeamError::Unreadable(u)) => {
-            let said = u.said.unwrap();
-            assert!(said.contains("holds no file roots/acme.json"), "{said}");
-        }
+    let read = PolicyFile::new("/nowhere").read_in(tree.path()).unwrap();
+    let not = match read.signers {
+        Err(SeamError::Unreadable(u)) => u,
         other => panic!("answered {other:?}, not unreadable"),
-    }
+    };
+    let said = not.said.as_deref().unwrap();
+    assert!(said.contains("holds no file roots/acme.json"), "{said}");
+    assert_eq!(read.stated.acceptance, Err(SeamError::Unreadable(not)));
+    assert_eq!(stated_in(&tree), Ok(read.stated));
 }
 
 /// The policy file `text` in a working tree, its parts each answered.
