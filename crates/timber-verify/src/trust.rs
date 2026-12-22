@@ -9,6 +9,12 @@
 //! The policy file's reader of a `[signers.<id>]` table and the bindings
 //! file's reader of `[sigstore]` are this module's, so the three read one
 //! form.
+//!
+//! A signer's `installations`, the installations its reports count for, is
+//! read as a list of text and judged no further here
+//! (a-report-signer-that-names-installations-counts-only-for-them): the
+//! policy file refuses one out of form, and a trusted root declares no
+//! installation, so any list of text there is read and narrows no step.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -162,8 +168,11 @@ fn head_keys(named: &str, heads: &toml::Value) -> SeamResult<Vec<HeadKey>> {
 pub const PASSKEY: &str = "passkey";
 
 /// `[signers.<name>]` read as the signer a policy names: its one
-/// verifier, and what it may claim; for a member, listed by `passkey`,
-/// the root of `roots` it is listed under (143). The policy file and an
+/// verifier, the one key besides `kinds`, `checks` and `installations`;
+/// what it may claim; and the installations its reports count for, as
+/// written, none where the table names none, each entry for its reader to
+/// judge; for a member, listed by `passkey`, the root of `roots` it is
+/// listed under (143). The policy file and an
 /// export's trusted root each read their `[signers.<name>]` with it, in
 /// the same form; a trusted root names no roots, so it lists no member.
 pub fn signer(
@@ -173,20 +182,20 @@ pub fn signer(
 ) -> Result<NamedSigner, String> {
     let verifiers: Vec<(&String, &toml::Value)> = table
         .iter()
-        .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks"))
+        .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks" | "installations"))
         .collect();
     let (key, value) = match verifiers.as_slice() {
         [one] => *one,
         [] => {
             return Err(format!(
-                "[signers.{name}] names no key that verifies it besides kinds and checks"
+                "[signers.{name}] names no key that verifies it besides kinds, checks and installations"
             ))
         }
         several => {
             let mut keys: Vec<&str> = several.iter().map(|(k, _)| k.as_str()).collect();
             keys.sort_unstable();
             return Err(format!(
-                "[signers.{name}] names {}, and a signer is verified by one key",
+                "[signers.{name}] names {} besides kinds, checks and installations, and a signer is verified by one key",
                 keys.join(", ")
             ));
         }
@@ -219,7 +228,11 @@ pub fn signer(
         kinds,
         checks: list(name, table, "checks")?,
         root,
-        installations: None,
+        installations: if table.contains_key("installations") {
+            Some(list(name, table, "installations")?)
+        } else {
+            None
+        },
     })
 }
 
@@ -434,6 +447,59 @@ signing = "~/sigstore/signing_config.json"
         let (what, said) = unread(trust("[sigstore]\nroot = \"/r.json\"\n", NAMED, None));
         assert_eq!(what, format!("{NAMED}, [sigstore]"));
         assert!(said.contains("names root alone"), "{said}");
+    }
+
+    #[test]
+    fn trust_reads_a_signers_installations() {
+        let listed = |line: &str| {
+            trust(
+                &format!("[signers.ops]\nssh = \"ssh-ed25519 AAAA\"\n{line}\n"),
+                NAMED,
+                None,
+            )
+        };
+        let read = |line: &str| {
+            let [ops] = listed(line).unwrap().signers.try_into().unwrap();
+            assert_eq!(ops.verified_by, "ssh-ed25519 AAAA");
+            ops.installations
+        };
+        assert_eq!(read("kinds = [\"report\"]"), None);
+        assert_eq!(
+            read("kinds = [\"report\"]\ninstallations = [\"control-plane.staging\"]"),
+            Some(vec!["control-plane.staging".to_string()])
+        );
+        // A trusted root declares no installation, so it judges no list.
+        assert_eq!(
+            read("kinds = [\"report\"]\ninstallations = []"),
+            Some(vec![])
+        );
+        assert_eq!(
+            read("kinds = [\"provenance\"]\ninstallations = [\"staging\"]"),
+            Some(vec!["staging".to_string()])
+        );
+
+        for other in ["\"staging\"", "[1]"] {
+            let (what, said) = unread(listed(&format!(
+                "kinds = [\"report\"]\ninstallations = {other}"
+            )));
+            assert_eq!(what, format!("{NAMED}, [signers.ops]"));
+            assert!(said.contains("[signers.ops] installations"), "{said}");
+        }
+        // The list is never the verifier.
+        let (_, said) = unread(trust(
+            "[signers.ops]\ninstallations = [\"staging\"]\n",
+            NAMED,
+            None,
+        ));
+        assert_eq!(
+            said,
+            "[signers.ops] names no key that verifies it besides kinds, checks and installations"
+        );
+        let (_, said) = unread(listed("key = \"k\"\ninstallations = [\"staging\"]"));
+        assert_eq!(
+            said,
+            "[signers.ops] names key, ssh besides kinds, checks and installations, and a signer is verified by one key"
+        );
     }
 
     #[test]
