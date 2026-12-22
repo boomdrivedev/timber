@@ -971,6 +971,27 @@ require = [
   naming no `check`, or naming a suite, an installation or a soak time,
   is unreadable naming the table and the key.
 
+`timber status` shows, under the line of each channel that requires
+checks, how each one stands, `passed` or `failed` by its signer, or
+`missing`:
+
+```text
+  stable  0.41.0 (sha256:…), manual, bound to beta
+            checks required of 0.42.0 at 4f2a9c1…:
+              check #check-tools passed by forge
+              check #check-e2e missing (counted from forge)
+              check #check-perf failed by forge
+```
+
+They are the checks of the newest version the channel can take: for a
+channel bound to another, the newest by semantic version that the other
+channel ever moved to, and for a channel bound to none, the newest that
+its component published. The revision is the one the record of its
+publish names. Where the landing's remote does not answer, the results
+are shown as last fetched, with when and the remote's words, though no
+move counts them. With `--json` the channel carries them as `checks`; a
+channel that requires no check carries none.
+
 ### A change of who signs
 
 A commit that lands changes the policy, and every part of it counts as
