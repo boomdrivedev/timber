@@ -24,11 +24,15 @@ use timber_seams::{
     Verdict, Verified, Version, IN_TOTO,
 };
 
+use timber_fakes::FakeKeys;
+use timber_seams::keys::{LedgerKeys, Place, Standing};
+
 use crate::seams::adapters::AdaptersRig;
 use crate::seams::binding::BindingRig;
 use crate::seams::build::{BuildRig, Made};
 use crate::seams::domain::DomainRig;
 use crate::seams::drive_store::DriveStoreRig;
+use crate::seams::keys::{KeysRig, Registered, Written};
 use crate::seams::landing::{LandingRig, Recorded};
 use crate::seams::policy::{Declares, PolicyRig, AUTHORITY};
 use crate::seams::projection::{ProjectionRig, RigUpstream, UPSTREAM_DOWN};
@@ -1124,6 +1128,74 @@ impl DomainRig for FakeDomainRig {
             |op, f, t| ledger.fault(op, f, t),
             &[DomainOp::Entries, DomainOp::Append],
         )
+    }
+}
+
+/// The fake keys, whose host holds one ledger: `chuck`'s key registered at
+/// entry 1 and `dana`'s at 2, a head of the fake drive store at size 5 at
+/// entry 3, and the revocation of `dana`'s key at 4.
+pub struct FakeKeysRig {
+    pub keys: FakeKeys,
+    written: Written,
+}
+
+impl FakeKeysRig {
+    pub fn new() -> Self {
+        let keys = FakeKeys::new(&FakeDriveStore::new());
+        let domain = Digest::of(b"the fake ledger's first entry");
+        let (chuck, dana) = (
+            timber_fakes::person(domain.as_str()),
+            timber_fakes::person(Digest::of(b"dana's first key event").as_str()),
+        );
+        keys.holds(&domain, &chuck, 1);
+        keys.holds(&domain, &dana, 2);
+        keys.revokes(&domain, &dana.key, 4);
+        let place = |number| Place {
+            store: "timber".into(),
+            drive: "local".into(),
+            host: PROFILE.into(),
+            number,
+        };
+        let registered = |member: &timber_seams::Member, entry| Registered {
+            key: member.key.clone(),
+            principal: member.principal.clone(),
+            entry,
+        };
+        let written = Written {
+            domain,
+            stands: registered(&chuck, 1),
+            revoked: registered(&dana, 2),
+            revocation: 4,
+            head: 3,
+            held: place(5),
+            waiting: place(6),
+            late: place(7),
+        };
+        keys.stands_at(&written.held, Standing::ForGood { entry: 3 });
+        keys.stands_at(&written.waiting, Standing::Waits);
+        FakeKeysRig { keys, written }
+    }
+}
+
+impl Default for FakeKeysRig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Rig for FakeKeysRig {
+    fn profile(&self) -> String {
+        PROFILE.into()
+    }
+}
+
+impl KeysRig for FakeKeysRig {
+    fn keys(&self) -> &dyn LedgerKeys {
+        &self.keys
+    }
+
+    fn written(&self) -> Written {
+        self.written.clone()
     }
 }
 

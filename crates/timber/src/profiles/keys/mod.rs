@@ -39,6 +39,8 @@ use super::drive_store::drive::protocol::{AskKeys, AskedKeys};
 pub mod account;
 
 #[cfg(test)]
+mod conformance;
+#[cfg(test)]
 pub(crate) mod stand_in;
 #[cfg(test)]
 mod tests;

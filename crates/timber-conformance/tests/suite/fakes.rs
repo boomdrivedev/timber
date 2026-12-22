@@ -8,13 +8,14 @@ use timber_conformance::core::{
 };
 use timber_conformance::fakes::{
     named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDomainRig, FakeDriveStoreRig,
-    FakeLandingRig, FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig,
-    WORDS,
+    FakeKeysRig, FakeLandingRig, FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig,
+    FakeTargetRig, WORDS,
 };
 use timber_conformance::seams::drive_store::DriveStoreRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    adapters, binding, build, domain, drive_store, landing, policy, projection, signer, target,
+    adapters, binding, build, domain, drive_store, keys, landing, policy, projection, signer,
+    target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
@@ -528,6 +529,16 @@ fn the_fake_maker_keeps_the_adapters_contract() {
 fn the_fake_trust_domain_ledger_keeps_the_ledgers_contract() {
     let report = run(domain::GROUP, &domain::scenarios(), &|| {
         Box::new(FakeDomainRig::new())
+    });
+    assert_eq!(report.profile, "fake");
+    assert_eq!(report.not_applicable, [], "{report}");
+    report.assert();
+}
+
+#[test]
+fn the_keys_group_passes_over_the_fake() {
+    let report = run(keys::GROUP, &keys::scenarios(), &|| {
+        Box::new(FakeKeysRig::new())
     });
     assert_eq!(report.profile, "fake");
     assert_eq!(report.not_applicable, [], "{report}");
