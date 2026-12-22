@@ -19,6 +19,10 @@
 // The rules that read it are judged in a later commit.
 #[allow(dead_code)]
 mod gates;
+#[allow(dead_code)]
+mod release;
+#[allow(dead_code)]
+mod workflows;
 
 use std::io::{self, Write};
 use std::path::Path;

@@ -11,6 +11,7 @@ use sluice_core::policy::{Policy, Pool, Rules};
 use sluice_seams::Setting;
 use timber_seams::{Seam, SeamError, SeamResult, Source};
 
+use super::release::key;
 use crate::profiles::policy::file::in_working_tree;
 
 /// Where sluice's policy lies in a repository.
@@ -63,12 +64,7 @@ impl Gate {
 
     /// The table's header, as the file writes it.
     pub fn table(&self) -> String {
-        let bare = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
-        if !self.pattern.is_empty() && self.pattern.chars().all(bare) {
-            format!("[branches.{}]", self.pattern)
-        } else {
-            format!("[branches.{:?}]", self.pattern)
-        }
+        format!("[branches.{}]", key(&self.pattern))
     }
 }
 
