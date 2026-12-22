@@ -56,7 +56,8 @@ the policy seam, and the reading passes over it.
 
 The order is: declarations, installations and channels, acceptance, each
 followed channel's claims, `[workflow]`, then each installation's target
-in the file's order. Within the tables of installations and channels the
+in the order the policy seam answers them, by component and then name.
+Within the tables of installations and channels the
 reader answers its first break, as it does today.
 
 Alternatives: a second `Policy` profile over a checkout would answer
@@ -117,8 +118,8 @@ absent, so the reading refuses it.
 
 It takes the way of `verify --export` and `serve`: `Command::binding`
 answers absent and the command never reads it. It finds the root of the
-working tree from the folder it runs in, as each command does, by the git
-library and no process. Its targets are `profiles::target::bound` over
+working tree that holds the folder it runs in by the git library and no
+process. Its targets are `profiles::target::bound` over
 `NoStores`, with no credentials and no host's definitions. The new module
 is `commands/check.rs`. The core's `check.rs`, the check of a move, keeps
 its name.

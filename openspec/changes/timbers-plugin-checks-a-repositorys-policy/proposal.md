@@ -41,6 +41,8 @@ would refuse.
 ### Modified Capabilities
 
 - `installation-apply`: an apply runs the reading of `timber check` first.
+- `landed-policy` and `policy-file`: `timber check` alone reads the policy
+  of a working tree, and what it reads governs nothing.
 - `the-gate`: `cli:policy` checks timber's own policy, and each gate
   requires `#check-timber`.
 - `claude-code-plugin`: `setting-up-timber` teaches the check.

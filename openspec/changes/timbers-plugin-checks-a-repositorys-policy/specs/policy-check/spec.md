@@ -11,7 +11,9 @@ thing in it that an apply would refuse.
 ### Requirement: timber check reads the checkout's policy alone
 
 `timber check` SHALL read `.config/timber.toml`, and each root's file that
-it names, from the working tree that holds the folder it runs in. It SHALL
+it names, from the working tree that holds the folder it runs in, and what
+it reads there SHALL govern no act: each of those reads the policy landed
+(`the-policy-is-read-from-a-landed-revision`). It SHALL
 read no bindings file, open no key, credential or store, reach no network
 and run no program
 (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
