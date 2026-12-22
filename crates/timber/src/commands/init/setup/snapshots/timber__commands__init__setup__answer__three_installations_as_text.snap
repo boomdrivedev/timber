@@ -1,0 +1,11 @@
+---
+source: crates/timber/src/commands/init/setup/answer.rs
+expression: printed
+---
+from the policy at main's landed head, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+control-plane/staging runs in github-actions: its vault acme.shop.control-plane.staging is there and holds 2 of 2 keys, its token is there, in the GitHub environment staging
+control-plane/production runs in github-actions: its vault acme.shop.control-plane.production is made and holds 1 of 2 keys, its token was put in the GitHub environment production
+docs/live is run by the kind timber/apply: its vault acme.shop.docs.live is there and holds 1 of 1 key, its token is there, in this host's weir store
+WORKOS_API_KEY for control-plane/production is missing
+the GitHub environment preview is removed: no installation site/preview runs in GitHub Actions
+the repository's TIMBER_DRIVE is set to d1

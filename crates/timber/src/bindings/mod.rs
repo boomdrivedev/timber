@@ -786,8 +786,9 @@ pub enum For {
     /// writes
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     Prune,
-    /// `init actions`, which writes the workflow from the policy and the
-    /// targets' credentials, and opens no store and no credential.
+    /// `init`, which sets up each installation, and `init actions`, which
+    /// writes the workflow, each from the policy and the names of the
+    /// targets' credentials, opening no store and no credential.
     Init,
 }
 
@@ -965,7 +966,7 @@ impl For {
             For::Policy => "policy",
             For::Apply => "apply",
             For::Prune => "prune",
-            For::Init => "init actions",
+            For::Init => "init",
         }
     }
 }

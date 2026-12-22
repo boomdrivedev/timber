@@ -4761,3 +4761,75 @@ fn init_actions_a_file_left_as_json() {
         "{printed}"
     );
 }
+
+// Requirement: Init sets up each installation
+
+/// Every file under `at`, with its bytes, git's own folder left out.
+fn working_tree(at: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(at).unwrap() {
+        let path = entry.unwrap().path();
+        if path.ends_with(".git") {
+            continue;
+        }
+        if path.is_dir() {
+            files.extend(working_tree(&path));
+        } else {
+            let bytes = fs::read(&path).unwrap();
+            files.push((path, bytes));
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn init_with_no_installation_says_so() {
+    let host = Host::new();
+    let before = working_tree(&host.repo);
+    let (code, printed) = host.run(&["init"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        printed,
+        format!(
+            "from the policy at main's landed head, {}\nthe policy declares no installation\n",
+            host.head
+        )
+    );
+    assert_eq!(working_tree(&host.repo), before);
+
+    let (code, printed) = host.run(&["init", "--drive", "d1", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "ok", "{printed}");
+    assert_eq!(printed["value"]["branch"], "main", "{printed}");
+    assert_eq!(printed["value"]["installations"], json!([]), "{printed}");
+}
+
+#[test]
+fn init_takes_no_flag_of_the_setup_before_a_subcommand() {
+    for flags in [&["--drive", "d1"][..], &["--branch", "main"], &["--json"]] {
+        let args = [&["timber", "init"], flags, &["actions"]].concat();
+        let refused = Cli::try_parse_from(&args).expect_err("the flag was taken");
+        assert_eq!(refused.exit_code(), 2, "{args:?}: {refused}");
+    }
+    let cli = Cli::try_parse_from(["timber", "init", "--drive", "d1"]).unwrap();
+    assert_eq!(cli.command.drive(), Some("d1"));
+}
+
+#[test]
+fn init_a_head_not_landed() {
+    let host = Host::new();
+    fs::write(host.repo.join("site/index.html"), "<p>again</p>").unwrap();
+    let unlanded = host.commit_all("feat: the site again");
+    let (code, printed) = host.run(&["init"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("main") && printed.contains(unlanded.as_str()),
+        "{printed}"
+    );
+    assert!(
+        host.fakes.policy.calls().is_empty(),
+        "the policy was asked of a head not landed"
+    );
+}

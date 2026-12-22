@@ -1,0 +1,90 @@
+---
+source: crates/timber/src/commands/init/setup/answer.rs
+expression: document
+---
+{
+  "answer": "ok",
+  "value": {
+    "branch": "main",
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "drive": "d1",
+    "installations": [
+      {
+        "installation": "control-plane/staging",
+        "runs": {
+          "ci": "github-actions"
+        },
+        "vault": {
+          "name": "acme.shop.control-plane.staging",
+          "state": "there"
+        },
+        "keys": [
+          "CLOUDFLARE_API",
+          "WORKOS_API_KEY"
+        ],
+        "missing": [],
+        "token": {
+          "place": {
+            "github": "staging"
+          },
+          "state": "there"
+        },
+        "stranded": null,
+        "not": []
+      },
+      {
+        "installation": "control-plane/production",
+        "runs": {
+          "ci": "github-actions"
+        },
+        "vault": {
+          "name": "acme.shop.control-plane.production",
+          "state": "made"
+        },
+        "keys": [
+          "CLOUDFLARE_API",
+          "WORKOS_API_KEY"
+        ],
+        "missing": [
+          "WORKOS_API_KEY"
+        ],
+        "token": {
+          "place": {
+            "github": "production"
+          },
+          "state": "made"
+        },
+        "stranded": null,
+        "not": []
+      },
+      {
+        "installation": "docs/live",
+        "runs": {
+          "kind": "timber/apply"
+        },
+        "vault": {
+          "name": "acme.shop.docs.live",
+          "state": "there"
+        },
+        "keys": [
+          "DASH0"
+        ],
+        "missing": [],
+        "token": {
+          "place": "host",
+          "state": "there"
+        },
+        "stranded": null,
+        "not": []
+      }
+    ],
+    "removed": [
+      {
+        "name": "preview",
+        "installation": "site/preview"
+      }
+    ],
+    "drive_variable": "made",
+    "not": []
+  }
+}

@@ -6,6 +6,7 @@
 //! or declare none, and exit as they are told.
 
 pub mod gate;
+pub mod op;
 pub mod recorder;
 
 use std::fs;
