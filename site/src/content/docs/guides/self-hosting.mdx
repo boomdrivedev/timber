@@ -754,7 +754,8 @@ approvers = ["@release"]
 
 A channel's `require` lists what a version meets before the channel
 moves to it, in order. Each entry is a claim of a kind from the signers
-it names, and two kinds name more. A `test` may name `suite`, the suite
+it names, and three kinds name more: a `check`, [below](#checks-a-channel-requires-of-a-version),
+a `test` and a `report`. A `test` may name `suite`, the suite
 it is of, and `installation`, the installation it passed on, and counts
 only a test claim of that suite, on that installation, that says it
 passed. A `report` naming `installation` and `soak_time` is a soak: it
@@ -791,9 +792,47 @@ version, so each there is unreadable naming the table and the key. So
 is a test on an installation, or a soak, under an auto channel bound to
 no other, such as `beta`, which takes each publish at once, before any
 installation runs it; a manual channel, or one bound to another, may
-require either. `check` names a verdict's check, by the landing's name,
-and is written on a verdict alone: `check` on any other kind is
-unreadable naming the table, the kind and `check`.
+require either. The key `check` names a check by the landing's name of
+it, and is written on a `verdict` and on an entry of the kind `check`
+alone: on any other kind it is unreadable naming the table, the kind and
+`check`.
+
+#### Checks a channel requires of a version
+
+An entry of the kind `check` requires a check of the version itself, such
+as the slow tests that no merge waits for:
+
+```toml
+[signers.forge]             # the build pool, whose results count
+workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = ["#check-tools", "#check-e2e"]
+
+[channels.stable]           # the slow tests passed at the version's revision
+require = [
+  { kind = "check", check = "#check-tools", signers = ["forge"] },
+  { kind = "check", check = "#check-e2e", signers = ["forge"] },
+]
+```
+
+- **What meets it:** a signed result that passed, that the landing
+  recorded at the version's own revision, by a signer the entry names
+  whose `kinds` hold `verdict` and whose `checks` hold that check. It
+  counts whether it was recorded before the publish or after, and it is
+  asked of the version once, however many artifacts the version has. A
+  verdict that the merge recorded on another combination, and that the
+  version's provenance names, does not meet it.
+- **What fails it:** a failure at that revision by such a signer, on any
+  system, beside any pass. A later version meets the check instead.
+- **Where it is written:** in the table of a channel that is manual or
+  bound to another, or in the `require` of an installation that makes a
+  channel. In `[acceptance]`, `[layout]` or `[upstream]`, and under an
+  auto channel bound to no other, such as `beta`, it is unreadable naming
+  the table. No signer's `kinds` hold `check`: a signer makes a
+  `verdict`.
+- **What it names:** `check` and `signers`, and nothing else. An entry
+  naming no `check`, or naming a suite, an installation or a soak time,
+  is unreadable naming the table and the key.
 
 A channel of your own is a table under a name the fragment does not
 hold, naming its `policy`, and moves as it says:
