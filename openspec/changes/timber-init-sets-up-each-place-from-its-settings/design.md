@@ -186,8 +186,13 @@ gives it to the setup, and this change follows the later one.
 - [The two bolts both change `core::apply`, `Cargo.toml` and the guide] →
   The points of contact are chosen to match, and the later landing merges.
 - [SecretSpec hands `op` a new value in an argument where the item is there
-  and empty] → timber names no provider, so it cannot see it. The skill
-  tells a person to delete an emptied item before `timber init`.
+  and empty, and hands `bws` each value it stores in one] → timber names no
+  provider, so it cannot see it. The skill tells a person to delete an
+  emptied item before `timber init`, and, for `bws`, that they can make each
+  key in the provider's own page first.
+- [A project of Bitwarden Secrets Manager is addressed by its id, so one
+  `store` gives every installation one project] → The skill says so before a
+  person chooses it.
 - [A sign-in over 2048 bytes, such as some cloud key files, does not fit
   weir's store] → weir's words are the answer. A GitHub secret takes it.
 - [A run ends after GitHub makes a GitHub environment and before the mark is <!-- boom: allow environment -->

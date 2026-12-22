@@ -185,9 +185,9 @@ of installations share the place. It SHALL take no empty answer.
 
 The setup SHALL keep the address that it checked where the installation's
 deploy runs, after every sign-in for it is there. Where the kept address is
-another, or none, it SHALL count no sign-in as there: it asks for each
-again, puts each, and only then writes the address. So no sign-in given for
-one address stands beside another
+another, or none, it SHALL count no sign-in as there. It SHALL ask for each
+again, put them only once all are given, and then write the address, so no
+sign-in stands beside another's address
 (`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
 
 #### Scenario: A changed address
@@ -204,6 +204,11 @@ one address stands beside another
 
 - **WHEN** the address changed, and the person cancels the ask for the sign-in
 - **THEN** the kept address stays the old one, and the sign-in is named as missing
+
+#### Scenario: One of two sign-ins given
+
+- **WHEN** the address changed, `sign_in` names `role_id` and `secret_id`, and the person gives the first and cancels the second
+- **THEN** neither is put, the kept address stays the old one, and both are named as missing
 
 ### Requirement: No secret leaves the setup but to its place
 
@@ -318,6 +323,11 @@ the policy or its installations cannot be read.
 
 - **WHEN** the GitHub environment `a-b-c` is marked `a/b-c`, and the policy declares `c` of `a-b` and no `b-c` of `a` <!-- boom: allow environment -->
 - **THEN** it is removed with its sign-in, and one is made anew for `a-b/c`
+
+#### Scenario: A removal that failed
+
+- **WHEN** GitHub refuses to remove `a-b-c`, marked `a/b-c`, and the policy declares `c` of `a-b`
+- **THEN** the answer names the one left with GitHub's words, and `a-b/c` is refused naming it, with nothing asked for it
 
 #### Scenario: A policy that cannot be read
 
