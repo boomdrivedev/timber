@@ -62,7 +62,7 @@ fn lib() -> ComponentName {
     ComponentName::new("lib")
 }
 
-fn of(channel: &str) -> ChannelId {
+pub(crate) fn of(channel: &str) -> ChannelId {
     ChannelId::new(Some(lib()), ChannelName::new(channel))
 }
 
@@ -350,7 +350,7 @@ pub(crate) fn report(
 }
 
 /// The policy's move on the installations' reports, asked at `at`.
-fn followed(world: &World, at: u64) -> SeamResult<Follows> {
+pub(crate) fn followed(world: &World, at: u64) -> SeamResult<Follows> {
     followed_over(world, &world.fakes.seams(), at)
 }
 
@@ -389,7 +389,7 @@ pub(crate) fn moved_to(answer: &SeamResult<After>) -> (Version, Digest) {
     }
 }
 
-fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
+pub(crate) fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
     match world.fakes.drive_store.chain(channel) {
         Ok(chain) => chain
             .claims
@@ -410,7 +410,7 @@ fn refused(answer: SeamResult<After>) -> Why {
 
 /// The appends and signatures made since `before`, the counts of each
 /// fake's calls.
-fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
+pub(crate) fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
     (
         world.fakes.drive_store.calls()[before.0..]
             .iter()
@@ -423,7 +423,7 @@ fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
     )
 }
 
-fn counts(world: &World) -> (usize, usize) {
+pub(crate) fn counts(world: &World) -> (usize, usize) {
     (
         world.fakes.drive_store.calls().len(),
         world.fakes.signer.calls().len(),
@@ -2097,7 +2097,7 @@ mod drive_store_first {
 /// whose every requirement holds, as of the act's moment
 /// (stable-moves-once-every-requirement-of-its-policy-holds,
 /// a-soak-counts-the-versions-after-it).
-mod on_requirements {
+pub(crate) mod on_requirements {
     use super::*;
     use timber_seams::{Cause, Envelope, Moved, SoakTime, Suite, TestOutcome, TestResult};
 
@@ -2105,10 +2105,10 @@ mod on_requirements {
 
     /// A published version of `lib`: its version, index and revision.
     #[derive(Clone, Debug)]
-    struct Held {
-        version: String,
-        index: Digest,
-        revision: timber_seams::Revision,
+    pub(crate) struct Held {
+        pub(crate) version: String,
+        pub(crate) index: Digest,
+        pub(crate) revision: timber_seams::Revision,
     }
 
     impl Held {
@@ -2123,7 +2123,7 @@ mod on_requirements {
     /// [`two`]'s world with `more` versions of `lib` published after
     /// 0.2.0, each one feature on, by the gate in a run on `main`: every
     /// version, oldest first.
-    fn grown(more: usize) -> (World, Vec<Held>) {
+    pub(crate) fn grown(more: usize) -> (World, Vec<Held>) {
         let Two {
             world,
             first,
@@ -2182,7 +2182,7 @@ mod on_requirements {
     /// `channel` moved to `to` at `at` by the policy's move, appended at
     /// the head of its chain unchecked, as a host holding the drive store's
     /// credential appends it; its envelope.
-    fn moved_on(world: &World, channel: &str, to: &Held, at: u64) -> Envelope {
+    pub(crate) fn moved_on(world: &World, channel: &str, to: &Held, at: u64) -> Envelope {
         let chain = match world.fakes.drive_store.chain(&of(channel)) {
             Ok(chain) => chain.claims,
             Err(SeamError::Absent(_)) => vec![],
@@ -2307,7 +2307,7 @@ mod on_requirements {
 
     /// `stable` auto, bound to `beta`, requiring `claims` and promoted by
     /// the gate; `staging` declared following `beta`.
-    fn stable_on(world: &World, claims: Vec<RequiredClaim>, auto: bool) {
+    pub(crate) fn stable_on(world: &World, claims: Vec<RequiredClaim>, auto: bool) {
         world.fakes.policy.require(
             Audience::Channel(of("stable")),
             Required::Channel {
@@ -2359,7 +2359,7 @@ mod on_requirements {
         );
     }
 
-    fn the_one(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
+    pub(crate) fn the_one(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
         let follows = follows.expect("follow answered");
         follows
             .channels
@@ -2369,7 +2369,7 @@ mod on_requirements {
             .1
     }
 
-    fn cause_of(world: &World, channel: &str) -> Option<Cause> {
+    pub(crate) fn cause_of(world: &World, channel: &str) -> Option<Cause> {
         chain_of(world, &of(channel)).pop().and_then(|p| p.cause)
     }
 

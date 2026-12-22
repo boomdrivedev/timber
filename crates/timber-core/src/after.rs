@@ -50,7 +50,10 @@
 //! of the act's moment, and it moves to the first whose every requirement
 //! holds, naming as its cause the bound channel's promotion to it and each
 //! claim that met a requirement of its own, in the policy's order, a soak
-//! by the report that started it. Where none holds it waits on the
+//! by the report that started it and a check by its signed result, so a
+//! channel that requires checks alone moves with no person's act. A
+//! check's results the landing answers as last fetched make the channel
+//! unreadable, since a copy proves no absence. Where none holds it waits on the
 //! newest, naming the first requirement that version wants, recording
 //! nothing; where none is newer it is there already; and where it holds
 //! none and its bound channel's chain holds none it is not answered.
