@@ -33,7 +33,7 @@ const OUTPUTS: [(&str, &str, &str); 4] = [
         "timber-aarch64-darwin.tar.gz",
         "cli:dist-aarch64-darwin",
     ),
-    ("site", "site.tar.gz", "site:release"),
+    ("site", "timber-site.tar.gz", "site:release"),
 ];
 
 /// timber's own policy as this profile reads it from the tree's file,
