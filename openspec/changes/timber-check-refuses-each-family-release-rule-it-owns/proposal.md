@@ -56,6 +56,7 @@ None.
   files it reads for them, and how a refusal names its file and its claim.
 - `the-gate`: `cli:policy` runs again when `.config/sluice.toml` or a
   workflow changes.
+- `releases`: timber's own policy names `[workflow] action`.
 - `claude-code-plugin`: `setting-up-timber` teaches the inputs that the
   task now needs, and what the check does not hold.
 

@@ -2676,8 +2676,8 @@ mod timbers_own;
 /// applied by GitHub Actions through the target `github_release`, the
 /// installation `live` of `site`, applied by GitHub Actions under proto
 /// through `cloudflare_workers`, `beta` and `stable` as given for each
-/// component, and no `[workflow]`, so timber.yml names timber's action
-/// at its release (the change timbers-github-release-follows-beta,
+/// component, and the commit of timber's action that timber.yml names
+/// while timber's release is stuck (the change timbers-github-release-follows-beta,
 /// a-site-is-a-component-that-timber-publishes-and-applies,
 /// a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The publish
 /// runs a released timber, and this holds the tree's timber to the same
@@ -2811,7 +2811,9 @@ fn timbers_own_policy_reads() {
     );
     assert_eq!(
         policy.workflow_action(&at),
-        Ok(None),
+        Ok(Some(ActionCommit::new(
+            "80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b"
+        ))),
         "timber's [workflow] action"
     );
 }
