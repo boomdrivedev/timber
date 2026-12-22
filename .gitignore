@@ -16,7 +16,7 @@ devenv.local.nix
 /site/node_modules/
 /site/dist/
 /site/.astro/
-/site/site.tar.gz
+/site/timber-site.tar.gz
 /site/.wrangler/
 
 # Claude Code's project files, which devenv writes from devenv.nix at each
