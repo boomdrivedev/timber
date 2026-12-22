@@ -376,7 +376,8 @@ fn applying(
     // the policy's move and a person's of a channel bound to no other its
     // version's build record, and the version judged
     // against the claims each version requires and the channel's own, a
-    // claim the move counted counting though its signer has since expired
+    // claim the move counted counting though its signer has since expired,
+    // and a result of a required check though a failure followed it
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // a-reconciler-verifies-before-every-apply,
     // a-channel-moves-only-from-the-version-it-is-at,

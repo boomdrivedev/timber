@@ -176,6 +176,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[9, 43, 91],
             run: a_move_back_ends_a_soak,
         },
+        Scenario {
+            name: "a required check",
+            plays: None,
+            cites: &[9, 43, 91],
+            run: a_required_check,
+        },
     ]
 }
 
@@ -2330,4 +2336,103 @@ fn a_move_back_ends_a_soak(world: &FakeWorld) {
         timber_core::Soak::Wanting { ran: Some(DAY - 1) },
         "the later version's report did not start the version's soak before the move back"
     );
+}
+
+/// The build pool's signer, which passes and fails the checks a channel
+/// requires.
+pub(crate) const FORGE: &str = "forge";
+
+/// `check` required of the version itself, from [`FORGE`].
+pub(crate) fn required_check(check: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Check,
+        check: Some(Check::new(check)),
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: vec![named(FORGE, &[ClaimKind::Verdict], &[check])],
+        asked_of: AskedOf::Version,
+    }
+}
+
+/// `check`'s result at `revision` itself, recorded there by [`FORGE`]; its
+/// envelope's digest.
+pub(crate) fn recorded_at(
+    world: &FakeWorld,
+    revision: &Revision,
+    check: &str,
+    outcome: Outcome,
+) -> Digest {
+    let system = timber_seams::BuildId::new(format!("{check} on x86_64-linux"));
+    let result = world.verdict(revision, check, &system, outcome, FORGE);
+    world.fakes.landing.check(revision, result.clone());
+    result.envelope.digest()
+}
+
+/// `stable` requires `#check-tools` and `canary` `#check-e2e`, of a version
+/// published before either ran: a person's move of `stable` is refused
+/// naming the check, and moves it once a pass is recorded at the version's
+/// revision, naming that pass; `canary`, whose check passed and failed
+/// there, is refused; and an apply of an installation on `stable` counts
+/// the version though a failure followed the move
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+fn a_required_check(world: &FakeWorld) {
+    const TOOLS: &str = "#check-tools";
+    const E2E: &str = "#check-e2e";
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    let canary = ChannelId::new(None, ChannelName::new("canary"));
+    let published = offered_for_ci(world, CI, &stable, false);
+    let revision = revision_of(&published);
+    for (channel, check) in [(&stable, TOOLS), (&canary, E2E)] {
+        world.fakes.policy.require(
+            Audience::Channel(channel.clone()),
+            Required::Channel {
+                claims: vec![required_check(check)],
+                bound_to: None,
+                promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
+                approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+            },
+        );
+    }
+    let ask = |channel: &ChannelId| {
+        world.promote(&world.promote_ask(
+            channel.name.as_str(),
+            timber_core::To::Version(Version::new(VERSION)),
+        ))
+    };
+    let named_wanting = |why: &Why| match why {
+        Why::ChecksWanting { checks, .. } => {
+            checks.iter().map(ToString::to_string).collect::<Vec<_>>()
+        }
+        other => panic!("a version wanting a check was refused as {other:?}"),
+    };
+
+    let (why, _) = refusal_of(ask(&stable), "the move before the check ran");
+    assert_eq!(
+        named_wanting(&why),
+        ["check #check-tools missing (counted from forge)"]
+    );
+
+    let pass = recorded_at(world, &revision, TOOLS, Outcome::Pass);
+    match ok(ask(&stable), "the move on the later pass") {
+        timber_core::Promoted::Moved { policy, .. } => assert_eq!(
+            policy.claims.first(),
+            Some(&pass),
+            "the move does not name the result it counted first"
+        ),
+        other => panic!("stable did not move on the later pass: {other:?}"),
+    }
+
+    recorded_at(world, &revision, E2E, Outcome::Pass);
+    recorded_at(world, &revision, E2E, Outcome::Fail);
+    let (why, _) = refusal_of(ask(&canary), "the move of a check that failed too");
+    assert_eq!(named_wanting(&why), ["check #check-e2e failed by forge"]);
+
+    recorded_at(world, &revision, TOOLS, Outcome::Fail);
+    let (answer, asked) = applied_on(world, &stable);
+    assert!(
+        answer.is_ok(),
+        "a failure recorded after the move undid it: {answer:?}"
+    );
+    assert!(asked, "the target was asked nothing");
 }
