@@ -50,10 +50,7 @@
 #   released tag or at a commit by its full hash, the form a stuck
 #   release's fix build takes
 #   (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
-#   The job sets the store of the dispatch's installation, the token that
-#   opens it and TIMBER_RELEASES as the job's own token, and gives the
-#   step no credential
-#   (`timber-gets-each-credential-through-secretspec`). No step runs curl, sha256sum or tar, or installs Nix
+#   No step runs curl, sha256sum or tar, or installs Nix
 #   (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@0d6f717edaec`),
 #   and each other step is refused by its name; which timber the action
 #   runs, and how, the check reads nothing of;
@@ -413,19 +410,6 @@ if [ -f "$workflow" ]; then
         fail "timber.yml: gives boomdrivedev/timber-action no registry"
       [ -n "$(printf '%s\n' "$action" | awk -F '\t' '{ print $6 }')" ] ||
         fail "timber.yml: gives boomdrivedev/timber-action no drive"
-    fi
-    # The job's variables: the store of the dispatch's installation, the
-    # token that opens it and the GitHub release's credential, the job's
-    # own token; and no input of the step's holds a credential.
-    for line in \
-      'SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}' \
-      'OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}' \
-      'TIMBER_RELEASES: ${{ github.token }}'; do
-      printf '%s\n' "$job" | sed -n '/^    env:$/,/^    [a-z]/p' | grep -Fqx "      $line" ||
-        fail "timber.yml: sets no $line in its job, by which an apply reads its credentials"
-    done
-    if printf '%s\n' "$job" | grep -q '^          credentials:'; then
-      fail "timber.yml: gives boomdrivedev/timber-action credentials, where an apply reads each from its installation's store"
     fi
     # No line, comments aside, installs by hand: timber's action installs
     # timber and checks its digest, and the job installs no Nix.

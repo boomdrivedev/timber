@@ -158,10 +158,8 @@ require = [
 # decision 1). stable stays as timber gives it, bound to beta and moved by
 # a person's promotion, until a later change gives it its policy
 # (`beta-takes-each-landing-and-stable-waits-where-others-take-it`).
-# The credential TIMBER_RELEASES is the job's own token, which timber.yml
-# sets as the job's variable of that name, read through SecretSpec from
-# the job's variables, the store `env://`
-# (`timber-gets-each-credential-through-secretspec`).
+# The credential TIMBER_RELEASES is the job's own token, the last line of
+# the input credentials that timber.yml gives timber's action.
 [installations.timber.github]
 channel = "beta"
 runs = { ci = "github-actions" }
@@ -178,9 +176,8 @@ target.github_release = { credential = "TIMBER_RELEASES", assets = [
 # wrangler.jsonc names the Worker and its custom domain
 # (boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949).
 # The credential CLOUDFLARE_SITES is a token that deploys Workers in that
-# account alone, which SecretSpec reads from this installation's own
-# store, the vault that the job's SECRETSPEC_PROVIDER names
-# (`timber-gets-each-credential-through-secretspec`).
+# account alone, the operator's, a line of the TIMBER_CREDENTIALS that
+# the job reads for this installation.
 [installations.site.live]
 channel = "beta"
 runs = { ci = "github-actions" }
