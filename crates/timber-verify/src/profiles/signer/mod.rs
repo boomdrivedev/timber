@@ -1,10 +1,13 @@
 //! The signer seam's verify halves: the host key's, the key service's and
 //! the workflow identity's, each reading what the trusted root lists and
-//! reaching no service. The binary's profiles sign and reach, and call
-//! these for `verify` and `reads`; the page runs these alone.
+//! reaching no service; and the passkey's, whole, since a member signs on
+//! their own device and no host signs as one. The binary's profiles sign
+//! and reach, and call these for `verify` and `reads`; the page runs these
+//! alone.
 
 pub mod host_key;
 pub mod kms;
+pub mod passkey;
 pub mod workflow;
 
 use timber_seams::Signer;

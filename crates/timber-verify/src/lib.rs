@@ -21,6 +21,7 @@ pub mod crypto;
 #[rustfmt::skip]
 pub mod events;
 pub mod export;
+pub mod index;
 pub mod module;
 pub mod policy;
 pub mod profiles;

@@ -14,6 +14,12 @@ doctest = false
 timber-seams = { path = "../timber-seams" }
 base64.workspace = true
 ed25519-dalek.workspace = true
+# Reads the passkey a member's certificate names: its COSE key and its
+# assertion's authenticator data.
+coset.workspace = true
+passkey-types.workspace = true
+# Reads timber's passkey extension from a member's certificate.
+x509-cert.workspace = true
 # Reads a key service signer's ECDSA P-256 signature, and verifies one for
 # sigstore-rust in the module.
 p256.workspace = true
