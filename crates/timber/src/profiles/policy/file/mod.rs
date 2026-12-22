@@ -177,6 +177,13 @@
 //! `checks`, since what they make is a verdict
 //! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version). One
 //! naming no `check` is unreadable naming the table, the kind and the key.
+//! It is written in a channel's table, or an installation's `require`,
+//! alone: in `[acceptance]`, `[layout]` or `[upstream]`, whose claims are
+//! judged of a version's files, it is unreadable naming the table and the
+//! kind; and an auto channel bound to no other, which takes each publish at
+//! once, before a check of the version runs, never requires one, which is
+//! unreadable naming the table and the check. No signer's `kinds` hold
+//! `check`, which is unreadable naming the signer's table.
 //!
 //! An entry names `check` on a verdict or a required check alone, the
 //! landing's name of it, and `check` on any other kind is unreadable naming
@@ -1853,15 +1860,30 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // follows, and never by an auto channel bound to no other, which
     // takes each publish at once, before any installation runs the
     // version (C.10, stable-moves-once-every-requirement-of-its-policy-holds).
+    // A check is never required by such a channel either, which takes the
+    // publish before a check of the version runs
+    // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
     for (id, entry) in &resolved {
+        let takes_each_publish =
+            entry.moves.policy == PromotionPolicy::Auto && entry.moves.bound_to.is_none();
         for (table, entries) in &entry.require {
             for required in entries {
+                if required.kind == ClaimKind::Check && takes_each_publish {
+                    let named = match &required.check {
+                        Some(check) => format!("the check {check}"),
+                        None => "a check".into(),
+                    };
+                    return Err(format!(
+                        "{table} requires {named}, and {} is auto and bound to no channel: it takes each publish at once, before a check of the version runs, so it requires none; a manual channel or one bound to another may",
+                        id.name
+                    ));
+                }
                 let (Some(asked), Some(installation)) =
                     (required.of_installation(), &required.installation)
                 else {
                     continue;
                 };
-                if entry.moves.policy == PromotionPolicy::Auto && entry.moves.bound_to.is_none() {
+                if takes_each_publish {
                     return Err(format!(
                         "{table} requires {asked}, and {} is auto and bound to no channel: it takes each publish at once, before any installation runs the version, so it requires nothing of an installation (C.10)",
                         id.name
@@ -2561,7 +2583,8 @@ fn after(
 /// installation and a soak time as a soak
 /// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir). The
 /// words that make the file unreadable where one names a signer it does
-/// not hold; names a suite, an installation or a soak time in an
+/// not hold; is a check in an audience's table, judged of a version's
+/// files; names a suite, an installation or a soak time in an
 /// audience's table, judged before any installation runs a version; names
 /// `check` on a kind but a verdict or a check, or none on a check, a suite
 /// on a kind but a test or of no characters, an installation on a kind but a test or a report, or a
@@ -2587,6 +2610,14 @@ fn claims_of(
         if entry.kind == ClaimKind::PolicyChange {
             return Err(format!(
                 "{table} requires a policy_change, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
+            ));
+        }
+        // A check is asked of the version once, and an audience's claims
+        // are judged of its files
+        // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+        if within == Within::Audience && entry.kind == ClaimKind::Check {
+            return Err(format!(
+                "{table} requires a check, and a check is required by a channel alone: {table} is judged of a version's files, and a check is of the version; name it in a channel's require"
             ));
         }
         if within == Within::Audience {
