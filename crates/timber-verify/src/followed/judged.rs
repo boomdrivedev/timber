@@ -254,3 +254,6 @@ impl Chains for Of<'_, '_> {
         Ok(Read::Source)
     }
 }
+
+#[cfg(test)]
+mod tests;

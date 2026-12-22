@@ -1,0 +1,55 @@
+{
+  "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+  "tlogs": [
+    {
+      "baseUrl": "http://127.0.0.1:49526",
+      "hashAlgorithm": "SHA2_256",
+      "publicKey": {
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzLALkr4vNeJYRqtluM91j+d2lP7i+n87+oezH6RSQerBHaE/dxXKpxkyp61/XyAcIk1R8wkuIysJPmJgLtc45w==",
+        "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+        "validFor": {
+          "start": "2020-01-01T00:00:00Z"
+        }
+      },
+      "logId": {
+        "keyId": "swcbEEJfgYXApyd8KilCWqX2t6iFrl2UPvwFnFZlwDE="
+      }
+    }
+  ],
+  "certificateAuthorities": [
+    {
+      "subject": {
+        "organization": "timber's tests",
+        "commonName": "stand-in"
+      },
+      "uri": "http://127.0.0.1:49526",
+      "certChain": {
+        "certificates": [
+          {
+            "rawBytes": "MIIBeDCCAR+gAwIBAgIQfR9ZvNFKtWd6TE/RoP5iETAKBggqhkjOPQQDAjAsMRcwFQYDVQQKDA50aW1iZXIncyB0ZXN0czERMA8GA1UEAwwIc3RhbmQtaW4wHhcNMjAwMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAsMRcwFQYDVQQKDA50aW1iZXIncyB0ZXN0czERMA8GA1UEAwwIc3RhbmQtaW4wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARL9WP5BksZdFsHn2rHlGARp9/FZC1zkcSW7JUWSVdg/V37OE2QYEZzOzaJM/PnzY5GJPKguikyWeNukXWsx3WqoyMwITAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNHADBEAiAciRUteWH40NnmUWAPmFteo7hVsExYpOrQ7HWsTtJ29QIgFL1z6jCYB8zhV8coxiNX0oFZSLMYr1qtQTvWKOzxPX0="
+          }
+        ]
+      },
+      "validFor": {
+        "start": "2020-01-01T00:00:00Z"
+      }
+    }
+  ],
+  "ctlogs": [
+    {
+      "baseUrl": "http://127.0.0.1:49526",
+      "hashAlgorithm": "SHA2_256",
+      "publicKey": {
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERvE/66AXc8COXDK16B+71IFxD5M1AsUDR20nhpJQ+HRl5/py61IIq1hJetiAJI8KLAhhGcsvu09+DX9Ax7/1nQ==",
+        "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+        "validFor": {
+          "start": "2020-01-01T00:00:00Z"
+        }
+      },
+      "logId": {
+        "keyId": "KeQ2/faKTqwjs7/E6ULHPVD3PVWKGx8XWARGfXcOPIQ="
+      }
+    }
+  ],
+  "timestampAuthorities": []
+}

@@ -2745,7 +2745,7 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<(Root,
         )));
     };
     Ok(trusted(&bytes)
-        .map(|()| {
+        .map(|_| {
             (
                 Root {
                     name: name.to_string(),
@@ -2790,9 +2790,9 @@ fn inside(written: &str) -> Option<String> {
 }
 
 /// `bytes` parse as Sigstore's trusted root naming at least one
-/// certificate authority and one log, or the words why not, the parser's
+/// certificate authority and one log, the root, or the words why not, the parser's
 /// where it could not parse them.
-fn trusted(bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn trusted(bytes: &[u8]) -> Result<TrustedRoot, String> {
     let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
     let root = TrustedRoot::from_json(text).map_err(|e| e.to_string())?;
     if root.certificate_authorities.is_empty() {
@@ -2801,7 +2801,7 @@ fn trusted(bytes: &[u8]) -> Result<(), String> {
     if root.tlogs.is_empty() {
         return Err("it names no transparency log".into());
     }
-    Ok(())
+    Ok(root)
 }
 
 /// The given policy for a layout, standing in for a `[layout]` the file

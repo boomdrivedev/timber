@@ -1,0 +1,55 @@
+{
+  "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+  "tlogs": [
+    {
+      "baseUrl": "http://127.0.0.1:49470",
+      "hashAlgorithm": "SHA2_256",
+      "publicKey": {
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0rULtILlMMv/XHJh2OYCukGsqJy4qHNx5yGcIvJq92sqFV6xYCW4fqvOQWsYLYxjS7mmLF+OqxF2i1/PqmdKxA==",
+        "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+        "validFor": {
+          "start": "2020-01-01T00:00:00Z"
+        }
+      },
+      "logId": {
+        "keyId": "n4EpbydkFcxNy/1T3XwRPMF8euiEqQhnO2TEhzkXj28="
+      }
+    }
+  ],
+  "certificateAuthorities": [
+    {
+      "subject": {
+        "organization": "timber's tests",
+        "commonName": "stand-in"
+      },
+      "uri": "http://127.0.0.1:49470",
+      "certChain": {
+        "certificates": [
+          {
+            "rawBytes": "MIIBejCCAR+gAwIBAgIQNeNeSZQ/CsgGMFRVh+WiSTAKBggqhkjOPQQDAjAsMRcwFQYDVQQKDA50aW1iZXIncyB0ZXN0czERMA8GA1UEAwwIc3RhbmQtaW4wHhcNMjAwMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAsMRcwFQYDVQQKDA50aW1iZXIncyB0ZXN0czERMA8GA1UEAwwIc3RhbmQtaW4wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARc1x4qr4ESZkAbn0T3d89EizGCE9KBKHFTWXbWeBJNiB4r2KHXjlDtH3kvDYYoSs5mj5mIV+Uk05rIP2HDY+xzoyMwITAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNJADBGAiEA57r5PXaqKXchJ4PpQFxNABGdP29nK3Sgmqc0OYbt8asCIQCjeOIlOP6a3OhJF9BBaRefMc7QvghImR32puD0Sy7ecw=="
+          }
+        ]
+      },
+      "validFor": {
+        "start": "2020-01-01T00:00:00Z"
+      }
+    }
+  ],
+  "ctlogs": [
+    {
+      "baseUrl": "http://127.0.0.1:49470",
+      "hashAlgorithm": "SHA2_256",
+      "publicKey": {
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEWEbYMvmMibRWyvdiD8OGm/oCwUVSRQixXrha5a/rhT4J7Gsr/REKDz7Zr1D6drnFn31L10KP+Q+N2uJ34HBhmA==",
+        "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+        "validFor": {
+          "start": "2020-01-01T00:00:00Z"
+        }
+      },
+      "logId": {
+        "keyId": "J4z6G4gC2GJHLXTWw20W/41gEkRRMUW1B1PAnNnYcqQ="
+      }
+    }
+  ],
+  "timestampAuthorities": []
+}

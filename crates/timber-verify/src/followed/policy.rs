@@ -167,8 +167,9 @@ fn told(
             .filter(|other| other.split('@').next() == same_file)
         {
             // Told under its own identity, it counts for nothing but the
-            // run that the refusal names.
-            if let Some(ran) = made_by(other)?.and_then(|made| made.ran) {
+            // run that the refusal names; where it tells none, the
+            // refusal names the workflow that may sign.
+            if let Ok(Some(ran)) = made_by(other).map(|made| made.and_then(|made| made.ran)) {
                 return refused(
                     Why::RecordRun {
                         record: digest.clone(),

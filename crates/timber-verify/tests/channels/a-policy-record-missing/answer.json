@@ -1,0 +1,16 @@
+{
+  "answer": "refused",
+  "refused": {
+    "source": {
+      "seam": "policy",
+      "profile": "policy records"
+    },
+    "why": {
+      "no_predecessor": {
+        "of": "sha256:dc28115bbb89073c2d2fd4ff0416902a6a62382de17c45816bc3b448aacfbe26",
+        "missing": "sha256:f69e9e69ca4ada4448d2bb8c84ad4d7c2cd2a32ee4400b340d9243a58746dbab"
+      }
+    },
+    "said": null
+  }
+}

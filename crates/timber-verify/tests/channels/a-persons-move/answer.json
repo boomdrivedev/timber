@@ -1,0 +1,40 @@
+{
+  "answer": "ok",
+  "value": {
+    "record": "sha256:1233b2ad9d5dc21b5b1ef41a4d074523daab2a5728f3f33fe2de17b8ed63b15b",
+    "revision": "0000000000000000000000000000000000000001",
+    "policy": "sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550",
+    "moves": [
+      {
+        "answer": "refused",
+        "refused": {
+          "source": {
+            "seam": "policy",
+            "profile": "bound"
+          },
+          "why": {
+            "no_signed_head": {
+              "what": "the person's move sha256:172aa765f86c1bcf98cffc8274b76a8926ccf1b140c3f2f9f66f8882dc2f03e6"
+            }
+          },
+          "said": null
+        },
+        "claim": "sha256:172aa765f86c1bcf98cffc8274b76a8926ccf1b140c3f2f9f66f8882dc2f03e6",
+        "version": "0.1.0",
+        "index": "sha256:0d531c0e27fbd7774dab19b4267db1ddac1036b0707986423811fdc9fbbc6226"
+      },
+      {
+        "answer": "ok",
+        "value": {
+          "claims": [
+            "sha256:43b00d645389a4d3d2f177a2b73da64e22427d5cea313502f8f361a644932e0e",
+            "sha256:a450212fddb92bc2bf5ee1157d86e7a74eda89895e3b9d61384d800c9c92d162"
+          ]
+        },
+        "claim": "sha256:de0c1cc72e028c203aa1b35382b35b2efa07cfa84579cb2b94f00c7f471f17ec",
+        "version": "0.2.0",
+        "index": "sha256:0ea6d3b92ec60ec624e36181bf56eb080c065858b4db7eb4029b3b32528650fb"
+      }
+    ]
+  }
+}
