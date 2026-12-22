@@ -39,13 +39,13 @@ store or keychain.
 ## 5. The host's file
 
 - [x] 5.1 In `bindings/mod.rs`, remove `Credentials` and its reader, and every parameter that carried it, and delete `profiles/target/token.rs`. Refuse `[credentials]` by decision 8's words. Replace the two wrong files of `[credentials]` with one of a path and one of a credential's text, and update the snapshots that list the tables. Check: `moon run cli:test-files -- --lib bindings::` passes.
-- [ ] 5.2 In `nix/modules/options.nix`, remove the option `credentials` and its assertions, and fail evaluation where it is set, as `ledger` and `gate` do. Update `nix/tests/settings.nix` and `nix/tests/file.nix`, and delete `nix/tests/files/credentials.toml`. Check: `moon run nix:test` passes.
+- [x] 5.2 In `nix/modules/options.nix`, remove the option `credentials` and its assertions, and fail evaluation where it is set, as `ledger` and `gate` do. Update `nix/tests/settings.nix` and `nix/tests/file.nix`, and delete `nix/tests/files/credentials.toml`. Check: `moon run nix:test` passes.
 
 ## 6. The job
 
-- [ ] 6.1 In `crates/timber-core/src/actions.rs`, write the job's `env` and the step's inputs as `actions-workflow` says, with the header's words, and keep the word GitHub's syntax needs under its allowance. Update `tests/core/actions.rs` and its snapshots for each scenario. Check: `moon run core:test-files -- --test core actions_` passes.
-- [ ] 6.2 In `commands/init.rs` and `init/reading.rs`, say what each installation's store holds and which credential is the job's own token, in words and in `--json`. Check: `moon run cli:test-files -- --lib init_actions` and `moon run cli:test-files -- --features tools --test end_to_end init_actions::` pass.
-- [ ] 6.3 Rename the credentials in `.config/timber.toml` to `TIMBER_RELEASES` and `CLOUDFLARE_SITES`, and rewrite their comments. Write `.github/workflows/timber.yml` as `timber init actions` does, keeping its one line written by hand, `registry`. Hold both in `check-release.sh` and its cases, and in the policy file's test. Check: `moon run root:release root:release-cases root:lint-actionlint` and `moon run cli:test-files -- --lib timbers_own_policy_reads` pass.
+- [x] 6.1 In `crates/timber-core/src/actions.rs`, write the job's `env` and the step's inputs as `actions-workflow` says, with the header's words, and keep the word GitHub's syntax needs under its allowance. Update `tests/core/actions.rs` and its snapshots for each scenario. Check: `moon run core:test-files -- --test core actions_` passes.
+- [x] 6.2 In `commands/init.rs` and `init/reading.rs`, say what each installation's store holds and which credential is the job's own token, in words and in `--json`. Check: `moon run cli:test-files -- --lib init_actions` and `moon run cli:test-files -- --features tools --test end_to_end init_actions::` pass.
+- [x] 6.3 Rename the credentials in `.config/timber.toml` to `TIMBER_RELEASES` and `CLOUDFLARE_SITES`, and rewrite their comments. Write `.github/workflows/timber.yml` as `timber init actions` does, keeping its one line written by hand, `registry`. Hold both in `check-release.sh` and its cases, and in the policy file's test. Check: `moon run root:release root:release-cases root:lint-actionlint` and `moon run cli:test-files -- --lib timbers_own_policy_reads` pass.
 
 ## 7. The site
 

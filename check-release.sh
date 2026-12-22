@@ -50,16 +50,20 @@
 #   released tag or at a commit by its full hash, the form a stuck
 #   release's fix build takes
 #   (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
-#   No step runs curl, sha256sum or tar, or installs Nix
+#   The job sets the store of the dispatch's installation, the token that
+#   opens it and TIMBER_RELEASES as the job's own token, and gives the
+#   step no credential
+#   (`timber-gets-each-credential-through-secretspec`). No step runs curl, sha256sum or tar, or installs Nix
 #   (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@0d6f717edaec`),
 #   and each other step is refused by its name; which timber the action
 #   runs, and how, the check reads nothing of;
 # - the installation `github` of timber is applied by GitHub Actions, to
-#   a GitHub release with the credential `timber-releases` whose assets
+#   a GitHub release with the credential `TIMBER_RELEASES` whose assets
 #   are the archives, and follows beta, the channel the releases spec
 #   names (openspec/changes/timbers-github-release-follows-beta,
 #   design.md, decision 1, which departs from
-#   `timbers-own-github-release-follows-its-stable@839a27c286cc`).
+#   `timbers-own-github-release-follows-its-stable@839a27c286cc`), and
+#   `live` of site deploys with the credential `CLOUDFLARE_SITES`.
 #
 # The TOML files are read by the nix devenv.nix pins, TIMBER_FLAKE_NIX,
 # offline and read-only against a dummy store, as nix/check.sh reads the
@@ -278,14 +282,16 @@ github='.installations.timber.github'
   fail "installations.timber.github: follows $(of "$timber" "$github.channel // \"no channel\""), where it follows beta"
 [ "$(of "$timber" "$github.runs.ci // \"\"")" = github-actions ] ||
   fail "installations.timber.github: is applied by $(of "$timber" "$github.runs.ci // \"nothing\""), where GitHub Actions applies it"
-[ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = timber-releases ] ||
-  fail "installations.timber.github: its GitHub release names no credential timber-releases"
+[ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = TIMBER_RELEASES ] ||
+  fail "installations.timber.github: its GitHub release names no credential TIMBER_RELEASES"
 printf '%s\n' "$outputs" | while read -r component output task system; do
   [ "$component" = timber ] || continue
   [ "$(of "$timber" "$github.target.github_release.assets // [] | index(\$v) != null" "$output")" = true ] ||
     echo "release: installations.timber.github: its GitHub release holds no $output"
 done >"$scratch/installation"
 said "$scratch/installation"
+[ "$(of "$timber" '.installations.site.live.target.cloudflare_workers.credentials.CLOUDFLARE_API_TOKEN // ""')" = CLOUDFLARE_SITES ] ||
+  fail "installations.site.live: its deploy names no credential CLOUDFLARE_SITES"
 
 # The lines of the job $2 of the workflow $1, from `  <job>:` to the next
 # job.
@@ -407,6 +413,19 @@ if [ -f "$workflow" ]; then
         fail "timber.yml: gives boomdrivedev/timber-action no registry"
       [ -n "$(printf '%s\n' "$action" | awk -F '\t' '{ print $6 }')" ] ||
         fail "timber.yml: gives boomdrivedev/timber-action no drive"
+    fi
+    # The job's variables: the store of the dispatch's installation, the
+    # token that opens it and the GitHub release's credential, the job's
+    # own token; and no input of the step's holds a credential.
+    for line in \
+      'SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}' \
+      'OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}' \
+      'TIMBER_RELEASES: ${{ github.token }}'; do
+      printf '%s\n' "$job" | sed -n '/^    env:$/,/^    [a-z]/p' | grep -Fqx "      $line" ||
+        fail "timber.yml: sets no $line in its job, by which an apply reads its credentials"
+    done
+    if printf '%s\n' "$job" | grep -q '^          credentials:'; then
+      fail "timber.yml: gives boomdrivedev/timber-action credentials, where an apply reads each from its installation's store"
     fi
     # No line, comments aside, installs by hand: timber's action installs
     # timber and checks its digest, and the job installs no Nix.

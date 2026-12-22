@@ -2,8 +2,9 @@
 //! fakes from the policy at the branch's landed head: its triggers from
 //! the channel patterns, its dispatch, its job and its one step; and,
 //! beside it, each installation applied in CI with the credentials its
-//! target names, which the one secret of its set holds
-//! (every-merge-and-each-deploy-runs-one-timber-workflow).
+//! target names, which its own store holds
+//! (every-merge-and-each-deploy-runs-one-timber-workflow,
+//! timber-gets-each-credential-through-secretspec).
 
 use serde_json::{json, Value};
 use timber_core::{actions, ActionsAsk, ActionsWorkflow, WorkflowInstallation};
@@ -19,8 +20,17 @@ use crate::world::World;
 /// The Nix cache target's profile, as an installation's table names it.
 const NIX_CACHE: &str = "nix_cache";
 
-/// The step's line that passes every credential.
-const CREDENTIALS: &str = "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}";
+/// The job's lines that name the store of the dispatch's installation and
+/// the token that opens it.
+const STORE: [&str; 2] = [
+    "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
+    "      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}",
+];
+
+/// The job's variables in `text`.
+fn variables(text: &str) -> Vec<&str> {
+    under(text, "    env:", "      ")
+}
 
 /// The description of each snapshot of the whole text: the version whose
 /// group the text holds.
@@ -200,7 +210,6 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
         "  timber:",
         "      - uses: boomdrivedev/timber-action@v1",
         "          drive: ${{ vars.TIMBER_DRIVE }}",
-        CREDENTIALS,
     ] {
         assert!(holds_line(text, line), "{line} is not in\n{text}");
     }
@@ -213,7 +222,9 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
             "      packages: write",
         ]
     );
+    assert_eq!(variables(text), STORE);
     assert!(!text.contains("registry"), "{text}");
+    assert!(!text.contains("credentials:"), "{text}");
     insta::with_settings!({description => GROUP}, {
         insta::assert_snapshot!(text);
     });
@@ -233,7 +244,6 @@ fn actions_no_step_but_timbers_action() {
             "      - uses: boomdrivedev/timber-action@v1",
             "        with:",
             "          drive: ${{ vars.TIMBER_DRIVE }}",
-            CREDENTIALS,
         ],
         "{text}"
     );
@@ -268,7 +278,6 @@ fn actions_a_fix_builds_commit() {
             format!("      - uses: boomdrivedev/timber-action@{FIX_BUILD}").as_str(),
             "        with:",
             "          drive: ${{ vars.TIMBER_DRIVE }}",
-            CREDENTIALS,
         ],
         "{text}"
     );
@@ -434,7 +443,8 @@ fn actions_the_jobs_concurrency() {
     );
 }
 
-// Requirement: The step reads every credential from one secret
+// Requirement: The job names the store's address and token, and a GitHub
+// release's token
 
 #[test]
 fn actions_one_installations_credential() {
@@ -450,7 +460,7 @@ fn actions_one_installations_credential() {
         }]
     );
     let text = &workflow.text;
-    assert!(holds_line(text, CREDENTIALS), "{text}");
+    assert_eq!(variables(text), STORE);
     assert!(
         !text.contains("CACHIX_BOOMDRIVE") && !text.contains("cache-darwin"),
         "{text}"
@@ -532,7 +542,12 @@ fn actions_an_installation_a_host_applies() {
     );
     let workflow = asked(&world).unwrap();
     assert!(workflow.installations.is_empty());
-    assert!(holds_line(&workflow.text, CREDENTIALS), "{}", workflow.text);
+    assert_eq!(variables(&workflow.text), STORE);
+    assert!(
+        !workflow.text.contains("DASH0_DASHBOARDS"),
+        "{}",
+        workflow.text
+    );
     assert!(target.calls().is_empty(), "the target was asked");
 }
 
@@ -567,14 +582,14 @@ fn actions_a_github_releases_credential() {
     );
     let text = &workflow.text;
     assert_eq!(
-        under(text, "          credentials: |", "            "),
+        variables(text),
         [
-            "            ${{ secrets.TIMBER_CREDENTIALS }}",
-            "            TIMBER_RELEASES=${{ github.token }}",
+            STORE[0],
+            STORE[1],
+            "      TIMBER_RELEASES: ${{ github.token }}",
         ],
         "{text}"
     );
-    assert!(!holds_line(text, CREDENTIALS), "{text}");
     assert!(
         holds_line(text, "      contents: write"),
         "the job is granted no contents: write\n{text}"
@@ -595,7 +610,7 @@ fn actions_a_github_releases_credential() {
 fn actions_a_github_releases_credential_changes_the_file() {
     let released = text(&github_release());
     let cached = text(&cache_darwin());
-    assert!(holds_line(&cached, CREDENTIALS), "{cached}");
+    assert_eq!(variables(&cached), STORE);
     assert_ne!(released, cached);
     assert_eq!(released, text(&github_release()));
 }

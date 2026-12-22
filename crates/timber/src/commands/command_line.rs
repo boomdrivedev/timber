@@ -4536,7 +4536,7 @@ fn init_actions_a_checkouts_policy_is_not_read() {
     assert!(!written.contains("bolt"), "{written}");
 }
 
-// Requirement: Init actions names what each installation's secret holds
+// Requirement: Init actions names what each installation's store holds
 
 #[test]
 fn init_actions_the_caches_credential_named() {
@@ -4547,10 +4547,9 @@ fn init_actions_the_caches_credential_named() {
     let lines: Vec<&str> = printed.lines().collect();
     assert_eq!(
         lines[1..],
-        ["  cache-darwin: its TIMBER_CREDENTIALS holds a line for CACHIX_BOOMDRIVE"],
+        ["  cache-darwin: its store, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE"],
         "{printed}"
     );
-    assert!(!printed.contains("CACHIX_BOOMDRIVE="), "{printed}");
     let written = fs::read_to_string(workflow(&host)).unwrap();
     assert!(
         !written.contains("CACHIX_BOOMDRIVE") && !written.contains("cache-darwin"),
@@ -4687,7 +4686,7 @@ fn init_actions_a_target_that_cannot_read_its_settings() {
         in_ci(
             "github",
             "github_release",
-            json!({ "credential": "gh-release", "assets": [], "token": "ghp_abc" }),
+            json!({ "credential": "GH_RELEASE", "assets": [], "token": "ghp_abc" }),
         ),
     );
     let (code, printed) = host.run(&["init", "actions"]);
