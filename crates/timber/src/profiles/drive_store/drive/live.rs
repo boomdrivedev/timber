@@ -911,7 +911,10 @@ fn promotion_policy_read(written: &v3::DeclaredChannelsItemPolicy) -> PromotionP
 /// which the schema names no kind for, is no claim a channel requires:
 /// the policy reads it under `[upstream]` alone
 /// (timber-reads-public-packages-through-a-pull-through-cache), so a
-/// channel requiring one is refused with words saying so, never written.
+/// channel requiring one is refused with words saying so, never written;
+/// and so is one requiring the record of a policy's landing, which the
+/// policy file refuses
+/// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
 fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireItem, String> {
     use v3::DeclaredChannelsItemRequireItemKind as Kind;
     let kind = match claim.kind {
@@ -930,6 +933,12 @@ fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireI
         ClaimKind::Fetch => {
             return Err(
                 "a channel requires a fetch, which is required of public packages under [upstream] alone"
+                    .into(),
+            )
+        }
+        ClaimKind::PolicyLanding => {
+            return Err(
+                "a channel requires a policy_landing, which the repository's timber workflow alone signs and no channel requires"
                     .into(),
             )
         }

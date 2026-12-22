@@ -213,6 +213,15 @@ pub fn signer(
             "[signers.{name}] names policy_change among its kinds, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
         ));
     }
+    // Nor does one let a signer witness that a policy landed, which the
+    // repository's timber workflow alone signs, as no listing of the
+    // policy's says
+    // (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    if kinds.contains(&ClaimKind::PolicyLanding) {
+        return Err(format!(
+            "[signers.{name}] names policy_landing among its kinds, and the repository's timber workflow alone signs the record of a policy's landing; remove it"
+        ));
+    }
     Ok(NamedSigner {
         id: SignerId::new(name),
         verified_by: verified_by.to_string(),

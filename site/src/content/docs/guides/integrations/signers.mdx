@@ -241,6 +241,10 @@ policy` shows it, which counts for each channel whose change waits.
 No kind under a signer's `kinds` and no `require` names
 `policy_change`: the policy file refuses either, since a member signs a
 change of the policy as an approver of the counted policy alone.
+Neither names `policy_landing`, the record that a policy landed: the
+repository's timber workflow alone signs this kind, never a member and
+never a signer that `[signers]` lists, and the policy file refuses it in
+both places.
 
 ### A CI job's workflow identity
 

@@ -2578,6 +2578,14 @@ fn claims_of(
                 "{table} requires a policy_change, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
             ));
         }
+        // Nor does one name the record of a policy's landing, which the
+        // policy itself never judges
+        // (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+        if entry.kind == ClaimKind::PolicyLanding {
+            return Err(format!(
+                "{table} requires a policy_landing, and the repository's timber workflow alone signs the record of a policy's landing; remove it"
+            ));
+        }
         if within == Within::Audience {
             let written = [
                 ("installation", entry.installation.is_some()),
@@ -2693,7 +2701,8 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::Report
         | ClaimKind::Link
         | ClaimKind::PolicyChange
-        | ClaimKind::Fetch => AskedOf::Every,
+        | ClaimKind::Fetch
+        | ClaimKind::PolicyLanding => AskedOf::Every,
         ClaimKind::Verdict
         | ClaimKind::Test
         | ClaimKind::Review
