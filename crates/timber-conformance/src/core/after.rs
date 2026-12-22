@@ -96,6 +96,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 

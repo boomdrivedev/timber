@@ -185,6 +185,7 @@ fn laptop() -> NamedSigner {
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -204,6 +205,7 @@ fn the_box() -> NamedSigner {
         kinds: vec![ClaimKind::Verdict],
         checks: vec![Check::new("cli:test"), Check::new("core:test")],
         root: None,
+        installations: None,
     }
 }
 
@@ -237,6 +239,7 @@ fn ci() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -371,6 +374,7 @@ impl GeneratedSigner {
                 name: "acme".into(),
                 bytes: trusted_root(),
             }),
+            installations: None,
         }
     }
 
@@ -941,6 +945,7 @@ fn no_upstream_line_gives_a_fetch_by_each_signer_that_may_claim_one() {
         kinds: vec![ClaimKind::Fetch],
         checks: vec![],
         root: None,
+        installations: None,
     };
     assert_eq!(
         repo.policy().policy_for(&at, &Audience::Upstream),
@@ -1685,6 +1690,7 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
         kinds: vec![ClaimKind::Report],
         checks: vec![],
         root: None,
+        installations: None,
     };
     let report = |installation: &str| RequiredClaim {
         kind: ClaimKind::Report,
@@ -1733,6 +1739,7 @@ fn the_policy_of_a_channel_an_after_makes_that_soaks() {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
             asked_of: AskedOf::Every,
         }]
@@ -2928,6 +2935,7 @@ fn chuck(root: Vec<u8>) -> NamedSigner {
             name: "acme".into(),
             bytes: root,
         }),
+        installations: None,
     }
 }
 
@@ -3137,6 +3145,7 @@ fn qa() -> NamedSigner {
         kinds: vec![ClaimKind::Test, ClaimKind::Review],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -3147,6 +3156,7 @@ fn deployer() -> NamedSigner {
         kinds: vec![ClaimKind::Report],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 

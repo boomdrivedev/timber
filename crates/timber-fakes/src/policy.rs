@@ -575,6 +575,7 @@ mod tests {
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: None,
+            installations: None,
         }
     }
 

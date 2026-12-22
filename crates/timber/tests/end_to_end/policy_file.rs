@@ -595,6 +595,7 @@ impl PolicyFileRig {
                 kinds: vec![*kind],
                 checks: vec![],
                 root: None,
+                installations: None,
             })
             .collect();
         (at, named)

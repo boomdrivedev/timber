@@ -2219,6 +2219,7 @@ mod tests {
             kinds: kinds.to_vec(),
             checks: Vec::new(),
             root: None,
+            installations: None,
         }
     }
 

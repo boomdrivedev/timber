@@ -36,6 +36,7 @@ fn under(id: &str, root: Root) -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(root),
+        installations: None,
     }
 }
 
@@ -290,6 +291,7 @@ fn the_first_policy_is_the_first_that_lists_a_member() {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     };
     line.landing(
         &[(

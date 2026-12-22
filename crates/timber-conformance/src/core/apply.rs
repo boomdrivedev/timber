@@ -368,6 +368,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     };
     let wanted = |kind: ClaimKind, signer: NamedSigner| RequiredClaim {
         kind,
