@@ -4482,10 +4482,14 @@ fn init_actions_no_workflow_yet() {
     assert!(!host.repo.join(".github").exists());
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 0, "{printed}");
-    assert_eq!(
-        fs::read_to_string(workflow(&host)).unwrap(),
-        core_workflow(&host)
-    );
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    assert_eq!(written, core_workflow(&host));
+    for line in [
+        "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
+        "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
+    ] {
+        assert!(written.lines().any(|l| l == line), "{line} is not in\n{written}");
+    }
     assert_eq!(
         printed,
         format!(

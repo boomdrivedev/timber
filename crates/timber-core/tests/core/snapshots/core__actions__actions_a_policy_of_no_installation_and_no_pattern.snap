@@ -10,7 +10,10 @@ expression: text
 # (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads
 # each credential from the secret TIMBER_CREDENTIALS that GitHub gives
 # the dispatch's installation, as `timber init actions` names them, and
-# `timber init actions --force` writes this file again.
+# `timber init actions --force` writes this file again. The variable
+# SECRETSPEC_PROVIDER is the address of the installation's keys that
+# `timber init` checked and kept: an apply whose policy names another
+# is refused.
 name: timber
 on:
   push:
@@ -28,8 +31,10 @@ jobs:
   timber:
     runs-on: ${{ inputs.machine || 'ubuntu-latest' }}
     environment:
-      name: ${{ inputs.environment }}
+      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}
       deployment: false
+    env:
+      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}
     concurrency:
       group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}
       cancel-in-progress: false

@@ -412,9 +412,21 @@ fn actions_the_jobs_secrets_set() {
     assert_eq!(
         under(&text, "    environment:", "      "), // boom: allow environment
         [
-            "      name: ${{ inputs.environment }}", // boom: allow environment
+            "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
             "      deployment: false",
         ],
+        "{text}"
+    );
+}
+
+// Requirement: The job is handed the address kept for its installation
+
+#[test]
+fn actions_the_jobs_variable() {
+    let text = text(&world_of(&["flake"]));
+    assert_eq!(
+        under(&text, "    env:", "      "),
+        ["      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}"],
         "{text}"
     );
 }
@@ -604,23 +616,38 @@ fn actions_a_github_releases_credential_changes_the_file() {
 
 #[test]
 fn actions_two_installations_of_one_name() {
+    for (component, name) in [("a-b", "c"), ("A-b", "C")] {
+        let mut world = world_of(&["a", component]);
+        let target = naming(&mut world, "cloudflare", name, &["cf-production"]);
+        for (component, name) in [("a", "b-c"), (component, name)] {
+            world.fakes.policy.declares_at(
+                &world.head,
+                installation(Some(component), name, "cloudflare", json!({}), in_ci()),
+            );
+        }
+        let said = refused_said(asked(&world));
+        for named in [
+            "installation b-c of a",
+            &format!("installation {name} of {component}"),
+            "a-b-c",
+        ] {
+            assert!(said.contains(named), "{said} does not name {named}");
+        }
+        assert!(target.calls().is_empty(), "a target was asked");
+    }
+}
+
+#[test]
+fn actions_one_name_in_two_components() {
     let mut world = world_of(&["site", "api"]);
-    let target = naming(&mut world, "cloudflare", "live", &["cf-production"]);
+    naming(&mut world, "cloudflare", "live", &["cf-production"]);
     for component in ["site", "api"] {
         world.fakes.policy.declares_at(
             &world.head,
             installation(Some(component), "live", "cloudflare", json!({}), in_ci()),
         );
     }
-    let said = refused_said(asked(&world));
-    for named in [
-        "installation live of site",
-        "installation live of api",
-        "the name live",
-    ] {
-        assert!(said.contains(named), "{said} does not name {named}");
-    }
-    assert!(target.calls().is_empty(), "a target was asked");
+    assert_eq!(asked(&world).unwrap().installations.len(), 2);
 }
 
 // Requirement: The same policy writes the same file

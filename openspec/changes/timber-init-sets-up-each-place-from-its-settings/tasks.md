@@ -22,14 +22,14 @@ marker on the same line: `// boom: allow environment` in Rust and
 
 ## 3. What each installation needs
 
-- [ ] 3.1 In `crates/timber-core`, add `joined_name`, `<component>-<installation>` through `ChannelId::component_name`, and the address of an installation's place, the store filled with it. Tests: a component's, one of no component, a store with no `{installation}`. Verify: `moon run core:test-files -- place::address` passes, running each
-- [ ] 3.2 In `credentials_of` of `crates/timber-core/src/actions.rs`, part a `github_release` target's credential as the job's own token only where `github-actions` runs the installation, and as a key elsewhere. Verify: `moon run core:test-files -- setup::` passes, a release that a kind runs among its tests
-- [ ] 3.3 In `crates/timber-core/src/setup.rs`, answer the policy's `Secrets` or none beside the installations, and each installation's place address, and refuse two installations whose joined names are equal ignoring case, in one function that `actions` calls too for those that run in CI. Take out the check of the bare name. Tests: `b-c` of `a` with `c` of `a-b`, `live` of two components accepted, no `[secrets]`. Verify: `moon run core:test-files -- setup::` passes, running each
+- [x] 3.1 In `crates/timber-core`, add `joined_name`, `<component>-<installation>` through `ChannelId::component_name`, and the address of an installation's place, the store filled with it. Tests: a component's, one of no component, a store with no `{installation}`. Verify: `moon run core:test-files -- place::address` passes, running each
+- [x] 3.2 In `credentials_of` of `crates/timber-core/src/actions.rs`, part a `github_release` target's credential as the job's own token only where `github-actions` runs the installation, and as a key elsewhere. Verify: `moon run core:test-files -- setup::` passes, a release that a kind runs among its tests
+- [x] 3.3 In `crates/timber-core/src/setup.rs`, answer the policy's `Secrets` or none beside the installations, and each installation's place address, and refuse two installations whose joined names are equal ignoring case, in one function that `actions` calls too for those that run in CI. Take out the check of the bare name. Tests: `b-c` of `a` with `c` of `a-b`, `live` of two components accepted, no `[secrets]`. Verify: `moon run core:test-files -- setup::` passes, running each
 
 ## 4. The workflow
 
-- [ ] 4.1 In `text` of `crates/timber-core/src/actions.rs`, name the job's place by component and installation, and give the job the `env` line `SECRETSPEC_PROVIDER` (design 8), with the header saying what the variable is. Update the snapshots, and the tests of the refusal of two equal names. Verify: `moon run core:test-files -- actions::` passes
-- [ ] 4.2 Hold the command's own tests of `init actions` to the new text. Verify: `moon run cli:test-files -- init_actions` passes
+- [x] 4.1 In `text` of `crates/timber-core/src/actions.rs`, name the job's place by component and installation, and give the job the `env` line `SECRETSPEC_PROVIDER` (design 8), with the header saying what the variable is. Update the snapshots, and the tests of the refusal of two equal names. Verify: `moon run core:test-files -- actions::` passes
+- [x] 4.2 Hold the command's own tests of `init actions` to the new text. Verify: `moon run cli:test-files -- init_actions` passes
 
 ## 5. The names that the setup writes and an apply reads
 

@@ -71,12 +71,9 @@ fn refused(source: &Source, said: String) -> SeamError {
 
 /// The installation as its mark on GitHub, an answer of the setup's and
 /// the reason given to SecretSpec name it: `<component>/<installation>`,
-/// or the installation's name where it is of no component.
-pub fn mark(component: Option<&ComponentName>, name: &InstallationName) -> String {
-    match component {
-        Some(component) => format!("{component}/{name}"),
-        None => name.to_string(),
-    }
+/// the component `repository` where the repository declares none.
+pub fn mark(component: &ComponentName, name: &InstallationName) -> String {
+    format!("{component}/{name}")
 }
 
 /// The name of an installation's vault,
@@ -448,8 +445,7 @@ mod names {
             "acme.shop._.live"
         );
         let live = InstallationName::new("live");
-        assert_eq!(mark(None, &live), "live");
-        assert_eq!(mark(Some(&ComponentName::new("site")), &live), "site/live");
+        assert_eq!(mark(&ComponentName::new("site"), &live), "site/live");
     }
 
     #[test]

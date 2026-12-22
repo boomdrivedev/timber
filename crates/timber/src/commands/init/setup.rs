@@ -224,7 +224,7 @@ impl Setup<'_> {
     /// `installation` set up, its answer whatever came of it.
     fn install(&self, installation: &SetupInstallation) -> Installed {
         let mut made = Installed {
-            installation: mark(installation.component.as_ref(), &installation.name),
+            installation: mark(&installation.component, &installation.name),
             applied_by: installation.applied_by.clone(),
             vault: None,
             keys: None,
@@ -251,7 +251,7 @@ impl Setup<'_> {
                 keys.iter().try_for_each(check_key)?;
                 Some(VaultName::of(
                     self.repository.as_ref().map_err(SeamError::clone)?,
-                    installation.component.as_ref(),
+                    Some(&installation.component),
                     &installation.name,
                 )?)
             }
@@ -516,7 +516,7 @@ impl Setup<'_> {
         let needed: Vec<(String, InstallationName)> = installations
             .iter()
             .filter(|i| i.in_github_actions())
-            .map(|i| (mark(i.component.as_ref(), &i.name), i.name.clone()))
+            .map(|i| (mark(&i.component, &i.name), i.name.clone()))
             .collect();
         let forge = self.systems.forge.clone()?;
         Ok(unneeded(self.places()?, &needed)

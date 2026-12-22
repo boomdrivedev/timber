@@ -142,6 +142,8 @@ fn init_actions_writes_and_keeps_the_workflow() {
     let first = fs::read_to_string(host.workflow()).unwrap();
     for line in [
         "    branches: [main, 'bolt/**']",
+        "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
+        "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
         "          credentials: |",
         "            ${{ secrets.TIMBER_CREDENTIALS }}",
         "            gh-release=${{ github.token }}",

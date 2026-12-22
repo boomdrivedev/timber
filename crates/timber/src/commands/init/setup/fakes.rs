@@ -177,6 +177,7 @@ impl World {
             &SetupInstallations {
                 branch: Branch::new("main"),
                 revision: Revision::new("a".repeat(40)),
+                secrets: None,
                 installations,
             },
             &DriveId::new(drive).unwrap(),
@@ -198,9 +199,11 @@ fn main() -> Pattern {
 pub fn installation(of: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> SetupInstallation {
     let (component, name) = of.split_once('/').expect("component/name");
     SetupInstallation {
-        component: Some(ComponentName::new(component)),
+        component: ComponentName::new(component),
         name: InstallationName::new(name),
+        joined: format!("{component}-{name}"),
         applied_by,
+        address: None,
         credentials: Ok(Credentials {
             keys: keys.iter().map(|key| CredentialName::new(*key)).collect(),
             job_token: vec![],

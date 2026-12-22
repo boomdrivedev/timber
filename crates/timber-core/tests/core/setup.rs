@@ -6,8 +6,8 @@ use serde_json::json;
 use timber_core::{setup, Credentials, SetupAsk, SetupInstallations};
 use timber_seams::{
     AgentRules, AppliedBy, ChannelId, ChannelName, Component, ComponentName, CredentialName,
-    Declarations, DeclaredInstallation, InstallationName, SeamError, SeamResult, TargetProfile,
-    TargetTable, Why,
+    Declarations, DeclaredInstallation, InstallationName, SeamError, SeamResult, Secrets,
+    TargetProfile, TargetTable, Why,
 };
 
 use crate::world::World;
@@ -124,6 +124,58 @@ fn a_github_release_has_no_key() {
 }
 
 #[test]
+fn a_github_release_that_a_kind_runs_has_its_credential_for_a_key() {
+    let mut world = world_of(&["timber"]);
+    let kind = Some(AppliedBy::Kind("timber/apply".into()));
+    declare(&world, "timber", "github", "github_release", kind);
+    names(&mut world, "github_release", "github", &["GITHUB_TOKEN"]);
+    let answer = asked(&world).unwrap();
+    assert_eq!(
+        answer.installations[0].credentials,
+        Ok(Credentials {
+            keys: credentials(&["GITHUB_TOKEN"]),
+            job_token: vec![],
+        })
+    );
+}
+
+#[test]
+fn each_installation_has_the_address_of_its_place() {
+    let world = world_of(&["api", "site"]);
+    declare(&world, "site", "live", "nowhere", in_ci());
+    declare(&world, "api", "live", "nowhere", in_ci());
+    let secrets = Secrets::new(
+        "onepassword+token://acme-{installation}",
+        vec!["service_account_token".into()],
+    )
+    .unwrap();
+    world.fakes.policy.names_secrets(secrets.clone());
+    let answer = asked(&world).unwrap();
+    assert_eq!(answer.secrets, Some(secrets));
+    let places: Vec<(&str, Option<&str>)> = answer
+        .installations
+        .iter()
+        .map(|i| (i.joined.as_str(), i.address.as_deref()))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("api-live", Some("onepassword+token://acme-api-live")),
+            ("site-live", Some("onepassword+token://acme-site-live")),
+        ]
+    );
+}
+
+#[test]
+fn a_policy_that_names_no_store_answers_none() {
+    let world = world_of(&["site"]);
+    declare(&world, "site", "live", "nowhere", in_ci());
+    let answer = asked(&world).unwrap();
+    assert_eq!(answer.secrets, None);
+    assert_eq!(answer.installations[0].address, None);
+}
+
+#[test]
 fn two_keys_are_answered_in_order() {
     let mut world = world_of(&["control-plane"]);
     let kind = Some(AppliedBy::Kind("timber/apply".into()));
@@ -176,22 +228,31 @@ fn a_target_that_cannot_be_read_is_its_installations_answer_alone() {
 }
 
 #[test]
-fn two_names_that_differ_by_case_alone_are_refused() {
-    let mut world = world_of(&["api", "site"]);
-    declare(&world, "site", "live", "cloudflare", in_ci());
-    declare(&world, "api", "Live", "cloudflare", in_ci());
-    let target = world.fakes.target(&TargetProfile::new("cloudflare"));
-    let Err(SeamError::Refused(r)) = asked(&world) else {
-        panic!("two installations of one name on GitHub were answered")
-    };
-    let said = r.said.expect("the words");
-    for named in ["installation live of site", "installation Live of api"] {
-        assert!(said.contains(named), "{said} does not name {named}");
+fn two_names_that_join_alike_are_refused_whatever_runs_them() {
+    for (component, name) in [("a-b", "c"), ("A-b", "C")] {
+        let mut world = world_of(&["a", component]);
+        declare(&world, "a", "b-c", "cloudflare", in_ci());
+        declare(&world, component, name, "cloudflare", None);
+        let target = world.fakes.target(&TargetProfile::new("cloudflare"));
+        let Err(SeamError::Refused(r)) = asked(&world) else {
+            panic!("two installations of one joined name were answered")
+        };
+        let said = r.said.expect("the words");
+        for named in [
+            "installation b-c of a",
+            &format!("installation {name} of {component}"),
+            "a-b-c",
+        ] {
+            assert!(said.contains(named), "{said} does not name {named}");
+        }
+        assert!(target.calls().is_empty(), "a target was asked");
     }
-    assert!(target.calls().is_empty(), "a target was asked");
+}
 
-    let apart = world_of(&["api", "site"]);
-    declare(&apart, "site", "live", "nowhere", in_ci());
-    declare(&apart, "api", "Live", "nowhere", None);
-    assert_eq!(asked(&apart).unwrap().installations.len(), 2);
+#[test]
+fn one_name_in_two_components_is_two() {
+    let world = world_of(&["api", "site"]);
+    declare(&world, "site", "live", "nowhere", in_ci());
+    declare(&world, "api", "live", "nowhere", in_ci());
+    assert_eq!(asked(&world).unwrap().installations.len(), 2);
 }
