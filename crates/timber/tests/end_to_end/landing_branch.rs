@@ -13,6 +13,9 @@ use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
 use timber_seams::{Branch, IsLanded, Landing, Read, Revision, SeamError};
 
+/// Why the branch landing runs no scenario of a judging revision.
+const NAMES_NONE: &str = "a commit's author writes its message, so none names a judging revision";
+
 /// A scratch repository and the plain branch landing over it, reading
 /// the repository's own branches or, bound to it, the remote's.
 struct BranchRig {
@@ -81,6 +84,12 @@ impl LandingRig for BranchRig {
         landed
     }
 
+    /// A plain branch's commit names no judging revision, since its
+    /// author writes its message.
+    fn judged(&self) -> Result<(Revision, Revision), &'static str> {
+        Err(NAMES_NONE)
+    }
+
     /// A commit on another branch only.
     fn not_landed(&self) -> Revision {
         let repo = &self.scratch.repo;
@@ -135,6 +144,7 @@ fn the_landing_group_over_a_branch() {
                 "a landing read as last fetched",
                 "the landing reads no remote: the repository is the landing itself"
             ),
+            ("the judging revision as the landing named it", NAMES_NONE),
         ],
         "{report:?}"
     );
@@ -163,6 +173,7 @@ fn the_landing_group_over_a_branch_on_a_remote() {
                 "two signers, each by its own name",
                 "the landing records no verdicts"
             ),
+            ("the judging revision as the landing named it", NAMES_NONE),
         ],
         "{report:?}"
     );
@@ -334,5 +345,30 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
     match fresh.landed(&next, &head) {
         Err(SeamError::Unreadable(u)) => assert_eq!(u.said, Some(words)),
         other => panic!("a branch the copy does not hold answered {other:?}"),
+    }
+}
+
+/// On a plain branch a commit's author writes its message, so sluice's
+/// trailers there name no judging revision.
+#[test]
+fn a_commit_that_carries_sluices_trailer_names_no_judging_revision() {
+    let scratch = Scratch::new();
+    let parent = scratch.repo.head();
+    scratch.repo.write("landed.txt", "landed");
+    let landed = Revision::new(scratch.repo.commit(&format!(
+        "feat: landed\n\nSluice-Submission: 12\nSluice-Judged-At: {parent}"
+    )));
+    scratch.repo.push();
+    for remote in [None, Some("origin".to_string())] {
+        let landing = PlainBranch::new(&scratch.repo.path, remote.clone());
+        assert_eq!(
+            landing.landed(&main_branch(), &landed),
+            Ok(IsLanded {
+                landed: true,
+                judging: None,
+                read: Read::Source
+            }),
+            "{remote:?}"
+        );
     }
 }

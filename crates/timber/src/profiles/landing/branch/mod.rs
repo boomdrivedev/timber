@@ -1,6 +1,9 @@
 //! The landing seam bound to a plain git branch, for a repository that
 //! runs no landing gate: a revision is landed when the branch's history
-//! holds it, and no landing records verdicts.
+//! holds it, and no landing records verdicts. It names no judging
+//! revision, whatever trailers a commit carries: on a plain branch a
+//! commit's author writes its message, so a landed revision is judged
+//! under its own policy (the-policy-is-read-from-a-landed-revision).
 //!
 //! Where a remote is bound, every operation begins by reading the
 //! remote's branches, and each branch fetched from it is kept in the
@@ -23,11 +26,8 @@ use timber_seams::{
     Branch, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source, Verdicts,
 };
 
-use super::copy::Refs;
+use super::copy::{Refs, HEADS};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
-
-/// Where the remote's branches are, and the copy keeps them.
-const HEADS: &str = "refs/heads/";
 
 /// The landing seam bound to a plain branch of the repository at a path,
 /// read from the remote where one is bound.
@@ -160,8 +160,7 @@ impl PlainBranch {
             return Err(failed);
         };
         let name = format!("{HEADS}{branch}");
-        let copy = self.copy();
-        let (Some(head), Some(at)) = (copy.held(&name)?.remove(&name), copy.when(&name)?) else {
+        let Some((head, at)) = self.copy().head(&name)? else {
             return Err(failed);
         };
         Ok(IsLanded {

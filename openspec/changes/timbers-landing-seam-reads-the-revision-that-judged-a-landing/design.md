@@ -11,7 +11,7 @@ See proposal.md for why. Today:
   first-parent range `from..to`. `from` is outside that range, so the
   revision whose gate judged a bolt's opening landing, the landing after
   a push outside sluice, or a repository's opening landing, is never
-  landed (`notes.md`, review 2, finding 1).
+  landed (`the-policy-is-read-from-a-landed-revision`, its three common cases).
 - `open()` lists `refs/sluice/*`, fetches each branch's log and each
   signer's run records, and fetches `refs/heads/<branch>` only where the
   branch's log is listed. The copy mirrors them under
@@ -238,10 +238,10 @@ at the head.
 - `FakeLanding` keeps `BTreeMap<Branch, BTreeMap<Revision, Option<Revision>>>`;
   `land` names none, and `land_judged(branch, revision, judging)` names
   one. Its copy keeps them.
-- `LandingRig` gains `judged(&self) -> Option<(Revision, Revision)>`: a
-  new landed revision and the judging revision its landing names, `None`
-  for a landing that names none, whose scenario is not applicable with
-  the rig's reason. The fakes' rig and `SluiceRig` name one; the branch
+- `LandingRig` gains `judged(&self) -> Result<(Revision, Revision),
+  &'static str>`: a new landed revision and the judging revision its
+  landing names, or the rig's reason where its landing names none, whose
+  scenario is not applicable with that reason. The fakes' rig and `SluiceRig` name one; the branch
   rigs name none.
 - The publish group gains three scenarios over `FakeWorld`, below its
   marker.

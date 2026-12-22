@@ -1,9 +1,10 @@
 # sluice-landing Specification
 
 ## Purpose
-The landing seam bound to sluice's records (C.5): whether a branch
-landed a revision, read from sluice's log for the branch, and the signed
-run records that landed it, carried whole as sluice wrote them.
+The landing seam bound to sluice's landings (C.5): whether a branch
+landed a revision and the revision whose gate judged it, each read from
+the branch's landing commits, and the signed run records that landed it,
+carried whole as sluice wrote them.
 
 ## Requirements
 

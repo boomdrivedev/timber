@@ -58,7 +58,8 @@ None.
 - `sluice-landing`: landed from the landing commit alone; the judging
   revision from its trailer; the copy holds the branch's head and no
   state.
-- `branch-landing`: the branch landing names no judging revision.
+- `branch-landing`: the branch landing names no judging revision, and
+  its landing group says so.
 - `seam-contracts`: the landing's contract answers the judging revision.
 - `seam-fakes`: the fake landing names a scripted judging revision.
 - `conformance-suite`: the landing group's judging revision, and verify's
