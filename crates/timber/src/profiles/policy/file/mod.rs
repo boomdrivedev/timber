@@ -168,9 +168,19 @@
 //! besides `kind`, `check`, `installation`, `suite`, `soak_time` and
 //! `signers` is unreadable naming its table.
 //!
-//! An entry names `check` on a verdict alone, the landing's name of the
-//! verdict, and `check` on any other kind is unreadable naming the table,
-//! the kind and `check`. A test may name `suite`, the suite it is of, text
+//! An entry of the kind `check` requires a check of the version itself,
+//! such as stable's slow tests, by the landing's name of it, which a signed
+//! result at the version's revision meets, made before or after the
+//! publish: `{ kind = "check", check = "#check-tools", signers = ["forge"]
+//! }`. It is answered as asked of the version once and of no artifact, and
+//! its signers are counted as a verdict's are, each by its own `kinds` and
+//! `checks`, since what they make is a verdict
+//! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version). One
+//! naming no `check` is unreadable naming the table, the kind and the key.
+//!
+//! An entry names `check` on a verdict or a required check alone, the
+//! landing's name of it, and `check` on any other kind is unreadable naming
+//! the table, the kind and `check`. A test may name `suite`, the suite it is of, text
 //! of one character or more, and `installation`, the installation it
 //! passed on; a report is required of an installation as a soak, naming
 //! `installation` and `soak_time`: that the installation ran the version,
@@ -586,7 +596,8 @@ struct Read {
 }
 
 /// One claim an audience requires, its signers by their names in
-/// `[signers]`: its kind; the check a verdict is for; the installation a
+/// `[signers]`: its kind; the check a verdict is for, or the one a channel
+/// requires of a version; the installation a
 /// test ran on or a soak ran on; the suite a test is of; and the soak
 /// time of a soak, a report naming its installation and a soak time, as
 /// written until [`claims_of`] reads it
@@ -2552,8 +2563,8 @@ fn after(
 /// words that make the file unreadable where one names a signer it does
 /// not hold; names a suite, an installation or a soak time in an
 /// audience's table, judged before any installation runs a version; names
-/// `check` on a kind but a verdict, a suite on a kind but a test or of no
-/// characters, an installation on a kind but a test or a report, or a
+/// `check` on a kind but a verdict or a check, or none on a check, a suite
+/// on a kind but a test or of no characters, an installation on a kind but a test or a report, or a
 /// soak time on a kind but a report; or is a report naming no soak time,
 /// or no installation, or a soak time outside its form.
 fn claims_of(
@@ -2596,8 +2607,8 @@ fn claims_of(
             (
                 "check",
                 entry.check.is_some(),
-                kind == ClaimKind::Verdict,
-                "a verdict alone: a check is the landing's name of a verdict",
+                matches!(kind, ClaimKind::Verdict | ClaimKind::Check),
+                "a verdict or a required check alone: a check is the landing's name of a verdict",
             ),
             (
                 "suite",
@@ -2621,6 +2632,11 @@ fn claims_of(
         if let Some((key, _, _, alone)) = on.iter().find(|(_, named, fits, _)| *named && !fits) {
             return Err(format!(
                 "{table} requires a {kind} naming {key}, and {key} is named on {alone}"
+            ));
+        }
+        if kind == ClaimKind::Check && entry.check.as_ref().is_none_or(|c| c.as_str().is_empty()) {
+            return Err(format!(
+                "{table} requires a check naming no check: check is the landing's name of the check that the channel requires of a version"
             ));
         }
         if entry.suite.as_deref() == Some("") {
@@ -2681,9 +2697,11 @@ fn claims_of(
 /// whole, which a claim on the index satisfies, of every artifact; a
 /// build's claims, and a claim carried from one, of a built artifact
 /// alone, since a rendered artifact has no build
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool); and a fetch,
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); a fetch,
 /// about a kept public package's one artifact, of every artifact
-/// (timber-reads-public-packages-through-a-pull-through-cache).
+/// (timber-reads-public-packages-through-a-pull-through-cache); and a
+/// required check of no artifact, but of the version once
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 fn asked_of(kind: ClaimKind) -> AskedOf {
     match kind {
         ClaimKind::Provenance
