@@ -341,6 +341,8 @@ in
     dash0
     claude
     openspec
+    # It runs the openspec above.
+    inputs.plugin-openspec.packages.${pkgs.stdenv.hostPlatform.system}.check-openspec
     statix
     shellcheck
     actionlint

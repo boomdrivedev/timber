@@ -44,11 +44,11 @@ the tools differ.
 **Specs.** A change, new behaviour designed as one, alters
 `openspec/specs/` through an OpenSpec change: a proposal, a delta spec,
 and tasks, validated with
-`sluice exec main -- openspec validate --strict` and archived with
+`sluice exec main -- check-openspec` and archived with
 `openspec archive`, so the spec reconciles. A fix or a chore that
 changes what a spec states edits that spec's text in the same commit as
 the fix, and writes no OpenSpec change: no proposal, no design, no tasks
-and no archive. `sluice exec main -- moon run root:specs` holds the edited
+and no archive. `sluice exec main -- moon run root:openspec` holds the edited
 spec to the same strict validation. The person's direction, 2026-12-18:
 "It just seems ridiculous to write an OpenSpec change for what amounts to
 one tiny config version fix".
@@ -118,9 +118,9 @@ outside the devenv shell, whose sluice is older than the host's. A
 repository tool that builds, checks and tests nothing runs through the
 shell per command, `devenv shell -- <command>`.
 
-Every branch's gate requires `check-static`, for the projects a candidate
-affects. Main's alone requires `check-fast` and `check-tools` too, and the
-archives, `check-binary`, each built on its own system on timber's pool, the two
+Every branch's gate requires `check-static` and `check-openspec`, for the
+projects a candidate affects. Main's alone requires `check-fast` and
+`check-tools` too, and the archives, `check-binary`, each built on its own system on timber's pool, the two
 Linux ones on its Linux runners and the macOS one on its Mac, the rule of
 when as WebAssembly, `starts:dist-wasm`, and the
 site's archive `site:release` on the pool. A bolt's gate requires none of
@@ -149,6 +149,7 @@ actions` writes. Run the gate's layers before a submit with
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck, a crate's lint, Clippy, being its type check too, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `sluice exec main -- moon run ':#check-static'` | the gate |
 | `check-fast` | format, lint, each crate's unit and seam tests, the site's build and the check of its pages: `sluice exec main -- moon run ':#check-fast'` | main's gate, about two minutes |
+| `check-openspec` | `root:openspec`: plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change as it would archive: `sluice exec main -- moon run root:openspec` | the gate |
 | `check-timber` | `timber check --strict-workflows`, built from the tree, over timber's own `.config/timber.toml` and every workflow: `sluice exec main -- moon run cli:policy` | by hand; it refuses `timber.yml`'s credentials today |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `sluice exec main -- moon run ':#check-tools'` | main's gate, on a host |
 | `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | each branch's gate, on the pool |

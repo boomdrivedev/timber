@@ -96,22 +96,12 @@ tasks:
     inputs: ['/structure/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-static]
     options: {runFromWorkspaceRoot: true}
-  specs:
-    command: 'openspec validate --specs --strict --no-interactive'
-    env: {OPENSPEC_TELEMETRY: '0', OPENSPEC_NO_UPDATE_CHECK: '1'}
-    inputs: ['/openspec/specs/**/*', '/openspec/config.yaml', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
-  # Each open change validates, and so does each spec its archive writes.
-  changes:
-    command: 'sh check-changes.sh'
-    inputs: ['/openspec/changes/**/*', '!/openspec/changes/archive/**/*', '/openspec/specs/**/*', '/openspec/config.yaml', '/check-changes.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
-  changes-cases:
-    command: 'sh check-changes-cases.sh'
-    inputs: ['/check-changes.sh', '/check-changes-cases.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+  # The specs and each open change, by the program that plugin-openspec gives.
+  # devenv's files pin it and openspec.
+  openspec:
+    command: 'check-openspec'
+    inputs: ['/openspec/**/*', '/devenv.nix', '/devenv.yaml', '/devenv.lock']
+    tags: [check-openspec]
     options: {runFromWorkspaceRoot: true}
   # Reads the shell and the host's settings, so it never replays.
   compile-server:

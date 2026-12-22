@@ -32,6 +32,7 @@ setup = "proto"
 [place]
 "#check-static" = ["hosts"]
 "#check-fast" = ["hosts"]
+"#check-openspec" = ["hosts"]
 "#check-timber" = ["hosts"]
 "#check-tools" = ["hosts"]
 "cli:dist-*" = ["forge"]
@@ -45,6 +46,7 @@ setup = "proto"
 [branches."bolt/*"]
 require = [
   "#check-static",
+  "#check-openspec",
   # A bolt's slow tests run elsewhere, before the bolt goes to main, and main
   # still asks for them.
   # "#check-fast",
@@ -79,6 +81,7 @@ trust = ["sessions", "forge"]
 require = [
   "#check-static",
   "#check-fast",
+  "#check-openspec",
   "#check-tools",
   # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
   # runs. Then they come back here, all together.

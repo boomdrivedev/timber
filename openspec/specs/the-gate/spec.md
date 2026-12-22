@@ -243,9 +243,9 @@ license is read from
 
 ### Requirement: Every gate requires the static layer, and main's the fast layer, the tools layer and the archives
 
-timber's `.config/sluice.toml` SHALL require `#check-static` of `bolt/*`
-and of `main`, and of `main` alone `#check-fast`, `#check-tools` and each
-output's task: a bolt's slow tests run elsewhere, before it goes to main.
+timber's `.config/sluice.toml` SHALL require `#check-static` and
+`#check-openspec` of `bolt/*` and of `main`, and of `main` alone
+`#check-fast`, `#check-tools` and each output's task: a bolt's slow tests run elsewhere, before it goes to main.
 No gate SHALL require `nix:build`, `#check-timber` or a live check's tag,
 which are run by hand. The tasks tagged `check-static` SHALL be the format,
 lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
@@ -254,7 +254,7 @@ lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast` and `#check-tools`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `starts:dist-wasm` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static` and `#check-openspec` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `#check-openspec` and `#check-tools`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `starts:dist-wasm` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
 
 #### Scenario: The static checks
 
