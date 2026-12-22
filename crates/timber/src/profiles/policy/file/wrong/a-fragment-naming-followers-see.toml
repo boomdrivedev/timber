@@ -1,0 +1,10 @@
+# A well-formed file over a fragment whose stable names the installations its followers see, beside it.
+[signers.laptop]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop"
+kinds = ["provenance"]
+
+[acceptance]
+require = [{ kind = "provenance", signers = ["laptop"] }]
+
+[installations.production]
+channel = "stable"

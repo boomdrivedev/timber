@@ -7,7 +7,13 @@
 //! material, as Sigstore's bundle writes its verification material, and
 //! verify rebuilds the bundle from the envelope and that material and
 //! tells it under the root, reaching no service
-//! (a-bundle-is-verified-under-a-given-root-with-no-service). The binary's
+//! (a-bundle-is-verified-under-a-given-root-with-no-service). A verdict
+//! from a pool, a sluice run record that the pool's workflow signed,
+//! carries instead the bundle it was found in whole under [`CARRIED`], as
+//! sluice wrote it, and verify tells that bundle, every byte of it, under
+//! the same root and by the same listing, where its envelope is the one
+//! the signature signs (timber-signs-in-a-ci-job-by-its-workflow-identity,
+//! a-carried-act-counts-only-by-its-makers-own-signature). The binary's
 //! workflow identity profile signs, with the signing configuration that
 //! stays beside it, and calls this half for `verify` and `reads`.
 
@@ -28,6 +34,12 @@ use timber_seams::{
 mod listing;
 
 pub use listing::{listed, means_workflow, WorkflowIdentity, ISSUER};
+
+/// The key under which a signature's material carries, as text, the
+/// Sigstore bundle the signature was found in, whole and as its maker
+/// wrote it: a pool's run record, as timber's sluice landing reads it
+/// (timber-signs-only-what-its-own-party-observed).
+pub const CARRIED: &str = "bundle";
 
 /// A Sigstore instance's trusted root, which a signature is told under,
 /// and the words that name the instance in an answer (C.9, 118).
@@ -129,7 +141,10 @@ impl Signer for Workflow {
     /// the envelope gives its signer decides nothing (core.7). It is never
     /// told expired, and it names the run the certificate names: its
     /// branch, where its source ref is `refs/heads/<branch>`, and its
-    /// revision (13, 81). Nothing is reached. Each listing of this form
+    /// revision (13, 81). A signature that carries its bundle whole is
+    /// told by that bundle, as its maker wrote it, and refused where the
+    /// bundle's envelope is not the one the signature signs ([`told`]).
+    /// Nothing is reached. Each listing of this form
     /// is parsed before the envelope is read, so one that does not parse
     /// is unreadable naming its signer whatever the envelope carries
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). Then
@@ -167,7 +182,7 @@ impl Signer for Workflow {
         if identities.is_empty() {
             let mut said = vec!["no signer checked is listed by a workflow identity".to_string()];
             for held in &carried {
-                let Some(identity) = rebuilt(attestation, held).ok().as_ref().and_then(certified)
+                let Some(identity) = told(attestation, held).ok().as_ref().and_then(certified)
                 else {
                     continue;
                 };
@@ -192,7 +207,7 @@ impl Signer for Workflow {
         })?;
         let mut said: Vec<String> = Vec::new();
         for held in &carried {
-            let bundle = match rebuilt(attestation, held) {
+            let bundle = match told(attestation, held) {
                 Ok(bundle) => bundle,
                 Err(words) => {
                     said.push(words);
@@ -272,6 +287,41 @@ pub fn rebuilt(attestation: &Envelope, held: &Signature) -> Result<Bundle, Strin
             DsseSignature::new(SignatureBytes::new(held.sig.clone()), KeyId::default()),
         )),
     ))
+}
+
+/// The bundle `held`, one of `attestation`'s signatures, is told by: the
+/// bundle its material carries whole under [`CARRIED`], as its maker wrote
+/// it, where that bundle's envelope is `attestation`'s payload and type
+/// under `held`'s signature; else the bundle [`rebuilt`] from the envelope
+/// and its verification material. Or the words saying why it is none: a
+/// carried text that is no Sigstore bundle, or a bundle of another
+/// envelope, which would tell a signature over other bytes than the ones
+/// the verdict carries (a-carried-act-counts-only-by-its-makers-own-signature).
+fn told(attestation: &Envelope, held: &Signature) -> Result<Bundle, String> {
+    let Some(text) = held
+        .material
+        .as_ref()
+        .and_then(|m| m.get(CARRIED))
+        .and_then(|b| b.as_str())
+    else {
+        return rebuilt(attestation, held);
+    };
+    let whose = || format!("the bundle the signature made by {} carries", held.signer);
+    let bundle =
+        Bundle::from_json(text).map_err(|e| format!("{} is no Sigstore bundle: {e}", whose()))?;
+    let SignatureContent::DsseEnvelope(dsse) = &bundle.content else {
+        return Err(format!("{} holds no DSSE envelope", whose()));
+    };
+    let same = dsse.payload_type == attestation.payload_type
+        && dsse.payload.as_bytes() == attestation.payload.as_slice()
+        && dsse.signature.sig.as_bytes() == held.sig.as_slice();
+    if !same {
+        return Err(format!(
+            "{} holds another envelope than the one it signs",
+            whose()
+        ));
+    }
+    Ok(bundle)
 }
 
 /// The identity the bundle's certificate names, where it carries one

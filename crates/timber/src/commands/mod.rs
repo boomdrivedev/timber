@@ -5,6 +5,7 @@
 //! none.
 
 pub mod apply;
+pub mod bundle;
 pub mod follow;
 pub mod init;
 pub mod keys;

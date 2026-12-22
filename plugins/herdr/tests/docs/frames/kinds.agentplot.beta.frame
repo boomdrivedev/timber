@@ -4,12 +4,12 @@ channels: refused — the landing (branch, origin) refused: not landed as fetche
   ssh: connect to host example.com port 22: Connection refused
 
 drive local, store timber_local
-  unreadable — the ledger (drive, timber_local) could not read the sync of timber_local
+  unreadable — the drive store (drive, timber_local) could not read the sync of timber_local
     database disk image is malformed
 
 installations: absent — the target (unread) holds no installation of agentplot/beta
 
-published on this host: unreadable — the ledger (drive, timber_local) could not read the publishes of any component
+published on this host: unreadable — the drive store (drive, timber_local) could not read the publishes of any component
   database disk image is malformed
 
 b back · r ask again · q close

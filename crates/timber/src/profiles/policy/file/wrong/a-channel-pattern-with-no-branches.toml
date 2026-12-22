@@ -1,0 +1,4 @@
+# A channel pattern, alpha/*, that names prereleases alone and no
+# branches.
+[channels."alpha/*"]
+prereleases = true

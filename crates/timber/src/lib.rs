@@ -15,7 +15,7 @@
 //! the repository's policy file ([`bindings`]): on a host with no
 //! bindings file they answer absent naming it, and a broken one
 //! unreadable, each in its own form and with its own exit. `status` is
-//! bound to the landing, the policy, the ledger and the store, opened and
+//! bound to the landing, the policy, the drive store and the store, opened and
 //! never made, a store that cannot be opened answering every operation
 //! with the opening's words, and every signer verify-only, reaching no
 //! service; on a host with no bindings file, to the givens
@@ -23,9 +23,9 @@
 //! cannot make is its channels' answer, and the host's record answers
 //! beside it
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-//! `policy` is bound to the landing, the policy and the ledger, with no
+//! `policy` is bound to the landing, the policy and the drive store, with no
 //! store and no signer, and a binding it cannot make is its answer.
-//! `apply` is bound to the landing, the policy and the ledger, signing
+//! `apply` is bound to the landing, the policy and the drive store, signing
 //! its report as the host's signer, with the store opened and never made
 //! and every target profile built beside it, and a binding it cannot make
 //! is its answer. `timber serve` is the host's one serving process,
@@ -89,7 +89,7 @@ pub enum Command {
     /// drive's export under the trusted root --trust gives alone.
     Verify(commands::verify::VerifyArgs),
     /// Where each channel is and the promotions that put it there, from
-    /// the ledger, beside the versions this host published, from its own
+    /// the drive store, beside the versions this host published, from its own
     /// record.
     Status(commands::status::StatusArgs),
     /// Render the cache entries a landed revision's passing verdicts name
@@ -104,14 +104,17 @@ pub enum Command {
     /// store and git.
     Rebuild(commands::rebuild::RebuildArgs),
     /// Move a channel to a version of its component, judged under the
-    /// channel's policy and held by the ledger before the store follows,
+    /// channel's policy and held in the promotion chain before the store follows,
     /// or back to the version it moved from.
     Promote(commands::promote::PromoteArgs),
     /// The policy's move, which main's CI job runs after its publish: each
     /// channel that follows each publish moved to the version given, or,
     /// with none, each channel an `after` makes moved to what its
-    /// installations last reported, each signed by the host's signer as
-    /// one of its promoters.
+    /// installations last reported and each auto channel bound to another
+    /// moved to the newest version its bound channel held whose
+    /// requirements hold, each signed by the host's signer as one of its
+    /// promoters. A channel wanting a requirement that may yet hold waits,
+    /// recording nothing.
     Follow(commands::follow::FollowArgs),
     /// Converge one installation on its channel's head, the claims the
     /// channel's policy requires of it judged before its target is handed
@@ -129,7 +132,10 @@ pub enum Command {
     /// With no cloud, make the host's local trust domain, its first entry
     /// the owner's security key that --key names, and register the
     /// owner's second key; or answer the domain the host has. It prints
-    /// the [roots] table that pins the domain.
+    /// the [roots] table that pins the domain. `init actions` writes what
+    /// a repository runs timber by instead: `.github/workflows/timber.yml`
+    /// from the policy at the branch's landed head, one job whose one step
+    /// is timber's action.
     Init(commands::init::InitArgs),
     /// Every key of every principal of the host's local trust domain, the
     /// owner's and each machine's, each with the entry that registered it
@@ -152,12 +158,13 @@ impl Command {
             Command::Apply(args) => args.drive.as_deref(),
             Command::Rebuild(args) => args.drive.as_deref(),
             Command::Status(args) => args.drive.as_deref(),
+            Command::Policy(args) => args.drive.as_deref(),
             _ => None,
         }
     }
 
     /// The binding the command is made in the repository at `at`, from
-    /// the host's bindings file, its keeper the store of the drive it
+    /// the host's bindings file, its drive store the store of the drive it
     /// names, else `TIMBER_DRIVE`'s, else `local`'s: none for serve, which
     /// binds each request's checkout itself.
     pub fn binding(&self, at: &Path) -> SeamResult<Binding> {
@@ -192,8 +199,10 @@ impl Command {
                         "binding, since serve binds each request's checkout itself",
                     ))
                 }
-                // Init reads no repository and takes no drive: it binds the
-                // trust domain's ledger, ledger_local, itself.
+                Command::Init(args) if args.command.is_some() => For::Init,
+                // Init with no command reads no repository and takes no
+                // drive: it binds the trust domain's ledger, ledger_local,
+                // itself.
                 Command::Init(_) => return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
                     "binding, since init binds the trust domain's ledger itself and no repository",
@@ -219,13 +228,19 @@ impl Command {
 /// policy file names no signer for.
 pub struct Binding {
     pub seams: Seams,
-    /// The drive whose store the keeper is: the one the command names,
+    /// The drive whose store the drive store is: the one the command names,
     /// or, for a page, the one its repository's entry names
     /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
     pub drive: weir_resident::store::DriveId,
     pub store: Source,
     pub signer: Option<SignerId>,
     pub trust: Vec<NamedSigner>,
+    /// The upstream of each ecosystem the host's `[cache.<ecosystem>]`
+    /// binds, carried to sync, the serving process's miss among it, and
+    /// empty for every other command; a fetch through one is signed by
+    /// `signer` alone, none where the file names no `[signing]`
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub upstreams: std::collections::BTreeMap<timber_seams::Ecosystem, timber_seams::Upstream>,
     /// How a history reaches the shared history its remotes hold: with
     /// the git command, as [`bindings::bind`] binds it
     /// (timber-keeps-no-credential).
@@ -267,7 +282,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Policy(args) => commands::policy::run(args, binding, at, out),
         Command::Prune(args) => commands::prune::run(args, binding, at, out),
         Command::Serve(args) => commands::serve::run(args, out),
-        Command::Init(args) => commands::init::run(args, out),
+        Command::Init(args) => commands::init::run(args, binding, at, out),
         Command::Keys(args) => commands::keys::run(args, out),
     }
 }

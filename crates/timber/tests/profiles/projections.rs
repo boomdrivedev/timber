@@ -31,8 +31,8 @@ use timber_seams::{
 
 /// The scenarios of pack, the only operation these projections build,
 /// of a projection that packs no cache entries, of pinned, of requires
-/// and satisfying, and of serve.
-const PACK: [&str; 12] = [
+/// and satisfying, of serve, and of fetch.
+const PACK: [&str; 15] = [
     "packed the same again",
     "a projection that cannot be reached",
     "a projection that packs no cache entries",
@@ -45,12 +45,15 @@ const PACK: [&str; 12] = [
     "a version lacked, asked of the core",
     "a refusal in the response",
     "one base, two places",
+    "a version the upstream holds, fetched",
+    "a version the upstream lacks, absent",
+    "an upstream that answers an error, unreadable",
 ];
 
 /// What the group's report names not applicable over a projection whose
-/// ecosystem has no lockfile and no manifest, and whose clients read
-/// files.
-const NO_LOCKFILE_OR_MANIFEST: [(&str, &str); 7] = [
+/// ecosystem has no lockfile and no manifest, whose clients read files,
+/// and which fetches from no upstream.
+const NO_LOCKFILE_OR_MANIFEST: [(&str, &str); 10] = [
     (
         "pinned as the lockfile spells it",
         "the ecosystem has no lockfile",
@@ -76,6 +79,18 @@ const NO_LOCKFILE_OR_MANIFEST: [(&str, &str); 7] = [
         "the ecosystem's clients read files",
     ),
     ("one base, two places", "the ecosystem's clients read files"),
+    (
+        "a version the upstream holds, fetched",
+        "the projection fetches from no upstream",
+    ),
+    (
+        "a version the upstream lacks, absent",
+        "the projection fetches from no upstream",
+    ),
+    (
+        "an upstream that answers an error, unreadable",
+        "the projection fetches from no upstream",
+    ),
 ];
 
 fn pack_scenarios() -> Vec<Scenario<dyn ProjectionRig>> {

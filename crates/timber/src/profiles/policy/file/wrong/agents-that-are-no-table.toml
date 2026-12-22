@@ -1,0 +1,4 @@
+# Rules for agents' acts written as a word, and not as a table.
+[installations.site]
+channel = "stable"
+agents = "auto"

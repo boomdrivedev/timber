@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
-use timber_fakes::FakeStore;
+use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
     Envelope, Held, InstallationName, Manifest, Name, Put, Version,
@@ -196,7 +196,7 @@ impl World {
         let fleet = Scripted::new(&ClanPush::source());
         fleet.evaluates(MACHINE, &root());
         let target = ClanPush::with_fleet(
-            Box::new(store.clone()),
+            Box::new(OneStore(store.clone())),
             &checkout,
             repository,
             Box::new(fleet.clone()),
@@ -259,6 +259,7 @@ impl World {
             digest,
             Version::new(VERSION),
             format!("{COMPONENT}-v{VERSION}"),
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
         )
     }
 
@@ -666,7 +667,12 @@ impl TargetRig for ClanRig {
         let published = self.world.version();
         let mut aliases = self.world.store.aliases.borrow_mut();
         aliases.insert(digest.clone(), published.index().clone());
-        Verified::new(digest.clone(), published.version().clone(), published.tag())
+        Verified::new(
+            digest.clone(),
+            published.version().clone(),
+            published.tag(),
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        )
     }
 
     /// The target is pushed to, handed the head at desired, so `head` is
@@ -698,4 +704,15 @@ fn the_target_group_passes_over_the_scripted_fleet_holding_a_marker() {
         ["applied where no marker is held"],
         "{report}"
     );
+}
+
+// Requirement: A target answers the credentials its installation names
+
+/// The clan push takes no credential of the host's: it answers none once
+/// its table is read, and nothing runs (timber-keeps-no-credential).
+#[test]
+fn credentials_of_a_clan_push_are_none() {
+    let world = World::new();
+    assert_eq!(world.target.credentials(&srv()), Ok(vec![]));
+    assert!(world.fleet.asked().is_empty(), "the fleet was asked");
 }

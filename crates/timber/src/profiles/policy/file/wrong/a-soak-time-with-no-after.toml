@@ -1,0 +1,9 @@
+# A soak time on site, which names no after: a soak time is of the
+# installations an after names.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[installations.site]
+channel = "stable"
+soak_time = "1h"

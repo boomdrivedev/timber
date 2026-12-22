@@ -37,31 +37,35 @@
     hash = "sha256-xty8D/x79vKqFaaip14B9lIQFM25SILwKBTH+XaM90k=";
   };
   "weir-attach-0.0.0" = {
-    rev = "d752920886d19b7952a84a8387d65e6eba489d3c";
-    hash = "sha256-GLWP0LtQ39jG54m6HmMBBdKRkQtjhzh/QcRoxTpumDk=";
+    rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
+    hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
   };
   "weir-bounded-0.0.0" = {
-    rev = "d752920886d19b7952a84a8387d65e6eba489d3c";
-    hash = "sha256-GLWP0LtQ39jG54m6HmMBBdKRkQtjhzh/QcRoxTpumDk=";
+    rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
+    hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
   };
   "weir-branch-0.0.0" = {
-    rev = "d752920886d19b7952a84a8387d65e6eba489d3c";
-    hash = "sha256-GLWP0LtQ39jG54m6HmMBBdKRkQtjhzh/QcRoxTpumDk=";
+    rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
+    hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
+  };
+  "weir-drive-id-0.0.0" = {
+    rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
+    hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
   };
   "weir-instance-0.0.0" = {
-    rev = "d752920886d19b7952a84a8387d65e6eba489d3c";
-    hash = "sha256-GLWP0LtQ39jG54m6HmMBBdKRkQtjhzh/QcRoxTpumDk=";
+    rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
+    hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
   };
   "weir-resident-0.0.0" = {
-    rev = "d752920886d19b7952a84a8387d65e6eba489d3c";
-    hash = "sha256-GLWP0LtQ39jG54m6HmMBBdKRkQtjhzh/QcRoxTpumDk=";
+    rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
+    hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
   };
   "weir-schema-0.0.0" = {
-    rev = "d752920886d19b7952a84a8387d65e6eba489d3c";
-    hash = "sha256-GLWP0LtQ39jG54m6HmMBBdKRkQtjhzh/QcRoxTpumDk=";
+    rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
+    hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
   };
   "weir-sign-0.0.0" = {
-    rev = "d752920886d19b7952a84a8387d65e6eba489d3c";
-    hash = "sha256-GLWP0LtQ39jG54m6HmMBBdKRkQtjhzh/QcRoxTpumDk=";
+    rev = "ebe2035751ebdc9de8822d6acf0026041dcc35bb";
+    hash = "sha256-Yhf0maaEzi58tUEvKhBD/R0/GZpOV8VgcDR7WrRzW9Q=";
   };
 }

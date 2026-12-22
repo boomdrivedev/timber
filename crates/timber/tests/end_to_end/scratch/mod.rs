@@ -254,7 +254,7 @@ impl Scratch {
 
     /// The repository's `origin` named by an address that names
     /// `owner_name`, `<owner>/<name>`, git reading it from the bare remote
-    /// (`url.<remote>.insteadOf`): the keeper keeps a repository's records
+    /// (`url.<remote>.insteadOf`): the drive store keeps a repository's records
     /// by the owner and name its landing's remote names
     /// (timbers-records-are-events-of-its-store-for-each-drive).
     pub fn named(&self, owner_name: &str) {
@@ -275,6 +275,19 @@ impl Scratch {
         Repo {
             path: self.path().join(name),
         }
+    }
+
+    /// A directory `name` in the scratch directory holding a link to each
+    /// of `programs` as the shell finds it on `PATH`, to stand as the
+    /// `PATH` of a run of the binary that finds no other program, moon
+    /// among them.
+    pub fn path_of(&self, name: &str, programs: &[&str]) -> PathBuf {
+        let dir = self.path().join(name);
+        fs::create_dir_all(&dir).unwrap();
+        for program in programs {
+            std::os::unix::fs::symlink(on_path(program), dir.join(program)).unwrap();
+        }
+        dir
     }
 
     /// A link at `name` in the scratch directory to `program` as the
@@ -399,12 +412,18 @@ pub fn policy_file(repo: &Repo, outputs: &[(&str, &str)], extra: &str) {
     let names: Vec<String> = outputs.iter().map(|(o, _)| format!("\"{o}\"")).collect();
     let mut text = format!("outputs = [{}]\n", names.join(", "));
     text.push_str(extra);
-    for (output, target) in outputs {
-        text.push_str(&format!(
-            "\n[build.outputs.{output}]\ntask = \"{target}\"\n"
-        ));
-    }
+    text.push_str(&build_outputs(outputs));
     repo.write(POLICY_FILE, &text);
+}
+
+/// The policy file's `[build.outputs."<output>"]` table naming the task of
+/// each `(output, target)`, each key quoted so an output named with a dot
+/// is one key.
+pub fn build_outputs(outputs: &[(&str, &str)]) -> String {
+    outputs
+        .iter()
+        .map(|(output, target)| format!("\n[build.outputs.\"{output}\"]\ntask = \"{target}\"\n"))
+        .collect()
 }
 
 /// moon run over `targets` in `dir` itself in one `moon exec`,

@@ -1,6 +1,9 @@
 # timber's own alchemy adapter: a stage of an Alchemy program, deployed
 # at the version's revision and read from its stack's output, which the
 # program records `timber` in (timber-meets-each-system-through-an-adapter).
+# In a terminal, Alchemy shows its plan and asks the person there; with
+# none, as in a job, the deploy is given `--yes`, since no one is there to
+# ask.
 
 [adapters.alchemy]
 at_revision = true
@@ -8,7 +11,17 @@ folder = "{{folder}}"
 credentials = "value"
 drop = ["ALCHEMY_*", "CLOUDFLARE_*"]
 env = { ALCHEMY_HOME = "{{scratch}}", ALCHEMY_TELEMETRY_DISABLED = "1" }
-apply = [["alchemy", "deploy", "{{program}}", "--stage", "{{stage}}", "--yes"]]
+apply = [
+  [
+    "alchemy",
+    "deploy",
+    "{{program}}",
+    "--stage",
+    "{{stage}}",
+    "{{asking}}",
+  ],
+]
+asking = { job = ["--yes"] }
 
 [adapters.alchemy.settings]
 stage = {}

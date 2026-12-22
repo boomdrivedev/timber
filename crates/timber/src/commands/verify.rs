@@ -143,6 +143,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Verified>) -> io::Result<()> {
             Audience::Acceptance => "acceptance".to_string(),
             Audience::Layout => "a layout".to_string(),
             Audience::Channel(channel) => format!("channel {channel}"),
+            Audience::Upstream => "upstream packages".to_string(),
         }
     )?;
     for told in &verified.claims {

@@ -1,5 +1,6 @@
 //! A Sigstore instance in the test's own process, on a loopback port: a
-//! GitHub Actions job's token endpoint, a certificate authority that
+//! GitHub Actions job's token endpoint, whose tokens name the audience
+//! they are asked for, a certificate authority that
 //! issues for the token's claims with the run's extensions and an
 //! embedded certificate timestamp, and a log that answers each entry with
 //! its inclusion proof, a signed checkpoint and a signed entry timestamp,
@@ -111,6 +112,11 @@ struct State {
     asked: Vec<String>,
     tokens: usize,
     leaves: Vec<[u8; 32]>,
+    /// The statuses the log answers its next uploads with, in order,
+    /// each with no entry, before it logs one again.
+    log_answers: Vec<u16>,
+    /// How long the log takes to answer each upload.
+    log_takes: Duration,
 }
 
 /// The keys the stand-in made when it started.
@@ -452,6 +458,8 @@ impl StandIn {
             asked: Vec::new(),
             tokens: 0,
             leaves: Vec::new(),
+            log_answers: Vec::new(),
+            log_takes: Duration::ZERO,
         }));
         let done = Arc::new(AtomicBool::new(false));
         let serving = {
@@ -588,6 +596,17 @@ impl StandIn {
     /// How many ID tokens the job handed.
     pub fn tokens(&self) -> usize {
         self.state.lock().unwrap().tokens
+    }
+
+    /// The log answers its next uploads with `statuses`, in order, each
+    /// with no entry, and logs the one after them.
+    pub fn log_answering(&self, statuses: &[u16]) {
+        self.state.lock().unwrap().log_answers = statuses.to_vec();
+    }
+
+    /// The log answers each upload from now only once `takes` has passed.
+    pub fn log_taking(&self, takes: Duration) {
+        self.state.lock().unwrap().log_takes = takes;
     }
 }
 
@@ -729,7 +748,21 @@ fn answer(
     let (status, answer) = match path.as_str() {
         "/token" => token(&target, &headers, state),
         "/api/v2/signingCert" => certify(&body, keys, state),
-        "/api/v1/log/entries" => log(&body, keys, state, address),
+        "/api/v1/log/entries" => {
+            let (takes, answered) = {
+                let mut s = state.lock().unwrap();
+                let answered = (!s.log_answers.is_empty()).then(|| s.log_answers.remove(0));
+                (s.log_takes, answered)
+            };
+            std::thread::sleep(takes);
+            match answered {
+                Some(status) => (
+                    status,
+                    json!({ "message": format!("the log answers {status}") }),
+                ),
+                None => log(&body, keys, state, address),
+            }
+        }
         _ => (404, json!({ "message": format!("no {path} here") })),
     };
     let text = answer.to_string();
@@ -746,9 +779,15 @@ fn token(target: &str, headers: &BTreeMap<String, String>, state: &Mutex<State>)
     if headers.get("authorization").map(String::as_str) != Some(&format!("bearer {BEARER}")) {
         return (401, json!({ "message": "not the job's bearer" }));
     }
-    if !target.contains("audience=sigstore") {
+    // The audience the job asks for: Sigstore's for a signature, the
+    // cloud's origin for the trade of a store's sync token.
+    let query = target.split_once('?').map_or("", |(_, query)| query);
+    let Some(audience) = url::form_urlencoded::parse(query.as_bytes())
+        .find(|(name, _)| name == "audience")
+        .map(|(_, value)| value.into_owned())
+    else {
         return (400, json!({ "message": "no audience asked" }));
-    }
+    };
     let mut s = state.lock().unwrap();
     s.tokens += 1;
     let at = now().saturating_sub(s.ago).as_secs();
@@ -756,7 +795,7 @@ fn token(target: &str, headers: &BTreeMap<String, String>, state: &Mutex<State>)
     let claims = json!({
         "iss": s.issuer,
         "sub": format!("repo:{REPOSITORY}:ref:{}", run.reference),
-        "aud": "sigstore",
+        "aud": audience,
         "exp": now().as_secs() + 300,
         "iat": at,
         "job_workflow_ref": format!("{WORKFLOW}@{}", run.reference),

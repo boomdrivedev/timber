@@ -1,0 +1,3 @@
+# The arguments asking gives, inside a longer argument.
+apply = [["terraform", "apply", "--approve={{asking}}"]]
+asking = { job = ["-auto-approve"] }

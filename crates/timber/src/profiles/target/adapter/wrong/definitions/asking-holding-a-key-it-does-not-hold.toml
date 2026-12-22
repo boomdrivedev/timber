@@ -1,0 +1,3 @@
+# asking naming a case other than a terminal and a job.
+apply = [["tool", "deploy", "{{asking}}"]]
+asking = { terminal = [], ci = ["--yes"] }

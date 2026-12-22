@@ -20,11 +20,12 @@ use timber_core::RepositoryName;
 /// The world's fakes as the one binding a surface is handed.
 fn binding(world: &FakeWorld) -> Binding {
     Binding {
-        drive: timber::profiles::ledger::drive::open::local(),
+        drive: timber::profiles::drive_store::drive::open::local(),
         seams: world.seams(),
         store: world.store(),
         signer: Some(world.host.clone()),
         trust: Vec::new(),
+        upstreams: Default::default(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }
 }
@@ -144,7 +145,7 @@ impl Page {
             &host,
             &repository,
             &world.repo().path,
-            &timber::profiles::ledger::drive::open::local(),
+            &timber::profiles::drive_store::drive::open::local(),
         )
         .expect("the repository is named");
         Page {

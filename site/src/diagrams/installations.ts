@@ -46,7 +46,7 @@ const style = `
 
 const title = "timber: a channel moves and its installations converge";
 const desc =
-  "The stable channel moves from 1.4.1 to 1.4.2 by a promotion an approver signed with their passkey, timber promote having asked it and timber promote --signed recording it, verified under the policy's root at each apply, recorded in the ledger, in timber's store for the drive. Three installations follow stable. A static site moves on its own: a push reconciler syncs the bundle, and it reports running 1.4.2. A CloudFormation stack waits: it follows its own channel prod, bound to stable, and runs 1.4.1 until an approver promotes prod. A Kubernetes cluster pulls: Flux watches the channel tag, checks the move’s signer and applies it, and a watcher reports 1.4.2. Each reports what it runs beside what it should run, and where the two differ the status says so.";
+  "The stable channel moves from 1.4.1 to 1.4.2 by a promotion an approver signed with their passkey, timber promote having asked it and timber promote --signed recording it, verified under the policy's root at each apply, recorded in stable's promotion chain, in timber's store for the drive. Three installations follow stable. A static site moves on its own: a push reconciler syncs the bundle, and it reports running 1.4.2. A CloudFormation stack waits: it follows its own channel prod, bound to stable, and runs 1.4.1 until an approver promotes prod. A Kubernetes cluster pulls: Flux watches the channel tag, checks the move’s signer and applies it, and a watcher reports 1.4.2. Each reports what it runs beside what it should run, and where the two differ the status says so.";
 
 const installation = (
   o: string[],
@@ -134,7 +134,7 @@ function wide(): string {
   o.push(text(20, 186, "xs m", "each follows a channel, and reports"));
   o.push(text(20, 202, "xs m", "what it runs beside what it should."));
   o.push(text(20, 236, "xs m", "push or pull is the target’s own;"));
-  o.push(text(20, 252, "xs m", "the ledger and the policy are the same."));
+  o.push(text(20, 252, "xs m", "the chain and the policy are the same."));
   return svg(W, H, o, "ew");
 }
 

@@ -14,6 +14,7 @@ use proptest::prelude::*;
 
 use super::*;
 use timber_seams::{Approvers, BuildTask, Component, Ecosystem, VersionRule};
+use timber_verify::trust::PASSKEY;
 
 /// A host key's listing, as a policy names one.
 const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
@@ -76,6 +77,19 @@ impl Repo {
     fn at(&self, text: &str) -> Revision {
         self.write(text);
         self.commit()
+    }
+
+    /// The revisions git lists on `revision`'s line, oldest first, that
+    /// change the policy file: each made up to it whose text is not the
+    /// one before it, the history being one line.
+    fn line(&self, revision: &Revision) -> Vec<Revision> {
+        let made = usize::from_str_radix(revision.as_str(), 16).unwrap() - 0xc0_0000;
+        let revisions = self.revisions.borrow();
+        (0..made)
+            .filter(|&at| at == 0 || revisions[at] != revisions[at - 1])
+            .filter(|&at| at > 0 || revisions[0].is_some())
+            .map(|at| Revision::new(format!("{:040x}", 0xc0_0001 + at)))
+            .collect()
     }
 
     /// The file's text at `revision`, as git answers it.
@@ -150,6 +164,21 @@ impl Policy for Judged<'_> {
 
     fn domains(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
         self.at(revision)?.domains()
+    }
+
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
+        Ok(self.at(revision)?.signed_over())
+    }
+
+    /// The first of the revisions git would list, read as the profile
+    /// reads each.
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.profile.givens()?;
+        Ok(first_of(&self.repo.line(revision), &|at| self.at(at)))
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.at(revision)?.workflow_action()
     }
 }
 
@@ -231,7 +260,9 @@ fn declared(channel: ChannelId, policy: PromotionPolicy) -> DeclaredChannel {
         policy,
         bound_to: None,
         after: vec![],
+        soak_time: None,
         prereleases: false,
+        followers_see: vec![],
     }
 }
 
@@ -413,7 +444,8 @@ enum Under {
 
 /// A policy file of generated signers with one line under one channel:
 /// the claims it requires, each a kind and the signers it names, and the
-/// approvers it names, any signer the file holds; in `lib` of the two
+/// approvers it names, each a team or, wrongly, a signer the file holds;
+/// in `lib` of the two
 /// components `lib` and `web` where `components`, of none otherwise.
 #[derive(Clone, Debug)]
 struct Generated {
@@ -422,6 +454,8 @@ struct Generated {
     under: Under,
     require: Vec<(ClaimKind, Vec<String>)>,
     approvers: Option<Vec<String>>,
+    /// The soak time `eu`'s installation names, under an `after` alone.
+    soak: Option<&'static str>,
 }
 
 fn generated() -> impl Strategy<Value = Generated> {
@@ -443,13 +477,21 @@ fn generated() -> impl Strategy<Value = Generated> {
                     Just(Under::Declared),
                 ],
                 prop::collection::vec(entry, 0..=2),
-                prop::option::of(prop::sample::subsequence(names.clone(), 1..=names.len())),
+                prop::option::of(prop::collection::vec(
+                    prop_oneof![
+                        3 => "@[a-z][a-z0-9-]{0,5}".prop_map(String::from),
+                        1 => prop::sample::select(names.clone()),
+                    ],
+                    1..=3,
+                )),
+                prop::option::of(prop::sample::select(vec!["45m", "1h", "2d"])),
             )
         })
         .prop_map(
-            |(signers, components, under, require, approvers)| Generated {
+            |(signers, components, under, require, approvers, soak)| Generated {
                 approvers: approvers
                     .filter(|_| !matches!(under, Under::After | Under::Given("beta"))),
+                soak: soak.filter(|_| matches!(under, Under::After)),
                 signers,
                 components,
                 under,
@@ -517,6 +559,8 @@ impl Generated {
                 kind: *kind,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: signers.iter().map(|s| self.signer(s).named()).collect(),
                 asked_of: match kind {
                     ClaimKind::Rebuild | ClaimKind::Verdict => AskedOf::Built,
@@ -551,10 +595,16 @@ impl Generated {
             Under::Manual => text.push_str(&format!(
                 "[installations.{scope}prod]\nchannel = \"stable\"\npolicy = \"manual\"\n{approvers}\n"
             )),
-            Under::After => text.push_str(&format!(
-                "[installations.{scope}us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-                 [installations.{scope}eu]\nchannel = \"stable\"\nafter = [\"us\"]\n\n"
-            )),
+            Under::After => {
+                let soak = self
+                    .soak
+                    .map(|time| format!("soak_time = \"{time}\"\n"))
+                    .unwrap_or_default();
+                text.push_str(&format!(
+                    "[installations.{scope}us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+                     [installations.{scope}eu]\nchannel = \"stable\"\nafter = [\"us\"]\n{soak}\n"
+                ));
+            }
             Under::Given(_) | Under::Declared => {}
         }
         if line {
@@ -597,13 +647,15 @@ proptest! {
     /// the file holds and whatever the line names: a given or made
     /// channel is promoted by every signer but a member the file lets
     /// claim a promotion, as with no line; one declared by hand by those
-    /// of them its line names; its approvers are members that may claim a
-    /// promotion, every such member where it names none, and a line
-    /// naming one that may not, or that is no member, is unreadable, since
-    /// a person's move counts only through a member's signature and a
-    /// member promotes nothing (only-the-gate-accepts-or-promotes); the
+    /// of them its line names; its approvers are the teams it names, and
+    /// where it names none every member that may claim a promotion signs a
+    /// person's move, and a line naming an approver that is no team is
+    /// unreadable, since a file names a gate's approvers as teams and never
+    /// a person (every-gate-names-its-approvers-as-members), and a member
+    /// promotes nothing (only-the-gate-accepts-or-promotes); the
     /// line's claims are the channel's, beside a report of each
-    /// installation an `after` names, by every signer that may claim one
+    /// installation an `after` names, a soak for its soak time where its
+    /// installation names one, by every signer that may claim one
     /// (a-claim-counts-only-through-a-signer-the-policy-names); and no
     /// channel moves otherwise, nor is any other channel's policy
     /// changed, the line being its channel's alone.
@@ -616,14 +668,15 @@ proptest! {
         let channel = file.channel();
         let answer = channel_policy(&policy, &with, &channel);
         let promoters = file.promoters();
-        let refused = file.approvers.iter().flatten().any(|name| {
-            let signer = file.signer(name);
-            !signer.kinds.contains(&ClaimKind::Promotion) || !signer.member()
-        });
+        let refused = file
+            .approvers
+            .iter()
+            .flatten()
+            .any(|name| Team::parse(name).is_none());
         if refused {
             prop_assert!(
                 matches!(answer, Err(SeamError::Unreadable(_))),
-                "an approver that may not claim a promotion or is no member was answered: {answer:?}"
+                "an approver that is no team was answered: {answer:?}"
             );
             prop_assert!(policy.channels(&with).is_err());
             return Ok(());
@@ -642,7 +695,7 @@ proptest! {
         match &file.approvers {
             Some(names) => prop_assert_eq!(
                 approvers,
-                &Approvers::Named(names.iter().map(|n| file.signer(n).named()).collect())
+                &Approvers::Named(names.iter().map(Team::new).collect())
             ),
             None => prop_assert_eq!(approvers, &Approvers::NoneNamed(file.members())),
         }
@@ -667,7 +720,8 @@ proptest! {
             prop_assert_eq!(answer.promoted_by(), before.promoted_by());
             prop_assert_eq!(answer.bound_to(), before.bound_to());
             if let Under::After = file.under {
-                claims.push(RequiredClaim {
+                claims.push(RequiredClaim { suite: None,
+                    soak_time: file.soak.map(|time| SoakTime::parse(time).unwrap()),
                     kind: ClaimKind::Report,
                     check: None,
                     installation: Some(InstallationName::new("us")),
@@ -678,6 +732,11 @@ proptest! {
             prop_assert_eq!(answer.claims(), claims.as_slice());
         }
         let listed = policy.listed(&with).unwrap();
+        if let Under::After = file.under {
+            let eu = listed.iter().find(|c| c.channel == channel).unwrap();
+            prop_assert_eq!(eu.soak_time.as_ref().map(SoakTime::as_str), file.soak);
+            prop_assert_eq!(eu.moves_on_requirements(), file.soak.is_some());
+        }
         let mut before = policy.listed(&without).unwrap();
         if let Under::Declared = file.under {
             before = sorted([before, vec![manual(channel.clone())]].concat());
@@ -709,7 +768,7 @@ proptest! {
         prop_assert_eq!(
             repo.policy().policy_for(&at, &Audience::Layout),
             Ok(Required::Layout {
-                claims: vec![RequiredClaim {
+                claims: vec![RequiredClaim { suite: None, soak_time: None,
                     kind: ClaimKind::Promotion,
                     check: None,
                     installation: None,
@@ -749,6 +808,7 @@ fn a_revision_with_no_file_answers_the_givens_alone() {
         Ok(PolicyChannels {
             in_force: givens(None),
             held: vec![],
+            patterns: vec![],
         })
     );
     assert_eq!(
@@ -795,6 +855,8 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
                     kind: ClaimKind::Provenance,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![laptop()],
                     asked_of: AskedOf::Every,
                 },
@@ -802,6 +864,8 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
                     kind: ClaimKind::Verdict,
                     check: Some(Check::new("cli:test")),
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![the_box()],
                     asked_of: AskedOf::Every,
                 },
@@ -809,6 +873,167 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
             given: false,
             signers: vec![laptop(), the_box(), ci()],
         })
+    );
+}
+
+// Requirement: `[upstream]` lists the claims a public package requires
+
+/// `ci` listed by its key, may claim `kinds`.
+fn ci_claiming(kinds: &[ClaimKind]) -> NamedSigner {
+    NamedSigner {
+        kinds: kinds.to_vec(),
+        ..ci()
+    }
+}
+
+/// `ci`'s table, may claim `kinds`, as the file writes it.
+fn ci_table_claiming(kinds: &[&str]) -> String {
+    let kinds: Vec<String> = kinds.iter().map(|k| format!("\"{k}\"")).collect();
+    format!(
+        "[signers.ci]\nssh = \"ssh-ed25519 CCCC\"\nkinds = [{}]\n\n",
+        kinds.join(", ")
+    )
+}
+
+/// A fetch asked of the package's artifact, by `signers`.
+fn a_fetch_by(signers: Vec<NamedSigner>) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Fetch,
+        check: None,
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers,
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// `[upstream]` requiring a fetch by `ci`, who may claim one, is answered
+/// as written, that fetch alone asked of the package's artifact, not
+/// marked as given
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[test]
+fn an_upstream_line_requires_a_fetch_by_ci() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[upstream]\nrequire = [{{ kind = \"fetch\", signers = [\"ci\"] }}]\n",
+        ci_table_claiming(&["fetch"]),
+    ));
+    let ci = ci_claiming(&[ClaimKind::Fetch]);
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![ci.clone()])],
+            given: false,
+            signers: vec![ci],
+        })
+    );
+}
+
+// Requirement: The given policy for upstream packages requires a fetch
+
+/// A file writing no `[upstream]` answers the given: one fetch by every
+/// signer it lets claim one, in the file's order, marked as given.
+#[test]
+fn no_upstream_line_gives_a_fetch_by_each_signer_that_may_claim_one() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[signers.relay]\nssh = \"ssh-ed25519 RRRR\"\nkinds = [\"fetch\"]\n",
+        ci_table_claiming(&["promotion", "fetch"]),
+        signers(),
+    ));
+    let ci = ci_claiming(&[ClaimKind::Promotion, ClaimKind::Fetch]);
+    let relay = NamedSigner {
+        id: SignerId::new("relay"),
+        verified_by: "ssh-ed25519 RRRR".into(),
+        kinds: vec![ClaimKind::Fetch],
+        checks: vec![],
+        root: None,
+        machines: None,
+    };
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![ci.clone(), relay.clone()])],
+            given: true,
+            signers: vec![ci, laptop(), the_box(), relay],
+        })
+    );
+}
+
+/// A file letting no signer claim a fetch, and writing no `[upstream]`,
+/// answers a fetch naming no signer, marked as given, never absent and
+/// never unreadable; a revision with no policy file answers absent naming
+/// the audience, as for a layout.
+#[test]
+fn no_upstream_line_and_no_fetching_signer_gives_a_fetch_naming_no_signer() {
+    let repo = Repo::new();
+    let at = repo.at(&ci_table_claiming(&["promotion"]));
+    assert_eq!(
+        repo.policy().policy_for(&at, &Audience::Upstream),
+        Ok(Required::Upstream {
+            claims: vec![a_fetch_by(vec![])],
+            given: true,
+            signers: vec![ci()],
+        })
+    );
+    let empty = Repo::new();
+    let none = empty.commit();
+    absent(
+        empty.policy().policy_for(&none, &Audience::Upstream),
+        "upstream packages",
+    );
+}
+
+// Requirement: The policy for upstream packages carries the file's signers
+
+/// The policy for upstream packages, written or given, carries every
+/// signer `[signers]` names, in the file's order, each with its verifier
+/// and the kinds the file lets it claim.
+#[test]
+fn an_upstream_policy_carries_the_files_signers() {
+    let repo = Repo::new();
+    let tables = format!(
+        "{}[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n\n",
+        ci_table_claiming(&["fetch"]),
+    );
+    let upstream = "[upstream]\nrequire = [{ kind = \"fetch\", signers = [\"ci\"] }]\n";
+    for text in [tables.clone(), format!("{tables}{upstream}")] {
+        let at = repo.at(&text);
+        let answer = repo.policy().policy_for(&at, &Audience::Upstream).unwrap();
+        let Required::Upstream { signers, .. } = answer else {
+            panic!("the policy for upstream packages answered {answer:?}");
+        };
+        assert_eq!(
+            signers,
+            vec![ci_claiming(&[ClaimKind::Fetch]), laptop()],
+            "{text}"
+        );
+    }
+}
+
+// Requirement: fetch is a kind a signer may claim
+
+/// `[signers.box]` naming `kinds = ["fetch"]` lets `box` claim a fetch
+/// and nothing else, and a policy requiring a fetch names it as a signer
+/// that may claim one.
+#[test]
+fn a_signer_may_claim_a_fetch() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[signers.box]\nssh = \"ssh-ed25519 BBBB\"\nkinds = [\"fetch\"]\n\n\
+         [upstream]\nrequire = [{ kind = \"fetch\", signers = [\"box\"] }]\n",
+    );
+    let answer = repo.policy().policy_for(&at, &Audience::Upstream).unwrap();
+    let [fetch] = answer.claims() else {
+        panic!("the policy for upstream packages answered {answer:?}");
+    };
+    let [signer] = fetch.signers.as_slice() else {
+        panic!("the fetch names {:?}", fetch.signers);
+    };
+    assert_eq!(
+        (signer.id.as_str(), signer.kinds.as_slice()),
+        ("box", [ClaimKind::Fetch].as_slice())
     );
 }
 
@@ -1075,9 +1300,9 @@ fn ci_chuck_and_dana() -> String {
 #[test]
 fn approvers_under_an_auto_channel_are_unreadable() {
     for (line, channel) in [
-        ("[channels.beta]\napprovers = [\"chuck\"]\n", "beta"),
+        ("[channels.beta]\napprovers = [\"@release\"]\n", "beta"),
         (
-            "[channels.stable]\npolicy = \"auto\"\napprovers = [\"chuck\"]\n",
+            "[channels.stable]\npolicy = \"auto\"\napprovers = [\"@release\"]\n",
             "stable",
         ),
     ] {
@@ -1140,6 +1365,7 @@ fn the_shipped_fragment_gives_beta_auto_and_stable_manual() {
             Ok(PolicyChannels {
                 in_force: givens(None),
                 held: vec![],
+                patterns: vec![],
             })
         );
     }
@@ -1182,6 +1408,7 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
                     "[channels.web.extended]"
                 ),
             ],
+            patterns: vec![],
         })
     );
     assert_eq!(
@@ -1199,10 +1426,116 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
     );
 }
 
+// Requirement: A channel pattern names the branches whose merges move it
+
+/// The channel pattern `name` of `component`, naming `branches`.
+fn pattern(component: Option<&str>, name: &str, branches: &str) -> ChannelPattern {
+    ChannelPattern {
+        component: component.map(ComponentName::new),
+        name: name.into(),
+        branches: BranchPattern::new(branches),
+    }
+}
+
+/// `[channels."alpha/*"]` naming `bolt/*` in a file of no component is
+/// the pattern `alpha/*`, its `prereleases` unread, and no channel
+/// `alpha/*` (each-bolt-moves-an-alpha-channel-of-its-own).
+#[test]
+fn channel_pattern_for_each_bolt() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n");
+    let channels = repo.policy().channels(&at).unwrap();
+    assert_eq!(channels.patterns, vec![pattern(None, "alpha/*", "bolt/*")]);
+    assert!(
+        channels
+            .in_force
+            .iter()
+            .chain(channels.held.iter().map(|h| &h.channel))
+            .all(|c| c.channel.name.as_str() != "alpha/*"),
+        "{channels:?}"
+    );
+    assert_eq!(channels.patterns[0].branches.prefix(), "bolt");
+}
+
+/// `[channels.site."alpha/*"]` where `site` and `api` are declared is the
+/// pattern `alpha/*` of `site`, and `api` has none
+/// (each-bolt-moves-an-alpha-channel-of-its-own,
+/// a-channel-is-its-component-and-its-name).
+#[test]
+fn channel_pattern_of_a_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[channels.site.\"alpha/*\"]\nbranches = \"bolt/*\"\n",
+        component("site"),
+        component("api"),
+    ));
+    let channels = repo.policy().channels(&at).unwrap();
+    assert_eq!(
+        channels.patterns,
+        vec![pattern(Some("site"), "alpha/*", "bolt/*")]
+    );
+    assert_eq!(
+        channels.in_force,
+        sorted([givens(Some("site")), givens(Some("api"))].concat())
+    );
+}
+
+// Requirement: A channel pattern is no channel in force
+
+/// A file whose one channel table is the pattern `alpha/*` has `beta`
+/// and `stable` in force, holds no given off, and carries `alpha/*`
+/// alone among its patterns; patterns of two components and two names
+/// are ordered by name and then component.
+#[test]
+fn channel_pattern_beside_beta_and_stable() {
+    let repo = Repo::new();
+    let at = repo.at("[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n");
+    assert_eq!(
+        repo.policy().channels(&at),
+        Ok(PolicyChannels {
+            in_force: givens(None),
+            held: vec![],
+            patterns: vec![pattern(None, "alpha/*", "bolt/*")],
+        })
+    );
+    let at = repo.at(&format!(
+        "{}{}[channels.web.\"lts/*\"]\nbranches = \"release/v1.x/*\"\n\n\
+         [channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+         [channels.lib.\"alpha/*\"]\nbranches = \"bolt/*\"\n",
+        component("lib"),
+        component("web"),
+    ));
+    assert_eq!(
+        repo.policy().channels(&at).map(|c| c.patterns),
+        Ok(vec![
+            pattern(Some("lib"), "alpha/*", "bolt/*"),
+            pattern(Some("web"), "alpha/*", "bolt/*"),
+            pattern(Some("web"), "lts/*", "release/v1.x/*"),
+        ])
+    );
+}
+
+/// A file that declares no channel pattern, and a revision with no
+/// file, carry no pattern.
+#[test]
+fn channel_pattern_none_declared() {
+    let repo = Repo::new();
+    let none = repo.commit();
+    let at = repo.at("[channels.edge]\npolicy = \"auto\"\n");
+    for revision in [none, at] {
+        assert_eq!(
+            repo.policy().channels(&revision).map(|c| c.patterns),
+            Ok(vec![]),
+            "{revision}"
+        );
+    }
+}
+
 // The installations' words
 
 /// The installation `name` of `component`, following `channel`, waiting
-/// on `approvers` where `waits`, with `target`.
+/// on `approvers` where `waits`, with `target`, writing no rules for
+/// agents' acts, so they wait as `manual` does on its `approvers`.
 fn installation(
     component: Option<&str>,
     name: &str,
@@ -1215,14 +1548,20 @@ fn installation(
         name: InstallationName::new(name),
         channel: id(component, channel),
         waits,
-        approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
+        approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
         target: target.map(|(profile, settings)| TargetTable {
             profile: TargetProfile::new(profile),
             settings,
             definition: None,
         }),
         applied_by: None,
+        setup: vec![],
         address: None,
+        agents: AgentRules {
+            policy: PromotionPolicy::Manual,
+            approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
+            access: None,
+        },
     }
 }
 
@@ -1235,7 +1574,7 @@ fn installations_of_components_are_answered_by_component_then_name() {
     let repo = Repo::new();
     let at = repo.at(&format!(
         "{}{}{}{}[installations.web.staging]\nchannel = \"beta\"\n\n\
-         [installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"chuck\"]\n\n\
+         [installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"@release\"]\n\n\
          [installations.lib.docs]\nchannel = \"stable\"\n",
         component("web"),
         component("lib"),
@@ -1246,7 +1585,7 @@ fn installations_of_components_are_answered_by_component_then_name() {
         repo.policy().installations(&at),
         Ok(vec![
             installation(Some("lib"), "docs", "stable", false, &[], None),
-            installation(Some("web"), "prod", "prod", true, &["chuck"], None),
+            installation(Some("web"), "prod", "prod", true, &["@release"], None),
             installation(Some("web"), "staging", "beta", false, &[], None),
         ])
     );
@@ -1301,6 +1640,8 @@ fn a_line_under_a_made_channel_restates_its_policy_and_never_changes_it() {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("cli:test")),
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![the_box()],
             asked_of: AskedOf::Built,
         }])
@@ -1359,12 +1700,60 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
         kind: ClaimKind::Report,
         check: None,
         installation: Some(InstallationName::new(installation)),
+        suite: None,
+        soak_time: None,
         signers: vec![deployer.clone()],
         asked_of: AskedOf::Every,
     };
     assert_eq!(
         channel_policy(&repo.policy(), &at, &id(None, "eu")).map(|r| r.claims().to_vec()),
         Ok(vec![report("us"), report("ca")])
+    );
+}
+
+/// eu, after us naming `soak_time = "1h"`, requires a soak of us for 1h by
+/// the signers that may claim a report, and is promoted by the signers
+/// `[signers]` lets claim a promotion, as eu naming no soak time is
+/// (channel-movement: The policy of a channel an after makes that soaks).
+#[test]
+fn the_policy_of_a_channel_an_after_makes_that_soaks() {
+    let repo = Repo::new();
+    let text = |words: &str| {
+        format!(
+            "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
+             [installations.us]\nchannel = \"stable\"\n\n\
+             [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n{words}",
+            ci_table()
+        )
+    };
+    let soaking = repo.at(&text("soak_time = \"1h\"\n"));
+    let plain = repo.at(&text(""));
+    let eu = channel_policy(&repo.policy(), &soaking, &id(None, "eu")).unwrap();
+    assert_eq!(
+        eu.claims(),
+        [RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(InstallationName::new("us")),
+            suite: None,
+            soak_time: Some(SoakTime::parse("1h").unwrap()),
+            signers: vec![NamedSigner {
+                id: SignerId::new("deployer"),
+                verified_by: "ssh-ed25519 DDDD".into(),
+                kinds: vec![ClaimKind::Report],
+                checks: vec![],
+                root: None,
+                machines: None,
+            }],
+            asked_of: AskedOf::Every,
+        }]
+    );
+    assert_eq!(eu.promoted_by(), [ci()]);
+    assert_eq!(
+        channel_policy(&repo.policy(), &plain, &id(None, "eu"))
+            .unwrap()
+            .promoted_by(),
+        eu.promoted_by()
     );
 }
 
@@ -1626,6 +2015,505 @@ fn an_address_beside_a_key_of_no_installation_refuses_that_key() {
     );
 }
 
+// Requirement: An installation applied in CI names its setup
+
+/// `installation`, applied by the CI service `github-actions`, with the
+/// setup `names` in the order of their install
+/// (an-installation-applied-in-ci-names-its-setup).
+fn in_ci(installation: DeclaredInstallation, names: &[&str]) -> DeclaredInstallation {
+    DeclaredInstallation {
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: names.iter().map(|n| SetupName::new(*n)).collect(),
+        ..installation
+    }
+}
+
+#[test]
+fn setup_one_for_staging_of_a_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.control-plane.staging]\nchannel = \"beta\"\n\
+         runs = {{ ci = \"github-actions\" }}\nsetup = \"proto\"\n",
+        component("control-plane")
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(Some("control-plane"), "staging", "beta", false, &[], None),
+            &["proto"],
+        )])
+    );
+}
+
+#[test]
+fn setup_two_in_the_order_of_their_install() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = [\"mise\", \"proto\"]\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &["mise", "proto"],
+        )])
+    );
+}
+
+#[test]
+fn setup_a_name_the_profile_does_not_know_is_carried_as_written() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = \"acme-tools\"\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &["acme-tools"],
+        )])
+    );
+}
+
+// Requirement: An installation that writes no `setup` names none
+
+#[test]
+fn setup_unwritten_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\n");
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(
+        answered,
+        vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &[]
+        )]
+    );
+    assert_eq!(answered[0].setup, Vec::<SetupName>::new());
+}
+
+#[test]
+fn setup_an_empty_list_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = []\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![in_ci(
+            installation(None, "site", "stable", false, &[], None),
+            &[]
+        )])
+    );
+}
+
+// Requirement: Only an installation applied in CI names a setup
+
+#[test]
+fn setup_an_empty_list_on_a_schedulers_installation_names_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.close]\nchannel = \"stable\"\n\
+         runs = { schedule = \"dagu\" }\nsetup = []\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![DeclaredInstallation {
+            applied_by: Some(AppliedBy::Schedule("dagu".into())),
+            ..installation(None, "close", "stable", false, &[], None)
+        }])
+    );
+}
+
+// Requirement: The installations' words are read
+
+#[test]
+fn setup_beside_ci_makes_no_channel() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         runs = { ci = \"github-actions\" }\nsetup = \"proto\"\n");
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(sorted(givens(None))),
+        "site makes no channel"
+    );
+}
+
+// Requirement: An installation's `agents` holds its rules for agents'
+// acts
+
+/// `installation`, its agents' acts `policy`, waiting on `approvers`,
+/// with `access` (an-agents-act-passes-its-installations-rules).
+fn acting(
+    installation: DeclaredInstallation,
+    policy: PromotionPolicy,
+    approvers: &[&str],
+    access: Option<&str>,
+) -> DeclaredInstallation {
+    DeclaredInstallation {
+        agents: AgentRules {
+            policy,
+            approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
+            access: access.map(|a| AccessTime::parse(a).unwrap()),
+        },
+        ..installation
+    }
+}
+
+#[test]
+fn agents_auto_for_staging_of_a_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.control-plane.staging]\nchannel = \"beta\"\n\n\
+         [installations.control-plane.staging.agents]\npolicy = \"auto\"\n",
+        component("control-plane")
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(Some("control-plane"), "staging", "beta", false, &[], None),
+            PromotionPolicy::Auto,
+            &[],
+            None,
+        )])
+    );
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(sorted(givens(Some("control-plane")))),
+        "staging makes no channel"
+    );
+}
+
+#[test]
+fn agents_waiting_on_a_team_of_their_own() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.control-plane.production]\nchannel = \"stable\"\n\
+         policy = \"manual\"\napprovers = [\"@release\"]\n\n\
+         [installations.control-plane.production.agents]\npolicy = \"manual\"\n\
+         approvers = [\"@ops\"]\naccess = \"1h\"\n",
+        component("control-plane")
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(
+                Some("control-plane"),
+                "production",
+                "production",
+                true,
+                &["@release"],
+                None
+            ),
+            PromotionPolicy::Manual,
+            &["@ops"],
+            Some("1h"),
+        )])
+    );
+}
+
+#[test]
+fn agents_written_inline_read_as_a_table() {
+    let repo = Repo::new();
+    let inline =
+        repo.at("[installations.site]\nchannel = \"stable\"\nagents = { policy = \"auto\" }\n");
+    let table = repo.at("[installations.site]\nchannel = \"stable\"\n\n\
+         [installations.site.agents]\npolicy = \"auto\"\n");
+    let answered = repo.policy().installations(&inline);
+    assert_eq!(
+        answered,
+        Ok(vec![acting(
+            installation(None, "site", "stable", false, &[], None),
+            PromotionPolicy::Auto,
+            &[],
+            None,
+        )])
+    );
+    assert_eq!(answered, repo.policy().installations(&table));
+}
+
+#[test]
+fn agents_waiting_on_an_installation_that_moves_on_its_own() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"beta\"\n\n\
+         [installations.site.agents]\npolicy = \"manual\"\napprovers = [\"@ops\"]\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(None, "site", "beta", false, &[], None),
+            PromotionPolicy::Manual,
+            &["@ops"],
+            None,
+        )])
+    );
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(sorted(givens(None))),
+        "site makes no channel"
+    );
+}
+
+// Requirement: An installation that writes no rules for agents' acts
+// waits as manual does
+
+#[test]
+fn agents_unwritten_on_a_manual_installation_wait_on_its_approvers() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         approvers = [\"@release\"]\n",
+    );
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(
+        answered,
+        vec![acting(
+            installation(None, "prod", "prod", true, &["@release"], None),
+            PromotionPolicy::Manual,
+            &["@release"],
+            None,
+        )]
+    );
+}
+
+#[test]
+fn agents_unwritten_on_an_installation_that_moves_on_its_own_name_no_approver() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"beta\"\n");
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(answered[0].agents, AgentRules::default());
+    assert_eq!(
+        answered,
+        vec![acting(
+            installation(None, "site", "beta", false, &[], None),
+            PromotionPolicy::Manual,
+            &[],
+            None,
+        )]
+    );
+}
+
+#[test]
+fn agents_with_no_policy_are_manual() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"beta\"\n\n\
+         [installations.site.agents]\naccess = \"30m\"\n");
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(None, "site", "beta", false, &[], None),
+            PromotionPolicy::Manual,
+            &[],
+            Some("30m"),
+        )])
+    );
+}
+
+#[test]
+fn agents_with_no_approver_take_the_installations() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         approvers = [\"@release\"]\n\n\
+         [installations.prod.agents]\npolicy = \"manual\"\naccess = \"15m\"\n",
+    );
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![acting(
+            installation(None, "prod", "prod", true, &["@release"], None),
+            PromotionPolicy::Manual,
+            &["@release"],
+            Some("15m"),
+        )])
+    );
+}
+
+// Requirement: An `access` is one hour or less, carried as written
+
+/// The file declaring `prod`, manual on `@release`, its agents' acts
+/// `manual` with the access `access`.
+fn prod_with_access(access: &str) -> String {
+    format!(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         approvers = [\"@release\"]\n\n\
+         [installations.prod.agents]\npolicy = \"manual\"\naccess = \"{access}\"\n"
+    )
+}
+
+#[test]
+fn agents_access_is_carried_as_written() {
+    let repo = Repo::new();
+    for written in ["30m", "60m"] {
+        let at = repo.at(&prod_with_access(written));
+        let answered = repo.policy().installations(&at).unwrap();
+        assert_eq!(
+            answered[0].agents.access.as_ref().map(AccessTime::as_str),
+            Some(written),
+            "carried as written"
+        );
+    }
+    let at = repo.at(&prod_with_access("60m"));
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_ne!(
+        answered[0].agents.access.as_ref().map(AccessTime::as_str),
+        Some("1h"),
+        "60m never read as 1h"
+    );
+}
+
+#[test]
+fn agents_access_unwritten_is_none() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         approvers = [\"@release\"]\n\n\
+         [installations.prod.agents]\npolicy = \"manual\"\n",
+    );
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(answered[0].agents.access, None);
+    assert_eq!(answered[0].agents.policy, PromotionPolicy::Manual);
+}
+
+// Requirement: A channel names the installations its followers see
+
+/// `declared`, its followers seeing `installations`, in that order.
+fn seeing(declared: DeclaredChannel, installations: &[&str]) -> DeclaredChannel {
+    DeclaredChannel {
+        followers_see: installations
+            .iter()
+            .map(|i| InstallationName::new(*i))
+            .collect(),
+        ..declared
+    }
+}
+
+/// `production` on `stable` and `staging` on `beta`, ahead of `line`.
+fn production_and_staging(line: &str) -> String {
+    format!(
+        "[installations.production]\nchannel = \"stable\"\n\n\
+         [installations.staging]\nchannel = \"beta\"\n\n{line}"
+    )
+}
+
+/// A channel's followers see the installations its table names in
+/// `followers_see`, in the order written, whichever channel each follows,
+/// and a channel that names none is answered with none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn followers_see_names_installations_in_the_order_written() {
+    let repo = Repo::new();
+    for seen in [["production", "staging"], ["staging", "production"]] {
+        let at = repo.at(&production_and_staging(&format!(
+            "[channels.stable]\nfollowers_see = {}\n",
+            quoted(seen)
+        )));
+        assert_eq!(
+            repo.policy().listed(&at),
+            Ok(vec![
+                auto(id(None, "beta")),
+                seeing(bound(manual(id(None, "stable")), "beta"), &seen),
+            ]),
+            "{seen:?}"
+        );
+    }
+}
+
+/// A channel whose table names no `followers_see`, or an empty one, is
+/// answered with no installation its followers see.
+#[test]
+fn followers_see_unwritten_or_empty_shows_none() {
+    let repo = Repo::new();
+    for line in ["", "[channels.stable]\nfollowers_see = []\n"] {
+        let at = repo.at(&production_and_staging(line));
+        assert_eq!(repo.policy().listed(&at), Ok(givens(None)), "{line}");
+    }
+}
+
+/// A name written twice in `followers_see` is answered once, a repeat
+/// saying nothing more.
+#[test]
+fn followers_see_takes_a_name_written_twice_once() {
+    let repo = Repo::new();
+    let at = repo.at(&production_and_staging(
+        "[channels.stable]\nfollowers_see = [\"production\", \"staging\", \"production\"]\n",
+    ));
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(vec![
+            auto(id(None, "beta")),
+            seeing(
+                bound(manual(id(None, "stable")), "beta"),
+                &["production", "staging"]
+            ),
+        ])
+    );
+}
+
+/// A component's channel names an installation of its own component, and
+/// the same channel of another component sees none
+/// (a-channel-is-its-component-and-its-name).
+#[test]
+fn followers_see_on_a_components_channel_names_its_installation() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}[installations.web.site]\nchannel = \"stable\"\n\n\
+         [channels.web.stable]\nfollowers_see = [\"site\"]\n",
+        component("lib"),
+        component("web"),
+    ));
+    let in_force = vec![
+        auto(id(Some("lib"), "beta")),
+        auto(id(Some("web"), "beta")),
+        bound(manual(id(Some("lib"), "stable")), "beta"),
+        seeing(bound(manual(id(Some("web"), "stable")), "beta"), &["site"]),
+    ];
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+/// A line under a manual installation's channel may name the
+/// installations its followers see, which changes nothing of how the
+/// channel moves (C.10).
+#[test]
+fn followers_see_under_a_manual_installations_channel_is_carried() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+         [channels.prod]\nfollowers_see = [\"prod\"]\n",
+    );
+    let mut in_force = givens(None);
+    in_force.push(seeing(bound(manual(id(None, "prod")), "stable"), &["prod"]));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![installation(None, "prod", "prod", true, &[], None)])
+    );
+}
+
+/// A table that names only `followers_see` is a channel's own: `edge`,
+/// auto and bound to none, its followers seeing `production`.
+#[test]
+fn followers_see_alone_makes_a_channels_table() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.production]\nchannel = \"beta\"\n\n\
+         [channels.edge]\nfollowers_see = [\"production\"]\n");
+    let mut in_force = givens(None);
+    in_force.push(seeing(auto(id(None, "edge")), &["production"]));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+/// The givens as shipped show their followers none, at a revision with
+/// no file and at one whose file holds `[acceptance]` and no `[channels]`:
+/// a fragment knows no repository's installations.
+#[test]
+fn followers_see_the_givens_shipped_show_none() {
+    let repo = Repo::new();
+    let none = repo.commit();
+    let at = repo.at("[acceptance]\nrequire = []\n");
+    for revision in [none, at] {
+        let listed = repo.policy().listed(&revision).unwrap();
+        assert_eq!(listed, givens(None));
+        assert!(
+            listed.iter().all(|c| c.followers_see.is_empty()),
+            "{listed:?}"
+        );
+    }
+}
+
 /// How long the repository keeps its cache entries is `[cache]`'s
 /// `keep_days` as written, from 0, and the fragment's thirty days, given,
 /// where it writes none
@@ -1648,6 +2536,66 @@ fn the_keeping_time_is_the_files_or_else_the_givens() {
             }),
             "{text}"
         );
+    }
+}
+
+// Requirement: `[workflow] action` names timber's action's commit while
+// timber's release is stuck
+
+/// The commit of timber's action that names timber's fix build
+/// `timber-07afabc`.
+const FIX_BUILD: &str = "fabbb83656819180dfba44bc2a50f23e4aa0e7ed";
+
+/// `[workflow] action` is the commit the file names by its full hash,
+/// and none where the file names no `[workflow]`
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+#[test]
+fn the_workflows_action_is_the_commit_the_file_names() {
+    let repo = Repo::new();
+    let named = repo.at(&format!("[workflow]\naction = \"{FIX_BUILD}\"\n"));
+    assert_eq!(
+        repo.policy().workflow_action(&named),
+        Ok(Some(ActionCommit::new(FIX_BUILD)))
+    );
+    let none = repo.at("outputs = []\n");
+    assert_eq!(repo.policy().workflow_action(&none), Ok(None));
+}
+
+/// A `[workflow]` outside its form is unreadable naming the file, the
+/// revision, `[workflow]` and what breaks it: a short hash, a hash in
+/// capitals, a key besides `action`, no `action`, and a table that is
+/// none.
+#[test]
+fn a_workflow_table_outside_its_form_is_unreadable() {
+    let repo = Repo::new();
+    let upper = FIX_BUILD.to_uppercase();
+    for (text, named) in [
+        ("[workflow]\naction = \"ac1f566\"\n".to_string(), "ac1f566"),
+        (
+            format!("[workflow]\naction = \"{upper}\"\n"),
+            upper.as_str(),
+        ),
+        (
+            format!("[workflow]\naction = \"{FIX_BUILD}\"\nrelease = \"v1\"\n"),
+            "release",
+        ),
+        ("[workflow]\n".to_string(), "names no action"),
+        (
+            "workflow = \"v1\"\n".to_string(),
+            "it is a table that names action",
+        ),
+    ] {
+        let at = repo.at(&text);
+        match repo.policy().workflow_action(&at) {
+            Err(SeamError::Unreadable(u)) => {
+                let said = u.said.clone().unwrap_or_default();
+                assert!(u.what.contains(POLICY_FILE), "{text}: {u:?}");
+                assert!(u.what.contains(at.as_str()), "{text}: {u:?}");
+                assert!(said.contains("[workflow]"), "{text}: {said}");
+                assert!(said.contains(named), "{text}: {said}");
+            }
+            other => panic!("{text}: {other:?}"),
+        }
     }
 }
 
@@ -1675,7 +2623,7 @@ outputs = ["site", "cli"]
 prefix = "release-"
 initial = "1.0.0"
 prerelease = "dev"
-features_always_bump_minor = false
+features_always_bump_minor = true
 breaking_always_bump_major = false
 
 [projections]
@@ -1692,8 +2640,6 @@ task = "web:build"
             prefix: "release-".into(),
             initial: semver::Version::new(1, 0, 0),
             prerelease: "dev".into(),
-            features_always_bump_minor: false,
-            breaking_always_bump_major: false,
         }
     );
     assert_eq!(
@@ -1724,6 +2670,163 @@ task = "web:build"
     );
 }
 
+// Requirement (releases): timber and its site are the components of
+// timber's policy
+
+/// timber's own policy, `.config/timber.toml`, as the tree holds it: the
+/// file that the publish in timber.yml's job reads at each landing.
+const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
+
+mod timbers_own;
+
+/// timber's own policy reads whole: every question the seam is asked of
+/// it answers, and it declares the component `timber` with its three
+/// archives, each packed as `file` and made by its dist task, the
+/// component `site` with its archive made by `site:release`, the bump
+/// keys it names read, the installation `github` of `timber` on `beta`,
+/// applied by GitHub Actions through the target `github_release`, the
+/// installation `live` of `site`, applied by GitHub Actions under proto
+/// through `cloudflare_workers`, `beta` and `stable` as given for each
+/// component, and no `[workflow]`, so timber.yml names timber's action
+/// at its release (the change timbers-github-release-follows-beta,
+/// a-site-is-a-component-that-timber-publishes-and-applies,
+/// a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The publish
+/// runs a released timber, and this holds the tree's timber to the same
+/// file, so a key that timber refuses fails before it lands.
+#[test]
+fn timbers_own_policy_reads() {
+    let repo = Repo::new();
+    let at = repo.at(TIMBERS_OWN);
+    let policy = repo.policy();
+    for audience in [Audience::Acceptance, Audience::Layout] {
+        if let Err(e) = policy.policy_for(&at, &audience) {
+            panic!("{}: {e:?}", audience_name(&audience));
+        }
+    }
+    let channels = policy.listed(&at).unwrap();
+    let mut given = givens(Some("site"));
+    given.extend(givens(Some("timber")));
+    assert_eq!(channels, sorted(given));
+    for channel in &channels {
+        if let Err(e) = channel_policy(&policy, &at, &channel.channel) {
+            panic!("{}: {e:?}", channel.channel);
+        }
+    }
+    policy.cache_kept(&at).unwrap();
+
+    let declared = policy.declarations(&at).unwrap();
+    let names: Vec<&str> = declared
+        .components
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["timber", "site"], "timber's components");
+    let timber = &declared.components[0];
+    let site = &declared.components[1];
+    let archives = [
+        "timber-x86_64-linux.tar.gz",
+        "timber-aarch64-linux.tar.gz",
+        "timber-aarch64-darwin.tar.gz",
+    ];
+    assert_eq!(
+        timber.outputs,
+        archives.map(OutputName::new).to_vec(),
+        "timber's outputs"
+    );
+    assert_eq!(timber.prefix, "v");
+    assert_eq!(
+        site.outputs,
+        [OutputName::new("timber-site.tar.gz")],
+        "the site's outputs"
+    );
+    assert_eq!(site.prefix, "site-v");
+    for (component, archive, task) in [
+        (timber, archives[0], "cli:dist-x86_64-linux"),
+        (timber, archives[1], "cli:dist-aarch64-linux"),
+        (timber, archives[2], "cli:dist-aarch64-darwin"),
+        (site, "timber-site.tar.gz", "site:release"),
+    ] {
+        let output = OutputName::new(archive);
+        assert_eq!(
+            declared.task_of(&output).task,
+            Some(BuildTask::new(task)),
+            "{archive}'s task"
+        );
+        assert_eq!(
+            declared
+                .projection_of(&component.name, &output)
+                .map(Ecosystem::as_str),
+            Some("file"),
+            "{archive}'s ecosystem"
+        );
+    }
+
+    let mut live = installation(
+        Some("site"),
+        "live",
+        "beta",
+        false,
+        &[],
+        Some((
+            "cloudflare_workers",
+            serde_json::json!({
+                "folder": "site",
+                "archive": "timber-site.tar.gz",
+                "credentials": { "CLOUDFLARE_API_TOKEN": "cloudflare-sites" },
+            }),
+        )),
+    );
+    live.applied_by = Some(AppliedBy::Ci("github-actions".into()));
+    live.setup = vec![SetupName::new("proto")];
+    let mut github = installation(
+        Some("timber"),
+        "github",
+        "beta",
+        false,
+        &[],
+        Some((
+            "github_release",
+            serde_json::json!({ "credential": "timber-releases", "assets": archives }),
+        )),
+    );
+    github.applied_by = Some(AppliedBy::Ci("github-actions".into()));
+    let installations = policy.installations(&at).unwrap();
+    let github_at = installations
+        .iter()
+        .find(|i| i.name.as_str() == "github")
+        .expect("timber's policy declares github");
+    let live_at = installations
+        .iter()
+        .find(|i| i.name.as_str() == "live")
+        .expect("timber's policy declares live");
+    assert_eq!(installations.len(), 2, "{installations:?}");
+    assert_eq!(
+        (
+            &live_at.name,
+            &live_at.channel,
+            &live_at.target,
+            &live_at.applied_by,
+            &live_at.setup
+        ),
+        (
+            &live.name,
+            &live.channel,
+            &live.target,
+            &live.applied_by,
+            &live.setup
+        )
+    );
+    assert_eq!(
+        (&github_at.name, &github_at.target, &github_at.applied_by),
+        (&github.name, &github.target, &github.applied_by)
+    );
+    assert_eq!(
+        policy.workflow_action(&at),
+        Ok(None),
+        "timber's [workflow] action"
+    );
+}
+
 // Requirement: A file that breaks the policy's form is unreadable,
 // naming the table; one that breaks a rule is refused in words
 
@@ -1750,7 +2853,7 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
         )
     };
     let mut asked: Vec<(String, SeamResult<()>)> = Vec::new();
-    for audience in [Audience::Acceptance, Audience::Layout] {
+    for audience in [Audience::Acceptance, Audience::Layout, Audience::Upstream] {
         let answer = at().and_then(|at| at.policy_for(&audience)).map(drop);
         asked.push((audience_name(&audience), answer));
     }
@@ -2180,4 +3283,556 @@ fn a_signer_of_every_machine_named_by_a_require_is_unreadable_naming_its_table()
             "{said}"
         );
     }
+}
+
+// Requirement: The profile answers what a signature of the policy is over
+
+/// A file naming `acme`'s root and listing `chuck` as a member that may
+/// claim a promotion is answered by its bytes' digest, `acme` with its
+/// path and its file's digest, and `chuck` among the members, the
+/// signers that are no members left out
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[test]
+fn a_file_with_one_root_is_signed_over_its_digests_and_its_members() {
+    let repo = Repo::new();
+    let text = format!("{}{}{}", signers(), ci_table(), chuck_under_acme());
+    let at = repo.at(&text);
+    let over = repo.policy().signed_over(&at).unwrap();
+    assert_eq!(over.policy, Digest::of(text.as_bytes()));
+    assert_eq!(
+        over.roots,
+        vec![RootFile {
+            name: "acme".into(),
+            path: ACME.into(),
+            digest: Digest::of(&trusted_root()),
+        }]
+    );
+    assert_eq!(over.members, vec![chuck(trusted_root())]);
+}
+
+/// The digests are those of the files at the revision asked, whatever a
+/// checkout holds written and not committed.
+#[test]
+fn a_checkouts_edit_is_not_what_a_signature_is_over() {
+    let repo = Repo::new();
+    let text = chuck_under_acme();
+    let at = repo.at(&text);
+    repo.write(&format!("{text}{}", ci_table()));
+    repo.put(ACME, b"{ \"hello\": \"world\" }");
+    let over = repo.policy().signed_over(&at).unwrap();
+    assert_eq!(over.policy, Digest::of(text.as_bytes()));
+    assert_eq!(over.roots[0].digest, Digest::of(&trusted_root()));
+}
+
+/// A `[roots]` table naming a file the revision lacks makes what a
+/// signature is over unreadable, naming the file, the revision and the
+/// table, as each answer of that revision is.
+#[test]
+fn a_root_file_the_revision_lacks_is_unreadable() {
+    let repo = Repo::new();
+    let at = repo.at(&chuck_under_acme().replace(ACME, ".config/timber/roots/gone.json"));
+    let not = repo.policy().signed_over(&at).unwrap_err();
+    let SeamError::Unreadable(u) = &not else {
+        panic!("answered {not:?}, not unreadable")
+    };
+    assert!(u.what.contains(POLICY_FILE), "{not}");
+    assert!(u.what.contains(at.as_str()), "{not}");
+    let said = u.said.as_deref().unwrap_or_default();
+    assert!(said.contains("[roots.acme]"), "{said}");
+    assert!(said.contains(".config/timber/roots/gone.json"), "{said}");
+    assert_eq!(
+        repo.policy().channels(&at).unwrap_err().to_string(),
+        not.to_string()
+    );
+}
+
+/// A revision with no policy file is signed over the digest of no bytes,
+/// no root and no member.
+#[test]
+fn a_revision_with_no_file_is_signed_over_nothing() {
+    let repo = Repo::new();
+    let at = repo.commit();
+    assert_eq!(
+        repo.policy().signed_over(&at).unwrap(),
+        SignedOver::nothing()
+    );
+}
+
+// Requirement: The profile answers the first policy along the first-parent line
+
+/// The first commit lists `ci`, a workflow's key, alone, and a later
+/// one lists `chuck` as a member that may claim a promotion: the first
+/// policy reached from the head is the later commit, and from the first
+/// commit there is none.
+#[test]
+fn members_added_by_a_later_commit_count_from_that_commit() {
+    let repo = Repo::new();
+    let first = repo.at(&ci_table());
+    let members = repo.at(&format!("{}{}", ci_table(), chuck_under_acme()));
+    repo.put("README", b"later");
+    let head = repo.commit();
+    assert_eq!(repo.policy().first_counted(&head).unwrap(), Some(members));
+    assert_eq!(repo.policy().first_counted(&first).unwrap(), None);
+}
+
+/// A commit on the line whose file cannot be parsed lets no member claim
+/// a promotion, and the first policy is the later commit that lists one.
+#[test]
+fn a_malformed_file_before_the_first_member_is_passed_over() {
+    let repo = Repo::new();
+    repo.at("[signers.chuck\npasskey = ");
+    let members = repo.at(&chuck_under_acme());
+    assert_eq!(
+        repo.policy().first_counted(&members).unwrap(),
+        Some(members)
+    );
+}
+
+/// A commit on a side branch lists the first member, and its merge brings
+/// it onto the first-parent line: the profile lists the line with git's
+/// `--first-parent`, oldest first, and answers the merge commit, never
+/// reading the side branch's commit.
+#[test]
+fn a_member_added_on_a_merged_branch_counts_from_the_merge_commit() {
+    use crate::profiles::run::stand_in::StandIn;
+
+    let first = "a".repeat(40);
+    let side = "b".repeat(40);
+    let merge = "e".repeat(40);
+    let with_chuck = format!("{}{}", ci_table(), chuck_under_acme());
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    files.insert(format!("{first}:{POLICY_FILE}"), ci_table().into_bytes());
+    for commit in [&side, &merge] {
+        files.insert(
+            format!("{commit}:{POLICY_FILE}"),
+            with_chuck.clone().into_bytes(),
+        );
+        files.insert(format!("{commit}:{ACME}"), trusted_root());
+    }
+    let line = format!("{first}\n{merge}\n");
+    let git = StandIn::new("git", move |call| {
+        let args = call.args_text();
+        Ok(match args[2].as_str() {
+            "rev-parse" => Ran::exited(0, args[5].replace("^{commit}", "\n"), ""),
+            "rev-list" => Ran::exited(0, line.clone(), ""),
+            "ls-tree" => {
+                let id = format!("{}:{}", args[4], args[6]);
+                match files.contains_key(&id) {
+                    true => Ran::exited(0, format!("100644 blob {id}\t{}\0", args[6]), ""),
+                    false => Ran::exited(0, "", ""),
+                }
+            }
+            "cat-file" => Ran::exited(0, files[&args[4]].clone(), ""),
+            other => panic!("git {other} asked"),
+        })
+    });
+    let profile = PolicyFile::new("/nowhere");
+    assert_eq!(
+        Policy::first_counted(&profile, &Revision::new(&merge)).unwrap(),
+        Some(Revision::new(&merge))
+    );
+    let calls: Vec<Vec<String>> = git.calls().iter().map(|c| c.args_text()).collect();
+    assert!(
+        calls.iter().any(|args| args[2..]
+            == [
+                "rev-list",
+                "--first-parent",
+                "--reverse",
+                &merge,
+                "--",
+                POLICY_FILE
+            ]),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|args| args.contains(&side)),
+        "the side branch's commit was read: {calls:?}"
+    );
+}
+
+// Requirement: A require names a report only as a soak; a test names its
+// suite and its installation; a soak its installation and its soak time
+
+/// `ci`, which may claim a promotion; `qa`, which may claim a test and a
+/// review; `deployer`, which may claim a report; and `staging`, an
+/// installation following `beta`; then `line`.
+fn with_staging(line: &str) -> String {
+    format!(
+        "{}[signers.qa]\nssh = \"ssh-ed25519 QQQQ\"\nkinds = [\"test\", \"review\"]\n\n\
+         [signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
+         [installations.staging]\nchannel = \"beta\"\n\n{line}",
+        ci_table()
+    )
+}
+
+fn qa() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("qa"),
+        verified_by: "ssh-ed25519 QQQQ".into(),
+        kinds: vec![ClaimKind::Test, ClaimKind::Review],
+        checks: vec![],
+        root: None,
+        machines: None,
+    }
+}
+
+fn deployer() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("deployer"),
+        verified_by: "ssh-ed25519 DDDD".into(),
+        kinds: vec![ClaimKind::Report],
+        checks: vec![],
+        root: None,
+        machines: None,
+    }
+}
+
+/// A test of `suite` on `installation` by `qa`, each where it names it.
+fn test_of(suite: Option<&str>, installation: Option<&str>) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Test,
+        check: None,
+        installation: installation.map(InstallationName::new),
+        suite: suite.map(Suite::new),
+        soak_time: None,
+        signers: vec![qa()],
+        asked_of: AskedOf::Built,
+    }
+}
+
+/// A soak of `installation` for `soak_time` by `deployer`.
+fn soak_of(installation: &str, soak_time: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Report,
+        check: None,
+        installation: Some(InstallationName::new(installation)),
+        suite: None,
+        soak_time: Some(SoakTime::parse(soak_time).unwrap()),
+        signers: vec![deployer()],
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// The claims the policy for `channel` requires in the file `text`.
+fn required_by(text: &str, channel: &str) -> SeamResult<Vec<RequiredClaim>> {
+    let repo = Repo::new();
+    let at = repo.at(text);
+    channel_policy(&repo.policy(), &at, &id(None, channel)).map(|r| r.claims().to_vec())
+}
+
+/// The words `answer` is unreadable with.
+fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+    match answer {
+        Err(SeamError::Unreadable(u)) => u.said.unwrap_or_default(),
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// A report a `require` names, with no installation or with one and no
+/// soak time, is unreadable naming its table, the report and `soak_time`:
+/// a report is required of an installation as a soak, or by the channel
+/// an `after` makes
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+#[test]
+fn a_require_names_a_report_only_as_a_soak() {
+    let by_name = said(required_by(
+        &with_staging(
+            "[channels.us]\nrequire = [{ kind = \"report\", signers = [\"deployer\"] }]\n",
+        ),
+        "us",
+    ));
+    assert!(
+        by_name.starts_with("[channels.us] requires a report naming no soak_time"),
+        "{by_name}"
+    );
+    let of_staging = said(required_by(
+        &with_staging(
+            "[channels.stable]\nrequire = [{ kind = \"report\", installation = \"staging\", signers = [\"deployer\"] }]\n",
+        ),
+        "stable",
+    ));
+    assert!(
+        of_staging.starts_with("[channels.stable] requires a report naming no soak_time"),
+        "{of_staging}"
+    );
+}
+
+/// A test in a channel's `require` names its suite and the installation
+/// it passed on, and the policy answers both; a suite of no characters is
+/// unreadable naming the table and `suite`, and so is a suite in
+/// `[acceptance]` (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn a_test_in_a_channels_require_names_its_suite_and_its_installation() {
+    assert_eq!(
+        required_by(
+            &with_staging(
+                "[channels.stable]\nrequire = [{ kind = \"test\", suite = \"e2e\", installation = \"staging\", signers = [\"qa\"] }]\n",
+            ),
+            "stable",
+        ),
+        Ok(vec![test_of(Some("e2e"), Some("staging"))])
+    );
+    let empty = said(required_by(
+        &with_staging(
+            "[channels.stable]\nrequire = [{ kind = \"test\", suite = \"\", signers = [\"qa\"] }]\n",
+        ),
+        "stable",
+    ));
+    assert!(
+        empty.starts_with("[channels.stable] requires a test naming a suite of no characters"),
+        "{empty}"
+    );
+    let repo = Repo::new();
+    let at = repo.at(&with_staging(
+        "[acceptance]\nrequire = [{ kind = \"test\", suite = \"e2e\", signers = [\"qa\"] }]\n",
+    ));
+    let acceptance = said(repo.policy().policy_for(&at, &Audience::Acceptance));
+    assert!(
+        acceptance.starts_with("[acceptance] requires a test naming suite,"),
+        "{acceptance}"
+    );
+}
+
+/// A report naming its installation and a soak time is a soak, answered
+/// as a required report of that installation with that soak time by the
+/// signers it names; in `[acceptance]` it is unreadable naming the table
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+#[test]
+fn a_soak_in_a_channels_require_names_its_installation_and_its_soak_time() {
+    let soak = "{ kind = \"report\", installation = \"staging\", soak_time = \"48h\", signers = [\"deployer\"] }";
+    assert_eq!(
+        required_by(
+            &with_staging(&format!("[channels.stable]\nrequire = [{soak}]\n")),
+            "stable"
+        ),
+        Ok(vec![soak_of("staging", "48h")])
+    );
+    let repo = Repo::new();
+    let at = repo.at(&with_staging(&format!(
+        "[acceptance]\nrequire = [{soak}]\n"
+    )));
+    let acceptance = said(repo.policy().policy_for(&at, &Audience::Acceptance));
+    assert!(
+        acceptance.starts_with("[acceptance] requires a report naming installation,"),
+        "{acceptance}"
+    );
+}
+
+/// A soak time is a whole number from 1 and `m`, `h` or `d`, answered as
+/// written; `48` and `0h` are unreadable naming the table and the value.
+#[test]
+fn a_soak_time_is_a_whole_number_of_minutes_hours_or_days() {
+    let soaking = |time: &str| {
+        required_by(
+            &with_staging(&format!(
+                "[channels.stable]\nrequire = [{{ kind = \"report\", installation = \"staging\", soak_time = \"{time}\", signers = [\"deployer\"] }}]\n"
+            )),
+            "stable",
+        )
+    };
+    let two_days = soaking("2d").unwrap();
+    assert_eq!(two_days, vec![soak_of("staging", "2d")]);
+    let time = two_days[0].soak_time.as_ref().unwrap();
+    assert_eq!((time.as_str(), time.seconds()), ("2d", 172_800));
+    for wrong in ["48", "0h"] {
+        let words = said(soaking(wrong));
+        assert!(
+            words.starts_with(&format!(
+                "[channels.stable] names the soak_time \"{wrong}\""
+            )),
+            "{words}"
+        );
+    }
+}
+
+/// A soak's installation is one the file declares in the channel's
+/// component; another makes the channels and the policy for the channel
+/// unreadable naming the table and the installation.
+#[test]
+fn a_soaks_installation_is_one_of_the_channels_component() {
+    let text = with_staging(
+        "[channels.stable]\nrequire = [{ kind = \"report\", installation = \"qa\", soak_time = \"48h\", signers = [\"deployer\"] }]\n",
+    );
+    let repo = Repo::new();
+    let at = repo.at(&text);
+    let channels = said(repo.policy().channels(&at));
+    assert_eq!(
+        channels,
+        "[channels.stable] requires a soak of qa, and [installations] does not declare qa"
+    );
+    assert_eq!(said(required_by(&text, "stable")), channels);
+}
+
+/// beta, auto and bound to no channel, takes each publish at once, so a
+/// soak in its table is unreadable naming it; a manual stable bound to
+/// beta may require one.
+#[test]
+fn a_channel_that_takes_each_publish_requires_nothing_of_an_installation() {
+    let soak = "{ kind = \"report\", installation = \"staging\", soak_time = \"1h\", signers = [\"deployer\"] }";
+    let repo = Repo::new();
+    let at = repo.at(&with_staging(&format!(
+        "[channels.beta]\nrequire = [{soak}]\n"
+    )));
+    let beta = said(repo.policy().channels(&at));
+    assert!(
+        beta.starts_with(
+            "[channels.beta] requires a soak of staging, and beta is auto and bound to no channel"
+        ),
+        "{beta}"
+    );
+    let test = said(required_by(
+        &with_staging(
+            "[channels.beta]\nrequire = [{ kind = \"test\", installation = \"staging\", signers = [\"qa\"] }]\n",
+        ),
+        "beta",
+    ));
+    assert!(
+        test.starts_with("[channels.beta] requires a test on staging,"),
+        "{test}"
+    );
+    assert_eq!(
+        required_by(
+            &with_staging(&format!("[channels.stable]\nrequire = [{soak}]\n")),
+            "stable"
+        ),
+        Ok(vec![soak_of("staging", "1h")])
+    );
+}
+
+/// A check is named on a verdict alone: a review naming one is unreadable
+/// naming the table, the kind and `check`.
+#[test]
+fn a_check_is_named_on_a_verdict_alone() {
+    let words = said(required_by(
+        &with_staging(
+            "[channels.stable]\nrequire = [{ kind = \"review\", check = \"cli:test\", signers = [\"qa\"] }]\n",
+        ),
+        "stable",
+    ));
+    assert_eq!(
+        words,
+        "[channels.stable] requires a review naming check, and check is named on a verdict alone: a check is the landing's name of a verdict"
+    );
+}
+
+// Requirement: An installation's require is its channel's own claims; an
+// after installation's soak time makes each of its reports a soak
+
+/// `us` following `stable`, and `eu` after it with `words`.
+fn eu_after_us(words: &str) -> String {
+    with_staging(&format!(
+        "[installations.us]\nchannel = \"stable\"\n\n[installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n{words}"
+    ))
+}
+
+/// A report of `us` by `deployer`, a soak where it names a soak time.
+fn report_of_us(soak_time: Option<&str>) -> RequiredClaim {
+    RequiredClaim {
+        soak_time: soak_time.map(|t| SoakTime::parse(t).unwrap()),
+        ..soak_of("us", "1h")
+    }
+}
+
+/// A canary's second installation names `soak_time` and `require`, and the
+/// channels answer lists `eu` auto, bound to `stable`, coming after `us`
+/// and naming the soak time, so it moves on its requirements
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+#[test]
+fn a_canarys_second_installation_is_read() {
+    let repo = Repo::new();
+    let at = repo.at(&eu_after_us(
+        "soak_time = \"1h\"\n\
+         require = [{ kind = \"test\", suite = \"smoke\", installation = \"us\", signers = [\"deployer\"] }]\n",
+    ));
+    let eu = DeclaredChannel {
+        after: vec![InstallationName::new("us")],
+        soak_time: Some(SoakTime::parse("1h").unwrap()),
+        ..bound(auto(id(None, "eu")), "stable")
+    };
+    let mut in_force = givens(None);
+    in_force.push(eu.clone());
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+    assert!(eu.moves_on_requirements() && !eu.moves_on_reports());
+}
+
+/// eu, after us, requires the smoke check on us its `require` names, then
+/// a report of us; naming `soak_time`, a soak of us for that time in the
+/// report's place, by the signers that may claim a report.
+#[test]
+fn eu_waits_for_the_smoke_check_on_us_and_soaks_on_us() {
+    let smoke = RequiredClaim {
+        signers: vec![deployer()],
+        ..test_of(Some("smoke"), Some("us"))
+    };
+    let require = "require = [{ kind = \"test\", suite = \"smoke\", installation = \"us\", signers = [\"deployer\"] }]\n";
+    assert_eq!(
+        required_by(&eu_after_us(require), "eu"),
+        Ok(vec![smoke.clone(), report_of_us(None)])
+    );
+    assert_eq!(
+        required_by(&eu_after_us("soak_time = \"1h\"\n"), "eu"),
+        Ok(vec![report_of_us(Some("1h"))])
+    );
+    assert_eq!(
+        required_by(
+            &eu_after_us(&format!("soak_time = \"1h\"\n{require}")),
+            "eu"
+        ),
+        Ok(vec![smoke, report_of_us(Some("1h"))])
+    );
+}
+
+/// The manual installation `prod`'s `require` comes first among its
+/// channel's claims, then its line's.
+#[test]
+fn an_installations_require_comes_before_its_lines() {
+    let text = with_staging(
+        "[signers.box]\nssh = \"ssh-ed25519 BBBB\"\nkinds = [\"rebuild\"]\n\n\
+         [installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\
+         require = [{ kind = \"review\", signers = [\"qa\"] }]\n\n\
+         [channels.prod]\nrequire = [{ kind = \"rebuild\", signers = [\"box\"] }]\n",
+    );
+    let claims = required_by(&text, "prod").unwrap();
+    assert_eq!(
+        claims
+            .iter()
+            .map(|c| (c.kind, c.signers[0].id.to_string()))
+            .collect::<Vec<_>>(),
+        vec![
+            (ClaimKind::Review, "qa".to_string()),
+            (ClaimKind::Rebuild, "box".to_string()),
+        ]
+    );
+}
+
+/// `require` on an installation that makes no channel is unreadable naming
+/// the table and the key, the channel it follows naming what a move into
+/// it requires; so is `soak_time` on one naming no `after`, and a soak time
+/// outside its form.
+#[test]
+fn an_installations_words_outside_c10_are_unreadable() {
+    let (channels, policy) = unreadable_with(
+        "[installations.site]\nchannel = \"stable\"\nrequire = [{ kind = \"review\", signers = [\"qa\"] }]\n",
+        "stable",
+    );
+    assert_eq!(
+        channels,
+        "[installations.site] names require, and site makes no channel: the channel it follows, stable, names what a move into it requires (C.10)"
+    );
+    assert_eq!(policy, channels);
+    let (channels, _) = unreadable_with(
+        "[installations.site]\nchannel = \"stable\"\nsoak_time = \"1h\"\n",
+        "stable",
+    );
+    assert!(
+        channels.starts_with("[installations.site] names soak_time, and names no after"),
+        "{channels}"
+    );
+    let repo = Repo::new();
+    let at = repo.at(&eu_after_us("soak_time = \"1w\"\n"));
+    let words = said(repo.policy().channels(&at));
+    assert!(
+        words.starts_with("[installations.eu] names the soak_time \"1w\""),
+        "{words}"
+    );
 }

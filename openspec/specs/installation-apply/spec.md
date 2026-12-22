@@ -55,7 +55,7 @@ is (92). In each case no target SHALL be asked anything before.
 
 The core SHALL hand the target, as the head `desired` is given, the
 digest of the index the head promotion of the installation's channel
-moved to, read from the ledger's chain, never from resolving the
+moved to, read from its promotion chain, never from resolving the
 channel's store name (88, rules core.4, core.50). An empty chain SHALL
 answer absent naming the channel, and no target SHALL be asked to apply
 (31).
@@ -99,10 +99,10 @@ the judgment.
 ### Requirement: Apply hands the target the verified version
 
 Only once every claim is judged satisfied SHALL the core make the
-verified version, the head's index, the version its promotion names, and
-the version's tag, its name in the shared history, the component's
-prefix followed by the version, and hand it to the target's apply (22,
-90, 123).
+verified version, the head's index, the version its promotion names, the
+version's tag, its name in the shared history, the component's prefix
+followed by the version, and the store that the index's record names
+(`version-stores`), and hand it to the target's apply (22, 90, 123).
 
 #### Scenario: The channel's head applied
 
@@ -113,6 +113,30 @@ prefix followed by the version, and hand it to the target's apply (22,
 
 - **WHEN** the component `web` declares the prefix `web-v`, and the target is asked to apply the head `1.2.0`
 - **THEN** the verified version it is handed names the tag `web-v1.2.0`
+
+#### Scenario: The version's store handed over
+
+- **WHEN** the head `1.2.0`'s index is recorded in the store `registry localhost:5000/r1`, and the target is asked to apply it
+- **THEN** the verified version it is handed names the store `registry localhost:5000/r1`
+
+### Requirement: Apply lets the drive store go while the target applies
+
+The target's apply MAY wait on a person, who answers what its runs ask at
+the terminal. So once every check has read the drive store, the core
+SHALL let the drive store go before it hands the target the version, and
+SHALL write the report through the drive store opened again after
+(`a-tool-holds-no-store-or-connection-while-it-waits-on-a-person`). An
+apply that applies nothing SHALL let nothing go.
+
+#### Scenario: The store let go for the target's apply
+
+- **WHEN** the target is asked to apply `1.2.0`, and its apply waits on the person at the terminal
+- **THEN** the drive store is let go after the target's desired and current are asked and before its apply, and the report is recorded after through the drive store opened again
+
+#### Scenario: The serving process ends while the target applies
+
+- **WHEN** the serving process answers the apply's reads, and ends idle while the target's apply waits on the person
+- **THEN** the report is recorded through a way to the store taken after the wait, and the apply answers its report
 
 ### Requirement: Apply does not apply what the installation already runs
 
@@ -161,27 +185,27 @@ store, reading through a store binding that is opened and never made.
 
 ### Requirement: A refused apply is recorded
 
-An apply the core answers refused SHALL be recorded through the keeper
+An apply the core answers refused SHALL be recorded through the drive store
 as a refusal of the act `apply`, naming the installation, its component,
 the channel it follows, the version and index it was to apply, the
 refusing source and its words verbatim. An apply answered unreadable
-SHALL record none. A keeper that cannot record it SHALL leave apply's
-answer as it is, with the keeper's words beside it.
+SHALL record none. A drive store that cannot record it SHALL leave apply's
+answer as it is, with the drive store's words beside it.
 
 #### Scenario: A head whose claims are wanting
 
 - **WHEN** apply judges the head of `srv`'s channel and a claim its policy requires is wanting
-- **THEN** apply answers refused naming the claim, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and the claim's words
+- **THEN** apply answers refused naming the claim, nothing is handed to the target, and the fake drive store records one refusal of the act `apply` naming `srv`, the version and the claim's words
 
 #### Scenario: A head whose signer may not sign its kind
 
 - **WHEN** apply checks the head of `srv`'s channel and its signer is not one the channel's policy names for its kind of move
-- **THEN** apply answers refused naming the signer and who may sign, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and the signer
+- **THEN** apply answers refused naming the signer and who may sign, nothing is handed to the target, and the fake drive store records one refusal of the act `apply` naming `srv`, the version and the signer
 
 #### Scenario: A head that moves from elsewhere, recorded
 
 - **WHEN** the head of `srv`'s channel names an index it moved from other than the one the claim before it moved to
-- **THEN** apply answers refused naming both indexes, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and both indexes
+- **THEN** apply answers refused naming both indexes, nothing is handed to the target, and the fake drive store records one refusal of the act `apply` naming `srv`, the version and both indexes
 
 ### Requirement: Apply checks the head's signer for its kind
 
@@ -189,10 +213,10 @@ Before the target is asked anything, the core SHALL check the head's
 signer against those the channel's policy names for its kind of move
 (`move-checks`, `a-channel-move-is-signed-by-whoever-makes-it`): the
 promoters for the policy's move, whose cause fits how the channel
-moves; for a person's move the approvers, or with none named the
-members the policy lets claim a promotion. Any other SHALL refuse the
-apply naming the signer and who may sign; a head naming no kind, naming
-the head.
+moves; for a person's move the members the policy lets claim a
+promotion, none where the channel names teams. Any other SHALL refuse
+the apply naming the signer and who may sign; a head naming no kind,
+naming the head.
 
 #### Scenario: A policy's move by no promoter
 
@@ -201,7 +225,7 @@ the head.
 
 #### Scenario: A person's move by no approver
 
-- **WHEN** `stable` names `chuck` as its one approver, and the head of its chain is a person's move that `dana`, another member under `acme`, signed
+- **WHEN** `stable` names no approvers and lets `chuck` alone among members sign a person's move of it, and the head of its chain is a person's move that `dana`, another member under `acme`, signed
 - **THEN** the apply is refused naming `dana` and `chuck`, and the target is asked nothing
 
 #### Scenario: A policy's move whose cause does not fit
@@ -212,7 +236,7 @@ the head.
 #### Scenario: A move made before the asker's kind
 
 - **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
-- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the keeper records one refusal of the act `apply` naming the installation and the version
+- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the drive store records one refusal of the act `apply` naming the installation and the version
 
 ### Requirement: Apply checks the head moves from where its predecessor moved to
 
@@ -250,7 +274,7 @@ SHALL carry no `after` member.
 #### Scenario: A report that a channel comes after
 
 - **WHEN** `second` comes after `first`, and apply converges `first` and signs its report
-- **THEN** the keeper holds no new promotion of any channel, `second` stays where it was, and apply's answer carries no `after` member
+- **THEN** the drive store holds no new promotion of any channel, `second` stays where it was, and apply's answer carries no `after` member
 
 ### Requirement: Apply checks a policy's move's run and the version's build record
 
@@ -269,7 +293,7 @@ the act `apply`.
 #### Scenario: A head signed with a promoter's key
 
 - **WHEN** `beta`'s head is a `ci` move signed by a promoter listed by a host key
-- **THEN** the apply is refused naming the signer and that the move was made in no run, the target is asked nothing, and the keeper records a refusal of the act `apply`
+- **THEN** the apply is refused naming the signer and that the move was made in no run, the target is asked nothing, and the drive store records a refusal of the act `apply`
 
 #### Scenario: A head whose version was built elsewhere
 
@@ -309,7 +333,7 @@ channel it is bound to, recorded as a refusal of the act `apply`.
 #### Scenario: A head stable's bound channel never held
 
 - **WHEN** `stable` is bound to `beta`, and the head of `stable`'s chain, signed by a signer the policy names for its kind and moving from where its predecessor moved to, moves it to an index no promotion in `beta`'s chain moved to
-- **THEN** the apply is refused naming `stable` and `beta`, the target is asked nothing, and the fake keeper records one refusal of the act `apply` naming the installation, the version and the refusal's words
+- **THEN** the apply is refused naming `stable` and `beta`, the target is asked nothing, and the fake drive store records one refusal of the act `apply` naming the installation, the version and the refusal's words
 
 #### Scenario: A head beta held and has since left
 
@@ -360,21 +384,22 @@ or a timer that applies one: what runs an installation's apply runs
 ### Requirement: Apply verifies a person's head under the root at the landed head
 
 Where the head of the installation's channel is a person's move, the
-core SHALL tell its signature through the channel's approvers as the
-policy at the governed branch's landed head names them, each member
-under the root that revision holds, before the target is asked
+core SHALL tell its signature through the members who may sign a
+person's move of the channel as the policy at the governed branch's
+landed head names them, each under the root that revision holds, before
+the target is asked
 anything, and SHALL refuse the apply where it is no member's, naming
 the signer (143, `a-reconciler-verifies-before-every-apply`).
 
 #### Scenario: A member's move applied
 
-- **WHEN** the head of `stable`'s chain is a move `chuck` signed under `acme`, and the landed head's policy lists `chuck` under `acme` as `stable`'s approver
+- **WHEN** the head of `stable`'s chain is a move `chuck` signed under `acme`, and the landed head's policy lists `chuck` under `acme` as a member that may claim a promotion, `stable` naming no approvers
 - **THEN** the target is handed the head's version
 
 #### Scenario: A root that no longer names the authority
 
 - **WHEN** the landed head's `acme` root names none of the authorities that issued the certificate of `chuck`'s move at the head of `stable`
-- **THEN** the apply is refused naming `chuck` and `stable`'s approvers, and the target is asked nothing
+- **THEN** the apply is refused naming `chuck` and who may sign a person's move of `stable`, and the target is asked nothing
 
 #### Scenario: A person's move by a key at the head
 
@@ -397,3 +422,22 @@ signer is, in the one form every surface renders
 
 - **WHEN** the head of `beta`'s chain is the policy's move `main` signed, and the apply hands the target its version
 - **THEN** the answer names `ci` as the head's asker's kind and `main` as its signer, and no member
+
+### Requirement: Apply counts a person's head through the counted approvers
+
+Apply SHALL count the person's move at its channel's head through the
+counted approvers, read from the policy seam and the drive store with no
+service. Its answer SHALL name a change that waits, in its text beneath
+its first line and in its JSON
+(`a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it`,
+`a-reconciler-verifies-before-every-apply`).
+
+#### Scenario: A counted approver's head applied while a change waits
+
+- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `chuck` signed
+- **THEN** the apply hands the target the head's version, and its answer names the head's revision, `alice` added and `chuck` as who may sign the change that waits
+
+#### Scenario: A head an approver of the head alone signed
+
+- **WHEN** the same change waits, and the head of `stable`'s chain is a move `alice` signed
+- **THEN** the apply is refused naming `alice`, `chuck` and the change that waits, and the target is asked nothing

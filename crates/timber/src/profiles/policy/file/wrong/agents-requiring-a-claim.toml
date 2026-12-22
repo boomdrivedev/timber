@@ -1,0 +1,11 @@
+# Rules for agents' acts requiring a claim, which no act carries.
+[signers.qa]
+ssh = "ssh-ed25519 QQQQ"
+kinds = ["review"]
+
+[installations.prod]
+channel = "stable"
+
+[installations.prod.agents]
+policy = "manual"
+require = [{ kind = "review", signers = ["qa"] }]

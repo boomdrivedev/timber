@@ -16,6 +16,8 @@ mod kms;
 mod npm;
 #[path = "../ports/mod.rs"]
 mod ports;
+#[path = "../upstream/mod.rs"]
+mod upstream;
 
 mod kms_signer;
 mod npm_projection;

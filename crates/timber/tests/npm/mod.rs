@@ -6,7 +6,9 @@
 //! The seam program runs every scenario but the pack ones with no npm on
 //! the projection's `PATH`, so the unreachable one finds none; the binary
 //! tier runs the pack ones with the npm the tree pins, under the scratch
-//! home.
+//! home. The rig serves an npm upstream on the loopback from a tarball
+//! it makes, so the group's fetch scenarios run over npm
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 #![allow(dead_code)]
 
@@ -20,13 +22,15 @@ use flate2::Compression;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber::profiles::projection::npm::{NpmProjection, ECOSYSTEM};
-use timber_conformance::seams::projection::ProjectionRig;
+use timber_conformance::seams::projection::{ProjectionRig, RigUpstream};
 use timber_conformance::Rig;
 use timber_fakes::FakeStore;
 use timber_seams::{
-    Artifact, ArtifactMeta, Ecosystem, EcosystemName, Manifest, Output, OutputName, Pinned,
-    Projection, Range, Requirement, Store, Version,
+    Artifact, ArtifactMeta, Checksum, Ecosystem, EcosystemName, Manifest, Output, OutputName,
+    Pinned, Projection, Range, Requirement, Store, Upstream, Version,
 };
+
+use crate::upstream::Served;
 
 /// The host's serving process, which the checkout's `.npmrc` sends the
 /// family's scope to.
@@ -90,6 +94,7 @@ pub struct NpmRig {
     unreachable: NpmProjection,
     gone: Cell<bool>,
     empty: PathBuf,
+    upstream: Served,
 }
 
 impl NpmRig {
@@ -132,6 +137,7 @@ impl NpmRig {
             unreachable,
             gone: Cell::new(false),
             empty,
+            upstream: Served::start(),
         }
     }
 }
@@ -143,6 +149,52 @@ impl Rig for NpmRig {
 }
 
 impl ProjectionRig for NpmRig {
+    fn fetches(&self) -> bool {
+        true
+    }
+
+    /// An npm registry on the loopback whose packument of `left-pad`
+    /// lists 1.3.0 alone, at a tarball the rig packs, with its sha512
+    /// integrity; 9.9.9 it lists not.
+    fn upstream(&self) -> RigUpstream {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+        let bytes = tarball(&json!({ "name": "left-pad", "version": "1.3.0" }));
+        let sha512 = sha2::Sha512::digest(&bytes);
+        let path = "/left-pad/-/left-pad-1.3.0.tgz";
+        let address = format!("{}{path}", self.upstream.address());
+        let packument = json!({
+            "name": "left-pad",
+            "versions": { "1.3.0": { "dist": {
+                "tarball": address,
+                "integrity": format!(
+                    "sha512-{}",
+                    base64::engine::general_purpose::STANDARD.encode(sha512)
+                ),
+            } } },
+        });
+        self.upstream
+            .serve("/left-pad", serde_json::to_vec(&packument).unwrap());
+        self.upstream.serve(path, bytes.clone());
+        let pin = |version: &str| Pinned {
+            name: EcosystemName::new("left-pad"),
+            version: Version::new(version),
+        };
+        RigUpstream {
+            upstream: Upstream::new(self.upstream.address()),
+            ecosystem: Ecosystem::new(ECOSYSTEM),
+            held: pin("1.3.0"),
+            bytes,
+            address,
+            checksum: Checksum::Sha512(sha512.iter().map(|b| format!("{b:02x}")).collect()),
+            lacked: pin("9.9.9"),
+        }
+    }
+
+    fn upstream_down(&self) {
+        self.upstream.down();
+    }
+
     fn projection(&self) -> &dyn Projection {
         if self.gone.get() {
             &self.unreachable

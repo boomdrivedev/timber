@@ -1,22 +1,28 @@
 //! The policy's group: the claims an audience requires, the channels and
-//! the installations a policy declares, each at its address or none
-//! (an-installations-address-is-declared-in-its-policy), and its components
+//! the installations a policy declares, each with its setup or none
+//! (an-installation-applied-in-ci-names-its-setup), at its address or none
+//! (an-installations-address-is-declared-in-its-policy) and with its rules
+//! for agents' acts (an-agents-act-passes-its-installations-rules), and its
+//! components
 //! (a-version-belongs-to-a-declared-component,
 //! a-channel-is-its-component-and-its-name), each signer bound to the
 //! claims it may make as a policy keeps it
 //! (a-claim-counts-only-through-a-signer-the-policy-names), and the
 //! declarations the policy answers
-//! (`the-policy-seam-answers-the-repositorys-declarations`).
+//! (`the-policy-seam-answers-the-repositorys-declarations`); and what a
+//! member's signature over the policy is about, with the first policy
+//! reached from a revision
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use serde_json::json;
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind,
-    Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
-    HeldChannel, InstallationAddress, InstallationName, MemberId, NamedSigner, OutputName, Policy,
-    PromotionPolicy, Required, RequiredClaim, Revision, Root, Seam, SignerId, TargetProfile,
-    TargetTable,
+    AccessTime, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId,
+    ChannelName, Check, ClaimKind, Component, ComponentName, Declarations, DeclaredChannel,
+    DeclaredInstallation, Ecosystem, HeldChannel, InstallationAddress, InstallationName, MemberId,
+    NamedSigner, OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim,
+    Revision, Root, Seam, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team,
 };
 
 use crate::seams::{absent, unreadable};
@@ -59,6 +65,18 @@ pub trait PolicyRig: Rig {
     /// alone and requiring no claim.
     fn installations(&self, installations: &[Declares]) -> Revision;
 
+    /// A landed revision at which the repository, declaring no component,
+    /// declares each of `installations` as [`PolicyRig::installations`]
+    /// does, and names `seen` as the installations `channel`'s followers
+    /// see, in that order
+    /// (a-follow-carries-where-the-publisher-runs-each-version).
+    fn followed(
+        &self,
+        installations: &[Declares],
+        channel: &ChannelName,
+        seen: &[InstallationName],
+    ) -> Revision;
+
     /// A landed revision at which the repository declares `declarations`:
     /// its components, each output's build task, its version rule and its
     /// projections (a-version-belongs-to-a-declared-component).
@@ -72,29 +90,74 @@ pub trait PolicyRig: Rig {
     /// member listed under it is read as a member
     /// (another-systems-root-counts-only-where-the-policy-names-it).
     fn root(&self, name: &str) -> Root;
+
+    /// A landed revision at which the policy names `member`'s root and
+    /// lists `member` as a member that may claim a promotion; beside it,
+    /// what the rig wrote there: the policy's digest, and the root with
+    /// its path and its file's digest
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests);
+
+    /// A line of two landed revisions, oldest first: the first lists no
+    /// member, the second lists `member` under its root as one that may
+    /// claim a promotion and is the line's head.
+    fn line(&self, member: &NamedSigner) -> (Revision, Revision);
+
+    /// A landed revision whose policy lets `ci` claim a fetch and
+    /// requires a fetch by `ci` of upstream packages, and every signer it
+    /// names, in its order, as the policy answers each
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn upstream_written(&self) -> (Revision, Vec<NamedSigner>);
+
+    /// A landed revision whose policy lets `box` claim a fetch and writes
+    /// no policy for upstream packages, and every signer it names, in its
+    /// order, as the policy answers each.
+    fn upstream_given(&self) -> (Revision, Vec<NamedSigner>);
+
+    /// A landed revision at which the repository, declaring no component,
+    /// lets `reporters` alone claim a report, and declares the
+    /// installation `first` following `stable` and `second` coming after
+    /// it and naming `soak_time`, so `second`'s channel requires a soak of
+    /// `first` (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+    fn soaking(
+        &self,
+        first: &InstallationName,
+        second: &InstallationName,
+        soak_time: &SoakTime,
+        reporters: &[NamedSigner],
+    ) -> Revision;
 }
 
 /// An installation as a repository declares it: its name, the channel it
 /// names, the signers it waits on where it waits, none where it moves on
 /// its own, its target, what runs its apply, none where it names none
-/// (an-apply-runs-wherever-the-operator-binds-it), and its address, none
-/// where it names none (an-installations-address-is-declared-in-its-policy).
+/// (an-apply-runs-wherever-the-operator-binds-it), its setup in the order
+/// of its install, none where it names none
+/// (an-installation-applied-in-ci-names-its-setup), its address, none
+/// where it names none (an-installations-address-is-declared-in-its-policy),
+/// and the rules for agents' acts it writes, none where it writes none
+/// (an-agents-act-passes-its-installations-rules).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declares {
     pub name: InstallationName,
     pub channel: ChannelName,
-    pub waits_on: Option<Vec<SignerId>>,
+    pub waits_on: Option<Vec<Team>>,
     pub target: Option<TargetTable>,
     pub applied_by: Option<AppliedBy>,
+    pub setup: Vec<SetupName>,
     pub address: Option<InstallationAddress>,
+    pub agents: Option<AgentRules>,
 }
 
 impl Declares {
     /// The installation as the policy answers it: following the channel it
     /// names where it moves on its own, and where it waits the channel
     /// made for it, named for it, waiting on its signers
-    /// (an-environment-that-waits-converges-only-by-a-promotion), and what
-    /// runs its apply and its address as declared.
+    /// (an-environment-that-waits-converges-only-by-a-promotion), what
+    /// runs its apply, its setup and its address as declared, and its rules for
+    /// agents' acts as written or, where it writes none, `manual` waiting
+    /// on its signers, naming none where it moves on its own
+    /// (an-agents-act-passes-its-installations-rules).
     pub fn answered(&self) -> DeclaredInstallation {
         let channel = match self.waits_on {
             Some(_) => ChannelName::new(self.name.as_str()),
@@ -107,7 +170,13 @@ impl Declares {
             approvers: self.waits_on.clone().unwrap_or_default(),
             target: self.target.clone(),
             applied_by: self.applied_by.clone(),
+            setup: self.setup.clone(),
             address: self.address.clone(),
+            agents: self.agents.clone().unwrap_or_else(|| AgentRules {
+                policy: PromotionPolicy::Manual,
+                approvers: self.waits_on.clone().unwrap_or_default(),
+                access: None,
+            }),
         }
     }
 }
@@ -217,7 +286,158 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             cites: &[82, 32, 33],
             run: a_channels_promoters_and_approvers,
         },
+        Scenario {
+            name: "what a signature of the policy is over",
+            plays: None,
+            cites: &[65, 143],
+            run: what_a_signature_of_the_policy_is_over,
+        },
+        Scenario {
+            name: "the first policy",
+            plays: None,
+            cites: &[65, 143],
+            run: the_first_policy,
+        },
+        Scenario {
+            name: "an upstream policy written",
+            plays: None,
+            cites: &[82, 116],
+            run: an_upstream_policy_written,
+        },
+        Scenario {
+            name: "no upstream policy written",
+            plays: None,
+            cites: &[82, 116],
+            run: no_upstream_policy_written,
+        },
+        Scenario {
+            name: "a channel's followers see its installations",
+            plays: None,
+            cites: &[131, 136],
+            run: a_channels_followers_see_its_installations,
+        },
+        Scenario {
+            name: "stable's suite and soak",
+            plays: None,
+            cites: &[9, 83, 131],
+            run: stables_suite_and_soak,
+        },
+        Scenario {
+            name: "a canary's soak",
+            plays: None,
+            cites: &[9, 83, 131],
+            run: a_canarys_soak,
+        },
+        Scenario {
+            name: "each installation's rules for agents' acts",
+            plays: None,
+            cites: &[136],
+            run: installations_rules_for_agents_acts,
+        },
+        Scenario {
+            name: "each installation's setup",
+            plays: None,
+            cites: &[136],
+            run: installations_setup,
+        },
     ]
+}
+
+/// The policy for `stable`, bound to `beta`, requiring a test of `e2e` on
+/// `staging` by `qa` and a soak of `staging` for `48h` by `deployer`,
+/// answers both in order, each with its suite or soak time, its
+/// installation and its signers as written
+/// (stable-moves-once-every-requirement-of-its-policy-holds,
+/// a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+fn stables_suite_and_soak(rig: &dyn PolicyRig) {
+    let staging = InstallationName::new("staging");
+    let required = vec![
+        RequiredClaim {
+            kind: ClaimKind::Test,
+            check: None,
+            installation: Some(staging.clone()),
+            suite: Some(Suite::new("e2e")),
+            soak_time: None,
+            signers: vec![named("qa", &[ClaimKind::Test], &[])],
+            asked_of: AskedOf::Built,
+        },
+        RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(staging),
+            suite: None,
+            soak_time: Some(SoakTime::parse("48h").expect("a soak time")),
+            signers: vec![named("deployer", &[ClaimKind::Report], &[])],
+            asked_of: AskedOf::Every,
+        },
+    ];
+    let stable = Audience::Channel(ChannelId::new(None, ChannelName::new("stable")));
+    let at = rig.at(&[(
+        stable.clone(),
+        Required::Channel {
+            claims: required.clone(),
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    )]);
+    let read = ok(rig.policy().policy_for(&at, &stable), "policy-for stable");
+    assert_eq!(
+        read.claims(),
+        required.as_slice(),
+        "the policy answered other requirements, suites, soak times, installations or signers than it declares"
+    );
+    assert_eq!(
+        read.bound_to(),
+        Some(&ChannelName::new("beta")),
+        "stable's policy names another binding"
+    );
+}
+
+/// The policy for `eu`, made by an `after` of `us` that names a soak time
+/// of `1h`, requires a soak of `us` for `1h` by the signers that may claim
+/// a report, and the channels answer names that soak time on `eu`, which
+/// moves on its requirements and not on its installations' reports alone
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
+fn a_canarys_soak(rig: &dyn PolicyRig) {
+    let (us, eu) = (InstallationName::new("us"), InstallationName::new("eu"));
+    let hour = SoakTime::parse("1h").expect("a soak time");
+    let reporters = vec![named("deployer", &[ClaimKind::Report], &[])];
+    let at = rig.soaking(&us, &eu, &hour, &reporters);
+    let channel = ChannelId::new(None, ChannelName::new("eu"));
+    let read = ok(
+        rig.policy()
+            .policy_for(&at, &Audience::Channel(channel.clone())),
+        "policy-for eu",
+    );
+    assert_eq!(
+        read.claims(),
+        [RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(us.clone()),
+            suite: None,
+            soak_time: Some(hour.clone()),
+            signers: reporters,
+            asked_of: AskedOf::Every,
+        }]
+        .as_slice(),
+        "eu's policy requires other than a soak of us for 1h by the signers that may claim a report"
+    );
+    let listed = ok(rig.policy().channels(&at), "channels").in_force;
+    let made = listed
+        .iter()
+        .find(|c| c.channel == channel)
+        .unwrap_or_else(|| panic!("the channels answer lists no eu: {listed:?}"));
+    assert_eq!(
+        (made.after.as_slice(), made.soak_time.as_ref()),
+        ([us].as_slice(), Some(&hour)),
+        "eu is listed coming after other installations or naming another soak time"
+    );
+    assert!(
+        made.moves_on_requirements() && !made.moves_on_reports(),
+        "eu, which soaks, is listed moving on its installations' reports: {made:?}"
+    );
 }
 
 /// `id` named for `kinds`, and for a verdict the `checks`, by the names
@@ -243,6 +463,8 @@ fn claims() -> Vec<RequiredClaim> {
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![named("host", &[ClaimKind::Provenance], &[])],
             asked_of: AskedOf::Every,
         },
@@ -250,6 +472,8 @@ fn claims() -> Vec<RequiredClaim> {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("test")),
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![named("landing", &[ClaimKind::Verdict], &["test"])],
             asked_of: AskedOf::Built,
         },
@@ -363,7 +587,9 @@ fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> Dec
         policy,
         bound_to: None,
         after: vec![],
+        soak_time: None,
         prereleases: false,
+        followers_see: vec![],
     }
 }
 
@@ -590,15 +816,19 @@ fn installations_declared(rig: &dyn PolicyRig) {
             json!({ "at": "a place of its own", "outputs": ["site", "docs"], "tries": 3 }),
         ),
         applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+        setup: vec![],
         address: Some(InstallationAddress::new("https://cache.acme.example")),
+        agents: None,
     };
     let prod = Declares {
         name: InstallationName::new("prod"),
         channel: ChannelName::new("stable"),
-        waits_on: Some(vec![SignerId::new("box")]),
+        waits_on: Some(vec![Team::new("@release")]),
         target: target("pulled", json!({ "at": { "place": "another" } })),
         applied_by: None,
+        setup: vec![],
         address: None,
+        agents: None,
     };
     // Declared in another order than the answer's, which is by name.
     let at = rig.installations(&[prod.clone(), cache.clone()]);
@@ -607,6 +837,127 @@ fn installations_declared(rig: &dyn PolicyRig) {
         answer,
         [cache.answered(), prod.answered()],
         "the policy answered other installations, channels, waits, approvers, targets, what runs each apply or addresses than it declares, or not by name"
+    );
+}
+
+/// A channel's followers see the installations the policy names for it,
+/// in the order named, whichever channel each follows, and a channel that
+/// names none is answered with none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+fn a_channels_followers_see_its_installations(rig: &dyn PolicyRig) {
+    let declares = |name: &str, channel: &str| Declares {
+        name: InstallationName::new(name),
+        channel: ChannelName::new(channel),
+        waits_on: None,
+        target: None,
+        applied_by: None,
+        setup: vec![],
+        address: None,
+        agents: None,
+    };
+    let seen = [
+        InstallationName::new("staging"),
+        InstallationName::new("production"),
+    ];
+    let at = rig.followed(
+        &[
+            declares("production", "stable"),
+            declares("staging", "beta"),
+        ],
+        &ChannelName::new("stable"),
+        &seen,
+    );
+    let listed = ok(rig.policy().channels(&at), "channels").in_force;
+    let seen_by = |name: &str| {
+        listed
+            .iter()
+            .find(|c| c.channel == ChannelId::new(None, ChannelName::new(name)))
+            .map(|c| c.followers_see.clone())
+    };
+    assert_eq!(
+        (seen_by("stable"), seen_by("beta")),
+        (Some(seen.to_vec()), Some(vec![])),
+        "the policy answered stable's and beta's followers other installations than it names, or not in its order: {listed:?}"
+    );
+}
+
+/// Each installation is answered with its rules for agents' acts: as
+/// written where it writes them, and where it writes none `manual`,
+/// waiting on its own approvers
+/// (an-agents-act-passes-its-installations-rules).
+fn installations_rules_for_agents_acts(rig: &dyn PolicyRig) {
+    let declares = |name: &str, channel: &str, waits_on: Option<Vec<Team>>| Declares {
+        name: InstallationName::new(name),
+        channel: ChannelName::new(channel),
+        waits_on,
+        target: None,
+        applied_by: None,
+        setup: vec![],
+        address: None,
+        agents: None,
+    };
+    let cache = Declares {
+        agents: Some(AgentRules {
+            policy: PromotionPolicy::Auto,
+            approvers: vec![],
+            access: None,
+        }),
+        ..declares("cache", "beta", None)
+    };
+    let stage = Declares {
+        agents: Some(AgentRules {
+            policy: PromotionPolicy::Manual,
+            approvers: vec![Team::new("@ops")],
+            access: Some(AccessTime::new("30m")),
+        }),
+        ..declares("stage", "beta", None)
+    };
+    let prod = declares("prod", "stable", Some(vec![Team::new("@release")]));
+    let at = rig.installations(&[cache.clone(), stage.clone(), prod.clone()]);
+    let answer = ok(rig.policy().installations(&at), "installations");
+    let rules: Vec<(&InstallationName, &AgentRules)> =
+        answer.iter().map(|i| (&i.name, &i.agents)).collect();
+    let manual_on_release = AgentRules {
+        policy: PromotionPolicy::Manual,
+        approvers: vec![Team::new("@release")],
+        access: None,
+    };
+    assert_eq!(
+        answer,
+        [cache.answered(), prod.answered(), stage.answered()],
+        "the policy answered other rules for agents' acts than each installation writes, or than manual on its approvers where it writes none: {rules:?}"
+    );
+    assert_eq!(
+        answer[1].agents, manual_on_release,
+        "prod, writing no rules, answered other rules for agents' acts than manual on @release: {rules:?}"
+    );
+}
+
+/// Each installation is answered with its setup as declared, its names
+/// in the order of their install, and none where it names none
+/// (an-installation-applied-in-ci-names-its-setup).
+fn installations_setup(rig: &dyn PolicyRig) {
+    let in_ci = |name: &str, channel: &str, waits_on: Option<Vec<Team>>, setup: &[&str]| Declares {
+        name: InstallationName::new(name),
+        channel: ChannelName::new(channel),
+        waits_on,
+        target: None,
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: setup.iter().map(|n| SetupName::new(*n)).collect(),
+        address: None,
+        agents: None,
+    };
+    let cache = in_ci("cache", "beta", None, &["proto"]);
+    let stage = in_ci("stage", "beta", None, &["mise", "proto"]);
+    let prod = in_ci("prod", "stable", Some(vec![Team::new("@release")]), &[]);
+    let at = rig.installations(&[cache.clone(), stage.clone(), prod.clone()]);
+    let answer = ok(rig.policy().installations(&at), "installations");
+    let setups: Vec<(&InstallationName, &Vec<SetupName>)> =
+        answer.iter().map(|i| (&i.name, &i.setup)).collect();
+    assert_eq!(
+        answer,
+        [cache.answered(), prod.answered(), stage.answered()],
+        "the policy answered other setups than each installation declares, or not in the order of their install: {setups:?}"
     );
 }
 
@@ -734,7 +1085,7 @@ fn ids(signers: &[NamedSigner]) -> Vec<&str> {
 
 /// The policy for a channel declared by hand names its promoters, who
 /// may sign the policy's move of it, and who may sign a person's move:
-/// the approvers it names, each a member, or, where it names none, each
+/// the teams it names as its approvers, or, where it names none, each
 /// member the policy lets claim a promotion, which it answers as no
 /// approvers named; and no member is among the promoters
 /// (a-channel-move-is-signed-by-whoever-makes-it,
@@ -750,6 +1101,8 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![main.clone()],
         asked_of: AskedOf::Every,
     };
@@ -764,7 +1117,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
                 claims: vec![promotion.clone()],
                 bound_to: None,
                 promoted_by: vec![main.clone()],
-                approvers: Approvers::Named(vec![desk.clone()]),
+                approvers: Approvers::Named(vec![Team::new("@release")]),
             },
         ),
         (
@@ -787,9 +1140,9 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
         "rc's promoters are other signers than its policy names"
     );
     assert_eq!(
-        rc.approvers().and_then(Approvers::named).map(ids),
-        Some(vec!["desk"]),
-        "rc names desk as its one approver"
+        rc.approvers().and_then(Approvers::named),
+        Some(&[Team::new("@release")][..]),
+        "rc names the team @release as its one approver"
     );
     let edge = ok(
         rig.policy().policy_for(&at, &Audience::Channel(edge)),
@@ -813,4 +1166,147 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
         ["main"],
         "a member is among edge's promoters, or a promoter is missing"
     );
+}
+
+/// `desk`, the member `mbr_desk` under the rig's root `acme`, who may
+/// claim a promotion.
+fn desk(rig: &dyn PolicyRig) -> NamedSigner {
+    crate::fakes::member(
+        &SignerId::new("desk"),
+        &MemberId::new("mbr_desk"),
+        &rig.root("acme"),
+    )
+}
+
+/// What a signature over the policy at a revision naming the root `acme`
+/// and listing `desk` is about: the policy's digest, `acme` with its path
+/// and its file's digest, and `desk` among the members that may claim a
+/// promotion (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+fn what_a_signature_of_the_policy_is_over(rig: &dyn PolicyRig) {
+    let desk = desk(rig);
+    let (at, written) = rig.signed_at(&desk);
+    let over = ok(
+        rig.policy().signed_over(&at),
+        "signed-over a revision listing a member",
+    );
+    assert_eq!(
+        over.digests(),
+        written,
+        "a signature is over other digests than the policy and its roots at the revision"
+    );
+    assert_eq!(
+        written
+            .roots
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>(),
+        ["acme"],
+        "the rig wrote another root than acme"
+    );
+    assert_eq!(
+        ids(&over.members),
+        ["desk"],
+        "desk is not among the members that may claim a promotion"
+    );
+}
+
+/// A line whose first revision lists no member and whose second lists
+/// `desk`: the first policy reached from the head is the second, and
+/// from the first there is none, never absent.
+fn the_first_policy(rig: &dyn PolicyRig) {
+    let desk = desk(rig);
+    let (first, second) = rig.line(&desk);
+    assert_eq!(
+        ok(
+            rig.policy().first_counted(&second),
+            "first-counted from the line's head"
+        ),
+        Some(second),
+        "the first policy reached from the head is not the revision that first lists a member"
+    );
+    assert_eq!(
+        ok(
+            rig.policy().first_counted(&first),
+            "first-counted from a revision listing no member"
+        ),
+        None,
+        "a first policy was answered from a line listing no member"
+    );
+}
+
+/// The signers of `signers` that may claim a fetch, by id, in order.
+fn fetchers(signers: &[NamedSigner]) -> Vec<SignerId> {
+    signers
+        .iter()
+        .filter(|s| s.kinds.contains(&ClaimKind::Fetch))
+        .map(|s| s.id.clone())
+        .collect()
+}
+
+/// That `read` is the policy for upstream packages, marked given or not
+/// as `given`, requiring a fetch alone by `by`, asked of the package's
+/// artifact, and carrying `signers` (C.10).
+fn an_upstream_policy(read: &Required, given: bool, by: &[&str], signers: &[NamedSigner]) {
+    let Required::Upstream {
+        claims,
+        given: marked,
+        signers: carried,
+    } = read
+    else {
+        panic!("the policy for upstream packages answered {read:?}");
+    };
+    assert_eq!(
+        *marked, given,
+        "the policy for upstream packages is marked given {marked}"
+    );
+    let [fetch] = claims.as_slice() else {
+        panic!("the policy for upstream packages requires {claims:?}, not one fetch");
+    };
+    assert_eq!(
+        (fetch.kind, fetch.asked_of),
+        (ClaimKind::Fetch, AskedOf::Every),
+        "the policy for upstream packages requires {fetch:?}"
+    );
+    let named: Vec<&str> = fetch.signers.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(named, by, "the fetch is asked of other signers");
+    assert_eq!(
+        carried, signers,
+        "the policy for upstream packages carries other signers than the policy names"
+    );
+}
+
+/// A revision whose policy requires a fetch by `ci` of upstream packages
+/// answers that fetch, asked of the package's artifact, not marked as
+/// given, carrying the policy's signers
+/// (timber-reads-public-packages-through-a-pull-through-cache, C.10).
+fn an_upstream_policy_written(rig: &dyn PolicyRig) {
+    let (at, signers) = rig.upstream_written();
+    assert!(
+        fetchers(&signers).contains(&SignerId::new("ci")),
+        "the rig's policy lets ci claim no fetch"
+    );
+    let read = ok(
+        rig.policy().policy_for(&at, &Audience::Upstream),
+        "policy-for upstream packages",
+    );
+    an_upstream_policy(&read, false, &["ci"], &signers);
+}
+
+/// A revision whose policy writes no policy for upstream packages
+/// answers the given: a fetch by each signer it lets claim one, marked as
+/// given (timber-reads-public-packages-through-a-pull-through-cache,
+/// C.10).
+fn no_upstream_policy_written(rig: &dyn PolicyRig) {
+    let (at, signers) = rig.upstream_given();
+    let by = fetchers(&signers);
+    assert!(
+        by.contains(&SignerId::new("box")),
+        "the rig's policy lets box claim no fetch"
+    );
+    let read = ok(
+        rig.policy().policy_for(&at, &Audience::Upstream),
+        "policy-for upstream packages",
+    );
+    let by: Vec<&str> = by.iter().map(SignerId::as_str).collect();
+    an_upstream_policy(&read, true, &by, &signers);
 }

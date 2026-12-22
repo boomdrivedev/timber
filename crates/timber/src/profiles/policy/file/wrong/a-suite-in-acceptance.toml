@@ -1,0 +1,19 @@
+# A suite the claims each version requires name, judged at a publish,
+# before any installation runs the version.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.qa]
+ssh = "ssh-ed25519 QQQQ"
+kinds = ["test", "review"]
+
+[signers.deployer]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["report"]
+
+[installations.staging]
+channel = "beta"
+
+[acceptance]
+require = [{ kind = "test", suite = "e2e", signers = ["qa"] }]

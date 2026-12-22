@@ -14,10 +14,9 @@
 # never the host's or the home's. The test also runs the activation's
 # cases, nix/tests/activate.sh, by sh in scratch folders. Each failure is
 # one line, nix: <case>: <what>. boomdrivedev/sluice's nix/check.sh at
-# 7ce112b4, for timber's inputs, nix and store; timber's version is the
-# tree's, which root:release holds
-# (timbers-own-github-release-tags-a-release-commit), so it sets no
-# version of its own.
+# 7ce112b4, for timber's inputs, nix and store; the tree names no version
+# of timber's, which timber's publish names
+# (no-file-of-a-tree-carries-a-version), so it sets none.
 set -eu
 
 case ${1:-} in

@@ -12,11 +12,20 @@
 //! repository's definition of that adapter, its `[adapters.<name>]`, as
 //! written and judged in no part
 //! (timber-meets-each-system-through-an-adapter), `runs`, what runs
-//! its apply (an-apply-runs-wherever-the-operator-binds-it), and
+//! its apply (an-apply-runs-wherever-the-operator-binds-it), `setup`,
+//! the setup of its job where its apply runs in CI
+//! (an-installation-applied-in-ci-names-its-setup),
 //! `address`, the one https URL where it answers
-//! (an-installations-address-is-declared-in-its-policy). It leaves every
+//! (an-installations-address-is-declared-in-its-policy), and `require`
+//! and `soak_time`, what the channel it makes requires
+//! (a-canary-waits-for-the-first-installations-smoke-check-and-soak). It leaves every
 //! other reader's keys alone. The file is read with git and parsed once at a revision, and
-//! that one parse serves every operation:
+//! that one parse serves every operation, what a member's signature over
+//! the policy is about among them: the SHA-256 of the file's bytes and of
+//! each root file's, with the members that may claim a promotion. The
+//! first policy is read along the revision's first-parent line, from the
+//! revisions git lists as changing the file
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it):
 //!
 //! ```toml
 //! [[component]]
@@ -48,6 +57,10 @@
 //! ssh = "ssh-ed25519 DDDD… deployer@box"
 //! kinds = ["report"]
 //!
+//! [signers.qa]                    # the key staging's suites run under
+//! ssh = "ssh-ed25519 QQQQ… qa@staging"
+//! kinds = ["test"]
+//!
 //! # A member of the account, under the trusted root the repository holds
 //! # at .config/timber/roots/acme.json: a person, whose passkey signs a
 //! # person's move, and who promotes nothing.
@@ -68,11 +81,16 @@
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
 //! # A line under web's given stable: a rebuild after the claims each
-//! # version requires, stable still manual and bound to beta, and only
-//! # chuck may sign a person's move of it.
+//! # version requires, then the suite e2e passed on staging and a soak of
+//! # staging for two days, stable still manual and bound to beta, and only
+//! # a member of the team @release may sign a person's move of it.
 //! [channels.web.stable]
-//! require = [{ kind = "rebuild", signers = ["box"] }]
-//! approvers = ["chuck"]
+//! require = [
+//!   { kind = "rebuild", signers = ["box"] },
+//!   { kind = "test", suite = "e2e", installation = "staging", signers = ["qa"] },
+//!   { kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] },
+//! ]
+//! approvers = ["@release"]
 //!
 //! # A channel of cli's own, auto: the policy's move moves it to each
 //! # publish whose required checks pass, prereleases too.
@@ -80,23 +98,32 @@
 //! policy = "auto"
 //! prereleases = true
 //!
+//! # staging follows beta, running each version beta takes.
+//! [installations.web.staging]
+//! channel = "beta"
+//!
 //! # prod waits on a yes: its own channel, prod, manual and bound to
-//! # stable, which only chuck may move by hand. Its target is named by its profile, the
-//! # one key of its target table, whose table is the target's own.
+//! # stable, which only a member of @release may move by hand. Its target
+//! # is named by its profile, the one key of its target table, whose
+//! # table is the target's own.
 //! [installations.web.prod]
 //! channel = "stable"
 //! policy = "manual"
-//! approvers = ["chuck"]
+//! approvers = ["@release"]
 //!
 //! [installations.web.prod.target.pushed]
 //! at = "a place of the target's own"
 //!
 //! # eu comes after prod: its own channel, eu, auto and bound to prod,
-//! # moving only to what prod last reported, a report deployer may make. The
-//! # repository's CI runs its apply, and it answers at its address.
+//! # moving to a version once prod has run it, or a later one, for an
+//! # hour, a soak its reports show, which deployer may make, and the smoke
+//! # check passed on prod. The repository's CI runs its apply, and it
+//! # answers at its address.
 //! [installations.web.eu]
 //! channel = "stable"
 //! after = ["prod"]
+//! soak_time = "1h"
+//! require = [{ kind = "test", suite = "smoke", installation = "prod", signers = ["qa"] }]
 //! runs = { ci = "github-actions" }
 //! address = "https://eu.acme.example"
 //! ```
@@ -172,10 +199,33 @@
 //! a carried claim of a built artifact alone, since a rendered artifact has
 //! no build. `[layout]`'s claims are asked of every artifact. No form is
 //! written for it, so the file gains no key: an entry naming any key
-//! besides `kind`, `check` and `signers` is unreadable naming its table,
-//! and so is an entry of kind `report`, which has no key to name its
-//! installation: a report is required of the installations an `after` names,
-//! by the channel it makes.
+//! besides `kind`, `check`, `installation`, `suite`, `soak_time` and
+//! `signers` is unreadable naming its table.
+//!
+//! An entry names `check` on a verdict alone, the landing's name of the
+//! verdict, and `check` on any other kind is unreadable naming the table,
+//! the kind and `check`. A test may name `suite`, the suite it is of, text
+//! of one character or more, and `installation`, the installation it
+//! passed on; a report is required of an installation as a soak, naming
+//! `installation` and `soak_time`: that the installation ran the version,
+//! or a later one, for that long with no failed apply and no move back
+//! (a-soak-names-an-installation-and-a-duration-in-timber-and-weir,
+//! stable-moves-once-every-requirement-of-its-policy-holds). A soak time
+//! is a whole number from 1 and `m`, `h` or `d`, such as `30m`, `48h` or
+//! `2d`, a day 24 hours, answered as written; any other value is
+//! unreadable naming the table and the value. A report naming no
+//! `soak_time` is unreadable naming the table, the report and
+//! `soak_time`: a report of each installation an `after` names is
+//! required by the channel it makes alone. A suite, an installation and a
+//! soak time are written in a channel's table, or an installation's
+//! `require`, alone: each in `[acceptance]`, `[layout]` or `[upstream]`,
+//! whose claims are judged before any installation runs a version, is
+//! unreadable naming the table and the key. A test on an installation, or
+//! a soak, names an installation the file declares in the channel's
+//! component, whichever channel it follows, and is never required by an
+//! auto channel bound to no other, which takes each publish at once; either
+//! makes the channels and the channel's policy unreadable naming the
+//! table.
 //!
 //! The given channels are a fragment in this same form, `givens.toml`
 //! beside this module, laid beneath the repository's file as one table in
@@ -226,8 +276,12 @@
 //! cycle. Installations
 //! are `[installations.<name>]` or `[installations.<component>.<name>]`
 //! alike, each holding the file's own words and no others: `channel`,
-//! `policy`, `after`, `target`, `runs`, `address`, and `approvers` where it
-//! is manual, a target's own settings sitting in the target's table. `target` is a
+//! `policy`, `after`, `target`, `runs`, `setup`, `address`, `approvers`
+//! where it is manual, `require` where it makes a channel, the claims that
+//! channel requires before its line's, in a channel's form, and `soak_time`
+//! where it names `after`, in a soak time's form
+//! (a-canary-waits-for-the-first-installations-smoke-check-and-soak), a
+//! target's own settings sitting in the target's table. `target` is a
 //! table of exactly one key, the profile of the installation's target, whose
 //! value is a table, that target's own settings, which this profile carries
 //! as written, a date or a time as its text, and reads nothing of
@@ -237,52 +291,69 @@
 //! kind, carried as written for flume to read; or a scheduler, carried as
 //! written for a person to read. It names no workflow, token or host, and
 //! an installation that writes none names nothing that runs its apply
-//! (an-apply-runs-wherever-the-operator-binds-it). `address` is text, one
+//! (an-apply-runs-wherever-the-operator-binds-it). `setup` is one name or a
+//! list of names in the order of their install, each named once, `[]`
+//! naming none, carried as written and judged by its form alone, and only
+//! an installation whose `runs` names `ci` names one, since a kind's host
+//! and a scheduler's machine keep their own tools
+//! (an-installation-applied-in-ci-names-its-setup). `address` is text, one
 //! https URL with a host and no user or password, carried as written and
 //! never put into another form; an installation that writes none has none
 //! (an-installations-address-is-declared-in-its-policy). A file that breaks
 //! any of it is unreadable naming the table, a `target` of no key, of two,
 //! or whose key names no table naming `target` too, a `runs` outside its
-//! form naming `runs` or its key, an `address` outside its form naming
+//! form naming `runs` or its key, a `setup` outside its form or on an
+//! installation not applied in CI naming `setup`, an `address` outside its
+//! form naming
 //! `address` and never repeating it, as a password written there would be
-//! a credential (no-credential-in-the-repository), and `approvers` on an
+//! a credential (no-credential-in-the-repository), `approvers` on an
 //! installation whose policy is auto, which names no one who could be
-//! asked, naming the field too.
+//! asked, naming the field too, and `require` on an installation that makes
+//! no channel, whose channel names what a move into it requires, or
+//! `soak_time` on one naming no `after`, naming the key.
 //!
 //! The installations are answered from the same pass, so the channels and
 //! the installations never disagree and refuse a broken table alike: each
 //! installation by component and then name, with the channel it follows, the
 //! one made for it where it is manual or names `after`, whether it waits,
 //! its approvers where it is manual, its target or none, what runs its
-//! apply or none, and its address or none. A revision
+//! apply or none, its setup or none, and its address or none. A revision
 //! with no file, or a file with no installation, answers an empty list.
 //!
-//! The policy for a given or made channel requires its line's claims
-//! alone, the claims each version requires being asked by every check
-//! beside it, and names as its promoters, who may sign the policy's move
-//! of it, every signer `[signers]` lets claim a promotion, whatever the
-//! line names, but a member (a-channel-move-is-signed-by-whoever-makes-it,
+//! The policy for a given or made channel requires its installation's
+//! `require` where it is made, then its line's claims, the claims each
+//! version requires being asked by every check beside them, and names as
+//! its promoters, who may sign the policy's move of it, every signer
+//! `[signers]` lets claim a promotion, whatever the line names, but a
+//! member (a-channel-move-is-signed-by-whoever-makes-it,
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
 //! an `after` makes then requires a report of each installation it comes
-//! after, in `after`'s order, by every signer `[signers]` lets claim a
-//! report, and by no signer where it lets none, so no version is judged to
-//! carry one and the channel never moves
-//! (a-claim-counts-only-through-a-signer-the-policy-names). A channel
+//! after, in `after`'s order, a soak for its installation's `soak_time`
+//! where it names one, by every signer `[signers]` lets claim a report, and
+//! by no signer where it lets none, so no version is judged to carry one
+//! and the channel never moves
+//! (a-claim-counts-only-through-a-signer-the-policy-names). The channels
+//! answer names that soak time on the channel, so it moves on its
+//! requirements, its installations' soaks among them, and not on their
+//! reports alone. A channel
 //! declared by hand is promoted by the signers but members its `require`
 //! names that may claim a promotion. A member is never a promoter: a
 //! member signs a person's move alone (only-the-gate-accepts-or-promotes).
-//! A manual channel's table may name `approvers`, members `[signers]`
-//! lists by `passkey` that may claim a promotion, the only ones that may
-//! then sign a person's move of it; where none is named, every member
-//! `[signers]` lets claim a promotion may, answered as no approvers named.
+//! A manual channel's table may name `approvers`, teams of the account
+//! each written `@<name>`, whose members alone may then sign a person's
+//! move of it (every-gate-names-its-approvers-as-members); timber reads
+//! no team's members, so none of them counts and a person's move of the
+//! channel is refused naming its teams
+//! (a-gate-counts-an-approval-only-from-its-teams). Where none is named,
+//! every member `[signers]` lets claim a promotion may, answered as no
+//! approvers named.
 //! `approvers` in the table in force of an auto channel is unreadable
 //! naming the table and the key, since only a manual channel waits for an
 //! approval, as on an auto installation; the policy for an auto channel
 //! names no approvers, and every member that may claim a promotion may
-//! sign a person's move of it, the way a wrong move is undone (34). An approver
-//! that may not claim a promotion, or that is no member, is unreadable
-//! naming the table and the name, since a person's move counts only
-//! through a member's signature. A repository writes them on a manual
+//! sign a person's move of it, the way a wrong move is undone (34). An
+//! approver that is no team is unreadable naming the table and the name,
+//! since a file names no person. A repository writes them on a manual
 //! installation for the channel it makes, which takes its installation's,
 //! and never under that channel. A policy that lets no signer claim a
 //! promotion moves no channel.
@@ -326,13 +397,14 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
+    given_upstream, AccessRefusal, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
+    AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
     InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
     PinnedDomain, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root,
-    Seam, SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable,
+    RootFile, Seam, SeamError, SeamResult, SetupName, SignedOver, SignerId, SoakTime, Source,
+    Suite, TargetProfile, TargetTable, Team,
 };
-use timber_verify::trust::PASSKEY;
 use toml::Spanned;
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
@@ -363,7 +435,7 @@ const MACHINES: &str = "machines";
 /// What a `[roots.<name>]` table names: a trusted root's file, read, or
 /// the trust domain it pins.
 enum RootTable {
-    Trusted(Root),
+    Trusted(Root, String),
     Domain(Digest),
 }
 
@@ -401,7 +473,11 @@ const GIVEN_KEYS: [&str; 6] = [
 /// reads of one, and `on` and `on_each_publish`, read only to refuse
 /// them
 /// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
-const CHANNEL_KEYS: [&str; 8] = [
+/// `followers_see` is among them and not among [`GIVEN_KEYS`]: a fragment
+/// knows no repository's installations. `branches` marks a channel
+/// pattern's table, and is refused on any other
+/// (each-bolt-moves-an-alpha-channel-of-its-own).
+const CHANNEL_KEYS: [&str; 10] = [
     "require",
     "policy",
     "bound_to",
@@ -410,6 +486,8 @@ const CHANNEL_KEYS: [&str; 8] = [
     "approvers",
     "held",
     "on",
+    "followers_see",
+    "branches",
 ];
 
 /// The policy seam bound to the policy file of the repository at a path,
@@ -436,8 +514,9 @@ struct Givens {
 /// not hold is unreadable naming the table, the channels' and the
 /// installations' tables as written, read once the components are known,
 /// the repository's definitions of adapters as written, carried with the
-/// installations whose target names each, and the repository's
-/// declarations, judged when they are asked.
+/// installations whose target names each, the repository's
+/// declarations, judged when they are asked, and `[workflow]` as
+/// written, read when the commit of timber's action is asked.
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
@@ -446,6 +525,7 @@ struct File {
     roots: BTreeMap<String, toml::Table>,
     acceptance: Option<toml::Table>,
     layout: Option<toml::Table>,
+    upstream: Option<toml::Table>,
     cache: Option<toml::Table>,
     #[serde(default)]
     channels: toml::Table,
@@ -462,6 +542,7 @@ struct File {
     #[serde(default)]
     build: BuildTable,
     adapters: Option<toml::Value>,
+    workflow: Option<toml::Value>,
     /// The table of before, as written, read apart from the rest of the
     /// file only to refuse it ([`TABLE_OF_BEFORE`]).
     #[serde(skip)]
@@ -476,12 +557,31 @@ struct AudienceTable {
     bound_to: Option<ChannelName>,
 }
 
+/// `[upstream]`: the claims a public package read through the
+/// pull-through cache requires, in order, and no other key, a channel's
+/// among them
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpstreamTable {
+    require: Vec<Entry>,
+}
+
+/// The table the policy for upstream packages is written in, and the one
+/// table a fetch is required in.
+const UPSTREAM: &str = "[upstream]";
+
 /// A channel's table in force: the claims it requires, in order, none
 /// where it names none, its promotion policy as written, the channel it
 /// is bound to (a-channel-is-its-component-and-its-name), whether it
-/// takes prereleases and who may ask for it; `on_each_publish`, `held`
-/// and `on` are read only to refuse them. Its other keys are its
-/// readers'.
+/// takes prereleases, who may ask for it, and `followers_see`, the
+/// installations its followers see, as written until [`followers_of`]
+/// reads it (a-follow-carries-where-the-publisher-runs-each-version);
+/// `on_each_publish`, `held` and `on` are read only to refuse them; and
+/// `branches`, as written until [`pattern_of`] reads it, the branches
+/// whose merges move a channel pattern, which only a pattern's table
+/// names (each-bolt-moves-an-alpha-channel-of-its-own). Its other keys
+/// are its readers'.
 #[derive(Clone, Deserialize)]
 struct ChannelTable {
     #[serde(default)]
@@ -490,17 +590,25 @@ struct ChannelTable {
     bound_to: Option<ChannelName>,
     on_each_publish: Option<toml::Value>,
     prereleases: Option<bool>,
-    approvers: Option<Vec<SignerId>>,
+    approvers: Option<Vec<String>>,
     held: Option<bool>,
     on: Option<bool>,
+    followers_see: Option<toml::Value>,
+    branches: Option<toml::Value>,
 }
 
 /// An installation's table, the file's own words and no others: the
 /// channel it names, its policy, the installations it comes after, its
 /// target, as written until [`target_of`] reads its one key, what runs its
-/// apply, as written until [`applied_by_of`] reads it, its address, as
-/// written until [`address_of`] reads it, and, where it is manual, who may
-/// say yes to it; any other key is kept to be refused.
+/// apply, as written until [`applied_by_of`] reads it, its setup, as
+/// written until [`setup_of`] reads it, its address, as
+/// written until [`address_of`] reads it, its rules for agents' acts, as
+/// written until [`agents_of`] reads them, where it is manual, who may say
+/// yes to it, where it makes a channel, the claims that channel requires
+/// first, and where it names `after`, the soak time of each installation
+/// it comes after, as written until [`resolve`] reads it
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak); any
+/// other key is kept to be refused.
 #[derive(Deserialize)]
 struct InstallationTable {
     channel: Option<ChannelName>,
@@ -509,30 +617,69 @@ struct InstallationTable {
     after: Vec<String>,
     target: Option<toml::Value>,
     runs: Option<toml::Value>,
+    setup: Option<toml::Value>,
     address: Option<toml::Value>,
-    approvers: Option<Vec<SignerId>>,
+    agents: Option<toml::Value>,
+    approvers: Option<Vec<String>>,
+    require: Option<Vec<Entry>>,
+    soak_time: Option<String>,
     #[serde(flatten)]
     other: BTreeMap<String, toml::Value>,
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
-/// and as written in the file's order, each member with its root, and
-/// the trust domains its roots pin, in order by the root's name.
+/// and as written in the file's order, each member with its root, each
+/// root file it names, by name, with its path and its digest, and the
+/// trust domains its roots pin, in order by the root's name.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
     domains: Vec<PinnedDomain>,
+    roots: Vec<RootFile>,
 }
 
 /// One claim an audience requires, its signers by their names in
-/// `[signers]`.
+/// `[signers]`: its kind; the check a verdict is for; the installation a
+/// test ran on or a soak ran on; the suite a test is of; and the soak
+/// time of a soak, a report naming its installation and a soak time, as
+/// written until [`claims_of`] reads it
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     kind: ClaimKind,
     check: Option<Check>,
+    installation: Option<InstallationName>,
+    suite: Option<String>,
+    soak_time: Option<String>,
     signers: Vec<SignerId>,
+}
+
+impl Entry {
+    /// What this entry asks of an installation, in its kind's words, where
+    /// it asks anything: a test naming the installation it ran on, or a
+    /// soak, a report naming its installation and a soak time; none for
+    /// every other entry.
+    fn of_installation(&self) -> Option<String> {
+        let installation = self.installation.as_ref()?;
+        match self.kind {
+            ClaimKind::Test => Some(format!("a test on {installation}")),
+            ClaimKind::Report if self.soak_time.is_some() => {
+                Some(format!("a soak of {installation}"))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Where a `require` is written: an audience's table, `[acceptance]`,
+/// `[layout]` or `[upstream]`, whose claims are judged before any
+/// installation runs a version, or a channel's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Within {
+    Audience,
+    Channel,
 }
 
 /// The table in force, the repository's file as written with the
@@ -560,7 +707,8 @@ enum Origin {
 
 /// How a channel moves, in the gate's words: its promotion policy, the
 /// channel of its component it is bound to, the installations it comes
-/// after, and whether it takes prereleases
+/// after, the soak time its installation names for each of them, and
+/// whether it takes prereleases
 /// (a-channel-is-its-component-and-its-name,
 /// every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
 #[derive(Clone)]
@@ -568,6 +716,7 @@ struct Movement {
     policy: PromotionPolicy,
     bound_to: Option<ChannelName>,
     after: Vec<InstallationName>,
+    soak_time: Option<SoakTime>,
     prereleases: bool,
 }
 
@@ -579,33 +728,53 @@ impl Movement {
             policy: self.policy,
             bound_to: self.bound_to,
             after: self.after,
+            soak_time: self.soak_time,
             prereleases: self.prereleases,
+            followers_see: vec![],
         }
     }
 }
 
-/// A channel as the table in force resolves it: how it moves, where it
-/// comes from, the table that says so, the claims written for it, by its
-/// own table or a line under it, and who may ask for it, none where any
-/// asker may.
+/// A channel as the table in force resolves it: how it moves, the
+/// installations its followers see, which change nothing of how it moves,
+/// where it comes from, the table that says so, the claims written for it,
+/// each with the table that writes it, in order, and who may ask for it,
+/// none where any asker may.
 struct Resolved {
     moves: Movement,
+    followers_see: Vec<InstallationName>,
     origin: Origin,
     table: String,
-    require: Vec<Entry>,
-    approvers: Vec<SignerId>,
+    require: Vec<(String, Vec<Entry>)>,
+    approvers: Vec<Team>,
+}
+
+impl Resolved {
+    /// `channel` as the channels answer lists it: moving as this says,
+    /// with the installations its followers see.
+    fn declared(self, channel: ChannelId) -> DeclaredChannel {
+        DeclaredChannel {
+            followers_see: self.followers_see,
+            ..self.moves.of(channel)
+        }
+    }
 }
 
 /// A channel an installation's words make: the installation's table, the
 /// channel it is bound to, who may ask for it, the installation's
-/// approvers, and the installations it comes after, in `after`'s order,
-/// none where a manual installation makes it
-/// (an-environment-that-waits-converges-only-by-a-promotion).
+/// approvers, the installations it comes after, in `after`'s order, none
+/// where a manual installation makes it
+/// (an-environment-that-waits-converges-only-by-a-promotion), the claims
+/// its installation's `require` names, and the soak time its installation
+/// names for each installation it comes after
+/// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
 struct Made {
     table: String,
     to: ChannelName,
-    approvers: Vec<SignerId>,
+    approvers: Vec<Team>,
     after: Vec<InstallationName>,
+    require: Vec<Entry>,
+    soak_time: Option<SoakTime>,
 }
 
 impl Made {
@@ -629,6 +798,7 @@ impl Made {
 struct Resolution {
     channels: BTreeMap<ChannelId, Resolved>,
     installations: Vec<DeclaredInstallation>,
+    patterns: Vec<ChannelPattern>,
 }
 
 fn source() -> Source {
@@ -733,6 +903,47 @@ impl PolicyFile {
             &|path| self.blob(&commit, path),
         )
     }
+
+    /// The first policy reached from `revision`: the revisions git lists
+    /// on its first-parent line that change the policy file, oldest first,
+    /// `revision` among them, each read in turn until one lets a member
+    /// claim a promotion ([`first_of`]); the fragment read first and the
+    /// revision resolved before anything is listed
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.givens()?;
+        let commit = self.commit(revision)?;
+        let listed = self.git(
+            &[
+                "rev-list",
+                "--first-parent",
+                "--reverse",
+                &commit,
+                "--",
+                POLICY_FILE,
+            ],
+            &[0],
+        )?;
+        let line = String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(Revision::new)
+            .collect::<Vec<_>>();
+        Ok(first_of(&line, &|at| self.at(at)))
+    }
+}
+
+/// The first of `line`, oldest first, whose policy lets a member claim a
+/// promotion, as `at` reads it; none where none does. A revision whose
+/// policy cannot be read lets none.
+fn first_of(
+    line: &[Revision],
+    at: &dyn Fn(&Revision) -> SeamResult<AtRevision>,
+) -> Option<Revision> {
+    line.iter()
+        .find(|revision| at(revision).is_ok_and(|read| !read.signed_over().members.is_empty()))
+        .cloned()
 }
 
 /// The policy file as one revision's tree holds it, parsed whole with its
@@ -742,6 +953,7 @@ struct AtRevision {
     source: Source,
     revision: Revision,
     givens: Givens,
+    policy: Digest,
     read: Option<Read>,
 }
 
@@ -762,6 +974,7 @@ impl AtRevision {
             source,
             revision,
             givens,
+            policy: Digest::of(text.as_deref().unwrap_or_default()),
             read: None,
         };
         let Some(bytes) = text else {
@@ -774,9 +987,15 @@ impl AtRevision {
         file.before = top.remove(TABLE_OF_BEFORE);
         let mut roots = BTreeMap::new();
         let mut domains = Vec::new();
+        let mut files = Vec::new();
         for (name, table) in &file.roots {
             match root(name, table, blob)?.map_err(unreadable)? {
-                RootTable::Trusted(read) => {
+                RootTable::Trusted(read, path) => {
+                    files.push(RootFile {
+                        name: name.clone(),
+                        path,
+                        digest: Digest::of(&read.bytes),
+                    });
                     roots.insert(name.clone(), read);
                 }
                 RootTable::Domain(domain) => domains.push(PinnedDomain {
@@ -803,8 +1022,47 @@ impl AtRevision {
             signers,
             written,
             domains,
+            roots: files,
         });
         Ok(at)
+    }
+
+    /// What a member's signature over the policy at this revision is
+    /// about: the SHA-256 of the file's bytes, of no bytes where the tree
+    /// holds none; each root it names by name, with its path and the
+    /// SHA-256 of its file's bytes; and each member that may claim a
+    /// promotion, in the file's order
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    fn signed_over(&self) -> SignedOver {
+        match &self.read {
+            None => SignedOver {
+                policy: self.policy.clone(),
+                ..SignedOver::nothing()
+            },
+            Some(read) => SignedOver {
+                policy: self.policy.clone(),
+                roots: read.roots.clone(),
+                members: may_claim(
+                    read.written.iter().filter(|s| s.root.is_some()),
+                    ClaimKind::Promotion,
+                ),
+            },
+        }
+    }
+
+    /// `[workflow] action`: the commit of timber's action that
+    /// `.github/workflows/timber.yml` names while timber's release is
+    /// stuck; none where the file names no `[workflow]` or the revision
+    /// holds no file; unreadable naming the file, the revision and
+    /// `[workflow]` where the table breaks its form
+    /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+    fn workflow_action(&self) -> SeamResult<Option<ActionCommit>> {
+        match self.read.as_ref().and_then(|r| r.file.workflow.as_ref()) {
+            Some(workflow) => action_of(workflow)
+                .map(Some)
+                .map_err(|said| self.unreadable(said)),
+            None => Ok(None),
+        }
     }
 
     /// Unreadable naming the file and the revision, with `said`.
@@ -823,6 +1081,7 @@ fn audience_name(audience: &Audience) -> String {
         Audience::Acceptance => "acceptance".into(),
         Audience::Layout => "layout".into(),
         Audience::Channel(channel) => format!("the channel {channel}"),
+        Audience::Upstream => "upstream packages".into(),
     }
 }
 
@@ -1092,6 +1351,41 @@ fn keep_days(cache: &toml::Table) -> Result<Option<u32>, String> {
     }
 }
 
+/// The table that names the commit of timber's action for its workflow.
+const WORKFLOW: &str = "[workflow]";
+
+/// `[workflow]`'s `action`, a table that holds `action` alone, the full
+/// hash of a commit, 40 lowercase hex digits; otherwise the words of
+/// what breaks it
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
+fn action_of(workflow: &toml::Value) -> Result<ActionCommit, String> {
+    let Some(table) = workflow.as_table() else {
+        return Err(format!(
+            "{WORKFLOW} is {workflow}, and it is a table that names action"
+        ));
+    };
+    if let Some(key) = table.keys().find(|key| *key != "action") {
+        return Err(format!(
+            "{WORKFLOW} names {key}, and {WORKFLOW} holds action alone"
+        ));
+    }
+    let full = |text: &str| {
+        text.len() == 40
+            && text
+                .chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+    };
+    match table.get("action") {
+        None => Err(format!(
+            "{WORKFLOW} names no action, the commit of timber's action by its full hash"
+        )),
+        Some(toml::Value::String(text)) if full(text) => Ok(ActionCommit::new(text.as_str())),
+        Some(other) => Err(format!(
+            "{WORKFLOW} action is {other}, and it is a commit's full hash of 40 lowercase hex digits"
+        )),
+    }
+}
+
 /// The components `file` declares, each by its name
 /// (a-version-belongs-to-a-declared-component).
 fn components(file: &File) -> Vec<ComponentName> {
@@ -1233,22 +1527,17 @@ fn gate_of(full: &str, keys: &ChannelTable) -> Result<Movement, String> {
         policy,
         bound_to: keys.bound_to.clone(),
         after: vec![],
+        soak_time: None,
         prereleases: keys.prereleases == Some(true),
     })
 }
 
-/// The approvers the table `full` names, each one `[signers]` holds, lets
-/// claim a promotion and lists as a member by `passkey`, since an approver
-/// signs a person's move and a person's move counts only through a
-/// member's signature, and the list never empty, since an empty one would
-/// read as naming no one; none where it names none
-/// (a-channel-move-is-signed-by-whoever-makes-it,
-/// only-the-gate-accepts-or-promotes).
-fn approvers_of(
-    full: &str,
-    approvers: &Option<Vec<SignerId>>,
-    signers: &BTreeMap<Spanned<String>, toml::Table>,
-) -> Result<Vec<SignerId>, String> {
+/// The approvers the table `full` names, each a team of the account
+/// written `@<name>`, since a file names a gate's approvers as teams and
+/// never a person (every-gate-names-its-approvers-as-members), and the
+/// list never empty, since an empty one would read as naming no one; none
+/// where it names none.
+fn approvers_of(full: &str, approvers: &Option<Vec<String>>) -> Result<Vec<Team>, String> {
     let Some(approvers) = approvers else {
         return Ok(Vec::new());
     };
@@ -1257,31 +1546,16 @@ fn approvers_of(
             "{full} names no approver, and an empty approvers would read as naming no one; leave it out for any member that may claim a promotion (C.10)"
         ));
     }
-    for approver in approvers {
-        let Some((_, table)) = signers
-            .iter()
-            .find(|(k, _)| k.get_ref() == approver.as_str())
-        else {
-            return Err(format!(
-                "{full} names the approver {approver}, which [signers] does not name"
-            ));
-        };
-        let promotes = table
-            .get("kinds")
-            .and_then(toml::Value::as_array)
-            .is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some("promotion")));
-        if !promotes {
-            return Err(format!(
-                "{full} names the approver {approver}, which [signers.{approver}] lets claim no promotion, and an approver signs a person's move (C.10)"
-            ));
-        }
-        if !table.contains_key(PASSKEY) {
-            return Err(format!(
-                "{full} names the approver {approver}, which [signers.{approver}] lists by no {PASSKEY}, and an approver is a member listed by {PASSKEY}: a person's move counts only through a member's signature"
-            ));
-        }
-    }
-    Ok(approvers.clone())
+    approvers
+        .iter()
+        .map(|approver| {
+            Team::parse(approver).ok_or_else(|| {
+                format!(
+                    "{full} names the approver {approver}, which is no team: approvers names teams of the account, each as @<name>, and never a person (C.10)"
+                )
+            })
+        })
+        .collect()
 }
 
 /// Every channel of the table in force, by its identity, and every
@@ -1311,18 +1585,37 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         &components,
     )?;
 
-    // 3: each table in force moves as it says
+    // 3: a table whose name ends in `/*` is a channel pattern, read for
+    // its branches alone and never a channel
+    // (each-bolt-moves-an-alpha-channel-of-its-own); every other table
+    // in force names no branches, moves as it says
     // (a-channel-is-its-component-and-its-name), names no key that would
-    // switch a channel on or off, and names as approvers only signers
-    // the file holds.
+    // switch a channel on or off, and names as approvers only teams
+    // (every-gate-names-its-approvers-as-members).
     let stays: Vec<&str> = table
         .givens
         .iter()
         .filter(|n| !table.held.contains(*n))
         .map(String::as_str)
         .collect();
-    let mut tables_of: Vec<(ChannelId, String, ChannelTable, Movement)> = Vec::new();
+    let mut tables_of: Vec<(
+        ChannelId,
+        String,
+        ChannelTable,
+        Movement,
+        Vec<InstallationName>,
+    )> = Vec::new();
+    let mut patterns: Vec<ChannelPattern> = Vec::new();
     for (component, name, full, keys) in written {
+        if name.ends_with(PATTERN_END) {
+            patterns.push(pattern_of(component, &name, &keys.branches)?);
+            continue;
+        }
+        if keys.branches.is_some() {
+            return Err(format!(
+                "{full} names branches, and only a channel pattern, a table whose name ends in /*, names branches"
+            ));
+        }
         let key = match (keys.held, keys.on) {
             (Some(_), _) => Some("held"),
             (None, Some(_)) => Some("on"),
@@ -1335,12 +1628,14 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             ));
         }
         let moves = gate_of(&full, &keys)?;
-        approvers_of(&full, &keys.approvers, &table.file.signers)?;
+        approvers_of(&full, &keys.approvers)?;
+        let followers_see = followers_of(&full, &keys.followers_see)?;
         tables_of.push((
             ChannelId::new(component, ChannelName::new(&name)),
             full,
             keys,
             moves,
+            followers_see,
         ));
     }
 
@@ -1360,8 +1655,12 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             "after",
             "target",
             "runs",
+            "setup",
             "address",
+            "agents",
             "approvers",
+            "require",
+            "soak_time",
         ],
         &components,
     )?;
@@ -1377,7 +1676,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         for (name, (inst_table, inst)) in &of {
             if let Some(key) = inst.other.keys().next() {
                 return Err(format!(
-                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
+                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, setup, address, agents, approvers where it is manual, require where it makes a channel and soak_time where it names after: a target's own settings sit in the target's table (C.10)"
                 ));
             }
             let channel = inst
@@ -1400,15 +1699,35 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             }
             let target = target_of(inst_table, &inst.target, &adapters)?;
             let applied_by = applied_by_of(inst_table, &inst.runs)?;
+            let setup = setup_of(inst_table, &inst.setup, &applied_by)?;
             let address = address_of(inst_table, &inst.address)?;
             follows.push(((*inst_table).clone(), scope.clone(), channel.clone()));
-            let approvers = approvers_of(inst_table, &inst.approvers, &table.file.signers)?;
+            let approvers = approvers_of(inst_table, &inst.approvers)?;
+            let agents = agents_of(inst_table, &inst.agents, &approvers)?;
             let bound = if !inst.after.is_empty() {
                 Some(after(&of, name, inst_table, inst, scope)?)
             } else if manual {
                 Some(channel.clone())
             } else {
                 None
+            };
+            if bound.is_none() && inst.require.is_some() {
+                return Err(format!(
+                    "{inst_table} names require, and {name} makes no channel: the channel it follows, {channel}, names what a move into it requires (C.10)"
+                ));
+            }
+            let soak_time = match &inst.soak_time {
+                Some(_) if inst.after.is_empty() => {
+                    return Err(format!(
+                        "{inst_table} names soak_time, and names no after: a soak time is how long each installation an after names runs a version before {name}'s channel moves to it (C.10)"
+                    ))
+                }
+                Some(written) => Some(SoakTime::parse(written).map_err(|_| {
+                    format!(
+                        "{inst_table} names the soak_time {written:?}, and a soak time is a whole number from 1 and m, h or d, such as 30m, 48h or 2d"
+                    )
+                })?),
+                None => None,
             };
             let followed = match bound {
                 None => ChannelId::new(scope.clone(), channel),
@@ -1426,6 +1745,8 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                             to: bound,
                             approvers: approvers.clone(),
                             after: inst.after.iter().map(InstallationName::new).collect(),
+                            require: inst.require.clone().unwrap_or_default(),
+                            soak_time,
                         },
                     );
                     own
@@ -1438,7 +1759,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 approvers,
                 target,
                 applied_by,
+                setup,
                 address,
+                agents,
             });
         }
     }
@@ -1446,14 +1769,17 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // 5: a table under a made channel is a line under it, which may
     // restate its policy and its binding and never changes how it moves,
     // and names no approvers, its installation's words saying both, so it
-    // takes its installation's policy and approvers; every
+    // takes its installation's policy and approvers, and carries its
+    // claims and the installations its followers see, which change
+    // nothing of how it moves; every
     // other is the channel it says, naming approvers only where it is
     // manual, since only a manual channel waits for an approval
     // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     let mut resolved: BTreeMap<ChannelId, Resolved> = BTreeMap::new();
     let off: BTreeSet<ChannelId> = table.off.iter().map(|(id, ..)| id.clone()).collect();
-    let mut lines: BTreeMap<ChannelId, (String, Vec<Entry>)> = BTreeMap::new();
-    for (id, full, keys, moves) in tables_of {
+    let mut lines: BTreeMap<ChannelId, (String, Vec<Entry>, Vec<InstallationName>)> =
+        BTreeMap::new();
+    for (id, full, keys, moves, followers_see) in tables_of {
         if let Some(
             made @ Made {
                 table: inst_table,
@@ -1490,7 +1816,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     id.name
                 ));
             }
-            lines.insert(id, (full, keys.require));
+            lines.insert(id, (full, keys.require, followers_see));
             continue;
         }
         if moves.policy == PromotionPolicy::Auto && keys.approvers.is_some() {
@@ -1507,10 +1833,11 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             id,
             Resolved {
                 moves,
+                followers_see,
                 origin,
+                approvers: approvers_of(&full, &keys.approvers)?,
+                require: vec![(full.clone(), keys.require)],
                 table: full,
-                require: keys.require,
-                approvers: keys.approvers.unwrap_or_default(),
             },
         );
     }
@@ -1521,8 +1848,18 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             to,
             approvers,
             after,
+            require: own,
+            soak_time,
         } = made;
-        let (table, require) = lines.remove(&id).unwrap_or((inst_table, Vec::new()));
+        // Its installation's claims first, then its line's.
+        let mut require = vec![(inst_table.clone(), own)];
+        let (table, followers_see) = match lines.remove(&id) {
+            Some((line, written, followers_see)) => {
+                require.push((line.clone(), written));
+                (line, followers_see)
+            }
+            None => (inst_table, Vec::new()),
+        };
         resolved.insert(
             id,
             Resolved {
@@ -1530,8 +1867,10 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     policy,
                     bound_to: Some(to),
                     after,
+                    soak_time,
                     prereleases: false,
                 },
+                followers_see,
                 origin: Origin::Made,
                 table,
                 require,
@@ -1542,8 +1881,64 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
 
     // 6: every binding, and every installation's channel, names a channel
     // of its component in force
-    // (a-channel-is-its-component-and-its-name), and no binding is a
-    // cycle.
+    // (a-channel-is-its-component-and-its-name), no binding is a
+    // cycle, and every installation a channel's followers see is one of
+    // its component the file declares, whichever channel it follows
+    // (a-follow-carries-where-the-publisher-runs-each-version).
+    for (id, entry) in &resolved {
+        for seen in &entry.followers_see {
+            let declares = declared
+                .iter()
+                .any(|d| d.name == *seen && d.channel.component == id.component);
+            if !declares {
+                return Err(match &id.component {
+                    None => format!(
+                        "{} names {seen} in followers_see, which [installations] does not declare",
+                        entry.table
+                    ),
+                    Some(c) => format!(
+                        "{} names {seen} in followers_see, which is no installation of {c}",
+                        entry.table
+                    ),
+                });
+            }
+        }
+    }
+    // A test on an installation, or a soak, is required of an installation
+    // the file declares in the channel's component, whichever channel it
+    // follows, and never by an auto channel bound to no other, which
+    // takes each publish at once, before any installation runs the
+    // version (C.10, stable-moves-once-every-requirement-of-its-policy-holds).
+    for (id, entry) in &resolved {
+        for (table, entries) in &entry.require {
+            for required in entries {
+                let (Some(asked), Some(installation)) =
+                    (required.of_installation(), &required.installation)
+                else {
+                    continue;
+                };
+                if entry.moves.policy == PromotionPolicy::Auto && entry.moves.bound_to.is_none() {
+                    return Err(format!(
+                        "{table} requires {asked}, and {} is auto and bound to no channel: it takes each publish at once, before any installation runs the version, so it requires nothing of an installation (C.10)",
+                        id.name
+                    ));
+                }
+                let declares = declared
+                    .iter()
+                    .any(|d| d.name == *installation && d.channel.component == id.component);
+                if !declares {
+                    return Err(match &id.component {
+                        None => format!(
+                            "{table} requires {asked}, and [installations] does not declare {installation}"
+                        ),
+                        Some(c) => format!(
+                            "{table} requires {asked}, and {installation} is no installation of {c}"
+                        ),
+                    });
+                }
+            }
+        }
+    }
     let known = |id: &ChannelId| resolved.contains_key(id);
     for (inst_table, scope, channel) in &follows {
         let id = ChannelId::new(scope.clone(), channel.clone());
@@ -1621,9 +2016,70 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         ));
     }
     declared.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
+    patterns.sort_by(|a, b| (&a.name, &a.component).cmp(&(&b.name, &b.component)));
     Ok(Resolution {
         channels: resolved,
         installations: declared,
+        patterns,
+    })
+}
+
+/// The end of a channel pattern's name, such as `alpha/*`, and of the
+/// branches it names, such as `bolt/*`
+/// (each-bolt-moves-an-alpha-channel-of-its-own).
+const PATTERN_END: &str = "/*";
+
+/// The form a channel pattern's `branches` takes, as an answer that
+/// refuses one says it.
+const BRANCHES_FORM: &str = "a channel pattern names in branches the branches whose merges move it, one string <prefix>/* such as \"bolt/*\", whose prefix is one or more segments of letters, digits, -, _ and ., none . or .., joined by /";
+
+/// The channel pattern `name` of `component`, a name ending in `/*`, and
+/// the branches its table's `branches` names: one string `<prefix>/*`
+/// whose prefix is one or more segments of letters, digits, `-`, `_` and
+/// `.`, none `.` or `..`, joined by `/`
+/// (each-bolt-moves-an-alpha-channel-of-its-own). A name holding a `*`
+/// before its `/*`, no `branches`, or `branches` of another form are the
+/// words that make the file unreadable, naming the pattern's table.
+fn pattern_of(
+    component: Option<ComponentName>,
+    name: &str,
+    branches: &Option<toml::Value>,
+) -> Result<ChannelPattern, String> {
+    let full = table_name("channels", &component, &format!("\"{name}\""));
+    let stem = name.strip_suffix(PATTERN_END).unwrap_or(name);
+    if stem.contains('*') {
+        return Err(format!(
+            "{full} names a channel pattern with a * before its /*, and a channel pattern's name is a name and /*, such as alpha/*"
+        ));
+    }
+    let Some(branches) = branches else {
+        return Err(format!("{full} names no branches, and {BRANCHES_FORM}"));
+    };
+    let text = branches
+        .as_str()
+        .filter(|text| branch_pattern(text))
+        .ok_or_else(|| format!("{full} names branches = {branches}, and {BRANCHES_FORM}"))?;
+    Ok(ChannelPattern {
+        component,
+        name: name.to_string(),
+        branches: BranchPattern::new(text),
+    })
+}
+
+/// Whether `text` is in a channel pattern's `branches` form: a prefix of
+/// one or more segments of ASCII letters, digits, `-`, `_` and `.`, none
+/// `.` or `..`, joined by `/`, and then `/*`.
+fn branch_pattern(text: &str) -> bool {
+    let Some(prefix) = text.strip_suffix(PATTERN_END) else {
+        return false;
+    };
+    prefix.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     })
 }
 
@@ -1782,6 +2238,71 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
     }))
 }
 
+/// The form an installation's `setup` takes, as an answer that refuses one
+/// says it, the form a sluice pool's `setup` takes
+/// (a-pool-names-the-setup-of-its-machines).
+const SETUP_FORM: &str =
+    "a setup is one name or a list of names in the order of their install, each named once";
+
+/// The setup of the installation whose table `table` names `setup`, the
+/// names in the order of their install, each as written; none where it
+/// names no `setup` or `setup = []`
+/// (an-installation-applied-in-ci-names-its-setup). It judges a name by
+/// its form alone, since timber's action, which installs each setup,
+/// knows which it installs. A `setup` that is no name and no list, an
+/// empty name, a list holding anything but a name, or one naming a setup
+/// twice is the words that make the file unreadable, naming the table
+/// and `setup`, and the name where it is named twice; and names on an
+/// installation whose `applied_by` is no `ci` binding are refused, as a
+/// kind's host and a scheduler's machine keep their own tools.
+fn setup_of(
+    table: &str,
+    setup: &Option<toml::Value>,
+    applied_by: &Option<AppliedBy>,
+) -> Result<Vec<SetupName>, String> {
+    let Some(setup) = setup else {
+        return Ok(vec![]);
+    };
+    let written: Vec<&str> = match setup {
+        toml::Value::String(name) => vec![name.as_str()],
+        toml::Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item.as_str().ok_or_else(|| {
+                    format!("{table} names setup holding what is no name, and {SETUP_FORM}")
+                })
+            })
+            .collect::<Result<_, _>>()?,
+        _ => {
+            return Err(format!(
+                "{table} names setup, which is no name and no list of names, and {SETUP_FORM}"
+            ))
+        }
+    };
+    let mut names: Vec<SetupName> = Vec::new();
+    for name in written {
+        if name.is_empty() {
+            return Err(format!(
+                "{table} names setup with an empty name, and {SETUP_FORM}"
+            ));
+        }
+        let name = SetupName::new(name);
+        if names.contains(&name) {
+            return Err(format!(
+                "{table} names setup with {} twice, and {SETUP_FORM}",
+                name.as_str()
+            ));
+        }
+        names.push(name);
+    }
+    if !names.is_empty() && !matches!(applied_by, Some(AppliedBy::Ci(_))) {
+        return Err(format!(
+            "{table} names setup, and only an installation whose runs names ci names a setup: a kind's host and a scheduler's machine keep their own tools"
+        ));
+    }
+    Ok(names)
+}
+
 /// The form an installation's `address` takes, as an answer that refuses
 /// one says it (an-installations-address-is-declared-in-its-policy).
 const ADDRESS_FORM: &str = "an address is one https URL with a host and no user or password";
@@ -1824,6 +2345,171 @@ fn address_of(
         return Err(refused("names a user or a password"));
     }
     Ok(Some(InstallationAddress::new(text)))
+}
+
+/// What an installation's `agents` holds, as an answer that refuses one
+/// says it (an-agents-act-passes-its-installations-rules).
+const AGENTS_FORM: &str = "the rules for agents' acts are a table of policy, approvers and access";
+
+/// The form an installation's `access` takes, as an answer that refuses
+/// one outside it says it (a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+const ACCESS_FORM: &str =
+    "an access is a whole number from 1 and m or h, at most one hour, such as 30m or 1h";
+
+/// The rules for agents' acts of the installation whose table `table`
+/// names `agents`, the installation's `approvers` being `own`
+/// (an-agents-act-passes-its-installations-rules). They are read in
+/// order, the first that fails answering: a table; each key `policy`,
+/// `approvers` or `access`, `require` refused since an act carries no
+/// artifact that a claim could be required of; `policy`, `auto` or
+/// `manual`, and `manual` where it is unwritten, as where `agents` is,
+/// since an act that no rule lets through waits for a person;
+/// `approvers` and `access` under `manual` alone, since no one says yes
+/// to an act that goes at once; `approvers`, teams of the account
+/// (every-gate-names-its-approvers-as-members), `own` where unwritten, so
+/// one set of approvers serves the installation's promotions and its
+/// agents' acts; and `access`, at most one hour
+/// (a-yes-grants-temporary-access-for-one-task), carried as written and
+/// none where unwritten, which reads as one hour. Each refusal is the
+/// words that make the file unreadable, naming the `agents` table and the
+/// key or the word.
+fn agents_of(
+    table: &str,
+    agents: &Option<toml::Value>,
+    own: &[Team],
+) -> Result<AgentRules, String> {
+    let Some(agents) = agents else {
+        return Ok(AgentRules {
+            policy: PromotionPolicy::Manual,
+            approvers: own.to_vec(),
+            access: None,
+        });
+    };
+    let full = format!("{}.agents]", table.strip_suffix(']').unwrap_or(table));
+    let keys = agents
+        .as_table()
+        .ok_or_else(|| format!("{full} is no table: {AGENTS_FORM}"))?;
+    for key in keys.keys() {
+        match key.as_str() {
+            "policy" | "approvers" | "access" => {}
+            "require" => {
+                return Err(format!(
+                    "{full} names require, and an agent's act carries no artifact that a claim is required of: {AGENTS_FORM}"
+                ))
+            }
+            other => {
+                return Err(format!(
+                    "{full} names {other}, and {AGENTS_FORM}"
+                ))
+            }
+        }
+    }
+    let policy = match keys.get("policy") {
+        None => PromotionPolicy::Manual,
+        Some(policy) => match policy.as_str() {
+            Some("auto") => PromotionPolicy::Auto,
+            Some("manual") => PromotionPolicy::Manual,
+            Some(other) => {
+                return Err(format!(
+                    "{full} names the policy {other}, and the policy of agents' acts is auto or manual"
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "{full} names the policy {policy}, and the policy of agents' acts is auto or manual"
+                ))
+            }
+        },
+    };
+    if policy == PromotionPolicy::Auto {
+        if let Some(key) = ["approvers", "access"]
+            .into_iter()
+            .find(|key| keys.contains_key(*key))
+        {
+            return Err(format!(
+                "{full} names {key}, and only a manual act waits for a yes: no one says yes to an act whose policy is auto"
+            ));
+        }
+    }
+    let approvers = match keys.get("approvers") {
+        None => own.to_vec(),
+        Some(approvers) => {
+            let written = approvers
+                .as_array()
+                .and_then(|items| {
+                    items
+                        .iter()
+                        .map(|item| item.as_str().map(str::to_string))
+                        .collect::<Option<Vec<String>>>()
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "{full} names approvers, which is no list of teams: approvers names teams of the account, each as @<name>"
+                    )
+                })?;
+            if written.is_empty() {
+                return Err(format!(
+                    "{full} names no approver, and an empty approvers would read as naming no one; leave it out for the installation's own approvers"
+                ));
+            }
+            approvers_of(&full, &Some(written))?
+        }
+    };
+    let access = match keys.get("access") {
+        None => None,
+        Some(access) => {
+            let text = access
+                .as_str()
+                .ok_or_else(|| format!("{full} names access = {access}, and {ACCESS_FORM}"))?;
+            Some(AccessTime::parse(text).map_err(|refusal| match refusal {
+                AccessRefusal::Form => format!("{full} names access = {access}, and {ACCESS_FORM}"),
+                AccessRefusal::PastTheHour => format!(
+                    "{full} names access = {access}, and a yes grants temporary access for at most one hour: an access is 60m or 1h at most"
+                ),
+            })?)
+        }
+    };
+    Ok(AgentRules {
+        policy,
+        approvers,
+        access,
+    })
+}
+
+/// The form a channel's `followers_see` takes, as an answer that refuses
+/// one says it (a-follow-carries-where-the-publisher-runs-each-version).
+const FOLLOWERS_FORM: &str =
+    "followers_see is a list of installations of the channel's component, each by its name (C.10)";
+
+/// The installations the channel's table `table` names in `followers_see`,
+/// in the order written, each once, a name written again saying nothing
+/// more; none where it names none
+/// (a-follow-carries-where-the-publisher-runs-each-version). Whether each
+/// is an installation of the channel's component is read once every
+/// installation is known. A `followers_see` that is no list, or a list
+/// with an item that is no text, is the words that make the file
+/// unreadable, naming the table and `followers_see`.
+fn followers_of(
+    table: &str,
+    followers_see: &Option<toml::Value>,
+) -> Result<Vec<InstallationName>, String> {
+    let Some(followers_see) = followers_see else {
+        return Ok(Vec::new());
+    };
+    let items = followers_see.as_array().ok_or_else(|| {
+        format!("{table} names followers_see, which is no list, and {FOLLOWERS_FORM}")
+    })?;
+    let mut seen: Vec<InstallationName> = Vec::new();
+    for item in items {
+        let name = item.as_str().ok_or_else(|| {
+            format!("{table} names followers_see, which holds {item}, which is no name, and {FOLLOWERS_FORM}")
+        })?;
+        let name = InstallationName::new(name);
+        if !seen.contains(&name) {
+            seen.push(name);
+        }
+    }
+    Ok(seen)
 }
 
 /// A target's settings as `target.<adapter>` of the table `table` writes
@@ -1924,14 +2610,23 @@ fn after(
     Ok(first)
 }
 
-/// The claims `entries` require, each signer as `[signers]` names it and
-/// each asked of the artifacts `asked` answers for its kind, for `table`;
-/// the words that make the file unreadable where one names a signer it
-/// does not hold or a signer of every machine, which claims a report
-/// alone, or is a report, which names its installation and is required
-/// by an `after` alone.
+/// The claims `entries` require, written `within` `table`, each signer as
+/// `[signers]` names it and each asked of the artifacts `asked` answers
+/// for its kind: in a channel's table, a test with its suite and the
+/// installation it ran on where it names them, and a report naming its
+/// installation and a soak time as a soak
+/// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir). The
+/// words that make the file unreadable where one names a signer it does
+/// not hold, or a signer of every machine, which claims a report alone;
+/// names a suite, an installation or a soak time in an
+/// audience's table, judged before any installation runs a version; names
+/// `check` on a kind but a verdict, a suite on a kind but a test or of no
+/// characters, an installation on a kind but a test or a report, or a
+/// soak time on a kind but a report; or is a report naming no soak time,
+/// or no installation, or a soak time outside its form.
 fn claims_of(
     table: &str,
+    within: Within,
     entries: &[Entry],
     signers: &BTreeMap<String, NamedSigner>,
     asked: fn(ClaimKind) -> AskedOf,
@@ -1943,9 +2638,87 @@ fn claims_of(
                 "{table} requires an acceptance, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
             ));
         }
-        if entry.kind == ClaimKind::Report {
+        // No require names a change of the policy: a member signs one as
+        // an approver of the counted policy
+        // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+        if entry.kind == ClaimKind::PolicyChange {
             return Err(format!(
-                "{table} requires a report, and a report names its installation: it is required of the installations an after names, by the channel it makes (C.10)"
+                "{table} requires a policy_change, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
+            ));
+        }
+        if within == Within::Audience {
+            let written = [
+                ("installation", entry.installation.is_some()),
+                ("suite", entry.suite.is_some()),
+                ("soak_time", entry.soak_time.is_some()),
+            ];
+            if let Some((key, _)) = written.iter().find(|(_, named)| *named) {
+                return Err(format!(
+                    "{table} requires a {} naming {key}, and a suite, an installation and a soak time are named in a channel's require alone: no installation has run a version {table} judges (C.10)",
+                    entry.kind
+                ));
+            }
+        }
+        let kind = entry.kind;
+        let on = [
+            (
+                "check",
+                entry.check.is_some(),
+                kind == ClaimKind::Verdict,
+                "a verdict alone: a check is the landing's name of a verdict",
+            ),
+            (
+                "suite",
+                entry.suite.is_some(),
+                kind == ClaimKind::Test,
+                "a test alone, the suite it is of",
+            ),
+            (
+                "installation",
+                entry.installation.is_some(),
+                matches!(kind, ClaimKind::Test | ClaimKind::Report),
+                "a test or a report alone, the installation a test ran on or a soak's",
+            ),
+            (
+                "soak_time",
+                entry.soak_time.is_some(),
+                kind == ClaimKind::Report,
+                "a report alone, a soak's",
+            ),
+        ];
+        if let Some((key, _, _, alone)) = on.iter().find(|(_, named, fits, _)| *named && !fits) {
+            return Err(format!(
+                "{table} requires a {kind} naming {key}, and {key} is named on {alone}"
+            ));
+        }
+        if entry.suite.as_deref() == Some("") {
+            return Err(format!(
+                "{table} requires a test naming a suite of no characters: suite is the name the suite's runner gives it"
+            ));
+        }
+        if kind == ClaimKind::Report && entry.soak_time.is_none() {
+            return Err(format!(
+                "{table} requires a report naming no soak_time: a report is required of an installation as a soak, naming the installation and its soak_time, or by the channel an after makes, of the installations it names (C.10)"
+            ));
+        }
+        if kind == ClaimKind::Report && entry.installation.is_none() {
+            return Err(format!(
+                "{table} requires a report naming a soak_time and no installation: a soak names the installation that ran the version"
+            ));
+        }
+        let soak_time = match &entry.soak_time {
+            Some(written) => Some(SoakTime::parse(written).map_err(|_| {
+                format!(
+                    "{table} names the soak_time {written:?}, and a soak time is a whole number from 1 and m, h or d, such as 30m, 48h or 2d"
+                )
+            })?),
+            None => None,
+        };
+        // A fetch is a public package's, which no version of the owner's
+        // carries (timber-reads-public-packages-through-a-pull-through-cache).
+        if entry.kind == ClaimKind::Fetch && table != UPSTREAM {
+            return Err(format!(
+                "{table} requires a fetch, and a fetch is required under {UPSTREAM} alone: only a public package read through the pull-through cache carries one; remove it"
             ));
         }
         let mut named = Vec::new();
@@ -1966,7 +2739,9 @@ fn claims_of(
         claims.push(RequiredClaim {
             kind: entry.kind,
             check: entry.check.clone(),
-            installation: None,
+            installation: entry.installation.clone(),
+            suite: entry.suite.as_deref().map(Suite::new),
+            soak_time,
             signers: named,
             asked_of: asked(entry.kind),
         });
@@ -1980,7 +2755,9 @@ fn claims_of(
 /// whole, which a claim on the index satisfies, of every artifact; a
 /// build's claims, and a claim carried from one, of a built artifact
 /// alone, since a rendered artifact has no build
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); and a fetch,
+/// about a kept public package's one artifact, of every artifact
+/// (timber-reads-public-packages-through-a-pull-through-cache).
 fn asked_of(kind: ClaimKind) -> AskedOf {
     match kind {
         ClaimKind::Provenance
@@ -1988,7 +2765,9 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::Promotion
         | ClaimKind::LayoutPolicy
         | ClaimKind::Report
-        | ClaimKind::Link => AskedOf::Every,
+        | ClaimKind::Link
+        | ClaimKind::PolicyChange
+        | ClaimKind::Fetch => AskedOf::Every,
         ClaimKind::Verdict
         | ClaimKind::Test
         | ClaimKind::Review
@@ -2001,6 +2780,34 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
 /// ecosystem's artifact and judges no artifact by how it was made.
 fn of_every(_: ClaimKind) -> AskedOf {
     AskedOf::Every
+}
+
+/// The policy for upstream packages the file writes: `[upstream]`'s
+/// claims, each signer as `[signers]` names it and each asked of the
+/// package's artifact; with no `[upstream]`, the given, a fetch by every
+/// signer `[signers]` lets claim one, in the file's order, by none where
+/// none may, marked so; either carrying the file's signers in its order.
+/// The words that make the file unreadable where `[upstream]` holds a key
+/// but `require`, or a claim outside its form
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn upstream_policy(file: &File, written: &[NamedSigner]) -> Result<Required, String> {
+    let Some(table) = &file.upstream else {
+        return Ok(given_upstream(written));
+    };
+    let table: UpstreamTable = toml::Value::Table(table.clone())
+        .try_into()
+        .map_err(|e: toml::de::Error| format!("{UPSTREAM}: {}", e.message()))?;
+    Ok(Required::Upstream {
+        claims: claims_of(
+            UPSTREAM,
+            Within::Audience,
+            &table.require,
+            &by_name(written),
+            of_every,
+        )?,
+        given: false,
+        signers: written.to_vec(),
+    })
 }
 
 /// `signers` by name.
@@ -2035,22 +2842,33 @@ fn may_claim<'a>(
 }
 
 /// The policy for the channel `resolved`: for one given or made, its
-/// line's claims, promoted by every signer but a member that may claim a
-/// promotion, and for one an `after` makes, then a report of each
-/// installation it comes after, in `after`'s order, by every signer that
-/// may claim a report, none where none may
-/// (a-claim-counts-only-through-a-signer-the-policy-names); for one
+/// installation's claims where it is made, then its line's, promoted by
+/// every signer but a member that may claim a promotion, and for one an
+/// `after` makes, then a report of each installation it comes after, a
+/// soak for the soak time its installation names where it names one, in
+/// `after`'s order, by every signer that may claim a report, none where
+/// none may (a-claim-counts-only-through-a-signer-the-policy-names,
+/// a-canary-waits-for-the-first-installations-smoke-check-and-soak); for one
 /// declared by hand, its table's claims, promoted by the signers but
 /// members they name that may claim a promotion; and for any, the
-/// approvers its table names, or for one made its installation's, each as
-/// `[signers]` names it, or, none named, every member that may claim a
+/// teams its table names as approvers, or for one made its
+/// installation's, or, none named, every member that may claim a
 /// promotion (a-channel-move-is-signed-by-whoever-makes-it,
 /// only-the-gate-accepts-or-promotes).
 fn channel_policy(
     resolved: &Resolved,
     signers: &BTreeMap<String, NamedSigner>,
 ) -> Result<Required, String> {
-    let claims = claims_of(&resolved.table, &resolved.require, signers, asked_of)?;
+    let mut claims = Vec::new();
+    for (table, entries) in &resolved.require {
+        claims.extend(claims_of(
+            table,
+            Within::Channel,
+            entries,
+            signers,
+            asked_of,
+        )?);
+    }
     let (claims, promoted_by) = match resolved.origin {
         Origin::Given | Origin::Made => {
             let promoters = may_claim(no_members(signers.values()), ClaimKind::Promotion);
@@ -2066,6 +2884,8 @@ fn channel_policy(
                             kind: ClaimKind::Report,
                             check: None,
                             installation: Some(installation.clone()),
+                            suite: None,
+                            soak_time: resolved.moves.soak_time.clone(),
                             signers: reporters.clone(),
                             asked_of: asked_of(ClaimKind::Report),
                         }),
@@ -2081,27 +2901,17 @@ fn channel_policy(
             (claims, promoters)
         }
     };
-    let mut approvers = Vec::new();
-    for id in &resolved.approvers {
-        let named = signers.get(id.as_str()).ok_or_else(|| {
-            format!(
-                "{} names the approver {id}, which [signers] does not name",
-                resolved.table
-            )
-        })?;
-        approvers.push(named.clone());
-    }
     Ok(Required::Channel {
         claims,
         bound_to: resolved.moves.bound_to.clone(),
         promoted_by,
-        approvers: if approvers.is_empty() {
+        approvers: if resolved.approvers.is_empty() {
             Approvers::NoneNamed(may_claim(
                 signers.values().filter(|s| s.root.is_some()),
                 ClaimKind::Promotion,
             ))
         } else {
-            Approvers::Named(approvers)
+            Approvers::Named(resolved.approvers.clone())
         },
     })
 }
@@ -2114,7 +2924,8 @@ fn channel_policy(
 /// trust domain its key `domain` pins by its digest
 /// (a-policy-pins-its-trust-domain-by-its-first-entry), one of the two;
 /// git's answer where it cannot read the tree, and the words why the
-/// table cannot be read otherwise.
+/// table cannot be read otherwise. Beside a trusted root, the path its
+/// file is read at.
 fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<RootTable, String>> {
     let header = format!("[roots.{name}]");
     if let Some(key) = table
@@ -2134,7 +2945,8 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<RootTa
         ))),
         (None, Some(value)) => Ok(domain(&header, value).map(RootTable::Domain)),
         (Some(value), None) => {
-            Ok(trusted_root(name, &header, value, blob)?.map(RootTable::Trusted))
+            Ok(trusted_root(name, &header, value, blob)?
+                .map(|(root, path)| RootTable::Trusted(root, path)))
         }
     }
 }
@@ -2160,7 +2972,7 @@ fn trusted_root(
     header: &str,
     value: &toml::Value,
     blob: Blob,
-) -> SeamResult<Result<Root, String>> {
+) -> SeamResult<Result<(Root, String), String>> {
     let Some(written) = value.as_str() else {
         return Ok(Err(format!(
             "{header} {TRUSTED_ROOT} is not a path, the path in the repository of the trusted root it names"
@@ -2177,9 +2989,14 @@ fn trusted_root(
         )));
     };
     Ok(trusted(&bytes)
-        .map(|()| Root {
-            name: name.to_string(),
-            bytes,
+        .map(|()| {
+            (
+                Root {
+                    name: name.to_string(),
+                    bytes,
+                },
+                path.clone(),
+            )
         })
         .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
 }
@@ -2270,7 +3087,7 @@ fn no_member_under_a_domain(
     domains: &[PinnedDomain],
 ) -> Result<(), String> {
     let Some((member, root)) = table
-        .get(PASSKEY)
+        .get(timber_verify::trust::PASSKEY)
         .and_then(toml::Value::as_str)
         .and_then(|listed| listed.split_once('@'))
     else {
@@ -2278,7 +3095,8 @@ fn no_member_under_a_domain(
     };
     match domains.iter().find(|pinned| pinned.root == root) {
         Some(_) => Err(format!(
-            "[signers.{name}] lists {member} under the root {root}, which pins a trust domain; a member listed by {PASSKEY} is certified under a trusted root's file, [roots.<name>] {TRUSTED_ROOT}"
+            "[signers.{name}] lists {member} under the root {root}, which pins a trust domain; a member listed by {} is certified under a trusted root's file, [roots.<name>] {TRUSTED_ROOT}",
+            timber_verify::trust::PASSKEY
         )),
         None => Ok(()),
     }
@@ -2324,6 +3142,8 @@ fn given_layout(signers: &[NamedSigner]) -> Vec<RequiredClaim> {
         kind: ClaimKind::Promotion,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: signers
             .iter()
             .filter(|s| s.kinds.contains(&ClaimKind::Promotion))
@@ -2370,10 +3190,15 @@ impl AtRevision {
         else {
             return Err(absent());
         };
+        if *audience == Audience::Upstream {
+            return upstream_policy(file, written).map_err(unreadable);
+        }
         let (table, name) = match audience {
             Audience::Acceptance => (file.acceptance.as_ref(), "[acceptance]"),
             Audience::Layout => (file.layout.as_ref(), "[layout]"),
-            Audience::Channel(_) => unreachable!("a channel is answered above"),
+            Audience::Channel(_) | Audience::Upstream => {
+                unreachable!("a channel and upstream packages are answered above")
+            }
         };
         let table: Option<AudienceTable> = table
             .map(|table| {
@@ -2390,11 +3215,19 @@ impl AtRevision {
             }
             // A layout's claims name its signers as written.
             Some(table) if *audience == Audience::Layout => Some(
-                claims_of(name, &table.require, &by_name(written), of_every).map_err(unreadable)?,
+                claims_of(
+                    name,
+                    Within::Audience,
+                    &table.require,
+                    &by_name(written),
+                    of_every,
+                )
+                .map_err(unreadable)?,
             ),
-            Some(table) => {
-                Some(claims_of(name, &table.require, signers, asked_of).map_err(unreadable)?)
-            }
+            Some(table) => Some(
+                claims_of(name, Within::Audience, &table.require, signers, asked_of)
+                    .map_err(unreadable)?,
+            ),
             None => None,
         };
         Ok(match (audience, claims) {
@@ -2450,9 +3283,10 @@ impl AtRevision {
             in_force: resolved
                 .channels
                 .into_iter()
-                .map(|(channel, entry)| entry.moves.of(channel))
+                .map(|(channel, entry)| entry.declared(channel))
                 .collect(),
             held,
+            patterns: resolved.patterns,
         })
     }
 
@@ -2535,6 +3369,18 @@ impl Policy for PolicyFile {
     fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
         self.at(revision)?.domains()
     }
+
+    fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
+        Ok(self.at(revision)?.signed_over())
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        PolicyFile::first_counted(self, revision)
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.at(revision)?.workflow_action()
+    }
 }
 
 impl File {
@@ -2545,6 +3391,7 @@ impl File {
             roots: BTreeMap::new(),
             acceptance: None,
             layout: None,
+            upstream: None,
             cache: None,
             channels: toml::Table::new(),
             installations: toml::Table::new(),
@@ -2554,6 +3401,7 @@ impl File {
             projections: BTreeMap::new(),
             build: BuildTable::default(),
             adapters: None,
+            workflow: None,
             before: None,
         }
     }

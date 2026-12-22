@@ -1,0 +1,18 @@
+# A review naming a check, which is the landing's name of a verdict.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.qa]
+ssh = "ssh-ed25519 QQQQ"
+kinds = ["test", "review"]
+
+[signers.deployer]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["report"]
+
+[installations.staging]
+channel = "beta"
+
+[channels.stable]
+require = [{ kind = "review", check = "cli:test", signers = ["qa"] }]

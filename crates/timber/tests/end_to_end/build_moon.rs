@@ -6,7 +6,10 @@
 //! (`the-policy-seam-answers-the-repositorys-declarations`). How the
 //! profile reads moon's run report, what a run left among it, is its unit
 //! tests'; a replay from the store, `push_after_landing.rs`'s and
-//! `pool_run_publish.rs`'s. Needs moon, so it is in the tools layer.
+//! `pool_run_publish.rs`'s. An output is restored from the archive the
+//! second clone's moon made, copied where the bound repository's moon keeps
+//! its archives, with moon out of reach. Needs moon, so it is in the tools
+//! layer.
 
 use crate::scratch;
 
@@ -19,7 +22,7 @@ use scratch::{moon_workspace, Repo, Scratch, Task};
 use timber::profiles::build::moon::Moon;
 use timber_conformance::seams::build::{self, BuildRig, Made};
 use timber_conformance::{run, Rig};
-use timber_seams::{Build, BuildTask, OutputName, OutputTask, Revision};
+use timber_seams::{Build, BuildId, BuildTask, OutputName, OutputTask, Revision};
 
 /// A scratch repository, a second clone of it, and moon over each, run
 /// through a link the rig can take away, and the task each output is
@@ -144,6 +147,27 @@ impl BuildRig for MoonRig {
             .spawn()
             .unwrap_err()
             .to_string()
+    }
+
+    /// `output` ensured at `revision` by the second clone's build, and
+    /// the archive of the hash it reported copied from the second clone's
+    /// outputs directory into the bound repository's, where a projection
+    /// renders an entry; the hash.
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+        let asked = self.handed(output.as_str());
+        self.second_host
+            .ensure(revision, std::slice::from_ref(&asked))
+            .unwrap();
+        let build = self.second_host.report(revision, &asked).unwrap().build;
+        let archive = format!("{build}.tar.gz");
+        let outputs = self.scratch.repo.path.join(".moon/cache/outputs");
+        fs::create_dir_all(&outputs).unwrap();
+        fs::copy(
+            self.second.path.join(".moon/cache/outputs").join(&archive),
+            outputs.join(&archive),
+        )
+        .unwrap();
+        build
     }
 
     fn task(&self, output: &OutputName) -> Option<BuildTask> {

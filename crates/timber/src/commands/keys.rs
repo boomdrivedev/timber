@@ -53,7 +53,7 @@ use timber_seams::domain::{KeyEvent, KeyLine, Ledger, Principal};
 use timber_seams::{utc, SeamError, SeamResult, Why};
 use weir_sign::{Key, Keys, SshKeygen};
 
-use crate::commands::init::ROOT;
+use crate::commands::init::domain::ROOT;
 use crate::commands::now;
 use crate::profiles::domain::LocalLedger;
 use crate::profiles::signer::kms::{KeyArn, Kms};

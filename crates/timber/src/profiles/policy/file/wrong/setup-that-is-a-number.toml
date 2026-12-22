@@ -1,0 +1,5 @@
+# A setup that is a number.
+[installations.site]
+channel = "stable"
+runs = { ci = "github-actions" }
+setup = 1

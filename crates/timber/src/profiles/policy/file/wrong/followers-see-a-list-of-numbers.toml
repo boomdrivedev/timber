@@ -1,0 +1,6 @@
+# A channel whose followers see a list of numbers, not of installations' names.
+[installations.production]
+channel = "stable"
+
+[channels.stable]
+followers_see = [1]

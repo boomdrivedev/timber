@@ -7,23 +7,45 @@
 //! a-version-with-one-refused-artifact-is-refused-whole,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! a-claim-counts-only-through-a-signer-the-policy-names). Each
-//! artifact's making is told once, from its own provenance that counts
-//! under the claims each version requires
-//! (a-versions-notes-are-rendered-by-the-version-rules-tool).
+//! artifact's making and its output are told once, from its own
+//! provenances that count under the claims each version requires
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool), and a
+//! verdict of the task the policy names for an output is asked of that
+//! output's artifacts alone, and of every built artifact told as no
+//! output the policy declares; it counts for an artifact told as an
+//! output only carried in the provenances that told it
+//! (the-policy-names-the-artifacts-each-claim-is-asked-of,
+//! a-policy-names-an-outputs-task-never-where-its-files-land).
+//!
+//! Each check judges as of a moment: the policy's move and a person's ask
+//! as of the act's moment, and an apply and a person's move recorded as of
+//! the moment the head's promotion names, so a failed apply after a move
+//! never undoes a move that counted. A required test counts only a test
+//! claim that says it passed, of the suite and on the installation the
+//! requirement names where it names them; a required soak is judged once
+//! for the version's index through the one reading of a soak ([`soak`]),
+//! its report among the claims counted
+//! (stable-moves-once-every-requirement-of-its-policy-holds,
+//! a-soak-counts-the-versions-after-it).
 //!
 //! A check writes nothing. timber signs no acceptance, and an acceptance a
 //! store still holds counts for no claim and no check
 //! (timber-signs-under-the-public-catalogue-of-claim-kinds).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::Serialize;
 use serde_json::Value;
 use timber_seams::{
-    version_name, Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind,
-    Component, ComponentName, DeclaredChannel, Digest, Envelope, Held, Ledger, Manifest, Moved,
-    NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Unbuilt, Version, Why, REPOSITORY_COMPONENT,
+    Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, Component,
+    ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Held, Manifest, Moved,
+    NamedSigner, Outcome, OutputName, Promotion, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, Seams, SignerId, Source, TestResult, Unbuilt, Version, Why,
+    REPOSITORY_COMPONENT,
 };
 
+use crate::soak::{self, Soak, Soaking};
+use crate::stored::{self, Stored};
 use crate::verify::tell_run;
 use crate::{merged, policy_at, tell, History, Landed, Provenance, BOUND, LOCAL};
 
@@ -53,6 +75,11 @@ pub enum WhyWanting {
     /// The rebuild that would count was made by `signer`, the maker of
     /// the artifact's provenance, or said the digests did not match.
     Unmatched { signer: SignerId },
+    /// The soak required has not held as of the moment judged: its
+    /// installation ran the version, or a later one, for `ran` seconds
+    /// since its start, none where no counted report started it
+    /// (a-soak-counts-the-versions-after-it).
+    Soaking { ran: Option<u64> },
 }
 
 /// What one judgment of a version under a channel's policy came to.
@@ -88,30 +115,36 @@ impl Count {
 }
 
 /// A required claim found wanting and why, in words, as the command line
-/// prints it and a refusal records it.
+/// prints it and a refusal records it: the claim in its kind's words, a
+/// test of its suite on its installation and a soak of its installation
+/// for its soak time among them, and for a soak the time it ran or that
+/// no report started it.
 pub fn wanting_words(wanting: &RequiredClaim, why: &WhyWanting) -> String {
-    let mut claim = wanting.kind.to_string();
-    if let Some(check) = &wanting.check {
-        claim.push_str(&format!(" of {check}"));
-    }
-    if let Some(installation) = &wanting.installation {
-        claim.push_str(&format!(" of {installation}"));
-    }
+    let claim = wanting.words();
     let why = match why {
         WhyWanting::Missing => "no claim attached counts for it".to_string(),
         WhyWanting::Expired { signer } => format!("{signer}'s identity has expired"),
         WhyWanting::Unmatched { signer } => {
             format!("the rebuild by {signer} is the offerer's or did not match")
         }
+        WhyWanting::Soaking { ran: Some(ran) } => {
+            format!("it ran {}", timber_seams::time_run(*ran))
+        }
+        WhyWanting::Soaking { ran: None } => "no report started it".to_string(),
     };
     format!("{claim}: {why}")
 }
 
 /// The refusal of a move whose version lacks `wanting` on `artifact`:
-/// [`Why::Wanting`] naming the claim and the signers that may make it,
-/// its words naming the artifact and why
-/// (absent-refused-and-unreadable-are-three-answers).
+/// [`Why::Wanting`] naming the claim, its suite, installation and soak
+/// time, the signers that may make it and, for a soak, the time it ran,
+/// as a wait names them, its words naming the artifact and why
+/// (absent-refused-and-unreadable-are-three-answers, 57).
 pub fn refused(artifact: &Digest, wanting: &RequiredClaim, why: &WhyWanting) -> SeamError {
+    let ran = match why {
+        WhyWanting::Soaking { ran } => *ran,
+        _ => None,
+    };
     SeamError::refused(
         &Source::new(Seam::Policy, BOUND),
         Why::Wanting {
@@ -119,6 +152,9 @@ pub fn refused(artifact: &Digest, wanting: &RequiredClaim, why: &WhyWanting) -> 
             check: wanting.check.clone(),
             installation: wanting.installation.clone(),
             signers: wanting.signers.iter().map(|s| s.id.clone()).collect(),
+            suite: wanting.suite.clone(),
+            soak_time: wanting.soak_time.clone(),
+            ran,
         },
         Some(format!(
             "the artifact {artifact} lacks {}",
@@ -165,13 +201,17 @@ pub fn channel_of(promotion: &Promotion) -> ChannelId {
 /// (a-channel-move-is-signed-by-whoever-makes-it): for the policy's move,
 /// `ci`, its promoters, where its cause fits how the channel moves, a
 /// publish an auto channel that comes after no installation, bound or
-/// not, and reports one an `after` makes, a manual channel fitting
-/// neither, since a person's move alone moves it, refused
+/// not, reports one an `after` makes, which a channel that soaks still
+/// follows back on, and requirements an auto channel bound to another for which
+/// [`DeclaredChannel::moves_on_requirements`] holds, a manual channel
+/// fitting none, since a person's move alone moves it, refused
 /// [`Why::CauseUnfit`] otherwise
 /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers);
-/// for a person's move its
-/// approvers, or where it names none each signer the policy lets claim a
-/// promotion, refused [`Why::MovesOnReports`] for a channel an `after`
+/// for a person's move, where it names no approvers, each signer the
+/// policy lets claim a promotion, refused [`Why::NoTeamMember`] where it
+/// names teams, whose members timber does not read
+/// (a-gate-counts-an-approval-only-from-its-teams), and
+/// [`Why::MovesOnReports`] for a channel an `after`
 /// makes, naming `signer`, since the policy's move alone moves it
 /// (an-after-channel-moves-only-to-what-every-environment-last-reported).
 /// A move that names no asker's kind has no list: [`kind`] refuses it
@@ -188,7 +228,8 @@ pub fn signers_for<'a>(
         Asker::Ci => {
             let fits = match cause {
                 Some(Cause::Publish { .. }) => channel.moves_on_publish(),
-                Some(Cause::Reports(_)) => channel.moves_on_reports(),
+                Some(Cause::Reports(_)) => !channel.after.is_empty(),
+                Some(Cause::Requirements(_)) => channel.moves_on_requirements(),
                 None => false,
             };
             if fits {
@@ -214,15 +255,71 @@ pub fn signers_for<'a>(
             },
             Some(format!("{signer} signed a person's move of it")),
         )),
-        Asker::Person => Ok(required.approvers().map_or(&[], Approvers::signers)),
+        Asker::Person => person_signers(channel, required),
+    }
+}
+
+/// A move from `from` to `to` is a move back: `from` names a version newer,
+/// by semantic version, than `to`'s. The one reading of a move back, which
+/// ends a soak ([`soak`]) and which a move on reports judges each soak on
+/// as a report ([`for_cause`]) (a-soak-counts-the-versions-after-it).
+pub fn back(from: Option<&Moved>, to: &Moved) -> bool {
+    from.is_some_and(|from| {
+        crate::status::by_version(&to.version, &from.version) == std::cmp::Ordering::Less
+    })
+}
+
+/// The policy a move naming `cause`, `back` where it moves back
+/// ([`back`]), is judged under: `required` itself, but for the policy's
+/// move back on reports, under which each soak a channel an `after` makes
+/// requires is judged as a report of its installation, since a soak gates
+/// only a move forward and a channel follows its installations back at
+/// once, as the move on reports moves it, whether or not its installation
+/// names a soak time (a-soak-counts-the-versions-after-it). A move forward
+/// on reports judges each soak as a soak, so a channel an `after` makes
+/// with no soak time whose policy requires one waits on it. Every check of
+/// such a move, the policy's own and an apply's, judges under it alike.
+pub fn for_cause(required: &Required, cause: Option<&Cause>, back: bool) -> Required {
+    let mut under = required.clone();
+    if let (true, Some(Cause::Reports(_)), Required::Channel { claims, .. }) =
+        (back, cause, &mut under)
+    {
+        for claim in claims.iter_mut() {
+            claim.soak_time = None;
+        }
+    }
+    under
+}
+
+/// The members whose signature counts for a person's move of `channel`
+/// under `required`: each member the policy lets claim a promotion where
+/// it names no approvers; refused [`Why::NoTeamMember`] naming its teams
+/// where it names teams, whose members timber does not read, so none of
+/// them counts (a-gate-counts-an-approval-only-from-its-teams).
+fn person_signers<'a>(
+    channel: &DeclaredChannel,
+    required: &'a Required,
+) -> SeamResult<&'a [NamedSigner]> {
+    match required.approvers() {
+        Some(Approvers::Named(teams)) => Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::NoTeamMember {
+                channel: channel.channel.clone(),
+                teams: teams.clone(),
+            },
+            None,
+        )),
+        approvers => Ok(approvers.map_or(&[], Approvers::signers)),
     }
 }
 
 /// The members who may sign a person's move of `channel` under its policy,
-/// `required`: its approvers, or where it names none each member the
-/// policy lets claim a promotion, as the policy seam answers them; refused
-/// [`Why::NoMember`] naming the channel where there is none, since no
-/// signature of the move would count, and [`Why::MovesOnReports`] for a
+/// `required`: where it names no approvers, each member the policy lets
+/// claim a promotion, as the policy seam answers them; refused
+/// [`Why::NoTeamMember`] naming its teams where it names teams
+/// (a-gate-counts-an-approval-only-from-its-teams), [`Why::NoMember`]
+/// naming the channel where there is none, since no signature of the move
+/// would count, and [`Why::MovesOnReports`] for a
 /// channel an `after` makes, which the policy's move alone moves
 /// (a-yes-that-moves-a-channel-is-the-members-signed-ask,
 /// an-after-channel-moves-only-to-what-every-environment-last-reported).
@@ -230,7 +327,7 @@ pub fn members_for<'a>(
     channel: &DeclaredChannel,
     required: &'a Required,
 ) -> SeamResult<&'a [NamedSigner]> {
-    if channel.moves_on_reports() {
+    if !channel.after.is_empty() {
         return Err(SeamError::refused(
             &Source::new(Seam::Policy, BOUND),
             Why::MovesOnReports {
@@ -240,7 +337,7 @@ pub fn members_for<'a>(
             Some("a person's move of it was asked".into()),
         ));
     }
-    let members = required.approvers().map_or(&[][..], Approvers::signers);
+    let members = person_signers(channel, required)?;
     if members.is_empty() {
         return Err(SeamError::refused(
             &Source::new(Seam::Policy, BOUND),
@@ -290,6 +387,7 @@ pub fn not_on(
             channel: channel.channel.clone(),
             asker: signer.clone(),
             approvers: ids,
+            waits: None,
         },
         Asker::Ci => Why::NotPromoter {
             channel: channel.channel.clone(),
@@ -442,7 +540,7 @@ pub fn moves_from(
         return Ok(());
     }
     Err(SeamError::refused(
-        &Source::new(Seam::Ledger, BOUND),
+        &Source::new(Seam::DriveStore, BOUND),
         Why::MovesFrom {
             channel: channel.clone(),
             should,
@@ -458,14 +556,18 @@ pub fn moves_from(
 /// one of its promotions moved to `index`, whether or not the bound
 /// channel is still there, refused [`Why::NeverHeld`] naming the channel
 /// and the channel it is bound to otherwise
-/// (a-channel-is-its-component-and-its-name). A chain the ledger answers
+/// (a-channel-is-its-component-and-its-name). A chain the drive store answers
 /// as last read serves, since a chain only grows, and one it holds none
 /// of holds nothing.
-pub fn held_by(ledger: &dyn Ledger, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
+pub fn held_by(
+    drive_store: &dyn DriveStore,
+    listed: &DeclaredChannel,
+    index: &Digest,
+) -> SeamResult<()> {
     let Some(bound_to) = listed.bound_channel() else {
         return Ok(());
     };
-    let claims = match ledger.chain(&bound_to) {
+    let claims = match drive_store.chain(&bound_to) {
         Ok(chain) => chain.claims,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
@@ -479,7 +581,7 @@ pub fn held_by(ledger: &dyn Ledger, listed: &DeclaredChannel, index: &Digest) ->
         return Ok(());
     }
     Err(SeamError::refused(
-        &Source::new(Seam::Ledger, BOUND),
+        &Source::new(Seam::DriveStore, BOUND),
         Why::NeverHeld {
             channel: listed.channel.clone(),
             bound_to,
@@ -500,30 +602,67 @@ enum Made {
     Rendered,
 }
 
+/// The output an artifact's counted provenances name, and the envelope of
+/// each of them: told only where every provenance that counts and names a
+/// build reads and names that one output, so the output and the verdicts
+/// that count for it are read from the same provenances
+/// (the-policy-names-the-artifacts-each-claim-is-asked-of).
+#[derive(Clone, Debug)]
+struct OutputTold {
+    output: OutputName,
+    by: Vec<Digest>,
+}
+
+/// The outputs the policy at the landed head declares for the version's
+/// component, those of each task it names for them, by the task's name,
+/// and the tasks it names for outputs of other components alone
+/// (a-policy-names-an-outputs-task-never-where-its-files-land).
+#[derive(Debug, Default)]
+struct Declared {
+    outputs: Vec<OutputName>,
+    by_task: BTreeMap<String, Vec<OutputName>>,
+    elsewhere: BTreeSet<String>,
+}
+
 /// A version read for judging: its component, version, revision and
 /// index, the landed head the policy is read at, the claims each version
 /// requires there, the claims attached to its index, each artifact in
-/// the index's order with how it was made and its own claims, and the
-/// claims a move counted already, whose expired signers still count
-/// (a-lapsed-signers-signature-is-made-and-expired).
+/// the index's order with how it was made, the output its counted
+/// provenances tell, and its own claims, the claims
+/// a move counted already, whose expired signers still count
+/// (a-lapsed-signers-signature-is-made-and-expired), the moment it is
+/// judged as of, and whether the policy's move asks.
 #[derive(Clone, Debug)]
 pub struct Judging {
     pub component: ComponentName,
     pub version: Version,
     pub revision: Revision,
     pub index: Digest,
+    /// The store the version was read in: the one its record names, as
+    /// the record keeps it, or the bound store, named [`BOUND`], for a
+    /// version no record names
+    /// (a-published-version-stays-where-it-was-published).
+    pub store: Source,
     pub policy_at: Revision,
     each_version: Vec<RequiredClaim>,
     on_index: Vec<Envelope>,
-    artifacts: Vec<(Digest, Made, Vec<Envelope>)>,
+    artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
     counted: Vec<Digest>,
+    at: u64,
+    acted: bool,
 }
 
 /// What a check is asked: the branch and its landed head the policy is
-/// read at, the component, the version or index judged, and the claims a
+/// read at, the component, the version or index judged, the claims a
 /// move counted already, whose signers count though they have since
 /// expired (a-lapsed-signers-signature-is-made-and-expired): the head's
-/// promotion's, at an apply, and none at a move.
+/// promotion's, at an apply, and none at a move; `at`, the moment it
+/// judges a test and a soak as of, in seconds since the Unix epoch: the
+/// act's moment for the policy's move and a person's ask, and the moment
+/// the head's promotion names at an apply and at a person's move
+/// recorded; and `acted`, whether the policy's move asks, which reads an
+/// installation's reports from the drive store's source alone
+/// (nothing-acts-on-a-chain-read-as-last-read).
 #[derive(Clone, Copy, Debug)]
 pub struct Asked<'a> {
     pub branch: &'a Branch,
@@ -531,6 +670,27 @@ pub struct Asked<'a> {
     pub component: &'a Component,
     pub subject: &'a Subject,
     pub counted: &'a [Digest],
+    pub at: u64,
+    pub acted: bool,
+}
+
+/// The index `stored` found, read in its store: where the store a record
+/// names answers it absent, refused [`Why::Unserved`] naming that store
+/// and the index, since the store no longer serves the version its record
+/// names (a-published-version-stays-where-it-was-published); the bound
+/// store's own answer otherwise.
+pub fn served(stored: &Stored<'_>) -> SeamResult<Held> {
+    match stored.store().read(&stored.index) {
+        Err(SeamError::Absent(_)) if stored.recorded() => Err(SeamError::refused(
+            &stored.name,
+            Why::Unserved {
+                store: stored.name.profile.clone(),
+                index: stored.index.clone(),
+            },
+            None,
+        )),
+        read => read,
+    }
 }
 
 /// What `asked` names judged under the policy for `channel`, in this
@@ -550,11 +710,75 @@ pub fn judge(
     Ok((judging, count))
 }
 
+/// A version found for a move: its index and the store it is read in, as
+/// its record names them ([`stored`]), its version, and its tag's revision,
+/// landed.
+pub struct Located<'a> {
+    pub stored: Stored<'a>,
+    pub version: Version,
+    pub revision: Revision,
+}
+
+/// What `asked` names found, reading nothing of the version itself: its
+/// index and store taken from its record, by its version where it is
+/// named and by its index otherwise, and where no record names it, its
+/// name resolved in the bound store, absent naming its tag where the
+/// store holds none, or the index as given
+/// (every-act-resolves-a-name-to-a-digest-first,
+/// a-published-version-stays-where-it-was-published); then its tag's
+/// revision found from the head and landed on the branch, refused naming
+/// both otherwise (publish-refuses-a-revision-that-has-not-landed).
+pub fn locate<'a>(
+    seams: &'a Seams,
+    history: &History,
+    asked: &Asked<'_>,
+) -> SeamResult<Located<'a>> {
+    let Asked {
+        branch,
+        at_head,
+        component,
+        subject,
+        ..
+    } = *asked;
+    let version = match subject {
+        Subject::Named(version) | Subject::At(Moved { version, .. }) => version,
+    };
+    let tag = format!("{}{}", component.prefix, version);
+    let stored = match subject {
+        Subject::Named(version) => stored::of_version(seams, component, version)?,
+        Subject::At(moved) => stored::of_index(seams, &component.name, &moved.index)?,
+    };
+    let head = at_head.revision();
+    let revision = history
+        .tags(at_head, &component.prefix)?
+        .into_iter()
+        .find(|t| t.name == tag)
+        .map(|t| t.revision)
+        .ok_or_else(|| {
+            SeamError::absent(
+                &Source::history(LOCAL),
+                format!("tag {tag} reached from {head}"),
+            )
+        })?;
+    Landed::check(seams.landing.as_ref(), branch, &revision)?;
+    Ok(Located {
+        stored,
+        version: version.clone(),
+        revision,
+    })
+}
+
 impl Judging {
     /// What `asked` names read for judging at its landed head: the
-    /// version's name resolved in the store first where it is
-    /// named, absent naming its tag where the store holds none
-    /// (every-act-resolves-a-name-to-a-digest-first); the tag's revision
+    /// version's index taken from its record first, the version by its
+    /// version where it is named and by its index otherwise, and read in
+    /// the store the record names; where no record names it, its name
+    /// resolved in the bound store where it is named, absent naming its
+    /// tag where the store holds none, and the index as given otherwise
+    /// (every-act-resolves-a-name-to-a-digest-first,
+    /// a-published-version-stays-where-it-was-published); a recorded
+    /// store that serves no such index refused [`Why::Unserved`] naming
+    /// the store and the index; the tag's revision
     /// found from the head and landed on `branch`, refused naming both
     /// otherwise (publish-refuses-a-revision-that-has-not-landed); the
     /// claims each version requires read at the head, never at the
@@ -563,51 +787,38 @@ impl Judging {
     /// claims attached to it and to each artifact, and each artifact's
     /// making, told once. No artifact's bytes are read.
     pub fn read(seams: &Seams, history: &History, asked: &Asked<'_>) -> SeamResult<Judging> {
+        let Located {
+            stored,
+            version,
+            revision,
+        } = locate(seams, history, asked)?;
         let Asked {
-            branch,
             at_head,
             component,
-            subject,
             counted,
+            at,
+            acted,
+            ..
         } = *asked;
-        let version = match subject {
-            Subject::Named(version) | Subject::At(Moved { version, .. }) => version,
-        };
-        let tag = format!("{}{}", component.prefix, version);
-        let index = match subject {
-            Subject::Named(_) => seams.store.resolve(&version_name(&component.name, &tag))?,
-            Subject::At(moved) => moved.index.clone(),
-        };
+        let index = stored.index.clone();
         let head = at_head.revision();
-        let revision = history
-            .tags(at_head, &component.prefix)?
-            .into_iter()
-            .find(|t| t.name == tag)
-            .map(|t| t.revision)
-            .ok_or_else(|| {
-                SeamError::absent(
-                    &Source::history(LOCAL),
-                    format!("tag {tag} reached from {head}"),
-                )
-            })?;
-        Landed::check(seams.landing.as_ref(), branch, &revision)?;
         let each_version = match policy_at(seams.policy.as_ref(), at_head, &Audience::Acceptance) {
             Ok(required) => required.claims().to_vec(),
             Err(SeamError::Absent(_)) => Vec::new(),
             Err(not) => return Err(not),
         };
-        let Held::Manifest(Manifest::Index(meta)) = seams.store.read(&index)? else {
+        let Held::Manifest(Manifest::Index(meta)) = served(&stored)? else {
             return Err(SeamError::unreadable(
                 &Source::new(Seam::Store, BOUND),
                 format!("{index} as an index"),
                 Some(format!("{index} holds no index")),
             ));
         };
-        let on_index = seams.store.claims_of(&index)?;
+        let on_index = stored.store().claims_of(&index)?;
         let mut artifacts = Vec::new();
         for artifact in meta.artifacts() {
-            let claims = seams.store.claims_of(&artifact.digest)?;
-            let made = made(
+            let claims = stored.store().claims_of(&artifact.digest)?;
+            let (made, output) = made(
                 seams,
                 &each_version,
                 &revision,
@@ -615,18 +826,21 @@ impl Judging {
                 &artifact.digest,
                 &claims,
             )?;
-            artifacts.push((artifact.digest.clone(), made, claims));
+            artifacts.push((artifact.digest.clone(), made, output, claims));
         }
         Ok(Judging {
             component: component.name.clone(),
-            version: version.clone(),
+            version,
             revision,
             index,
+            store: stored.name.clone(),
             policy_at: head.clone(),
             each_version,
             on_index,
             artifacts,
             counted: counted.to_vec(),
+            at,
+            acted,
         })
     }
 
@@ -643,7 +857,7 @@ impl Judging {
         let artifacts: Vec<(&Digest, &[Envelope])> = self
             .artifacts
             .iter()
-            .map(|(artifact, _, own)| (artifact, own.as_slice()))
+            .map(|(artifact, _, _, own)| (artifact, own.as_slice()))
             .collect();
         build_record(seams, branch, &self.revision, promoters, &artifacts)
     }
@@ -673,41 +887,219 @@ impl Judging {
 
     /// Each artifact, in the index's order, against the claims each
     /// version requires and then `channel`'s own, each in the policy's
-    /// order and asked of artifacts made its way; the first wanting
-    /// refuses the whole
+    /// order and asked of artifacts made its way, a verdict of an
+    /// output's task as [`Judging::asks`] says, and found for an artifact
+    /// told as an output only in the provenances that told it;
+    /// the first wanting refuses the whole
     /// (a-version-with-one-refused-artifact-is-refused-whole,
     /// a-versions-notes-are-rendered-by-the-version-rules-tool). An
     /// acceptance counts for no claim
-    /// (timber-signs-under-the-public-catalogue-of-claim-kinds).
+    /// (timber-signs-under-the-public-catalogue-of-claim-kinds). A soak is
+    /// judged once for the version's index, as of the moment judged, and
+    /// its answer stands for every artifact ([`Judging::soaked`]).
     pub fn judge(&self, seams: &Seams, channel: &Required) -> SeamResult<Count> {
+        Ok(self.judge_own(seams, channel)?.0)
+    }
+
+    /// [`Judging::judge`], and beside it the claims that met each of
+    /// `channel`'s own requirements, in the policy's order, each once: a
+    /// soak by the report that started it. The policy's move on
+    /// requirements names them as its cause
+    /// (stable-moves-once-every-requirement-of-its-policy-holds).
+    pub fn judge_own(&self, seams: &Seams, channel: &Required) -> SeamResult<(Count, Vec<Digest>)> {
         let wanted: Vec<&RequiredClaim> =
             self.each_version.iter().chain(channel.claims()).collect();
+        let each_version = self.each_version.len();
+        let mut met_by_place: Vec<Option<Digest>> = vec![None; channel.claims().len()];
         let named = merged(&Required::Acceptance {
             claims: wanted.iter().map(|c| (*c).clone()).collect(),
         });
         let mut claims: Vec<Digest> = Vec::new();
-        for (artifact, made, own) in &self.artifacts {
-            for wanted in wanted
+        let mut soaks: Vec<(usize, Result<Digest, WhyWanting>)> = Vec::new();
+        let declared = self.declared(seams, &wanted)?;
+        for (artifact, made, told, own) in &self.artifacts {
+            for (place, wanted) in wanted
                 .iter()
-                .filter(|c| c.asked_of.asks(*made == Made::Built))
+                .enumerate()
+                .filter(|(_, c)| c.asked_of.asks(*made == Made::Built))
+                .filter(|(_, c)| self.asks(&declared, c, told.as_ref()))
             {
-                match self.found(seams, wanted, artifact, own, &named)? {
+                let from = told
+                    .as_ref()
+                    .filter(|_| of_a_task(&declared, wanted).is_some())
+                    .map(|t| t.by.as_slice());
+                let found = if wanted.soak_time.is_some() {
+                    match soaks.iter().find(|(p, _)| *p == place) {
+                        Some((_, soaked)) => soaked.clone(),
+                        None => {
+                            let soaked = self.soaked(seams, wanted)?;
+                            soaks.push((place, soaked.clone()));
+                            soaked
+                        }
+                    }
+                } else {
+                    self.found(seams, wanted, artifact, own, from, &named)?
+                };
+                match found {
                     Ok(envelope) => {
+                        if let Some(met) = place
+                            .checked_sub(each_version)
+                            .and_then(|at| met_by_place.get_mut(at))
+                        {
+                            met.get_or_insert_with(|| envelope.clone());
+                        }
                         if !claims.contains(&envelope) {
                             claims.push(envelope);
                         }
                     }
                     Err(why) => {
-                        return Ok(Count::Wanting {
-                            artifact: artifact.clone(),
-                            wanting: (*wanted).clone(),
-                            why,
-                        })
+                        return Ok((
+                            Count::Wanting {
+                                artifact: artifact.clone(),
+                                wanting: (*wanted).clone(),
+                                why,
+                            },
+                            Vec::new(),
+                        ))
                     }
                 }
             }
         }
-        Ok(Count::Counted { claims })
+        let mut met: Vec<Digest> = Vec::new();
+        for envelope in met_by_place.into_iter().flatten() {
+            if !met.contains(&envelope) {
+                met.push(envelope);
+            }
+        }
+        Ok((Count::Counted { claims }, met))
+    }
+
+    /// What the policy at the landed head declares of its components'
+    /// outputs ([`Declared`]), read only where one of `wanted` is a
+    /// verdict of a check; none where the policy declares none
+    /// (the-policy-names-the-artifacts-each-claim-is-asked-of,
+    /// the-policy-is-read-from-a-landed-revision).
+    fn declared(&self, seams: &Seams, wanted: &[&RequiredClaim]) -> SeamResult<Declared> {
+        let verdict_of_a_check = wanted
+            .iter()
+            .any(|c| c.kind == ClaimKind::Verdict && c.check.is_some());
+        if !verdict_of_a_check {
+            return Ok(Declared::default());
+        }
+        let declarations = match seams.policy.declarations(&self.policy_at) {
+            Ok(declarations) => declarations,
+            Err(SeamError::Absent(_)) => return Ok(Declared::default()),
+            Err(not) => return Err(not),
+        };
+        let outputs = declarations
+            .components
+            .iter()
+            .find(|c| c.name == self.component)
+            .map_or_else(Vec::new, |c| c.outputs.clone());
+        let mut by_task: BTreeMap<String, Vec<OutputName>> = BTreeMap::new();
+        for output in &outputs {
+            if let Some(task) = declarations.tasks.get(output) {
+                by_task
+                    .entry(task.as_str().to_string())
+                    .or_default()
+                    .push(output.clone());
+            }
+        }
+        let elsewhere = declarations
+            .components
+            .iter()
+            .filter(|c| c.name != self.component)
+            .flat_map(|c| &c.outputs)
+            .filter_map(|output| declarations.tasks.get(output))
+            .map(|task| task.as_str().to_string())
+            .filter(|task| !by_task.contains_key(task))
+            .collect();
+        Ok(Declared {
+            outputs,
+            by_task,
+            elsewhere,
+        })
+    }
+
+    /// Whether `wanted` is asked of an artifact `told` as an output. A
+    /// verdict whose check is the task the policy names for outputs of
+    /// the version's component ([`of_a_task`]) is asked of those outputs'
+    /// artifacts, and of every built artifact told as no output the
+    /// policy declares for the component, an artifact whose counted
+    /// provenances tell none among them. Where one of those outputs has
+    /// no artifact told as it, it is asked of every artifact. A verdict
+    /// whose check is a task the policy names for outputs of other
+    /// components alone is asked of no artifact of the version, since
+    /// none of them is such an output's artifact. Every other claim is
+    /// asked of every artifact
+    /// (the-policy-names-the-artifacts-each-claim-is-asked-of).
+    fn asks(&self, declared: &Declared, wanted: &RequiredClaim, told: Option<&OutputTold>) -> bool {
+        if of_another_components_task(declared, wanted) {
+            return false;
+        }
+        let Some(outputs) = of_a_task(declared, wanted) else {
+            return true;
+        };
+        let each_told = outputs.iter().all(|output| {
+            self.artifacts
+                .iter()
+                .any(|(_, _, t, _)| t.as_ref().is_some_and(|t| t.output == *output))
+        });
+        !each_told
+            || told.is_none_or(|t| {
+                outputs.contains(&t.output) || !declared.outputs.contains(&t.output)
+            })
+    }
+
+    /// The soak `wanted` requires of the version, judged once through the
+    /// one reading of a soak ([`soak::judged`]) as of the moment judged: of
+    /// the installation it names, following the channel the policy at the
+    /// landed head declares it on, its own where it has one, counted
+    /// through the signers `wanted` names; the report that met it, or
+    /// [`WhyWanting::Soaking`] with the time it ran. Absent naming the
+    /// installation where the policy declares none of that name in the
+    /// version's component (a-soak-counts-the-versions-after-it).
+    fn soaked(
+        &self,
+        seams: &Seams,
+        wanted: &RequiredClaim,
+    ) -> SeamResult<Result<Digest, WhyWanting>> {
+        let (Some(installation), Some(soak_time)) = (&wanted.installation, &wanted.soak_time)
+        else {
+            return Ok(Err(WhyWanting::Missing));
+        };
+        let follows = seams
+            .policy
+            .installations(&self.policy_at)?
+            .into_iter()
+            .find(|d| d.name == *installation && d.channel.component_name() == self.component)
+            .map(|d| d.channel)
+            .ok_or_else(|| {
+                SeamError::absent(
+                    &Source::new(Seam::Policy, BOUND),
+                    format!(
+                        "installation {installation} of {} at {}",
+                        self.component, self.policy_at
+                    ),
+                )
+            })?;
+        let soaked = soak::judged(
+            seams,
+            &Soaking {
+                installation,
+                component: &self.component,
+                follows: &follows,
+                reporters: &wanted.signers,
+                version: &self.version,
+                soak_time,
+                at: self.at,
+                acted: self.acted,
+            },
+        )?;
+        Ok(match soaked {
+            Soak::Holds { report } => Ok(report),
+            Soak::Wanting { ran } => Err(WhyWanting::Soaking { ran }),
+        })
     }
 
     /// The envelope of the first claim that counts for `wanted`, among
@@ -721,14 +1113,19 @@ impl Judging {
     /// (a-lapsed-signers-signature-is-made-and-expired), and a report only
     /// of the installation `wanted` names. A verdict counts carried in the
     /// provenance alone, for the check required and the provenance's
-    /// build, passing; a rebuild only from a signer other than the
-    /// provenance's maker, saying the digests matched.
+    /// build, passing, and only in a provenance among `from` where it is
+    /// given, the provenances that told the artifact's output; a rebuild only from a signer other than the
+    /// provenance's maker, saying the digests matched; and a test only
+    /// where its body says it passed, of the suite and on the installation
+    /// `wanted` names, where it names them, a body of another form counting
+    /// for none (stable-moves-once-every-requirement-of-its-policy-holds).
     fn found(
         &self,
         seams: &Seams,
         wanted: &RequiredClaim,
         artifact: &Digest,
         own: &[Envelope],
+        from: Option<&[Digest]>,
         named: &[NamedSigner],
     ) -> SeamResult<Result<Digest, WhyWanting>> {
         if wanted.kind == ClaimKind::Acceptance {
@@ -748,6 +1145,10 @@ impl Judging {
             }
             let told = match wanted.kind {
                 ClaimKind::Verdict => {
+                    if from.is_some_and(|from| on != artifact || !from.contains(&envelope.digest()))
+                    {
+                        continue;
+                    }
                     let Some(provenance) = Provenance::of(&claim) else {
                         continue;
                     };
@@ -770,6 +1171,31 @@ impl Judging {
                         )?);
                     }
                     told
+                }
+                ClaimKind::Test => {
+                    let passed = claim.kind == ClaimKind::Test
+                        && TestResult::of(&claim).is_some_and(|test| {
+                            test.passed()
+                                && wanted
+                                    .suite
+                                    .as_ref()
+                                    .is_none_or(|suite| test.suite.as_ref() == Some(suite))
+                                && wanted.installation.as_ref().is_none_or(|installation| {
+                                    test.installation.as_ref() == Some(installation)
+                                })
+                        });
+                    if !passed {
+                        continue;
+                    }
+                    vec![tell(
+                        seams,
+                        &wanted.signers,
+                        on,
+                        envelope,
+                        Some(ClaimKind::Test),
+                        None,
+                        None,
+                    )?]
                 }
                 kind if kind == claim.kind => {
                     vec![tell(
@@ -945,7 +1371,11 @@ fn unbuilt(
 /// where such a provenance counts and none that counts names a build,
 /// built otherwise, so a policy that asks no provenance judges every
 /// artifact as built (every-claim-names-its-revision-and-its-build,
-/// a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// a-versions-notes-are-rendered-by-the-version-rules-tool). Beside it,
+/// the output that every such provenance naming a build reads and names,
+/// with each of those provenances; none where none counts, where one
+/// reads no output, or where two name different outputs
+/// (the-policy-names-the-artifacts-each-claim-is-asked-of).
 fn made(
     seams: &Seams,
     each_version: &[RequiredClaim],
@@ -953,7 +1383,7 @@ fn made(
     counted: &[Digest],
     artifact: &Digest,
     own: &[Envelope],
-) -> SeamResult<Made> {
+) -> SeamResult<(Made, Option<OutputTold>)> {
     let mut signers: Vec<NamedSigner> = Vec::new();
     for signer in each_version
         .iter()
@@ -965,9 +1395,10 @@ fn made(
         }
     }
     if signers.is_empty() {
-        return Ok(Made::Built);
+        return Ok((Made::Built, None));
     }
     let mut rendered = false;
+    let mut built: Vec<(Digest, Option<OutputName>)> = Vec::new();
     for envelope in own {
         let Some(claim) = Claim::from_envelope(envelope) else {
             continue;
@@ -988,13 +1419,49 @@ fn made(
             continue;
         }
         if claim.build.is_some() {
-            return Ok(Made::Built);
+            built.push((envelope.digest(), Provenance::of(&claim).map(|p| p.output)));
+            continue;
         }
         rendered = true;
     }
+    if let Some((_, first)) = built.first() {
+        let first = first.clone();
+        let told = first
+            .filter(|output| built.iter().all(|(_, o)| o.as_ref() == Some(output)))
+            .map(|output| OutputTold {
+                output,
+                by: built.into_iter().map(|(by, _)| by).collect(),
+            });
+        return Ok((Made::Built, told));
+    }
     Ok(if rendered {
-        Made::Rendered
+        (Made::Rendered, None)
     } else {
-        Made::Built
+        (Made::Built, None)
     })
+}
+
+/// The outputs whose task is `wanted`'s check, where `wanted` is a verdict
+/// and the policy names that task for an output of the version's
+/// component ([`Declared`]); none otherwise
+/// (the-policy-names-the-artifacts-each-claim-is-asked-of).
+fn of_a_task<'a>(declared: &'a Declared, wanted: &RequiredClaim) -> Option<&'a [OutputName]> {
+    wanted
+        .check
+        .as_ref()
+        .filter(|_| wanted.kind == ClaimKind::Verdict)
+        .and_then(|check| declared.by_task.get(check.as_str()))
+        .map(Vec::as_slice)
+}
+
+/// Whether `wanted` is a verdict whose check is a task the policy names
+/// for outputs of other components alone, and for no output of the
+/// version's ([`Declared`]), so that no artifact of the version is that
+/// output's artifact (the-policy-names-the-artifacts-each-claim-is-asked-of).
+fn of_another_components_task(declared: &Declared, wanted: &RequiredClaim) -> bool {
+    wanted.kind == ClaimKind::Verdict
+        && wanted
+            .check
+            .as_ref()
+            .is_some_and(|check| declared.elsewhere.contains(check.as_str()))
 }

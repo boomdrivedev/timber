@@ -4,18 +4,21 @@
 //! (bytes-are-written-only-under-their-own-digest), and what must hold of
 //! timber that a store's operations keep, the listing and removal of
 //! cache entries among them
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed);
+//! and a name made at an artifact, with no index, as a kept public
+//! package's upstream name is
+//! (timber-reads-public-packages-through-a-pull-through-cache).
 
 use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
 use timber_core::{follow, Followed};
-use timber_fakes::FakeLedger;
+use timber_fakes::FakeDriveStore;
 use timber_seams::{
-    cache_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, Ledger, Manifest, Name, Pushed, Revision, Seam, SeamError,
-    SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    cache_name, upstream_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
+    Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Revision,
+    Seam, SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::seams::unreadable;
@@ -49,8 +52,8 @@ pub trait StoreRig: Rig {
     /// declares: a move refused by the store itself unless the name is at
     /// the expected digest. A profile whose names take no condition, a
     /// registry's, refuses a move from a place the name has left only by
-    /// best effort, and the group runs the repair from the ledger in place
-    /// of that refusal
+    /// best effort, and the group runs the repair from the promotion chain
+    /// in place of that refusal
     /// (a-store-profile-declares-whether-its-names-take-a-condition).
     /// Every rig declares it, so no profile passes the group without
     /// saying which.
@@ -120,10 +123,10 @@ pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
         Scenario {
-            name: "a name moved from a stale place, repaired from the ledger",
+            name: "a name moved from a stale place, repaired from the promotion chain",
             plays: None,
             cites: &[70, 109],
-            run: a_name_moved_from_a_stale_place_repaired_from_the_ledger,
+            run: a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain,
         },
         Scenario {
             name: "a name's versions listed",
@@ -154,6 +157,12 @@ pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
             plays: None,
             cites: &[145],
             run: a_removal_of_no_cache_entry,
+        },
+        Scenario {
+            name: "an upstream name at an artifact",
+            plays: None,
+            cites: &[3, 8],
+            run: an_upstream_name_at_an_artifact,
         },
     ]
 }
@@ -335,8 +344,8 @@ fn a_name_moved_from_where_it_is_not(rig: &dyn StoreRig) {
     if !rig.names_conditional() {
         not_applicable(
             "the profile's names take no condition, so it refuses a move from a place the name \
-             has left only by best effort, and the group repairs the name from the ledger in its \
-             stead (C.1)",
+             has left only by best effort, and the group repairs the name from the promotion \
+             chain in its stead (C.1)",
         );
     }
     let store = rig.store();
@@ -541,11 +550,11 @@ fn a_names_versions_listed(rig: &dyn StoreRig) {
 /// On a profile whose names take no condition, a move from a place the
 /// name has left is refused only when the check before the put reads
 /// where the name is, so the scenario takes either answer and asks the
-/// name's safety of the ledger: written before the name moves
+/// name's safety of the promotion chain: written before the name moves
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved),
 /// and the name repaired from it, wherever the stale move left it
 /// (a-store-profile-declares-whether-its-names-take-a-condition).
-fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) {
+fn a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain(rig: &dyn StoreRig) {
     if rig.names_conditional() {
         not_applicable(
             "the profile's names are conditional, so it refuses a move from a place the name has \
@@ -578,9 +587,9 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
         left,
         "the name was not made"
     );
-    let ledger = FakeLedger::new();
+    let drive_store = FakeDriveStore::new();
     ok(
-        ledger.append(&channel, &promotion(&head), None),
+        drive_store.append(&channel, &promotion(&head), None),
         "the promotion's append",
     );
     ok(
@@ -624,8 +633,8 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     );
 
     let followed = ok(
-        follow(store, &ledger, &channel, &name, Some(&head)),
-        "the repair from the ledger",
+        follow(store, &drive_store, &channel, &name, Some(&head)),
+        "the repair from the promotion chain",
     );
     let to = match &followed {
         Followed::Moved { to } | Followed::LostRace { to, .. } => to,
@@ -633,7 +642,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     };
     assert_eq!(
         to, &head,
-        "the repair answered {followed:?}, not the digest the ledger's head is about"
+        "the repair answered {followed:?}, not the digest the chain's head is about"
     );
     assert_eq!(
         ok(
@@ -648,7 +657,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
             "resolve"
         ),
         head,
-        "the repair did not put the name where the ledger's head says"
+        "the repair did not put the name where the chain's head says"
     );
 }
 
@@ -802,5 +811,67 @@ fn a_removal_of_no_cache_entry(rig: &dyn StoreRig) {
     assert!(
         is_absent(&answer),
         "a removal of no cache entry answered {answer:?}"
+    );
+}
+
+/// An artifact's bytes and manifest put, a claim attached to it, and
+/// `upstream/eco/site@1.0.0` made at it from nothing, with no index: the
+/// name resolves to the artifact, and the artifact, its bytes and the
+/// claim are read through it byte for byte
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+fn an_upstream_name_at_an_artifact(rig: &dyn StoreRig) {
+    let store = rig.store();
+    let bytes = ok(store.put_bytes(BYTES), "put-bytes").digest;
+    let meta = ArtifactMeta::new(
+        Ecosystem::new("eco"),
+        EcosystemName::new("site"),
+        Version::new("1.0.0"),
+    )
+    .expect("the metadata names all three");
+    let manifest = Manifest::Artifact {
+        meta: meta.clone(),
+        layers: vec![bytes.clone()],
+    };
+    let artifact = ok(store.put_artifact(&manifest), "put-artifact").digest;
+    let claim = attestation(&artifact, "it was fetched");
+    ok(store.attach(&artifact, &claim), "attach");
+    let name = upstream_name(meta.ecosystem(), meta.name(), meta.version());
+    assert_eq!(name.as_str(), "upstream/eco/site@1.0.0");
+    ok(store.name(&name, &artifact, None), "the make of the name");
+    let at = ok(
+        settled(
+            store,
+            rig.settles_within(),
+            &|wait| rig.pause(wait),
+            &name,
+            &artifact,
+            &[None],
+        ),
+        "resolve of the name",
+    );
+    assert_eq!(
+        at, artifact,
+        "the name resolves elsewhere than the artifact"
+    );
+    match ok(store.read(&at), "read of the artifact through the name") {
+        Held::Manifest(held) => assert_eq!(held, manifest, "the artifact read back otherwise"),
+        held => panic!("read of the artifact through the name answered {held:?}"),
+    }
+    match ok(store.read(&bytes), "read of the artifact's bytes") {
+        Held::Bytes(held) => assert!(
+            held == BYTES,
+            "the artifact's bytes read back as {:?}",
+            String::from_utf8_lossy(&held)
+        ),
+        held => panic!("read of the artifact's bytes answered {held:?}"),
+    }
+    let claims = ok(
+        store.claims_of(&at),
+        "claims-of the artifact through the name",
+    );
+    assert_eq!(
+        claims,
+        [claim],
+        "the claim read back otherwise than attached"
     );
 }

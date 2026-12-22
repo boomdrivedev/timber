@@ -103,15 +103,31 @@ beside its `package.json`, once, for each scope its family publishes:
 
 ```ini
 @family:registry=http://127.0.0.1:7420/agentplot/consumer/npm/
+registry=http://127.0.0.1:7420/agentplot/consumer/npm/
 ```
 
 The address is the host's process at its one name and port, with the
 consuming repository's owner and name in the path, the same on every
-host and in every checkout (114). That line is what makes `@family` the
-family's: npm reads a package of the scope from the served layout and
-from nowhere else, and every other package from the registry it reads
+host and in every checkout (114). The scope's own line is what makes
+`@family` the family's: npm reads a package of the scope from the served
+layout and from nowhere else. The `registry=` line sends every other
+package there too, for the host's pull-through cache, and makes no
+package family: the family stays the scopes sent by their own line.
+Without it, npm reads every other package from the registry it reads
 them from now. timber reads nothing else of the file, and writes no
 credential into it.
+
+A public package npm's lockfile pins, one the owner never published, is
+read through the host's pull-through cache: from the package the
+registry keeps for it, or fetched once from the npm upstream the host's
+`[cache.npm]` names, checked against its integrity and kept with a
+`fetch` claim beside it, and judged under the consuming repository's
+`[upstream]` (see [the host's bindings](/guides/self-hosting/#the-hosts-bindings)).
+npm, from 9 on, replaces `registry.npmjs.org` in a lockfile's
+`resolved` with the configured registry, so `npm ci` reads the tarball
+from the served layout with the lockfile as written. A range of a public
+package, as a first install with no lockfile asks for, is not read
+through it: lock the public packages first.
 
 `timber sync` then renders the layout at `.timber/layouts/npm/`: the
 family versions the checkout's `package-lock.json` (or
@@ -206,6 +222,32 @@ repository's owner and name in the path, the same on every host and in
 every checkout (114). timber writes no cargo configuration, and no
 credential into one.
 
+A consumer that reads crates.io's crates through the host's pull-through
+cache replaces `crates-io` with a source at the same served address,
+beside the registry `timber`:
+
+```toml
+[registries.timber]
+index = "sparse+http://127.0.0.1:7420/agentplot/consumer/cargo/"
+
+[source.crates-io]
+replace-with = "timber-public"
+
+[source.timber-public]
+registry = "sparse+http://127.0.0.1:7420/agentplot/consumer/cargo/"
+```
+
+A crate of crates.io that `Cargo.lock` pins is then read from the
+package the registry keeps for it, or fetched once from the sparse
+upstream the host's `[cache.cargo]` names, checked against its index
+line's checksum and kept with a `fetch` claim beside it, and judged under
+the consuming repository's `[upstream]`. A replaced source keeps
+crates.io's identity, so `Cargo.lock` still names crates.io's source and
+the checksum each crate always had, and `cargo build --locked` builds
+with the lockfile as it is. A requirement of a crates.io crate no
+lockfile pins yet is not read through it: lock the crates.io crates
+first.
+
 A consumer declares a family crate by its requirement, and needs no
 lockfile before its first sync:
 
@@ -249,8 +291,13 @@ with no lockfile is passed over, and no layout of it is made. Each pin is
 found in the store by its ecosystem, name and version alone, through the
 name `artifact/<ecosystem>/<name>@<version>` and the version's index
 (138), and the layout holds the lockfile's versions and no other (50). A
-pin the store does not name, as most third-party packages are, is
-answered absent and refuses nothing (51).
+pin the store does not name under the owner's name is read from the
+host's pull-through cache, the package the registry keeps under its
+upstream name `upstream/<ecosystem>/<name>@<version>`, or fetched once
+from the upstream the host's `[cache.<ecosystem>]` names; it is judged
+under the consuming repository's `[upstream]` alone, never its
+`[layout]`, and is answered absent, refusing nothing, only where neither
+holds it (51).
 
 Each version is judged under a policy before the layout holds it (47,
 113), and the policy is a stack. The consuming repository's policy file

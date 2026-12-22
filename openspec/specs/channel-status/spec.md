@@ -22,12 +22,12 @@ index, or that it is empty (31, 101).
 
 #### Scenario: Two channels, one promoted
 
-- **WHEN** the policy declares `beta` and `stable` of one component, and the ledger holds two promotions of `stable` and none of `beta`
+- **WHEN** the policy declares `beta` and `stable` of one component, and the drive store holds two promotions of `stable` and none of `beta`
 - **THEN** status names both, `beta` empty and `stable` at the version and index of its second promotion, each with its component and how it moves
 
 #### Scenario: A host that never published
 
-- **WHEN** status is asked on a host whose record holds nothing, of a repository whose ledger holds a promotion
+- **WHEN** status is asked on a host whose record holds nothing, of a repository whose promotion chain holds a promotion
 - **THEN** the channel is shown at its version, and the record's part of the answer is absent naming the record, apart from the channels
 
 #### Scenario: A policy that declares no channel
@@ -64,7 +64,7 @@ show it.
 
 Status SHALL say when it asked, in seconds since the Unix epoch and as
 a person reads a time in UTC, and every reader of one drive's store
-SHALL see one version per channel (36). Where the keeper answers a
+SHALL see one version per channel (36). Where the drive store answers a
 chain as last read, status SHALL show that chain, saying when it was
 read and carrying the store's own words verbatim, and SHALL never show
 it as refused or as empty (36, 60, 61).
@@ -76,7 +76,7 @@ it as refused or as empty (36, 60, 61).
 
 #### Scenario: The ledger's remote cannot be reached
 
-- **WHEN** the landing answers the branch's head landed, and the keeper answers a chain as last read at a moment with its sync's words
+- **WHEN** the landing answers the branch's head landed, and the drive store answers a chain as last read at a moment with its sync's words
 - **THEN** the channel is shown at the version of the chain as last read, with that moment and those words, and nothing is shown refused
 
 #### Scenario: The landing cannot be read
@@ -86,21 +86,21 @@ it as refused or as empty (36, 60, 61).
 
 ### Requirement: Each channel's answer is its own
 
-Status SHALL answer each channel apart: a chain the ledger cannot read
-SHALL be that channel's unreadable answer with the ledger's words, a
-fork the ledger refuses that channel's refusal naming the claims, and a
+Status SHALL answer each channel apart: a chain the drive store cannot read
+SHALL be that channel's unreadable answer with the drive store's words, a
+fork the drive store refuses that channel's refusal naming the claims, and a
 channel never promoted empty, and SHALL never answer one as another
 (58, 59, 105, core.19). One channel's answer SHALL leave every other
 channel shown as it is.
 
 #### Scenario: One chain cannot be read
 
-- **WHEN** the ledger answers `beta`'s chain unreadable with the words `fatal: unable to access` and `stable`'s chain as held
+- **WHEN** the drive store answers `beta`'s chain unreadable with the words `fatal: unable to access` and `stable`'s chain as held
 - **THEN** `beta` is shown unreadable carrying those words verbatim, `stable` is shown at its version, and status exits 0
 
 #### Scenario: A forked chain
 
-- **WHEN** the ledger refuses `stable`'s chain as a fork
+- **WHEN** the drive store refuses `stable`'s chain as a fork
 - **THEN** `stable` is shown refused naming both claims, and never empty
 
 ### Requirement: Everything kept deleted answers the same
@@ -171,7 +171,7 @@ the command line, in its JSON and on the host's page alike (36, 56, 57,
 
 #### Scenario: Cut off from both remotes
 
-- **WHEN** a machine that read the landing and the ledger from one remote is cut off from it, and asks status
+- **WHEN** a machine that read the landing from its remote and each chain from the drive's store is cut off from both, and asks status
 - **THEN** every channel is shown at the version of its chain as last read, the landing and each chain saying when they were fetched, and the page and `--json` give the same answer as the command line
 
 #### Scenario: The head not landed as last fetched
@@ -216,7 +216,8 @@ head reaches, its revision landed, the commits the version rule derives
 there under the policy file that revision holds, rendered by the rule's
 tool as a publish renders them (21, 63, 134). It SHALL ask no store,
 signer or target for them and write nothing (60, core.32), so every
-reader of one ledger and one history is shown the same notes (36).
+reader of one promotion chain and one history is shown the same notes
+(36).
 
 #### Scenario: A host that never published
 
@@ -249,9 +250,9 @@ every other version's notes SHALL be shown as they are.
 
 ### Requirement: Asking reaches no signer or target and writes nothing but the host's copy
 
-Status SHALL ask the landing, the policy and the keeper, and SHALL ask
+Status SHALL ask the landing, the policy and the drive store, and SHALL ask
 the bound store, no signer and no target anything (60, rule core.32).
-It SHALL record nothing through the keeper, and write nothing but what
+It SHALL record nothing through the drive store, and write nothing but what
 the drive's store keeps of its own copy on the host. With the bound
 store unreachable it SHALL answer the same channels, chains,
 installations and record (S10).
@@ -264,11 +265,11 @@ installations and record (S10).
 #### Scenario: Nothing written but the copy
 
 - **WHEN** status is asked
-- **THEN** the keeper records no append, publish, report or refusal, and the store records no call
+- **THEN** the drive store records no append, publish, report or refusal, and the store records no call
 
-### Requirement: Status reads each channel from the ledger, and one component's when asked
+### Requirement: Status reads each channel from the promotion chain, and one component's when asked
 
-A channel's version SHALL be read from the keeper alone, never from a
+A channel's version SHALL be read from the drive store alone, never from a
 name in the store (101, 106). Asked for one component, status SHALL
 show that component's channels alone.
 
@@ -313,8 +314,8 @@ answer in place of the heads. A surface SHALL compute no row of its own
 ### Requirement: Status answers the drive and its store's sync
 
 Status SHALL name the drive it read and its store, and answer the
-store's sync as the keeper gives it, beside the channels, on the command
-line, in its JSON and on the host's page alike. A sync the keeper
+store's sync as the drive store gives it, beside the channels, on the command
+line, in its JSON and on the host's page alike. A sync the drive store
 cannot answer SHALL be its own unreadable part, and the rest SHALL
 stand.
 
@@ -327,3 +328,31 @@ stand.
 
 - **WHEN** the host's bindings file cannot be read and status is asked with no drive named
 - **THEN** the channels' part is unreadable naming the file, and the answer still names the drive `local` and the store `timber_local`, as text and in its JSON
+
+### Requirement: Each channel shows the installations its followers see
+
+Status SHALL answer, with each channel it shows, the installations its
+followers see as the policy's channels answer them at the landed head,
+in that order, and none where it names none
+(`a-follow-carries-where-the-publisher-runs-each-version`). It SHALL
+show every installation the policy declares whether a channel's
+followers see it or not, since status is the publisher's own read.
+
+#### Scenario: Stable's followers see production
+
+- **WHEN** the policy at the landed head declares `production` and `staging`, and `stable` names `production` as the installation its followers see
+- **THEN** status answers `stable` with `production` as the installation its followers see, and both installations in its installations part
+
+### Requirement: The installations a channel's followers see on the command line
+
+`timber status` SHALL print the installations a channel's followers see
+on the channel's line, after its policy, binding and prereleases, as
+`followers see` then the names joined by `and`, and nothing of it for a
+channel whose followers see none; `--json` SHALL carry them with the
+channel as `followers_see`, as the policy's channels answer writes it,
+and no `followers_see` for a channel that names none (57).
+
+#### Scenario: Two channels, as text and JSON
+
+- **WHEN** `timber status` is asked as text and with `--json`, and the policy's `stable` names `production` and `staging` as the installations its followers see while `beta` names none
+- **THEN** the text prints `followers see production and staging` on `stable`'s line and nothing of it on `beta`'s, and the JSON carries `stable`'s `followers_see` as `["production", "staging"]` and no `followers_see` for `beta`

@@ -1,0 +1,290 @@
+## ADDED Requirements
+
+### Requirement: The table's draft holds an Action's release
+
+The table SHALL read a third key, `draft`, which is optional. It SHALL
+be a boolean, and a table that does not write it SHALL read as `draft =
+false`. A `draft` of another form SHALL make every operation unreadable
+naming the installation and `draft`, with nothing run. A table that
+sets `draft = true` holds a GitHub Action's release
+(`a-github-release-target-runs-gh-with-a-token-read-at-use`).
+
+#### Scenario: A draft that is no boolean
+
+- **WHEN** the table names `credential`, `assets` and `draft = "yes"`
+- **THEN** apply is unreadable naming `draft`, and `gh` is not run
+
+#### Scenario: A table that does not write draft
+
+- **WHEN** the table names `credential = "flume-releases"` and `assets = []` alone, and apply runs
+- **THEN** the table reads as `draft = false`, and the release is published and marked latest
+
+### Requirement: A draft table's apply leaves the release as a person left it
+
+Where the table sets `draft = true`, apply SHALL find or make the tag's
+release, as a draft, and upload its assets as for any table. It SHALL
+then write the release's title as the tag and its text as the notes. It
+SHALL NOT publish the release, mark it latest, mark it a prerelease, or
+make a published release a draft again
+(`a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft`).
+
+#### Scenario: A first apply of a draft table
+
+- **WHEN** the table sets `draft = true`, GitHub holds the tag `v1.4.0` and no release of it, and apply runs
+- **THEN** a draft release of `v1.4.0` is made with the version's notes, its assets are uploaded, and the release is still a draft, marked neither latest nor a prerelease
+
+#### Scenario: A release a person published
+
+- **WHEN** the table sets `draft = true`, and a person has published the release of `v1.4.0`, and apply runs
+- **THEN** the release stays published, its mark as latest is as the person left it, and its title and text are written again
+
+### Requirement: A draft table's apply sets v<major> to the version's commit
+
+Where the table sets `draft = true`, apply SHALL then read `v<major>`,
+`v` and the version's semantic major number, on GitHub. Where the tag
+names another object, or none, apply SHALL set it to the index's
+revision in one call naming the object read, or none, so GitHub refuses
+it where the tag moved. The refusal SHALL be the answer, with no second
+try. No other major's tag SHALL move
+(`a-name-moves-only-from-the-digest-it-is-expected-at`).
+
+#### Scenario: No major version tag yet
+
+- **WHEN** the table sets `draft = true`, GitHub holds no tag `v1`, and apply of `v1.4.0` runs
+- **THEN** `v1` is made at the revision that `v1.4.0`'s index names
+
+#### Scenario: A move back within a major
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` at `v1.5.0`'s commit, and apply of `v1.4.0` runs
+- **THEN** `v1` is moved to `v1.4.0`'s commit, and the tags `v1.4.0` and `v1.5.0` stay where they were
+
+#### Scenario: A version of another major
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` at `v1.5.0`'s commit, and apply of `v2.0.0` runs
+- **THEN** `v2` is made at `v2.0.0`'s commit, and `v1` stays at `v1.5.0`'s commit
+
+#### Scenario: A major version tag at the commit already
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` at `v1.4.0`'s commit, and apply of `v1.4.0` runs
+- **THEN** no run sets `v1`
+
+#### Scenario: A major version tag moved after it was read
+
+- **WHEN** the table sets `draft = true`, apply reads `v1` at one commit, and GitHub refuses the move because `v1` is no longer there
+- **THEN** apply is unreadable carrying GitHub's words, and no second move of `v1` is run
+
+#### Scenario: A version that is no semantic version
+
+- **WHEN** the table sets `draft = true`, and apply of the version `nightly` runs
+- **THEN** apply is refused naming `nightly`, and `gh` is not run
+
+### Requirement: A draft table's current is the version that its highest major version tag names
+
+Where the table sets `draft = true`, current SHALL read the
+repository's major version tags, `v0` or `v` and a number with no
+leading zero, and SHALL take the one with the highest number, peeled to
+its commit. It
+SHALL answer the index of the component's version whose tag GitHub holds
+at that commit, where the store names that index at the version and the
+index names that revision and that major (89, rule core.4).
+
+#### Scenario: After a converged apply of a draft table
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` and `v1.4.0` at one commit, and the store resolves the component's version `v1.4.0` to the index `A`, whose revision is that commit
+- **THEN** current answers `A`
+
+#### Scenario: Two majors
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` at `v1.5.0`'s commit and `v2` at `v2.0.0`'s commit, and the store holds both versions
+- **THEN** current answers the index of `v2.0.0`
+
+### Requirement: A draft table's current is unread where no major version tag names a version
+
+Where the table sets `draft = true`, current SHALL answer unread with
+the reason, never a digest, in three cases: GitHub holds no major
+version tag, which names the repository; no version of that major is
+tagged at the highest tag's commit, which names the tag and the commit;
+and several versions are tagged there, which names each tag (119).
+
+#### Scenario: No major version tag
+
+- **WHEN** the table sets `draft = true`, and GitHub holds the tag `v1.4.0` and no major version tag
+- **THEN** current is unread naming the repository, and is no digest
+
+#### Scenario: A major version tag made by hand
+
+- **WHEN** the table sets `draft = true`, and GitHub holds `v1` at a commit at which no version of the component is tagged
+- **THEN** current is unread naming `v1` and the commit, and is no digest
+
+### Requirement: A draft table's report is the version that v<major> names and when its release was updated
+
+Where the table sets `draft = true`, report SHALL answer the digest
+that current answers. Its `converged_at` SHALL be the `updated_at` that
+GitHub answers for the release of that version's tag, a draft or
+published. report SHALL be unread where the tag has no release, or the
+release has no `updated_at`. Where current is unread, report SHALL be
+unread with the same reason (91, 119).
+
+#### Scenario: Reported after a converged apply of a draft table
+
+- **WHEN** the table sets `draft = true`, apply of `v1.4.0` converges, and GitHub answers the draft of `v1.4.0` with `updated_at` `2026-12-17T10:00:00Z`
+- **THEN** report answers the applied index and `2026-12-17T10:00:00Z`
+
+#### Scenario: A version with no release
+
+- **WHEN** the table sets `draft = true`, and `v1` names `v1.4.0`'s commit, and GitHub holds no release of `v1.4.0`
+- **THEN** report is unread naming `v1.4.0`
+
+## MODIFIED Requirements
+
+### Requirement: The table reads no other key
+
+Any key of the table but the three SHALL make desired, current, apply
+and report unreadable, naming the key and the three the table reads,
+`credential`, `assets` and `draft`, with nothing run and the key's value
+in no words. No token, path, host or repository SHALL be read from the
+table (45, rule core.21).
+
+#### Scenario: A token in the table
+
+- **WHEN** the table names its two required keys and `token = "ghp_abc"`
+- **THEN** apply is unreadable naming `token`, `credential`, `assets` and `draft`, its words hold no `ghp_abc`, and `gh` is not run
+
+### Requirement: Apply releases only the tag GitHub holds at the version's revision
+
+apply SHALL read the version's tag in the repository on GitHub, peeled
+to its commit, and SHALL refuse the version, running nothing more, where
+GitHub holds no such tag or holds it at another revision than the
+index's, naming the tag and each revision (22, rules core.6, core.79).
+No run SHALL make, move or delete a version's tag. The one tag that a
+run makes or moves is `v<major>`, and only an apply of a table that sets
+`draft = true` does that.
+
+#### Scenario: A tag GitHub does not hold
+
+- **WHEN** GitHub answers `gh: Not Found (HTTP 404)` for the tag `v0.31.0`
+- **THEN** apply is refused naming `v0.31.0` and the repository, and no release is read or made
+
+#### Scenario: A tag at another revision
+
+- **WHEN** GitHub holds `v0.31.0` at a revision other than the one the index names
+- **THEN** apply is refused naming `v0.31.0` and both revisions, no release is read or made, and no tag is made or moved
+
+#### Scenario: A release made only on a tag held
+
+- **WHEN** apply makes, writes or publishes a release against a stand-in `gh`, for a table that sets `draft = true` or does not
+- **THEN** each run that makes, writes or publishes it is given `--verify-tag`
+
+### Requirement: Apply makes a release the tag lacks as a draft
+
+apply SHALL find the tag's release, published or a draft. Where there is
+none, it SHALL make one as a draft, titled by the tag, holding the
+version's notes as its text, before any asset is attached. An apply that
+stopped after making a draft SHALL leave it for the next apply to
+finish, and none SHALL make a second release of one tag.
+
+#### Scenario: A first apply
+
+- **WHEN** the table does not set `draft = true`, GitHub holds the tag `v0.31.0` and no release of it, and apply runs
+- **THEN** a draft release of `v0.31.0` is made with the version's notes, then its assets are uploaded, then it is published
+
+#### Scenario: A draft an earlier apply left
+
+- **WHEN** the table does not set `draft = true`, GitHub holds a draft release of `v0.31.0`, and apply runs
+- **THEN** no release is made, and that draft is given its assets and published
+
+### Requirement: Apply publishes the release last, marked latest
+
+Where the table does not set `draft = true`, apply SHALL last write the
+release's text as the version's notes and its title as the tag, and
+SHALL publish it, not a prerelease, marked the release GitHub calls
+latest, so current reads it (C.12, 134). A release published already
+SHALL be written so again.
+
+#### Scenario: A move back
+
+- **WHEN** the table does not set `draft = true`, and apply of `v0.30.0` runs while `v0.31.0`'s release is marked latest
+- **THEN** `v0.30.0`'s release is published marked latest, its text is `v0.30.0`'s notes, and no tag is made or moved
+
+### Requirement: current is the version of the release GitHub marks latest
+
+Where the table does not set `draft = true`, current SHALL read the
+release GitHub marks latest in the repository and SHALL answer the
+digest the store resolves the installation's component's version name
+of its tag to (89, rule core.4).
+
+#### Scenario: After a converged apply
+
+- **WHEN** the table does not set `draft = true`, GitHub marks `v0.31.0`'s release latest, and the store resolves the component's version `v0.31.0` to the index `A`
+- **THEN** current answers `A`
+
+### Requirement: current is unread where no release names a version
+
+Where the table does not set `draft = true`, current SHALL answer unread
+with the reason, never a digest, where GitHub marks no release latest,
+naming the repository, and where the latest release's tag names no
+version of the component the store holds, naming the tag (119).
+
+#### Scenario: A repository with no release
+
+- **WHEN** the table does not set `draft = true`, and GitHub answers `gh: Not Found (HTTP 404)` for the latest release
+- **THEN** current is unread naming the repository, and is no digest
+
+#### Scenario: A release made by hand
+
+- **WHEN** the table does not set `draft = true`, and the latest release's tag is `nightly`, which names no version of the component in the store
+- **THEN** current is unread naming `nightly`, and is no digest
+
+### Requirement: report is the latest release's version and when GitHub updated it
+
+Where the table does not set `draft = true`, report SHALL answer the
+digest current answers, with `converged_at` the latest release's
+`updated_at` as GitHub answers it (91). A release with no `updated_at`
+SHALL be unread. Where current is unread, report SHALL be unread with
+the same reason (119).
+
+#### Scenario: Reported after a converged apply
+
+- **WHEN** the table does not set `draft = true`, apply converges, and GitHub answers the latest release with `updated_at` `2026-11-18T20:22:59Z`
+- **THEN** report answers the applied index and `2026-11-18T20:22:59Z`
+
+### Requirement: The profile passes the target group
+
+The GitHub release target SHALL pass the conformance suite's target
+group, declaring that it holds a marker, in its own tests against a
+scripted GitHub that answers each operation of the profile as `gh`
+would, in `check-fast` (93, rule core.33). It SHALL pass it once over a
+table that does not set `draft`, whose marker is the latest release,
+and once over a table that sets `draft = true`, whose marker is
+`v<major>`.
+
+#### Scenario: The target group over a scripted GitHub
+
+- **WHEN** the GitHub release target's tests run the target group over the scripted GitHub
+- **THEN** every scenario of the group that applies to a target holding a marker passes
+
+#### Scenario: The target group over a draft table
+
+- **WHEN** the GitHub release target's tests run the target group over the scripted GitHub, each installation's table setting `draft = true`
+- **THEN** every scenario of the group that applies to a target holding a marker passes, and the scripted GitHub holds no published release
+
+### Requirement: Against GitHub, by hand
+
+A test tagged `check-github-release` SHALL run the target group and
+apply versions to a repository the operator names in
+`TIMBER_TOOLS_GITHUB_RELEASE`, with the `gh` the tree pins. It SHALL
+check each release's text, assets and mark, and, for a table that sets
+`draft = true`, that each release stays a draft or published as it was,
+and where `v<major>` is. It SHALL refuse to run without the setting,
+naming it. No gate task SHALL run it, since its token is a file a
+person makes (rule core.38).
+
+#### Scenario: Run without the setting
+
+- **WHEN** `moon run cli:github-release` runs with `TIMBER_TOOLS_GITHUB_RELEASE` unset
+- **THEN** it fails naming `TIMBER_TOOLS_GITHUB_RELEASE`, and nothing reaches GitHub
+
+#### Scenario: A draft table against GitHub
+
+- **WHEN** the run applies two versions, and a version a person published, through a table that sets `draft = true`
+- **THEN** each draft stays a draft, the published release stays published, `v<major>` names each applied version's commit after its apply, and the run removes the `v<major>` tag that it set

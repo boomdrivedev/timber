@@ -2,47 +2,73 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 
 # The workspace as a whole: a candidate is held to what the commit hooks
 # hold a commit to.
+fileGroups:
+  # The tree's files that git does not ignore: moon walks the root
+  # project's globs on disk, not through git, so each entry of .gitignore
+  # is negated here, and an entry added there is added here. A key naming
+  # a file the tree does not hold, such as the .mcp.json and
+  # .claude/settings.json devenv links in
+  # (timbers-shell-declares-and-approves-its-mcp-servers), is one sluice's
+  # check refuses, as sluice's, boomdrive's and weir's format tasks leave
+  # the same files out.
+  tree:
+    - '/**/*'
+    - '!/target/**'
+    - '!/crates/timber/dist/**'
+    - '!/**/.devenv/**'
+    - '!/**/.devenv.flake.nix'
+    - '!/**/devenv.local.nix'
+    - '!/**/.pre-commit-config.yaml'
+    - '!/**/.moon/cache/**'
+    - '!/result'
+    - '!/result/**'
+    - '!/**/.DS_Store'
+    - '!/site/node_modules/**'
+    - '!/site/dist/**'
+    - '!/site/.astro/**'
+    - '!/.mcp.json'
+    - '!/.claude/settings.json'
+
 tasks:
   # Every formatter treefmt.nix configures, writing nothing it would change
   # and keeping no cache outside the tree. It reads every tracked file: one
   # that no formatter claims and no exclude names fails it
-  # (each-tracked-file-has-a-formatter). Its inputs are the tree's files
-  # that git does not ignore: moon walks the root project's globs on disk,
-  # not through git, so each entry of .gitignore is negated here, and an
-  # entry added there is added here. A key naming a file the tree does not
-  # hold, such as the .mcp.json and .claude/settings.json devenv links in
-  # (timbers-shell-declares-and-approves-its-mcp-servers), is one sluice's
-  # check refuses, as sluice's, boomdrive's and weir's format tasks leave
-  # the same files out.
+  # (each-tracked-file-has-a-formatter). Its inputs are the tree's files.
   format:
     command: 'treefmt --ci'
-    inputs:
-      - '/**/*'
-      - '!/target/**'
-      - '!/**/.devenv/**'
-      - '!/**/.devenv.flake.nix'
-      - '!/**/devenv.local.nix'
-      - '!/**/.pre-commit-config.yaml'
-      - '!/**/.moon/cache/**'
-      - '!/result'
-      - '!/result/**'
-      - '!/**/.DS_Store'
-      - '!/site/node_modules/**'
-      - '!/site/dist/**'
-      - '!/site/.astro/**'
-      - '!/.mcp.json'
-      - '!/.claude/settings.json'
+    inputs: ['@group(tree)']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # Each commit since the newest v* tag by version is a Conventional
+  # Commit, as .versionrc says one is, since timber's publish names each
+  # version from them and a session can skip the commit-msg hook
+  # (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins,
+  # a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it).
+  # It runs the hook's checker, the shell's convco, with the hook's
+  # configuration, over the range in place of the hook's one message on
+  # stdin; with no v* tag, over the whole history. convco checks no merge
+  # commit. Its inputs are the tree's files, so every candidate runs it,
+  # and its cache is off, since what it reads is the history.
+  commits:
+    script: |
+      last="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+      convco check --config .versionrc ${last:+"$last..HEAD"}
+    inputs: ['@group(tree)']
+    tags: [check-fast, check-static]
+    options: {cache: false, runFromWorkspaceRoot: true}
   # The tree's linters, each in a task of its own and none inside
   # root:format (one-task-per-check, every-language-with-a-linter-is-linted),
   # each the version devenv.nix pins. Each crate lints its Rust in its own
-  # project's lint task. Each one's inputs leave out what git ignores, as
-  # root:format's do.
+  # project's lint task. Each one's inputs hold every file its tool reads,
+  # so a fix to any of them is a new key and never reads as a flaky pass
+  # (.moon/workspace.yml): the tree's files, as root:format's are, unless
+  # the tool reads only some of them, as its comment then says. Each one's
+  # inputs leave out what git ignores, as root:format's do.
   #
   # shellcheck over every tracked shell script, the files treefmt.nix's
   # shfmt lays out: the `.sh`, `.bash` and `.envrc` files, and the herdr
-  # plugin's stand-ins, which have no extension.
+  # plugin's stand-ins, which have no extension. It reads only the files
+  # that the script names, so its inputs are those files.
   lint-shellcheck:
     script: "git ls-files -z -- '*.sh' '*.bash' '*.envrc' '*.envrc.*' 'plugins/herdr/tests/fake/*' | xargs -0 shellcheck"
     inputs:
@@ -63,41 +89,24 @@ tasks:
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # actionlint over the workflows, their keys and expressions, which
-  # yamlfmt only lays out.
+  # yamlfmt only lays out. It reads only what is under .github: the
+  # workflows, its own configuration and each action that a workflow uses
+  # by its path, of which none is elsewhere. It runs shellcheck over their
+  # shell with no configuration (`--norc`).
   lint-actionlint:
     command: 'actionlint'
-    inputs: ['/.github/workflows/**/*', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.github/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Biome's recommended rules over the TypeScript, JavaScript, CSS and
-  # JSON that biome.json includes, the files treefmt.nix's Biome lays out.
+  # Biome's recommended rules over every file of the tree that biome.json
+  # includes, `**` less what it names and what .gitignore leaves out: the
+  # TypeScript, JavaScript, CSS and JSON that treefmt.nix's Biome lays out,
+  # and the HTML that Biome 2 lints too, the design pages among them. Its
+  # inputs are the tree's files, biome.json and .gitignore among them, so
+  # no list of extensions lags the languages the pinned Biome reads.
   lint-biome:
     command: 'biome lint'
-    inputs:
-      - '/**/*.js'
-      - '/**/*.ts'
-      - '/**/*.mjs'
-      - '/**/*.mts'
-      - '/**/*.cjs'
-      - '/**/*.cts'
-      - '/**/*.jsx'
-      - '/**/*.tsx'
-      - '/**/*.json'
-      - '/**/*.jsonc'
-      - '/**/*.css'
-      - '!/target/**'
-      - '!/**/.devenv/**'
-      - '!/**/.moon/cache/**'
-      - '!/result/**'
-      - '!/site/node_modules/**'
-      - '!/site/dist/**'
-      - '!/site/.astro/**'
-      - '!/.mcp.json'
-      - '!/.claude/settings.json'
-      - '/biome.json'
-      - '/.gitignore'
-      - '/devenv.nix'
-      - '/devenv.lock'
+    inputs: ['@group(tree)']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # cargo-deny over the licence of each crate that the workspace's build
@@ -123,8 +132,9 @@ tasks:
     inputs: ['/deny.toml', '/check-licenses-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
-  # openspec the release devenv.nix pins, on whichever host runs the gate
+  # rustc, cargo, clippy and rustfmt are the build .prototools pins, zig
+  # and cargo-zigbuild the releases it pins beside them, and openspec the
+  # release devenv.nix pins, on whichever host runs the gate
   # (tools-at-their-pinned-versions;
   # timbers-shell-declares-and-approves-its-mcp-servers). It reads the
   # tools it checks from outside the tree, so it never replays, and reads
@@ -196,12 +206,15 @@ tasks:
     command: 'sh check-hooks.sh'
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, cache: false}
-  # The Claude Code marketplace, which spans the plugins: it validates, and
-  # every plugin it lists has a manifest. Each plugin's own checks are its
-  # project's (plugins/*/moon.yml).
+  # The Claude Code marketplace, which spans the plugins: it validates, over
+  # a copy whose entries and manifests name a version since the tree's name
+  # none (plugins/validate.sh), and every plugin it lists has a manifest.
+  # Each plugin's own checks are its project's (plugins/*/moon.yml). The
+  # copy holds the whole folder of each plugin it lists, which Claude Code
+  # validates, so its inputs are every file under plugins/.
   marketplace:
     command: 'plugins/check-marketplace.sh'
-    inputs: ['/.claude-plugin/**/*', '/plugins/*/.claude-plugin/**/*', '/plugins/check-marketplace.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.claude-plugin/**/*', '/plugins/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Each task that builds a binary of the workspace builds it in a target
@@ -222,34 +235,51 @@ tasks:
     inputs: ['/check-targets.sh', '/check-targets-cases.sh', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # Every file that carries timber's version gives the workspace's, 0.0.0
-  # on main, and the writer a release's commit runs, set-version.sh, run on
-  # a scratch copy, writes a release's version into each and changes
-  # nothing else (check-versions.sh;
-  # timbers-own-github-release-tags-a-release-commit). jq is devenv's.
+  # No file of the tree carries timber's version, and nothing of it makes a
+  # version, a tag or a release, which timber's publish names and tags
+  # (no-file-of-a-tree-carries-a-version,
+  # a-versions-tag-names-the-commit-that-main-landed; check-versions.sh): no
+  # Cargo manifest, Claude Code manifest or marketplace entry gives a
+  # version, the herdr manifest gives `unversioned`, cliff.toml names no
+  # bump and no output, no workflow line tags or releases, nix:build
+  # holds the binary to the commit it built, and root:commits starts at the
+  # newest tag by version. jq is devenv's.
   versions:
     command: 'sh check-versions.sh'
-    inputs: ['/Cargo.toml', '/Cargo.lock', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/set-version.sh', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/moon.yml', '/nix/moon.yml', '/check-versions.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # A release's tag names the release commit release-commit.sh makes, one
-  # id wherever it runs, proved in scratch repositories; and a build takes
-  # timber's version from its tree alone (check-release.sh;
-  # timbers-own-github-release-tags-a-release-commit). git and jq are
-  # devenv's, and it needs no credential.
+  # check-versions.sh's cases, each a scratch copy of the files
+  # root:versions reads with one break of the spec versioning's cases
+  # planted, check its exit and its words, which name the file
+  # (no-file-of-a-tree-carries-a-version; check-versions-cases.sh).
+  versions-cases:
+    command: 'sh check-versions-cases.sh'
+    inputs: ['/Cargo.toml', '/crates/*/Cargo.toml', '/.claude-plugin/marketplace.json', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/cliff.toml', '/.github/workflows/**/*', '/moon.yml', '/nix/moon.yml', '/check-versions.sh', '/check-versions-cases.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # How a landing of main becomes a release of timber, as the spec
+  # releases has it: the repository's three workflows and no fourth,
+  # timber's components and their archives against cli's and the site's
+  # tasks, main's gate and each bolt's building them on the pool, and
+  # main's the flake on deneb, the pool's push of each cache entry,
+  # timber's acceptance and signers against sluice's, timber.yml's job and
+  # the GitHub release (check-release.sh;
+  # a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787).
+  # It reads the tasks by `moon query tasks`, so moon's own configuration
+  # and the projects' are inputs too. nix and jq are devenv's.
   release:
     command: 'sh check-release.sh'
-    inputs: ['/set-version.sh', '/release-commit.sh', '/check-release.sh', '/Cargo.toml', '/Cargo.lock', '/plugins/claude-code/.claude-plugin/plugin.json', '/plugins/herdr/herdr-plugin.toml', '/.github/workflows/ci.yml', '/flake.nix', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/crates/timber/moon.yml', '/site/moon.yml', '/.moon/*.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # The next version, reckoned by next-version.sh on scratch repositories
-  # laid out as the releases lay out timber's: a second push reckoned once
-  # the first's tag is pushed is the next version, and a run whose commit
-  # a later release already holds releases nothing (check-next-version.sh).
-  # git-cliff is devenv's (tools-at-their-pinned-versions), and it needs no
-  # credential (no-gate-check-needs-a-persons-sign-in).
-  next-version:
-    command: 'sh check-next-version.sh'
-    inputs: ['/next-version.sh', '/check-next-version.sh', '/cliff.toml', '/devenv.nix', '/devenv.lock']
+  # check-release.sh fails each break of the spec releases's scenarios:
+  # its cases, each a scratch copy of the files it reads with one break
+  # planted, check its exit and its words, and the tree's own files pass
+  # (check-release-cases.sh). The tasks are this repository's, as moon
+  # gives them.
+  release-cases:
+    command: 'sh check-release-cases.sh'
+    inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/crates/timber/moon.yml', '/site/moon.yml', '/.moon/*.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

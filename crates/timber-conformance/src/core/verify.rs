@@ -11,12 +11,12 @@ use serde_json::json;
 use timber_core::{verify, Published, Told, Verified};
 use timber_fakes::{FakeLanding, FakePolicy, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    AskedOf, Audience, Check, Claim, ClaimKind, DeclaredInstallation, Envelope, Held, Manifest,
-    NamedSigner, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, SignerId, Store, Verdict,
+    ActionCommit, AskedOf, Audience, Check, Claim, ClaimKind, DeclaredInstallation, Envelope, Held,
+    Manifest, NamedSigner, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision,
+    Seam, SeamError, SeamResult, SignerId, Store, Verdict,
 };
 
-use crate::core::publish::{one, passing, version_of, TAG, VERSION};
+use crate::core::publish::{one, passing_with, tasks_passed, version_of, VERSION};
 use crate::fixture::POLICY_FILE;
 use crate::world::{build_of, FakeWorld, Write, HOST, LANDING, POLICY};
 use crate::{ok, Scenario};
@@ -87,6 +87,8 @@ fn provenance_from(signer: NamedSigner) -> RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     }
@@ -97,6 +99,8 @@ fn verdict_from(signer: NamedSigner, check: &str) -> RequiredClaim {
         kind: ClaimKind::Verdict,
         check: Some(Check::new(check)),
         installation: None,
+        suite: None,
+        soak_time: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     }
@@ -113,10 +117,10 @@ fn acceptance() -> Required {
     }
 }
 
-/// The head published with the landing's passing verdicts, under the
-/// acceptance policy.
+/// The head published with the landing's passing verdicts of `test` and
+/// of each output's task, under the acceptance policy.
 fn published(world: &FakeWorld) -> Published {
-    passing(world, &world.head);
+    passing_with(world, &world.head, &["test"]);
     world
         .fakes
         .policy
@@ -157,6 +161,7 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
     ];
     let mut verdicts: Vec<Verdict> = landing.to_vec();
     verdicts.push(stranger.clone());
+    verdicts.extend(tasks_passed(world, head));
     world.land(head, &verdicts);
     world.pushed(&verdicts);
     world.outputs(head, &[("site", Outcome::Pass), ("server", Outcome::Pass)]);
@@ -174,12 +179,18 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
 
     let verified = verified(world);
 
-    // The name resolved to its index first, and every act on it
-    // (every-act-resolves-a-name-to-a-digest-first).
+    // The version found by its record, which names its index, so no name
+    // is resolved and the index is read by digest first, and every act is
+    // on it (every-act-resolves-a-name-to-a-digest-first,
+    // a-published-version-stays-where-it-was-published).
     assert_eq!(&verified.index, index, "verify named another index");
     let calls = &world.fakes.store.calls()[asked..];
-    assert_eq!(calls[0].op, StoreOp::Resolve, "{calls:?}");
-    assert_eq!(calls[0].given["name"], TAG);
+    assert_eq!(calls[0].op, StoreOp::Read, "{calls:?}");
+    assert_eq!(calls[0].given["digest"], index.as_str(), "{calls:?}");
+    assert!(
+        calls.iter().all(|call| call.op != StoreOp::Resolve),
+        "verify resolved a name: {calls:?}"
+    );
 
     // The stranger's verdict listed, made by no signer the policy names,
     // checked against those it names, and not counted
@@ -233,7 +244,7 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
     assert_eq!(world.chain_calls(), [], "a chain was asked");
     assert!(
         world.only_publishes_and_policies_recorded(),
-        "the keeper recorded {:?}, not the publish and its policy alone",
+        "the drive store recorded {:?}, not the publish and its policy alone",
         world.records_given()
     );
     assert_eq!(world.target_calls(), [], "a target was asked");
@@ -349,6 +360,17 @@ impl Policy for Watched {
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
+    fn signed_over(&self, revision: &Revision) -> SeamResult<timber_seams::SignedOver> {
+        self.inner.signed_over(revision)
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.inner.first_counted(revision)
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.inner.workflow_action(revision)
+    }
 
     fn domains(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
         self.inner.domains(revision)
@@ -449,7 +471,11 @@ fn a_signer_beyond_its_reach(world: &FakeWorld) {
         },
     );
     let verdicts = carried(&verified(world));
-    assert_eq!(verdicts.len(), 2, "{verdicts:?}");
+    assert_eq!(
+        verdicts.len(),
+        4,
+        "test's and the task's of each output: {verdicts:?}"
+    );
     for told in &verdicts {
         assert_eq!(told.made_by, Some(SignerId::new(LANDING)), "{told:?}");
         assert!(
@@ -469,7 +495,11 @@ fn a_signer_beyond_its_reach(world: &FakeWorld) {
         },
     );
     for told in &carried(&verified(world)) {
-        assert_eq!(told.check, Some(Check::new("test")));
+        let check = told.check.as_ref().map(Check::as_str);
+        assert!(
+            matches!(check, Some("test" | "site:make" | "server:make")),
+            "{told:?}"
+        );
         assert_eq!(told.made_by, Some(SignerId::new(LANDING)), "{told:?}");
         assert!(
             !told.counts,

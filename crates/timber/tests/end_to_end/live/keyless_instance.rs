@@ -7,9 +7,10 @@
 //! refuses to run, naming `ACTIONS_ID_TOKEN_REQUEST_URL`, where the job
 //! gives no ID token, as on a person's host or in a job without the
 //! `id-token: write` permission, rather than pass without running. Each
-//! run logs timber's own public repository's workflow identity in
-//! Sigstore's public log; `.github/workflows/keyless.yml` runs it when a
-//! person dispatches it (no-gate-check-needs-a-persons-sign-in).
+//! run logs the job's workflow identity in Sigstore's public log. A person
+//! runs it by hand in such a job; timber's repository keeps no workflow
+//! for it, only the pool's and timber's
+//! (no-gate-check-needs-a-persons-sign-in).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -43,8 +44,7 @@ fn given(name: &str) -> String {
         .unwrap_or_else(|| {
             panic!(
                 "the keyless run has no job's ID token: {name} is not set; run `moon run \
-                 cli:keyless` in a GitHub Actions job holding the id-token: write permission, as \
-                 .github/workflows/keyless.yml does when a person dispatches it"
+                 cli:keyless` in a GitHub Actions job holding the id-token: write permission"
             )
         })
 }

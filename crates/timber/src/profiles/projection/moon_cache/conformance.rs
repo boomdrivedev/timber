@@ -31,7 +31,7 @@ use timber_seams::{
 
 /// The scenarios of a projection that packs cache entries, of pinned,
 /// of requires and satisfying, and of serve.
-const CACHE: [&str; 11] = [
+const CACHE: [&str; 14] = [
     "a cache entry packed with no version",
     "a layout of the build identities given",
     "pinned as the lockfile spells it",
@@ -43,6 +43,9 @@ const CACHE: [&str; 11] = [
     "a version lacked, asked of the core",
     "a refusal in the response",
     "one base, two places",
+    "a version the upstream holds, fetched",
+    "a version the upstream lacks, absent",
+    "an upstream that answers an error, unreadable",
 ];
 
 /// The task hashes the group packs at.
@@ -202,6 +205,18 @@ fn the_cache_entry_scenarios_over_the_moon_cache() {
                 "the ecosystem's clients read files"
             ),
             ("one base, two places", "the ecosystem's clients read files"),
+            (
+                "a version the upstream holds, fetched",
+                "the projection fetches from no upstream",
+            ),
+            (
+                "a version the upstream lacks, absent",
+                "the projection fetches from no upstream",
+            ),
+            (
+                "an upstream that answers an error, unreadable",
+                "the projection fetches from no upstream",
+            ),
         ],
         "{report}"
     );

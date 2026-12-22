@@ -1,0 +1,5 @@
+# A code timber holds none of.
+code = "fly"
+
+[runs]
+deploy = ["flyctl", "deploy"]

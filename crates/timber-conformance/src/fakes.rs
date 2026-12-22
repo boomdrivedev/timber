@@ -9,27 +9,29 @@ use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::{
-    BuildOp, DomainOp, FakeAdapters, FakeDomainLedger, FakeLedger, FakePolicy, FakeProjection,
-    FakeSigner, FakeTarget, Fakes, Fault, LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp,
-    Times, PROFILE,
+    BuildOp, DomainOp, DriveStoreOp, FakeAdapters, FakeDomainLedger, FakeDriveStore, FakePolicy,
+    FakeProjection, FakeSigner, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp,
+    StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
-    ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest,
-    Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName, Landing,
-    Ledger, Left, MemberId, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection,
-    PromotionPolicy, Ran, Range, Report, Required, Requirement, Revision, Root, Seams, Signature,
-    Signer, SignerId, Store, Target, TargetProfile, Verdict, Verified, Version, IN_TOTO,
+    Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build, BuildId,
+    BuildTask, ChannelId, ChannelName, Checksum, Claim, ClaimKind, ComponentName, Declarations,
+    DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, HeldChannel,
+    Installation, InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output,
+    OutputName, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
+    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Signature,
+    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream,
+    Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
 use crate::seams::binding::BindingRig;
 use crate::seams::build::{BuildRig, Made};
 use crate::seams::domain::DomainRig;
+use crate::seams::drive_store::DriveStoreRig;
 use crate::seams::landing::{LandingRig, Recorded};
-use crate::seams::ledger::LedgerRig;
 use crate::seams::policy::{Declares, PolicyRig};
-use crate::seams::projection::ProjectionRig;
+use crate::seams::projection::{ProjectionRig, RigUpstream, UPSTREAM_DOWN};
 use crate::seams::signer::SignerRig;
 use crate::seams::store::{StoreRig, BYTES};
 use crate::seams::target::TargetRig;
@@ -181,12 +183,27 @@ impl BuildRig for FakeBuildRig {
         at
     }
 
+    /// Ensure alone faulted: the fake's other operations run no tool.
     fn unreachable(&self) -> String {
         let build = &self.fakes.build;
-        unreachable(
-            |op, f, t| build.fault(op, f, t),
-            &[BuildOp::Ensure, BuildOp::Report, BuildOp::Left],
-        )
+        unreachable(|op, f, t| build.fault(op, f, t), &[BuildOp::Ensure])
+    }
+
+    /// The output scripted made at the revision, a pass, as `revision`
+    /// scripts it; the second host is the rig's own fake build, so its
+    /// entry is where the rig's host finds it.
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+        let build = BuildId::new(format!("{output}@{}", &revision.as_str()[32..]));
+        self.second.made(
+            revision,
+            output,
+            Report {
+                build: build.clone(),
+                outcome: Outcome::Pass,
+                files: vec![format!("dist/{output}")],
+            },
+        );
+        build
     }
 
     /// The fake runs no task, so it is handed each output's own name.
@@ -599,6 +616,36 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
+    /// Each of `installations` scripted as [`PolicyRig::installations`]
+    /// scripts it, each channel they name and `channel` held at the
+    /// revision, requiring nothing, and `seen` scripted as the
+    /// installations `channel`'s followers see.
+    fn followed(
+        &self,
+        installations: &[Declares],
+        channel: &ChannelName,
+        seen: &[InstallationName],
+    ) -> Revision {
+        let at = self.installations(installations);
+        let mut named: Vec<&ChannelName> = installations.iter().map(|i| &i.channel).collect();
+        named.push(channel);
+        for name in named {
+            self.policy.require_at(
+                &at,
+                Audience::Channel(ChannelId::new(None, name.clone())),
+                Required::Channel {
+                    claims: vec![],
+                    bound_to: None,
+                    promoted_by: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
+                },
+            );
+        }
+        self.policy
+            .followers_see_at(&at, &ChannelId::new(None, channel.clone()), seen);
+        at
+    }
+
     fn unreachable(&self) -> String {
         let policy = &self.policy;
         unreachable(
@@ -609,8 +656,142 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::Installations,
                 PolicyOp::CacheKept,
                 PolicyOp::Declarations,
+                PolicyOp::SignedOver,
+                PolicyOp::FirstCounted,
+                PolicyOp::WorkflowAction,
             ],
         )
+    }
+
+    /// The fake set to answer, at a new revision, what a policy file
+    /// naming `member`'s root and listing it would: a digest of the
+    /// rig's own, the root with a path and its bytes' digest, and the
+    /// member.
+    fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests) {
+        let at = revision(&self.revisions);
+        let root = member
+            .root
+            .as_ref()
+            .expect("a member is listed under a root");
+        let written = PolicyDigests {
+            policy: Digest::of(format!("the policy at {at}").as_bytes()),
+            roots: vec![RootFile {
+                name: root.name.clone(),
+                path: format!(".config/timber/roots/{}.json", root.name),
+                digest: Digest::of(&root.bytes),
+            }],
+        };
+        self.policy.signs_over(
+            &at,
+            SignedOver {
+                policy: written.policy.clone(),
+                roots: written.roots.clone(),
+                members: vec![member.clone()],
+            },
+        );
+        (at, written)
+    }
+
+    /// Two new revisions, the second set as the first policy reached
+    /// from it, and none set from the first.
+    fn line(&self, member: &NamedSigner) -> (Revision, Revision) {
+        let first = revision(&self.revisions);
+        let (second, _) = self.signed_at(member);
+        self.policy.first_policy_from(&first, None);
+        self.policy.first_policy_from(&second, Some(second.clone()));
+        (first, second)
+    }
+
+    /// A new revision naming `ci`, which may claim a fetch, and `laptop`,
+    /// which may claim a provenance, set to require a fetch by `ci` of
+    /// upstream packages.
+    fn upstream_written(&self) -> (Revision, Vec<NamedSigner>) {
+        let at = revision(&self.revisions);
+        let signers = vec![
+            listed("ci", ClaimKind::Fetch),
+            listed("laptop", ClaimKind::Provenance),
+        ];
+        self.policy.signers_at(&at, &signers);
+        self.policy.require_at(
+            &at,
+            Audience::Upstream,
+            Required::Upstream {
+                claims: vec![RequiredClaim {
+                    kind: ClaimKind::Fetch,
+                    check: None,
+                    installation: None,
+                    suite: None,
+                    soak_time: None,
+                    signers: signers[..1].to_vec(),
+                    asked_of: AskedOf::Every,
+                }],
+                given: false,
+                signers: signers.clone(),
+            },
+        );
+        (at, signers)
+    }
+
+    /// A new revision naming `box`, which may claim a fetch, and `ci`,
+    /// which may claim a promotion, set no policy for upstream packages.
+    fn upstream_given(&self) -> (Revision, Vec<NamedSigner>) {
+        let at = revision(&self.revisions);
+        let signers = vec![
+            listed("box", ClaimKind::Fetch),
+            listed("ci", ClaimKind::Promotion),
+        ];
+        self.policy.signers_at(&at, &signers);
+        (at, signers)
+    }
+
+    /// `second`'s channel scripted coming after `first`, bound to
+    /// `stable` and soaking for `soak_time`, its soaks by `reporters`; and
+    /// `stable` held, requiring nothing. The fake keeps them for every
+    /// revision, the rig being new for each scenario.
+    fn soaking(
+        &self,
+        first: &InstallationName,
+        second: &InstallationName,
+        soak_time: &SoakTime,
+        reporters: &[NamedSigner],
+    ) -> Revision {
+        let at = revision(&self.revisions);
+        let stable = ChannelName::new("stable");
+        self.policy.require_at(
+            &at,
+            Audience::Channel(ChannelId::new(None, stable.clone())),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        );
+        self.policy.after_soaking(
+            &ChannelId::new(None, ChannelName::new(second.as_str())),
+            std::slice::from_ref(first),
+            soak_time,
+            reporters,
+            Required::Channel {
+                claims: vec![],
+                bound_to: Some(stable),
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            },
+        );
+        at
+    }
+}
+
+/// `id` listed by its key, may claim `kind` alone.
+fn listed(id: &str, kind: ClaimKind) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        kinds: vec![kind],
+        checks: vec![],
+        root: None,
+        machines: None,
     }
 }
 
@@ -624,6 +805,9 @@ pub struct FakeProjectionRig {
 impl FakeProjectionRig {
     /// The ecosystem the rig's projection packs in.
     pub const ECOSYSTEM: &'static str = "file";
+
+    /// The upstream the rig's projection fetches from.
+    pub const UPSTREAM: &'static str = "https://upstream.test/registry";
 
     pub fn new() -> Self {
         FakeProjectionRig {
@@ -765,8 +949,48 @@ impl ProjectionRig for FakeProjectionRig {
                 ProjectionOp::Pinned,
                 ProjectionOp::Requires,
                 ProjectionOp::Satisfying,
+                ProjectionOp::Fetch,
             ],
         )
+    }
+
+    fn fetches(&self) -> bool {
+        true
+    }
+
+    /// The upstream `https://upstream.test/registry`, set to serve
+    /// `left-pad` 1.3.0 with the sha256 of its bytes, and lacking 9.9.9.
+    fn upstream(&self) -> RigUpstream {
+        let upstream = Upstream::new(Self::UPSTREAM);
+        let held = Pinned {
+            name: EcosystemName::new("left-pad"),
+            version: Version::new("1.3.0"),
+        };
+        let bytes = b"left-pad 1.3.0 as the upstream served it".to_vec();
+        let checksum = Checksum::Sha256(Digest::of(&bytes).hex().to_string());
+        let address = format!("{}/left-pad/1.3.0", Self::UPSTREAM);
+        self.projection
+            .upstream_serves(&upstream, &held, &bytes, &address, checksum.clone());
+        RigUpstream {
+            upstream,
+            ecosystem: Ecosystem::new(Self::ECOSYSTEM),
+            held,
+            bytes,
+            address,
+            checksum,
+            lacked: Pinned {
+                name: EcosystemName::new("left-pad"),
+                version: Version::new("9.9.9"),
+            },
+        }
+    }
+
+    fn upstream_down(&self) {
+        self.projection.fault(
+            ProjectionOp::Fetch,
+            Fault::Unreadable(UPSTREAM_DOWN.into()),
+            Times::UntilHealed,
+        );
     }
 }
 
@@ -844,7 +1068,12 @@ impl TargetRig for FakeTargetRig {
         // `Verified` after its verify
         // (a-reconciler-verifies-before-every-apply); no profile makes
         // one.
-        Verified::new(digest.clone(), Version::new("1.0.0"), "v1.0.0")
+        Verified::new(
+            digest.clone(),
+            Version::new("1.0.0"),
+            "v1.0.0",
+            Source::new(Seam::Store, timber_fakes::PROFILE),
+        )
     }
 
     /// The fake answers desired with the head the suite hands it, so the
@@ -875,7 +1104,6 @@ impl TargetRig for FakeTargetRig {
     }
 }
 
-/// The fake ledger, its promotions signed by a fake signer as the gate.
 /// The fake trust domain's ledger.
 #[derive(Default)]
 pub struct FakeDomainRig {
@@ -908,40 +1136,41 @@ impl DomainRig for FakeDomainRig {
     }
 }
 
-pub struct FakeLedgerRig {
-    pub ledger: FakeLedger,
+/// The fake drive store, its promotions signed by a fake signer as the gate.
+pub struct FakeDriveStoreRig {
+    pub drive_store: FakeDriveStore,
     gate: FakeSigner,
 }
 
-impl FakeLedgerRig {
+impl FakeDriveStoreRig {
     /// The identity the rig's promotions are signed in.
     pub const GATE: &'static str = "gate";
 
     pub fn new() -> Self {
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new(Self::GATE));
-        FakeLedgerRig {
-            ledger: FakeLedger::new(),
+        FakeDriveStoreRig {
+            drive_store: FakeDriveStore::new(),
             gate,
         }
     }
 }
 
-impl Default for FakeLedgerRig {
+impl Default for FakeDriveStoreRig {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Rig for FakeLedgerRig {
+impl Rig for FakeDriveStoreRig {
     fn profile(&self) -> String {
         PROFILE.into()
     }
 }
 
-impl LedgerRig for FakeLedgerRig {
-    fn ledger(&self) -> &dyn Ledger {
-        &self.ledger
+impl DriveStoreRig for FakeDriveStoreRig {
+    fn drive_store(&self) -> &dyn DriveStore {
+        &self.drive_store
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -959,15 +1188,15 @@ impl LedgerRig for FakeLedgerRig {
 
     fn fork(&self, channel: &ChannelId) -> [Envelope; 2] {
         let (a, b) = (self.promotion(channel, 1), self.promotion(channel, 2));
-        self.ledger.fork(channel, &a, &b);
+        self.drive_store.fork(channel, &a, &b);
         [a, b]
     }
 
     fn unreachable(&self) -> String {
-        let ledger = &self.ledger;
+        let drive_store = &self.drive_store;
         unreachable(
-            |op, f, t| ledger.fault(op, f, t),
-            &[LedgerOp::Append, LedgerOp::Chain],
+            |op, f, t| drive_store.fault(op, f, t),
+            &[DriveStoreOp::Append, DriveStoreOp::Chain],
         )
     }
 
@@ -1171,6 +1400,11 @@ impl AdaptersRig for FakeAdaptersRig {
     fn verified(&self, digest: &Digest) -> Verified {
         // The suite stands in the core's place here, as the target rig's
         // does (a-reconciler-verifies-before-every-apply).
-        Verified::new(digest.clone(), Version::new("1.0.0"), "web-v1.0.0")
+        Verified::new(
+            digest.clone(),
+            Version::new("1.0.0"),
+            "web-v1.0.0",
+            Source::new(Seam::Store, timber_fakes::PROFILE),
+        )
     }
 }

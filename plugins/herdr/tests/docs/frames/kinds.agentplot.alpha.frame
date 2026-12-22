@@ -11,13 +11,13 @@ beta (app) 1.2.0 sha256:aaaaaaaaaaaa, auto, prereleases too
     - feat: the pane
     - fix: the [1mkeys[0m
   notes of 1.1.0 sha256:999999999999: refused — the landing (branch, origin) refused: not landed: branch main, revision 2222222222222222222222222222222222222222
-stable (app) refused — the ledger (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
+stable (app) refused — the drive store (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
   error: two claims name one predecessor
-   see the ledger's [31mlog[0m
+   see the drive store's [31mlog[0m
 edge (app) empty, manual, bound to beta, as last read 2026-10-26T07:33:50Z
     fatal: could not read from remote repository.
-nightly (app) absent — the ledger (drive, timber_local) holds no chain of app/nightly
-canary (app) unreadable — the ledger (drive, timber_local) could not read chain of app/canary
+nightly (app) absent — the drive store (drive, timber_local) holds no chain of app/nightly
+canary (app) unreadable — the drive store (drive, timber_local) could not read chain of app/canary
   fatal: unable to access 'origin': Could not resolve host
 
 drive local, store timber_local: connected, 2 events waiting to go
@@ -27,9 +27,9 @@ drive local, store timber_local: connected, 2 events waiting to go
 
 installations: 0 running what they should · 0 behind · 0 waiting on a person · 2 cannot be read
 prod cannot be read · follows app stable
-  runs and should run: refused — the ledger (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
+  runs and should run: refused — the drive store (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
     error: two claims name one predecessor
-     see the ledger's [31mlog[0m
+     see the drive store's [31mlog[0m
 web cannot be read · follows app beta
   runs: absent — the store (bound) holds no a counted report of installation web of app
   should run 1.2.0 sha256:aaaaaaaaaaaa

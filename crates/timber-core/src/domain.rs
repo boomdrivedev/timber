@@ -48,7 +48,7 @@ use regex::Regex;
 use serde::Serialize;
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, BOUND};
-use weir_sign::PublicKey;
+use weir_sign::{PublicKey, Touch};
 
 /// The namespace every signature of a key event is made in.
 pub const NAMESPACE: &str = "timber-key";
@@ -328,7 +328,13 @@ fn public_key(line: &KeyLine) -> Result<PublicKey, String> {
 /// with the user-presence flag; or the check's words why not.
 fn verifies(key: &KeyLine, message: &[u8], signature: &Sshsig) -> Result<(), String> {
     let public = public_key(key)?;
-    weir_sign::verify(NAMESPACE, &public, message, signature.as_str()).map_err(|r| r.to_string())
+    match weir_sign::verify(NAMESPACE, &public, message, signature.as_str()) {
+        Ok(Touch::Yes) => Ok(()),
+        Ok(Touch::No) => Err(format!(
+            "its key {key} is a plain key, which signs with no touch"
+        )),
+        Err(refused) => Err(refused.to_string()),
+    }
 }
 
 /// The fingerprint of `key`, as a person reads a key's name.
@@ -964,7 +970,7 @@ pub fn ask_person_key(domain: &Domain, by: &KeyLine, key: &KeyLine, at: &str) ->
         )));
     }
     let found = key_type(key);
-    if !weir_sign::TYPES.contains(&found) {
+    if !weir_sign::TYPES[..2].contains(&found) {
         return Err(refused(format!(
             "{} is a key of type {found}, and a person's key is a security key, {} or {}",
             fingerprint(key),
@@ -1532,6 +1538,9 @@ fn signing<'k>(
         _ => refused(format!("{flag} {file}: {error}")),
     })?;
     let line = KeyLine::new(weir_sign::key_line(signer.public_key()));
+    if !weir_sign::TYPES[..2].contains(&key_type(&line)) {
+        return Err(refused(of_type(key_type(&line))));
+    }
     Ok(Named {
         key: key.clone(),
         signer,

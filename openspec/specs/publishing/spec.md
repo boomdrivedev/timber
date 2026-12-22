@@ -41,9 +41,10 @@ naming the branch and the revision, and nothing SHALL be read or offered
 A publish SHALL publish the one component it is asked for, or, when it
 names none, every component a commit since that component's last
 release tag touched, and SHALL give no other component a version, an
-index or a record (124, core.37). A component asked for that no commit
-touched and that holds no version at the revision SHALL be answered
-unchanged, naming its last tag, with nothing offered.
+index or a record (124, core.37). A component it publishes that holds no
+version at the revision, and whose paths the landing leaves as a tag's
+revision holds them, SHALL be answered unchanged naming that tag, with
+nothing claimed or offered.
 
 #### Scenario: Two components, one touched
 
@@ -52,8 +53,38 @@ unchanged, naming its last tag, with nothing offered.
 
 #### Scenario: A component nothing touched
 
-- **WHEN** a publish names a component no commit since its last tag touched
+- **WHEN** a publish names a component no commit since its last tag touched, and the store holds that tag's version
 - **THEN** the answer says the component is unchanged since its last tag, and nothing is ensured, packed or put
+
+#### Scenario: A component unchanged since its newest prerelease
+
+- **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1`, whose version the store holds, changes only `web`'s paths, and the publish names no component
+- **THEN** `lib` is answered unchanged since `lib-v0.1.1-pre.1` and no tag of `lib` is made, and `web` takes the version `web-v0.1.1-pre.1`
+
+#### Scenario: A landing that changes a component after its prerelease
+
+- **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1` is a housekeeping commit on `lib`'s paths
+- **THEN** `lib` takes the version `lib-v0.1.1-pre.2`
+
+### Requirement: A component is unchanged only since a version the store holds
+
+Before a publish answers a component unchanged since a tag, the store
+SHALL hold that tag's version, under its name or its bare tag. Where it
+holds neither, since the publish at the tag stopped after its claim, the
+component SHALL be refused naming the tag and the revision it names, the
+refusal recorded and no name claimed, and the other components SHALL go
+on (`a-components-paths-hold-every-file-its-release-is-built-from`,
+`a-gate-check-fails-what-it-cannot-read`).
+
+#### Scenario: A newest tag whose version the store does not hold
+
+- **WHEN** `lib`'s newest tag `lib-v0.1.1-pre.1` names a revision whose publish stopped after its claim, and a landing after it changes only `web`'s paths
+- **THEN** `lib` is refused naming `lib-v0.1.1-pre.1` and the revision it names, the refusal is recorded, no tag of `lib` is made, and `web` takes its version
+
+#### Scenario: The version finished at its tag
+
+- **WHEN** the revision `lib-v0.1.1-pre.1` names is published again, and then the landing after it
+- **THEN** the first finishes `lib`'s version `0.1.1-pre.1`, and the second answers `lib` unchanged since it
 
 ### Requirement: Each output names the projection that packs it
 
@@ -75,71 +106,82 @@ naming it, before the build is asked anything.
 
 ### Requirement: Every output is ensured in one asking and its outcome read
 
-A publish SHALL ask the build seam to ensure every output the component
-declares in one asking, then read each output's build identity, outcome
-and files, before anything is packed. Where the landing carries verdicts
-for the revision, the publish SHALL first fill the checkout's build
-cache from the store, as the next requirement says, so the asking
-replays what the landing's checks built. An output the build could not
-make SHALL refuse the version whole, naming each such output (74, 75,
-16).
+Where the landing carries no verdicts for the revision, a publish SHALL
+ask the build seam to ensure every output the component declares in one
+asking, then read each output's build identity, outcome and files,
+before anything is packed. An output the build could not make SHALL
+refuse the version whole, naming each such output (74, 75, 16). Where
+the landing carries verdicts, the publish SHALL ask no ensure and no
+report.
 
 #### Scenario: One asking for every output
 
-- **WHEN** a component declaring two outputs is published
+- **WHEN** a component declaring two outputs is published from a landing with no verdicts
 - **THEN** the fake build records one ensure naming both outputs, then a report of each, before any pack
 
 #### Scenario: An output the build could not make
 
-- **WHEN** the fake build cannot make one of a component's two outputs
+- **WHEN** the landing carries no verdicts, and the fake build cannot make one of a component's two outputs
 - **THEN** the publish is refused naming that output, and nothing is packed or put
 
 #### Scenario: The cache filled before the asking
 
-- **WHEN** a landing with verdicts is published and the store holds the cache entries its passing verdicts name
-- **THEN** every cache-entry render into the checkout precedes the one ensure
+- **WHEN** a landing with verdicts is published and the store holds the cache entry of each output's build identity
+- **THEN** each entry's render into the checkout precedes the restore of its output, and the fake build records no ensure and no report
 
 ### Requirement: An output is a pass only by the build and the landing together
 
-An output's outcome SHALL be a pass only when the build reports a pass
-and, where the landing carries verdicts for the revision, a verdict with
-a pass names the output's build identity (111). A version any of whose
-outputs is not a pass SHALL be refused whole, naming the output, with
-nothing offered (16).
+Where the landing carries no verdicts for the revision, an output SHALL
+be a pass only where the build reports a pass. Where it carries verdicts,
+an output SHALL be a pass only where a verdict of its task, the check the
+policy names for it, passes, and its build identity SHALL be that
+verdict's (111). A version any of whose outputs is not a pass SHALL be
+refused whole, naming the output, with nothing offered (16).
 
 #### Scenario: The build reports a failure
 
-- **WHEN** the fake build reports one output's outcome as a failure
+- **WHEN** the landing carries no verdicts and the fake build reports one output's outcome as a failure
 - **THEN** the publish is refused naming that output and its outcome, and the store records no put
 
 #### Scenario: Only a failing verdict names the build
 
-- **WHEN** the landing carries verdicts and the only verdict naming an output's build identity failed
-- **THEN** the publish is refused naming that output, and nothing is offered
+- **WHEN** the landing carries verdicts and the only verdict of an output's task failed
+- **THEN** the publish is refused naming that output and the failed verdict's build identity, and nothing is offered
 
 #### Scenario: A landing with no verdicts
 
 - **WHEN** the landing carries no verdicts for the revision and the build reports every output a pass
 - **THEN** the publish offers the version, and each provenance claim carries no verdict (S13)
 
+#### Scenario: Two passing verdicts of one task
+
+- **WHEN** the landing carries two passing verdicts of an output's task, naming two build identities
+- **THEN** the output's build identity is the one the first of them names, in the landing's order
+
 ### Requirement: An output no verdict names is refused naming both
 
-Where the landing carries verdicts for the revision, an output whose
-build identity no verdict names SHALL be refused, naming the output and
-every build identity the verdicts carry, and nothing of the version
-SHALL be offered (15, I3).
+Where the landing carries verdicts for the revision, an output whose task
+no verdict of the landing is of, or that the policy names no task for,
+SHALL be refused, naming the output, its task where it has one, and every
+check the verdicts are of, and nothing of the version SHALL be offered
+(15, I3).
 
 #### Scenario: A build the landing never checked
 
-- **WHEN** the fake build reports an output from a build identity that none of the landing's verdicts names
-- **THEN** the publish is refused naming the output, its build identity and the identities the verdicts carry, and the store records no put
+- **WHEN** the landing's verdicts are of `test` alone, and an output's task is `site:make`
+- **THEN** the publish is refused naming the output, `site:make` and `test`, and the store records no put
+
+#### Scenario: An output with no task
+
+- **WHEN** the landing carries verdicts, and the policy names no task for an output
+- **THEN** the publish is refused naming the output and the checks the verdicts are of, and the store records no put
 
 ### Requirement: The name is claimed after the outputs are judged and before anything is packed
 
 A publish SHALL claim the version's name only after every output is
-ensured and judged, and before any output is packed, so a version
-refused for its outputs claims no name, and no build is handed the
-version (22, core.12, core.13).
+ensured or restored and judged, and before any output is packed, so a
+version refused for its outputs claims no name, and no build is handed
+the version (22, core.12, core.13).
 
 #### Scenario: A refused version claims nothing
 
@@ -149,7 +191,7 @@ version (22, core.12, core.13).
 #### Scenario: The claim before the first pack
 
 - **WHEN** a version is published
-- **THEN** the tag of its name exists before the first pack is asked, and no ensure or report the fake build records names a version
+- **THEN** the tag of its name exists before the first pack is asked, and no ensure, report or restore the fake build records names a version
 
 ### Requirement: Each artifact is packed, put and checked by its digest
 
@@ -213,7 +255,7 @@ re-sign another party's verdict as its own (12, core.8, C.5).
 Every claim a publish makes SHALL be attached to the digest it is about
 in the store the artifact is offered to, and kept nowhere apart from
 that digest (8, core.27), but for the publish's link, which the
-keeper's record of the publish also carries whole
+drive store's record of the publish also carries whole
 (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 #### Scenario: Nothing attested elsewhere
@@ -297,8 +339,8 @@ move, a step of its own after the publish
 
 #### Scenario: No channel moved
 
-- **WHEN** a version of two artifacts is published with a target and a keeper bound
-- **THEN** the fake keeper and the fake target record no call, and the fake store records three names made, the two artifacts' and the version's
+- **WHEN** a version of two artifacts is published with a target and a drive store bound
+- **THEN** the fake drive store and the fake target record no call, and the fake store records three names made, the two artifacts' and the version's
 
 #### Scenario: A following channel stays where it was
 
@@ -432,22 +474,22 @@ been built and its outcome read (core.12).
 ### Requirement: Where the landing carries verdicts, the outputs come from the store
 
 Where the landing carries verdicts, a publish SHALL resolve the cache
-entry of each build identity a passing verdict names, once, and render
-each the store holds into the checkout through every bound projection
-that renders cache entries, before the build is asked (52, 135). It
+entry of each output's build identity, once each, and render each the
+store holds into the checkout through every bound projection that renders
+cache entries, before the build is asked to restore it (52, 135). It
 SHALL ask the store only to resolve and read for this, write nothing to
 it, and a render's refusal or unreadable answer SHALL be the publish's
 whole answer.
 
 #### Scenario: Entries rendered from the store
 
-- **WHEN** a landing whose verdicts pass on two build identities is published and the store holds both entries
+- **WHEN** a landing whose verdicts pass on the two outputs' tasks with two build identities is published, and the store holds both entries
 - **THEN** both are resolved and rendered into the checkout, and the store records no put and no name for them
 
 #### Scenario: A failed verdict's build identity
 
-- **WHEN** a landing's verdicts fail on one build identity and pass on another
-- **THEN** only the passing build identity's entry is resolved
+- **WHEN** a landing's verdicts fail on one build identity, and pass on the outputs' tasks and on a check that is no output's task
+- **THEN** only the entries of the outputs' build identities are resolved
 
 #### Scenario: A landing with no verdicts fills nothing
 
@@ -456,22 +498,22 @@ whole answer.
 
 ### Requirement: An output whose entry the store lacks refuses the version
 
-Where the landing carries verdicts, an output whose reported build
-identity's cache entry was not rendered from the store SHALL refuse the
-version whole, naming the output and its build identity, before the
-version's name is claimed and with nothing packed or offered (15, 16,
-58, I3). A publish SHALL never offer bytes a build made on its own host
-in place of the landing's.
+Where the landing carries verdicts, an output whose build identity's
+cache entry was not rendered from the store SHALL refuse the version
+whole, naming the output and its build identity, before the version's
+name is claimed and with nothing packed or offered (15, 16, 58, I3). A
+publish SHALL never offer bytes a build made on its own host in place of
+the landing's.
 
 #### Scenario: One output's entry missing from the store
 
-- **WHEN** a component's two outputs come from build identities the landing's verdicts pass, and the store holds the entry of only one
+- **WHEN** a component's two outputs' tasks pass in the landing's verdicts on two build identities, and the store holds the entry of only one
 - **THEN** the publish is refused naming the other output and its build identity, no tag is claimed, and the store records no put
 
 #### Scenario: Every entry held
 
 - **WHEN** the store holds the entry of every output's build identity
-- **THEN** the publish offers the version as before, and each artifact's bytes are packed from what the build replayed
+- **THEN** the publish offers the version, and each artifact's bytes are packed from what the build restored from the output's entry
 
 #### Scenario: A plain branch builds on the publishing host
 
@@ -575,7 +617,7 @@ SHALL be the head left or a claim after it.
 
 #### Scenario: A chain as last read
 
-- **WHEN** the root left's ledger answers `beta`'s chain as last read
+- **WHEN** the root left's drive store answers `beta`'s chain as last read
 - **THEN** the carry is unreadable with its words, and the record still names the root left
 
 #### Scenario: A channel moved on after an earlier carry
@@ -628,42 +670,42 @@ it wrote nothing (57).
 
 ### Requirement: A moved repository's chains are read across its roots
 
-The keeper SHALL read a channel's chain across the roots the record of
+The drive store SHALL read a channel's chain across the roots the record of
 claimed versions names, oldest first, each root's promotions in the
 order they were appended, and SHALL append under the bound root alone.
-A carry SHALL hand the keeper those roots, the bound one last, before
-it reads any chain, and SHALL append nothing to the ledger (105, 120,
+A carry SHALL hand the drive store those roots, the bound one last, before
+it reads any chain, and SHALL append nothing to the promotion chain (105, 120,
 121).
 
 #### Scenario: A move read across its roots
 
-- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`, through a keeper the host's bindings bind for `acme/site` with no roots, and the policy's move then moves `beta` again
+- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`, through a drive store the host's bindings bind for `acme/site` with no roots, and the policy's move then moves `beta` again
 - **THEN** the carry appends no promotion, and `beta`'s chain answers the promotion appended under `acme/app` and then the one under `acme/site`, which names it as its predecessor
 
 ### Requirement: A refused publish is recorded
 
-A publish the core answers refused SHALL be recorded through the keeper
+A publish the core answers refused SHALL be recorded through the drive store
 as a refusal of the act `publish`, naming the branch, the revision, the
 component and version where the refusal names them, the refusing source
 and its words verbatim, after the answer is made and before it is
-returned. A keeper that cannot record it SHALL leave the publish's
-answer as it is, with the keeper's words beside it.
+returned. A drive store that cannot record it SHALL leave the publish's
+answer as it is, with the drive store's words beside it.
 
 #### Scenario: A revision the branch has not landed
 
 - **WHEN** a revision the fake landing has not landed on the branch is published
-- **THEN** the answer is refused naming the branch and the revision, the fake build, projections, signer and store record no call, and the fake keeper records one refusal of the act `publish` naming them
+- **THEN** the answer is refused naming the branch and the revision, the fake build, projections, signer and store record no call, and the fake drive store records one refusal of the act `publish` naming them
 
 #### Scenario: A publish that offered nothing more
 
 - **WHEN** a publish is refused because the store answers an artifact's put with another digest
-- **THEN** the fake keeper records the refusal naming the store and its words, and no publish
+- **THEN** the fake drive store records the refusal naming the store and its words, and no publish
 
 ### Requirement: A publish records the policy its landing declares
 
 Once the root is read, and before any component is derived, a publish
 SHALL read the channels and the installations the policy declares at the
-landed revision and hand them to the keeper as that revision's and
+landed revision and hand them to the drive store as that revision's and
 branch's policy, whatever it then publishes (65, 131, 136,
 `timbers-records-are-events-of-its-store-for-each-drive`). It SHALL
 start nothing the policy names
@@ -672,12 +714,12 @@ start nothing the policy names
 #### Scenario: A policy recorded before the version
 
 - **WHEN** a revision whose policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }` is published as `0.2.0` of `lib`
-- **THEN** the fake keeper records the policy, naming the revision, the branch, `srv`, `beta` and what runs its apply, before it records the publish of `0.2.0`, and the fake target records no call
+- **THEN** the fake drive store records the policy, naming the revision, the branch, `srv`, `beta` and what runs its apply, before it records the publish of `0.2.0`, and the fake target records no call
 
 #### Scenario: A landing that touched no component
 
 - **WHEN** a revision that touched no component since its last release is published, and its policy declares `srv`
-- **THEN** every component is answered unchanged, and the fake keeper holds the policy naming `srv`
+- **THEN** every component is answered unchanged, and the fake drive store holds the policy naming `srv`
 
 #### Scenario: One component asked for
 
@@ -687,16 +729,16 @@ start nothing the policy names
 #### Scenario: A revision not landed
 
 - **WHEN** a revision the fake landing has not landed on the branch is published
-- **THEN** the fake policy is asked nothing, and the fake keeper records no policy
+- **THEN** the fake policy is asked nothing, and the fake drive store records no policy
 
 #### Scenario: A publish under a root left
 
 - **WHEN** a publish runs from a checkout whose record marks its root left
-- **THEN** the publish is refused as before, and the fake keeper records no policy
+- **THEN** the publish is refused as before, and the fake drive store records no policy
 
-### Requirement: A publish answers the policy it handed the keeper
+### Requirement: A publish answers the policy it handed the drive store
 
-A publish's answer SHALL name the policy it handed the keeper: the
+A publish's answer SHALL name the policy it handed the drive store: the
 revision and branch, each installation with its component, the channel it
 follows and what runs its apply or none, and each channel in force with
 its component, the channel it is bound to or none and the installations
@@ -743,7 +785,7 @@ the version before its name is made.
 #### Scenario: A signer that cannot sign the link
 
 - **WHEN** the signer signs each provenance and answers the link's signing unreadable with the words `agent locked`
-- **THEN** the version is answered unreadable with `agent locked`, its name and every artifact's name resolve to nothing, and the keeper holds no publish of it
+- **THEN** the version is answered unreadable with `agent locked`, its name and every artifact's name resolve to nothing, and the drive store holds no publish of it
 
 ### Requirement: A repeat publish signs no second link
 
@@ -774,21 +816,54 @@ attached to (19, 57, 144).
 - **WHEN** a version is published and its answer is read as JSON
 - **THEN** it names the link of kind `link`, the publishing host, the envelope digest the fake store holds beside the index, and the index's digest
 
-### Requirement: The keeper's publish carries its link
+### Requirement: The drive store's publish carries its link
 
-The publish of each version SHALL be recorded through the keeper with
+The publish of each version SHALL be recorded through the drive store with
 its link whole, the envelope attached beside the index
 (`timbers-records-are-events-of-its-store-for-each-drive`, 61).
 
 #### Scenario: The link recorded
 
 - **WHEN** a version is published
-- **THEN** the fake keeper holds one publish of it whose link is byte for byte the link the fake store holds beside the index, and verifies under the publishing host
+- **THEN** the fake drive store holds one publish of it whose link is byte for byte the link the fake store holds beside the index, and verifies under the publishing host
 
-### Requirement: A policy whose channels or installations cannot be read or held stops no component
+### Requirement: A publish hands the drive store each channel's gate
+
+A publish SHALL read, at the landed revision, the policy for acceptance
+and for each channel in force, and hand the drive store each channel with its
+promotion policy, the claims each version requires followed by the
+channel's own, and each team it names as its approvers
+(`a-stores-gate-records-use-the-gates-words`,
+`every-gate-names-its-approvers-as-members`, 65, 136). An absent
+acceptance SHALL require no claim, as a check of a move reads it.
+
+#### Scenario: A manual stable recorded with its gate
+
+- **WHEN** a revision whose acceptance requires a verdict of `test` from `landing`, and whose `stable` is manual, requires a review from `qa` and names the team `@release` as its approvers, is published as `0.2.0` of `lib`
+- **THEN** the fake drive store records the policy before the publish of `0.2.0`, naming `stable` manual, requiring the verdict and then the review, with the approvers `@release`
+
+#### Scenario: No acceptance declared
+
+- **WHEN** a revision whose file holds no `[acceptance]`, and whose `beta` writes no line, is published
+- **THEN** the fake drive store records the policy naming `beta` auto, requiring no claim and naming no approver
+
+### Requirement: A channel's policy that cannot be read stops no component
+
+Where the policy for acceptance or for a channel in force answers
+unreadable, or a channel's is absent, the publish's policy SHALL be that
+answer, the drive store SHALL record no policy, and each component SHALL be
+published as if the policy were read
+(`timbers-records-are-events-of-its-store-for-each-drive`).
+
+#### Scenario: A gate's policy unreadable
+
+- **WHEN** the fake policy answers the next policy for an audience it is asked unreadable with the words `bad table`, and the landed revision is published
+- **THEN** the version is published, the publish's policy answers unreadable with `bad table`, and the fake drive store holds no policy
+
+### Requirement: A landing's policy whose channels or installations cannot be read or held stops no component
 
 A policy whose channels or installations the policy seam answers
-unreadable or absent, or that the keeper cannot hold, SHALL be answered
+unreadable or absent, or that the drive store cannot hold, SHALL be answered
 apart in the publish's answer with its source's words, and every
 component SHALL be published as it would be otherwise. No refusal SHALL
 be recorded for it, since an answer absent or unreadable records none
@@ -797,9 +872,45 @@ be recorded for it, since an answer absent or unreadable records none
 #### Scenario: Installations that cannot be read
 
 - **WHEN** the fake policy answers the installations unreadable with the words `bad table`, and a revision is published as `0.2.0` of `lib`
-- **THEN** `0.2.0` is published and recorded, the publish's policy answers unreadable with `bad table`, and the fake keeper holds no policy and no refusal
+- **THEN** `0.2.0` is published and recorded, the publish's policy answers unreadable with `bad table`, and the fake drive store holds no policy and no refusal
 
-#### Scenario: A keeper that cannot hold the policy
+#### Scenario: A drive store that cannot hold the policy
 
-- **WHEN** the fake keeper's record of a policy is scripted unreadable with the words `disk full`, and a revision is published as `0.2.0` of `lib`
+- **WHEN** the fake drive store's record of a policy is scripted unreadable with the words `disk full`, and a revision is published as `0.2.0` of `lib`
 - **THEN** `0.2.0` is published and its publish recorded, and the publish's policy answers unreadable with `disk full`
+
+### Requirement: A publish with verdicts asks the build to make nothing
+
+Where the landing carries verdicts, a publish SHALL ask the build seam no
+ensure and no report. It SHALL ask the build to restore each output,
+handed its task and the build identity of its passing verdict, from the
+entry rendered from the store, and pack what the build answers. Any other
+answer of a restore SHALL be the publish's whole answer, before the name
+is claimed (`a-publish-runs-no-build-tool@425b9e23a77d`).
+
+#### Scenario: Each output restored
+
+- **WHEN** a landing whose verdicts pass on both outputs' tasks is published and the store holds both entries
+- **THEN** the fake build records a restore of each output with its task and its verdict's build identity, and no ensure and no report, and each provenance claim names that build identity
+
+#### Scenario: An entry that restores nothing
+
+- **WHEN** the fake build answers absent to the restore of one of two outputs
+- **THEN** the publish answers that absent, no tag of the version is claimed, and the store records no put
+
+### Requirement: A component that declares no outputs asks the build nothing
+
+A publish of a component that declares no outputs SHALL ask the build
+seam nothing, and SHALL resolve and render no cache entry, whatever
+verdicts the landing carries; it SHALL offer the version with its notes
+(`a-publish-runs-no-build-tool@425b9e23a77d`).
+
+#### Scenario: No outputs and no verdicts
+
+- **WHEN** the one component declares no outputs, and a revision landed with no verdicts is published
+- **THEN** the fake build records no call, and the version is offered
+
+#### Scenario: No outputs and passing verdicts
+
+- **WHEN** the one component declares no outputs, and a revision landed with passing verdicts whose entries the store holds is published
+- **THEN** the fake build records no call, no cache name is resolved, and the version is offered

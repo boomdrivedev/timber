@@ -1,6 +1,6 @@
 //! `timber publish`: one landed revision turned into a version of each
 //! component it publishes, in this order: landed, declared, rooted, the
-//! policy, then for each component ensured, judged, claimed, packed, put,
+//! policy, then for each component judged and built, claimed, packed, put,
 //! attested, indexed, linked, named, recorded, answered
 //! (publish-refuses-a-revision-that-has-not-landed,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
@@ -10,7 +10,7 @@
 //! is the record's root read against the store's, a first root recorded
 //! and a moved repository's history carried to the root bound before
 //! anything is built. The policy is the channels and the installations
-//! the landed revision declares, handed to the keeper as the landing's
+//! the landed revision declares, handed to the drive store as the landing's
 //! policy before any component is derived, whatever the publish then
 //! offers (timbers-records-are-events-of-its-store-for-each-drive); one
 //! that cannot be read or held is answered apart and stops no component,
@@ -32,18 +32,23 @@
 //! named by its ecosystem, its name and its version at the index, and the
 //! version last, so a version the store names is always found by what a
 //! lockfile pins (an-artifacts-name-points-at-its-versions-index). Where
-//! the landing carries verdicts, the outputs come from the store: the
-//! cache entries the passing verdicts name are rendered into the checkout
-//! before the build is asked, so it replays what the landing's checks
-//! built, and an output whose entry the store lacks refuses the version
-//! before its name is claimed; a publish never offers what its own host
-//! built in their place
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). A landing
-//! with no verdicts builds on the publishing host as it always has. A
-//! publish offers and does nothing more: it never accepts, promotes,
-//! moves a channel or reaches a target.
+//! the landing carries verdicts, the outputs come from the store and the
+//! build makes nothing: each output's task, the check the declarations
+//! name for it, finds its passing verdict and that verdict's build
+//! identity; the cache entry of each output's build identity is rendered
+//! into the working tree, and the build restores the output from it, with
+//! no build tool. An output whose task no verdict is of, or whose entry
+//! the store lacks, refuses the version before its name is claimed; a
+//! publish never offers what its own host built in their place
+//! (a-publish-runs-no-build-tool,
+//! a-publish-with-verdicts-asks-the-build-seam-for-nothing,
+//! a-host-pushes-only-the-cache-entries-of-its-own-tasks). A landing
+//! with no verdicts builds on the publishing host: the build ensures every
+//! output and reports each. A component that declares no outputs asks the
+//! build nothing. A publish offers and does nothing more: it never
+//! accepts, promotes, moves a channel or reaches a target.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
@@ -60,8 +65,8 @@ use crate::carry::{self, Rooted};
 use crate::notes::{self, Rendered};
 use crate::{
     answer_json, claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at,
-    recorded, touched, Carried, Derived, History, Landed, Provenance, Refusing, Versioned, BOUND,
-    LOCAL, NOTES, REPOSITORY,
+    recorded, touched, Carried, Derived, History, Landed, Provenance, Refusing, Tag, Versioned,
+    BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -88,7 +93,7 @@ pub struct Ask {
 
 /// A publish's answer: the root it recorded or the history it carried,
 /// none where it wrote nothing of a root; the policy it handed the
-/// keeper, or why it handed none; then per component, in the order the
+/// drive store, or why it handed none; then per component, in the order the
 /// policy declares them, what it published or why it did not; neither
 /// the policy's answer nor one component's stops the next
 /// (a-version-is-derived-for-one-declared-component).
@@ -125,8 +130,10 @@ pub enum Published {
         notes: Option<PublishedNotes>,
         store: Source,
     },
-    /// No commit since the component's last release tag touched it, and
-    /// no tag names the revision: nothing was ensured or offered.
+    /// The landing leaves every path of the component as the revision of
+    /// `last`, the tag it is unchanged since, holds it, and no tag names
+    /// the revision: nothing was claimed, ensured or offered
+    /// (a-components-paths-hold-every-file-its-release-is-built-from).
     Unchanged {
         component: ComponentName,
         last: Option<String>,
@@ -212,7 +219,7 @@ fn bound(seam: Seam) -> Source {
 /// a move read and a moved repository's history carried before any
 /// component is derived, built, claimed or offered, its refusal the
 /// publish's; then the policy the landed revision declares, its channels
-/// and its installations, is handed to the keeper, whatever the ask names,
+/// and its installations, is handed to the drive store, whatever the ask names,
 /// and answered apart: one that cannot be read or held stops no component
 /// and is recorded as no refusal
 /// (timbers-records-are-events-of-its-store-for-each-drive,
@@ -221,7 +228,7 @@ fn bound(seam: Seam) -> Source {
 /// policy declares them. Each version's index carries its link to its
 /// landing, signed after the layout policy and before any name is made
 /// (every-publish-signs-a-link-to-its-landing). Each version
-/// published is recorded through the keeper with its link once its name
+/// published is recorded through the drive store with its link once its name
 /// moved to its index, and each refusal, of the publish or of one component, is
 /// recorded as a refusal of the act `publish` after its answer is made
 /// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
@@ -233,7 +240,7 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
         component: ask.component.clone(),
         ..Refusing::of(Act::Publish, ask.at)
     };
-    recorded(seams.ledger.as_ref(), answer, refusing)
+    recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
 /// The publish `ask` names, its whole refusal unrecorded.
@@ -256,10 +263,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
                 })?;
             vec![derive(history, &landed, &declared.rule, component)?]
         }
-        None => touched(history, &landed, &declared)?
-            .into_iter()
-            .map(Derived::Versioned)
-            .collect(),
+        None => touched(history, &landed, &declared)?,
     };
 
     let mut run = Run {
@@ -269,20 +273,30 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
         landed: &landed,
         declared: &declared,
         verdicts: None,
-        filled: None,
+        filled: BTreeMap::new(),
         layout: None,
         repository: None,
     };
     let components = versions
         .into_iter()
         .map(|derived| match derived {
-            Derived::Unchanged { component, last } => (
-                component.clone(),
-                Ok(Published::Unchanged {
-                    component,
-                    last: last.map(|t| t.name),
-                }),
-            ),
+            Derived::Unchanged {
+                component, last, ..
+            } => {
+                let refusing = Refusing {
+                    branch: Some(ask.branch.clone()),
+                    revision: Some(ask.revision.clone()),
+                    component: Some(component.clone()),
+                    version: last.as_ref().map(|t| Version::new(t.version.to_string())),
+                    ..Refusing::of(Act::Publish, ask.at)
+                };
+                let answer = recorded(
+                    seams.drive_store.as_ref(),
+                    unchanged(seams, &component, last),
+                    refusing,
+                );
+                (component, answer)
+            }
             Derived::Versioned(versioned) => {
                 let refusing = Refusing {
                     branch: Some(ask.branch.clone()),
@@ -291,7 +305,11 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
                     version: Some(versioned.version.clone()),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(seams.ledger.as_ref(), run.component(&versioned), refusing);
+                let answer = recorded(
+                    seams.drive_store.as_ref(),
+                    run.component(&versioned),
+                    refusing,
+                );
                 (versioned.component, answer)
             }
         })
@@ -303,29 +321,83 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
     })
 }
 
+/// `component` answered unchanged since `last`, the tag whose revision
+/// the landing leaves its paths as, once the store holds that tag's
+/// version, under its name or, as a publish before version names carried
+/// their component named it, under the bare tag. A tag whose version the
+/// store does not hold, its publish stopped after its claim, refuses the
+/// component [`Why::Unpublished`] naming the tag and its revision: the
+/// name is never claimed again at another revision, and never passed
+/// over in silence
+/// (a-components-paths-hold-every-file-its-release-is-built-from,
+/// a-gate-check-fails-what-it-cannot-read). Any other answer of the
+/// store is the component's.
+fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> SeamResult<Published> {
+    if let Some(tag) = &last {
+        let held = |name| match seams.store.resolve(&name) {
+            Ok(_) => Ok(true),
+            Err(SeamError::Absent(_)) => Ok(false),
+            Err(not) => Err(not),
+        };
+        let bare = version_name(&ComponentName::new(REPOSITORY), &tag.name);
+        if !held(version_name(component, &tag.name))? && !held(bare)? {
+            return Err(SeamError::refused(
+                &bound(Seam::Store),
+                Why::Unpublished {
+                    name: tag.name.clone(),
+                    revision: tag.revision.clone(),
+                },
+                None,
+            ));
+        }
+    }
+    Ok(Published::Unchanged {
+        component: component.clone(),
+        last: last.map(|t| t.name),
+    })
+}
+
 /// The policy the landed revision declares, its channels and its
 /// installations as the policy seam answers them at it
-/// (the-policy-is-read-from-a-landed-revision), handed to the keeper as
-/// the policy of that revision and its branch; the policy seam's or the
-/// keeper's answer where it cannot be read or held. It starts nothing
-/// the policy names (the-core-starts-nothing-after-an-offer-or-a-landing).
+/// (the-policy-is-read-from-a-landed-revision), each channel with its
+/// gate: the claims each version requires, an absent acceptance requiring
+/// none as a check of a move reads it
+/// (each-check-of-a-move-works-out-the-acceptance), and the channel's
+/// policy at the same revision (a-stores-gate-records-use-the-gates-words);
+/// handed to the drive store as the policy of that revision and its branch;
+/// the policy seam's or the drive store's answer where it cannot be read or
+/// held. It starts nothing the policy names
+/// (the-core-starts-nothing-after-an-offer-or-a-landing).
 fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
-    let channels = seams.policy.channels(landed.revision())?;
-    let installations = seams.policy.installations(landed.revision())?;
+    let revision = landed.revision();
+    let channels = seams.policy.channels(revision)?;
+    let installations = seams.policy.installations(revision)?;
+    let acceptance = match seams.policy.policy_for(revision, &Audience::Acceptance) {
+        Ok(required) => required.claims().to_vec(),
+        Err(SeamError::Absent(_)) => Vec::new(),
+        Err(not) => return Err(not),
+    };
     let policy = DeclaredPolicy::of(
         landed.branch().clone(),
-        landed.revision().clone(),
+        revision.clone(),
         &channels,
         &installations,
-    );
-    seams.ledger.record(&Record::Policy(policy.clone()))?;
+        &acceptance,
+        |channel| {
+            seams
+                .policy
+                .policy_for(revision, &Audience::Channel(channel.clone()))
+        },
+    )?;
+    seams.drive_store.record(&Record::Policy(policy.clone()))?;
     Ok(policy)
 }
 
 /// One publish's state across its components: the landing's verdicts,
-/// read once for the revision, the build identities whose cache entries
-/// were rendered from the store, filled once where there are verdicts
-/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks), the policy
+/// read once for the revision; whether the cache entry of each build
+/// identity an output came from was rendered from the store, each resolved
+/// and rendered once, and only where there are verdicts
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); the policy
 /// for layouts, read once at it where an index is put
 /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim),
 /// and the publishing repository, read once before the first pack
@@ -338,13 +410,14 @@ struct Run<'a> {
     landed: &'a Landed,
     declared: &'a Declarations,
     verdicts: Option<SeamResult<Vec<Verdict>>>,
-    filled: Option<SeamResult<BTreeSet<BuildId>>>,
+    filled: BTreeMap<BuildId, SeamResult<bool>>,
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
 }
 
-/// An output with what the build reported of it, the ecosystem and
-/// projection that pack it, and the verdicts naming its build.
+/// An output with what the build reported or restored of it, the
+/// ecosystem and projection that pack it, and the verdicts naming its
+/// build.
 struct Judged<'a> {
     name: OutputName,
     report: Report,
@@ -370,44 +443,119 @@ impl<'a> Run<'a> {
             .clone()
     }
 
-    /// The build identities `verdicts`' passing verdicts name whose cache
-    /// entries the store holds and a bound projection rendered at the
-    /// ask's working tree, each resolved once, filled once per publish
+    /// Which of `builds` have cache entries the store holds and a bound
+    /// projection rendered at the ask's working tree, each resolved and
+    /// rendered once per publish
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). An entry
     /// the store does not name, or that no projection renders, is left
     /// out; any other answer of the store or a render is the publish's
     /// whole answer. The store is asked only to resolve and read
     /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
-    fn filled(&mut self, verdicts: &[Verdict]) -> SeamResult<BTreeSet<BuildId>> {
+    fn filled(&mut self, builds: &[BuildId]) -> SeamResult<BTreeSet<BuildId>> {
         let (seams, tree) = (self.seams, &self.ask.tree);
-        self.filled
-            .get_or_insert_with(|| {
-                let mut filled = BTreeSet::new();
-                let mut asked = BTreeSet::new();
-                for verdict in verdicts {
-                    if verdict.outcome != Outcome::Pass || !asked.insert(verdict.build.clone()) {
-                        continue;
-                    }
-                    let digest = match seams.store.resolve(&cache_name(&verdict.build)) {
-                        Ok(digest) => digest,
-                        Err(SeamError::Absent(_)) => continue,
-                        Err(not) => return Err(not),
-                    };
-                    let entry = CacheEntry {
-                        build: verdict.build.clone(),
-                        digest,
-                    };
-                    match fill(seams, entry, tree) {
-                        Ok(_) => {
-                            filled.insert(verdict.build.clone());
-                        }
-                        Err(SeamError::Absent(_)) => {}
-                        Err(not) => return Err(not),
-                    }
+        let mut filled = BTreeSet::new();
+        for build in builds {
+            let answer = self.filled.entry(build.clone()).or_insert_with(|| {
+                let digest = match seams.store.resolve(&cache_name(build)) {
+                    Ok(digest) => digest,
+                    Err(SeamError::Absent(_)) => return Ok(false),
+                    Err(not) => return Err(not),
+                };
+                let entry = CacheEntry {
+                    build: build.clone(),
+                    digest,
+                };
+                match fill(seams, entry, tree) {
+                    Ok(_) => Ok(true),
+                    Err(SeamError::Absent(_)) => Ok(false),
+                    Err(not) => Err(not),
                 }
-                Ok(filled)
-            })
-            .clone()
+            });
+            if answer.clone()? {
+                filled.insert(build.clone());
+            }
+        }
+        Ok(filled)
+    }
+
+    /// Each of `outputs`, handed with its task, built where the landing
+    /// carries no verdicts: every output ensured in one asking, then each
+    /// reported, the first the build did not pass refusing the version
+    /// (every-outputs-outcome-is-read-before-anything-is-offered).
+    fn ensured(
+        &self,
+        outputs: Vec<(OutputTask, Ecosystem, &'a dyn Projection)>,
+    ) -> SeamResult<Vec<Judged<'a>>> {
+        let (build, revision) = (&self.seams.build, self.landed.revision());
+        let handed: Vec<OutputTask> = outputs.iter().map(|(h, _, _)| h.clone()).collect();
+        build.ensure(revision, &handed)?;
+        let mut judged = Vec::new();
+        for (handed, ecosystem, projection) in outputs {
+            let report = build.report(revision, &handed)?;
+            judged.push(Judged {
+                name: handed.output,
+                report,
+                ecosystem,
+                projection,
+                verdicts: Vec::new(),
+            });
+        }
+        for output in &judged {
+            passed(&output.name, &output.report)?;
+        }
+        Ok(judged)
+    }
+
+    /// Each of `outputs`, handed with its task, restored where the
+    /// landing carries `verdicts`, and the build asked to make nothing
+    /// (a-publish-runs-no-build-tool,
+    /// a-publish-with-verdicts-asks-the-build-seam-for-nothing): each is
+    /// judged in declared order by the verdicts of its task, the first that
+    /// fails refusing the version; then the cache entries of the outputs'
+    /// build identities alone are rendered, the first output whose entry
+    /// was not refusing the version
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+    /// absent-refused-and-unreadable-are-three-answers); then the build
+    /// restores each output from its entry, any other answer of a restore
+    /// the whole answer.
+    fn restored(
+        &mut self,
+        outputs: Vec<(OutputTask, Ecosystem, &'a dyn Projection)>,
+        verdicts: &[Verdict],
+    ) -> SeamResult<Vec<Judged<'a>>> {
+        let mut builds = Vec::new();
+        for (handed, _, _) in &outputs {
+            builds.push(by_task(handed, verdicts)?);
+        }
+        let ids: Vec<BuildId> = builds.iter().map(|(build, _)| build.clone()).collect();
+        let filled = self.filled(&ids)?;
+        if let Some(((handed, _, _), (build, _))) = outputs
+            .iter()
+            .zip(&builds)
+            .find(|(_, (build, _))| !filled.contains(build))
+        {
+            return Err(SeamError::refused(
+                &bound(Seam::Store),
+                Why::NotInStore {
+                    output: handed.output.clone(),
+                    build: build.clone(),
+                },
+                None,
+            ));
+        }
+        let revision = self.landed.revision();
+        let mut judged = Vec::new();
+        for ((handed, ecosystem, projection), (build, naming)) in outputs.into_iter().zip(builds) {
+            let report = self.seams.build.restore(revision, &handed, &build)?;
+            judged.push(Judged {
+                name: handed.output,
+                report,
+                ecosystem,
+                projection,
+                verdicts: naming,
+            });
+        }
+        Ok(judged)
     }
 
     /// The publishing repository, by the owner and name of its landed
@@ -537,7 +685,6 @@ impl<'a> Run<'a> {
             .find(|c| c.name == versioned.component)
             .expect("a derived component is a declared one");
         let seams = self.seams;
-        let revision = self.landed.revision();
 
         // Every output's projection, before the build is asked.
         let mut projections = Vec::new();
@@ -561,66 +708,31 @@ impl<'a> Run<'a> {
             projections.push((ecosystem.clone(), projection));
         }
 
-        // The landing's verdicts, the cache entries their passing
-        // verdicts name rendered from the store where there are any, then
-        // every output in one asking and each one's report
-        // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-        let verdicts = self.verdicts()?;
-        let filled = if verdicts.is_empty() {
-            None
-        } else {
-            Some(self.filled(&verdicts)?)
-        };
         // Each output handed with the build task the declarations name for
-        // it (`the-policy-seam-answers-the-repositorys-declarations`).
-        let handed: Vec<OutputTask> = component
+        // it (`the-policy-seam-answers-the-repositorys-declarations`), then
+        // built where the landing carries no verdicts, and restored from
+        // the store where it carries verdicts; a component that declares
+        // no outputs asks the build nothing and renders no entry
+        // (a-publish-runs-no-build-tool,
+        // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+        let handed: Vec<(OutputTask, Ecosystem, &'a dyn Projection)> = component
             .outputs
             .iter()
-            .map(|output| self.declared.task_of(output))
+            .zip(projections)
+            .map(|(output, (ecosystem, projection))| {
+                (self.declared.task_of(output), ecosystem, projection)
+            })
             .collect();
-        self.seams.build.ensure(revision, &handed)?;
-        let mut outputs = Vec::new();
-        for ((output, handed), (ecosystem, projection)) in
-            component.outputs.iter().zip(&handed).zip(projections)
-        {
-            let report = self.seams.build.report(revision, handed)?;
-            outputs.push(Judged {
-                name: output.clone(),
-                report,
-                ecosystem,
-                projection,
-                verdicts: Vec::new(),
-            });
-        }
-
-        // Judged in declared order, the first that fails refusing the
-        // version whole
-        // (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
-        // every-outputs-outcome-is-read-before-anything-is-offered).
-        for output in &mut outputs {
-            output.verdicts = judge(&output.name, &output.report, &verdicts)?;
-        }
-
-        // Where there are verdicts, the first output whose build
-        // identity's entry was not rendered from the store refuses the
-        // version whole, before its name is claimed: what the build made
-        // in its place is never offered
-        // (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
-        // every-outputs-outcome-is-read-before-anything-is-offered,
-        // absent-refused-and-unreadable-are-three-answers,
-        // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-        if let Some(filled) = &filled {
-            if let Some(output) = outputs.iter().find(|o| !filled.contains(&o.report.build)) {
-                return Err(SeamError::refused(
-                    &bound(Seam::Store),
-                    Why::NotInStore {
-                        output: output.name.clone(),
-                        build: output.report.build.clone(),
-                    },
-                    None,
-                ));
+        let outputs = if handed.is_empty() {
+            Vec::new()
+        } else {
+            let verdicts = self.verdicts()?;
+            if verdicts.is_empty() {
+                self.ensured(handed)?
+            } else {
+                self.restored(handed, &verdicts)?
             }
-        }
+        };
 
         // The publishing repository, read before anything is claimed or
         // packed, so a configuration that cannot be read offers
@@ -1057,7 +1169,7 @@ impl<'a> Run<'a> {
         ))
     }
 
-    /// The publish recorded through the keeper, the last write, then the
+    /// The publish recorded through the drive store, the last write, then the
     /// answer, each naming the store as the host's bindings name it
     /// (the-host-binds-its-seams-in-one-file); the record names the
     /// notes' commits exactly when the index names notes, and carries the
@@ -1079,7 +1191,7 @@ impl<'a> Run<'a> {
     ) -> SeamResult<Published> {
         let store = self.ask.store.clone();
         self.seams
-            .ledger
+            .drive_store
             .record(&Record::Publish(timber_seams::Publish {
                 component: component.name.clone(),
                 version: versioned.version.clone(),
@@ -1159,59 +1271,72 @@ fn answered(
     }
 }
 
-/// An output passes only by the build's pass and, where the landing
-/// carries verdicts, a passing verdict naming its build identity
+/// Where the landing carries no verdicts, an output passes only by the
+/// build's pass (every-outputs-outcome-is-read-before-anything-is-offered).
+fn passed(output: &OutputName, report: &Report) -> SeamResult<()> {
+    if report.outcome == Outcome::Pass {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &bound(Seam::Build),
+        Why::NotPassed {
+            output: output.clone(),
+            build: report.build.clone(),
+            outcome: report.outcome,
+        },
+        None,
+    ))
+}
+
+/// Where the landing carries `verdicts`, `output` passes only by a passing
+/// verdict of its task, the check the declarations name for it: the build
+/// identity the first of them names, in the landing's order, and every
+/// verdict naming that build, pass or not, to be carried in its provenance
 /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
-/// every-outputs-outcome-is-read-before-anything-is-offered). Answers
-/// every verdict naming that build, pass or not, to be carried in its
-/// provenance (timber-signs-only-what-its-own-party-observed).
-fn judge(output: &OutputName, report: &Report, verdicts: &[Verdict]) -> SeamResult<Vec<Verdict>> {
-    if report.outcome != Outcome::Pass {
-        return Err(SeamError::refused(
-            &bound(Seam::Build),
-            Why::NotPassed {
-                output: output.clone(),
-                build: report.build.clone(),
-                outcome: report.outcome,
-            },
-            None,
-        ));
-    }
-    if verdicts.is_empty() {
-        return Ok(Vec::new());
-    }
-    let naming: Vec<Verdict> = verdicts
-        .iter()
-        .filter(|v| v.build == report.build)
-        .cloned()
-        .collect();
-    if naming.is_empty() {
-        let mut carried: Vec<BuildId> = Vec::new();
+/// timber-signs-only-what-its-own-party-observed). Refused unchecked,
+/// naming the checks the verdicts are of, where it has no task or no
+/// verdict is of its task; refused not passed, naming the first failed
+/// verdict's build identity, where every verdict of its task failed.
+fn by_task(output: &OutputTask, verdicts: &[Verdict]) -> SeamResult<(BuildId, Vec<Verdict>)> {
+    let of_task: Vec<&Verdict> = match &output.task {
+        Some(task) => verdicts
+            .iter()
+            .filter(|v| v.check.as_str() == task.as_str())
+            .collect(),
+        None => Vec::new(),
+    };
+    let Some(first) = of_task.first() else {
+        let mut checks = Vec::new();
         for verdict in verdicts {
-            if !carried.contains(&verdict.build) {
-                carried.push(verdict.build.clone());
+            if !checks.contains(&verdict.check) {
+                checks.push(verdict.check.clone());
             }
         }
         return Err(SeamError::refused(
             &bound(Seam::Landing),
-            Why::Unnamed {
-                output: output.clone(),
-                build: report.build.clone(),
-                carried,
+            Why::Unchecked {
+                output: output.output.clone(),
+                task: output.task.clone(),
+                checks,
             },
             None,
         ));
-    }
-    if !naming.iter().any(|v| v.outcome == Outcome::Pass) {
+    };
+    let Some(passing) = of_task.iter().find(|v| v.outcome == Outcome::Pass) else {
         return Err(SeamError::refused(
             &bound(Seam::Landing),
             Why::NotPassed {
-                output: output.clone(),
-                build: report.build.clone(),
+                output: output.output.clone(),
+                build: first.build.clone(),
                 outcome: Outcome::Fail,
             },
             None,
         ));
-    }
-    Ok(naming)
+    };
+    let naming = verdicts
+        .iter()
+        .filter(|v| v.build == passing.build)
+        .cloned()
+        .collect();
+    Ok((passing.build.clone(), naming))
 }

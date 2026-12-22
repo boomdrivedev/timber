@@ -39,12 +39,12 @@
           "heads": [
             {
               "size": 2,
-              "root": "a3eb1225183cd0a9a8a1caaec665e09b298e8b4bc83618af1d2e7a4f26eccffb",
+              "root": "77b4cfafc3dc489cbc87582af6161b588853370e669542f73c29a149602794dd",
               "answer": "holds"
             },
             {
               "size": 4,
-              "root": "d81b474b7f47857e67115724d312b358c15ba9da875fdb22fcb678fee53971b9",
+              "root": "6790e714b619d4a7ebccbb8149267d23875c6a409021cd2c7fce5cf7ec689cd1",
               "answer": "holds"
             }
           ],
@@ -55,7 +55,7 @@
                 "event": 2,
                 "name": "v1.Promoted",
                 "kind": "promotion",
-                "digest": "sha256:e0a4d18fb8de516f9947f0f2934f69b6420156312e27a5ed8dfd8ea03de355c4",
+                "digest": "sha256:382bc11397d7a4f30fa4a894c9ee787cab468d503c8ee88166e44216470d58e7",
                 "made_by": "ops",
                 "answer": "holds"
               },
@@ -63,7 +63,7 @@
                 "event": 3,
                 "name": "v1.Reported",
                 "kind": "report",
-                "digest": "sha256:6c7c6d4f569c6086b167c8e31768642216fcdbb22d418481c6b4839d61964d89",
+                "digest": "sha256:f99494cadef9868aa22baa83a97911165b632cf04226bf13d409840de2a6c1b8",
                 "made_by": "ops",
                 "answer": "holds"
               }

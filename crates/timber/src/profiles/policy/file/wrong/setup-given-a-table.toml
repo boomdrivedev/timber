@@ -1,0 +1,5 @@
+# A setup given a table of a tool and its version.
+[installations.site]
+channel = "stable"
+runs = { ci = "github-actions" }
+setup = { proto = "0.63.1" }

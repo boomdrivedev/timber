@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-code-timber-does-not-hold.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names code = "fly", which is no code of timber's own: timber holds github_release

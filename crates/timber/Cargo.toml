@@ -1,6 +1,5 @@
 [package]
 name = "timber"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Build once, sign everything, promote with proof, in your own account."
@@ -49,6 +48,9 @@ sigstore-trust-root = { workspace = true, features = [
 ] }
 sigstore-types.workspace = true
 sigstore-verify = { workspace = true, features = ["rustls", "aws-lc-rs"] }
+# The workflow identity signer's tries of a signature whose service could
+# not be reached, on the family's backoff.
+backon.workspace = true
 ssh-key.workspace = true
 tar.workspace = true
 tempfile.workspace = true
@@ -62,6 +64,8 @@ semver.workspace = true
 # client, schema and sync that its tables and events are written in.
 weir-resident.workspace = true
 weir-attach.workspace = true
+weir-bounded.workspace = true
+time.workspace = true
 tokio-util.workspace = true
 # The check of each event against its version, which the generated events
 # call.
@@ -94,7 +98,6 @@ weir-schema.workspace = true
 # kit's state folder on tokio's paused clock
 # (weir-residents-kit-makes-a-unit-test-the-easy-test).
 weir-resident = { workspace = true, features = ["kit"] }
-time.workspace = true
 timber-fakes = { path = "../timber-fakes" }
 git2.workspace = true
 timber-conformance = { path = "../timber-conformance" }
@@ -104,6 +107,8 @@ http.workspace = true
 insta.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
+# The stand-in of the cloud's object that two jobs of one drive sync with.
+tungstenite.workspace = true
 # The stand-in member's device: a passkey in software, on passkey-rs's
 # own cryptography.
 passkey-authenticator.workspace = true

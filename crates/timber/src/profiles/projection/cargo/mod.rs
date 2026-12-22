@@ -28,6 +28,7 @@
 //! bound to.
 
 mod crate_file;
+mod fetch;
 #[cfg(test)]
 mod fixture;
 mod index;
@@ -41,9 +42,9 @@ mod serve;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    no_cache_entries, Artifact, ArtifactMeta, BuildId, Contents, Ecosystem, EcosystemName, Layout,
-    Miss, Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response,
-    Seam, SeamError, SeamResult, Source, Store, Version, Why,
+    no_cache_entries, Artifact, ArtifactMeta, BuildId, Contents, Ecosystem, EcosystemName, Fetched,
+    Layout, Miss, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
+    Requirement, Response, Seam, SeamError, SeamResult, Source, Store, Upstream, Version, Why,
 };
 
 use crate::profiles::run::Tool;
@@ -165,6 +166,14 @@ impl Projection for CargoProjection {
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         satisfying::satisfying(range, versions)
+    }
+
+    /// `pin` fetched from the sparse index at `upstream`: its
+    /// `config.json`'s `dl`, the name's index file and the version's line
+    /// for its `cksum`, then the crate at the address `dl` makes
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        fetch::fetch(upstream, pin)
     }
 }
 

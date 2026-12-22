@@ -1,0 +1,5 @@
+# A setup on an installation whose apply a kind runs.
+[installations.cache]
+channel = "stable"
+runs = { kind = "timber/apply" }
+setup = "proto"

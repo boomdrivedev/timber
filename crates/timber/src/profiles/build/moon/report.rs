@@ -1,7 +1,11 @@
-//! What moon recorded of a run, read from its run report, and where a
-//! task says its outputs are, read from `moon task <target> --json`
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). sluice
-//! reads the same field of the same report for the key it signs.
+//! What moon recorded of a run, read from its run report
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks), and where a
+//! task says its outputs are, read from `moon task <target> --json`, which
+//! ensure alone asks, for its check that a task left its declared files.
+//! Report and left read a task's files from moon's archive of its hash,
+//! through `archive`, and run no `moon task`
+//! (the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout).
+//! sluice reads the same field of the same report for the key it signs.
 
 use std::path::{Path, PathBuf};
 

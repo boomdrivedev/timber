@@ -22,6 +22,7 @@ use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_seams::{
     canonical, Claim, ClaimKind, Digest, Envelope, Revision, Signature, SignerId, IN_TOTO,
 };
+use timber_verify::events::{self as store, v1, v2};
 use timber_verify::export::{chain_of, Document, Event};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
 
@@ -129,7 +130,7 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], key: &ed25519_dalek::Sig
     String::from_utf8(note.to_bytes()).unwrap()
 }
 
-/// An event of no step, numbered `number`.
+/// An event of Boom's store, numbered `number`.
 fn noted(number: u64) -> Event {
     Event {
         number,
@@ -172,39 +173,71 @@ fn host_signed(claim: &Claim, key: &PrivateKey, signer: &str) -> Envelope {
     )
 }
 
-/// The promotion of `stable` to `index` by `envelope`, as event `number`.
-fn promoted(number: u64, index: &Digest, envelope: &Envelope) -> Event {
+/// `written`, an event of timber's store, as event `number` of an
+/// export: its name and its arguments as the store writes them, built
+/// through the store's own definition and held to the store's check.
+fn as_written(number: u64, written: impl Into<store::Event>) -> Event {
+    let written: store::Event = written.into();
+    if let Err(refused) = written.check() {
+        panic!("the store would not write {}: {refused}", written.name());
+    }
     Event {
-        name: "v1.Promoted".into(),
-        args: json!({
-            "repository": "acme/app",
-            "component": "lib",
-            "channel": "stable",
-            "index": index,
-            "digest": envelope.digest(),
-            "predecessor": null,
-            "envelope": STANDARD.encode(canonical(envelope)),
-        }),
+        name: written.name().into(),
+        args: written.args(),
         ..noted(number)
     }
+}
+
+/// Event `number` of timber's store that carries no claim: the start of
+/// an apply of `production` to `index`.
+fn apply_started(number: u64, index: &Digest) -> Event {
+    as_written(
+        number,
+        v2::ApplyStarted {
+            at: AT.into(),
+            by: v2::ApplyStartedBy::Cloud,
+            channel: v2::Channel("stable".into()),
+            component: v2::Component("lib".into()),
+            index: v2::Digest(index.to_string()),
+            installation: v2::Installation("production".into()),
+            repository: v2::Repository("acme/app".into()),
+            try_: 1,
+            wait_until: AT.into(),
+        },
+    )
+}
+
+/// The promotion of `stable` to `index` by `envelope`, as event `number`.
+fn promoted(number: u64, index: &Digest, envelope: &Envelope) -> Event {
+    as_written(
+        number,
+        v1::Promoted {
+            channel: v1::Channel("stable".into()),
+            component: v1::Component("lib".into()),
+            digest: v1::Digest(envelope.digest().to_string()),
+            envelope: v1::Envelope(STANDARD.encode(canonical(envelope))),
+            index: v1::Digest(index.to_string()),
+            predecessor: None,
+            repository: v1::Repository("acme/app".into()),
+        },
+    )
 }
 
 /// The report of `index` running in production by `envelope`, as event
 /// `number`.
 fn reported(number: u64, index: &Digest, envelope: &Envelope) -> Event {
-    Event {
-        name: "v1.Reported".into(),
-        args: json!({
-            "repository": "acme/app",
-            "component": "lib",
-            "installation": "production",
-            "channel": "stable",
-            "index": index,
-            "digest": envelope.digest(),
-            "envelope": STANDARD.encode(canonical(envelope)),
-        }),
-        ..noted(number)
-    }
+    as_written(
+        number,
+        v1::Reported {
+            channel: v1::Channel("stable".into()),
+            component: v1::Component("lib".into()),
+            digest: v1::Digest(envelope.digest().to_string()),
+            envelope: v1::Envelope(STANDARD.encode(canonical(envelope))),
+            index: v1::Digest(index.to_string()),
+            installation: v1::Installation("production".into()),
+            repository: v1::Repository("acme/app".into()),
+        },
+    )
 }
 
 /// The document of `store`, of `class`, with `events` and a head at each
@@ -270,17 +303,18 @@ impl Keys {
         )
     }
 
-    /// timber's store: a promotion and a report by ops at events 2 and 3
-    /// of 4, its heads at 2 and 4 signed by the stage.
+    /// timber's store: an apply's start, a promotion and a report by ops
+    /// at events 2 and 3, and an apply's start again, as the store writes
+    /// them.
     fn timber(&self) -> Vec<Event> {
         let index = Digest::of(b"an index");
         let promotion = host_signed(&claim(ClaimKind::Promotion, &index), &self.ops, "ops");
         let report = host_signed(&claim(ClaimKind::Report, &index), &self.ops, "ops");
         vec![
-            noted(1),
+            apply_started(1, &index),
             promoted(2, &index, &promotion),
             reported(3, &index, &report),
-            noted(4),
+            apply_started(4, &index),
         ]
     }
 
@@ -383,7 +417,7 @@ fn write_every_case() {
         keys.timber(),
         &[(2, &keys.stage), (4, &keys.stage)],
     );
-    changed.events[3].args = json!({ "n": 40 });
+    changed.events[3].args["try"] = json!(2);
     write_case(
         "event-changed-after-its-head",
         &[("timber_d1.json", text(&changed))],
@@ -426,7 +460,11 @@ fn write_every_case() {
     let workflow = document(
         "timber_d1",
         "TimberStore",
-        vec![noted(1), promoted(2, &index, &public_good()), noted(3)],
+        vec![
+            apply_started(1, &index),
+            promoted(2, &index, &public_good()),
+            apply_started(3, &index),
+        ],
         &[(3, &keys.stage)],
     );
     write_case(

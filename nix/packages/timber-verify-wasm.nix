@@ -5,8 +5,10 @@
 # crates/timber-verify/build-wasm.sh, which the module's test builds it
 # with too, so the module that the cloud runs is the one that timber's
 # test replays (booms-flake-gives-booms-webassembly-judge-as-a-package).
-# Its version is the one the flake reads from Cargo.toml's
-# [workspace.package], timber's (a-build-takes-its-version-from-its-tree).
+# It names no version: no file of the tree carries timber's version, which
+# timber's publish names (no-file-of-a-tree-carries-a-version), and a build
+# names its revision, never a version
+# (a-build-names-its-revision-and-takes-nothing-from-outside-its-tree).
 # Boom's nix/packages/boom-judge-wasm.nix, for timber-verify.
 {
   lib,
@@ -19,7 +21,6 @@
   src,
   lockFile,
   outputHashes,
-  version,
 }:
 let
   platform = makeRustPlatform {
@@ -28,8 +29,9 @@ let
   };
 in
 stdenv.mkDerivation {
-  pname = "timber-verify-wasm";
-  inherit version src;
+  # A name and no version: a `pname` needs a `version` beside it.
+  name = "timber-verify-wasm";
+  inherit src;
   # Cargo.lock's crates, each git package at the revision the lock names by
   # the hash the flake gives the default package, vendored so that cargo
   # builds offline.

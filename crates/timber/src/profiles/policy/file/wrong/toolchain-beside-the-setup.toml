@@ -1,0 +1,6 @@
+# A toolchain named beside the installation's setup.
+[installations.site]
+channel = "stable"
+runs = { ci = "github-actions" }
+setup = "proto"
+toolchain = "devenv"

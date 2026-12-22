@@ -1,5 +1,5 @@
 //! `timber status`: where each channel the policy declares is and the
-//! chain of promotions that put it there, read from the ledger, each
+//! chain of promotions that put it there, read from the drive store, each
 //! promotion with the notes of the version it moved to; every
 //! installation the policy declares with its state, what it runs, read
 //! from its reports in the store, what it should run, what it waits on
@@ -13,7 +13,7 @@
 //! a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! status-reads-what-an-environment-runs-from-its-reports,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). It is bound to
-//! the landing, the policy, the ledger and the store, opened and never made,
+//! the landing, the policy, the drive store and the store, opened and never made,
 //! reaches no signer or target, and writes nothing but the host's copy of a
 //! chain or of the reports. It reads the asker's time from the clock and
 //! hands it to the core, which reads none.
@@ -37,13 +37,13 @@ use timber_core::{
     MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, Promotion, Read, Seam,
-    SeamError, SeamResult, Source, StoreSync,
+    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName, Promotion,
+    Read, Seam, SeamError, SeamResult, Source, StoreSync,
 };
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host};
-use crate::profiles::ledger::drive::open;
+use crate::profiles::drive_store::drive::open;
 use crate::{render, Binding};
 use weir_resident::store::DriveId;
 
@@ -108,7 +108,7 @@ pub fn run(
 /// Status's answer as one JSON document, in the core's one form, with the
 /// drive it read as its member `drive` and that drive's store as its
 /// member `store`, where its binding was made or, the binding failing, a
-/// keeper was bound alone: what `timber status --json` prints and the
+/// drive store was bound alone: what `timber status --json` prints and the
 /// serving process serves
 /// (every-surface-renders-the-one-cores-answer,
 /// timber-takes-its-drive-from-drive-timber-drive-or-local).
@@ -129,7 +129,7 @@ pub(crate) fn kept_in(drive: Option<&DriveId>) -> String {
     }
 }
 
-/// The drive status read, its store, and the store's sync as the keeper
+/// The drive status read, its store, and the store's sync as the drive store
 /// gives it, beside the channels: no backend; or whether it is
 /// connected and how many events wait to go, with its last failure, the
 /// cloud's refusal of its token and of a push, each with when and its own
@@ -185,21 +185,21 @@ pub(crate) fn synced(cloud: &CloudSync) -> String {
 }
 
 /// Status's answer over `binding`, and the drive whose store it read: the
-/// binding's, or, where the binding failed, the drive of the keeper bound
+/// binding's, or, where the binding failed, the drive of the drive store bound
 /// alone, none where none was bound.
 fn ask(
     args: &StatusArgs,
     binding: &SeamResult<Binding>,
     at: &Path,
 ) -> (SeamResult<Overview>, Option<DriveId>) {
-    // Where the binding failed, the keeper bound alone still answers the
+    // Where the binding failed, the drive store bound alone still answers the
     // record and the store's sync, and status names its drive
     // (every-record-is-readable-with-no-timber-process-running).
     let (alone, drive) = match binding {
         Ok(binding) => (None, Some(binding.drive.clone())),
         Err(_) => match open::command_drive(args.drive.as_deref()) {
-            Ok(drive) => match crate::bindings::keeper_alone(at, &drive) {
-                Ok(keeper) => (Some(keeper), Some(drive)),
+            Ok(drive) => match crate::bindings::drive_store_alone(at, &drive) {
+                Ok(drive_store) => (Some(drive_store), Some(drive)),
                 Err(_) => (None, None),
             },
             Err(not) => return (Err(not), None),
@@ -213,13 +213,13 @@ fn ask(
         args.revision.as_deref(),
         alone
             .as_ref()
-            .map(|keeper| keeper as &dyn timber_seams::Ledger),
+            .map(|drive_store| drive_store as &dyn timber_seams::DriveStore),
     );
     (answer, drive)
 }
 
 /// The whole of status in the repository at `at` over `binding`, or,
-/// where the binding failed, over the keeper `alone` where one was bound
+/// where the binding failed, over the drive store `alone` where one was bound
 /// apart from it, or over none, for `branch`, of `component` and
 /// `revision` where they are named, as of now: what the command line
 /// prints and the serving process serves
@@ -231,7 +231,7 @@ pub(crate) fn overview_in(
     branch: &str,
     component: Option<&str>,
     revision: Option<&str>,
-    alone: Option<&dyn timber_seams::Ledger>,
+    alone: Option<&dyn timber_seams::DriveStore>,
 ) -> SeamResult<Overview> {
     let history = crate::history_of(binding, at)?;
     let ask = OverviewAsk {
@@ -245,7 +245,7 @@ pub(crate) fn overview_in(
     };
     Ok(match (binding, alone) {
         (Ok(binding), _) => overview(&binding.seams, &history, &ask),
-        (Err(not), Some(keeper)) => overview_kept(not.clone(), keeper, &history, &ask),
+        (Err(not), Some(drive_store)) => overview_kept(not.clone(), drive_store, &history, &ask),
         (Err(not), None) => overview_unbound(not.clone(), &ask),
     })
 }
@@ -375,8 +375,10 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
 }
 
 /// One channel's line, its version or empty and then its policy, its
-/// binding and its prereleases, as `stable  empty, manual, bound to beta`;
-/// then its chain newest first, each promotion with
+/// binding, its prereleases and the installations its followers see, as
+/// `stable  empty, manual, bound to beta, followers see production`
+/// (a-follow-carries-where-the-publisher-runs-each-version); then its
+/// chain newest first, each promotion with
 /// the notes of the version it moved to beneath it, or its own answer
 /// with the source's words on a line of their own
 /// (absent-refused-and-unreadable-are-three-answers,
@@ -393,6 +395,14 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
     }
     if declared.prereleases {
         bound.push_str(", prereleases too");
+    }
+    if !declared.followers_see.is_empty() {
+        let seen: Vec<&str> = declared
+            .followers_see
+            .iter()
+            .map(InstallationName::as_str)
+            .collect();
+        bound.push_str(&format!(", followers see {}", seen.join(" and ")));
     }
     match &channel.at {
         Ok(Channel::Empty { read }) => {
@@ -546,7 +556,10 @@ fn counts(out: &mut dyn Write, counts: &InstallationCounts) -> io::Result<()> {
 /// runs with when it converged, what it should run, what its channel
 /// moves on, what runs its apply where it names one, `applied by` then
 /// `ci`, `kind` or `schedule` and the name
-/// (an-apply-runs-wherever-the-operator-binds-it), and where its reports
+/// (an-apply-runs-wherever-the-operator-binds-it), its setup where it
+/// names one, `setup` then the names in the order of their install joined
+/// by `, `, and nothing of it where it names none
+/// (an-installation-applied-in-ci-names-its-setup), and where its reports
 /// were read from the host's copy, when they were fetched; then, beneath, the store's words, each answer given
 /// in place of one of those with its source's words, once where several
 /// are one answer, and the notes of every version between
@@ -610,6 +623,10 @@ fn installation(
             AppliedBy::Kind(name) => format!("applied by kind {name}"),
             AppliedBy::Schedule(name) => format!("applied by schedule {name}"),
         });
+    }
+    if !installation.setup.is_empty() {
+        let names: Vec<&str> = installation.setup.iter().map(|s| s.as_str()).collect();
+        parts.push(format!("setup {}", names.join(", ")));
     }
     let kept = match &installation.runs {
         Ok(runs) => match &runs.read {
@@ -699,6 +716,12 @@ fn between(out: &mut dyn Write, indent: &str, answer: &SeamResult<Between>) -> i
     Ok(())
 }
 
+/// The versions published, each on its line; beneath it, one line for
+/// each installation that runs it, `runs on <installation> since
+/// <converged_at>`, nothing where none does or where it is not answered,
+/// since the installations part prints its own reason once
+/// (a-follow-carries-where-the-publisher-runs-each-version); then its
+/// notes.
 fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()> {
     let status = match answer {
         Ok(status) => status,
@@ -718,6 +741,15 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
                 entry.index,
                 entry.store
             )?;
+            if let Some(Ok(runs)) = &shown.runs {
+                for on in runs {
+                    writeln!(
+                        out,
+                        "    runs on {} since {}",
+                        on.installation, on.converged_at
+                    )?;
+                }
+            }
             match &shown.notes {
                 Some(Ok(notes)) => {
                     for line in notes.lines() {

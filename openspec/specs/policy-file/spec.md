@@ -48,8 +48,8 @@ claims in the order the verdict reads them, each with its `kind`, its
 `check` where it is a verdict, and the `signers` by their names in
 `[signers]` (82). A channel's table SHALL hold such a list in
 `require` or leave it out, requiring nothing of its own, and MAY name
-`policy`, `approvers`, `bound_to` or `prereleases` (83, 37, C.10).
-The acceptance and layout tables SHALL name no channel.
+`policy`, `approvers`, `bound_to`, `prereleases` or `followers_see`
+(83, 37, C.10). The acceptance and layout tables SHALL name no channel.
 
 #### Scenario: Acceptance requires two claims
 
@@ -70,6 +70,11 @@ The acceptance and layout tables SHALL name no channel.
 
 - **WHEN** a required claim names a signer `[signers]` does not hold
 - **THEN** the answer is unreadable, naming the file, the revision and the signer
+
+#### Scenario: A table naming followers_see alone
+
+- **WHEN** the file declares `production`, following `beta`, and `[channels.edge]` names only `followers_see = ["production"]`
+- **THEN** `edge` is listed auto and bound to no channel, with `production` as the installation its followers see
 
 ### Requirement: An audience with no table is absent
 
@@ -212,9 +217,10 @@ the two never disagree (83).
 The profile SHALL answer channels with every channel the table in force
 lists, the givens of every component among them, and each channel an
 installation's words make, once each, ordered by name and then
-component, each with its component and how it moves (131, C.10). Where
-the revision holds no policy file the answer SHALL be the givens the
-fragment declares, of the one component.
+component, each with its component, how it moves and the installations
+its followers see (131, C.10). Where the revision holds no policy file
+the answer SHALL be the givens the fragment declares, of the one
+component.
 
 #### Scenario: Two components' channels
 
@@ -296,18 +302,19 @@ since such a channel takes no version from a publish of its own choosing
 
 ### Requirement: approvers names who may ask
 
-A manual channel's table MAY name `approvers`, a list of members by
-their names in `[signers]`, and the policy for the channel SHALL answer
-them as the signers that may sign a person's move of it; for a channel
-a manual installation makes, the `approvers` its installation names.
-Where none is named, and for every auto channel, the policy SHALL answer
-none named, with each member `[signers]` lets claim a promotion as one
-that may sign a person's move (C.10).
+A manual channel's table MAY name `approvers`, a list of teams of the
+account, each `@<name>`, and the policy for the channel SHALL answer
+them as its approvers; for a channel a manual installation makes, the
+`approvers` its installation names (C.10,
+`every-gate-names-its-approvers-as-members`). Where none is named, and
+for every auto channel, the policy SHALL answer none named, with each
+member `[signers]` lets claim a promotion as one that may sign a
+person's move.
 
 #### Scenario: Approvers under a given
 
-- **WHEN** `[signers.ci]` names a workflow and `[signers.chuck]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and `[channels.stable]` names `approvers = ["chuck"]`
-- **THEN** the policy for `stable` names `chuck` as the one signer that may sign a person's move, and its promoters are `ci` alone
+- **WHEN** `[signers.ci]` names a workflow and `[signers.chuck]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and `[channels.stable]` names `approvers = ["@release"]`
+- **THEN** the policy for `stable` names the team `@release` as its approvers and no member as one that may sign a person's move, and its promoters are `ci` alone
 
 #### Scenario: No approvers named
 
@@ -326,8 +333,8 @@ that may sign a person's move (C.10).
 
 #### Scenario: An approver no table names
 
-- **WHEN** `[channels.stable]` names `approvers = ["nobody"]` and `[signers]` holds no `nobody`
-- **THEN** the channels are unreadable naming `[channels.stable]` and `nobody`
+- **WHEN** `[channels.stable]` names `approvers = ["nobody"]`
+- **THEN** the channels are unreadable naming `[channels.stable]` and `nobody`, saying approvers names teams of the account
 
 ### Requirement: The table in force lays the fragment beneath the file
 
@@ -434,17 +441,23 @@ a file whose `[signers]` lists no signer with `report` lets none
 - **WHEN** `[signers.laptop]` names `kinds = ["provenance"]` alone, and no other signer is named
 - **THEN** `laptop` may claim provenance alone, and no promotion and no report
 
-### Requirement: A require names no report
+### Requirement: A require names a report only as a soak
 
-A `require` entry of kind `report` SHALL make the file unreadable naming
-its table. An entry has no key to name the installation a report is of,
-and a report is required only of the installations an `after` names
-(C.10).
+A `require` entry of kind `report` that names no `soak_time` SHALL make
+the file unreadable naming its table: a report is required of an
+installation as a soak, naming the installation and its soak time, or
+by the channel an `after` makes, of the installations it names (C.10,
+`a-soak-names-an-installation-and-a-duration-in-timber-and-weir`).
 
 #### Scenario: A report a require names
 
 - **WHEN** `[channels.us]` writes `require = [{ kind = "report", signers = ["deployer"] }]`
 - **THEN** the policy file is unreadable naming `[channels.us]` and the report
+
+#### Scenario: A report of an installation with no soak time
+
+- **WHEN** `[channels.stable]` writes `require = [{ kind = "report", installation = "staging", signers = ["deployer"] }]`
+- **THEN** the policy file is unreadable naming `[channels.stable]`, the report and `soak_time`
 
 ### Requirement: A channel an after makes lists its installations
 
@@ -500,16 +513,29 @@ SHALL make the channels answer as policy-for answers it (58, 59).
 - **WHEN** the channels are asked at a revision the repository does not hold
 - **THEN** the answer is the one policy-for gives at that revision
 
-### Requirement: An approvers list naming no signer the file holds is unreadable
+### Requirement: An approver that is no team is unreadable
 
-A name in `approvers` that `[signers]` does not hold SHALL be unreadable
-naming the table and the name, and an empty list SHALL be unreadable
-naming the table, since it would read as naming no one (C.10).
+A name in `approvers` that is no team, `@` and a name of one character
+or more holding no `@` and no white space, SHALL be unreadable naming
+the table and the name, since a file names a gate's approvers as teams
+and never a person (C.10, `every-gate-names-its-approvers-as-members`).
+An empty list SHALL be unreadable naming the table, since it would read
+as naming no one.
 
 #### Scenario: An empty approvers list
 
 - **WHEN** `[channels.stable]` names `approvers = []`
 - **THEN** the channels are unreadable naming `[channels.stable]`
+
+#### Scenario: A signer named as an approver
+
+- **WHEN** `[signers.desk]` names a key and `kinds = ["promotion"]`, and `[channels.stable]` names `approvers = ["desk"]`
+- **THEN** the channels are unreadable naming `[channels.stable]` and `desk`, saying it is no team
+
+#### Scenario: A team of no name
+
+- **WHEN** `[channels.stable]` names `approvers = ["@"]`
+- **THEN** the channels are unreadable naming `[channels.stable]` and `@`
 
 ### Requirement: An installation's target is one adapter's table, carried as written
 
@@ -545,7 +571,7 @@ ruled at boomdrivedev/blueprints 088430c).
 
 #### Scenario: Approvers under qa's channel
 
-- **WHEN** the manual installation `qa` names `beta`, and `[channels.qa]` names `approvers = ["ci", "desk"]`
+- **WHEN** the manual installation `qa` names `beta`, and `[channels.qa]` names `approvers = ["@release", "@ops"]`
 - **THEN** the channels are unreadable naming `[channels.qa]`, saying who may ask for `qa` is written on `[installations.qa]`
 
 ### Requirement: A key the repository writes replaces the fragment's
@@ -703,13 +729,14 @@ The profile SHALL write nothing into any file (118, C.10).
 
 ### Requirement: A given or made channel's policy is its line, promoted by the file's promoters
 
-The policy for a given channel in force, or one an installation's words
-make, SHALL require the claims a line under it names, in order, then,
-for one an `after` makes, its installations' reports, and nothing else;
-and SHALL name as its promoters every signer but a member that
-`[signers]` lets claim a promotion, whatever the line names (C.10). A
-hand-declared channel's promoters SHALL be the signers but members its
-`require` names that may claim one.
+The policy for a given or made channel in force SHALL require the
+claims its installation's `require` names, then those a line under it
+names, in order, then, for one an `after` makes, its installations'
+reports or soaks, and nothing else; and SHALL name as its promoters
+every signer but a member that `[signers]` lets claim a promotion,
+whatever the line names (C.10). A hand-declared channel's promoters
+SHALL be the signers but members its `require` names that may claim
+one.
 
 #### Scenario: beta with no line
 
@@ -735,6 +762,11 @@ hand-declared channel's promoters SHALL be the signers but members its
 
 - **WHEN** `[signers.ci]` and `[signers.desk]` each name a key and kinds `promotion`, and the manual installation `prod` names `stable`
 - **THEN** the policy for `prod` requires no claim and names `ci` and `desk` as its promoters
+
+#### Scenario: An installation's require before its line's
+
+- **WHEN** the manual installation `prod` names `require = [{ kind = "review", signers = ["qa"] }]`, and `[channels.prod]` requires a rebuild from `box`
+- **THEN** the policy for `prod` requires the review by `qa`, then the rebuild by `box`
 
 ### Requirement: The given policy for a layout admits what a counted move reached
 
@@ -951,33 +983,15 @@ signer's table.
 - **WHEN** `[signers.chuck]` names `passkey = "mbr_7Q2@other"`, and the file holds no `[roots.other]`
 - **THEN** the policy is unreadable naming `[signers.chuck]` and `other`
 
-### Requirement: An approver that is no member is unreadable
-
-A name in `approvers`, under a channel's table or a manual
-installation's, whose `[signers]` table lists no member under a root
-SHALL make the channels unreadable naming the table and the name, since
-a person's move counts only through a member's passkey
-(`only-the-gate-accepts-or-promotes`).
-
-#### Scenario: A host key as an approver
-
-- **WHEN** `[signers.desk]` names `ssh = "ssh-ed25519 AAAA… desk@laptop"` and `kinds = ["promotion"]`, and `[channels.stable]` names `approvers = ["desk"]`
-- **THEN** the channels are unreadable naming `[channels.stable]` and `desk`, saying an approver is a member listed by `passkey`
-
-#### Scenario: A manual installation's approver by a key service
-
-- **WHEN** `[signers.ops]` names a KMS key ARN and `kinds = ["promotion"]`, and the manual installation `prod` names `approvers = ["ops"]`
-- **THEN** the channels are unreadable naming `[installations.prod]` and `ops`
-
 ### Requirement: The installations' words are read
 
-An installation's keys SHALL be C.10's words, `runs` and `address`, and
-no others: its `channel`, `policy` (`auto` or `manual`, `auto` where
-unwritten), `after`, a list of installation names of the same component,
-`target`, `runs`, what runs its apply (`an-apply-runs-wherever-the-operator-binds-it`),
-`address`, and, where the installation is manual, `approvers`, the
-signers that may say yes, read as a channel's `approvers` is (C.10, as
-ruled at boomdrivedev/blueprints 088430c).
+An installation's keys SHALL be C.10's words, `runs`, `setup`, `address`
+and `agents`: its `channel`, `policy` (`auto` where unwritten), `after`,
+installations of its component, `target`, `runs` (`an-apply-runs-wherever-the-operator-binds-it`),
+`setup`, `address`, `agents`, `approvers` where it is manual, read as a
+channel's are, `require` where it makes a channel, and `soak_time` where
+it names `after`
+(`a-canary-waits-for-the-first-installations-smoke-check-and-soak`).
 
 #### Scenario: An installation naming its target
 
@@ -992,6 +1006,16 @@ ruled at boomdrivedev/blueprints 088430c).
 #### Scenario: An installation naming its address
 
 - **WHEN** `[installations.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }` and `address = "https://site.acme.example"`
+- **THEN** the channels answer is read, and `site` makes no channel
+
+#### Scenario: An installation naming its rules for agents' acts
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, and `[installations.site.agents]` names `policy = "auto"`
+- **THEN** the channels answer is read, and `site` makes no channel
+
+#### Scenario: An installation naming its setup
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }` and `setup = "proto"`
 - **THEN** the channels answer is read, and `site` makes no channel
 
 #### Scenario: An installation with a target's own key
@@ -1011,18 +1035,23 @@ ruled at boomdrivedev/blueprints 088430c).
 
 #### Scenario: Approvers in a manual installation's table
 
-- **WHEN** `[signers.ci]` is declared and `[installations.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["ci"]`
-- **THEN** the channels answer lists `prod` bound to `stable`, and the policy for `prod` names `ci` as the one signer that may ask
+- **WHEN** `[signers.ci]` is declared and `[installations.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["@release"]`
+- **THEN** the channels answer lists `prod` bound to `stable`, and the policy for `prod` names the team `@release` as its approvers
 
 #### Scenario: Approvers on an installation that moves on its own
 
-- **WHEN** `[installations.site]` names `channel = "stable"` and `approvers = ["ci"]`, and no `policy`
+- **WHEN** `[installations.site]` names `channel = "stable"` and `approvers = ["@release"]`, and no `policy`
 - **THEN** the channels are unreadable naming `[installations.site]` and `approvers`
 
 #### Scenario: An unknown policy word
 
 - **WHEN** `[installations.prod]` names `policy = "sometimes"`
 - **THEN** the channels are unreadable naming `[installations.prod]` and `sometimes`
+
+#### Scenario: A canary's second installation
+
+- **WHEN** `[installations.us]` names `channel = "stable"`, and `[installations.eu]` names `channel = "stable"`, `after = ["us"]`, `soak_time = "1h"` and `require = [{ kind = "test", suite = "smoke", installation = "us", signers = ["deployer"] }]`
+- **THEN** the channels answer is read, listing `eu` auto, bound to `stable` and coming after `us`
 
 ### Requirement: An installation's channel is named for it
 
@@ -1051,7 +1080,7 @@ the table (C.10).
 
 #### Scenario: Approvers under a made channel
 
-- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `approvers = ["ci"]`
+- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `approvers = ["@release"]`
 - **THEN** the channels are unreadable naming `[channels.prod]` and `approvers`, and saying who may ask for `prod` is written on `[installations.prod]`
 
 #### Scenario: A manual installation named for a held given
@@ -1076,8 +1105,8 @@ none.
 
 #### Scenario: A manual installation follows its made channel
 
-- **WHEN** `[installations.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["ci"]`
-- **THEN** installations answers `prod` following the channel `prod`, waiting on `ci`
+- **WHEN** `[installations.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["@release"]`
+- **THEN** installations answers `prod` following the channel `prod`, waiting on the team `@release`
 
 #### Scenario: An installation with no target
 
@@ -1111,10 +1140,11 @@ answers the channels.
 Any `policy` but `auto` or `manual`, or a `channel` the file does not
 declare, give or make, SHALL be unreadable naming the table.
 `approvers` on an installation that is not manual SHALL be unreadable
-naming the table and the key, since no one says yes to it. Any key but
-`channel`, `policy`, `after`, `target`, `runs`, `address` and `approvers`
-SHALL be unreadable naming the table and the key, since a target's own
-settings sit in the target's table and nowhere else (C.10).
+naming the table and the key. Any key but `channel`, `policy`, `after`,
+`target`, `runs`, `setup`, `address`, `agents`, `approvers`, `require`
+and `soak_time` SHALL be unreadable naming the table and the key, since
+a target's own settings sit in the target's table and nowhere else
+(C.10).
 
 #### Scenario: A channel the file does not give
 
@@ -1131,6 +1161,16 @@ settings sit in the target's table and nowhere else (C.10).
 - **WHEN** `[installations.site]` names `channel = "stable"`, `address = "https://site.acme.example"` and `domain = "site.acme.example"`
 - **THEN** the channels are unreadable naming `[installations.site]` and `domain`
 
+#### Scenario: A key of the agents' rules written on the installation
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `access = "1h"`
+- **THEN** the channels are unreadable naming `[installations.site]` and `access`
+
+#### Scenario: A toolchain named beside the installation's setup
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }`, `setup = "proto"` and `toolchain = "devenv"`
+- **THEN** the channels are unreadable naming `[installations.site]` and `toolchain`
+
 ### Requirement: An installation is declared under its component
 
 An installation SHALL be declared as `[installations.<name>]` where no
@@ -1141,24 +1181,6 @@ components are (C.10).
 
 - **WHEN** the file declares `lib` and `web`, and `[installations.web.site]` names `channel = "stable"`
 - **THEN** `site` is an installation of `web`, following `stable` of `web`
-
-### Requirement: An approver of a channel or a manual installation that may not claim a promotion is unreadable
-
-A name in `approvers`, under a channel's table or a manual
-installation's, whose `[signers]` table does not let it claim
-`promotion` SHALL make the channels unreadable naming the table and the
-name, since that signer could sign no move of the channel
-(a-channels-line-narrows-who-asks-and-never-widens-who-signs).
-
-#### Scenario: An approver that may claim provenance alone
-
-- **WHEN** `[signers.laptop]` names `kinds = ["provenance"]`, and `[channels.stable]` names `approvers = ["laptop"]`
-- **THEN** the channels are unreadable naming `[channels.stable]` and `laptop`
-
-#### Scenario: A manual installation's approver that may not claim a promotion
-
-- **WHEN** `[signers.deployer]` names `kinds = ["report"]`, and the manual installation `prod` names `approvers = ["deployer"]`
-- **THEN** the channels are unreadable naming `[installations.prod]` and `deployer`
 
 ### Requirement: The repository defines the adapters its installations name under `[adapters.<name>]`
 
@@ -1310,13 +1332,771 @@ channel waits for an approval, as on an installation whose policy is
 
 #### Scenario: approvers under beta
 
-- **WHEN** `[signers.chuck]` is a member that may claim a promotion, and `[channels.beta]` names `approvers = ["chuck"]`
+- **WHEN** `[channels.beta]` names `approvers = ["@release"]`
 - **THEN** the channels are unreadable naming `[channels.beta]` and `approvers`, saying only a manual channel waits for an approval
 
 #### Scenario: stable made auto, keeping its approvers
 
-- **WHEN** `[channels.stable]` names `policy = "auto"` and `approvers = ["chuck"]`
+- **WHEN** `[channels.stable]` names `policy = "auto"` and `approvers = ["@release"]`
 - **THEN** the channels are unreadable naming `[channels.stable]` and `approvers`
+
+### Requirement: The profile answers what a signature of the policy is over
+
+The profile SHALL answer the SHA-256 of the bytes of `.config/timber.toml`
+at the revision asked, or of no bytes where the revision holds no file.
+It SHALL answer each `[roots.<name>]` by its name and its `trusted_root`
+path, with the SHA-256 of that file's bytes in the same tree, in order by
+name. It SHALL answer each member that may claim a promotion, in the
+file's order. Each file SHALL be read from the revision's tree, never from
+a checkout.
+
+#### Scenario: A file with one root
+
+- **WHEN** the file at a revision names `[roots.acme] trusted_root = ".config/timber/roots/acme.json"` and lists `chuck` with `passkey = "mbr_7Q2@acme"` and `kinds = ["promotion"]`
+- **THEN** the answer names the digest of the file's bytes, `acme` with its path and the digest of that root file's bytes, and `chuck` among the members
+
+#### Scenario: A checkout's edit is not read
+
+- **WHEN** a checkout's working tree holds a policy file or a root file that differs from the one at the revision asked
+- **THEN** the digests answered are those of the files at the revision
+
+#### Scenario: A root file that cannot be read
+
+- **WHEN** a `[roots]` table names a file that the revision lacks
+- **THEN** the answer is unreadable, naming the file, the revision and the table, as each answer of that revision is
+
+### Requirement: The profile answers the first policy along the first-parent line
+
+The profile SHALL answer, for a revision, the oldest revision on its
+first-parent line, the revision itself among them, whose file lets a
+member claim a promotion. It SHALL read only the revisions on that line
+that change `.config/timber.toml`, oldest first, and stop at the first
+whose file does. A revision whose file cannot be read SHALL let no member
+claim a promotion. Where none does, the answer SHALL be none.
+
+#### Scenario: Members added by a later commit
+
+- **WHEN** the first commit adds a file that lists only `main`, a workflow, and a later commit on the first-parent line lists `chuck` as a member that may claim a promotion
+- **THEN** the answer is the later commit
+
+#### Scenario: A member added on a merged branch
+
+- **WHEN** a commit on a side branch lists the first member, and the branch's merge commit brings it onto the first-parent line
+- **THEN** the answer is the merge commit, and not the side branch's commit
+
+#### Scenario: A malformed file before the first member
+
+- **WHEN** a commit on the line holds a file that cannot be parsed, and a later one lists the first member
+- **THEN** the answer is the later commit
+
+### Requirement: policy_change is no kind a signer claims or a require names
+
+`policy_change` in a `[signers.<name>]` table's `kinds`, or as the `kind`
+of an entry of any `require`, SHALL make the file unreadable, naming the
+file, the revision and the table. The words SHALL say that a member signs
+a change of the policy as an approver of the counted policy, and that no
+kind lets a signer do so
+(`a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it`).
+
+#### Scenario: policy_change among a signer's kinds
+
+- **WHEN** `[signers.chuck]` names `kinds = ["promotion", "policy_change"]`
+- **THEN** the answer is unreadable, naming the file, the revision and `[signers.chuck]`, and saying a member signs a change of the policy as an approver of the counted policy
+
+#### Scenario: policy_change a channel requires
+
+- **WHEN** `[channels.stable]` writes `require = [{ kind = "policy_change", signers = ["chuck"] }]`
+- **THEN** the answer is unreadable naming `[channels.stable]`, in the same words
+
+### Requirement: `[upstream]` lists the claims a public package requires
+
+`[upstream]` SHALL hold `require`, a list of claims in the order the
+verdict reads them, each with its `kind`, its `check` where it is a
+verdict, and the `signers` by their names in `[signers]`, as `[layout]`
+does, and SHALL name no channel (82, C.10,
+`timber-reads-public-packages-through-a-pull-through-cache`). Each claim
+SHALL be asked of the package's artifact.
+
+#### Scenario: A fetch by the CI host required
+
+- **WHEN** the file names `[signers.ci]` with `kinds = ["fetch"]` and `[upstream]` requires a fetch from `ci`
+- **THEN** the policy for upstream packages requires that fetch alone, asked of the package's artifact, and is not marked as given
+
+#### Scenario: `[upstream]` naming a channel
+
+- **WHEN** `[upstream]` names `bound_to`
+- **THEN** the answer is unreadable, naming the file and the table
+
+### Requirement: The given policy for upstream packages requires a fetch
+
+A file with no `[upstream]` SHALL answer for upstream packages, marked as
+given, one required claim: a fetch, by every signer its `[signers]` lets
+claim a fetch, in the file's order, and by no signer where it names none
+that may, so its reader reads the fetch through its host's trusted
+signers (118, C.10). A revision with no policy file SHALL answer absent
+naming the audience, as for a layout.
+
+#### Scenario: No signer may claim a fetch
+
+- **WHEN** the file names `[signers.ci]` with `kinds = ["promotion"]` alone, and no `[upstream]`
+- **THEN** the policy for upstream packages requires a fetch naming no signer, marked as given, never absent and never unreadable
+
+#### Scenario: A signer that may claim a fetch
+
+- **WHEN** the file names `[signers.ci]` with `kinds = ["promotion", "fetch"]`, and no `[upstream]`
+- **THEN** the policy for upstream packages requires a fetch by `ci`, marked as given
+
+### Requirement: fetch is a kind a signer may claim
+
+A `[signers.<name>]` table's `kinds` SHALL take `fetch`, letting that
+signer claim the fetch of a public package (116). A `require` entry of
+kind `fetch` SHALL be read in `[upstream]` alone; one in `[acceptance]`,
+`[layout]` or a channel's table SHALL make the file unreadable naming
+that table, since no version of the owner's carries a fetch.
+
+#### Scenario: A host that fetches
+
+- **WHEN** `[signers.box]` names `kinds = ["fetch"]`
+- **THEN** a policy requiring a fetch names `box` as a signer that may claim one, and `box` may claim nothing else
+
+#### Scenario: A fetch the layout line requires
+
+- **WHEN** `[layout]` writes `require = [{ kind = "fetch", signers = ["box"] }]`
+- **THEN** the answer is unreadable naming `[layout]`, saying a fetch is required under `[upstream]` alone
+
+### Requirement: An `[upstream]` table outside its form is unreadable
+
+A key under `[upstream]` other than `require`, or a `require` entry
+outside its form as `[layout]`'s are, SHALL make the policy for upstream
+packages unreadable naming the file, the revision and the table (58,
+59).
+
+#### Scenario: An unknown key
+
+- **WHEN** the file's `[upstream]` writes `admit = ["left-pad"]`
+- **THEN** the policy for upstream packages is unreadable, naming the file, the revision and `[upstream]`
+
+### Requirement: The policy for upstream packages carries the file's signers
+
+The policy for upstream packages, given or written, SHALL carry every
+signer `[signers]` names, in the file's order, each with what it may
+claim, so a consumer reads each claim through its file's signers alone
+where the file names one for it, and through its host's trusted signers
+only where the file names none (C.10, 118).
+
+#### Scenario: The signers carried
+
+- **WHEN** the file names `[signers.ci]` with `kinds = ["fetch"]` and `[signers.laptop]` with `kinds = ["provenance"]`, with or without an `[upstream]`
+- **THEN** the policy for upstream packages carries `ci` then `laptop`, each with its verifier and the kinds the file lets it claim
+
+### Requirement: A channel names the installations its followers see
+
+A channel's table in force MAY name `followers_see`, a list of
+installations of the channel's component that the file declares,
+whichever channel each follows; its followers SHALL see those, in the
+order written, each once, and none where it names none
+(`a-follow-carries-where-the-publisher-runs-each-version`, C.10). A
+line under a channel an installation makes MAY name it, as it changes
+nothing of how that channel moves.
+
+#### Scenario: Stable's followers see two installations
+
+- **WHEN** the file declares `production`, following `stable`, and `staging`, following `beta`, and `[channels.stable]` names `followers_see = ["production", "staging"]`
+- **THEN** the channels answer `stable` with `production` and `staging` as the installations its followers see, in that order, and `beta` with none
+
+#### Scenario: A channel that names none
+
+- **WHEN** the file declares `production`, following `stable`, and no channel's table names `followers_see`
+- **THEN** every channel is answered with no installation its followers see
+
+#### Scenario: A name written twice
+
+- **WHEN** `[channels.stable]` names `followers_see = ["production", "production"]`
+- **THEN** `stable` is answered with `production` once
+
+#### Scenario: A component's channel
+
+- **WHEN** the file declares `lib` and `web`, `[installations.web.site]` names `channel = "stable"`, and `[channels.web.stable]` names `followers_see = ["site"]`
+- **THEN** `stable` of `web` is answered with `site`, and `stable` of `lib` with none
+
+#### Scenario: A line under a manual installation's channel
+
+- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `followers_see = ["prod"]`
+- **THEN** `prod` is listed manual and bound to `stable`, with `prod` as the installation its followers see
+
+### Requirement: A `followers_see` outside its form is unreadable
+
+A `followers_see` that is no list of text SHALL make the channels and
+the installations unreadable naming the channel's table and
+`followers_see`. A name in it that is no installation of the channel's
+component that the file declares SHALL make them unreadable naming the
+table, `followers_see` and the name (C.10).
+
+#### Scenario: A word in place of a list
+
+- **WHEN** `[channels.stable]` names `followers_see = "production"`
+- **THEN** the channels are unreadable naming `[channels.stable]` and `followers_see`
+
+#### Scenario: An installation the file does not declare
+
+- **WHEN** the file declares no installation `demo`, and `[channels.stable]` names `followers_see = ["demo"]`
+- **THEN** the channels are unreadable naming `[channels.stable]`, `followers_see` and `demo`
+
+#### Scenario: An installation of another component
+
+- **WHEN** the file declares `lib` and `web`, `[installations.web.site]` names `channel = "stable"`, and `[channels.lib.stable]` names `followers_see = ["site"]`
+- **THEN** the channels are unreadable naming `[channels.lib.stable]`, `followers_see` and `site`
+
+### Requirement: The givens' fragment names no installation a follower sees
+
+A table of the givens' fragment that names `followers_see` SHALL make
+every answer unreadable naming the fragment and the key, as any key a
+given's table does not hold, since a fragment knows no repository's
+installations; the givens' channels SHALL show their followers none
+until the repository's line names some (C.10).
+
+#### Scenario: A fragment naming followers_see
+
+- **WHEN** the fragment's `[channels.stable]` names `followers_see = ["production"]`
+- **THEN** the channels are unreadable naming the givens' `[channels.stable]` and `followers_see`
+
+#### Scenario: The givens as shipped
+
+- **WHEN** the file at the revision holds `[acceptance]` and no `[channels]`, over the fragment shipped
+- **THEN** `beta` and `stable` are each answered with no installation their followers see
+
+### Requirement: A test in a channel's require names its suite and its installation
+
+A `require` entry of kind `test` in a channel's table, or an
+installation's, MAY name `suite`, the suite it is of by the name the
+policy gives it, text of one character or more, and `installation`, the
+installation the suite passed on, and the policy for the channel SHALL
+answer both
+(`stable-moves-once-every-requirement-of-its-policy-holds`). An entry of
+`[acceptance]`, `[layout]` or `[upstream]` naming either SHALL be
+unreadable naming the table and the key.
+
+#### Scenario: stable's suite on staging
+
+- **WHEN** `[installations.staging]` follows `beta`, and `[channels.stable]` requires `{ kind = "test", suite = "e2e", installation = "staging", signers = ["qa"] }`
+- **THEN** the policy for `stable` requires a test of the suite `e2e` on `staging` by `qa`
+
+#### Scenario: A suite of no characters
+
+- **WHEN** `[channels.stable]` requires `{ kind = "test", suite = "", signers = ["qa"] }`
+- **THEN** the policy file is unreadable naming `[channels.stable]` and `suite`
+
+#### Scenario: A suite the claims each version requires name
+
+- **WHEN** `[acceptance]` requires `{ kind = "test", suite = "e2e", signers = ["qa"] }`
+- **THEN** the policy file is unreadable naming `[acceptance]` and `suite`
+
+### Requirement: A soak in a channel's require names its installation and its soak time
+
+A `require` entry of kind `report` naming `installation` and `soak_time`
+SHALL be a soak: that the installation ran the version, or a later one,
+for the soak time with no failed apply and no move back
+(`soak@8dc7f78bd4a9`,
+`a-soak-names-an-installation-and-a-duration-in-timber-and-weir`). The
+policy for the channel SHALL answer it as a required report of that
+installation with that soak time, by the signers it names.
+
+#### Scenario: stable waits on staging's soak
+
+- **WHEN** `[signers.deployer]` may claim a report, `[installations.staging]` follows `beta`, and `[channels.stable]` requires `{ kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] }`
+- **THEN** the policy for `stable` requires a soak of `staging` for `48h` by `deployer`
+
+#### Scenario: A soak in acceptance
+
+- **WHEN** `[acceptance]` requires `{ kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] }`
+- **THEN** the policy file is unreadable naming `[acceptance]`
+
+### Requirement: A soak time is a whole number of minutes, hours or days
+
+A `soak_time` SHALL be text of a whole number from 1 and `m`, `h` or
+`d`, such as `"30m"`, `"48h"` or `"2d"`, a day 24 hours, matching
+`^[1-9][0-9]*[mhd]$`, the form the cloud's version 4 of timber's store
+checks too; the profile SHALL answer it as written. Any other value
+SHALL be unreadable naming the table and the value (58).
+
+#### Scenario: Two days
+
+- **WHEN** a soak names `soak_time = "2d"`
+- **THEN** the policy answers the soak time `2d`, which is 172800 seconds
+
+#### Scenario: A soak time of no unit
+
+- **WHEN** a soak names `soak_time = "48"`
+- **THEN** the policy file is unreadable naming the table and `48`
+
+#### Scenario: A soak time of zero
+
+- **WHEN** a soak names `soak_time = "0h"`
+- **THEN** the policy file is unreadable naming the table and `0h`
+
+### Requirement: A suite's or a soak's installation is one of the channel's component
+
+The `installation` a test or a soak names SHALL be one the file
+declares in the channel's component, whichever channel it follows. An
+installation the file does not declare there SHALL make the channels
+and the policy for the channel unreadable, naming the table and the
+installation.
+
+#### Scenario: A soak of an installation not declared
+
+- **WHEN** `[channels.stable]` requires a soak of `qa`, and the file declares no installation `qa`
+- **THEN** the policy file is unreadable naming `[channels.stable]` and `qa`
+
+### Requirement: A channel that takes each publish requires nothing of an installation
+
+A test naming an installation, or a soak, in the table in force of an
+auto channel bound to no other SHALL be unreadable naming the table,
+since that channel takes each publish at once and no installation runs
+a version before a channel names it (C.10). A manual channel, or one
+bound to another, MAY require either.
+
+#### Scenario: beta waiting on a soak
+
+- **WHEN** `[channels.beta]` requires a soak of `staging` for `1h`
+- **THEN** the policy file is unreadable naming `[channels.beta]` and the soak
+
+#### Scenario: A manual channel's soak
+
+- **WHEN** `[channels.stable]`, manual and bound to `beta`, requires a soak of `staging` for `48h`
+- **THEN** the policy for `stable` requires that soak
+
+### Requirement: A check is named on a verdict alone
+
+A `require` entry naming `check` SHALL be of kind `verdict`; one of any
+other kind naming `check` SHALL be unreadable naming the table, the
+kind and `check`, since a check is the landing's name of a verdict and
+no check of a move reads one on another kind.
+
+#### Scenario: A review naming a check
+
+- **WHEN** `[channels.stable]` requires `{ kind = "review", check = "cli:test", signers = ["qa"] }`
+- **THEN** the policy file is unreadable naming `[channels.stable]`, `review` and `check`
+
+### Requirement: An installation's require is its channel's own claims
+
+An installation that makes a channel, manual or naming `after`, MAY
+name `require`, a list of entries in a channel's form, and its channel
+SHALL require them first among its own claims. `require` on an
+installation that makes no channel SHALL be unreadable naming the table
+and the key, saying that the channel it follows names what a move into
+it requires
+(`a-canary-waits-for-the-first-installations-smoke-check-and-soak`).
+
+#### Scenario: eu waits for the smoke check on us
+
+- **WHEN** `[installations.eu]` names `after = ["us"]` and `require = [{ kind = "test", suite = "smoke", installation = "us", signers = ["deployer"] }]`
+- **THEN** the policy for `eu` requires the test of `smoke` on `us` by `deployer`, then a report of `us`
+
+#### Scenario: require on an installation that makes no channel
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `require = [{ kind = "review", signers = ["qa"] }]`
+- **THEN** the channels are unreadable naming `[installations.site]` and `require`
+
+### Requirement: An after installation's soak time makes each of its reports a soak
+
+An installation naming `after` MAY name `soak_time`, in a soak time's
+form, and the channel it makes SHALL require, in place of a report of
+each installation it comes after, a soak of each for that time, by the
+signers `[signers]` lets claim a report
+(`a-canary-waits-for-the-first-installations-smoke-check-and-soak`).
+`soak_time` on an installation naming no `after` SHALL be unreadable
+naming the table and the key.
+
+#### Scenario: eu soaks on us
+
+- **WHEN** `[signers.deployer]` may claim a report, and `[installations.eu]` names `after = ["us"]` and `soak_time = "1h"`
+- **THEN** the policy for `eu` requires a soak of `us` for `1h` by `deployer`
+
+#### Scenario: A soak time with no after
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `soak_time = "1h"`
+- **THEN** the channels are unreadable naming `[installations.site]` and `soak_time`
+
+### Requirement: An installation's `agents` holds its rules for agents' acts
+
+An installation's table MAY hold `agents`, a table of its rules for an
+agent's act through a connection that names the installation, in the
+gate's words: `policy`, `auto` or `manual`, and, where manual,
+`approvers`, teams read as an installation's are, and `access`, the
+longest temporary access a yes may grant. The profile SHALL answer them
+with the installation, and they SHALL change nothing of its channel
+(`an-agents-act-passes-its-installations-rules`).
+
+#### Scenario: Staging's acts go at once
+
+- **WHEN** the file declares `control-plane`, `[installations.control-plane.staging]` names `channel = "beta"`, and `[installations.control-plane.staging.agents]` names `policy = "auto"`
+- **THEN** installations answers `staging` of `control-plane` following `beta`, its agents' acts `auto`, naming no approver and no access
+
+#### Scenario: Production's acts wait on a team of their own
+
+- **WHEN** `[installations.control-plane.production]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["@release"]`, and its `agents` table names `policy = "manual"`, `approvers = ["@ops"]` and `access = "1h"`
+- **THEN** installations answers `production` waiting on `@release`, its agents' acts `manual`, waiting on `@ops`, with the access `1h`
+
+#### Scenario: Rules written inline
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `agents = { policy = "auto" }`
+- **THEN** installations answers `site`, its agents' acts `auto`, as when the rules are written as a table of their own
+
+#### Scenario: Acts that wait on an installation that moves on its own
+
+- **WHEN** `[installations.site]` names `channel = "beta"`, and `[installations.site.agents]` names `policy = "manual"` and `approvers = ["@ops"]`
+- **THEN** installations answers `site` following `beta`, not waiting, and `site` makes no channel, its agents' acts `manual`, waiting on `@ops`
+
+### Requirement: An installation that writes no rules for agents' acts waits as manual does
+
+An installation that writes no `agents`, or whose `agents` writes no
+`policy`, SHALL answer its agents' acts `manual`. Where its `agents`
+names no `approvers`, the profile SHALL answer the installation's own
+`approvers`, or none named where it names none, so one set of approvers
+serves its promotions and its agents' acts
+(`an-agents-act-passes-its-installations-rules`).
+
+#### Scenario: A manual installation that writes no rules
+
+- **WHEN** `[installations.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["@release"]`, and no `agents`
+- **THEN** installations answers `prod`, its agents' acts `manual`, waiting on `@release`, with no access
+
+#### Scenario: An installation that moves on its own and writes no rules
+
+- **WHEN** `[installations.site]` names `channel = "beta"`, and no `agents`
+- **THEN** installations answers `site`, its agents' acts `manual`, naming no approver, with no access
+
+#### Scenario: Rules that write no policy
+
+- **WHEN** `[installations.site.agents]` names `access = "30m"` alone
+- **THEN** installations answers `site`, its agents' acts `manual`, naming no approver, with the access `30m`
+
+#### Scenario: Rules that name no approver of their own
+
+- **WHEN** `[installations.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["@release"]`, and `[installations.prod.agents]` names `policy = "manual"` and `access = "15m"`
+- **THEN** installations answers `prod`, its agents' acts `manual`, waiting on `@release`, with the access `15m`
+
+### Requirement: An `access` is one hour or less, carried as written
+
+An `access` SHALL be text in the form of a soak's `soak_time`
+(`a-soak-names-an-installation-and-a-duration-in-timber-and-weir`): a
+whole number from 1 with no leading zero, then `m` or `h`, naming at
+most one hour, since a yes grants temporary access for at most one hour
+(`a-yes-grants-temporary-access-for-one-task`). The profile SHALL carry
+it as written, and answer none where it is unwritten, which reads as one
+hour.
+
+#### Scenario: Thirty minutes
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "30m"`
+- **THEN** installations answers `prod` with the access `30m`, as written
+
+#### Scenario: Sixty minutes
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "60m"`
+- **THEN** installations answers `prod` with the access `60m`, as written, never `1h`
+
+#### Scenario: No access written
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` alone
+- **THEN** installations answers `prod` with no access, which reads as one hour
+
+#### Scenario: Two hours
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "2h"`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`, saying a yes grants temporary access for at most one hour
+
+#### Scenario: Sixty-one minutes
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "61m"`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`, saying a yes grants temporary access for at most one hour
+
+#### Scenario: A day
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "1d"`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`, saying an access is a whole number and `m` or `h`
+
+#### Scenario: A number
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = 60`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`, saying an access is a whole number and `m` or `h`
+
+#### Scenario: No time
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "0m"`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`
+
+### Requirement: Rules for agents' acts outside their form are unreadable
+
+An `agents` that is no table, a `policy` but `auto` or `manual`,
+`approvers` or `access` under `auto`, an empty `approvers` or one naming
+no team, and any key but `policy`, `approvers` and `access` SHALL make
+the channels and the installations unreadable, naming the installation's
+`agents` table and the key. A `require` SHALL be refused saying an
+agent's act carries no artifact that a claim is required of.
+
+#### Scenario: Rules that are no table
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `agents = "auto"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site.agents]`, saying it is a table of `policy`, `approvers` and `access`
+
+#### Scenario: A policy word there is not
+
+- **WHEN** `[installations.prod.agents]` names `policy = "sometimes"`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `sometimes`
+
+#### Scenario: Approvers of acts that go at once
+
+- **WHEN** `[installations.site.agents]` names `policy = "auto"` and `approvers = ["@ops"]`
+- **THEN** the channels and the installations are unreadable naming `[installations.site.agents]` and `approvers`, saying only a manual act waits for a yes
+
+#### Scenario: An access for acts that go at once
+
+- **WHEN** `[installations.site.agents]` names `policy = "auto"` and `access = "1h"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site.agents]` and `access`, saying only a manual act waits for a yes
+
+#### Scenario: A person named as an approver
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `approvers = ["chuck"]`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `chuck`, saying approvers names teams of the account
+
+#### Scenario: An empty approvers list
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `approvers = []`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]`
+
+#### Scenario: A required claim for an act
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `require = [{ kind = "review", signers = ["qa"] }]`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `require`, saying an agent's act carries no artifact that a claim is required of
+
+#### Scenario: Another key
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `ttl = "1h"`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `ttl`, saying the rules hold `policy`, `approvers` and `access`
+
+### Requirement: A channel pattern names the branches whose merges move it
+
+A channel table whose name ends in `/*`, such as `[channels."alpha/*"]`,
+or `[channels.<component>."alpha/*"]` where components are declared,
+SHALL be read as a channel pattern of its component, naming in
+`branches` the branches whose merges move it, one pattern `<prefix>/*`
+(`each-bolt-moves-an-alpha-channel-of-its-own`,
+`a-channel-is-its-component-and-its-name`).
+
+#### Scenario: A pattern for each bolt
+
+- **WHEN** the file declares no component, and `[channels."alpha/*"]` names `branches = "bolt/*"` and `prereleases = true`
+- **THEN** the channels answer carries the pattern `alpha/*` naming `bolt/*`, and lists no channel `alpha/*`
+
+#### Scenario: A pattern of a component
+
+- **WHEN** the file declares `site` and `api`, and `[channels.site."alpha/*"]` names `branches = "bolt/*"`
+- **THEN** the channels answer carries the pattern `alpha/*` of `site` naming `bolt/*`, and none of `api`
+
+### Requirement: A channel pattern is no channel in force
+
+The channels answer SHALL carry each channel pattern apart from the
+channels in force and the held givens, once each, ordered by name and
+then component, with its component and its branches, and SHALL list no
+channel in force or held by a pattern's name. The profile SHALL read
+`branches` alone of a pattern's table.
+
+#### Scenario: beta and stable beside a pattern
+
+- **WHEN** the file writes `[channels."alpha/*"]` naming `branches = "bolt/*"` and no other channel
+- **THEN** the channels in force are `beta` and `stable`, the held givens are none, and the patterns are `alpha/*` alone
+
+#### Scenario: No pattern
+
+- **WHEN** the file at the revision declares no channel pattern, or the revision holds no policy file
+- **THEN** the channels answer carries no pattern
+
+### Requirement: A channel pattern outside its form is unreadable
+
+A pattern that names no `branches`; `branches` that is not one string
+`<prefix>/*` whose prefix is one or more segments of letters, digits,
+`-`, `_` and `.`, none `.` or `..`, joined by `/`; or a pattern's name
+holding a `*` before its `/*` SHALL make the channels and the
+installations unreadable, naming the table and `branches` or the name.
+
+#### Scenario: A pattern with no branches
+
+- **WHEN** `[channels."alpha/*"]` names `prereleases = true` alone
+- **THEN** the channels and the installations are unreadable naming `[channels."alpha/*"]` and `branches`
+
+#### Scenario: Branches of another form
+
+- **WHEN** `[channels."alpha/*"]` names `branches = "bolt/**"`, `branches = "bolt"` or `branches = ["bolt/*"]`
+- **THEN** the channels and the installations are unreadable naming `[channels."alpha/*"]` and `branches`
+
+#### Scenario: A star inside a pattern's name
+
+- **WHEN** the file writes `[channels."al*ha/*"]` naming `branches = "bolt/*"`
+- **THEN** the channels and the installations are unreadable naming `[channels."al*ha/*"]`
+
+### Requirement: Branches on a channel that is no pattern are unreadable
+
+A channel table whose name does not end in `/*` and that names
+`branches` SHALL make the channels and the installations unreadable,
+naming the table and `branches`, and saying that only a channel pattern,
+a table whose name ends in `/*`, names branches.
+
+#### Scenario: Branches under beta
+
+- **WHEN** `[channels.beta]` names `branches = "bolt/*"`
+- **THEN** the channels and the installations are unreadable naming `[channels.beta]` and `branches`, and saying only a channel pattern names branches
+
+### Requirement: An installation applied in CI names its setup
+
+An installation whose `runs` is a `ci` binding MAY name its setup with
+`setup`: one name, or a list of names in the order of their install.
+The profile SHALL answer the installation with each name in that order,
+as written, and SHALL judge no name but for its form: the action that
+installs a setup knows which it installs
+(`an-installation-applied-in-ci-names-its-setup`).
+
+#### Scenario: One setup
+
+- **WHEN** `[installations.control-plane.staging]` names `channel = "beta"`, `runs = { ci = "github-actions" }` and `setup = "proto"`
+- **THEN** the installations answer `staging` of `control-plane`, applied by the CI service `github-actions`, with the setup `proto`
+
+#### Scenario: Two setups in the order of their install
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = ["mise", "proto"]`
+- **THEN** the installations answer `site` with the setup `mise` and then `proto`
+
+#### Scenario: A name the profile does not know
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = "acme-tools"`
+- **THEN** the installations answer `site` with the setup `acme-tools`, as written
+
+### Requirement: An installation that writes no `setup` names none
+
+An installation whose table writes no `setup`, or writes `setup = []`,
+SHALL be answered naming no setup, never a setup the profile chose for
+it.
+
+#### Scenario: A file from before `setup`
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `runs = { ci = "github-actions" }`, and no `setup`
+- **THEN** the installations answer `site` applied by the CI service `github-actions`, naming no setup
+
+#### Scenario: An empty list
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = []`
+- **THEN** the installations answer `site` naming no setup
+
+### Requirement: A `setup` outside its form is unreadable
+
+A `setup` that is neither a name nor a list, an empty name, a list
+holding anything but names, or a list naming one setup twice SHALL make
+the channels and the installations unreadable, naming the
+installation's table and `setup`, and saying that a setup is one name
+or a list of names in the order of their install, each named once.
+
+#### Scenario: A setup that is a number
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = 1`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`, saying a setup is one name or a list of names, each named once
+
+#### Scenario: A setup given a table
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = { proto = "0.63.1" }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`
+
+#### Scenario: A setup of no name
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = ""`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`
+
+#### Scenario: A list holding a number
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = ["proto", 1]`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`
+
+#### Scenario: One setup named twice
+
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions" }` and `setup = ["proto", "proto"]`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]`, `setup` and `proto`
+
+### Requirement: Only an installation applied in CI names a setup
+
+A `setup` that names a setup, on an installation whose `runs` is a
+`kind` or a `schedule` binding or that writes no `runs`, SHALL make the
+channels and the installations unreadable, naming the installation's
+table and `setup`, and saying that only an installation whose `runs`
+names `ci` names a setup: a kind's host and a scheduler's machine keep
+their own tools (`an-installation-applied-in-ci-names-its-setup`).
+
+#### Scenario: A kind's installation naming a setup
+
+- **WHEN** `[installations.cache]` names `runs = { kind = "timber/apply" }` and `setup = "proto"`
+- **THEN** the channels and the installations are unreadable naming `[installations.cache]` and `setup`, saying only an installation whose `runs` names `ci` names a setup
+
+#### Scenario: An installation naming a setup and no `runs`
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `setup = "proto"`, and no `runs`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `setup`
+
+#### Scenario: A scheduler's installation naming no setup
+
+- **WHEN** `[installations.close]` names `runs = { schedule = "dagu" }` and `setup = []`
+- **THEN** the installations answer `close` applied by the scheduler `dagu`, naming no setup
+
+### Requirement: A `[version]` key that would bump a 0.x component otherwise is refused
+
+The profile SHALL refuse declarations whose `[version]` gives
+`breaking_always_bump_major = true` or `features_always_bump_minor =
+false`, naming the key and
+`a-breaking-change-bumps-the-minor-version-while-the-major-is-0`.
+`breaking_always_bump_major = false` and `features_always_bump_minor =
+true` SHALL read, and the rule SHALL be the one a file that names
+neither gives.
+
+#### Scenario: A breaking change bumping the major version
+
+- **WHEN** the file at the revision gives `[version] breaking_always_bump_major = true`
+- **THEN** declarations are refused, naming `breaking_always_bump_major = true` and `a-breaking-change-bumps-the-minor-version-while-the-major-is-0` (the case `a-breaking-change-bumping-the-major-version.toml` of the policy file's `wrong/` table)
+
+#### Scenario: A feature bumping the patch version
+
+- **WHEN** the file at the revision gives `[version] features_always_bump_minor = false`
+- **THEN** declarations are refused, naming `features_always_bump_minor = false` and the claim (the case `a-feature-bumping-the-patch-version.toml`)
+
+#### Scenario: The family's bump named
+
+- **WHEN** the file at the revision gives `[version] features_always_bump_minor = true` and `breaking_always_bump_major = false`, as timber's own `.config/timber.toml` does
+- **THEN** declarations read, under the rule its prefix, initial version and prerelease give ("the_one_component_is_read_from_the_top_level_under_its_rule" and "timbers_own_policy_reads")
+
+### Requirement: `[workflow] action` names timber's action's commit while timber's release is stuck
+
+The profile SHALL answer `[workflow] action`: the commit of
+`boomdrivedev/timber-action`, by its full 40-hex hash, that `timber.yml`
+names in place of `v1`; none where the file names no `[workflow]`
+(`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
+A `[workflow]` outside that form SHALL answer unreadable, naming the
+file, the revision and `[workflow]`.
+
+#### Scenario: A fix build's commit
+
+- **WHEN** the file holds `[workflow]` with `action = "ac1f56638787cfcb935fb41984584ae95ca201f5"`
+- **THEN** the profile answers the commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
+
+#### Scenario: No workflow table
+
+- **WHEN** the file names no `[workflow]`
+- **THEN** the profile answers none
+
+#### Scenario: A short hash
+
+- **WHEN** the file holds `[workflow]` with `action = "ac1f566"`
+- **THEN** the answer is unreadable, naming the file, the revision, `[workflow]` and `ac1f566`
+
+#### Scenario: A key besides action
+
+- **WHEN** the file holds `[workflow]` with `action` and `release = "v1"`
+- **THEN** the answer is unreadable, naming `[workflow]` and `release`
 
 ### Requirement: A root may pin a trust domain by its first entry
 

@@ -12,9 +12,9 @@ use timber_core::{cache_name, sync, write, Filled, SyncAsk, Synced, BOUND};
 use timber_fakes::{Call, FakeSigner, Fakes, LandingOp, StoreOp};
 use timber_seams::{
     Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents, Digest, Ecosystem,
-    EcosystemName, Layout, Miss, Outcome, Output, OutputName, PackAt, Packed, Pin, Projection,
-    Range, Rendered, Request, Requirement, Response, Revision, Seam, SeamError, SeamResult, Signer,
-    SignerId, Verdict, Version, Why,
+    EcosystemName, Fetched, Layout, Miss, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
+    Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam, SeamError,
+    SeamResult, Signer, SignerId, Upstream, Verdict, Version, Why,
 };
 
 fn site() -> Output {
@@ -83,6 +83,10 @@ impl Projection for Offering {
 
     fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
+    }
+
+    fn fetch(&self, _: &Upstream, _: &Pinned) -> SeamResult<Fetched> {
+        unreachable!("a write fetches nothing")
     }
 }
 

@@ -9,4 +9,4 @@ kinds = ["promotion"]
 
 [installations.site]
 channel = "stable"
-approvers = ["ci"]
+approvers = ["@release"]

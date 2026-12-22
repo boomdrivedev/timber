@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/runs-and-no-code.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names runs and no code: runs names the runs of timber's code by role, and a definition with no code names its apply

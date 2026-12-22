@@ -1,0 +1,13 @@
+// The Worker that serves timber's site, as timber's own cloudflare_workers
+// deploys it: static files and no script, in production's Cloudflare
+// account, which holds the zone of timber.dev. Cloudflare gives the Worker
+// the name and its certificate when it deploys, and the apply names the
+// files with --assets
+// (boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "timber-site",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "timber.dev", "custom_domain": true }],
+  "assets": { "not_found_handling": "404-page" }
+}

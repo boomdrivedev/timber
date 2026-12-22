@@ -814,7 +814,7 @@ fn the_published_examples_verify_over_the_cores_messages() {
         let key = weir_sign::signing_key(signature).expect("the example names its signer");
         assert_eq!(
             weir_sign::verify(NAMESPACE, &key, message, signature),
-            Ok(()),
+            Ok(weir_sign::Touch::Yes),
             "{}",
             String::from_utf8_lossy(message)
         );

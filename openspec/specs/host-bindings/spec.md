@@ -30,9 +30,9 @@ with a file reader and with no timber process running (118, 62).
 ### Requirement: The file names the store, the landing and the signer
 
 The file SHALL bind the store, the landing and the signer for the host,
-and nothing the repository's authors bind (92): `[store]` naming a
-layout by its path (C.2) or a registry by its host and root,
-`<host>/<root>` (C.1); `[landing]` naming sluice or a plain branch,
+and nothing the repository's authors bind (92): `[store]` naming, for
+a drive of no account, a layout by its path (C.2) or a registry by its
+host and root, `<host>/<root>` (C.1); `[landing]` naming sluice or a plain branch,
 each with an optional remote (C.5, C.6); and `[signing]` naming the
 signer, as "`[signing]` names a host key or a key service's key" says.
 A path SHALL be absolute or begin with `~/`.
@@ -72,6 +72,11 @@ A path SHALL be absolute or begin with `~/`.
 - **WHEN** the file names a layout or a key by a path that is neither absolute nor begins with `~/`
 - **THEN** publish and verify answer unreadable, naming the file and the key, and nothing is read or written
 
+#### Scenario: A store named for an account's drive
+
+- **WHEN** the file names `[store] registry = "localhost:5000/other"`, and publish runs in a GitHub Actions job for the drive `d1`, whose trade answer names `localhost:5000/acme/shop`
+- **THEN** publish writes under `localhost:5000/acme/shop`, and nothing under `localhost:5000/other`
+
 ### Requirement: A missing or broken file is answered, never guessed
 
 Where the host holds no bindings file, every command SHALL be bound to
@@ -84,7 +89,7 @@ nothing: a file that is there is never guessed past.
 #### Scenario: No file
 
 - **WHEN** `timber verify <version>` runs on a host with no bindings file
-- **THEN** it is bound to the given layout, the landing the repository is set up for over the given landing remote, the git ref ledger on that remote and the host key verify-only, and no bindings file is written
+- **THEN** it is bound to the given layout, the landing the repository is set up for over the given landing remote, the drive store of the drive's store and the host key verify-only, and no bindings file is written
 
 #### Scenario: Two landings named
 
@@ -108,7 +113,7 @@ bound to the policy file at the landed revision (C.10).
 #### Scenario: The bindings file names no build
 
 - **WHEN** the bindings file names a store, a landing and a signer and nothing else
-- **THEN** publish asks moon to ensure the outputs the policy file declares, and packs each with the projection the policy file names for it
+- **THEN** publish asks moon to ensure the outputs the policy file declares where the landing carries no verdicts, and to restore them from their entries where it carries verdicts, and packs each with the projection the policy file names for it
 
 #### Scenario: A build named in the host's file
 
@@ -125,9 +130,10 @@ bound to the policy file at the landed revision (C.10).
 publish and push SHALL make the layout the host binds, the one the file
 names or the given one, when its path is missing or an empty directory,
 and write into it thereafter; push SHALL need no `[signing]`, since it
-signs nothing. verify, status, sync and rebuild SHALL never make or
-write a layout (60, core.32): verify over a layout that is not there
-SHALL answer unreadable with the operating system's words.
+signs nothing. verify, status, sync and rebuild SHALL never make a
+layout, and only sync's binding writes into one, what a fetch keeps (60,
+core.32): verify over a layout that is not there SHALL answer unreadable
+with the operating system's words.
 
 #### Scenario: The first publish on a laptop
 
@@ -158,6 +164,11 @@ SHALL answer unreadable with the operating system's words.
 
 - **WHEN** rebuild runs while the layout path the file names does not exist
 - **THEN** it exits 3 naming the layout, and no directory is made
+
+#### Scenario: A fetch into no layout
+
+- **WHEN** sync must fetch a public package on a host whose file names `[cache.npm]` and a layout path that does not exist
+- **THEN** the pin is answered unreadable naming the layout, and no directory is made
 
 ### Requirement: A laptop publishes a sluice landing from the installed binary
 
@@ -302,7 +313,7 @@ Where the host holds no bindings file, status SHALL be bound as 118
 binds such a host, of what status asks: the landing, sluice where the
 repository's own tree holds `.config/sluice.toml` and the plain branch
 otherwise, with the remote `origin` where the repository has one and no
-remote where it has none; the keeper to timber's store for the drive;
+remote where it has none; the drive store to timber's store for the drive;
 the policy from the repository; the given layout as the store; and the
 signer profiles verify-only, reaching no service (60, 92, 118, C.5,
 C.6).
@@ -310,7 +321,7 @@ C.6).
 #### Scenario: A clone with no bindings file
 
 - **WHEN** status is bound on a host with no bindings file, in a clone with a remote `origin`
-- **THEN** the landing is the plain branch read from `origin`, the keeper the drive's store, and no layout or key is made
+- **THEN** the landing is the plain branch read from `origin`, the drive store the drive's store, and no layout or key is made
 
 #### Scenario: A repository set up for sluice
 
@@ -326,7 +337,7 @@ C.6).
 
 Where the host's bindings file is there, status SHALL be bound to its
 `[landing]`, its `[store]` or the given layout, opened and never made,
-and the keeper of the drive's store; it SHALL need no `[signing]` (60,
+and the drive store of the drive's store; it SHALL need no `[signing]` (60,
 118).
 
 #### Scenario: A file naming a landing and no ledger
@@ -343,7 +354,7 @@ and the keeper of the drive's store; it SHALL need no `[signing]` (60,
 
 A host with no bindings file SHALL be bound, for every command that
 reads one, status among them, as if its file were empty: the store, the
-landing and the signer each bound to its given binding, the keeper to
+landing and the signer each bound to its given binding, the drive store to
 timber's store for the command's drive, and nothing answered absent for
 the file or any table of it (118). A host where neither
 `XDG_CONFIG_HOME` nor `HOME` is set SHALL still answer absent naming
@@ -410,7 +421,7 @@ directory (C.8).
 #### Scenario: A written landing with no remote
 
 - **WHEN** the file names `[landing] branch = {}` and no `[ledger]`, in a checkout whose remote is `origin`
-- **THEN** the landing reads the repository's own branches, `origin` is not read, and the keeper answers each operation unreadable naming the landing's remote, which names no repository
+- **THEN** the landing reads the repository's own branches, `origin` is not read, and the drive store answers each operation unreadable naming the landing's remote, which names no repository
 
 #### Scenario: A written landing's remote carries the given ledger
 
@@ -621,12 +632,13 @@ opening's words. Status SHALL write nothing to bind the given bindings
 #### Scenario: A clone with no remote and no layout
 
 - **WHEN** status is bound on a host with no bindings file and no given layout, in a clone with no remote
-- **THEN** the landing is the plain branch and the ledger the git ref, each with no remote, and no file or directory is made
+- **THEN** the landing is the plain branch with no remote, the drive store answers each operation unreadable naming the landing's remote, and no file or directory is made
 
 ### Requirement: The given store is the layout in the data directory
 
-Where the file leaves out `[store]`, the store SHALL be the layout at
-`$XDG_DATA_HOME/timber/layout`, or `~/.local/share/timber/layout` (C.2).
+Where the file leaves out `[store]`, the store of a drive of no account
+SHALL be the layout at `$XDG_DATA_HOME/timber/layout`, or
+`~/.local/share/timber/layout` (C.2).
 
 #### Scenario: No data directory set
 
@@ -680,30 +692,30 @@ none, since a layout places no name by repository (C.1, C.2).
 - **WHEN** a host bound to a layout publishes
 - **THEN** the binding answers no root
 
-### Requirement: A root left is bound with the host's store and ledger
+### Requirement: A root left is bound with the host's store and drive store
 
 Asked for a root the repository left, a binding to a registry SHALL
 bind a registry store for it under the same registry and root, reading
-past a mark naming the bound repository, and the keeper of the drive's
+past a mark naming the bound repository, and the drive store of the drive's
 store for the root left's repository, whose chains are its own apart
 from the bound root's (61, 62).
 
 #### Scenario: A root left with the store ledger
 
 - **WHEN** a host binds the root left `acme/app` while bound to `acme/site`
-- **THEN** its store reads `<root>/acme/app`, and its keeper reads the chains of `acme/app` in the drive's store, leaving `acme/site`'s as they were
+- **THEN** its store reads `<root>/acme/app`, and its drive store reads the chains of `acme/app` in the drive's store, leaving `acme/site`'s as they were
 
 #### Scenario: A root left with the git ref ledger
 
 - **WHEN** a host whose file names no `[ledger]` binds the root left `acme/app`
-- **THEN** its keeper reads the chains of `acme/app` in the drive's store, and no ledger ref of the repository is read
+- **THEN** its drive store reads the chains of `acme/app` in the drive's store, and no ref under `refs/timber/ledger/` of the repository is read
 
 ### Requirement: Prune binds the landing, the policy and the store's cache alone
 
 The binding for prune SHALL hold the landing and the policy as the file
 names them or as given, and the store bound for the build profile's
 cache repository as a push's is, a layout opened and never made. The
-keeper, the signers, the projections and the targets SHALL each be
+drive store, the signers, the projections and the targets SHALL each be
 absent naming the binding, and no signer reached (145, 135).
 
 #### Scenario: A registry's binding for prune
@@ -769,7 +781,7 @@ a-channel-move-is-signed-by-whoever-makes-it).
 ### Requirement: `timber follow` binds the host's signer to sign each move
 
 `timber follow` SHALL be bound by the landing and the policy as the file
-names them or as given, the store opened and never made, the keeper of
+names them or as given, the store opened and never made, the drive store of
 the drive's store, and the host's signer to sign each move, the one
 `[signing]` names or else the given host key, every other signer
 profile verify-only (118, C.8,
@@ -963,7 +975,7 @@ host signs as one, and nothing SHALL be read or written
 `timber promote`, asked or recording a signed move, SHALL bind no
 signer to sign: every signer profile verify-only, `[signing]` and the
 given host key neither read nor made for it, beside the landing, the
-policy, the store opened and never made, and the keeper of the drive's
+policy, the store opened and never made, and the drive store of the drive's
 store (`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A host with no bindings file records a member's move
@@ -1012,7 +1024,7 @@ binding of its own, opened and never made.
 #### Scenario: timber's own definition bound
 
 - **WHEN** the file defines no `[adapters.alchemy]`, and an apply binds its targets
-- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `dash0`, `github_release` and `nix_cache`
+- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `cloudflare_workers`, `dash0`, `github_release` and `nix_cache`
 
 #### Scenario: The host's definition over timber's own
 
@@ -1029,3 +1041,191 @@ are read and each installation is answered from its copy (61).
 
 - **WHEN** status is bound by a file whose `[store]` names a layout that is not there, and the host's copy holds an installation's reports
 - **THEN** that installation is answered from the copy, and the channels are read
+
+### Requirement: The file names an upstream for each ecosystem the pull-through cache serves
+
+The file SHALL name the upstream of each ecosystem the pull-through
+cache serves in a table of its own, `[cache.npm]` and `[cache.cargo]`,
+each holding `upstream` alone: npm's an `https://` or `http://` address
+of an npm registry, Cargo's a `sparse+https://` or `sparse+http://`
+address of a sparse index ending in `/`
+(`timber-reads-public-packages-through-a-pull-through-cache`).
+
+#### Scenario: Two upstreams named
+
+- **WHEN** the file names `[cache.npm]` with `upstream = "https://registry.npmjs.org"` and `[cache.cargo]` with `upstream = "sparse+https://index.crates.io/"`
+- **THEN** sync's binding carries both upstreams, each for its ecosystem, as written
+
+### Requirement: A `[cache]` table outside its form is unreadable
+
+A `[cache]` that is no table of tables, a table under it naming an
+ecosystem other than `npm` or `cargo`, a key other than `upstream`, or an
+`upstream` outside its ecosystem's form SHALL make the file unreadable
+naming the file and the table, as a broken file is, binding no given in
+its place (58, 59, `a-bindings-table-left-out-is-bound-to-its-given`).
+
+#### Scenario: An ecosystem the pull-through cache does not serve
+
+- **WHEN** the file names `[cache.pypi]` with an upstream
+- **THEN** every command answers unreadable naming the file and `[cache.pypi]`, saying the pull-through cache serves `npm` and `cargo`, and nothing is read or written
+
+#### Scenario: A Cargo upstream that is no sparse index
+
+- **WHEN** the file's `[cache.cargo]` names `upstream = "https://github.com/rust-lang/crates.io-index"`
+- **THEN** every command answers unreadable naming the file and `[cache.cargo]`, saying its upstream is a `sparse+` address ending in `/`
+
+#### Scenario: A credential beside the upstream
+
+- **WHEN** the file's `[cache.npm]` names `token` beside `upstream`
+- **THEN** every command answers unreadable naming the file and `[cache.npm]`, and nothing is read or written
+
+### Requirement: A `[cache]` the file leaves out binds no upstream
+
+An ecosystem the file names no `[cache.<ecosystem>]` for, and every
+ecosystem on a host with no file, SHALL be bound to no upstream, so the
+host fetches nothing of it and reaches no registry of its own accord
+(118, `a-bindings-table-left-out-is-bound-to-its-given`).
+
+#### Scenario: No file
+
+- **WHEN** sync runs on a host with no bindings file, in a checkout whose lockfile pins a package the registry does not hold
+- **THEN** sync's binding carries no upstream, and nothing is fetched
+
+#### Scenario: One ecosystem named
+
+- **WHEN** the file names `[cache.npm]` alone
+- **THEN** sync's binding carries npm's upstream, and none for Cargo
+
+### Requirement: Sync and a served miss alone carry the upstreams and sign a fetch
+
+The binding SHALL carry the upstreams to sync, and to the host's serving
+process's render on a miss, alone, each with the signer `[signing]`
+names bound to sign a fetch claim; every other command SHALL read the
+`[cache]` tables only to answer the file unreadable where one is broken
+(118, 60).
+
+#### Scenario: Upstreams carried to sync alone
+
+- **WHEN** the file names `[signing]` for `box` and `[cache.npm]`, and verify, status and sync are bound
+- **THEN** sync's binding carries npm's upstream and `box` to sign a fetch, and verify's and status's carry no upstream
+
+#### Scenario: Upstreams and no signer
+
+- **WHEN** the file names `[cache.npm]` and no `[signing]`, and sync is bound
+- **THEN** the binding carries npm's upstream and no signer that signs, and no given host key is read or made
+
+### Requirement: A drive of no account is bound by the file
+
+A drive of no account is the drive `local`, and, outside a GitHub
+Actions job, a drive that no account's `host.toml` names. Every other
+drive is an account's. Only a drive of no account SHALL be bound to the
+file's `[store]` or the given layout
+(`timber-binds-the-registry-of-the-checkouts-drive`).
+
+#### Scenario: The drive local in a job
+
+- **WHEN** a GitHub Actions job publishes for the drive `local`, and the file names `[store] registry = "localhost:5000/timber"`
+- **THEN** publish writes under `localhost:5000/timber`, and no trade is made for a registry
+
+#### Scenario: A drive no host.toml names
+
+- **WHEN** a host holds no account's `host.toml`, its file names `[store] layout = "/srv/timber"`, and publish runs for the drive `d1`
+- **THEN** publish writes into the layout at `/srv/timber`
+
+### Requirement: An account's drive in a job is bound to its sign-in's registry
+
+In a GitHub Actions job, publish, rebuild, push, `push --left` and prune
+SHALL bind an account's drive to the registry that the job's trade
+answer names (`ci-job-sync`), its `name` followed by the drive's `path`,
+as `[store] registry` binds a registry, whether or not it is `hosted`.
+Each SHALL reach the drive store in binding, so that its trade is made,
+and SHALL read no `[store]` of the file.
+
+#### Scenario: A job's publish
+
+- **WHEN** a job of the drive `d1` publishes from a checkout whose `origin` is `https://github.com/Acme/Site.git`, and its trade answer's `registry` is `{ "name": "localhost:5000/acme", "path": "shop", "hosted": false }`
+- **THEN** publish puts its bytes into the repository `acme/shop/acme/site`, and records the store `registry localhost:5000/acme/shop`
+
+#### Scenario: A job's push
+
+- **WHEN** a job of the drive `d1` runs `timber push`, and its trade answer's `registry` names `localhost:5000/acme` and the path `shop`
+- **THEN** push makes a trade before it puts anything, and puts its cache entries under `localhost:5000/acme/shop`
+
+### Requirement: A job whose account names no registry writes none
+
+Where a job's trade answer says that the drive has no registry, each
+command that binds an account's drive to its registry SHALL be refused.
+The refusal SHALL name the drive and the account's setting of its
+registry. It SHALL come before anything is built or written, and a
+refused publish SHALL be recorded.
+
+#### Scenario: A publish with no registry
+
+- **WHEN** a job of the drive `d1` publishes, and its trade answer's `registry` is `null`
+- **THEN** publish is refused naming `d1` and the account's registry, nothing is built, put or tagged, and the drive store records the refused publish
+
+### Requirement: A job whose cloud names no registry binds none
+
+Where a job's trade answer names no registry, or a `registry` that is
+neither `null` nor an object of `name`, `path` and `hosted` alone whose
+`<name>/<path>` is a registry host followed by a root's path, each
+command that binds an account's drive to its registry SHALL answer
+unreadable. It SHALL name the cloud's origin, and the value where there
+is one. Nothing SHALL be built or written.
+
+#### Scenario: A cloud before the registry
+
+- **WHEN** a job of the drive `d1` publishes, and its trade answer holds no `registry`
+- **THEN** publish answers unreadable naming the cloud's origin and that it names no registry, and nothing is built, put or tagged
+
+#### Scenario: A registry in version 1's form
+
+- **WHEN** a job of the drive `d1` publishes, and its trade answer's `registry` is the string `localhost:5000/acme/shop`
+- **THEN** publish answers unreadable naming the cloud's origin and that value, and nothing is built, put or tagged
+
+### Requirement: An attached host binds no registry for an account's drive
+
+Outside a GitHub Actions job, for a drive that an account's `host.toml`
+names, publish, rebuild, push, `push --left` and prune SHALL read no
+`[store]` of the file. Each SHALL answer unreadable, naming the drive and
+saying that the host's sign-in names no registry. This SHALL come before
+anything is built or written.
+
+#### Scenario: A host attached to the drive's account
+
+- **WHEN** an account's `host.toml` names the drive `d1`, the file names `[store] layout = "/srv/timber"`, and publish runs for `d1` outside a job
+- **THEN** publish answers unreadable naming `d1` and the host's sign-in, and nothing is written into `/srv/timber`
+
+### Requirement: A reader of an account's drive binds no store
+
+For an account's drive, promote, follow, apply, verify and status SHALL
+bind no store of the file, and none of the sign-in. Their bound store
+SHALL hold nothing and take no write, and each version SHALL be read in
+the store that its record names (`version-stores`).
+
+#### Scenario: A job's promotion
+
+- **WHEN** a job of the drive `d1` promotes `stable` to `0.2.0`, the file names `[store] registry = "localhost:5000/other"`, and `0.2.0`'s record names `registry localhost:5000/acme/shop`
+- **THEN** `0.2.0` is read under `localhost:5000/acme/shop`, and nothing under `localhost:5000/other` is asked
+
+### Requirement: A consumer's layout reads through the host's store
+
+`timber sync` and the serving process SHALL bind the file's `[store]`, or
+the given layout, whatever the drive. What they read is named in the
+artifact and upstream spaces, which no record of the drive names.
+
+#### Scenario: Sync for an account's drive
+
+- **WHEN** an account's `host.toml` names the drive `d1`, the file names `[store] registry = "localhost:5000/timber"`, and `timber sync` runs for `d1`
+- **THEN** sync reads its artifact names under `localhost:5000/timber`
+
+### Requirement: timber reads no registry variable
+
+No setting of the process SHALL name a store or a registry. A job's
+registry SHALL be its trade answer's alone, and `TIMBER_REGISTRY`, or
+any other variable, SHALL change no binding.
+
+#### Scenario: A job that sets TIMBER_REGISTRY
+
+- **WHEN** a job of the drive `d1` sets `TIMBER_REGISTRY` to `localhost:5000/other`, and its trade answer names `localhost:5000/acme/shop`
+- **THEN** publish writes under `localhost:5000/acme/shop`, and nothing under `localhost:5000/other`

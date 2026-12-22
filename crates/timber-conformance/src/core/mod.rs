@@ -1,8 +1,8 @@
 //! One group per part of the core, each named for the core module the
 //! plan has build it, over the one
 //! [`FakeWorld`](crate::world::FakeWorld); the surfaces' group over a
-//! surface. The core's `ledger` module's group is promotion, since the
-//! ledger seam's group holds the name `ledger`.
+//! surface. The core's `promotion` module's group is promotion, and the
+//! drive store's group is `drive_store`.
 
 pub mod after;
 pub mod apply;
@@ -19,3 +19,4 @@ pub mod status;
 pub mod surfaces;
 pub mod verify;
 pub mod version;
+pub mod version_stores;

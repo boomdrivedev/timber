@@ -14,13 +14,14 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    no_cache_entries, no_lockfile, Artifact, BuildId, Contents, EcosystemName, Layout, Miss,
-    Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response, Seam,
-    SeamError, SeamResult, Source, Store, Version,
+    no_cache_entries, no_lockfile, Artifact, BuildId, Contents, EcosystemName, Fetched, Layout,
+    Miss, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request, Requirement,
+    Response, Seam, SeamError, SeamResult, Source, Store, Upstream, Version,
 };
 
 mod declared;
 mod family;
+mod fetch;
 #[cfg(test)]
 mod fixture;
 mod layout;
@@ -199,5 +200,13 @@ impl Projection for NpmProjection {
         within.sort_by(|(a, _), (b, _)| b.cmp(a));
         within.dedup_by(|(a, _), (b, _)| a == b);
         Ok(within.into_iter().map(|(_, v)| v.clone()).collect())
+    }
+
+    /// `pin` fetched from the npm registry at `upstream`: its packument,
+    /// the version's tarball address and the sha512 of its integrity,
+    /// then the tarball as the upstream serves it
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        fetch::fetch(upstream, pin)
     }
 }

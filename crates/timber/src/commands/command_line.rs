@@ -20,12 +20,12 @@ use timber_core::{
 };
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel, DeclaredInstallation,
-    Digest, Ecosystem, EcosystemName, Held, IndexMeta, InstallationName, Ledger, Left, Manifest,
-    NamedSigner, Outcome, Output, OutputName, Pinned, Promotion, PromotionPolicy, PushedRef,
-    Report, Required, RequiredClaim, Revision, Seam, SharedHistory, Signer, SignerId, Source,
-    Store, TargetProfile, TargetTable, Verdict, Version,
+    AgentRules, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId,
+    ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredChannel,
+    DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName, Held, IndexMeta,
+    InstallationName, Left, Manifest, NamedSigner, Outcome, Output, OutputName, Pinned, Promotion,
+    PromotionPolicy, PushedRef, Report, Required, RequiredClaim, Revision, Seam, SetupName,
+    SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
@@ -101,11 +101,12 @@ impl Host {
 
     fn binding(&self) -> Binding {
         Binding {
-            drive: crate::profiles::ledger::drive::open::local(),
+            drive: crate::profiles::drive_store::drive::open::local(),
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
             trust: Vec::new(),
+            upstreams: Default::default(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         }
     }
@@ -195,6 +196,10 @@ fn author() -> git2::Signature<'static> {
 /// requiring nothing.
 fn fakes_at(head: &Revision) -> Fakes {
     let mut fakes = Fakes::new();
+    // The record keeps the store as the host's bindings name it, and a
+    // reader opens that name as the bound store
+    // (a-published-version-stays-where-it-was-published).
+    fakes.stores.bind(&store().profile, fakes.store.clone());
     fakes.landing.land(&Branch::new("main"), head);
     fakes.signer.hold(&SignerId::new("host"));
     fakes.signer.member(
@@ -433,6 +438,8 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
                 owner: "agentplot".into(),
                 name: "timber".into(),
             }),
+            upstreams: Default::default(),
+            fetcher: None,
         },
     );
     assert_eq!(printed, answer_json(&core));
@@ -587,6 +594,8 @@ fn pinning_one_of_each_served(host: &Host) {
                 kind: ClaimKind::Promotion,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![NamedSigner {
                     id: SignerId::new("ci"),
                     verified_by: "ci's key".into(),
@@ -645,6 +654,8 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
                 owner: "agentplot".into(),
                 name: "timber".into(),
             }),
+            upstreams: Default::default(),
+            fetcher: None,
         },
     );
     assert_eq!(printed, answer_json(&core));
@@ -880,7 +891,7 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
     };
     let before = published();
     assert_eq!(before["answer"], "ok", "{before}");
-    host.fakes.ledger.deleted();
+    host.fakes.drive_store.deleted();
     assert_eq!(
         published()["answer"],
         "absent",
@@ -1025,6 +1036,8 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
                 kind: ClaimKind::Report,
                 check: None,
                 installation: Some(srv),
+                suite: None,
+                soak_time: None,
                 signers: vec![NamedSigner {
                     id: SignerId::new("host"),
                     verified_by: "the host's key".into(),
@@ -1162,6 +1175,8 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![host_signer()],
             asked_of: AskedOf::Every,
         }],
@@ -1250,7 +1265,9 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
                     definition: None,
                 }),
                 applied_by: None,
+                setup: vec![],
                 address: None,
+                agents: AgentRules::default(),
             },
         );
     }
@@ -1278,7 +1295,7 @@ fn channels_asked(host: &Host, before: usize) -> usize {
 
 /// The promotions `channel`'s chain holds, none where it holds none.
 fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
-    match fakes.ledger.chain(channel) {
+    match fakes.drive_store.chain(channel) {
         Ok(chain) => chain
             .claims
             .iter()
@@ -1344,6 +1361,24 @@ fn a_report_the_target_answers_unread_moves_no_channel_and_exits_as_unreadable()
 }
 
 // Requirement: Follow takes a version, or none for the reports
+
+/// `timber follow --help` says what it moves with no version: each channel
+/// an `after` makes on its installations' reports, and each auto channel
+/// bound to another on its requirements, which waits on them.
+#[test]
+fn follows_help_says_it_moves_on_the_reports_and_on_the_requirements() {
+    let help = match Cli::try_parse_from(["timber", "follow", "--help"]) {
+        Err(e) if e.kind() == clap::error::ErrorKind::DisplayHelp => e.to_string(),
+        other => panic!("follow --help answered {other:?}"),
+    };
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in [
+        "each channel an `after` makes follows what its installations last reported",
+        "each auto channel bound to another moves to the newest version its bound channel held whose requirements hold, or waits on them",
+    ] {
+        assert!(help.contains(words), "follow's help does not say {words:?}: {help}");
+    }
+}
 
 /// `channel` follows each publish, requiring nothing of its own, promoted
 /// by `promoters`.
@@ -1468,6 +1503,183 @@ fn follow_on_the_reports_moves_second_after_srvs_report_naming_it() {
     assert!(chain[0].policy.claims.contains(&report), "{chain:?}");
 }
 
+/// A soak of `staging` for `soak_time` by the host, which may claim a
+/// report.
+fn soak_of_staging(soak_time: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Report,
+        check: None,
+        installation: Some(InstallationName::new("staging")),
+        suite: None,
+        soak_time: Some(timber_seams::SoakTime::parse(soak_time).unwrap()),
+        signers: vec![host_signer()],
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// The host's head published as 0.1.0 in main's CI job and `beta`, which
+/// follows each publish, moved to it; then `stable`, auto, bound to `beta`
+/// and requiring a soak of `staging` for `soak_time`, promoted by the host;
+/// `staging` declared following `beta`, its one report of 0.1.0 converged
+/// `ran` seconds before [`MOMENT`]. The index, and `beta`'s promotion and
+/// the report by their digests.
+fn stable_soaking_on_beta(host: &Host, soak_time: &str, ran: u64) -> (Digest, Digest, Digest) {
+    let beta = ChannelId::new(None, ChannelName::new("beta"));
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    following(host, "beta", vec![host_signer()]);
+    in_mains_job(host);
+    let index = published_head(host);
+    let (code, printed) = host.run(&["follow", "0.1.0"]);
+    assert_eq!(code, 0, "{printed}");
+    let betas = host.fakes.drive_store.chain(&beta).unwrap().claims;
+    host.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: vec![soak_of_staging(soak_time)],
+            bound_to: Some(ChannelName::new("beta")),
+            approvers: Approvers::NoneNamed(vec![host_signer()]),
+            promoted_by: vec![host_signer()],
+        },
+    );
+    host.fakes.policy.auto(&stable, false);
+    host.fakes.policy.declares_at(
+        &host.head,
+        DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: beta,
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: None,
+            setup: vec![],
+            address: None,
+            agents: AgentRules::default(),
+        },
+    );
+    reported_on(
+        host,
+        "staging",
+        ("0.1.0", index.clone()),
+        &crate::render::utc(MOMENT - ran),
+        MOMENT - ran - 300,
+    );
+    let report = host
+        .fakes
+        .drive_store
+        .reports_recorded()
+        .last()
+        .expect("staging's report")
+        .envelope
+        .digest();
+    (index, betas[0].digest(), report)
+}
+
+/// `timber follow --json` with no version moves `stable` on its
+/// requirements, `staging`'s soak holding, and prints the core's answer
+/// value for value, naming `stable` moved to 0.1.0's index; its promotion
+/// names `ci` and as its cause `beta`'s promotion and the report; and the
+/// exit is 0 (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn follow_moves_stable_on_its_requirements_in_json_and_exits_0() {
+    let host = Host::new();
+    let (index, promotion, report) = stable_soaking_on_beta(&host, "1h", 2 * 3_600);
+    let (code, printed) = host.run(&["follow", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "ok", "{printed}");
+    let channels = printed["value"]["channels"].as_array().expect("channels");
+    assert_eq!(channels.len(), 1, "{printed}");
+    assert_eq!(
+        channels[0]["channel"],
+        json!(ChannelId::new(None, ChannelName::new("stable")))
+    );
+    assert_eq!(channels[0]["value"]["after"], "promoted", "{printed}");
+    assert_eq!(channels[0]["value"]["promoted"], "moved", "{printed}");
+    assert_eq!(channels[0]["value"]["to"]["index"], index.as_str());
+    let chain = promotions(
+        &host.fakes,
+        &ChannelId::new(None, ChannelName::new("stable")),
+    );
+    assert_eq!(chain.len(), 1);
+    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
+    assert_eq!(
+        chain[0].cause,
+        Some(timber_seams::Cause::Requirements(vec![promotion, report]))
+    );
+    assert_eq!(
+        channels[0]["value"]["policy"],
+        serde_json::to_value(&chain[0].policy).unwrap(),
+        "{printed}"
+    );
+}
+
+/// `stable`, alone answered and waiting on `staging`'s soak, prints its
+/// line naming the version, the soak of `staging`, 48h and the 20h it
+/// ran, its JSON waiting, and the exit is 0.
+#[test]
+fn follow_exits_0_where_a_channel_waits_alone() {
+    let host = Host::new();
+    let (index, _, _) = stable_soaking_on_beta(&host, "48h", 20 * 3_600);
+    let (code, printed) = host.run(&["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        printed.lines().any(|l| l
+            == format!(
+                "  stable waits for 0.1.0 ({index}): soak of staging for 48h, which ran 20h"
+            )),
+        "{printed}"
+    );
+    let (code, printed) = host.run(&["follow", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let waits = &printed["value"]["channels"][0]["value"];
+    assert_eq!(waits["after"], "waits", "{printed}");
+    assert_eq!(waits["version"], "0.1.0", "{printed}");
+    assert_eq!(waits["wanting"]["soak_time"], "48h", "{printed}");
+    assert_eq!(waits["ran"], 72_000, "{printed}");
+    assert!(promotions(
+        &host.fakes,
+        &ChannelId::new(None, ChannelName::new("stable"))
+    )
+    .is_empty());
+}
+
+/// `stable`'s line, waiting for 1.4.3 on a soak of `staging` for 48h that
+/// ran 20h, names each; one no report started says so.
+#[test]
+fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() {
+    let index = Digest::of(b"1.4.3's index");
+    let waits = |ran| {
+        Ok(crate::commands::follow::Followed::Reports(
+            timber_core::Follows {
+                channels: vec![(
+                    ChannelId::new(None, ChannelName::new("stable")),
+                    Ok(timber_core::After::Waits(timber_seams::Waits {
+                        version: Version::new("1.4.3"),
+                        index: index.clone(),
+                        wanting: soak_of_staging("48h"),
+                        ran,
+                    })),
+                )],
+            },
+        ))
+    };
+    let printed = |ran| {
+        let mut out = Vec::new();
+        crate::commands::follow::text(&mut out, &waits(ran)).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    assert_eq!(
+        printed(Some(72_000)),
+        format!("the reports:\n  stable waits for 1.4.3 ({index}): soak of staging for 48h, which ran 20h\n")
+    );
+    assert!(
+        printed(None).contains("soak of staging for 48h, which no report started"),
+        "{}",
+        printed(None)
+    );
+}
+
 #[test]
 fn follow_holds_a_channel_whose_installations_disagree_naming_each_and_exits_0() {
     let mut host = Host::new();
@@ -1572,7 +1784,7 @@ fn declared(fakes: &Fakes, channel: &str) {
     );
 }
 
-/// `channel` promoted over `fakes`' ledger to each version in turn, each
+/// `channel` promoted over `fakes`' drive store to each version in turn, each
 /// from the one before, signed by the host as the fake signer signs,
 /// each satisfied by its version's acceptance; every claim's digest.
 fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
@@ -1604,8 +1816,8 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             .signer
             .sign(&promotion.claim(host.head.clone()), &SignerId::new("host"))
             .unwrap();
-        let digest = timber_seams::Ledger::append(
-            &host.fakes.ledger,
+        let digest = timber_seams::DriveStore::append(
+            &host.fakes.drive_store,
             &channel,
             &envelope,
             predecessor.as_ref(),
@@ -1661,6 +1873,58 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
     assert_eq!(printed["value"]["published"]["answer"], "ok");
 }
 
+/// The installations a channel's followers see print on its line after
+/// its policy, joined by `and`, and nothing of them on a channel whose
+/// followers see none; the JSON carries them as `followers_see` with the
+/// channel, and none for a channel that names none
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn the_installations_a_channels_followers_see_print_on_its_line_and_in_its_json() {
+    let host = Host::new();
+    declared(&host.fakes, "beta");
+    declared(&host.fakes, "stable");
+    host.fakes.policy.followers_see_at(
+        &host.head,
+        &ChannelId::new(None, ChannelName::new("stable")),
+        &[
+            timber_seams::InstallationName::new("production"),
+            timber_seams::InstallationName::new("staging"),
+        ],
+    );
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let line = |starts: &str| {
+        printed
+            .lines()
+            .find(|l| l.starts_with(starts))
+            .unwrap_or_else(|| panic!("no line starts {starts:?}: {printed}"))
+    };
+    assert!(
+        line("  stable ").ends_with("empty, manual, followers see production and staging"),
+        "{printed}"
+    );
+    assert!(line("  beta ").ends_with("empty, manual"), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let channel = |name: &str| {
+        json["value"]["channels"]["value"]["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["channel"]["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {json}"))
+            .clone()
+    };
+    assert_eq!(
+        channel("stable")["followers_see"],
+        json!(["production", "staging"]),
+        "{json}"
+    );
+    assert!(channel("beta").get("followers_see").is_none(), "{json}");
+}
+
 #[test]
 fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apart() {
     let host = Host::new();
@@ -1669,8 +1933,8 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
     }
     let claims = chained(&host, "stable", &["0.1.0", "0.2.0"]);
     // The first chain asked, edge's, cannot be read.
-    host.fakes.ledger.fault(
-        timber_fakes::LedgerOp::Chain,
+    host.fakes.drive_store.fault(
+        timber_fakes::DriveStoreOp::Chain,
         Fault::Unreadable("fatal: unable to access".into()),
         Times::Once,
     );
@@ -1771,12 +2035,23 @@ fn index_of(version: &str) -> Digest {
 
 /// The fakes' report of `srv`, which follows `stable`, running `version`,
 /// converged at `converged_at`, from an apply at `at`, signed by the host,
-/// recorded through the keeper and attached to the version's index, as an
+/// recorded through the drive store and attached to the version's index, as an
 /// apply makes it.
 fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
-    let index = index_of(version);
+    reported_on(host, "srv", (version, index_of(version)), converged_at, at);
+}
+
+/// The fakes' report of `installation`, which follows `stable`, as
+/// [`reported`] makes one, running `version` at `index`.
+fn reported_on(
+    host: &Host,
+    installation: &str,
+    (version, index): (&str, Digest),
+    converged_at: &str,
+    at: u64,
+) {
     let report = Reported {
-        installation: InstallationName::new("srv"),
+        installation: InstallationName::new(installation),
         component: ComponentName::new("repository"),
         channel: ChannelName::new("stable"),
         version: Version::new(version),
@@ -1790,8 +2065,8 @@ fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
         .signer
         .sign(&report.claim(host.head.clone()), &SignerId::new("host"))
         .unwrap();
-    timber_seams::Ledger::record(
-        &host.fakes.ledger,
+    timber_seams::DriveStore::record(
+        &host.fakes.drive_store,
         &timber_seams::Record::Report(timber_seams::InstallationReport {
             installation: report.installation.clone(),
             component: report.component.clone(),
@@ -1844,7 +2119,9 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
             approvers: vec![],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
+            agents: AgentRules::default(),
         },
     );
     host.fakes.policy.require(
@@ -1864,6 +2141,132 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
     );
     reported(host, "0.2.0", "2026-11-05T09:00:00Z", 1_793_000_100);
     (landed, [revisions[0].clone(), revisions[1].clone()])
+}
+
+/// Each installation that runs a version prints beneath the version's
+/// line and above its notes, `runs on <installation> since
+/// <converged_at>`, and the JSON carries the version's `runs` in the one
+/// answer form, value for value with the core's overview
+/// (a-follow-carries-where-the-publisher-runs-each-version).
+#[test]
+fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
+    let host = Host::new();
+    host.tag("v0.3.0", &host.head);
+    fs::write(host.repo.join("site/index.html"), "<p>hello, 0.4.0</p>").unwrap();
+    let landed = host.commit_all("feat: the site at 0.4.0");
+    host.fakes.landing.land(&Branch::new("main"), &landed);
+    host.fakes.build.made(
+        &landed,
+        &OutputName::new("site"),
+        Report {
+            build: timber_seams::BuildId::new("site-build-0.4.0"),
+            outcome: timber_seams::Outcome::Pass,
+            files: vec!["dist/site.tar".into()],
+        },
+    );
+    let (code, published) = host.run(&["publish", "HEAD", "--json"]);
+    assert_eq!(code, 0, "{published}");
+    let published: Value = serde_json::from_str(&published).unwrap();
+    let version = &published["value"]["components"][0]["value"];
+    assert_eq!(version["version"], "0.4.0", "{published}");
+    let index = Digest::parse(version["index"].as_str().expect("the index")).unwrap();
+
+    declared(&host.fakes, "stable");
+    chained(&host, "stable", &["0.4.0"]);
+    for name in ["production", "staging"] {
+        host.fakes.policy.declares_at(
+            &landed,
+            DeclaredInstallation {
+                name: InstallationName::new(name),
+                channel: stable(),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by: None,
+                setup: vec![],
+                address: None,
+                agents: AgentRules::default(),
+            },
+        );
+    }
+    host.fakes.policy.require(
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![],
+            given: false,
+            signers: vec![NamedSigner {
+                id: SignerId::new("host"),
+                verified_by: "the host's key".into(),
+                kinds: vec![ClaimKind::Report],
+                checks: vec![],
+                root: None,
+                machines: None,
+            }],
+        },
+    );
+    reported_on(
+        &host,
+        "production",
+        ("0.4.0", index.clone()),
+        "2026-12-05T14:02:11Z",
+        1_796_480_531,
+    );
+    reported_on(
+        &host,
+        "staging",
+        ("0.4.0", index.clone()),
+        "2026-12-04T09:00:00Z",
+        1_796_374_800,
+    );
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("  repository 0.4.0 (v0.4.0) from "))
+        .expect(&printed);
+    assert_eq!(
+        lines[at + 1..at + 3],
+        [
+            "    runs on production since 2026-12-05T14:02:11Z",
+            "    runs on staging since 2026-12-04T09:00:00Z",
+        ],
+        "{printed}"
+    );
+    let notes = version["notes"]["text"].as_str().expect("the notes' text");
+    let first = format!("    {}", notes.lines().next().unwrap());
+    assert_eq!(lines[at + 3], first.trim_end(), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let part = &json["value"]["published"];
+    let shown = &part["value"]["components"][0]["versions"][0];
+    assert_eq!(shown["version"], "0.4.0", "{json}");
+    assert_eq!(
+        shown["runs"],
+        json!({ "answer": "ok", "value": [
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": 1_796_480_531 },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": 1_796_374_800 },
+        ] }),
+        "{json}"
+    );
+    let history = host.history();
+    let core = timber_core::overview(
+        &host.fakes.seams(),
+        &history,
+        &timber_core::OverviewAsk {
+            branch: Branch::new("main"),
+            component: None,
+            revision: None,
+            at: json["value"]["asked_at"].as_u64().unwrap(),
+        },
+    );
+    assert_eq!(
+        *part,
+        answer_json(&Ok::<_, timber_seams::SeamError>(core))["value"]["published"]
+    );
 }
 
 /// `srv`'s line among `lines`: where it is.
@@ -2001,7 +2404,9 @@ fn what_runs_an_installations_apply_prints_on_its_line_and_in_its_json() {
                 approvers: vec![],
                 target: None,
                 applied_by,
+                setup: vec![],
                 address: None,
+                agents: AgentRules::default(),
             },
         );
     }
@@ -2040,10 +2445,74 @@ fn what_runs_an_installations_apply_prints_on_its_line_and_in_its_json() {
     assert!(named("desk").get("applied_by").is_none(), "{json}");
 }
 
-// Requirement: The keeper answers the reports as it last read them
+// Requirement: Each setup on the command line
 
 #[test]
-fn the_keeper_cut_off_after_a_read_prints_what_each_installation_ran_as_last_read() {
+fn each_installations_setup_prints_on_its_line_and_in_its_json() {
+    let host = Host::new();
+    let (landed, _) = srv_behind(&host);
+    for (name, applied_by, setup) in [
+        (
+            "srv",
+            Some(AppliedBy::Ci("github-actions".into())),
+            vec![SetupName::new("mise"), SetupName::new("proto")],
+        ),
+        ("desk", None, vec![]),
+    ] {
+        host.fakes.policy.declares_at(
+            &landed,
+            DeclaredInstallation {
+                name: InstallationName::new(name),
+                channel: stable(),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by,
+                setup,
+                address: None,
+                agents: AgentRules::default(),
+            },
+        );
+    }
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let srv = srv_line(&lines, &printed);
+    assert!(
+        lines[srv].ends_with("; applied by ci github-actions; setup mise, proto"),
+        "{printed}"
+    );
+    let desk = lines
+        .iter()
+        .find(|l| l.starts_with("  desk  "))
+        .unwrap_or_else(|| panic!("no line for desk: {printed}"));
+    assert!(!desk.contains("setup"), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let installations = json["value"]["installations"]["value"]["installations"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no installations: {json}"));
+    let named = |name: &str| {
+        installations
+            .iter()
+            .find(|e| e["installation"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {json}"))
+    };
+    assert_eq!(
+        named("srv")["setup"],
+        serde_json::json!(["mise", "proto"]),
+        "{json}"
+    );
+    assert!(named("desk").get("setup").is_none(), "{json}");
+}
+
+// Requirement: The drive store answers the reports as it last read them
+
+#[test]
+fn the_drive_store_cut_off_after_a_read_prints_what_each_installation_ran_as_last_read() {
     let host = Host::new();
     srv_behind(&host);
     let (code, first) = host.run(&["status", "--json"]);
@@ -2054,7 +2523,7 @@ fn the_keeper_cut_off_after_a_read_prints_what_each_installation_ran_as_last_rea
     assert_eq!(srv["runs"]["value"]["read"], "source", "{first}");
 
     const WORDS: &str = "dial tcp 10.0.0.1:443: connect: connection refused";
-    host.fakes.ledger.unreachable(WORDS);
+    host.fakes.drive_store.unreachable(WORDS);
     let (code, json) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
@@ -2226,7 +2695,9 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
     let host = Host::new();
     declared(&host.fakes, "preview");
     assert_eq!(host.run(&["status"]).0, 0);
-    host.fakes.ledger.unreachable("fatal: unable to access");
+    host.fakes
+        .drive_store
+        .unreachable("fatal: unable to access");
 
     let (code, printed) = host.run(&["status"]);
     assert_eq!(code, 0, "{printed}");
@@ -2273,14 +2744,15 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
 
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
 /// own, bound to `bound_to` where it names a channel, promoted by
-/// `promoters`, and a person's move of it signed by `approvers`, each a
-/// member `mbr_<name>` under `acme`, or by no member where it names none.
+/// `promoters`, and a person's move of it signed by `members`, each a
+/// member `mbr_<name>` under `acme`, or by no member where it names none,
+/// the channel naming no approvers.
 fn channel_policy(
     host: &Host,
     channel: &str,
     bound_to: Option<&str>,
     promoters: &[&str],
-    approvers: &[&str],
+    members: &[&str],
 ) -> ChannelId {
     let id = ChannelId::new(None, ChannelName::new(channel));
     let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
@@ -2298,11 +2770,7 @@ fn channel_policy(
             claims: vec![],
             bound_to: bound_to.map(ChannelName::new),
             promoted_by: promoters.iter().map(promoting).collect(),
-            approvers: if approvers.is_empty() {
-                Approvers::NoneNamed(vec![])
-            } else {
-                Approvers::Named(approvers.iter().map(member).collect())
-            },
+            approvers: Approvers::NoneNamed(members.iter().map(member).collect()),
         },
     );
     id
@@ -2339,6 +2807,8 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
                     kind: ClaimKind::Provenance,
                     check: None,
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![signer("laptop", &[ClaimKind::Provenance], &[])],
                     asked_of: AskedOf::Every,
                 },
@@ -2346,6 +2816,8 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
                     kind: ClaimKind::Verdict,
                     check: Some(Check::new("cli:test")),
                     installation: None,
+                    suite: None,
+                    soak_time: None,
                     signers: vec![signer("box", &[ClaimKind::Verdict], &["cli:test"])],
                     asked_of: AskedOf::Built,
                 },
@@ -2384,7 +2856,9 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             policy: PromotionPolicy::Auto,
             bound_to: None,
             after: vec![],
+            soak_time: None,
             prereleases: true,
+            followers_see: vec![],
         },
         "[channels.canary]",
     );
@@ -2394,7 +2868,9 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             policy: PromotionPolicy::Manual,
             bound_to: Some(ChannelName::new("stable")),
             after: vec![],
+            soak_time: None,
             prereleases: false,
+            followers_see: vec![],
         },
         "[channels.extended]",
     );
@@ -2440,13 +2916,25 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
 }
 
 #[test]
-fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value() {
+fn policy_shows_alpha_taking_prereleases_and_stables_team_value_for_value() {
     let host = Host::new();
     let alpha = channel_policy(&host, "alpha", None, &["main", "desk"], &[]);
     host.fakes.policy.auto(&alpha, true);
     let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
     host.fakes.policy.auto(&beta, false);
-    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["chuck"]);
+    let stable = channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &[]);
+    host.fakes.policy.require(
+        Audience::Channel(stable),
+        Required::Channel {
+            claims: vec![],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: ["ci", "main"]
+                .iter()
+                .map(|p| signer(p, &[ClaimKind::Promotion], &[]))
+                .collect(),
+            approvers: Approvers::Named(vec![timber_seams::Team::new("@release")]),
+        },
+    );
 
     let (lines, json) = policy_lines(&host);
     let printed = lines.join("\n");
@@ -2471,7 +2959,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     );
     assert_eq!(
         lines[stable + 3],
-        "    signed for a person by chuck (member mbr_chuck under acme)",
+        "    signed for a person by a member of @release, and timber reads no team's members, so no one counts",
         "{printed}"
     );
 
@@ -2486,10 +2974,9 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .iter()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
-    let chuck = &stable["required"]["value"]["channel"]["approvers"]["named"][0];
     assert_eq!(
-        (&chuck["id"], &chuck["root"]["name"]),
-        (&"chuck".into(), &"acme".into())
+        stable["required"]["value"]["channel"]["approvers"]["named"],
+        serde_json::json!(["@release"])
     );
 }
 
@@ -2569,6 +3056,8 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 kind: ClaimKind::Provenance,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![host_signer.clone()],
                 asked_of: AskedOf::Every,
             }],
@@ -2625,7 +3114,7 @@ fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
     let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
         panic!("stable to 0.1.0 answered {first:?}")
     };
-    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
+    let chain = timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap();
     let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
     assert_eq!(code, 0, "{printed}");
     for named in [
@@ -2638,7 +3127,7 @@ fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
         assert!(printed.contains(named), "{named} is not in {printed}");
     }
     assert_eq!(
-        timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap(),
+        timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap(),
         chain,
         "the ask appended to stable's chain"
     );
@@ -2660,7 +3149,7 @@ fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
     );
     assert!(
         matches!(
-            timber_seams::Ledger::chain(&host.fakes.ledger, &stable()),
+            timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()),
             Err(timber_seams::SeamError::Absent(_))
         ),
         "the ask appended to stable's chain"
@@ -2691,7 +3180,7 @@ fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
     .unwrap();
     let signed = signed_move(&asked, CHUCK);
     let path = bundled(&host, &signed, "yes.sigstore.json");
-    let read = crate::commands::promote::read_bundle(&path).unwrap();
+    let read = crate::commands::bundle::read_bundle(&path).unwrap();
     assert_eq!(
         (&read.payload, read.sole().map(|s| (&s.signer, &s.sig))),
         (&signed.payload, signed.sole().map(|s| (&s.signer, &s.sig))),
@@ -2704,7 +3193,7 @@ fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
     assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
     assert_eq!(printed["value"]["promoted"], "moved", "{printed}");
     assert_eq!(printed["value"]["claim"], read.digest().as_str());
-    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
+    let chain = timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap();
     assert_eq!(
         chain.claims.last(),
         Some(&read),
@@ -2717,12 +3206,12 @@ fn promote_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
     let host = Host::new();
     let path = host.root().join("notes.txt");
     fs::write(&path, "a release's notes, and no bundle").unwrap();
-    let before = host.fakes.ledger.calls().len();
+    let before = host.fakes.drive_store.calls().len();
     let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
     assert_eq!(code, 3, "{printed}");
     assert!(printed.contains("notes.txt"), "{printed}");
     assert_eq!(
-        host.fakes.ledger.calls().len(),
+        host.fakes.drive_store.calls().len(),
         before,
         "the core was asked"
     );
@@ -2745,7 +3234,7 @@ fn promote_signed_prints_the_move_its_member_and_the_stores_answer_where_it_did_
     .unwrap();
     let signed = signed_move(&asked, CHUCK);
     let path = bundled(&host, &signed, "yes.sigstore.json");
-    let read = crate::commands::promote::read_bundle(&path).unwrap();
+    let read = crate::commands::bundle::read_bundle(&path).unwrap();
     host.fakes.store.fault(
         StoreOp::Attach,
         Fault::Unreadable("503 Service Unavailable".into()),
@@ -2856,6 +3345,108 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     );
 }
 
+/// The line of `channel`'s claims `timber policy` prints.
+fn requires_line(printed: &str, channel: &str) -> String {
+    let lines: Vec<&str> = printed.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with(&format!("  {channel},")))
+        .unwrap_or_else(|| panic!("no line of {channel}: {printed}"));
+    lines[at + 1].to_string()
+}
+
+/// `stable`'s lines show a test of `e2e` on `staging` by `qa`, asked of
+/// built artifacts alone, then a soak of `staging` for 48h by `deployer`,
+/// each in its kind's words, and the JSON carries each suite,
+/// installation and soak time.
+#[test]
+fn policy_words_stables_suite_and_soak() {
+    let host = Host::new();
+    let qa = NamedSigner {
+        id: SignerId::new("qa"),
+        kinds: vec![ClaimKind::Test],
+        ..host_signer()
+    };
+    let deployer = NamedSigner {
+        id: SignerId::new("deployer"),
+        kinds: vec![ClaimKind::Report],
+        ..host_signer()
+    };
+    host.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: vec![
+                RequiredClaim {
+                    kind: ClaimKind::Test,
+                    check: None,
+                    installation: Some(InstallationName::new("staging")),
+                    suite: Some(timber_seams::Suite::new("e2e")),
+                    soak_time: None,
+                    signers: vec![qa],
+                    asked_of: AskedOf::Built,
+                },
+                RequiredClaim {
+                    kind: ClaimKind::Report,
+                    check: None,
+                    installation: Some(InstallationName::new("staging")),
+                    suite: None,
+                    soak_time: Some(timber_seams::SoakTime::parse("48h").unwrap()),
+                    signers: vec![deployer],
+                    asked_of: AskedOf::Every,
+                },
+            ],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![host_signer()],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    );
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        requires_line(&printed, "stable"),
+        "    requires test of e2e on staging by qa, of built artifacts alone, then soak of staging for 48h by deployer",
+        "{printed}"
+    );
+    let (code, json) = host.run(&["policy", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let claims = json["value"]["channels"]["value"]["in_force"]
+        .as_array()
+        .and_then(|channels| {
+            channels
+                .iter()
+                .find(|c| c["channel"]["name"] == "stable")
+                .map(|c| c["required"]["value"]["channel"]["claims"].clone())
+        })
+        .unwrap_or_else(|| panic!("no stable in {json}"));
+    assert_eq!(claims[0]["suite"], "e2e", "{json}");
+    assert_eq!(claims[0]["installation"], "staging", "{json}");
+    assert_eq!(claims[1]["soak_time"], "48h", "{json}");
+}
+
+/// `eu`, coming after `us` with no soak time, shows a report of `us` by
+/// the signers that may claim a report.
+#[test]
+fn policy_words_eus_report_of_us() {
+    let host = Host::new();
+    host.fakes
+        .policy
+        .require(Audience::Channel(stable()), by_the_host(None));
+    host.fakes.policy.after(
+        &ChannelId::new(None, ChannelName::new("eu")),
+        &[InstallationName::new("us")],
+        &[host_signer()],
+        moved_by_the_host(Some("stable")),
+    );
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        requires_line(&printed, "eu"),
+        "    requires report of us by host",
+        "{printed}"
+    );
+}
+
 #[test]
 fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_held_part() {
     let host = Host::new();
@@ -2865,7 +3456,9 @@ fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_
             policy: PromotionPolicy::Manual,
             bound_to: None,
             after: vec![],
+            soak_time: None,
             prereleases: false,
+            followers_see: vec![],
         },
         "[channels.canary]",
     );
@@ -2985,7 +3578,7 @@ fn a_drive_of_no_drives_form_is_refused_naming_it_before_anything_is_read() {
 fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
     let host = Host::new();
     let mut d1 = host.binding();
-    d1.drive = crate::profiles::ledger::drive::open::drive(Some("d1"), None).unwrap();
+    d1.drive = crate::profiles::drive_store::drive::open::drive(Some("d1"), None).unwrap();
     let (code, json) = run_over(&host, d1, &["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
@@ -3008,7 +3601,7 @@ fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
     );
 
     host.fakes
-        .ledger
+        .drive_store
         .set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
             connected: false,
             waiting: 1,
@@ -3035,8 +3628,8 @@ fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
         "{printed}"
     );
 
-    host.fakes.ledger.fault(
-        timber_fakes::LedgerOp::Sync,
+    host.fakes.drive_store.fault(
+        timber_fakes::DriveStoreOp::Sync,
         timber_fakes::Fault::Unreadable("database disk image is malformed".into()),
         timber_fakes::Times::Once,
     );
@@ -3100,20 +3693,43 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 
 /// The document of `store`, of `class`, with events 1 to `events` and a
 /// head at each of `heads`' sizes signed by its key, written as
-/// `<store>.json` in `folder`.
+/// `<store>.json` in `folder`. timber's store's events are each the start
+/// of an apply, as the store writes it, which carries no claim, so no step;
+/// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
-    use timber_core::export::{chain_of, Document, Event};
+    use crate::profiles::drive_store::drive::events::{v2, Event as Written};
+    use timber_core::export::{chain_of, Document, Event, TIMBER_STORE};
+    let written = |number: u64| -> (String, Value) {
+        if class != TIMBER_STORE {
+            return ("v1.Noted".into(), json!({ "n": number }));
+        }
+        let started = Written::from(v2::ApplyStarted {
+            at: "2026-12-03T12:34:56Z".into(),
+            by: v2::ApplyStartedBy::Cloud,
+            channel: v2::Channel("stable".into()),
+            component: v2::Component("lib".into()),
+            index: v2::Digest(Digest::of(b"an index").to_string()),
+            installation: v2::Installation("production".into()),
+            repository: v2::Repository("acme/app".into()),
+            try_: i64::try_from(number).unwrap(),
+            wait_until: "2026-12-03T12:34:56Z".into(),
+        });
+        (started.name().into(), started.args())
+    };
     let mut document = Document {
         store: store.into(),
         class: class.into(),
         events: (1..=events)
-            .map(|number| Event {
-                number,
-                parent: number - 1,
-                name: "v1.Noted".into(),
-                args: json!({ "n": number }),
-                client: "c1".into(),
-                session: "s1".into(),
+            .map(|number| {
+                let (name, args) = written(number);
+                Event {
+                    number,
+                    parent: number - 1,
+                    name,
+                    args,
+                    client: "c1".into(),
+                    session: "s1".into(),
+                }
             })
             .collect(),
         heads: Vec::new(),
@@ -3434,4 +4050,723 @@ fn verify_export_that_holds_exits_0_and_prints_its_json() {
     );
     assert_eq!(stores[1]["value"]["heads"][1]["size"], 4, "{json}");
     assert_eq!(stores[1]["value"]["heads"][1]["answer"], "holds", "{json}");
+}
+
+// Requirement: Policy shows the counted approvers and each change that
+// waits
+
+/// `alice`, listed as `mbr_alice` under `acme`, who may claim a promotion.
+fn alice() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("alice"),
+        verified_by: "mbr_alice@acme".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(acme()),
+        machines: None,
+    }
+}
+
+/// `stable`, promoted by `main` and signed for a person by `chuck` at the
+/// host's head, the repository's first policy; then a commit, landed,
+/// letting `alice` claim a promotion too, so adding her to who signs a
+/// person's move, with no signed policy over it. The new
+/// head, and what a signature over it is about.
+fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
+    let stable = channel_policy(host, "stable", None, &["main"], &["chuck"]);
+    let Required::Channel {
+        claims,
+        bound_to,
+        promoted_by,
+        approvers,
+    } = timber_seams::Policy::policy_for(
+        &host.fakes.policy,
+        &host.head,
+        &Audience::Channel(stable.clone()),
+    )
+    .unwrap()
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    let mut named = approvers.signers().to_vec();
+    named.push(alice());
+    fs::write(host.repo.join("site/index.html"), "<p>alice too</p>").unwrap();
+    let head = host.commit_all("chore: alice approves stable");
+    host.fakes.landing.land(&Branch::new("main"), &head);
+    host.fakes.policy.first_policy(&host.head);
+    host.fakes.policy.require_at(
+        &head,
+        Audience::Channel(stable),
+        Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers: Approvers::NoneNamed(named.clone()),
+        },
+    );
+    let over = timber_seams::SignedOver {
+        policy: Digest::of(b"the policy file with alice"),
+        roots: vec![timber_seams::RootFile {
+            name: "acme".into(),
+            path: ".config/timber/roots/acme.json".into(),
+            digest: Digest::of(&acme().bytes),
+        }],
+        members: named,
+    };
+    host.fakes.policy.signs_over(&head, over.clone());
+    (head, over)
+}
+
+/// `timber policy` on a host whose binding names a store and a signer
+/// asks the store nothing, signs nothing, writes nothing to the drive store,
+/// and exits 0.
+#[test]
+fn policy_asks_the_store_nothing_signs_nothing_and_writes_nothing() {
+    let host = Host::new();
+    alice_waits(&host);
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(host.fakes.store.calls().len(), 0, "the store was asked");
+    assert!(
+        host.fakes
+            .signer
+            .calls()
+            .iter()
+            .all(|c| c.op != timber_fakes::SignerOp::Sign),
+        "the signer signed"
+    );
+    assert!(
+        host.fakes.drive_store.calls().iter().all(|c| !matches!(
+            c.op,
+            timber_fakes::DriveStoreOp::Record | timber_fakes::DriveStoreOp::Append
+        )),
+        "the drive store was written"
+    );
+}
+
+/// The change adding `alice` waits: `stable` is signed for a person by
+/// each member that may claim a promotion, `chuck` alone as counted, and
+/// beneath the channels the change is
+/// shown at the head with the policy's digest, `alice` added and `chuck`
+/// as who may sign it; its JSON is the core's answer, the statement to
+/// sign among it.
+#[test]
+fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
+    let host = Host::new();
+    let (head, over) = alice_waits(&host);
+    let (lines, json) = policy_lines(&host);
+    let printed = lines.join("\n");
+    let stable = lines
+        .iter()
+        .position(|l| l == "  stable, manual")
+        .unwrap_or_else(|| panic!("no stable: {printed}"));
+    assert_eq!(
+        lines[stable + 3],
+        "    signed for a person by any member that may claim a promotion",
+        "{printed}"
+    );
+    let waits = lines
+        .iter()
+        .position(|l| *l == format!("changes that wait at {head}, the policy {}", over.policy))
+        .unwrap_or_else(|| panic!("no change that waits: {printed}"));
+    assert_eq!(
+        lines[waits + 1],
+        "  stable adds alice; signed by one of chuck",
+        "{printed}"
+    );
+
+    let stable = json["value"]["channels"]["value"]["in_force"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["channel"]["name"] == "stable")
+        .unwrap()
+        .clone();
+    let statement = &stable["counted"]["value"]["waits"]["statement"];
+    assert_eq!(statement["payload_type"], timber_seams::IN_TOTO, "{json}");
+    let payload: Value = serde_json::from_str(statement["payload"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        payload["predicateType"],
+        ClaimKind::PolicyChange.predicate_type(),
+        "{json}"
+    );
+    assert_eq!(payload["predicate"]["revision"], head.as_str(), "{json}");
+}
+
+/// The drive store answers the signed policies as last read: `timber policy`
+/// shows each channel's counted approvers as read, says when they were
+/// last read with the drive store's words, and exits 0.
+#[test]
+fn policy_shows_the_signed_policies_as_last_read_and_exits_0() {
+    let host = Host::new();
+    alice_waits(&host);
+    host.fakes.drive_store.read().unwrap();
+    host.fakes
+        .drive_store
+        .unreachable("the drive's sync is not connected");
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let read = lines
+        .iter()
+        .position(|l| {
+            *l == format!(
+                "signed policies as last read {}",
+                crate::render::utc(timber_fakes::NOW)
+            )
+        })
+        .unwrap_or_else(|| panic!("the signed policies are not shown as last read: {printed}"));
+    assert_eq!(lines[read + 1], "  the drive's sync is not connected");
+    assert!(
+        lines.contains(&"    signed for a person by any member that may claim a promotion"),
+        "{printed}"
+    );
+}
+
+/// Where the head's approvers of each channel are its counted ones, no
+/// change that waits is shown.
+#[test]
+fn policy_shows_no_change_where_nothing_waits() {
+    let host = Host::new();
+    channel_policy(&host, "stable", None, &["main"], &["chuck"]);
+    host.fakes.policy.first_policy(&host.head);
+    let (lines, json) = policy_lines(&host);
+    assert!(
+        lines.iter().all(|l| !l.starts_with("changes that wait")),
+        "{lines:?}"
+    );
+    let stable = json["value"]["channels"]["value"]["in_force"][0].clone();
+    assert!(stable["counted"]["value"].get("waits").is_none(), "{json}");
+}
+
+// Requirement: Policy records a signed policy given as a Sigstore bundle
+
+/// The policy at `head`, whose signature is about `over`, signed by
+/// `signer` on a device of their own and written as a Sigstore bundle;
+/// its path.
+fn signed_policy(
+    host: &Host,
+    head: &Revision,
+    over: &timber_seams::SignedOver,
+    signer: &str,
+) -> PathBuf {
+    let claim = timber_seams::PolicyChange {
+        roots: over.roots.clone(),
+    }
+    .claim(over.policy.clone(), head.clone());
+    let device = timber_fakes::FakeSigner::new();
+    device.hold(&SignerId::new(signer));
+    let envelope = device.sign(&claim, &SignerId::new(signer)).unwrap();
+    bundled(host, &envelope, "yes.sigstore.json")
+}
+
+/// `chuck`, `stable`'s counted approver, signed the policy at the head
+/// adding `alice`: `timber policy --signed` prints the head's revision,
+/// the policy's digest, `chuck` and `stable`, the drive store holds it, and
+/// the exit is 0.
+#[test]
+fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
+    let host = Host::new();
+    let (head, over) = alice_waits(&host);
+    let path = signed_policy(&host, &head, &over, CHUCK);
+    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{printed}");
+    for named in [
+        head.as_str(),
+        over.policy.as_str(),
+        "signed by chuck",
+        "it counts for stable",
+    ] {
+        assert!(printed.contains(named), "{named} is not in {printed}");
+    }
+    assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
+    let (code, printed) = host.run(&["policy"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        !printed.contains("changes that wait"),
+        "a change still waits: {printed}"
+    );
+}
+
+/// `alice`, who is no counted approver, signed it: refused, exit 1,
+/// naming her and, for `stable`, `chuck` as who may sign; nothing held.
+#[test]
+fn policy_signed_by_a_signer_who_is_no_counted_approver_exits_1_naming_who_may_sign() {
+    let host = Host::new();
+    let (head, over) = alice_waits(&host);
+    let path = signed_policy(&host, &head, &over, "alice");
+    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("alice's signed policy counts for no channel"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("the change of stable waits for one of chuck to sign it"),
+        "{printed}"
+    );
+    assert_eq!(host.fakes.drive_store.signed_recorded(), vec![]);
+}
+
+/// A file that is no Sigstore bundle: exit 3 naming it with the parser's
+/// words, and the core is not asked.
+#[test]
+fn policy_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
+    let host = Host::new();
+    let path = host.root().join("notes.txt");
+    fs::write(&path, "a release's notes, and no bundle").unwrap();
+    let (drive_store, policy) = (
+        host.fakes.drive_store.calls().len(),
+        host.fakes.policy.calls().len(),
+    );
+    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 3, "{printed}");
+    assert!(printed.contains("notes.txt"), "{printed}");
+    assert_eq!(
+        host.fakes.drive_store.calls().len(),
+        drive_store,
+        "the drive store was asked"
+    );
+    assert_eq!(
+        host.fakes.policy.calls().len(),
+        policy,
+        "the core was asked"
+    );
+}
+
+// Requirement: A person's move is asked and recorded through the counted
+// approvers
+
+/// The host's head published as 0.1.0 and a second revision as 0.2.0, as
+/// [`promotable`] makes them; the host's head the first policy, `stable`
+/// signed for a person by `chuck`, and the second adding `alice` with no
+/// signed policy over it. The second revision.
+fn promotable_while_alice_waits(host: &Host) -> Revision {
+    let second = grown(host);
+    promotable(host, &host.fakes, &second);
+    let Required::Channel {
+        claims,
+        bound_to,
+        promoted_by,
+        ..
+    } = timber_seams::Policy::policy_for(&host.fakes.policy, &second, &Audience::Channel(stable()))
+        .unwrap()
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    host.fakes.policy.first_policy(&host.head);
+    host.fakes.policy.require_at(
+        &second,
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
+        },
+    );
+    second
+}
+
+/// The ask of `stable` while `alice`'s addition waits prints the change
+/// beneath its first line, and its JSON carries it.
+#[test]
+fn promote_asks_naming_the_change_that_waits_beneath_its_first_line() {
+    let host = Host::new();
+    let second = promotable_while_alice_waits(&host);
+    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines[1],
+        format!(
+            "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
+            timber_seams::SignedOver::nothing().policy
+        ),
+        "{printed}"
+    );
+    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        printed["value"]["waits"]["revision"],
+        second.as_str(),
+        "{printed}"
+    );
+}
+
+/// `chuck`'s move recorded while `alice`'s addition waits prints the
+/// change beneath the move, and its JSON carries it.
+#[test]
+fn promote_signed_names_the_change_that_waits_beneath_the_move() {
+    let host = Host::new();
+    let second = promotable_while_alice_waits(&host);
+    let asked = promote(
+        &host.fakes.seams(),
+        &host.history(),
+        &stable_to("0.2.0", 1_793_000_000),
+    )
+    .unwrap();
+    let path = bundled(&host, &signed_move(&asked, CHUCK), "yes.sigstore.json");
+    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        printed.lines().any(|l| l
+            == format!(
+                "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
+                timber_seams::SignedOver::nothing().policy
+            )),
+        "{printed}"
+    );
+}
+
+// Requirement: Init actions writes the workflow from the policy at a
+// landed head
+
+/// The workflow's path in `host`'s checkout.
+fn workflow(host: &Host) -> PathBuf {
+    host.repo.join(".github/workflows/timber.yml")
+}
+
+/// The workflow the core makes over `host`'s fakes at main's landed head.
+fn core_workflow(host: &Host) -> String {
+    timber_core::actions(
+        &host.fakes.seams(),
+        &host.history(),
+        &timber_core::ActionsAsk {
+            branch: Branch::new("main"),
+        },
+    )
+    .unwrap()
+    .text
+}
+
+/// One step of the repository's own, its action at a full commit.
+const OWN_STEP: &str = "      - uses: 1password/load-secrets-action@8d0f2d5c1b7e4a6f9c3b2a1d0e9f8a7b6c5d4e3f # v2\n        with:\n          export-env: true\n";
+
+/// The installation `name` of the one component, run by
+/// `github-actions`, its target the profile `profile` with `settings`.
+fn in_ci(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new(name),
+        channel: ChannelId::new(None, ChannelName::new("stable")),
+        waits: false,
+        approvers: vec![],
+        target: Some(TargetTable {
+            profile: TargetProfile::new(profile),
+            settings,
+            definition: None,
+        }),
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        setup: vec![],
+        address: None,
+        agents: AgentRules::default(),
+    }
+}
+
+/// `host`, whose policy declares `cache-darwin`, run by `github-actions`,
+/// its Nix cache target naming the credential `cachix-boomdrive` in its
+/// `credentials`, for `CACHIX_AUTH_TOKEN`.
+fn with_cache_darwin(host: &mut Host) {
+    let target = host.fakes.target(&TargetProfile::new("nix_cache"));
+    target.credentials(&InstallationName::new("cache-darwin"), ["cachix-boomdrive"]);
+    host.fakes.policy.declares_at(
+        &host.head,
+        in_ci(
+            "cache-darwin",
+            "nix_cache",
+            json!({
+                "cachix": "boomdrive",
+                "build": "packages",
+                "list": "set-aarch64-darwin",
+                "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
+            }),
+        ),
+    );
+}
+
+#[test]
+fn init_actions_no_workflow_yet() {
+    let host = Host::new();
+    assert!(!host.repo.join(".github").exists());
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        fs::read_to_string(workflow(&host)).unwrap(),
+        core_workflow(&host)
+    );
+    assert_eq!(
+        printed,
+        format!(
+            "wrote .github/workflows/timber.yml: from the policy at main's landed head, {}\n",
+            host.head
+        )
+    );
+}
+
+#[test]
+fn init_actions_a_head_not_landed() {
+    let host = Host::new();
+    fs::write(host.repo.join("site/index.html"), "<p>again</p>").unwrap();
+    let unlanded = host.commit_all("feat: the site again");
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("main") && printed.contains(unlanded.as_str()),
+        "{printed}"
+    );
+    assert!(
+        host.fakes.policy.calls().is_empty(),
+        "the policy was asked of a head not landed"
+    );
+    assert!(!workflow(&host).exists());
+}
+
+/// The working tree's policy file declares a channel pattern the file at
+/// the landed head does not, and the workflow is made from the policy
+/// seam's answer at the landed head alone.
+#[test]
+fn init_actions_a_checkouts_policy_is_not_read() {
+    let host = Host::new();
+    fs::write(
+        host.repo.join(".config/timber.toml"),
+        format!("{POLICY}\n[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n"),
+    )
+    .unwrap();
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 0, "{printed}");
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    assert!(
+        written.lines().any(|l| l == "    branches: [main]"),
+        "{written}"
+    );
+    assert!(!written.contains("bolt"), "{written}");
+}
+
+// Requirement: Init actions names what each installation's secret holds
+
+#[test]
+fn init_actions_the_caches_credential_named() {
+    let mut host = Host::new();
+    with_cache_darwin(&mut host);
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines[1..],
+        ["  cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive"],
+        "{printed}"
+    );
+    assert!(!printed.contains("cachix-boomdrive="), "{printed}");
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    assert!(
+        !written.contains("cachix-boomdrive") && !written.contains("cache-darwin"),
+        "{written}"
+    );
+}
+
+// Requirement: Init actions leaves a workflow as timber writes it
+
+#[test]
+fn init_actions_run_again_on_the_same_policy() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let first = fs::read(workflow(&host)).unwrap();
+    for args in [&["init", "actions"][..], &["init", "actions", "--force"]] {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed
+                .starts_with(".github/workflows/timber.yml is as timber writes it, left as it is:"),
+            "{printed}"
+        );
+        assert_eq!(fs::read(workflow(&host)).unwrap(), first);
+    }
+}
+
+// Requirement: Init actions leaves a workflow that differs, unless forced
+
+#[test]
+fn init_actions_a_workflow_kept_by_hand() {
+    let host = Host::new();
+    let by_hand = "name: release\non: push\njobs: {}\n";
+    fs::create_dir_all(host.repo.join(".github/workflows")).unwrap();
+    fs::write(workflow(&host), by_hand).unwrap();
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.starts_with(
+            "left .github/workflows/timber.yml as it is: line 1 holds \"name: release\", where timber writes"
+        ),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("timber init actions --force writes timber's file in its place"),
+        "{printed}"
+    );
+    assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), by_hand);
+}
+
+#[test]
+fn init_actions_a_rewrite_after_the_policy_changes() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let first = fs::read_to_string(workflow(&host)).unwrap();
+    let line = first
+        .lines()
+        .position(|l| l == "    branches: [main]")
+        .expect("the push's branches")
+        + 1;
+    host.fakes.policy.pattern(timber_seams::ChannelPattern {
+        component: None,
+        name: "alpha/*".into(),
+        branches: timber_seams::BranchPattern::new("bolt/*"),
+    });
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.starts_with(&format!(
+            "left .github/workflows/timber.yml as it is: line {line} holds \"    branches: [main]\", where timber writes \"    branches: [main, 'bolt/**']\""
+        )),
+        "{printed}"
+    );
+    assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), first);
+    let (code, printed) = host.run(&["init", "actions", "--force"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        printed.starts_with("wrote .github/workflows/timber.yml: from the policy"),
+        "{printed}"
+    );
+    let rewritten = fs::read_to_string(workflow(&host)).unwrap();
+    assert!(
+        rewritten
+            .lines()
+            .any(|l| l == "    branches: [main, 'bolt/**']"),
+        "{rewritten}"
+    );
+    assert_eq!(rewritten, core_workflow(&host));
+}
+
+#[test]
+fn init_actions_a_file_with_a_step_of_its_own() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    let own = written.replacen("    steps:\n", &format!("    steps:\n{OWN_STEP}"), 1);
+    fs::write(workflow(&host), &own).unwrap();
+    let line = own
+        .lines()
+        .position(|l| l == OWN_STEP.lines().next().unwrap())
+        .unwrap()
+        + 1;
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.starts_with(&format!(
+            "left .github/workflows/timber.yml as it is: line {line} holds \"      - uses: 1password/load-secrets-action@"
+        )),
+        "{printed}"
+    );
+    assert_eq!(fs::read_to_string(workflow(&host)).unwrap(), own);
+    let (code, printed) = host.run(&["init", "actions", "--force"]);
+    assert_eq!(code, 0, "{printed}");
+    let rewritten = fs::read_to_string(workflow(&host)).unwrap();
+    assert_eq!(rewritten, written);
+    let steps: Vec<&str> = rewritten
+        .lines()
+        .skip_while(|l| *l != "    steps:")
+        .skip(1)
+        .filter(|l| l.starts_with("      - "))
+        .collect();
+    assert_eq!(steps, ["      - uses: boomdrivedev/timber-action@v1"]);
+}
+
+// Requirement: Init actions writes nothing where an answer it needs is
+// missing
+
+#[test]
+fn init_actions_a_target_that_cannot_read_its_settings() {
+    let mut host = Host::new();
+    let target = host.fakes.target(&TargetProfile::new("github_release"));
+    target.reads(["credential", "assets"]);
+    host.fakes.policy.declares_at(
+        &host.head,
+        in_ci(
+            "github",
+            "github_release",
+            json!({ "credential": "gh-release", "assets": [], "token": "ghp_abc" }),
+        ),
+    );
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 3, "{printed}");
+    assert!(
+        printed.contains("github") && printed.contains("token"),
+        "{printed}"
+    );
+    assert!(!printed.contains("ghp_abc"), "{printed}");
+    assert!(!workflow(&host).exists());
+}
+
+#[test]
+fn init_actions_a_target_profile_not_bound() {
+    let host = Host::new();
+    host.fakes
+        .policy
+        .declares_at(&host.head, in_ci("github", "nowhere", json!({})));
+    let (code, printed) = host.run(&["init", "actions"]);
+    assert_eq!(code, 4, "{printed}");
+    assert!(printed.contains("target profile nowhere"), "{printed}");
+    assert!(!workflow(&host).exists());
+}
+
+// Requirement: Init actions' answer is readable by a program
+
+#[test]
+fn init_actions_a_written_file_as_json() {
+    let mut host = Host::new();
+    with_cache_darwin(&mut host);
+    let (code, printed) = host.run(&["init", "actions", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "ok", "{printed}");
+    assert_eq!(
+        (&printed["value"]["path"], &printed["value"]["written"]),
+        (&json!(".github/workflows/timber.yml"), &json!(true)),
+        "{printed}"
+    );
+    assert_eq!(
+        printed["value"]["installations"],
+        json!([{
+            "component": null,
+            "name": "cache-darwin",
+            "credentials": ["cachix-boomdrive"],
+            "job_token": [],
+        }]),
+        "{printed}"
+    );
+}
+
+#[test]
+fn init_actions_a_file_left_as_json() {
+    let host = Host::new();
+    assert_eq!(host.run(&["init", "actions"]).0, 0);
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    let mut lines: Vec<&str> = written.lines().collect();
+    let wants = lines[2].to_string();
+    lines[2] = "# a line of the repository's own";
+    fs::write(workflow(&host), lines.join("\n") + "\n").unwrap();
+    let (code, printed) = host.run(&["init", "actions", "--json"]);
+    assert_eq!(code, 1, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "refused", "{printed}");
+    assert_eq!(
+        printed["left"],
+        json!({
+            "path": ".github/workflows/timber.yml",
+            "line": 3,
+            "holds": "# a line of the repository's own",
+            "timber_writes": wants,
+        }),
+        "{printed}"
+    );
 }

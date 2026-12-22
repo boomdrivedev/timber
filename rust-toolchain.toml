@@ -7,8 +7,19 @@
 # client, which timber's store for each drive takes. The target
 # wasm32-unknown-unknown builds timber-verify as the WebAssembly module
 # that the page runs (the-page-checks-each-link-of-a-history-as-it-opens).
+# The two musl targets are the Linux archives', static, which main's gate
+# builds with zig on timber's pool (crates/timber/dist.sh). proto's Rust
+# plugin adds no target: rustup adds each one listed here, on a host by
+# devenv.nix's timber:proto:install and on a pool at the first cargo in
+# the tree. check-toolchain.sh holds the three. The macOS archive's
+# target, aarch64-apple-darwin, is the target of the Mac that builds it,
+# which rustup installs with the toolchain, so the list leaves it out.
 [toolchain]
 channel = "1.99.1"
 components = ["clippy", "rustfmt"]
-targets = ["wasm32-unknown-unknown"]
+targets = [
+  "wasm32-unknown-unknown",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+]
 profile = "minimal"

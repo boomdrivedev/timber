@@ -7,8 +7,11 @@
 //! - `[version]`, the rule: `prefix` (default `"v"`), the one component's
 //!   tag prefix; `initial` (default `"0.1.0"`), a semantic version;
 //!   `prerelease` (default `"pre"`), a prerelease identifier;
-//!   `features_always_bump_minor` and `breaking_always_bump_major`
-//!   (default `true` each), git-cliff's bump settings.
+//!   `features_always_bump_minor`, read only where `true`, and
+//!   `breaking_always_bump_major`, read only where `false`: the bump the
+//!   rule always takes while a major version is 0, which the keys may
+//!   name and never change
+//!   (a-breaking-change-bumps-the-minor-version-while-the-major-is-0).
 //! - `[projections]`, a table from output name to ecosystem, written
 //!   `site = "file"` or `site = { ecosystem = "file" }` with the table's
 //!   other keys left to their readers: the ecosystem of the projection
@@ -31,7 +34,10 @@
 //! component and the output. A component's prefix, or the rule's where
 //! none is declared, beginning with a space of [`RESERVED`] is refused
 //! naming the component, the prefix and the space
-//! (an-artifacts-name-points-at-its-versions-index). A component named
+//! (an-artifacts-name-points-at-its-versions-index). A `[version]` key
+//! that would bump a 0.x component's major version for a breaking change,
+//! or its patch version for a feature, is refused naming the key and the
+//! claim. A component named
 //! `artifact`, `cache` or `repository`, or whose name holds a `/` or a
 //! `:`, is refused naming it and what it would enter, and two whose names
 //! are one once lowercased are refused naming both, so every declared
@@ -75,6 +81,33 @@ pub(super) struct RawRule {
     prerelease: Option<String>,
     features_always_bump_minor: Option<bool>,
     breaking_always_bump_major: Option<bool>,
+}
+
+/// The claim the rule's bump holds while a component's major version is
+/// 0.
+const MINOR_WHILE_0: &str = "a-breaking-change-bumps-the-minor-version-while-the-major-is-0";
+
+impl RawRule {
+    /// Whether the bump keys name the bump the rule takes: a key that
+    /// would bump a 0.x component otherwise is refused, in words naming
+    /// it and [`MINOR_WHILE_0`]. Either key changes git-cliff's bump only
+    /// while the major version is 0, so no other value of it has a use.
+    fn bump(&self) -> Result<(), String> {
+        if self.breaking_always_bump_major == Some(true) {
+            return Err(format!(
+                "breaking_always_bump_major = true would make a breaking change bump a 0.x \
+                 component's major version, where {MINOR_WHILE_0} bumps its minor version and a \
+                 move to 1.0.0 is a person's act"
+            ));
+        }
+        if self.features_always_bump_minor == Some(false) {
+            return Err(format!(
+                "features_always_bump_minor = false would make a feature bump a 0.x component's \
+                 patch version, where {MINOR_WHILE_0} bumps its minor version"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// A `[[component]]` table: every key required but its projections.
@@ -133,18 +166,13 @@ impl AtRevision {
             .unwrap_or(default.prerelease);
         Prerelease::new(&format!("{prerelease}.1"))
             .map_err(|e| unreadable(format!("prerelease: {e}")))?;
+        file.version.bump().map_err(|said| {
+            SeamError::refused(&self.source, Why::Said, Some(format!("[version]: {said}")))
+        })?;
         let rule = VersionRule {
             prefix: file.version.prefix.clone().unwrap_or(default.prefix),
             initial,
             prerelease,
-            features_always_bump_minor: file
-                .version
-                .features_always_bump_minor
-                .unwrap_or(default.features_always_bump_minor),
-            breaking_always_bump_major: file
-                .version
-                .breaking_always_bump_major
-                .unwrap_or(default.breaking_always_bump_major),
         };
         let tasks: BTreeMap<OutputName, BuildTask> = file
             .build

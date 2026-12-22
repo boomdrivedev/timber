@@ -6,9 +6,14 @@
 //! (sync-renders-each-ecosystems-own-layout-under-the-policy,
 //! the-core-closes-a-layout-through-the-projection-and-the-store), and
 //! what a held version's manifest requires and which versions satisfy a
-//! range, by the ecosystem's own rules.
+//! range, by the ecosystem's own rules, and one version fetched from
+//! the ecosystem's upstream for the pull-through cache
+//! (timber-reads-public-packages-through-a-pull-through-cache).
+
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256, Sha512};
 
 use crate::{
     Artifact, ArtifactMeta, BuildId, Component, Digest, EcosystemName, Output, SeamError,
@@ -197,6 +202,78 @@ pub fn no_lockfile(source: &Source) -> SeamError {
     SeamError::absent(source, "lockfile")
 }
 
+text! {
+    /// The address of an ecosystem's upstream, the public registry or a
+    /// mirror of it, as the host's `[cache.<ecosystem>]` binds it
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    Upstream
+}
+
+/// The checksum an upstream gives for a version's bytes, by its
+/// algorithm, its value in lowercase hex
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Checksum {
+    Sha256(String),
+    Sha512(String),
+}
+
+impl Checksum {
+    /// Whether `bytes` are the bytes the checksum was given for: their
+    /// digest by its algorithm, in hex, is its value.
+    pub fn matches(&self, bytes: &[u8]) -> bool {
+        let (computed, value) = match self {
+            Checksum::Sha256(value) => (hex(&Sha256::digest(bytes)), value),
+            Checksum::Sha512(value) => (hex(&Sha512::digest(bytes)), value),
+        };
+        computed.eq_ignore_ascii_case(value)
+    }
+
+    /// The checksum of `bytes` by the same algorithm, as a check that
+    /// failed names the one read beside the one given.
+    pub fn of_same_kind(&self, bytes: &[u8]) -> Checksum {
+        match self {
+            Checksum::Sha256(_) => Checksum::Sha256(hex(&Sha256::digest(bytes))),
+            Checksum::Sha512(_) => Checksum::Sha512(hex(&Sha512::digest(bytes))),
+        }
+    }
+}
+
+impl fmt::Display for Checksum {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Checksum::Sha256(value) => write!(f, "sha256:{value}"),
+            Checksum::Sha512(value) => write!(f, "sha512:{value}"),
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// One version fetched from an upstream: its bytes as the upstream
+/// served them, written in their machine-readable form as base64, the
+/// address they were read from, the checksum the upstream gives for
+/// them, and the metadata naming the ecosystem, the name and the version
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fetched {
+    #[serde(with = "base64_body")]
+    pub bytes: Vec<u8>,
+    pub address: String,
+    pub checksum: Checksum,
+    pub meta: ArtifactMeta,
+}
+
+/// What a projection that fetches from no upstream answers every fetch
+/// with: absent naming fetching, never refused or unreadable, nothing
+/// reached (absent-refused-and-unreadable-are-three-answers).
+pub fn no_fetching(source: &Source) -> SeamError {
+    SeamError::absent(source, "fetching")
+}
+
 pub trait Projection {
     /// The ecosystem's own bytes for `output` at the build identity `at`.
     /// Given what it is packed at as an artifact, `version`, their
@@ -270,4 +347,55 @@ pub trait Projection {
     /// An ecosystem with no manifest answers none, an empty list, and
     /// never absent.
     fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>>;
+
+    /// The one version `pin` names, fetched from `upstream` in the
+    /// ecosystem's own protocol, by its name and its version alone: its
+    /// bytes as the upstream served them, the address they were read
+    /// from, the checksum the upstream gives for them, and metadata
+    /// naming the ecosystem, the name and the version
+    /// (timber-reads-public-packages-through-a-pull-through-cache). A
+    /// name or a version the upstream does not list is absent naming the
+    /// name, the version and the upstream, never refused; an upstream
+    /// that cannot be reached, answers outside its protocol or serves
+    /// what cannot be read is unreadable with its own words. The bytes
+    /// are not checked here: the core checks them against the checksum
+    /// before it keeps anything. It reaches the upstream it is handed and
+    /// nothing else, no store, policy or claim; a projection that fetches
+    /// from no upstream answers [`no_fetching`] and reaches nothing.
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Ecosystem, EcosystemName};
+
+    #[test]
+    fn a_checksum_matches_the_bytes_it_was_given() {
+        let sha256 = Checksum::Sha256(hex(&Sha256::digest(b"left-pad")));
+        let sha512 = Checksum::Sha512(hex(&Sha512::digest(b"left-pad")));
+        for checksum in [sha256, sha512] {
+            assert!(checksum.matches(b"left-pad"), "{checksum}");
+            assert!(!checksum.matches(b"left-pad!"), "{checksum}");
+            assert_eq!(checksum.of_same_kind(b"left-pad"), checksum);
+        }
+    }
+
+    #[test]
+    fn a_fetched_version_round_trips_through_json() {
+        let fetched = Fetched {
+            bytes: b"left-pad's tarball".to_vec(),
+            address: "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz".into(),
+            checksum: Checksum::Sha512(hex(&Sha512::digest(b"left-pad's tarball"))),
+            meta: ArtifactMeta::new(
+                Ecosystem::new("npm"),
+                EcosystemName::new("left-pad"),
+                Version::new("1.3.0"),
+            )
+            .unwrap(),
+        };
+        let json = serde_json::to_value(&fetched).unwrap();
+        assert!(json["checksum"]["sha512"].is_string(), "{json}");
+        crate::round_trip(fetched);
+    }
 }

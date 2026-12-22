@@ -1,0 +1,3 @@
+# A draft written as a word, where the adapter reads a boolean.
+stage = "production"
+draft = "yes"

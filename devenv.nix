@@ -141,8 +141,8 @@ let
   # release's SHASUMS256.txt, signed by bun's release key
   # (F3DCC08A8572C0749B3E18888EAB4D40A7B22B59); x64 takes the baseline
   # build, which asks for no AVX2. Linux takes the build's dynamic loader
-  # from nixpkgs. Bump the version here and in .github/workflows/pages.yml
-  # together: site:toolchain fails while they differ.
+  # from nixpkgs. Bump the version here and in .prototools together:
+  # site:toolchain fails while they differ.
   bun =
     let
       version = "1.4.4";
@@ -286,6 +286,9 @@ let
   # The application toolchain .prototools pins, on PATH. proto's home is
   # this repository's, in the git common dir so every worktree shares it,
   # and only this repository's pins are read (no global .prototools).
+  # proto puts bun's folder of global installs, ~/.bun/bin, beside the
+  # pinned bun; a user's own global install there, such as another moon,
+  # would stand before the pins, so the shell leaves that folder off PATH.
   protoHome = ''
     PROTO_HOME="$(${lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir)/proto"
     export PROTO_HOME
@@ -293,6 +296,8 @@ let
   activate = ''
     ${protoHome}
     eval "$(${proto}/bin/proto activate bash --export --no-bin --config-mode upwards 2>/dev/null)"
+    PATH="$(printf '%s' "$PATH" | ${pkgs.gawk}/bin/awk -v RS=: -v ORS=: -v off="$HOME/.bun/bin" '$0 != off' | ${pkgs.gnused}/bin/sed 's/:$//')"
+    export PATH
   '';
 
   # The flake's checks' tools
@@ -434,10 +439,13 @@ let
 in
 {
   # The system tools are this file's, pinned by devenv.lock; the application
-  # tools (moon, Rust) are .prototools', installed by the
-  # timber:proto:install task on entering the shell and activated by
-  # enterShell. Every cargo and moon command in this repository runs inside
-  # `devenv shell`.
+  # tools (moon, Rust, and the zig and cargo-zigbuild that build the
+  # archives) are .prototools', installed by the timber:proto:install task
+  # on entering the shell and activated by enterShell. The shell gives no C
+  # compiler of its own for the archives: zig links them on a host and on a
+  # pool alike (the-linux-archives-build-with-zig-from-the-trees-pins).
+  # Every cargo and moon command in this repository runs inside `devenv
+  # shell`.
   packages = [
     pkgs.git
     pkgs.jq
@@ -514,10 +522,16 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
-  # The folder of the published schemas at the commit devenv.yaml pins,
-  # read only in the Nix store: the trust domain's ledger is built from its
-  # stores/ledger, which timber keeps no copy of
+  # The folder of the published schema sets at the commit devenv.yaml pins,
+  # read only in the Nix store: timber's store's schema is stores/timber of
+  # it, and the trust domain's ledger's stores/ledger, neither of which
+  # timber keeps a copy of
   # (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
+  # cli:schema-generated and the drive store's unit tests read it, and name
+  # this file and devenv.lock, which pin it, among their inputs, never the
+  # variable: moon counts a task whose input is a variable that is set as
+  # affected by every change
+  # (a-test-tasks-key-changes-only-with-what-its-tests-read).
   env.TIMBER_PUBLISHED_SCHEMAS = "${inputs.schemas}";
 
   # The flake's checks (nix/check.sh): the pinned nix by its path, and the
@@ -541,16 +555,6 @@ in
     }
   );
 
-  # The programs verify:module runs, by their store paths, which its key
-  # names, so a test of the module replays only where it was built and
-  # replayed by these same programs
-  # (a-test-tasks-key-changes-only-with-what-its-tests-read): the
-  # wasm-bindgen CLI and wasm-opt that build the module, and the bun that
-  # holds it to the example exports.
-  env.TIMBER_VERIFY_WASM_BINDGEN = "${pkgs.wasm-bindgen-cli_0_2_127}/bin/wasm-bindgen";
-  env.TIMBER_VERIFY_WASM_OPT = "${binaryen}/bin/wasm-opt";
-  env.TIMBER_VERIFY_BUN = "${bun}/bin/bun";
-
   # The tools layer's tests run the pinned sluice, ssh-keygen, registries and
   # attic by these paths: in a moon task, moon's Rust toolchain puts cargo's
   # own bin first on PATH, where a sluice or an attic built from source may
@@ -563,17 +567,6 @@ in
   env.TIMBER_TOOLS_ATTIC = "${pkgs.attic-client}/bin/attic";
   env.TIMBER_TOOLS_ATTICD = "${pkgs.attic-server}/bin/atticd";
   env.TIMBER_TOOLS_ATTICADM = "${pkgs.attic-server}/bin/atticadm";
-  # The programs the tools layer's tests, and the timber they run, find on
-  # PATH, the shell's own, named here by their store paths for the keys of
-  # the tasks that run `end_to_end` alone (crates/timber/moon.yml), which
-  # change with a program's build and not with the rest of this file
-  # (a-test-tasks-key-changes-only-with-what-its-tests-read): git, the npm
-  # of the Node.js the npm projection's tests run, and ECR's credential
-  # helper, which the host's Docker configuration names for the ECR check.
-  # No test reads them.
-  env.TIMBER_TOOLS_GIT = "${pkgs.git}/bin/git";
-  env.TIMBER_TOOLS_NPM = "${pkgs.nodejs}/bin/npm";
-  env.TIMBER_TOOLS_ECR_HELPER = "${pkgs.amazon-ecr-credential-helper}/bin/docker-credential-ecr-login";
   # The Dash0 target's proof by hand runs this CLI, never the `dash0` on a
   # person's path, which on deneb is swancloud's wrapper.
   env.TIMBER_TOOLS_DASH0_CLI = "${dash0}/bin/dash0";
@@ -595,8 +588,13 @@ in
 
   # Claude Code's project files
   # (timbers-shell-declares-and-approves-its-mcp-servers): .mcp.json from
-  # the servers below and .claude/settings.json, each a link devenv makes
-  # into the store and git ignores. A Claude Code setting of the
+  # the servers below and .claude/settings.json, each a copy devenv writes
+  # afresh at every shell and readiness, and git ignores. Neither is a link
+  # into the store: Claude Code watches a project's settings by the file's
+  # real path, so a link had every session watching the store and reading
+  # all of it again whenever a build added or removed a path. Those reads
+  # froze deneb on 2026-11-11 and again on 2026-12-21, when every program
+  # launch stalled behind them. A Claude Code setting of the
   # repository's goes here, never into those files. devenv's hosted server
   # searches packages and devenv's options and starts no process on the
   # host; it is named because a list of the repository's own replaces
@@ -615,8 +613,11 @@ in
     # the pre-commit hook runs treefmt and clippy on what is staged.
     hooks.git-hooks-run.enable = false;
   };
-  files.${config.claude.code.settingsPath}.json.enabledMcpjsonServers =
-    lib.attrNames config.claude.code.mcpServers;
+  files.${config.claude.code.settingsPath} = {
+    json.enabledMcpjsonServers = lib.attrNames config.claude.code.mcpServers;
+    copyMode = "copy";
+  };
+  files.".mcp.json".copyMode = "copy";
 
   # moon's task archives (.moon/cache/outputs) are a link into the git common
   # dir, so every worktree shares them; the rest of .moon/cache records the
@@ -712,7 +713,7 @@ in
 
   # The floor under every commit, installed into the common hooks directory
   # on `devenv shell`. convco refuses a message that is not a conventional
-  # commit (.versionrc), since git-cliff releases from them.
+  # commit (.versionrc), since timber's publish names versions from them.
   git-hooks.hooks = {
     convco = {
       enable = true;
@@ -732,13 +733,14 @@ in
     description = "The lint gate: cargo clippy -D warnings";
     exec = ''exec ${lint}/bin/lint "$@"'';
   };
-  # What CI would release from here: the next version and its notes.
+  # The notes since the newest tag, under cliff.toml: timber's publish
+  # names the version, so the preview names none.
   scripts.release-preview = {
-    description = "The next release's version and notes: git cliff --unreleased --bump";
+    description = "The notes since the newest tag, which timber's publish names the version of: git cliff --unreleased";
     exec = ''
       set -euo pipefail
       cd "$(git rev-parse --show-toplevel)"
-      git cliff --unreleased --bump --strip all "$@"
+      git cliff --unreleased --strip all "$@"
     '';
   };
 

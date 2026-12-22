@@ -1,8 +1,8 @@
 //! The fake target: a target that is pushed to, answering desired with
 //! the head the core hands it; per installation, what it runs or that it
 //! cannot be read; whether it holds a marker of what it applied; and the
-//! settings keys it reads (timber-keeps-no-credential), as a test
-//! scripts it. Beside it, the fake maker of targets from definitions,
+//! settings keys it reads and the credentials it answers an installation
+//! names (timber-keeps-no-credential), as a test scripts it. Beside it, the fake maker of targets from definitions,
 //! answering each adapter's name with the fake target or the words a test
 //! sets (timber-meets-each-system-through-an-adapter).
 
@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use timber_seams::{
-    Adapters, Digest, Head, Installation, InstallationName, Running, Seam, SeamError, SeamResult,
-    Source, Target, TargetProfile, Verified,
+    Adapters, CredentialName, Digest, Head, Installation, InstallationName, Running, Seam,
+    SeamError, SeamResult, Source, Target, TargetProfile, Verified,
 };
 
 use crate::Fake;
@@ -23,6 +23,7 @@ pub enum TargetOp {
     Current,
     Apply,
     Report,
+    Credentials,
 }
 
 /// What the fake target says of current and report once it holds no
@@ -30,14 +31,15 @@ pub enum TargetOp {
 pub const NO_MARKER: &str = "the fake target holds no marker of what it applied";
 
 /// What each installation runs, whether it can be read, whether the
-/// target holds a marker, the settings keys it reads, and the time an
-/// apply stamps.
+/// target holds a marker, the settings keys it reads, the credentials
+/// each installation names, and the time an apply stamps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetState {
     running: BTreeMap<InstallationName, Running>,
     unreadable: BTreeMap<InstallationName, String>,
     marker: bool,
     reads: Option<BTreeSet<String>>,
+    credentials: BTreeMap<InstallationName, BTreeSet<CredentialName>>,
     now: String,
 }
 
@@ -61,6 +63,7 @@ impl FakeTarget {
                 unreadable: BTreeMap::new(),
                 marker: true,
                 reads: None,
+                credentials: BTreeMap::new(),
                 now: "2026-01-01T00:00:00Z".into(),
             },
         )
@@ -96,6 +99,20 @@ impl FakeTarget {
     /// An apply from now converges at `when`, an RFC 3339 time.
     pub fn at(&self, when: impl Into<String>) {
         self.state().now = when.into();
+    }
+
+    /// `installation`'s settings name the host's credentials `names`,
+    /// which the target answers each once, in order by name; an
+    /// installation a test sets none for names none.
+    pub fn credentials<N: Into<String>>(
+        &self,
+        installation: &InstallationName,
+        names: impl IntoIterator<Item = N>,
+    ) {
+        self.state().credentials.insert(
+            installation.clone(),
+            names.into_iter().map(|n| CredentialName::new(n)).collect(),
+        );
     }
 }
 
@@ -179,6 +196,21 @@ impl Target for FakeTarget {
         let given = json!({ "installation": installation });
         self.ask(TargetOp::Report, given, runs(installation), |s, source| {
             s.running(installation, source).cloned()
+        })
+    }
+
+    /// The names the test set for the installation, each once, in order
+    /// by name, after the settings check the other operations make; none
+    /// where it set none.
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        let given = json!({ "installation": installation });
+        let what = format!("the credentials of {}", installation.name);
+        self.ask(TargetOp::Credentials, given, what, |s, source| {
+            s.settings(installation, source)?;
+            Ok(s.credentials
+                .get(&installation.name)
+                .map(|names| names.iter().cloned().collect())
+                .unwrap_or_default())
         })
     }
 }

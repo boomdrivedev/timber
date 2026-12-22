@@ -1,0 +1,3 @@
+# asking standing for a run's program.
+apply = [["{{asking}}", "deploy"]]
+asking = { terminal = ["tool"], job = ["tool"] }

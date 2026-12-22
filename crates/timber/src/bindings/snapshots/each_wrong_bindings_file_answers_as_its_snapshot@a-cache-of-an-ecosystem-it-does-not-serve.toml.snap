@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/bindings/tests.rs
+expression: bound_for_each_command(&text)
+input_file: crates/timber/src/bindings/wrong/a-cache-of-an-ecosystem-it-does-not-serve.toml
+---
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [cache.pypi]; it said: [cache.pypi] names an ecosystem the pull-through cache does not serve: it serves npm and cargo; remove [cache.pypi]

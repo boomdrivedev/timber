@@ -23,9 +23,12 @@ use super::NpmProjection;
 /// The scopes the `.npmrc` beside the checkout's root `package.json` at
 /// `checkout` sends to `origin`, the host's serving process: each
 /// `@<scope>:registry=<url>` line whose URL, the last such line for its
-/// scope, begins with `origin`. None where the checkout holds no
-/// `.npmrc`; unreadable naming it with the system's words where it
-/// cannot be read.
+/// scope, begins with `origin`. A `registry=` line, which sends every
+/// other package to the host's serving process for the pull-through
+/// cache, names no scope and makes no package family
+/// (timber-reads-public-packages-through-a-pull-through-cache). None
+/// where the checkout holds no `.npmrc`; unreadable naming it with the
+/// system's words where it cannot be read.
 pub(super) fn scopes(checkout: &Path, origin: &str) -> SeamResult<BTreeSet<String>> {
     let path = checkout.join(".npmrc");
     let text = match fs::read_to_string(&path) {
@@ -47,6 +50,7 @@ pub(super) fn scopes(checkout: &Path, origin: &str) -> SeamResult<BTreeSet<Strin
         let Some((key, url)) = line.split_once('=') else {
             continue;
         };
+        // `registry=` alone, every other package's registry, is no scope's.
         let Some(scope) = key.trim().strip_suffix(":registry") else {
             continue;
         };
@@ -291,6 +295,23 @@ mod tests {
         assert!(is_family("@family/widget", &scopes));
         assert!(!is_family("@elsewhere/widget", &scopes));
         assert!(!is_family("left-pad", &scopes));
+    }
+
+    /// A `registry=` line sending every package to the host's serving
+    /// process, for the pull-through cache, makes no package family: the
+    /// family stays the scopes sent by their own line
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    #[test]
+    fn a_registry_line_makes_no_package_family() {
+        let (_, scopes) = npmrc(
+            "@family:registry=http://127.0.0.1:7420/agentplot/consumer/npm/\n\
+             registry=http://127.0.0.1:7420/agentplot/consumer/npm/\n",
+        );
+        assert_eq!(scopes, BTreeSet::from(["@family".to_string()]));
+        assert!(!is_family("react", &scopes));
+        assert!(!is_family("@types/node", &scopes));
+        let (_, none) = npmrc("registry=http://127.0.0.1:7420/agentplot/consumer/npm/\n");
+        assert_eq!(none, BTreeSet::new());
     }
 
     #[test]

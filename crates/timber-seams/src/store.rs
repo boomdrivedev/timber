@@ -8,7 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, SeamResult, Version,
+    BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, SeamResult, Source,
+    Version,
 };
 
 /// What a put answers: the digest the store holds what it was given
@@ -90,4 +91,16 @@ pub trait Store {
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// No other name, and no bytes another name reaches, are removed.
     fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()>;
+}
+
+/// The opener of the store a version's record names, which every reader
+/// of a version reads it in and every later claim about it is attached
+/// in, whatever the command binds for writing
+/// (a-published-version-stays-where-it-was-published).
+pub trait Stores {
+    /// The store `store` names, as the record keeps it, bound as the
+    /// host binds a store of that kind, for the checkout's repository and
+    /// making nothing; unreadable naming it where it names no store this
+    /// opener binds.
+    fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>>;
 }

@@ -40,7 +40,8 @@ confidence-threshold = 0.93
 # dirs-sys, in the binary and in timber-verify's WebAssembly module. MPL-2.0
 # is copyleft for the files of that crate alone, and never binds the
 # licence of a binary that links it
-# (a-tools-dependencies-leave-its-license-free@ae171ea337fc). It is
+# (a-license-check-passes-a-license-off-its-list-only-for-a-dependency-it-names@71353cc748f5,
+# a-tools-dependencies-leave-its-license-free@2803a3e46579). It is
 # allowed for this crate alone, so a change that takes another crate
 # under MPL-2.0 names it here.
 [[licenses.exceptions]]

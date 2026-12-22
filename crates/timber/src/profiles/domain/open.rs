@@ -4,7 +4,7 @@
 //! (a-tool-opens-its-store-for-a-drive-through-weir-resident).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use livestore_schema::query_builder::OnConflict;
 use livestore_schema::{
@@ -14,10 +14,11 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_resident::check::Spoken;
-use weir_resident::store::{OpenError, OpenStore, Opening, LOCAL, STORES};
+use weir_resident::store::{OpenError, OpenStore, Opening, STORES};
 
 use super::events::{self, v1, v2};
 use super::{MAKERS, SPOKEN};
+use crate::profiles::drive_store::drive::open::{build, folders, LOCAL};
 
 /// The store's name: the ledger's store is `ledger_<drive>`.
 pub const STORE: &str = "ledger";
@@ -104,7 +105,7 @@ macro_rules! entries {
 /// materializer of each event of the pinned set, which writes the event's
 /// entry by its number, so every event is an entry, one the profile maps
 /// or one it answers by its name.
-pub fn schema() -> Arc<Schema> {
+pub fn schema() -> SchemaBuilder {
     let builder: SchemaBuilder = Schema::builder().table(ENTRIES.clone());
     entries!(
         builder,
@@ -125,7 +126,6 @@ pub fn schema() -> Arc<Schema> {
         v2::MachineKeyRegistered,
         v2::MachineKeyRevoked,
     )
-    .build()
 }
 
 /// Opens the store `ledger_local`, `stores/ledger_local/` of `state`,
@@ -138,6 +138,6 @@ pub async fn open(
     tasks: &TaskTracker,
     stop: CancellationToken,
 ) -> Result<OpenStore, OpenError> {
-    let opening = Opening::new(state, STORE, LOCAL, schema(), spoken());
+    let opening = Opening::new(&folders(state), STORE, LOCAL, schema(), spoken(), build());
     weir_resident::store::open(opening, tasks, stop).await
 }

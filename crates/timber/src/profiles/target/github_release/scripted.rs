@@ -1,22 +1,31 @@
-//! A GitHub that answers as a test sets, in `gh`'s place, so the
-//! profile's refusals, its order of steps, current, report and the target
-//! group run in `check-fast`. It holds the repository's tags, its
-//! releases with their assets and digests, and which release is latest,
-//! in memory. Any operation fails with words a test gives, and every
-//! operation handed a token a test names fails with that token's words;
-//! every operation asked is recorded in order, with the token it was
-//! handed.
+//! A GitHub that answers as a test sets, in place of the definition's
+//! runs of `gh`, so the code's refusals, its order of steps, current,
+//! report and the target group run in `check-fast` over the adapter on
+//! timber's own definition. It holds the repository's tags, each as a
+//! ref with its own object id and the commit it names, its releases with
+//! their assets and digests, and which release is latest, in memory. It
+//! moves a ref only from the object a move names, as GitHub's `updateRefs`
+//! does. Any operation fails with words a test gives, and every
+//! operation whose runs the adapter hands a token a test names fails with
+//! that token's words; every operation asked is recorded in order, with
+//! the token the operation hands its runs in `GH_TOKEN`. A write's notes
+//! are what the file the operation hands its runs holds.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 use std::rc::Rc;
 
 use timber_seams::{Digest, Revision, SeamError, SeamResult, Source};
 
-use super::gh::{Asset, At, Backend, Latest, Release, Upload};
+use super::gh::{Asset, At, Backend, Latest, Listed, Reference, Release, Tagged};
 
 /// When GitHub says each release it publishes was last updated.
 pub(super) const CLOCK: &str = "2026-11-18T20:22:59Z";
+
+/// The repository's node id, as GitHub answers it with a ref.
+pub(super) const NODE: &str = "R_kgDOscripted";
 
 /// An operation asked, with what it was asked of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +40,21 @@ pub(super) enum Asked {
     Upload { tag: String, assets: Vec<String> },
     /// This tag's release published, holding these notes.
     Publish { tag: String, notes: String },
+    /// This tag's release titled by it and holding these notes, nothing
+    /// more of it written.
+    Write { tag: String, notes: String },
+    /// A read of this tag's ref.
+    Reference(String),
+    /// This tag set to `after`, from the object `before`, or from none.
+    Set {
+        tag: String,
+        before: Option<String>,
+        after: String,
+    },
+    /// A list of every tag.
+    Tags,
+    /// A list of every release.
+    Releases,
     /// A read of the release marked latest.
     Latest,
 }
@@ -44,6 +68,11 @@ impl Asked {
             Asked::Create { .. } => "create",
             Asked::Upload { .. } => "upload",
             Asked::Publish { .. } => "publish",
+            Asked::Write { .. } => "write",
+            Asked::Reference(_) => "reference",
+            Asked::Set { .. } => "set",
+            Asked::Tags => "tags",
+            Asked::Releases => "releases",
             Asked::Latest => "latest",
         }
     }
@@ -94,9 +123,28 @@ impl Held {
     }
 }
 
+/// A tag as GitHub holds it: the object id its ref names, its own, and
+/// the commit that peels to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Ref {
+    id: Revision,
+    commit: Revision,
+}
+
+impl Ref {
+    /// A plain ref at `commit`, as a push or a move makes one.
+    fn at(commit: &Revision) -> Ref {
+        Ref {
+            id: commit.clone(),
+            commit: commit.clone(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
-    tags: BTreeMap<String, Revision>,
+    tags: BTreeMap<String, Ref>,
+    moves: BTreeMap<String, Revision>,
     releases: BTreeMap<String, Held>,
     latest: Option<String>,
     fails: BTreeMap<&'static str, String>,
@@ -122,7 +170,42 @@ impl Scripted {
     /// GitHub holds `tag` at `revision`, as a publish pushed it.
     pub fn holds_tag(&self, tag: &str, revision: &str) {
         let mut state = self.state.borrow_mut();
-        state.tags.insert(tag.into(), Revision::new(revision));
+        state
+            .tags
+            .insert(tag.into(), Ref::at(&Revision::new(revision)));
+    }
+
+    /// GitHub holds the major version tag `name` at `commit`, a plain ref,
+    /// as an earlier apply or a hand set it.
+    pub fn holds_major(&self, name: &str, commit: &str) {
+        self.holds_tag(name, commit);
+    }
+
+    /// The tag `name` moves to `commit` once a read of its ref has
+    /// answered, before any move the reader runs, as a hand or another
+    /// apply may move it.
+    pub fn moves_after_read(&self, name: &str, commit: &str) {
+        let mut state = self.state.borrow_mut();
+        state.moves.insert(name.into(), Revision::new(commit));
+    }
+
+    /// The commit the tag `name` names, where GitHub holds it.
+    pub fn major(&self, name: &str) -> Option<String> {
+        let state = self.state.borrow();
+        state.tags.get(name).map(|held| held.commit.to_string())
+    }
+
+    /// Whether `tag`'s release is published; false where it is a draft or
+    /// there is none.
+    pub fn published(&self, tag: &str) -> bool {
+        self.release_of(tag).is_some_and(|release| !release.draft)
+    }
+
+    /// The tag of each release GitHub holds published, none of them drafts.
+    pub fn published_tags(&self) -> Vec<String> {
+        let state = self.state.borrow();
+        let published = state.releases.iter().filter(|(_, held)| !held.draft);
+        published.map(|(tag, _)| tag.clone()).collect()
     }
 
     /// GitHub holds `release` of `tag`, as a hand or an earlier apply left
@@ -146,7 +229,8 @@ impl Scripted {
         self.state.borrow().latest.clone()
     }
 
-    /// Every asking of `operation` fails, `gh` saying `words`.
+    /// Every asking of `operation`, by its name in [`Asked::name`], fails,
+    /// `gh` saying `words`.
     pub fn fails(&self, operation: &'static str, words: &str) {
         let mut state = self.state.borrow_mut();
         state.fails.insert(operation, words.into());
@@ -176,12 +260,17 @@ impl Scripted {
         state.asked.iter().map(|(_, token)| token.clone()).collect()
     }
 
-    /// `asked` recorded with the token handed, then the words it fails
-    /// with, where it fails: for its token, or as the test set it to.
+    /// `asked` recorded with the token the operation hands its runs in
+    /// `GH_TOKEN`, then the words it fails with, where it fails: for its
+    /// token, or as the test set it to.
     fn ask(&self, asked: Asked, at: &At<'_>) -> SeamResult<()> {
         let name = asked.name();
         let mut state = self.state.borrow_mut();
-        let token = at.token.secret().to_string();
+        let token = at
+            .roles
+            .handed("GH_TOKEN")
+            .map(|token| token.to_string_lossy().into_owned())
+            .unwrap_or_default();
         state.asked.push((asked, token.clone()));
         let what = format!("gh {name} in github.com/{}", at.repository);
         let words = state.refused.get(&token).or_else(|| state.fails.get(name));
@@ -193,6 +282,12 @@ impl Scripted {
             )),
             None => Ok(()),
         }
+    }
+
+    /// The notes the operation hands its runs, as the file holds them.
+    fn notes(at: &At<'_>) -> String {
+        let file = at.roles.notes().expect("an apply hands its runs the notes");
+        fs::read_to_string(file).unwrap()
     }
 
     /// Unreadable as `gh` would be where a release a write names is not
@@ -209,7 +304,7 @@ impl Scripted {
 impl Backend for Scripted {
     fn tag(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Revision>> {
         self.ask(Asked::Tag(tag.into()), at)?;
-        Ok(self.state.borrow().tags.get(tag).cloned())
+        Ok(self.state.borrow().tags.get(tag).map(|r| r.commit.clone()))
     }
 
     fn release(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Release>> {
@@ -219,8 +314,8 @@ impl Backend for Scripted {
         }))
     }
 
-    fn create(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
-        let notes = String::from_utf8(notes.to_vec()).unwrap();
+    fn create(&self, at: &At<'_>, tag: &str) -> SeamResult<()> {
+        let notes = Scripted::notes(at);
         let asked = Asked::Create {
             tag: tag.into(),
             notes: notes.clone(),
@@ -241,8 +336,9 @@ impl Backend for Scripted {
         Ok(())
     }
 
-    fn upload(&self, at: &At<'_>, tag: &str, assets: &[Upload<'_>]) -> SeamResult<()> {
-        let names = assets.iter().map(|a| a.output.to_string()).collect();
+    fn upload(&self, at: &At<'_>, tag: &str, files: &[&Path]) -> SeamResult<()> {
+        let name = |file: &Path| file.file_name().unwrap().to_string_lossy().into_owned();
+        let names = files.iter().map(|file| name(file)).collect();
         let asked = Asked::Upload {
             tag: tag.into(),
             assets: names,
@@ -252,20 +348,19 @@ impl Backend for Scripted {
         let Some(release) = state.releases.get_mut(tag) else {
             return Err(self.not_found(tag));
         };
-        for asset in assets {
-            let name = asset.output.to_string();
+        for file in files {
             let held = Asset {
-                name: name.clone(),
+                name: name(file),
                 state: "uploaded".into(),
-                digest: Some(Digest::of(asset.bytes)),
+                digest: Some(Digest::of(&fs::read(file).unwrap())),
             };
-            release.assets.insert(name, held);
+            release.assets.insert(name(file), held);
         }
         Ok(())
     }
 
-    fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
-        let notes = String::from_utf8(notes.to_vec()).unwrap();
+    fn publish(&self, at: &At<'_>, tag: &str) -> SeamResult<()> {
+        let notes = Scripted::notes(at);
         let asked = Asked::Publish {
             tag: tag.into(),
             notes: notes.clone(),
@@ -286,6 +381,98 @@ impl Backend for Scripted {
         release.updated_at = Some(CLOCK.into());
         state.latest = Some(tag.into());
         Ok(())
+    }
+
+    fn write(&self, at: &At<'_>, tag: &str) -> SeamResult<()> {
+        let notes = Scripted::notes(at);
+        let asked = Asked::Write {
+            tag: tag.into(),
+            notes: notes.clone(),
+        };
+        self.ask(asked, at)?;
+        let mut state = self.state.borrow_mut();
+        assert!(
+            state.tags.contains_key(tag),
+            "a release of {tag} was written, which GitHub does not hold"
+        );
+        let Some(release) = state.releases.get_mut(tag) else {
+            return Err(self.not_found(tag));
+        };
+        // Its draft state, its prerelease mark and the latest mark stay as
+        // they were; GitHub dates the edit.
+        release.title = tag.into();
+        release.notes = notes;
+        release.updated_at = Some(CLOCK.into());
+        Ok(())
+    }
+
+    fn reference(&self, at: &At<'_>, name: &str) -> SeamResult<Reference> {
+        self.ask(Asked::Reference(name.into()), at)?;
+        let mut state = self.state.borrow_mut();
+        let read = Reference {
+            repository: NODE.into(),
+            oid: state.tags.get(name).map(|r| r.id.clone()),
+        };
+        if let Some(commit) = state.moves.remove(name) {
+            state.tags.insert(name.into(), Ref::at(&commit));
+        }
+        Ok(read)
+    }
+
+    fn set(&self, at: &At<'_>, reference: &Reference, name: &str, to: &Revision) -> SeamResult<()> {
+        let asked = Asked::Set {
+            tag: name.into(),
+            before: reference.oid.as_ref().map(|oid| oid.to_string()),
+            after: to.to_string(),
+        };
+        self.ask(asked, at)?;
+        assert_eq!(
+            reference.repository, NODE,
+            "a move named another repository"
+        );
+        let mut state = self.state.borrow_mut();
+        let held = state.tags.get(name).map(|r| r.id.clone());
+        if held != reference.oid {
+            let expected = match &reference.oid {
+                Some(oid) => format!("to point to {oid}"),
+                None => "not to exist".into(),
+            };
+            return Err(SeamError::unreadable(
+                &self.source,
+                format!("gh set in github.com/{}", at.repository),
+                Some(format!(
+                    "GraphQL: Expected refs/tags/{name} {expected}, and it does not (updateRefs)"
+                )),
+            ));
+        }
+        state.tags.insert(name.into(), Ref::at(to));
+        Ok(())
+    }
+
+    fn tags(&self, at: &At<'_>) -> SeamResult<Vec<Tagged>> {
+        self.ask(Asked::Tags, at)?;
+        let state = self.state.borrow();
+        Ok(state
+            .tags
+            .iter()
+            .map(|(name, held)| Tagged {
+                name: name.clone(),
+                commit: Some(held.commit.clone()),
+            })
+            .collect())
+    }
+
+    fn releases(&self, at: &At<'_>) -> SeamResult<Vec<Listed>> {
+        self.ask(Asked::Releases, at)?;
+        let state = self.state.borrow();
+        Ok(state
+            .releases
+            .iter()
+            .map(|(tag, held)| Listed {
+                tag: tag.clone(),
+                updated_at: held.updated_at.clone(),
+            })
+            .collect())
     }
 
     fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>> {

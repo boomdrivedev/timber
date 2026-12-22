@@ -4,21 +4,21 @@
 
 use timber_conformance::core::{
     after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record, status,
-    verify, version,
+    verify, version, version_stores,
 };
 use timber_conformance::fakes::{
-    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDomainRig, FakeLandingRig,
-    FakeLedgerRig, FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig,
+    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDomainRig, FakeDriveStoreRig,
+    FakeLandingRig, FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig,
     WORDS,
 };
-use timber_conformance::seams::ledger::LedgerRig;
+use timber_conformance::seams::drive_store::DriveStoreRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    adapters, binding, build, domain, landing, ledger, policy, projection, signer, target,
+    adapters, binding, build, domain, drive_store, landing, policy, projection, signer, target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
-use timber_seams::{ChannelId, Digest, Envelope, Ledger, SeamError};
+use timber_seams::{ChannelId, Digest, DriveStore, Envelope, SeamError};
 
 #[test]
 fn the_fake_shared_history_answers_as_the_git_command() {
@@ -258,20 +258,20 @@ fn a_target_that_reads_a_key_not_its_own_fails_the_target_group() {
     );
 }
 
-/// The fake ledger, made unreachable as one whose source is gone
+/// The fake drive store, made unreachable as one whose source is gone
 /// is: a chain it answered before answered as last read, and every other
 /// operation unreadable with the words.
-struct KeptLedgerRig(FakeLedgerRig);
+struct KeptDriveStoreRig(FakeDriveStoreRig);
 
-impl Rig for KeptLedgerRig {
+impl Rig for KeptDriveStoreRig {
     fn profile(&self) -> String {
         self.0.profile()
     }
 }
 
-impl LedgerRig for KeptLedgerRig {
-    fn ledger(&self) -> &dyn Ledger {
-        self.0.ledger()
+impl DriveStoreRig for KeptDriveStoreRig {
+    fn drive_store(&self) -> &dyn DriveStore {
+        self.0.drive_store()
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -283,7 +283,7 @@ impl LedgerRig for KeptLedgerRig {
     }
 
     fn unreachable(&self) -> String {
-        self.0.ledger.unreachable(WORDS);
+        self.0.drive_store.unreachable(WORDS);
         WORDS.into()
     }
 
@@ -293,9 +293,9 @@ impl LedgerRig for KeptLedgerRig {
 }
 
 #[test]
-fn the_fake_ledger_keeps_the_ledgers_contract() {
-    let report = run(ledger::GROUP, &ledger::scenarios(), &|| {
-        Box::new(KeptLedgerRig(FakeLedgerRig::new()))
+fn the_fake_drive_store_keeps_the_drive_stores_contract() {
+    let report = run(drive_store::GROUP, &drive_store::scenarios(), &|| {
+        Box::new(KeptDriveStoreRig(FakeDriveStoreRig::new()))
     });
     assert!(report.not_applicable.is_empty(), "{report:?}");
     report.assert();
@@ -312,6 +312,14 @@ fn the_fakes_bound_keep_the_bindings_contract() {
 #[test]
 fn the_core_publishes_over_the_fakes() {
     run(publish::GROUP, &publish::scenarios(), &|| {
+        Box::new(FakeWorld::new())
+    })
+    .assert();
+}
+
+#[test]
+fn the_core_reads_each_version_where_its_record_names_over_the_fakes() {
+    run(version_stores::GROUP, &version_stores::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })
     .assert();
@@ -358,7 +366,7 @@ fn the_core_checks_each_move_over_the_fakes() {
 }
 
 #[test]
-fn the_core_follows_the_ledger_over_the_fakes() {
+fn the_core_promotes_over_the_fakes() {
     run(promotion::GROUP, &promotion::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })
@@ -605,7 +613,7 @@ mod software_keys {
     use std::path::Path;
 
     use timber_fakes::{SoftKey, SoftKeys, SoftType};
-    use weir_sign::{verify, Key, Keys, Refusal, SignError, TYPES};
+    use weir_sign::{verify, Key, Keys, Refusal, SignError, Touch, TYPES};
 
     const NAMESPACE: &str = "timber-key";
     const ACT: &[u8] = b"timber-key/1\ndomain-made\n";
@@ -627,7 +635,7 @@ mod software_keys {
             let signature = signer.sign(NAMESPACE, ACT).unwrap();
             assert_eq!(
                 verify(NAMESPACE, &present.public_key(), ACT, &signature),
-                Ok(()),
+                Ok(Touch::Yes),
                 "{kind}"
             );
             assert!(
@@ -669,14 +677,15 @@ mod software_keys {
     }
 
     #[test]
-    fn a_plain_key_and_a_key_with_no_public_half_are_refused_as_ssh_keygen_refuses_them() {
+    fn a_plain_key_signs_with_no_touch_and_a_key_with_no_public_half_is_refused() {
         let keys = SoftKeys::new();
         keys.add("plain", SoftKey::new(SoftType::Plain, 3));
-        match keys.signer(&Key::at("plain")) {
-            Err(SignError::KeyType { found }) => assert_eq!(found, "ssh-ed25519"),
-            Err(other) => panic!("the plain key was refused as {other:?}"),
-            Ok(_) => panic!("the plain key was given a signer"),
-        }
+        let signer = keys.signer(&Key::at("plain")).unwrap();
+        assert_eq!(
+            weir_sign::check_key_type(signer.public_key()),
+            Ok(Touch::No)
+        );
+        drop(signer);
         match keys.signer(&Key::at("nowhere")) {
             Err(SignError::PublicKey { path, .. }) => assert_eq!(path, Path::new("nowhere.pub")),
             Err(other) => panic!("a key with no public half was refused as {other:?}"),

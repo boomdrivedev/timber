@@ -1,0 +1,121 @@
+# version-stores Specification
+
+## Purpose
+Where a drive's version is read, and where a later claim about it is
+written: the store that the version's publish record names, opened for
+the checkout's repository. It also says what a reader answers where the
+drive store holds no record, or where the recorded store no longer
+serves the version.
+
+## Requirements
+
+### Requirement: A version is read in the store its record names
+
+A version's record is the publish that the drive store holds of it. Each
+reader of a version SHALL read its index in the store that the record
+names. The readers are a move's check, an apply, a target handed the
+version, and verify. No reader SHALL read the version in the store that
+the command binds for writing
+(`a-published-version-stays-where-it-was-published`).
+
+#### Scenario: A version published before the registry changed
+
+- **WHEN** the record of `0.1.0` of `lib` names the store `first`, the command's bound store is `second`, and `stable` is promoted to `0.1.0`
+- **THEN** `0.1.0`'s index and its claims are read in `first`, and `second` is asked nothing of `0.1.0`
+
+#### Scenario: An apply of a version in another store
+
+- **WHEN** the head of `stable`'s chain names index `D`, the record whose index is `D` names the store `first`, and the bound store is `second`
+- **THEN** the apply judges `D` in `first`, and hands the target `D` with the store `first`
+
+### Requirement: A record's store is opened for the checkout's repository
+
+A reader SHALL open the store that a record names, `registry <host>/<root>`
+or `layout <path>`, as the host's file binds that store, for the
+repository that the checkout is of. It SHALL make no repository. A
+record's store that reads as neither SHALL be answered unreadable,
+naming it, and SHALL be read nowhere else.
+
+#### Scenario: A registry recorded
+
+- **WHEN** a record names `registry localhost:5000/r1`, and the checkout's `origin` is `https://github.com/Acme/Site.git`
+- **THEN** the version's index is read from the repository `r1/acme/site` of `localhost:5000`
+
+#### Scenario: A layout recorded
+
+- **WHEN** a record names `layout /srv/timber`, and no layout is at that path
+- **THEN** the reader is answered unreadable naming `/srv/timber`, and nothing is made
+
+#### Scenario: A store of no form
+
+- **WHEN** a record names the store `tape /dev/st0`
+- **THEN** the reader is answered unreadable naming `tape /dev/st0`, and no other store is asked
+
+### Requirement: A version with no record is read as its drive allows
+
+Where the drive store holds no record of a version, a reader of a drive
+of no account SHALL read the version in the store that the command
+binds, as before records. A reader of an account's drive, which binds no
+store for reading, SHALL answer absent, naming the version's tag.
+
+#### Scenario: A drive of no account
+
+- **WHEN** the drive `local`'s store holds no record of `0.1.0`, and the host's bound store names `v0.1.0` at index `D`
+- **THEN** `timber verify 0.1.0` reads `D` in the bound store
+
+#### Scenario: An account's drive
+
+- **WHEN** in a job of the drive `d1`, the drive store holds no record of `0.9.0`, and `timber promote 0.9.0 --to stable` runs
+- **THEN** the answer is absent naming `v0.9.0`, and nothing is asked to be signed or appended
+
+### Requirement: A recorded store that no longer serves the version refuses it
+
+A move of a channel and an apply whose version's recorded store answers
+its index absent SHALL be refused. The move may be asked, signed or made
+by the policy. The refusal SHALL name that store and the index, and it
+SHALL be recorded as a refused act. The move or apply SHALL append,
+attach and hand over nothing.
+
+#### Scenario: An owner deleted the version
+
+- **WHEN** the record of `0.1.0` names `registry localhost:5000/r1` and index `D`, `r1` holds no `D`, and `timber promote 0.1.0 --to stable` runs
+- **THEN** it is refused naming `localhost:5000/r1` and `D`, the drive store records the refused promotion, and nothing is appended
+
+#### Scenario: An apply of a version the store lost
+
+- **WHEN** the head of `stable` names index `D`, whose record names a store that holds no `D`, and an installation on `stable` is applied
+- **THEN** the apply is refused naming that store and `D`, the target is asked to apply nothing, and the refused apply is recorded
+
+### Requirement: A later claim is attached only in its version's store
+
+A promotion's claim and an installation's report SHALL be attached beside
+the index they are about, in the store that the index's record names,
+and in no other store. Where that store refuses the write, its refusal,
+naming it, SHALL be the answer's, and nothing SHALL be written elsewhere
+(`an-attestation-is-kept-only-beside-its-digest`).
+
+#### Scenario: A promotion's claim
+
+- **WHEN** the record of `0.1.0` names the store `first`, the command's bound store is `second`, and `stable` is promoted to `0.1.0`
+- **THEN** the promotion's claim is attached beside `0.1.0`'s index in `first`, and `second` holds no claim of it
+
+#### Scenario: A report
+
+- **WHEN** an installation on `stable` is applied at index `D`, whose record names the store `first`
+- **THEN** the report is attached beside `D` in `first` alone
+
+#### Scenario: A store that takes no write
+
+- **WHEN** the record of `0.1.0` names a store that refuses every write, and `stable` is promoted to `0.1.0`
+- **THEN** the promotion stands in the chain, its answer names that store's refusal, and no other store holds its claim
+
+### Requirement: A channel's name is moved in the store of its version
+
+After a move, the channel's name SHALL name the head's index in the
+store that the record of the head's version names. The channel's name
+in any other store SHALL be left as it is.
+
+#### Scenario: A channel moved across two stores
+
+- **WHEN** `stable` is at `0.1.0`, recorded in the store `first`, and is promoted to `0.2.0`, recorded in the store `second`
+- **THEN** `stable`'s name in `second` names `0.2.0`'s index, and its name in `first` still names `0.1.0`'s

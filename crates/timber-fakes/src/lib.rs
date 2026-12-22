@@ -8,6 +8,8 @@
 //! | seam | fake | holds |
 //! |---|---|---|
 //! | the store | [`FakeStore`] | bytes and manifests by digest, attestations, names |
+//! | the opener of a record's store | [`FakeStores`] | the binding's own store, and each other a test adds, by name |
+//! | an opener of one store | [`OneStore`] | any store, opened whatever a record names |
 //! | the build | [`FakeBuild`] | what each revision left of each output, what each checkout's run left |
 //! | the landing | [`FakeLanding`] | revisions landed per branch, verdicts per revision |
 //! | the signer | [`FakeSigner`] | the identity at hand, the identities expired |
@@ -15,7 +17,7 @@
 //! | a projection | [`FakeProjection`] | its ecosystem, the name each output takes, whether it packs cache entries, the build identities it holds no archive for, each checkout's pins, each render of artifacts |
 //! | a target | [`FakeTarget`] | per installation, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
 //! | the maker of targets from definitions | [`FakeAdapters`] | per adapter's name, the fake target it makes or the words it refuses with, and each name and definition handed |
-//! | the ledger | [`FakeLedger`] | per channel and its component, a chain of promotion claims |
+//! | the drive store | [`FakeDriveStore`] | per channel and its component, a chain of promotion claims |
 //! | the trust domain's ledger | [`FakeDomainLedger`] | the domain's key events, in order, each with its number and a leaf of its own form |
 //!
 //! Beside them, [`SoftKeys`] gives keys made in software from a seed that
@@ -23,7 +25,7 @@
 //! act (every-tool-takes-a-passkey-and-both-security-key-types).
 //!
 //! Beside them, [`FakeRoots`] answers the binding's roots: the root a
-//! test binds, none by default, and a store and a ledger per root left.
+//! test binds, none by default, and a store and a drive store per root left.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
 //! fake shares: every clone is a view of the same state, so a test keeps
@@ -47,8 +49,8 @@ use timber_seams::{Ecosystem, Seams, TargetProfile};
 
 pub mod build;
 pub mod domain;
+pub mod drive_store;
 pub mod landing;
-pub mod ledger;
 pub mod policy;
 pub mod projection;
 pub mod roots;
@@ -60,8 +62,8 @@ pub mod target;
 
 pub use build::*;
 pub use domain::*;
+pub use drive_store::*;
 pub use landing::*;
-pub use ledger::*;
 pub use policy::*;
 pub use projection::*;
 pub use roots::*;
@@ -83,12 +85,13 @@ pub struct Fakes {
     pub landing: FakeLanding,
     pub signer: FakeSigner,
     pub policy: FakePolicy,
-    pub ledger: FakeLedger,
+    pub drive_store: FakeDriveStore,
     pub domain: FakeDomainLedger,
     pub projections: BTreeMap<Ecosystem, FakeProjection>,
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
     pub adapters: FakeAdapters,
     pub roots: FakeRoots,
+    pub stores: FakeStores,
 }
 
 impl Default for Fakes {
@@ -101,13 +104,15 @@ impl Fakes {
     /// One fake of each seam holding nothing, with no projection, no
     /// target and no root bound, and a maker that makes no adapter.
     pub fn new() -> Self {
+        let store = FakeStore::new();
         Fakes {
-            store: FakeStore::new(),
+            stores: FakeStores::new(store.clone()),
+            store,
             build: FakeBuild::new(),
             landing: FakeLanding::new(),
             signer: FakeSigner::new(),
             policy: FakePolicy::new(),
-            ledger: FakeLedger::new(),
+            drive_store: FakeDriveStore::new(),
             domain: FakeDomainLedger::new(),
             projections: BTreeMap::new(),
             targets: BTreeMap::new(),
@@ -137,7 +142,7 @@ impl Fakes {
             build: Box::new(self.build.clone()),
             landing: Box::new(self.landing.clone()),
             policy: Box::new(self.policy.clone()),
-            ledger: Box::new(self.ledger.clone()),
+            drive_store: Box::new(self.drive_store.clone()),
             domain: Box::new(self.domain.clone()),
             signers: vec![Box::new(self.signer.clone())],
             projections: self
@@ -152,6 +157,7 @@ impl Fakes {
                 .collect(),
             adapters: Box::new(self.adapters.clone()),
             roots: Box::new(self.roots.clone()),
+            stores: Box::new(self.stores.clone()),
         }
     }
 }

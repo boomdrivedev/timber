@@ -1,0 +1,10 @@
+# A member whose kinds name policy_change, which no kind lets a signer
+# sign: a member signs a change of the policy as an approver of the
+# counted policy. The revision holds policy-change-among-a-signers-kinds.json
+# beside this case as acme's root.
+[roots.acme]
+trusted_root = ".config/timber/roots/acme.json"
+
+[signers.chuck]
+passkey = "mbr_7Q2@acme"
+kinds = ["promotion", "policy_change"]

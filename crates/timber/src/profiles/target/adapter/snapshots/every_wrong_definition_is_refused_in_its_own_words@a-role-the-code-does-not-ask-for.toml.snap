@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-role-the-code-does-not-ask-for.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names runs.delete, a role the github_release code does not ask for: it asks for tag, tag_object, latest, releases, tags, release, create, publish, write, upload, reference and set

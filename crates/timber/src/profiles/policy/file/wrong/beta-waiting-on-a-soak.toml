@@ -1,0 +1,19 @@
+# beta, auto and bound to no channel, taking each publish at once,
+# waiting on a soak of an installation that follows it.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.qa]
+ssh = "ssh-ed25519 QQQQ"
+kinds = ["test", "review"]
+
+[signers.deployer]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["report"]
+
+[installations.staging]
+channel = "beta"
+
+[channels.beta]
+require = [{ kind = "report", installation = "staging", soak_time = "1h", signers = ["deployer"] }]

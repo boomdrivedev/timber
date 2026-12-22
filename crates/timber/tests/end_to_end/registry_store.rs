@@ -3,7 +3,7 @@
 //! group over each, and what only a real registry proves beside it, a
 //! signature another tool pushed left as it was, in the referrers API or
 //! the referrers tag, an attestation's referrers tag another writer
-//! pushed over refused rather than taken as attached, and a registry
+//! put over merged again until it lists the attestation, and a registry
 //! reached through a Docker credential helper, which no file is written
 //! with. The profile's own cases, its
 //! repositories, tags, cache manifests, a race read back, a mount and a
@@ -256,23 +256,24 @@ fn another_tools_referrer_is_not_answered_and_is_left() {
     }
 }
 
-/// An attestation whose referrers tag another writer pushes over between
-/// the put and its read back is unreadable, naming the tag and the
-/// referrer it no longer lists, and is put once: a claim lost to another
-/// writer is never answered as attached
-/// (the-registry-store-checks-a-tag-before-and-after-its-put). The
+/// An attestation whose referrers tag another writer puts over between
+/// the put and its read back, with a list that lacks it, is merged again
+/// from a fresh read and put once more, so the tag lists it and
+/// claims-of answers it
+/// (a-referrer-joins-its-subjects-referrers-tag-by-a-merge). The
 /// reference distribution answers no referrers API, so the tag is the
 /// one place a referrer is listed.
 #[test]
-fn a_referrers_tag_rewritten_before_the_read_back_is_unreadable() {
+fn a_referrers_tag_put_over_before_the_read_back_is_merged_again() {
     let server = Server::start(Kind::Distribution);
     let proxy = Proxy::before(&server);
     let repository = server.repository();
     let mut store = proxy.store(&repository);
     let subject = put(&store, "1.0.0");
     let direct = own(&registry::site(&repository));
+    let first = std::cell::Cell::new(true);
     store.between_put_and_read_back(move |tag| {
-        if tag.starts_with("sha256-") {
+        if tag.starts_with("sha256-") && first.replace(false) {
             let empty = json!({"schemaVersion": 2, "mediaType": IMAGE_INDEX, "manifests": []});
             let url = format!("{direct}manifests/{tag}");
             assert_eq!(
@@ -284,22 +285,15 @@ fn a_referrers_tag_rewritten_before_the_read_back_is_unreadable() {
     let envelope = attestation(&subject, "it passed");
     proxy.passed();
     let tag = format!("sha256-{}", subject.hex());
-    match store.attach(&subject, &envelope) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(&u.source, store.source());
-            assert!(u.what.contains(&tag), "{u:?}");
-            let said = u.said.unwrap();
-            assert!(said.contains(&tag), "{said}");
-            assert!(said.contains("sha256:"), "{said}");
-        }
-        other => panic!("an entry pushed over answered {other:?}"),
-    }
+    let attached = store.attach(&subject, &envelope).unwrap();
+    assert!(!attached.held_already);
     let pushes: Vec<_> = proxy
         .passed()
         .into_iter()
         .filter(|p| p.method == "PUT" && p.path.ends_with(&format!("manifests/{tag}")))
         .collect();
-    assert_eq!(pushes.len(), 1, "{pushes:?}");
+    assert_eq!(pushes.len(), 2, "{pushes:?}");
+    assert_eq!(store.claims_of(&subject).unwrap(), vec![envelope]);
 }
 
 /// Every file under `dir`, by its path there, with its bytes.

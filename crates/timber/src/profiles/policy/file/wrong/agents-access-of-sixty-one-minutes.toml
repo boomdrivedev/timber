@@ -1,0 +1,7 @@
+# An access of sixty-one minutes, past the hour a yes grants.
+[installations.prod]
+channel = "stable"
+
+[installations.prod.agents]
+policy = "manual"
+access = "61m"

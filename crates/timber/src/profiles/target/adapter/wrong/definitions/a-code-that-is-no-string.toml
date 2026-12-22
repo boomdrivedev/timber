@@ -1,0 +1,5 @@
+# A code named by a table in place of its name.
+code = { name = "github_release" }
+
+[runs]
+latest = ["gh", "api", "repos/{{repository}}/releases/latest"]

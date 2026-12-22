@@ -1,11 +1,12 @@
-# git-cliff: the next version and the release notes, from the
-# conventional commits since the newest v* tag. CI releases with it on each
-# push to main; `devenv shell -- release-preview` shows what would be
-# released. The version lives in the tree of the tag's release commit,
-# which writes it into every file that carries timber's (set-version.sh,
-# release-commit.sh; timbers-own-github-release-tags-a-release-commit);
-# main's tree names 0.0.0. The tag names that commit, off main's history,
-# so CI reckons with `--unreleased`, whose range starts at the newest tag.
+# git-cliff's template of timber's notes: timber's publish renders the
+# notes of each version of timber under it, from the conventional commits
+# of the landing that version names
+# (a-versions-notes-are-rendered-by-the-version-rules-tool), and
+# `devenv shell -- release-preview` shows the notes since the newest v*
+# tag. It names no output, so timber takes no release commit
+# (a-release-commit-is-an-option-that-writes-only-git-cliffs-outputs), and
+# holds no bump: timber's version rule gives the bump. `tag_pattern` finds
+# the newest tag for the preview.
 
 [changelog]
 header = ""
@@ -52,8 +53,3 @@ commit_parsers = [
   { message = "^chore", skip = true },
   { message = ".*", skip = true },
 ]
-
-[bump]
-features_always_bump_minor = true
-breaking_always_bump_major = false
-initial_tag = "v0.1.0"

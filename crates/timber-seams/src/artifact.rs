@@ -123,13 +123,46 @@ pub fn artifact_name(ecosystem: &Ecosystem, name: &EcosystemName, version: &Vers
     Name::new(format!("{ARTIFACT}{ecosystem}/{name}@{version}"))
 }
 
+/// What every name of a kept public package by ecosystem, name and
+/// version begins with: a space of its own, apart from the owner's
+/// [`ARTIFACT`] names
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub const UPSTREAM: &str = "upstream/";
+
+/// The store's name for the kept public package `version` of `name` in
+/// `ecosystem`, which the pull-through cache fetched from an upstream:
+/// it points at the package's one artifact, never at an index, and is
+/// spelled from the three alone, so it names no host, no upstream and no
+/// repository
+/// (an-address-a-client-records-names-no-host-and-no-owner,
+/// timber-reads-public-packages-through-a-pull-through-cache).
+pub fn upstream_name(ecosystem: &Ecosystem, name: &EcosystemName, version: &Version) -> Name {
+    Name::new(format!("{UPSTREAM}{ecosystem}/{name}@{version}"))
+}
+
 impl Name {
     /// [`artifact_name`] read back: after [`ARTIFACT`], the ecosystem up
     /// to the first `/`, the version after the last `@` and the name
     /// between; none for a name outside the space or with a part empty
     /// (an-artifacts-name-points-at-its-versions-index).
     pub fn as_artifact(&self) -> Option<(Ecosystem, EcosystemName, Version)> {
-        let rest = self.as_str().strip_prefix(ARTIFACT)?;
+        self.parts_after(ARTIFACT)
+    }
+
+    /// [`upstream_name`] read back as [`Name::as_artifact`] reads an
+    /// artifact's name: after [`UPSTREAM`], the ecosystem up to the first
+    /// `/`, the version after the last `@` and the name between; none for
+    /// a name outside the space or with a part empty. The name points at
+    /// a kept public package's artifact, never at an index
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub fn as_upstream(&self) -> Option<(Ecosystem, EcosystemName, Version)> {
+        self.parts_after(UPSTREAM)
+    }
+
+    /// The ecosystem, name and version of a name of the space `space`
+    /// begins.
+    fn parts_after(&self, space: &str) -> Option<(Ecosystem, EcosystemName, Version)> {
+        let rest = self.as_str().strip_prefix(space)?;
         let (ecosystem, rest) = rest.split_once('/')?;
         let (name, version) = rest.rsplit_once('@')?;
         if ecosystem.is_empty() || name.is_empty() || version.is_empty() {
@@ -143,13 +176,13 @@ impl Name {
     }
 
     /// [`version_name`] read back for a declared component: for a name
-    /// outside the artifact, cache and channel spaces holding a `:`, the
-    /// component before the first `:` and the tag after it; none for any
-    /// other name, the undeclared component's bare tag among them, and
-    /// none where either part is empty.
+    /// outside the artifact, upstream, cache and channel spaces holding a
+    /// `:`, the component before the first `:` and the tag after it; none
+    /// for any other name, the undeclared component's bare tag among them,
+    /// and none where either part is empty.
     pub fn as_version(&self) -> Option<(ComponentName, String)> {
         let text = self.as_str();
-        if [ARTIFACT, "cache/", "channel/"]
+        if [ARTIFACT, UPSTREAM, "cache/", "channel/"]
             .iter()
             .any(|space| text.starts_with(space))
         {
@@ -750,6 +783,27 @@ mod tests {
             prop_assert_eq!(&named, &Some(RepositoryName { owner: owner.clone(), name: name.clone() }), "{}", url);
             prop_assert_eq!(named.unwrap().path(), format!("/{owner}/{name}"));
         }
+    }
+
+    #[test]
+    fn an_upstream_name_reads_back() {
+        let parts = (
+            Ecosystem::new("npm"),
+            EcosystemName::new("@types/node"),
+            Version::new("20.1.0"),
+        );
+        let name = upstream_name(&parts.0, &parts.1, &parts.2);
+        assert_eq!(name.as_str(), "upstream/npm/@types/node@20.1.0");
+        assert_eq!(name.as_upstream(), Some(parts));
+    }
+
+    #[test]
+    fn an_upstream_name_is_no_artifacts_and_no_versions() {
+        assert_eq!(Name::new("artifact/npm/left-pad@1.3.0").as_upstream(), None);
+        let upstream = Name::new("upstream/npm/left-pad@1.3.0");
+        assert_eq!(upstream.as_artifact(), None);
+        assert_eq!(upstream.as_version(), None);
+        assert_eq!(Name::new("upstream/npm/left-pad@1:2").as_version(), None);
     }
 
     #[test]

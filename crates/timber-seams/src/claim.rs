@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::domain::KeyLine;
-use crate::{canonical, BuildId, Digest, Revision};
+use crate::{
+    canonical, BuildId, Checksum, Digest, Ecosystem, EcosystemName, Revision, Upstream, Version,
+};
 
 /// The payload type of an envelope holding an in-toto statement.
 pub const IN_TOTO: &str = "application/vnd.in-toto+json";
@@ -80,10 +82,23 @@ pub enum ClaimKind {
     /// timber's own form until the catalogued kinds move
     /// (every-claim-takes-the-catalogued-kind-that-carries-it).
     Link,
+    /// A member's signature over a landed revision's policy, about the
+    /// policy file's digest: a change of who signs a person's move counts
+    /// once an approver of the counted policy signs it, in timber's own
+    /// form since the public catalogue holds no kind for it
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it,
+    /// timber-signs-under-the-public-catalogue-of-claim-kinds).
+    PolicyChange,
+    /// The host fetched a public package from an upstream and kept it,
+    /// about the kept artifact's digest: where and when it came from, in
+    /// timber's own form since the public catalogue holds no kind for it
+    /// (timber-reads-public-packages-through-a-pull-through-cache,
+    /// timber-signs-under-the-public-catalogue-of-claim-kinds).
+    Fetch,
 }
 
 impl ClaimKind {
-    const ALL: [ClaimKind; 11] = [
+    const ALL: [ClaimKind; 13] = [
         ClaimKind::Provenance,
         ClaimKind::Verdict,
         ClaimKind::Test,
@@ -95,6 +110,8 @@ impl ClaimKind {
         ClaimKind::LayoutPolicy,
         ClaimKind::Report,
         ClaimKind::Link,
+        ClaimKind::PolicyChange,
+        ClaimKind::Fetch,
     ];
 
     pub fn name(self) -> &'static str {
@@ -110,6 +127,8 @@ impl ClaimKind {
             ClaimKind::LayoutPolicy => "layout_policy",
             ClaimKind::Report => "report",
             ClaimKind::Link => "link",
+            ClaimKind::PolicyChange => "policy_change",
+            ClaimKind::Fetch => "fetch",
         }
     }
 
@@ -159,12 +178,25 @@ struct Subject {
     digest: BTreeMap<String, String>,
 }
 
+/// A claim's predicate: its revision, written as none where the claim
+/// names none, as a fetch's does, so every claim that names one keeps
+/// its bytes; its build where it has one; and its body.
 #[derive(Serialize, Deserialize)]
 struct Predicate {
+    #[serde(default = "no_revision", skip_serializing_if = "names_none")]
     revision: Revision,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     build: Option<BuildId>,
     body: Value,
+}
+
+/// The revision of a claim that names none.
+fn no_revision() -> Revision {
+    Revision::new("")
+}
+
+fn names_none(revision: &Revision) -> bool {
+    revision.as_str().is_empty()
 }
 
 impl Claim {
@@ -276,6 +308,176 @@ impl Link {
             revision: claim.revision.clone(),
             verdicts: body.landing.verdicts,
         })
+    }
+}
+
+/// A fetch's body: the public package fetched, by its ecosystem, name
+/// and version; the upstream as the host binds it; the address its bytes
+/// were read from; the checksum the upstream gave for them; and the
+/// moment of the fetch, the asker's clock in seconds since the Unix epoch
+/// (timber-reads-public-packages-through-a-pull-through-cache). Its claim
+/// is about the kept artifact's digest and names no revision and no build
+/// identity: nothing was built, and no landing made it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FetchBody {
+    pub ecosystem: Ecosystem,
+    pub name: EcosystemName,
+    pub version: Version,
+    pub upstream: Upstream,
+    pub address: String,
+    pub checksum: Checksum,
+    pub fetched_at: u64,
+}
+
+impl FetchBody {
+    /// The claim about `artifact`, the kept artifact's digest, of the kind
+    /// `fetch`, naming no revision and no build identity, whose body is
+    /// this one.
+    pub fn claim(&self, artifact: Digest) -> Claim {
+        Claim {
+            subject: artifact,
+            kind: ClaimKind::Fetch,
+            revision: no_revision(),
+            build: None,
+            body: serde_json::to_value(self).expect("a fetch is plain data"),
+        }
+    }
+
+    /// The body `claim` holds, or `None` for a claim of another kind, one
+    /// whose body is not a fetch's, or one naming a revision or a build.
+    pub fn of(claim: &Claim) -> Option<FetchBody> {
+        if claim.kind != ClaimKind::Fetch || claim.build.is_some() || !names_none(&claim.revision) {
+            return None;
+        }
+        serde_json::from_value(claim.body.clone()).ok()
+    }
+}
+
+/// What a test came to, in in-toto Test Result's words: `PASSED`,
+/// `WARNED` or `FAILED`, as written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TestOutcome {
+    Passed,
+    Warned,
+    Failed,
+}
+
+/// A test claim's body, in timber's own form with in-toto Test Result's
+/// words for its result, until timber's claims move to the catalogued
+/// kinds (timbers-claims-move-to-the-catalogued-kinds): what the test
+/// came to, the suite it ran where it names one, and the installation it
+/// ran on where it names one, each left out where none
+/// (stable-moves-once-every-requirement-of-its-policy-holds). A test
+/// passed only at `PASSED`: a suite that warned is one a person reads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TestResult {
+    pub result: TestOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suite: Option<crate::Suite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installation: Option<crate::InstallationName>,
+}
+
+impl TestResult {
+    /// The claim about `subject`, of the kind `test`, made for `revision`
+    /// and for `build` where it has one, whose body is this result
+    /// (every-claim-names-its-revision-and-its-build).
+    pub fn claim(&self, subject: Digest, revision: Revision, build: Option<BuildId>) -> Claim {
+        Claim {
+            subject,
+            kind: ClaimKind::Test,
+            revision,
+            build,
+            body: serde_json::to_value(self).expect("a test's result is plain data"),
+        }
+    }
+
+    /// The result `claim` holds, or `None` for a claim of another kind or
+    /// one whose body is not a test's, which reads as no test's.
+    pub fn of(claim: &Claim) -> Option<TestResult> {
+        if claim.kind != ClaimKind::Test {
+            return None;
+        }
+        serde_json::from_value(claim.body.clone()).ok()
+    }
+
+    /// Whether the test passed: at `PASSED` alone.
+    pub fn passed(&self) -> bool {
+        self.result == TestOutcome::Passed
+    }
+}
+
+/// A root file a policy names: the name the policy gives the root, the
+/// path of its file in the revision's tree, and the digest of that file's
+/// bytes (another-systems-root-counts-only-where-the-policy-names-it).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct RootFile {
+    pub name: String,
+    pub path: String,
+    pub digest: Digest,
+}
+
+/// The digests a signature over a policy is about: the policy file's,
+/// and each root file's with its name and path, in order by name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyDigests {
+    pub policy: Digest,
+    pub roots: Vec<RootFile>,
+}
+
+impl fmt::Display for PolicyDigests {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the policy {}", self.policy)?;
+        if self.roots.is_empty() {
+            return f.write_str(" and no root");
+        }
+        for root in &self.roots {
+            write!(
+                f,
+                ", the root {} at {} {}",
+                root.name, root.path, root.digest
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// The body of a member's signature over a policy: each root file the
+/// policy names, in order by name. Its claim is about the policy file's
+/// digest at a landed revision and names no moment and no channel, so one
+/// policy at one revision gives one payload, and one signature counts for
+/// each channel whose counted approvers include its signer
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyChange {
+    pub roots: Vec<RootFile>,
+}
+
+impl PolicyChange {
+    /// The claim about `policy`, the policy file's digest at `revision`,
+    /// of the kind `policy_change`, with no build identity, whose body
+    /// names each root file (every-claim-names-its-revision-and-its-build).
+    pub fn claim(&self, policy: Digest, revision: Revision) -> Claim {
+        Claim {
+            subject: policy,
+            kind: ClaimKind::PolicyChange,
+            revision,
+            build: None,
+            body: serde_json::to_value(self).expect("a policy change is plain data"),
+        }
+    }
+
+    /// The body `claim` holds, or `None` for a claim of another kind, one
+    /// whose body is not a policy change's, or one naming a build.
+    pub fn of(claim: &Claim) -> Option<PolicyChange> {
+        if claim.kind != ClaimKind::PolicyChange || claim.build.is_some() {
+            return None;
+        }
+        serde_json::from_value(claim.body.clone()).ok()
     }
 }
 
@@ -393,6 +595,21 @@ pub struct ListedMachine {
     pub name: String,
     pub id: Digest,
     pub key: KeyLine,
+}
+
+impl NamedSigner {
+    /// The member id the root's certificate authority certifies for a
+    /// member, the text of its listing before `@` and its root's name, so
+    /// `mbr_7Q2@acme` under `acme` is `mbr_7Q2`; none for a signer listed
+    /// under no root, a key's or a workflow identity's.
+    pub fn member_id(&self) -> Option<MemberId> {
+        let root = self.root.as_ref()?;
+        let member = self
+            .verified_by
+            .strip_suffix(&format!("@{}", root.name))
+            .unwrap_or(&self.verified_by);
+        Some(MemberId::new(member))
+    }
 }
 
 /// A trusted root a policy names, by the name the policy gives it and its
@@ -559,6 +776,34 @@ mod tests {
             prop_assert_eq!(found, envelope);
         }
 
+        /// Every test's body reads back from its claim's envelope as made,
+        /// naming its suite and installation only where it has them, and
+        /// passed at `PASSED` alone; read from a claim of another kind it
+        /// is none (timbers-claims-move-to-the-catalogued-kinds).
+        #[test]
+        fn every_tests_body_reads_back_from_its_claim(
+            result in arbitrary::test_result(),
+            subject in arbitrary::digest(),
+            revision in arbitrary::revision(),
+            build in proptest::option::of(arbitrary::build()),
+            other in arbitrary::kind(),
+        ) {
+            let made = result.claim(subject, revision, build);
+            prop_assert_eq!(made.kind, ClaimKind::Test);
+            prop_assert_eq!(made.body.get("suite").is_none(), result.suite.is_none());
+            prop_assert_eq!(
+                made.body.get("installation").is_none(),
+                result.installation.is_none()
+            );
+            let back = Claim::from_envelope(&sealed(&made, "runner")).unwrap();
+            prop_assert_eq!(TestResult::of(&back), Some(result.clone()));
+            prop_assert_eq!(result.passed(), result.result == TestOutcome::Passed);
+            if other != ClaimKind::Test {
+                prop_assert_eq!(TestResult::of(&Claim { kind: other, ..back }), None);
+            }
+            crate::round_trip(result);
+        }
+
         /// A listing reads back with its root byte for byte, and one with
         /// no root, a key's or a workflow identity's, writes no `root`, so
         /// it keeps the bytes it had before members were listed (143); one
@@ -639,6 +884,209 @@ mod tests {
             String::from_utf8(canonical(&listing)).unwrap(),
             r#"{"id":"host","verified_by":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHost","kinds":["report","provenance"],"checks":["cli:test"]}"#
         );
+    }
+
+    fn acme() -> PolicyChange {
+        PolicyChange {
+            roots: vec![RootFile {
+                name: "acme".into(),
+                path: ".config/timber/roots/acme.json".into(),
+                digest: Digest::of(b"acme's root"),
+            }],
+        }
+    }
+
+    /// A member's signature over a policy is written under timber's
+    /// predicate type for `policy_change`, about the policy file's digest
+    /// at its revision, naming each root file, and reads back the same
+    /// claim; read as a promotion it is none
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn a_signed_policy_is_written_and_read_back_as_its_own_kind() {
+        let policy = Digest::of(b"[signers.chuck]");
+        let made = acme().claim(policy.clone(), Revision::new("4f2a9c1"));
+        let statement: Value = serde_json::from_slice(&made.payload()).unwrap();
+        assert_eq!(
+            statement["predicateType"],
+            "https://agentplot.github.io/timber/claim/policy_change/v1"
+        );
+        assert_eq!(
+            statement["subject"],
+            json!([{"digest": {"sha256": policy.hex()}}])
+        );
+        assert_eq!(statement["predicate"]["revision"], "4f2a9c1");
+        assert_eq!(
+            statement["predicate"]["body"],
+            json!({"roots": [{
+                "name": "acme",
+                "path": ".config/timber/roots/acme.json",
+                "digest": Digest::of(b"acme's root").to_string(),
+            }]})
+        );
+        assert!(statement["predicate"].get("build").is_none());
+
+        let back = Claim::from_envelope(&sealed(&made, "chuck")).unwrap();
+        assert_eq!(back, made);
+        assert_eq!(PolicyChange::of(&back), Some(acme()));
+        assert_eq!(
+            made.payload(),
+            acme().claim(policy, Revision::new("4f2a9c1")).payload()
+        );
+        assert_eq!(crate::Promotion::of(&back), None, "no promotion");
+        assert_eq!(
+            PolicyChange::of(&Claim {
+                kind: ClaimKind::Promotion,
+                ..back.clone()
+            }),
+            None
+        );
+        assert_eq!(
+            PolicyChange::of(&Claim {
+                build: Some(BuildId::new("b7e1")),
+                ..back
+            }),
+            None
+        );
+        crate::round_trip(acme());
+    }
+
+    /// A fetch's claim is written under timber's predicate type for
+    /// `fetch`, about the kept artifact's digest, naming no revision and
+    /// no build identity, and reads back from its signed envelope as the
+    /// same claim with its body as made
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    #[test]
+    fn a_fetch_claim_round_trips_through_its_envelope() {
+        let artifact = Digest::of(b"left-pad-1.3.0.tgz");
+        let body = FetchBody {
+            ecosystem: Ecosystem::new("npm"),
+            name: EcosystemName::new("left-pad"),
+            version: Version::new("1.3.0"),
+            upstream: Upstream::new("https://registry.npmjs.org"),
+            address: "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz".into(),
+            checksum: Checksum::Sha512("ab".repeat(64)),
+            fetched_at: 1_765_700_000,
+        };
+        let made = body.claim(artifact.clone());
+        let statement: Value = serde_json::from_slice(&made.payload()).unwrap();
+        assert_eq!(
+            statement["predicateType"],
+            "https://agentplot.github.io/timber/claim/fetch/v1"
+        );
+        assert_eq!(
+            statement["subject"],
+            json!([{"digest": {"sha256": artifact.hex()}}])
+        );
+        assert!(statement["predicate"].get("revision").is_none());
+        assert!(statement["predicate"].get("build").is_none());
+        assert_eq!(
+            statement["predicate"]["body"]["checksum"],
+            json!({"sha512": "ab".repeat(64)})
+        );
+
+        let back = Claim::from_envelope(&sealed(&made, "box")).unwrap();
+        assert_eq!(back, made);
+        assert_eq!(back.kind, ClaimKind::Fetch);
+        assert_eq!(back.subject, artifact);
+        assert_eq!(back.build, None);
+        assert_eq!(FetchBody::of(&back), Some(body.clone()));
+        assert_eq!(
+            FetchBody::of(&Claim {
+                revision: Revision::new("4f2a9c1"),
+                ..back.clone()
+            }),
+            None
+        );
+        assert_eq!(
+            FetchBody::of(&Claim {
+                kind: ClaimKind::Provenance,
+                ..back
+            }),
+            None
+        );
+        crate::round_trip(body);
+    }
+
+    fn tested(body: Value) -> Claim {
+        Claim {
+            kind: ClaimKind::Test,
+            body,
+            ..claim(Some("b7e1"))
+        }
+    }
+
+    /// A passed test naming the suite `e2e` and the installation
+    /// `staging` reads back the same and passed, in in-toto Test Result's
+    /// words (timbers-claims-move-to-the-catalogued-kinds).
+    #[test]
+    fn a_passed_test_reads_back_and_passed() {
+        let e2e = TestResult {
+            result: TestOutcome::Passed,
+            suite: Some(crate::Suite::new("e2e")),
+            installation: Some(crate::InstallationName::new("staging")),
+        };
+        let made = e2e.claim(Digest::of(b"index"), Revision::new("4f2a9c1"), None);
+        assert_eq!(
+            made.body,
+            json!({ "result": "PASSED", "suite": "e2e", "installation": "staging" })
+        );
+        let back = Claim::from_envelope(&sealed(&made, "runner")).unwrap();
+        assert_eq!(TestResult::of(&back), Some(e2e.clone()));
+        assert!(TestResult::of(&back).unwrap().passed());
+        crate::round_trip(e2e);
+    }
+
+    /// A test that warned or failed did not pass.
+    #[test]
+    fn a_test_that_warned_or_failed_did_not_pass() {
+        for (word, outcome) in [
+            ("WARNED", TestOutcome::Warned),
+            ("FAILED", TestOutcome::Failed),
+        ] {
+            let read = TestResult::of(&tested(json!({ "result": word }))).unwrap();
+            assert_eq!(read.result, outcome);
+            assert_eq!((read.suite, read.installation), (None, None));
+            assert!(!TestResult::of(&tested(json!({ "result": word })))
+                .unwrap()
+                .passed());
+        }
+    }
+
+    /// A test claim's body of another form reads as no test's, so the
+    /// test did not pass.
+    #[test]
+    fn a_body_of_another_form_reads_as_no_tests() {
+        for body in [
+            json!({ "says": "ok" }),
+            json!({}),
+            json!({ "result": "passed" }),
+            json!({ "result": "PASSED", "says": "ok" }),
+        ] {
+            assert_eq!(TestResult::of(&tested(body.clone())), None, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_members_id_is_its_listing_before_its_root() {
+        let member = NamedSigner {
+            id: SignerId::new("chuck"),
+            verified_by: "mbr_7Q2@acme".into(),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root: Some(Root {
+                name: "acme".into(),
+                bytes: b"{}".to_vec(),
+            }),
+            machines: None,
+        };
+        assert_eq!(member.member_id(), Some(MemberId::new("mbr_7Q2")));
+        let host = NamedSigner {
+            id: SignerId::new("host"),
+            verified_by: "ssh-ed25519 AAAAC3Nza".into(),
+            root: None,
+            ..member
+        };
+        assert_eq!(host.member_id(), None);
     }
 
     #[test]

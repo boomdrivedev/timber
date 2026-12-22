@@ -114,10 +114,10 @@ fn promote(host: &Host, at: &Path, policy: &Revision, channel: &str, versions: &
 fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &[Moved]) {
     let channel = ChannelId::new(None, ChannelName::new(channel));
     let binding = host.bind(at).expect("the host binds");
-    let ledger = &binding.seams.ledger;
+    let drive_store = &binding.seams.drive_store;
     let ci = FakeSigner::new();
     ci.hold(&SignerId::new("ci"));
-    let mut head = timber_core::channel(ledger.as_ref(), &channel).unwrap();
+    let mut head = timber_core::channel(drive_store.as_ref(), &channel).unwrap();
     for (n, to) in moves.iter().enumerate() {
         let (from, predecessor) = match &head {
             timber_core::Channel::At { head, chain, .. } => {
@@ -145,10 +145,10 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
         let envelope = ci
             .sign(&promotion.claim(policy.clone()), &SignerId::new("ci"))
             .unwrap();
-        ledger
+        drive_store
             .append(&channel, &envelope, predecessor.as_ref())
             .unwrap();
-        head = timber_core::channel(ledger.as_ref(), &channel).unwrap();
+        head = timber_core::channel(drive_store.as_ref(), &channel).unwrap();
     }
 }
 
@@ -340,14 +340,14 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
         &host,
         &widget(),
         &at,
-        &timber::profiles::ledger::drive::open::local(),
+        &timber::profiles::drive_store::drive::open::local(),
     )
     .unwrap();
     name(
         &host,
         &gadget(),
         &second.repo.path,
-        &timber::profiles::ledger::drive::open::local(),
+        &timber::profiles::drive_store::drive::open::local(),
     )
     .unwrap();
     promote(&host, &at, &policy, "beta", &["0.1.0", "0.2.0"]);
@@ -435,7 +435,7 @@ fn key_in(dir: &Path, name: &str) -> (PrivateKey, PathBuf) {
 
 /// The deployer's report of `installation`, which follows `channel`,
 /// running `to`, tagged at `revision`, signed by its key at `key`,
-/// recorded through the keeper `host` binds in the checkout at `at` and
+/// recorded through the drive store `host` binds in the checkout at `at` and
 /// attached to `to`'s index in `layout`, as an apply makes it.
 fn reported(
     (host, at): (&Host, &Path),
@@ -461,7 +461,7 @@ fn reported(
     let binding = host.bind(at).expect("the host binds");
     binding
         .seams
-        .ledger
+        .drive_store
         .record(&timber_seams::Record::Report(
             timber_seams::InstallationReport {
                 installation: report.installation.clone(),
@@ -471,7 +471,7 @@ fn reported(
                 envelope: envelope.clone(),
             },
         ))
-        .expect("the keeper records the report");
+        .expect("the drive store records the report");
     layout.attach(&to.index, &envelope).unwrap();
 }
 
@@ -493,19 +493,13 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
     let (deployer, deployer_key) = key_in(&scratch.path(), "deployer.key");
     let repo = &scratch.repo;
     repo.write(
-        ".config/timber/roots/acme.json",
-        sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
-    );
-    repo.write(
         POLICY_FILE,
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
              [signers.deployer]\nssh = \"{}\"\nkinds = [\"report\"]\n\n\
-             [roots.acme]\ntrusted_root = \".config/timber/roots/acme.json\"\n\n\
-             [signers.ops]\npasskey = \"mbr_ops@acme\"\nkinds = [\"promotion\"]\n\n\
              [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n\n\
              [installations.srv]\nchannel = \"beta\"\n\n\
-             [installations.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"ops\"]\n\n\
+             [installations.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"@ops\"]\n\n\
              [installations.db]\nchannel = \"beta\"\n",
             deployer.public_key().to_openssh().unwrap(),
         ),
@@ -521,7 +515,7 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
         &host,
         &gizmo(),
         &at,
-        &timber::profiles::ledger::drive::open::local(),
+        &timber::profiles::drive_store::drive::open::local(),
     )
     .unwrap();
 

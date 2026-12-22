@@ -11,6 +11,15 @@
 //! page's own language would be a copy that drifts.
 
 pub mod crypto;
+// timber's store's events, as `weir schema gen
+// "$TIMBER_PUBLISHED_SCHEMAS/stores/timber" --rust
+// crates/timber-verify/src/events` writes them, here as in Boom's judge so
+// that the store writes and the check reads each event by the one
+// definition (weir-generates-timbers-store-events-into-the-check-of-a-drives-export).
+// cli:schema-generated checks them byte for byte, so neither rustfmt nor a
+// person edits them.
+#[rustfmt::skip]
+pub mod events;
 pub mod export;
 pub mod module;
 pub mod profiles;

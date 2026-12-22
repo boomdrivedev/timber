@@ -205,6 +205,14 @@ pub fn signer(
             "[signers.{name}] names acceptance among its kinds, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
         ));
     }
+    // No kind lets a signer sign a change of the policy: a member signs
+    // one as an approver of the counted policy
+    // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    if kinds.contains(&ClaimKind::PolicyChange) {
+        return Err(format!(
+            "[signers.{name}] names policy_change among its kinds, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
+        ));
+    }
     Ok(NamedSigner {
         id: SignerId::new(name),
         verified_by: verified_by.to_string(),

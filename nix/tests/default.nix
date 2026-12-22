@@ -37,6 +37,7 @@ in
     ./darwin.nix
     ./nixos.nix
     ./verify-wasm.nix
+    ./version.nix
     ./package.nix
   ];
 }

@@ -1,0 +1,13 @@
+# require on site, which follows stable and makes no channel: stable names
+# what a move into it requires.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.qa]
+ssh = "ssh-ed25519 QQQQ"
+kinds = ["review"]
+
+[installations.site]
+channel = "stable"
+require = [{ kind = "review", signers = ["qa"] }]

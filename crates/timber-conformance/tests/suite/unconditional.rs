@@ -3,8 +3,8 @@
 //! behind, so a move from the place a name was at before its last move
 //! goes through. Declaring its names conditional it fails the group's
 //! refusal of a move from where the name is not, as ECR did; declaring
-//! them not, the group repairs the name from the ledger in that refusal's
-//! stead, and it keeps the group
+//! them not, the group repairs the name from the promotion chain in that
+//! refusal's stead, and it keeps the group
 //! (a-store-profile-declares-whether-its-names-take-a-condition).
 
 use std::cell::RefCell;
@@ -147,7 +147,7 @@ fn declaring_its_names_conditional_it_fails_the_refusal_of_a_move_from_a_place_l
     assert_eq!(failed, ["a name moved from where it is not"], "{report}");
     assert_eq!(
         not_applicable(&report),
-        ["a name moved from a stale place, repaired from the ledger"],
+        ["a name moved from a stale place, repaired from the promotion chain"],
         "{report}"
     );
     let text = report.to_string();
@@ -158,7 +158,7 @@ fn declaring_its_names_conditional_it_fails_the_refusal_of_a_move_from_a_place_l
 }
 
 #[test]
-fn declaring_them_not_conditional_the_group_repairs_from_the_ledger_in_its_stead() {
+fn declaring_them_not_conditional_the_group_repairs_from_the_promotion_chain_in_its_stead() {
     let report = report(false);
     report.assert();
     assert_eq!(

@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
-    Digest, InstallationName, Moved, Outcome, OutputName, PromotionPolicy, Ran, RepositoryName,
-    RequiredClaim, Revision, SignerId,
+    ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check, ClaimKind,
+    ComponentName, Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests,
+    PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -105,7 +105,7 @@ pub struct Refusal {
     pub source: Source,
     pub why: Why,
     pub said: Option<String>,
-    /// The keeper's words where it could not record the refusal, beside
+    /// The drive store's words where it could not record the refusal, beside
     /// the refusal as it is (timbers-records-are-events-of-its-store-for-each-drive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unrecorded: Option<String>,
@@ -237,7 +237,7 @@ pub enum Seam {
     Policy,
     Projection,
     Target,
-    Ledger,
+    DriveStore,
     /// The trust domain's ledger, beside the eight, which the core reaches
     /// through [`crate::domain::Ledger`]
     /// (each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
@@ -263,8 +263,13 @@ pub enum Why {
     /// where it is, `None` when it names nothing.
     NameAt { at: Option<Digest> },
     /// The predecessor given is not the head of the channel's chain;
-    /// `head` is the claim at the head, `None` when the chain is empty.
-    NotHead { head: Option<Digest> },
+    /// `head` is the claim at the head, `None` when the chain is empty,
+    /// and `promotion` the digest of the envelope the append was given
+    /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
+    NotHead {
+        head: Option<Digest>,
+        promotion: Digest,
+    },
     /// The build could not make these outputs.
     Unmade { outputs: Vec<OutputName> },
     /// None of the signers checked made the attestation.
@@ -315,6 +320,14 @@ pub enum Why {
         revision: Revision,
         other: Revision,
     },
+    /// The tag `name`, which a landing leaves its component unchanged
+    /// since, names `revision`, and the store holds no version of that
+    /// name: the publish at `revision` stopped after its claim. The
+    /// landing makes no version, and the name is never claimed again at
+    /// another revision
+    /// (a-components-paths-hold-every-file-its-release-is-built-from,
+    /// a-gate-check-fails-what-it-cannot-read).
+    Unpublished { name: String, revision: Revision },
     /// `output` came from `build`, whose outcome, by the build or by
     /// the landing's verdicts naming it, is `outcome`
     /// (every-outputs-outcome-is-read-before-anything-is-offered).
@@ -323,13 +336,15 @@ pub enum Why {
         build: BuildId,
         outcome: Outcome,
     },
-    /// `output` came from `build`, which none of the landing's verdicts
-    /// names; `carried` is every build identity they name
-    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
-    Unnamed {
+    /// No verdict of the landing is of the check that makes `output`:
+    /// `task` the check the policy names for it, none where it names none,
+    /// and `checks` every check the verdicts are of
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+    /// a-publish-with-verdicts-asks-the-build-seam-for-nothing).
+    Unchecked {
         output: OutputName,
-        build: BuildId,
-        carried: Vec<BuildId>,
+        task: Option<BuildTask>,
+        checks: Vec<Check>,
     },
     /// `component` declares `output` and names no projection to pack
     /// it.
@@ -355,15 +370,27 @@ pub enum Why {
     /// question named none of them
     /// (a-version-belongs-to-a-declared-component).
     WhichComponent { declared: Vec<ComponentName> },
-    /// No attestation of `kind`, for a verdict of `check` and for a report
-    /// of `installation`, counts under the policy, which lets `signers`
-    /// make it (absent-refused-and-unreadable-are-three-answers).
+    /// No attestation of `kind`, for a verdict of `check`, for a test of
+    /// `suite` and for a test or a report of `installation`, counts under
+    /// the policy, which lets `signers` make it; for a soak, a report
+    /// naming `soak_time`, `ran` the seconds its installation has run the
+    /// version or a later one, none where no report started it, as a wait
+    /// names them (absent-refused-and-unreadable-are-three-answers, 57,
+    /// a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
+    /// Each of `installation`, `suite`, `soak_time` and `ran` is left out
+    /// of its JSON where none.
     Wanting {
         kind: ClaimKind,
         check: Option<Check>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         installation: Option<InstallationName>,
         signers: Vec<SignerId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        suite: Option<Suite>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        soak_time: Option<SoakTime>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ran: Option<u64>,
     },
     /// `channel`, with its component
     /// (a-channel-is-its-component-and-its-name), is at `at`, its
@@ -381,12 +408,19 @@ pub enum Why {
         channel: ChannelId,
         bound_to: ChannelId,
     },
-    /// `asker` asked for `channel` to move, and the channel's policy
-    /// lets only `approvers` ask (offering-is-never-trusting).
+    /// `asker` asked for `channel` to move, and the channel's counted
+    /// policy lets only `approvers` ask (offering-is-never-trusting);
+    /// where `asker` is an approver of the landed head's policy alone,
+    /// `waits` names the head, whose change of the approvers waits for
+    /// one of them to sign it. A refusal that names none writes none, so
+    /// one recorded before reads back as it was
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     NotApprover {
         channel: ChannelId,
         asker: SignerId,
         approvers: Vec<SignerId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waits: Option<Revision>,
     },
     /// `signer` signed the policy's move of `channel`, and the channel's
     /// policy names only `promoters` as the signers that may sign it
@@ -522,12 +556,59 @@ pub enum Why {
     /// no approver and lets no member claim a promotion
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
     NoMember { channel: ChannelId },
+    /// No member may sign a person's move of `channel`: its approvers are
+    /// `teams`, teams of the account whose members timber does not read,
+    /// so none of their members counts
+    /// (a-gate-counts-an-approval-only-from-its-teams).
+    NoTeamMember {
+        channel: ChannelId,
+        teams: Vec<Team>,
+    },
+    /// A signed policy given to be recorded holds a claim of `kind`, and a
+    /// signed policy is of the kind `policy_change`
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    NotAPolicyChange { kind: ClaimKind },
+    /// A signed policy names `names` at `revision`, and the policy and its
+    /// roots at that revision are `is`
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    SignedOther {
+        revision: Revision,
+        names: PolicyDigests,
+        is: PolicyDigests,
+    },
+    /// `signer`'s signed policy would move no channel's counted policy, or
+    /// is over a revision before one that counted as it landed for a
+    /// channel it would move: each channel in `waiting` waits on a change
+    /// that the counted
+    /// approvers it names may sign, and no change waits where it is empty
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    CountsForNoChannel {
+        signer: SignerId,
+        waiting: Vec<Waiting>,
+    },
+    /// The account of the drive `drive` names no registry, so nothing of
+    /// the drive is written to any
+    /// (timber-binds-the-registry-of-the-checkouts-drive).
+    NoRegistry { drive: String },
+    /// The store `store`, as a version's record names it, serves no
+    /// `index`, which the record names
+    /// (a-published-version-stays-where-it-was-published).
+    Unserved { store: String, index: Digest },
     /// The head an append of the trust domain's ledger was given is not
     /// the ledger's head; `head` is its head, `None` where it holds no
     /// entry (each-principals-key-events-form-their-own-chain).
     NotLedgersHead { head: Option<crate::domain::Head> },
     /// A refusal that names nothing beyond the source's own words.
     Said,
+}
+
+/// A channel whose change of approvers waits, and the counted approvers
+/// who may sign it
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    pub channel: ChannelId,
+    pub may_sign: Vec<SignerId>,
 }
 
 /// Why an artifact's build record is wanting
@@ -573,7 +654,7 @@ impl fmt::Display for Seam {
             Seam::Policy => "policy",
             Seam::Projection => "projection",
             Seam::Target => "target",
-            Seam::Ledger => "ledger",
+            Seam::DriveStore => "drive store",
             Seam::Domain => "trust domain's ledger",
             Seam::History => "history",
             Seam::Host => "host",
@@ -584,6 +665,54 @@ impl fmt::Display for Seam {
 impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "the {} ({})", self.seam, self.profile)
+    }
+}
+
+/// A channel the policy's move judged and left where it is, since the
+/// version it judged wants a requirement that may yet hold: the version
+/// and the index it resolved to, the first claim in the policy's order it
+/// wants, and, for a soak, the seconds its installation has run the
+/// version or a later one since the soak's start, none where no report
+/// started it. Nothing is signed, appended or recorded for it, and its
+/// words say what it waits for (57,
+/// stable-moves-once-every-requirement-of-its-policy-holds).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waits {
+    pub version: crate::Version,
+    pub index: Digest,
+    pub wanting: RequiredClaim,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<u64>,
+}
+
+impl fmt::Display for Waits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "waits for {} ({}): {}",
+            self.version,
+            self.index,
+            self.wanting.words()
+        )?;
+        if self.wanting.soak_time.is_some() {
+            match self.ran {
+                Some(ran) => write!(f, ", which ran {}", time_run(ran))?,
+                None => f.write_str(", which no report started")?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A time run, in whole hours and minutes, as a soak time is written:
+/// `20h`, `20h 30m` or `45m`, and seconds under a minute.
+pub fn time_run(seconds: u64) -> String {
+    let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
+    match (hours, minutes) {
+        (0, 0) => format!("{seconds}s"),
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
     }
 }
 
@@ -613,10 +742,21 @@ impl fmt::Display for Why {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Why::NameAt { at } => write!(f, "the name is at {}", or_nothing(at)),
-            Why::NotHead { head: None } => write!(f, "the chain is empty, so nothing is its head"),
-            Why::NotHead { head: Some(head) } => {
-                write!(f, "the predecessor is not the head, which is {head}")
-            }
+            Why::NotHead {
+                head: None,
+                promotion,
+            } => write!(
+                f,
+                "the chain is empty, so nothing is its head, and the promotion {promotion} \
+                 names a predecessor"
+            ),
+            Why::NotHead {
+                head: Some(head),
+                promotion,
+            } => write!(
+                f,
+                "the promotion {promotion} is not after the head, which is {head}"
+            ),
             Why::Unmade { outputs } => write!(f, "the build could not make {}", list(outputs)),
             Why::NoNamedSigner { checked } => {
                 write!(
@@ -664,6 +804,10 @@ impl fmt::Display for Why {
                 revision,
                 other,
             } => write!(f, "{name} is held by {other}, not by {revision}"),
+            Why::Unpublished { name, revision } => write!(
+                f,
+                "{name} names {revision}, and the store holds no version {name}; publish {revision} again to finish it"
+            ),
             Why::NotPassed {
                 output,
                 build,
@@ -673,14 +817,23 @@ impl fmt::Display for Why {
                 "{output} came from build {build}, whose outcome is {}",
                 outcome_name(*outcome)
             ),
-            Why::Unnamed {
+            Why::Unchecked {
                 output,
-                build,
-                carried,
+                task: Some(task),
+                checks,
             } => write!(
                 f,
-                "{output} came from build {build}, which no verdict names; the verdicts name {}",
-                list(carried)
+                "{output}'s task {task} is the check of no verdict; the verdicts are of {}",
+                list(checks)
+            ),
+            Why::Unchecked {
+                output,
+                task: None,
+                checks,
+            } => write!(
+                f,
+                "the policy names no task for {output}, so no verdict is of it; the verdicts are of {}",
+                list(checks)
             ),
             Why::NoProjection { component, output } => {
                 write!(f, "{component} names no projection for {output}")
@@ -712,13 +865,36 @@ impl fmt::Display for Why {
                 check,
                 installation,
                 signers,
+                suite,
+                soak_time,
+                ran,
             } => {
+                if let Some(soak_time) = soak_time {
+                    f.write_str("the soak")?;
+                    if let Some(installation) = installation {
+                        write!(f, " of {installation}")?;
+                    }
+                    write!(f, " for {soak_time} has not held")?;
+                    match ran {
+                        Some(ran) => write!(f, ", which ran {}", time_run(*ran))?,
+                        None => f.write_str(", which no report started")?,
+                    }
+                    return write!(
+                        f,
+                        "; the policy lets {} make its report",
+                        list(signers)
+                    );
+                }
                 write!(f, "no {kind}")?;
                 if let Some(check) = check {
                     write!(f, " of {check}")?;
                 }
+                if let Some(suite) = suite {
+                    write!(f, " of {suite}")?;
+                }
                 if let Some(installation) = installation {
-                    write!(f, " of {installation}")?;
+                    let word = if *kind == ClaimKind::Test { "on" } else { "of" };
+                    write!(f, " {word} {installation}")?;
                 }
                 write!(
                     f,
@@ -739,11 +915,21 @@ impl fmt::Display for Why {
                 channel,
                 asker,
                 approvers,
-            } => write!(
-                f,
-                "{asker} may not ask for {channel}; ask one of {}: a person's move is signed by a member",
-                list(approvers)
-            ),
+                waits,
+            } => {
+                write!(
+                    f,
+                    "{asker} may not ask for {channel}; ask one of {}: a person's move is signed by a member",
+                    list(approvers)
+                )?;
+                match waits {
+                    Some(head) => write!(
+                        f,
+                        "; the change of its approvers at {head} waits for one of them to sign it"
+                    ),
+                    None => Ok(()),
+                }
+            }
             Why::NotPromoter {
                 channel,
                 signer,
@@ -793,6 +979,9 @@ impl fmt::Display for Why {
                         format!("the publish of {index} at {revision}")
                     }
                     Some(Cause::Reports(reports)) => format!("the reports {}", list(reports)),
+                    Some(Cause::Requirements(claims)) => {
+                        format!("the requirements {}", list(claims))
+                    }
                     None => "no cause".to_string(),
                 };
                 write!(
@@ -895,6 +1084,9 @@ impl fmt::Display for Why {
                     Some(Cause::Reports(reports)) => {
                         names.push(format!("the reports {} as its cause", list(reports)));
                     }
+                    Some(Cause::Requirements(claims)) => {
+                        names.push(format!("the requirements {} as its cause", list(claims)));
+                    }
                     None => {}
                 }
                 if let Some(asked_by) = asked_by {
@@ -909,6 +1101,48 @@ impl fmt::Display for Why {
             Why::NoMember { channel } => write!(
                 f,
                 "no member may sign a person's move of {channel}; its policy names no member as an approver or as a signer that may claim a promotion"
+            ),
+            Why::NoTeamMember { channel, teams } => write!(
+                f,
+                "no member may sign a person's move of {channel}; its approvers are the teams {}, and timber reads no team's members, so none of them counts",
+                list(teams)
+            ),
+            Why::NotAPolicyChange { kind } => write!(
+                f,
+                "the signed claim is of the kind {kind}; a signed policy is of the kind policy_change"
+            ),
+            Why::SignedOther {
+                revision,
+                names,
+                is,
+            } => write!(
+                f,
+                "the signed policy names {names} at {revision}, and at {revision} they are {is}"
+            ),
+            Why::CountsForNoChannel { signer, waiting } if waiting.is_empty() => write!(
+                f,
+                "{signer}'s signed policy counts for no channel: no change waits"
+            ),
+            Why::CountsForNoChannel { signer, waiting } => write!(
+                f,
+                "{signer}'s signed policy counts for no channel; {}",
+                waiting
+                    .iter()
+                    .map(|w| format!(
+                        "the change of {} waits for one of {} to sign it",
+                        w.channel,
+                        list(&w.may_sign)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+            Why::NoRegistry { drive } => write!(
+                f,
+                "the account of the drive {drive} names no registry; an owner names one in the account's settings"
+            ),
+            Why::Unserved { store, index } => write!(
+                f,
+                "the store {store} serves no {index}, which the version's record names"
             ),
             Why::NotLedgersHead { head: None } => write!(
                 f,
@@ -977,7 +1211,7 @@ mod tests {
         /// was made, told apart by its one key, its source and the
         /// source's words byte for byte; it reads as its source first and
         /// the words verbatim last; and a reason or a refusal that names
-        /// no installation or holds no keeper's words writes none
+        /// no installation or holds no drive store's words writes none
         /// (absent-refused-and-unreadable-are-three-answers).
         #[test]
         fn every_answer_that_is_not_one_keeps_its_kind_its_source_and_its_words(
@@ -999,10 +1233,38 @@ mod tests {
             }
             if let SeamError::Refused(r) = &not {
                 prop_assert_eq!(json["refused"].get("unrecorded").is_none(), r.unrecorded.is_none());
-                if let Why::Wanting { installation: None, .. } = r.why {
-                    prop_assert!(json["refused"]["why"]["wanting"].get("installation").is_none());
+                if let Why::Wanting { installation, suite, soak_time, ran, .. } = &r.why {
+                    let wanting = &json["refused"]["why"]["wanting"];
+                    prop_assert_eq!(wanting.get("installation").is_none(), installation.is_none());
+                    prop_assert_eq!(wanting.get("suite").is_none(), suite.is_none());
+                    prop_assert_eq!(wanting.get("soak_time").is_none(), soak_time.is_none());
+                    prop_assert_eq!(wanting.get("ran").is_none(), ran.is_none());
+                    if let Some(soak_time) = soak_time {
+                        prop_assert!(text.contains(&format!(" for {soak_time} has not held")), "{}", text);
+                        let run = ran.map_or_else(|| "which no report started".to_string(), |ran| format!("which ran {}", time_run(ran)));
+                        prop_assert!(text.contains(&run), "{}", text);
+                    }
                 }
             }
+        }
+
+        /// Every answer that a channel waits reads back from its JSON as
+        /// made, writing `ran` only where it names one, and its words name
+        /// the version, the index and the requirement, and for a soak the
+        /// time it ran or that no report started it (57).
+        #[test]
+        fn every_wait_reads_back_from_its_json(waits in arbitrary::waits()) {
+            let json = serde_json::to_value(&waits).unwrap();
+            prop_assert_eq!(json.get("ran").is_none(), waits.ran.is_none());
+            let text = waits.to_string();
+            let named = format!("waits for {} ({}): {}", waits.version, waits.index, waits.wanting.words());
+            prop_assert!(text.starts_with(&named), "{}", text);
+            if waits.wanting.soak_time.is_some() {
+                prop_assert!(text.contains(", which "), "{}", text);
+            } else {
+                prop_assert_eq!(&text, &named);
+            }
+            crate::round_trip(waits);
         }
 
         /// An answer that is not one, as a program reads it, names which
@@ -1040,6 +1302,114 @@ mod tests {
         }
     }
 
+    fn stable() -> ChannelId {
+        ChannelId::new(None, crate::ChannelName::new("stable"))
+    }
+
+    fn acme(digest: &[u8]) -> PolicyDigests {
+        PolicyDigests {
+            policy: Digest::of(b"[signers.chuck]"),
+            roots: vec![crate::RootFile {
+                name: "acme".into(),
+                path: ".config/timber/roots/acme.json".into(),
+                digest: Digest::of(digest),
+            }],
+        }
+    }
+
+    /// Each refusal of a signed policy reads back from its JSON, naming
+    /// what it names, and says it in words
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn each_refusal_of_a_signed_policy_reads_back_naming_what_it_names() {
+        let kind = Why::NotAPolicyChange {
+            kind: ClaimKind::Promotion,
+        };
+        assert_eq!(
+            kind.to_string(),
+            "the signed claim is of the kind promotion; a signed policy is of the kind policy_change"
+        );
+
+        let other = Why::SignedOther {
+            revision: Revision::new("4f2a9c1"),
+            names: acme(b"another"),
+            is: acme(b"acme's root"),
+        };
+        let words = other.to_string();
+        assert!(words.contains("4f2a9c1"), "{words}");
+        assert!(
+            words.contains(&Digest::of(b"another").to_string()),
+            "{words}"
+        );
+        assert!(
+            words.contains(&Digest::of(b"acme's root").to_string()),
+            "{words}"
+        );
+        assert!(words.contains(".config/timber/roots/acme.json"), "{words}");
+
+        let waiting = Why::CountsForNoChannel {
+            signer: SignerId::new("alice"),
+            waiting: vec![Waiting {
+                channel: stable(),
+                may_sign: vec![SignerId::new("chuck")],
+            }],
+        };
+        assert_eq!(
+            waiting.to_string(),
+            "alice's signed policy counts for no channel; the change of stable waits for one of chuck to sign it"
+        );
+        let none = Why::CountsForNoChannel {
+            signer: SignerId::new("chuck"),
+            waiting: vec![],
+        };
+        assert_eq!(
+            none.to_string(),
+            "chuck's signed policy counts for no channel: no change waits"
+        );
+        for why in [kind, other, waiting, none] {
+            crate::round_trip(why);
+        }
+    }
+
+    /// A person's refusal names the change that waits where it is set,
+    /// and one recorded before, naming none, reads back and is written as
+    /// it was (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn a_persons_refusal_names_the_change_that_waits_and_one_from_before_reads_as_it_was() {
+        let waits = Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new("alice"),
+            approvers: vec![SignerId::new("chuck")],
+            waits: Some(Revision::new("4f2a9c1")),
+        };
+        assert_eq!(
+            waits.to_string(),
+            "alice may not ask for stable; ask one of chuck: a person's move is signed by a member; the change of its approvers at 4f2a9c1 waits for one of them to sign it"
+        );
+        crate::round_trip(waits);
+
+        let before = json!({"not_approver": {
+            "channel": {"component": null, "name": "stable"},
+            "asker": "alice",
+            "approvers": ["chuck"],
+        }});
+        let read: Why = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(
+            read,
+            Why::NotApprover {
+                channel: stable(),
+                asker: SignerId::new("alice"),
+                approvers: vec![SignerId::new("chuck")],
+                waits: None,
+            }
+        );
+        assert_eq!(serde_json::to_value(&read).unwrap(), before);
+        assert_eq!(
+            read.to_string(),
+            "alice may not ask for stable; ask one of chuck: a person's move is signed by a member"
+        );
+    }
+
     #[test]
     fn answer_json_names_an_answer_and_its_value() {
         let ok: SeamResult<&str> = Ok("v1.2.3");
@@ -1055,5 +1425,105 @@ mod tests {
         assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(utc(1_709_251_199), "2024-02-29T23:59:59Z");
         assert_eq!(utc(1_709_251_200), "2024-03-01T00:00:00Z");
+    }
+
+    fn soak_of_staging() -> RequiredClaim {
+        RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(InstallationName::new("staging")),
+            suite: None,
+            soak_time: Some(crate::SoakTime::parse("48h").unwrap()),
+            signers: vec![],
+            asked_of: crate::AskedOf::Every,
+        }
+    }
+
+    /// `stable` waiting for `1.4.3` on a soak of `staging` for `48h` that
+    /// ran `20h` reads back the same, and its words name each; one no
+    /// report started says so, and a wait on a test names its suite and
+    /// installation (57).
+    #[test]
+    fn a_wait_reads_back_naming_its_version_its_soak_and_the_time_it_ran() {
+        let index = Digest::of(b"1.4.3's index");
+        let waits = Waits {
+            version: crate::Version::new("1.4.3"),
+            index: index.clone(),
+            wanting: soak_of_staging(),
+            ran: Some(20 * 3600),
+        };
+        let json = serde_json::to_value(&waits).unwrap();
+        assert_eq!(json["version"], "1.4.3", "{json}");
+        assert_eq!(json["wanting"]["installation"], "staging", "{json}");
+        assert_eq!(json["wanting"]["soak_time"], "48h", "{json}");
+        assert_eq!(json["ran"], 72000, "{json}");
+        crate::round_trip(waits.clone());
+        assert_eq!(
+            waits.to_string(),
+            format!("waits for 1.4.3 ({index}): soak of staging for 48h, which ran 20h")
+        );
+        let unstarted = Waits {
+            ran: None,
+            ..waits.clone()
+        };
+        assert!(serde_json::to_value(&unstarted)
+            .unwrap()
+            .get("ran")
+            .is_none());
+        assert_eq!(
+            unstarted.to_string(),
+            format!("waits for 1.4.3 ({index}): soak of staging for 48h, which no report started")
+        );
+        let tested = Waits {
+            wanting: RequiredClaim {
+                kind: ClaimKind::Test,
+                suite: Some(crate::Suite::new("smoke")),
+                installation: Some(InstallationName::new("us")),
+                soak_time: None,
+                ..soak_of_staging()
+            },
+            ran: None,
+            ..waits
+        };
+        assert_eq!(
+            tested.to_string(),
+            format!("waits for 1.4.3 ({index}): test of smoke on us")
+        );
+    }
+
+    #[test]
+    fn a_time_run_is_written_in_hours_and_minutes() {
+        for (seconds, words) in [
+            (72_000, "20h"),
+            (73_800, "20h 30m"),
+            (2_700, "45m"),
+            (59, "59s"),
+            (0, "0s"),
+            (180_000, "50h"),
+        ] {
+            assert_eq!(time_run(seconds), words);
+        }
+    }
+
+    /// The policy's move on requirements of a channel that moves on a
+    /// publish is refused naming the requirements, their digests and that
+    /// the channel moves on a publish.
+    #[test]
+    fn a_cause_of_requirements_is_worded_with_its_digests() {
+        let beta = ChannelId::new(None, crate::ChannelName::new("beta"));
+        let claims = vec![Digest::of(b"promotion"), Digest::of(b"report")];
+        let why = Why::CauseUnfit {
+            channel: beta,
+            cause: Some(Cause::Requirements(claims.clone())),
+            policy: PromotionPolicy::Auto,
+            after: vec![],
+        };
+        assert_eq!(
+            why.to_string(),
+            format!(
+                "the policy's move of beta names the requirements {}, {}, and beta is auto and moves on a publish",
+                claims[0], claims[1]
+            )
+        );
     }
 }

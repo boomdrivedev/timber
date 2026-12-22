@@ -4,6 +4,7 @@
 //! of their scenarios script what no real profile can be told to do.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -15,16 +16,16 @@ use timber_core::{
     History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
 use timber_fakes::{
-    BuildOp, Call, FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes,
-    LedgerOp, StoreOp, TargetOp,
+    BuildOp, Call, DriveStoreOp, FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner,
+    FakeStore, Fakes, StoreOp, TargetOp,
 };
 use timber_seams::{
-    Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
-    Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Layout, Manifest,
-    Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection,
-    Range, Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams,
-    Signer, SignerId, Source, Store, TargetProfile, Verdict, Version,
+    Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
+    ChannelName, Check, Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest,
+    Ecosystem, EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName,
+    Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
+    Pinned, Projection, Range, Rendered, Report, Request, Requirement, Response, Revision, Seam,
+    SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -48,15 +49,22 @@ pub const TARGET: &str = "fake";
 pub const STABLE: &str = "stable";
 
 /// One component, the repository, with two outputs: the site's files and
-/// the server's image.
+/// the server's image, each made by the task `<output>:make`.
 pub const POLICY: &str = r#"outputs = ["site", "server"]
 
 [projections]
 site = "file"
 server = "image"
+
+[build.outputs.site]
+task = "site:make"
+
+[build.outputs.server]
+task = "server:make"
 "#;
 
-/// Two components, each with its own paths, tag prefix and one output.
+/// Two components, each with its own paths, tag prefix and one output,
+/// made by the task `<output>:make`.
 pub const TWO_COMPONENTS: &str = r#"[[component]]
 name = "lib"
 outputs = ["library"]
@@ -70,14 +78,21 @@ outputs = ["server"]
 paths = ["app/**"]
 prefix = "app-v"
 projections = { server = "image" }
+
+[build.outputs.library]
+task = "library:make"
+
+[build.outputs.server]
+task = "server:make"
 "#;
 
 /// What [`POLICY`] declares, as the policy seam answers it: the one
 /// component, the repository, over every path, its outputs `site` packed
-/// as `file` and `server` as `image`.
+/// as `file` and `server` as `image`, each made by `<output>:make`.
 pub fn one_component_declared() -> Declarations {
     let mut one = Declarations::one_component();
     one.components[0].outputs = vec![OutputName::new("site"), OutputName::new("server")];
+    one.tasks = made_by(&["site", "server"]);
     one.projections.insert(
         ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
         std::collections::BTreeMap::from([
@@ -88,7 +103,17 @@ pub fn one_component_declared() -> Declarations {
     one
 }
 
-/// What [`TWO_COMPONENTS`] declares, as the policy seam answers it.
+/// Each of `outputs` made by the task `<output>:make`, the check a
+/// landing's verdict of it is of.
+pub fn made_by(outputs: &[&str]) -> std::collections::BTreeMap<OutputName, BuildTask> {
+    outputs
+        .iter()
+        .map(|o| (OutputName::new(*o), BuildTask::new(format!("{o}:make"))))
+        .collect()
+}
+
+/// What [`TWO_COMPONENTS`] declares, as the policy seam answers it, each
+/// output made by `<output>:make`.
 pub fn two_components_declared() -> Declarations {
     let component = |name: &str, output: &str, ecosystem: &str| {
         (
@@ -112,6 +137,7 @@ pub fn two_components_declared() -> Declarations {
     Declarations {
         components: vec![lib, app],
         projections: std::collections::BTreeMap::from([lib_packed, app_packed]),
+        tasks: made_by(&["library", "server"]),
         ..Declarations::one_component()
     }
 }
@@ -168,9 +194,9 @@ pub struct FakeWorld {
     /// The store's calls the world asked itself to hold what a check
     /// job pushed, by their place in its record.
     seeded: RefCell<Vec<usize>>,
-    /// The store and ledger bound once the repository moved, in place of
+    /// The store and drive store bound once the repository moved, in place of
     /// the fakes' own.
-    moved: RefCell<Option<(FakeStore, FakeLedger)>>,
+    moved: RefCell<Option<(FakeStore, FakeDriveStore)>>,
     /// Each signer a move was bound to sign with ahead of the host's, so
     /// [`FakeWorld::signs`] counts what each was asked.
     signing: RefCell<Vec<FakeSigner>>,
@@ -180,17 +206,17 @@ pub struct FakeWorld {
 }
 
 /// A move of the world's repository: the root it left, bound with the
-/// store and ledger the world bound until then, and the root it moved
-/// to, bound with a fresh store and a ledger holding the chains the
-/// left one held, as the ledger's refs move with the repository. Each
+/// store and drive store the world bound until then, and the root it moved
+/// to, bound with a fresh store and a drive store holding the chains the
+/// left one held, as the chains move with the repository. Each
 /// handle sees every asking of what it is.
 pub struct Move {
     pub from: RepositoryName,
     pub to: RepositoryName,
     pub left: FakeStore,
-    pub left_ledger: FakeLedger,
+    pub left_drive_store: FakeDriveStore,
     pub store: FakeStore,
-    pub ledger: FakeLedger,
+    pub drive_store: FakeDriveStore,
 }
 
 impl Rig for FakeWorld {
@@ -376,26 +402,26 @@ impl FakeWorld {
     }
 
     /// The world's repository moved from `from` to `to`: `from` bound as
-    /// a root left with the store and ledger bound until now, and `to`
-    /// bound with a fresh store and a ledger holding the chains the left
+    /// a root left with the store and drive store bound until now, and `to`
+    /// bound with a fresh store and a drive store holding the chains the left
     /// one held; handles to both.
     pub fn move_to(&self, from: &RepositoryName, to: &RepositoryName) -> Move {
-        let (left, left_ledger) = self
+        let (left, left_drive_store) = self
             .moved
             .borrow()
             .clone()
-            .unwrap_or_else(|| (self.fakes.store.clone(), self.fakes.ledger.clone()));
-        self.fakes.roots.leave(from, &left, &left_ledger);
+            .unwrap_or_else(|| (self.fakes.store.clone(), self.fakes.drive_store.clone()));
+        self.fakes.roots.leave(from, &left, &left_drive_store);
         self.fakes.roots.bind(to);
-        let (store, ledger) = (FakeStore::new(), left_ledger.chains_copied());
-        *self.moved.borrow_mut() = Some((store.clone(), ledger.clone()));
+        let (store, drive_store) = (FakeStore::new(), left_drive_store.chains_copied());
+        *self.moved.borrow_mut() = Some((store.clone(), drive_store.clone()));
         Move {
             from: from.clone(),
             to: to.clone(),
             left,
-            left_ledger,
+            left_drive_store,
             store,
-            ledger,
+            drive_store,
         }
     }
 
@@ -437,7 +463,14 @@ impl FakeWorld {
     /// store's calls for it are the world's own, which
     /// [`FakeWorld::writes`] and [`FakeWorld::store_calls`] leave out.
     pub fn pushed(&self, verdicts: &[Verdict]) {
-        let store = &self.fakes.store;
+        self.pushed_into(&self.fakes.store, verdicts);
+    }
+
+    /// [`FakeWorld::pushed`] into `store`, a store of its own the world's
+    /// opener holds by another name, as a check job's push to that store
+    /// leaves each entry; the calls are the world's own only in its bound
+    /// store.
+    pub fn pushed_into(&self, store: &FakeStore, verdicts: &[Verdict]) {
         let mut done: Vec<&BuildId> = Vec::new();
         for verdict in verdicts {
             if verdict.outcome != Outcome::Pass || done.contains(&&verdict.build) {
@@ -453,7 +486,9 @@ impl FakeWorld {
             store
                 .name(&cache_name(&verdict.build), &digest, None)
                 .expect("the entry's name is made from nothing");
-            self.seeded.borrow_mut().extend(from..store.calls().len());
+            if store.source() == self.fakes.store.source() {
+                self.seeded.borrow_mut().extend(from..store.calls().len());
+            }
         }
     }
 
@@ -560,13 +595,13 @@ impl FakeWorld {
 
     /// The fakes as the one binding, each projection watched so the world
     /// sees what the shared history held at each pack; once the repository
-    /// moved, the store and ledger of the root it moved to in place of the
+    /// moved, the store and drive store of the root it moved to in place of the
     /// fakes' own.
     pub fn seams(&self) -> Seams {
         let mut seams = self.fakes.seams();
-        if let Some((store, ledger)) = &*self.moved.borrow() {
+        if let Some((store, drive_store)) = &*self.moved.borrow() {
             seams.store = Box::new(store.clone());
-            seams.ledger = Box::new(ledger.clone());
+            seams.drive_store = Box::new(drive_store.clone());
         }
         for (ecosystem, projection) in &self.fakes.projections {
             seams.projections.insert(
@@ -594,6 +629,22 @@ impl FakeWorld {
 
     pub fn verify(&self, ask: &VerifyAsk) -> SeamResult<Verified> {
         verify(&self.seams(), &self.history(), ask)
+    }
+
+    /// `ask` published into the store `name`, a store of its own the
+    /// world's opener holds by that name, made now where it holds none:
+    /// the publish's record names that store, and its bytes go there, as a
+    /// publish bound to another registry leaves them
+    /// (a-published-version-stays-where-it-was-published). The world's
+    /// bound store is asked nothing.
+    pub fn publish_into(&self, name: &str, ask: &Ask) -> SeamResult<Publish> {
+        let mut seams = self.seams();
+        seams.store = Box::new(self.fakes.stores.add(name));
+        let ask = Ask {
+            store: Source::new(Seam::Store, name),
+            ..ask.clone()
+        };
+        publish(&seams, &self.history(), &ask)
     }
 
     /// Every write the core asked of the store, in order: puts, attaches
@@ -640,28 +691,28 @@ impl FakeWorld {
         changes(self.core_store_calls())
     }
 
-    pub fn ledger_calls(&self) -> Vec<LedgerOp> {
-        changes(self.fakes.ledger.calls())
+    pub fn drive_store_calls(&self) -> Vec<DriveStoreOp> {
+        changes(self.fakes.drive_store.calls())
     }
 
-    /// Every operation asked of the keeper's chains: each append and each
+    /// Every operation asked of the drive store's chains: each append and each
     /// read of a chain.
-    pub fn chain_calls(&self) -> Vec<LedgerOp> {
-        self.ledger_calls()
+    pub fn chain_calls(&self) -> Vec<DriveStoreOp> {
+        self.drive_store_calls()
             .into_iter()
-            .filter(|op| matches!(op, LedgerOp::Append | LedgerOp::Chain))
+            .filter(|op| matches!(op, DriveStoreOp::Append | DriveStoreOp::Chain))
             .collect()
     }
 
-    /// The kind of each record given to the keeper, in the order given:
+    /// The kind of each record given to the drive store, in the order given:
     /// `publish`, `report` or `refusal`
     /// (timbers-records-are-events-of-its-store-for-each-drive).
     pub fn records_given(&self) -> Vec<String> {
         self.fakes
-            .ledger
+            .drive_store
             .calls()
             .into_iter()
-            .filter(|c| c.op == LedgerOp::Record)
+            .filter(|c| c.op == DriveStoreOp::Record)
             .map(|c| {
                 c.given["record"]["record"]
                     .as_str()
@@ -671,7 +722,7 @@ impl FakeWorld {
             .collect()
     }
 
-    /// Whether every record given to the keeper is a publish or the
+    /// Whether every record given to the drive store is a publish or the
     /// policy a landing declares, and a publish was.
     pub fn only_publishes_and_policies_recorded(&self) -> bool {
         let given = self.records_given();
@@ -700,7 +751,7 @@ impl FakeWorld {
     }
 
     /// Every file timber keeps beside the repository's git, under its
-    /// common git directory's `timber/`: none, since the keeper holds
+    /// common git directory's `timber/`: none, since the drive store holds
     /// every record and no copy is kept
     /// (timbers-records-are-events-of-its-store-for-each-drive).
     pub fn files_beside_git(&self) -> Vec<PathBuf> {
@@ -724,18 +775,18 @@ impl FakeWorld {
         found
     }
 
-    /// The drive's store deleted, every record the keeper held gone, as a
+    /// The drive's store deleted, every record the drive store held gone, as a
     /// person who deletes what timber keeps does
     /// (every-record-is-readable-with-no-timber-process-running).
     pub fn delete_record(&self) {
-        self.fakes.ledger.deleted();
+        self.fakes.drive_store.deleted();
     }
 
-    /// Each publish the keeper holds, by its component and tag as a path,
+    /// Each publish the drive store holds, by its component and tag as a path,
     /// `<component>/<tag>.json`, with its JSON, in the order of those
-    /// paths; none when the keeper holds none.
+    /// paths; none when the drive store holds none.
     pub fn record(&self) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
-        let held = self.fakes.ledger.publishes_recorded();
+        let held = self.fakes.drive_store.publishes_recorded();
         let mut found: Vec<(PathBuf, Vec<u8>, SystemTime)> = held
             .into_iter()
             .map(|publish| {
@@ -749,9 +800,9 @@ impl FakeWorld {
         found
     }
 
-    /// How many operations every fake but the keeper has been asked, all
+    /// How many operations every fake but the drive store has been asked, all
     /// told, leaving out the store's calls the world asked itself; the
-    /// keeper's are read by [`FakeWorld::chain_calls`] and
+    /// drive store's are read by [`FakeWorld::chain_calls`] and
     /// [`FakeWorld::records_given`].
     pub fn asked(&self) -> usize {
         let fakes = &self.fakes;
@@ -1020,6 +1071,34 @@ impl FakeWorld {
         when: u64,
         trusted: &[NamedSigner],
     ) -> SeamResult<CheckoutSynced> {
+        self.sync_binding(revision, when, trusted, BTreeMap::new())
+    }
+
+    /// The clone synced as [`FakeWorld::sync_checkout`] syncs it, on a host
+    /// binding `upstream` for `ecosystem`'s pull-through cache and signing
+    /// a fetch as [`HOST`], the host's own signer
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub fn sync_pulling(
+        &self,
+        revision: &Revision,
+        when: u64,
+        trusted: &[NamedSigner],
+        ecosystem: &str,
+        upstream: &Upstream,
+    ) -> SeamResult<CheckoutSynced> {
+        let upstreams = BTreeMap::from([(Ecosystem::new(ecosystem), upstream.clone())]);
+        self.sync_binding(revision, when, trusted, upstreams)
+    }
+
+    /// The clone synced on a host binding `upstreams`, a fetch signed as
+    /// [`HOST`] where it binds one.
+    fn sync_binding(
+        &self,
+        revision: &Revision,
+        when: u64,
+        trusted: &[NamedSigner],
+        upstreams: BTreeMap<Ecosystem, Upstream>,
+    ) -> SeamResult<CheckoutSynced> {
         let ask = CheckoutAsk {
             branch: self.main.clone(),
             revision: revision.clone(),
@@ -1027,6 +1106,8 @@ impl FakeWorld {
             when,
             trusted: trusted.to_vec(),
             repository: Ok(self.repository()),
+            fetcher: (!upstreams.is_empty()).then(|| SignerId::new(HOST)),
+            upstreams,
         };
         sync_checkout(&self.seams(), &self.layouts(), &ask)
     }
@@ -1082,6 +1163,10 @@ impl Projection for Watched {
 
     fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.inner.satisfying(range, versions)
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        self.inner.fetch(upstream, pin)
     }
 }
 
@@ -1229,6 +1314,8 @@ impl FakeWorld {
                 kind: ClaimKind::Rebuild,
                 check: None,
                 installation: None,
+                suite: None,
+                soak_time: None,
                 signers: vec![named(REBUILDER, &[ClaimKind::Rebuild])],
                 asked_of: timber_seams::AskedOf::Every,
             });
@@ -1375,7 +1462,7 @@ impl FakeWorld {
     }
 
     /// A promotion of `channel` to `version`, a version the fake store
-    /// names `v<version>`, appended to the fake ledger after the chain's
+    /// names `v<version>`, appended to the fake drive store after the chain's
     /// head, from the version the head moved to, asked by the gate and
     /// sealed by a fake signer holding its identity, in no run; its
     /// claim's digest
@@ -1413,7 +1500,8 @@ impl FakeWorld {
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
                 .expect("the version is named in the store");
-        let read = timber_core::channel(&self.fakes.ledger, &channel).expect("the chain is read");
+        let read =
+            timber_core::channel(&self.fakes.drive_store, &channel).expect("the chain is read");
         let (from, predecessor, made) = match read {
             timber_core::Channel::Empty { .. } => (None, None, 0),
             timber_core::Channel::At { head, chain, .. } => (
@@ -1445,12 +1533,124 @@ impl FakeWorld {
         let envelope = theirs
             .sign(&promotion.claim(self.head.clone()), &SignerId::new(signer))
             .expect("their signer holds their identity");
-        timber_seams::Ledger::append(
-            &self.fakes.ledger,
+        timber_seams::DriveStore::append(
+            &self.fakes.drive_store,
             &channel,
             &envelope,
             predecessor.as_ref(),
         )
-        .expect("the ledger holds the promotion")
+        .expect("the drive store holds the promotion")
+    }
+}
+
+/// The person a change of a channel's approvers adds over the fakes: a
+/// member under [`ACME`], whom the fake signer tells once
+/// [`FakeWorld::approvers_change`] makes her one.
+pub const ALICE: &str = "alice";
+
+/// [`ALICE`] as a policy lists her: `mbr_alice` under [`ACME`], who may
+/// claim a promotion.
+pub fn alice() -> timber_seams::NamedSigner {
+    crate::fakes::member(
+        &SignerId::new(ALICE),
+        &timber_seams::MemberId::new("mbr_alice"),
+        &crate::fakes::root(ACME),
+    )
+}
+
+impl FakeWorld {
+    /// `channel`'s approvers changed by the head with no signed policy
+    /// over it: the first policy `start`, whose policy for the channel is
+    /// the one every revision answers, [`CHUCK`] alone signing for a
+    /// person; and at the head the same policy naming no approvers and
+    /// letting [`CHUCK`] and [`ALICE`], a member the fake signer tells,
+    /// claim a promotion. A signature over the
+    /// head is about its own digest and [`ACME`]'s file
+    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    pub fn approvers_change(&self, channel: &str) {
+        let channel = ChannelId::new(None, ChannelName::new(channel));
+        let audience = Audience::Channel(channel);
+        let first = timber_seams::Policy::policy_for(&self.fakes.policy, &self.start, &audience)
+            .expect("the channel's policy is set");
+        let timber_seams::Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            ..
+        } = first
+        else {
+            panic!("a channel's policy is a channel's")
+        };
+        self.fakes.signer.member(
+            &SignerId::new(ALICE),
+            &timber_seams::MemberId::new("mbr_alice"),
+            &crate::fakes::root(ACME),
+        );
+        self.fakes.policy.first_policy(&self.start);
+        self.fakes.policy.require_at(
+            &self.head,
+            audience,
+            timber_seams::Required::Channel {
+                claims,
+                bound_to,
+                promoted_by,
+                approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
+            },
+        );
+        let root = crate::fakes::root(ACME);
+        self.fakes.policy.signs_over(
+            &self.head,
+            timber_seams::SignedOver {
+                policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
+                roots: vec![timber_seams::RootFile {
+                    name: root.name.clone(),
+                    path: format!(".config/timber/roots/{ACME}.json"),
+                    digest: Digest::of(&root.bytes),
+                }],
+                members: vec![chuck(), alice()],
+            },
+        );
+    }
+
+    /// `statement`, a statement timber answered for a member to sign,
+    /// signed as `signer` on a device of its own.
+    pub fn sign_statement(
+        &self,
+        statement: &timber_core::Statement,
+        signer: &str,
+    ) -> timber_seams::Envelope {
+        let unsigned = timber_seams::Envelope::signed(
+            &statement.payload_type,
+            statement.payload.as_bytes().to_vec(),
+            timber_seams::Signature {
+                signer: SignerId::new(signer),
+                keyid: String::new(),
+                sig: vec![],
+                material: None,
+            },
+        );
+        let claim = Claim::from_envelope(&unsigned).expect("the statement holds a claim");
+        let device = FakeSigner::new();
+        device.hold(&SignerId::new(signer));
+        device
+            .sign(&claim, &SignerId::new(signer))
+            .expect("the device holds its member")
+    }
+
+    /// `envelope` recorded as a signed policy on `main` over the world's
+    /// seams at [`WHEN`].
+    pub fn record_signed_policy(
+        &self,
+        envelope: &timber_seams::Envelope,
+    ) -> SeamResult<timber_core::counted::PolicyHeld> {
+        timber_core::counted::record(
+            &self.seams(),
+            &self.history(),
+            &timber_core::counted::SignedPolicyAsk {
+                branch: self.main.clone(),
+                envelope: envelope.clone(),
+                at: WHEN,
+            },
+        )
     }
 }

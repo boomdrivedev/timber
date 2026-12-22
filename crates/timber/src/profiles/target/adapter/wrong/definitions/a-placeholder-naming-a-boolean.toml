@@ -1,0 +1,5 @@
+# An apply naming a boolean setting, which goes into no argument.
+apply = [["flyctl", "deploy", "--draft={{draft}}"]]
+
+[settings]
+draft = { type = "boolean", default = false }

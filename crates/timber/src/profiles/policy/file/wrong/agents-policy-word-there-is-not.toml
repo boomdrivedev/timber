@@ -1,0 +1,6 @@
+# Rules for agents' acts naming a policy that is neither auto nor manual.
+[installations.prod]
+channel = "stable"
+
+[installations.prod.agents]
+policy = "sometimes"

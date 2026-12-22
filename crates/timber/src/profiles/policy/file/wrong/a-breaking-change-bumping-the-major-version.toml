@@ -1,0 +1,8 @@
+# A breaking change bumping a 0.x component's major version.
+outputs = ["site"]
+
+[projections]
+site = "file"
+
+[version]
+breaking_always_bump_major = true

@@ -187,21 +187,21 @@ own words (57, 58, 59, 134).
 
 #### Scenario: An unreadable chain on the page
 
-- **WHEN** a repository's status answers one channel's chain unreadable with the ledger's words, and its page is asked
+- **WHEN** a repository's status answers one channel's chain unreadable with the drive store's words, and its page is asked
 - **THEN** the page shows that channel unreadable with those words, and every other channel with its version and chain
 
 ### Requirement: Each request computes its answer anew and writes nothing but the host's copy
 
 Each request for a repository's page or JSON SHALL compute the answer
-anew from the keeper of the drive its entry names, SHALL record nothing
-through the keeper and write nothing but what the drive's store keeps of
+anew from the drive store of the drive its entry names, SHALL record nothing
+through the drive store and write nothing but what the drive's store keeps of
 its own copy on the host, and SHALL ask the bound store, no signer and
 no target anything (60).
 
 #### Scenario: A page asked reaches no signer or target
 
 - **WHEN** a repository's page is asked
-- **THEN** the process asks the bound store, no signer and no target anything, and the keeper records no publish, promotion, report or refusal
+- **THEN** the process asks the bound store, no signer and no target anything, and the drive store records no publish, promotion, report or refusal
 
 ### Requirement: The root answers each repository on its own
 
@@ -256,12 +256,19 @@ and nothing SHALL tell a person to start one.
 ### Requirement: A version a served layout lacks is rendered in its checkout on the request
 
 A version the layout lacks SHALL be rendered by the core on the
-request, in the checkout that last named the repository (115).
+request, in the checkout that last named the repository, a public
+package read or fetched through the pull-through cache as that
+checkout's sync would (115).
 
 #### Scenario: A miss through the process
 
 - **WHEN** a checkout's npm layout lacks `@family/widget` 1.3.0, which the policy admits, and the process is asked for it
 - **THEN** the core renders 1.3.0 into that checkout's layout on the request, and the process answers the npm projection's response for it
+
+#### Scenario: A public package missed through the process
+
+- **WHEN** a checkout's npm layout lacks `left-pad` 1.3.0, which the registry holds under neither name, the host binds an npm upstream, and the process is asked for its tarball
+- **THEN** the core fetches it from that upstream once, keeps it, judges it under the policy for upstream packages and renders it into that checkout's layout, and the process answers its bytes
 
 ### Requirement: A request no projection can answer
 

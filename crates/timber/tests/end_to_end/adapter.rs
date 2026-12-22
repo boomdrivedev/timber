@@ -17,6 +17,27 @@
 //! tier (logic-is-tested-as-units-and-few-tests-run-the-binary). The
 //! binary runs with its home, its configuration and its state in the
 //! scratch directory, the state holding the drive's store. Needs moon.
+//!
+//! The definition's apply names `{{asking}}`, which stands for `--yes` in
+//! a job: `deploy.sh` given `--yes` deploys unasked, and given none shows
+//! its plan and asks on its terminal, and deploys only on `y`. Run under a
+//! pseudo-terminal, as a person runs it, `timber apply` hands the run its
+//! terminal, so the test sees the plan and the question and its answer
+//! decides; run with no terminal, the same apply of a second installation,
+//! `staging`, runs the job's way. While the apply waits on the person, it
+//! holds no store: a second command reads the drive store at once, and the
+//! report written after the wait lands, with timber's serving process
+//! answering and with none
+//! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+
+use std::io::{Read as _, Write as _};
+use std::net::SocketAddr;
+use std::os::fd::{FromRawFd as _, OwnedFd};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use timber::commands::serve::{serve_on, Served};
 
 use crate::keyless::StandIn;
 use crate::scratch;
@@ -33,12 +54,22 @@ use serde_json::Value;
 /// `production`'s report.
 const MAIN: &str = "main";
 
-/// The definition's apply: the version, its moment and the credential's
-/// path written to the state file it is handed, and each run counted
-/// beside it.
-const DEPLOY: &str =
-    "printf '%s\\n%s\\n%s\\n' \"$TIMBER_INDEX\" \"$TIMBER_AT\" \"$DEPLOY_CREDENTIAL\" > \"$1\"\n\
-                      echo deployed >> \"$1.runs\"\n";
+/// The definition's apply: given `--yes`, as in a job, it asks nothing;
+/// given none, it shows its plan and asks on its terminal, refusing where
+/// its stdin or stdout is none, and goes on only on `y`. Then the version,
+/// its moment and the credential's path written to the state file it is
+/// handed, and each run counted beside it, with how it was answered.
+const DEPLOY: &str = "way=\"$2\"\n\
+                      if [ \"$way\" != --yes ]; then\n\
+                      [ -t 0 ] && [ -t 1 ] || { echo 'no terminal to ask on' >&2; exit 2; }\n\
+                      printf 'plan: deploy %s to %s\\n' \"$TIMBER_VERSION\" \"$1\"\n\
+                      printf 'Deploy? [y/n] '\n\
+                      read -r answer\n\
+                      [ \"$answer\" = y ] || { echo 'not deployed' >&2; exit 1; }\n\
+                      way=asked\n\
+                      fi\n\
+                      printf '%s\\n%s\\n%s\\n' \"$TIMBER_INDEX\" \"$TIMBER_AT\" \"$DEPLOY_CREDENTIAL\" > \"$1\"\n\
+                      echo \"deployed $way\" >> \"$1.runs\"\n";
 
 /// The definition's read: the state file's index and moment as the
 /// definition's pointers find them, or the words of a state never
@@ -96,14 +127,19 @@ impl Host {
                  kinds = [\"provenance\", \"promotion\", \"report\"]\n\n\
                  [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{MAIN}\"] }}]\n\n\
                  [adapters.scripted]\ncredentials = \"path\"\n\
-                 apply = [[\"sh\", \"deploy.sh\", \"{{{{state}}}}\"]]\n\n\
+                 apply = [[\"sh\", \"deploy.sh\", \"{{{{state}}}}\", \"{{{{asking}}}}\"]]\n\
+                 asking = {{ job = [\"--yes\"] }}\n\n\
                  [adapters.scripted.settings]\nstate = {{}}\n\n\
                  [adapters.scripted.read]\nrun = [[\"sh\", \"read.sh\", \"{{{{state}}}}\"]]\n\
                  index = \"/timber/index\"\nat = \"/timber/at\"\n\n\
                  [installations.production]\nchannel = \"beta\"\n\n\
                  [installations.production.target.scripted]\nstate = \"{}\"\n\
+                 credentials = {{ DEPLOY_CREDENTIAL = \"deploy\" }}\n\n\
+                 [installations.staging]\nchannel = \"beta\"\n\n\
+                 [installations.staging.target.scripted]\nstate = \"{}\"\n\
                  credentials = {{ DEPLOY_CREDENTIAL = \"deploy\" }}\n",
-                state.display()
+                state.display(),
+                state.with_file_name("staging.state").display()
             ),
         );
 
@@ -138,9 +174,8 @@ impl Host {
         &self.scratch.repo
     }
 
-    /// The built binary run in the repository with `args`: its exit and
-    /// the one JSON document it printed.
-    fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
+    /// The built binary to run in the repository with `args`.
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_timber"));
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy().to_string();
@@ -159,14 +194,20 @@ impl Host {
         for (name, value) in self.stand_in.settings() {
             command.env(name, value);
         }
-        let out = command
+        command
             .args(args)
             .current_dir(&self.repo().path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
-            .env("XDG_STATE_HOME", &self.drive)
-            .output()
-            .expect("the binary runs");
+            .env("XDG_STATE_HOME", &self.drive);
+        command
+    }
+
+    /// The built binary run in the repository with `args` and no
+    /// terminal, as in a job: its exit and the one JSON document it
+    /// printed.
+    fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
+        let out = self.command(args).output().expect("the binary runs");
         let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
             panic!(
                 "timber {args:?} printed no JSON document ({e}): {}{}",
@@ -177,33 +218,179 @@ impl Host {
         (out.status.code(), json)
     }
 
-    /// How many times `deploy.sh` ran.
+    /// The built binary run in the repository with `args` under a
+    /// pseudo-terminal of the test's own, its stdin, stdout and stderr, as
+    /// a person runs it: once the terminal shows `asked`, the test does
+    /// `meanwhile`, then types `answer` and a newline there. Its exit, and
+    /// all the terminal showed.
+    fn at_terminal(
+        &self,
+        args: &[&str],
+        asked: &str,
+        meanwhile: impl FnOnce(),
+        answer: &str,
+    ) -> (Option<i32>, String) {
+        let (mut leader, mut follower) = (0, 0);
+        let opened = unsafe {
+            libc::openpty(
+                &mut leader,
+                &mut follower,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(opened, 0, "{}", std::io::Error::last_os_error());
+        let (leader, follower) =
+            unsafe { (OwnedFd::from_raw_fd(leader), OwnedFd::from_raw_fd(follower)) };
+        let mut command = self.command(args);
+        command
+            .stdin(Stdio::from(follower.try_clone().unwrap()))
+            .stdout(Stdio::from(follower.try_clone().unwrap()))
+            .stderr(Stdio::from(follower));
+        let mut child = command.spawn().expect("the binary runs");
+        // The terminal ends for the test once the binary and its runs
+        // close it, so no copy of it stays here.
+        drop(command);
+
+        let shown = Arc::new(Mutex::new(Vec::new()));
+        let mut screen = std::fs::File::from(leader.try_clone().unwrap());
+        let kept = shown.clone();
+        let reader = std::thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            // A terminal no one holds any more reads as its end, or as an
+            // error on some systems.
+            while let Ok(n @ 1..) = screen.read(&mut chunk) {
+                kept.lock().unwrap().extend_from_slice(&chunk[..n]);
+            }
+        });
+        let text = |shown: &Arc<Mutex<Vec<u8>>>| {
+            String::from_utf8_lossy(&shown.lock().unwrap()).into_owned()
+        };
+        let until = Instant::now() + Duration::from_secs(120);
+        while !text(&shown).contains(asked) {
+            if let Some(status) = child.try_wait().unwrap() {
+                panic!(
+                    "timber {args:?} exited {status} before asking: {}",
+                    text(&shown)
+                );
+            }
+            assert!(
+                Instant::now() < until,
+                "timber {args:?} never asked: {}",
+                text(&shown)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        meanwhile();
+        let mut keys = std::fs::File::from(leader);
+        writeln!(keys, "{answer}").unwrap();
+        let status = child.wait().unwrap();
+        drop(keys);
+        reader.join().unwrap();
+        (status.code(), text(&shown))
+    }
+
+    /// The built binary's `timber status` with no terminal, while an apply
+    /// waits on its person: it answers at once, well inside the 30 seconds
+    /// a command waits for a store another holds, and never says another
+    /// holds the store.
+    fn status_answers_at_once(&self) {
+        let started = Instant::now();
+        let out = self
+            .command(&["status", "--json"])
+            .output()
+            .expect("the binary runs");
+        let (took, said) = (
+            started.elapsed(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        );
+        assert!(!said.contains("holds the store"), "{said}");
+        assert!(
+            took < Duration::from_secs(15),
+            "status took {took:?}: {said}"
+        );
+        assert_eq!(out.status.code(), Some(0), "{said}");
+    }
+
+    /// timber's serving process over this host, in a thread of the test's
+    /// own, ending once nothing asks it for `idle`: once its socket
+    /// answers, the thread it serves on.
+    fn serving(&self, idle: Duration) -> std::thread::JoinHandle<timber_seams::SeamResult<Served>> {
+        use std::sync::atomic::{AtomicU16, Ordering};
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        // A port of the test's own, beyond the serving process's tests'.
+        let port =
+            28_000 + (std::process::id() % 400) as u16 * 4 + NEXT.fetch_add(1, Ordering::SeqCst);
+        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        let host = timber::commands::serve::host::Host {
+            state: self.drive.join("timber"),
+            config: self.config.join("timber/config.toml"),
+            home: Some(self.home.clone()),
+            data: None,
+        };
+        let socket = host.state.join("drive-store.sock");
+        let served = std::thread::spawn(move || serve_on(address, &host, idle));
+        let until = Instant::now() + Duration::from_secs(30);
+        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+            assert!(
+                !served.is_finished(),
+                "the serving process ended before it answered"
+            );
+            assert!(Instant::now() < until, "the serving process never answered");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        served
+    }
+
+    /// How many times `deploy.sh` ran for `production`.
     fn deploys(&self) -> usize {
-        let runs = self.state.with_extension("state.runs");
-        fs::read_to_string(runs).map_or(0, |text| text.lines().count())
+        self.runs(&self.state).len()
+    }
+
+    /// How each run of `deploy.sh` that wrote `state` was answered:
+    /// `asked`, or `--yes`.
+    fn runs(&self, state: &std::path::Path) -> Vec<String> {
+        let runs = state.with_extension("state.runs");
+        fs::read_to_string(runs).map_or(Vec::new(), |text| {
+            text.lines()
+                .map(|line| line.trim_start_matches("deployed ").to_string())
+                .collect()
+        })
+    }
+
+    /// The version offered for the repository's head and `beta` moved to
+    /// it by the policy's move: its index and its version.
+    fn offered(&self) -> (String, String) {
+        let revision = self.repo().commit("feat: the site and its adapter");
+        self.repo().push();
+        // The job's run is a run of main's workflow at the landing.
+        self.stand_in.run_on("refs/heads/main", &revision);
+        let (code, published) = self.timber(&["publish", &revision, "--json"]);
+        assert_eq!(code, Some(0), "{published}");
+        let component = &published["value"]["components"][0];
+        let index = component["value"]["index"].as_str().unwrap().to_string();
+        let version = component["value"]["version"].as_str().unwrap().to_string();
+        assert!(component.get("gate").is_none(), "{published}");
+
+        let (code, followed) = self.timber(&["follow", &version, "--json"]);
+        assert_eq!(code, Some(0), "{followed}");
+        assert_eq!(
+            followed["value"]["channels"][0]["value"]["promoted"], "moved",
+            "{followed}"
+        );
+        (index, version)
     }
 }
 
 #[test]
 fn an_installation_is_applied_through_the_repositorys_definition() {
     let host = Host::new();
-    let revision = host.repo().commit("feat: the site and its adapter");
-    host.repo().push();
-    // The job's run is a run of main's workflow at the landing.
-    host.stand_in.run_on("refs/heads/main", &revision);
-    let (code, published) = host.timber(&["publish", &revision, "--json"]);
-    assert_eq!(code, Some(0), "{published}");
-    let component = &published["value"]["components"][0];
-    let index = component["value"]["index"].as_str().unwrap().to_string();
-    let version = component["value"]["version"].as_str().unwrap().to_string();
-    assert!(component.get("gate").is_none(), "{published}");
-
-    let (code, followed) = host.timber(&["follow", &version, "--json"]);
-    assert_eq!(code, Some(0), "{followed}");
-    assert_eq!(
-        followed["value"]["channels"][0]["value"]["promoted"], "moved",
-        "{followed}"
-    );
+    let (index, version) = host.offered();
 
     let (code, applied) = host.timber(&["apply", "production", "--json"]);
     assert_eq!(code, Some(0), "{applied}");
@@ -231,7 +418,7 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     assert_eq!(*handed, index);
     assert_eq!(value["running"]["value"]["converged_at"], *at, "{applied}");
     assert_eq!(*credential, host.credential.to_str().unwrap());
-    assert_eq!(host.deploys(), 1);
+    assert_eq!(host.runs(&host.state), ["--yes"], "a job's apply asked");
 
     let (code, again) = host.timber(&["apply", "production", "--json"]);
     assert_eq!(code, Some(0), "{again}");
@@ -242,4 +429,60 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
         "{again}"
     );
     assert_eq!(host.deploys(), 1, "the second apply ran deploy.sh");
+}
+
+#[test]
+fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
+    let host = Host::new();
+    let (_, version) = host.offered();
+    let plan = format!("plan: deploy {version} to {}", host.state.display());
+
+    let (code, shown) = host.at_terminal(&["apply", "production"], "Deploy? [y/n] ", || {}, "n");
+    assert_ne!(code, Some(0), "{shown}");
+    assert!(shown.contains(&plan), "{shown}");
+    assert!(shown.contains("not deployed"), "{shown}");
+    assert_eq!(host.deploys(), 0, "a no deployed: {shown}");
+
+    // With no serving process, the apply held the store alone until it
+    // let it go to wait; the report it writes after opens it again.
+    let (code, shown) = host.at_terminal(
+        &["apply", "production"],
+        "Deploy? [y/n] ",
+        || host.status_answers_at_once(),
+        "y",
+    );
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(shown.contains(&plan), "{shown}");
+    assert!(shown.contains("report: sha256:"), "{shown}");
+    assert_eq!(host.runs(&host.state), ["asked"], "{shown}");
+
+    let staging = host.state.with_file_name("staging.state");
+    let (code, applied) = host.timber(&["apply", "staging", "--json"]);
+    assert_eq!(code, Some(0), "{applied}");
+    assert_eq!(applied["value"]["applied"], true, "{applied}");
+    assert_eq!(host.runs(&staging), ["--yes"], "{applied}");
+}
+
+#[test]
+fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
+    let host = Host::new();
+    host.offered();
+    let served = host.serving(Duration::from_secs(2));
+
+    // The apply asks the serving process, lets its socket go to wait, and
+    // the serving process ends idle meanwhile; the report it writes after
+    // takes a way to the store again.
+    let (code, shown) = host.at_terminal(
+        &["apply", "production"],
+        "Deploy? [y/n] ",
+        || {
+            host.status_answers_at_once();
+            let ended = served.join().expect("the serving process ran");
+            assert!(matches!(ended, Ok(Served::Idle)), "{ended:?}");
+        },
+        "y",
+    );
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(shown.contains("report: sha256:"), "{shown}");
+    assert_eq!(host.runs(&host.state), ["asked"], "{shown}");
 }

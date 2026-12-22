@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/bindings/tests.rs
+expression: bound_for_each_command(&text)
+input_file: crates/timber/src/bindings/wrong/a-cache-that-is-a-string.toml
+---
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [cache.npm]; it said: [cache.npm] is no table, and [cache] is a table of tables, one for each ecosystem the pull-through cache serves, npm and cargo, each holding upstream
