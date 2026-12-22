@@ -8,8 +8,8 @@ store or keychain.
 
 ## 1. The dependencies
 
-- [ ] 1.1 Add `secretspec` and `file-lease` to `Cargo.toml` and `crates/timber/Cargo.toml` as design decision 9 says, with a comment that names the claim and why `keyring` is left out, and take `hmac` 0.12 and `zeroize` as workspace dependencies. Check: `cargo check -p timber --bin timber` passes, and `cargo tree -p timber -i keyring` finds no such package.
-- [ ] 1.2 Name `tiny-keccak`, `bip39`, `bitcoin_hashes`, `hex-conservative` and `colored` in `deny.toml` as exceptions, each with the crate that brings it. Check: `moon run root:lint-cargo-deny` passes.
+- [x] 1.1 Add `secretspec` and `file-lease` to `Cargo.toml` and `crates/timber/Cargo.toml` as design decision 9 says, with a comment that names the claim and why `keyring` is left out, and take `hmac` 0.12 and `zeroize` as workspace dependencies. Check: `cargo check -p timber --bin timber` passes, and `cargo tree -p timber -i keyring` finds no such package.
+- [x] 1.2 Name `tiny-keccak`, `bip39`, `bitcoin_hashes`, `hex-conservative` and `colored` in `deny.toml` as exceptions, each with the crate that brings it. Check: `moon run root:lint-cargo-deny` passes.
 
 ## 2. The seam, the apply and the report
 
