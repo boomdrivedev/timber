@@ -16,10 +16,14 @@
 #   each archive an output packed as `file`, made by its task, and each
 #   input of that task among its component's paths; and [version] keeps
 #   the major version, `breaking_always_bump_major = false`;
-# - main's gate requires #check-static on macos-arm64 and each archive's
-#   task on its own system, which only the pool has a runner for and
-#   deneb's signer does not claim; no bolt's gate requires them
-#   (`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`);
+# - main's gate and each bolt's run #check-static on macos-arm64, trust
+#   forge, and require each output's task on its own system, the two
+#   Linux ones, the pool's Mac, pool-macos-arm64, for the macOS archive
+#   and linux-x64 for the site's, which only the pool has a runner for and
+#   deneb's signer does not claim, so a bolt's merge builds the same files
+#   as a merge into main
+#   (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`,
+#   `each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
 #   and main requires nix:build on macos-arm64, which the pool has no
 #   runner for, so deneb builds the flake;
 # - the pool's run job pushes each build's cache entry as the
@@ -148,7 +152,8 @@ fi
 # The outputs: each `<component> <output> <task> <system>`.
 outputs='timber timber-x86_64-linux.tar.gz cli:dist-x86_64-linux linux-x64
 timber timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64
-site site.tar.gz site:release linux-x64'
+timber timber-aarch64-darwin.tar.gz cli:dist-aarch64-darwin pool-macos-arm64
+site timber-site.tar.gz site:release linux-x64'
 
 # The components: timber, prefix v, and its site, prefix site-v
 # (a-site-is-a-component-that-timber-publishes-and-applies).
@@ -199,13 +204,16 @@ printf '%s\n' "$outputs" | while read -r component output task system; do
 done >"$scratch/component"
 said "$scratch/component"
 
-# The gates and the pool.
-[ "$(of "$sluice" '.branches.main.required // [] | index("#check-static") != null')" = true ] ||
-  fail "main: requires no #check-static"
-[ "$(of "$sluice" '.branches.main.systems // [] | join(" ")')" = macos-arm64 ] ||
-  fail "main: runs #check-static on $(of "$sluice" '.branches.main.systems // [] | join(", ")'), where it runs on macos-arm64"
-[ "$(of "$sluice" '.branches.main.trust // [] | index("forge") != null')" = true ] ||
-  fail "main: trusts no forge, whose verdicts of the archives it requires"
+# The gates and the pool: main's and each bolt's, which build the same
+# files.
+for branch in main 'bolt/*'; do
+  [ "$(of "$sluice" '.branches[$v].required // [] | index("#check-static") != null' "$branch")" = true ] ||
+    fail "$branch: requires no #check-static"
+  [ "$(of "$sluice" '.branches[$v].systems // [] | join(" ")' "$branch")" = macos-arm64 ] ||
+    fail "$branch: runs #check-static on $(of "$sluice" '.branches[$v].systems // [] | join(", ")' "$branch"), where it runs on macos-arm64"
+  [ "$(of "$sluice" '.branches[$v].trust // [] | index("forge") != null' "$branch")" = true ] ||
+    fail "$branch: trusts no forge, whose verdicts of the archives it requires"
+done
 # The flake: deneb builds it in main's gate, on macos-arm64, which the
 # pool has no runner for.
 [ "$(of "$sluice" '.branches.main.required // [] | index("nix:build") != null')" = true ] ||
@@ -217,11 +225,13 @@ flake=$(of "$sluice" '.branches.main.systems_for["nix:build"] // [] | join(" ")'
   fail "pools.forge: has a runner for macos-arm64, so the pool could take nix:build, which deneb builds"
 sessions=$(of "$sluice" 'if .signers.sessions.systems == null then "every" else (.signers.sessions.systems | join(" ")) end')
 printf '%s\n' "$outputs" | while read -r component output task system; do
-  [ "$(of "$sluice" '.branches.main.required // [] | index($v) != null' "$task")" = true ] ||
-    echo "release: main: requires no $task"
-  on=$(of "$sluice" '.branches.main.systems_for[$v] // [] | join(" ")' "$task")
-  [ "$on" = "$system" ] ||
-    echo "release: main: runs $task on ${on:-no system of its own}, where it runs on $system"
+  for branch in main 'bolt/*'; do
+    [ "$(of "$sluice" ".branches[\"$branch\"].required // [] | index(\$v) != null" "$task")" = true ] ||
+      echo "release: $branch: requires no $task, so a merge into it builds no $output"
+    on=$(of "$sluice" ".branches[\"$branch\"].systems_for[\$v] // [] | join(\" \")" "$task")
+    [ "$on" = "$system" ] ||
+      echo "release: $branch: runs $task on ${on:-no system of its own}, where it runs on $system"
+  done
   [ -n "$(of "$sluice" '.pools.forge.runners[$v] // ""' "$system")" ] ||
     echo "release: pools.forge: has no runner for $system, which $task runs on"
   case " $sessions " in
@@ -229,10 +239,6 @@ printf '%s\n' "$outputs" | while read -r component output task system; do
     echo "release: sessions claims $system, so deneb could build $task: its signer claims macos-arm64 alone"
     ;;
   esac
-  of "$sluice" '.branches | to_entries[] | select(.key != "main") | select((.value.required // []) | index($v) != null) | .key' "$task" |
-    while read -r branch; do
-      echo "release: $branch: requires $task, which only main's gate runs"
-    done
 done >"$scratch/gates"
 said "$scratch/gates"
 

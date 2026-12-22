@@ -1,8 +1,10 @@
-//! The store seam's profiles, and the binding of the one the host's
-//! `[store]` names.
+//! The store seam's profiles, the binding of the one the host's
+//! `[store]` names, and the opener of the one a version's record names
+//! ([`recorded`]).
 
 pub mod layout;
 mod oci;
+pub mod recorded;
 pub mod registry;
 
 use std::ffi::OsStr;

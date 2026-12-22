@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Adapters, Build, DriveStore, Ecosystem, Landing, Policy, Projection, RepositoryName, Seam,
-    SeamError, SeamResult, Signer, Source, Store, Target, TargetProfile,
+    SeamError, SeamResult, Signer, Source, Store, Stores, Target, TargetProfile,
 };
 
 /// Exactly one store written, one build asked, one landing read, one
@@ -36,6 +36,10 @@ pub struct Seams {
     /// that drive store's over another repository of it
     /// (the-host-binds-its-seams-in-one-file).
     pub roots: Box<dyn Roots>,
+    /// The opener of the store each version's record names, which every
+    /// reader of a version reads it in
+    /// (a-published-version-stays-where-it-was-published).
+    pub stores: Box<dyn Stores>,
 }
 
 impl Seams {

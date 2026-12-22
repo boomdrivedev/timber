@@ -2669,7 +2669,7 @@ const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
 mod timbers_own;
 
 /// timber's own policy reads whole: every question the seam is asked of
-/// it answers, and it declares the component `timber` with its two
+/// it answers, and it declares the component `timber` with its three
 /// archives, each packed as `file` and made by its dist task, the
 /// component `site` with its archive made by `site:release`, the bump
 /// keys it names read, the installation `github` of `timber` on `beta`,
@@ -2712,7 +2712,11 @@ fn timbers_own_policy_reads() {
     assert_eq!(names, ["timber", "site"], "timber's components");
     let timber = &declared.components[0];
     let site = &declared.components[1];
-    let archives = ["timber-x86_64-linux.tar.gz", "timber-aarch64-linux.tar.gz"];
+    let archives = [
+        "timber-x86_64-linux.tar.gz",
+        "timber-aarch64-linux.tar.gz",
+        "timber-aarch64-darwin.tar.gz",
+    ];
     assert_eq!(
         timber.outputs,
         archives.map(OutputName::new).to_vec(),
@@ -2721,14 +2725,15 @@ fn timbers_own_policy_reads() {
     assert_eq!(timber.prefix, "v");
     assert_eq!(
         site.outputs,
-        [OutputName::new("site.tar.gz")],
+        [OutputName::new("timber-site.tar.gz")],
         "the site's outputs"
     );
     assert_eq!(site.prefix, "site-v");
     for (component, archive, task) in [
         (timber, archives[0], "cli:dist-x86_64-linux"),
         (timber, archives[1], "cli:dist-aarch64-linux"),
-        (site, "site.tar.gz", "site:release"),
+        (timber, archives[2], "cli:dist-aarch64-darwin"),
+        (site, "timber-site.tar.gz", "site:release"),
     ] {
         let output = OutputName::new(archive);
         assert_eq!(
@@ -2755,6 +2760,7 @@ fn timbers_own_policy_reads() {
             "cloudflare_workers",
             serde_json::json!({
                 "folder": "site",
+                "archive": "timber-site.tar.gz",
                 "credentials": { "CLOUDFLARE_API_TOKEN": "cloudflare-sites" },
             }),
         )),

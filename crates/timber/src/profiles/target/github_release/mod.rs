@@ -73,16 +73,20 @@
 //! (a-github-release-is-made-only-for-its-versions-tag).
 //!
 //! For a table without `draft`, current and report read the release GitHub
-//! marks latest, and answer the index the store resolves the installation's
-//! component's version of its tag to, and report when GitHub says it was
-//! last updated; they answer unread where GitHub marks none latest, or
-//! where its tag names no version of the component, and never guess.
+//! marks latest, and answer the index the record of the installation's
+//! component's version of its tag names, read in the store the record
+//! names, or, where no record names it, the index the bound store resolves
+//! the tag to (a-published-version-stays-where-it-was-published), and
+//! report when GitHub says it was last updated; they answer unread where
+//! GitHub marks none latest, or where its tag names no version of the
+//! component, and never guess.
 //!
 //! For a table that sets `draft = true`, current reads the repository's
 //! tags and takes the highest major version tag, `v0` or `v` and a number
 //! with no leading zero, and answers the index of the one version of the
 //! component tagged at its commit whose index names that commit and that
-//! major. It answers unread where GitHub holds no major version tag, where
+//! major, each version found by its record as the latest release's is.
+//! It answers unread where GitHub holds no major version tag, where
 //! no such version is tagged there, a tag made by hand, and where several
 //! are, naming each, and never guesses: what GitHub holds is the marker,
 //! and timber keeps none of its own
@@ -103,9 +107,10 @@ mod tests;
 use std::fs;
 use std::path::Path;
 
+use timber_core::stored;
 use timber_seams::{
-    version_name, Digest, Held, IndexMeta, Manifest, OutputName, RepositoryName, Revision, Running,
-    SeamError, SeamResult, Source, Verified, Why,
+    Digest, Held, IndexMeta, Manifest, OutputName, RepositoryName, Revision, Running, SeamError,
+    SeamResult, Source, Verified, Why,
 };
 
 use super::adapter::code::{Applied, Code, Declared, Handed, Role};
@@ -266,7 +271,6 @@ impl GithubRelease {
     fn majored(&self, handed: &Handed<'_>) -> SeamResult<(Digest, String)> {
         let at = GithubRelease::at(handed);
         let repository = at.repository;
-        let store = handed.store;
         let tags = self.backend.tags(&at)?;
         let highest = tags
             .iter()
@@ -296,12 +300,19 @@ impl GithubRelease {
             .iter()
             .filter(|tagged| tagged.name != major.name && tagged.commit.as_ref() == Some(commit));
         for candidate in at_commit {
-            let digest = match store.resolve(&version_name(&component, &candidate.name)) {
-                Ok(digest) => digest,
+            let found = match stored::of_tag_in(handed.reach, &component, &candidate.name) {
+                Ok(found) => found,
                 Err(SeamError::Absent(_)) => continue,
                 Err(not) => return Err(not),
             };
-            let Held::Manifest(Manifest::Index(meta)) = store.read(&digest)? else {
+            let digest = found.index.clone();
+            let held = found.store().read(&digest).map_err(|not| match not {
+                not @ SeamError::Absent(_) if found.recorded() => {
+                    GithubRelease::unread(handed, not.to_string())
+                }
+                not => not,
+            })?;
+            let Held::Manifest(Manifest::Index(meta)) = held else {
                 continue;
             };
             let of_major = semver::Version::parse(meta.version().as_str())
@@ -316,8 +327,8 @@ impl GithubRelease {
                 handed,
                 format!(
                     "{HOST}/{repository} holds the major version tag {} at {commit}, where no \
-                     version {number} of {component} the store holds is tagged: a tag made by \
-                     hand, or another component's",
+                     version {number} of {component} that the drive store records or the store \
+                     holds is tagged: a tag made by hand, or another component's",
                     major.name
                 ),
             )),
@@ -367,16 +378,18 @@ impl GithubRelease {
     }
 
     /// The release GitHub marks latest in the checkout's repository, and
-    /// the index the store resolves the installation's component's version
-    /// of its tag to; unread naming why where GitHub marks none latest,
-    /// where its tag names no version of the component, and where GitHub
+    /// the index the record of the installation's component's version of
+    /// its tag names, read in the store the record names, or the bound
+    /// store's where no record names it ([`stored::of_tag_in`]); unread
+    /// naming why where GitHub marks none latest, where the recorded store
+    /// serves no such index, in its words, where its tag names no version
+    /// of the component, and where GitHub
     /// holds the tag at no commit or at another than the index names,
     /// since the index is answered only once GitHub's tag is read and
     /// peeled (a-github-release-is-made-only-for-its-versions-tag).
     fn running(&self, handed: &Handed<'_>) -> SeamResult<(Digest, Latest)> {
         let at = GithubRelease::at(handed);
         let repository = at.repository;
-        let store = handed.store;
         let unread = |said: String| GithubRelease::unread(handed, said);
         let Some(latest) = self.backend.latest(&at)? else {
             return Err(unread(format!(
@@ -384,20 +397,24 @@ impl GithubRelease {
             )));
         };
         let component = handed.installation.channel.component_name();
-        let name = version_name(&component, &latest.tag);
-        let digest = match store.resolve(&name) {
-            Ok(digest) => digest,
+        let found = match stored::of_tag_in(handed.reach, &component, &latest.tag) {
+            Ok(found) => found,
             Err(SeamError::Absent(_)) => {
                 return Err(unread(format!(
                     "the release {HOST}/{repository} marks latest is of the tag {}, which names \
-                     no version of {component} in the store: a release made by hand, or another \
-                     component's",
+                     no version of {component} that the drive store records or the store \
+                     holds: a release made by hand, or another component's",
                     latest.tag
                 )))
             }
             Err(not) => return Err(not),
         };
-        let revision = match store.read(&digest)? {
+        let digest = found.index.clone();
+        let held = found.store().read(&digest).map_err(|not| match not {
+            not @ SeamError::Absent(_) if found.recorded() => unread(not.to_string()),
+            not => not,
+        })?;
+        let revision = match held {
             Held::Manifest(Manifest::Index(meta)) => meta.revision().cloned(),
             _ => None,
         };

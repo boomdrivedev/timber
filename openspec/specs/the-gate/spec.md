@@ -27,7 +27,7 @@ name the tasks and the folder (core.25).
 #### Scenario: The tree as it is
 
 - **WHEN** `root:targets` reads the tree
-- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, each by-hand task of `cli`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
+- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, each by-hand task of `cli`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
 
 ### Requirement: Each crate's tests build into two programs
 
@@ -126,24 +126,23 @@ sources of each project it depends on, and the workspace's `Cargo.toml`,
 - **WHEN** a file under `crates/timber/tests/profiles` changes, and nothing else
 - **THEN** `cli:tools` replays from moon's cache, and `cli:test` runs again
 
-### Requirement: A binary or live test task's key names its programs' versions, not the shell's files
+### Requirement: A binary or live test task's key names the files that pin its programs
 
 Each task that runs `end_to_end` SHALL add what its own tests read: the
-files of another project through that project's group, the store path
-of each program of the tree they run, `.prototools` where they run moon,
-and the host's settings they read. Its key SHALL change with neither
-`devenv.nix` nor `devenv.lock` as files
+files of another project through that project's group, `devenv.nix` and
+`devenv.lock` where they run a program those files pin, `.prototools`
+where they run moon, and the host's settings they read
 (a-test-tasks-key-changes-only-with-what-its-tests-read).
 
-#### Scenario: A change to the shell that moves no program
+#### Scenario: A change to the shell
 
-- **WHEN** `devenv.nix` changes, and the store path of each program `cli:tools` runs stays as it was
-- **THEN** `cli:tools` replays from moon's cache
+- **WHEN** `devenv.nix` changes, and nothing else
+- **THEN** `cli:tools` runs again, and `cli:kms`'s key stays as it was
 
 #### Scenario: A program's version
 
-- **WHEN** the store path the shell names zot by, `TIMBER_TOOLS_ZOT`, changes, and nothing else
-- **THEN** `cli:tools` runs again, and each live task's key stays as it was
+- **WHEN** `devenv.lock` moves the nixpkgs that the shell's zot and git are built from, and nothing else
+- **THEN** `cli:tools` runs again, and `cli:kms`'s key stays as it was
 
 #### Scenario: The herdr plugin's documents
 
@@ -154,6 +153,24 @@ and the host's settings they read. Its key SHALL change with neither
 
 - **WHEN** the host's `TIMBER_TOOLS_KMS_KEY` changes, and nothing else
 - **THEN** `cli:kms`'s key changes, and `cli:tools` replays from moon's cache
+
+### Requirement: No task names a variable that the shell sets from its pins
+
+No task SHALL name among its inputs a variable that the devenv shell
+sets from a pin of `devenv.nix` or `devenv.lock`; it SHALL name those
+two files in its place. moon counts a task whose input is a variable
+that is set as affected by every change, and every task downstream of
+it (a-test-tasks-key-changes-only-with-what-its-tests-read).
+
+#### Scenario: A change to design text
+
+- **WHEN** a commit changes one file under `design/` and nothing else, and `moon query tasks --affected --downstream deep` is asked in the devenv shell with `MOON_BASE` and `MOON_HEAD` naming the commit's parent and the commit, as sluice asks it
+- **THEN** it lists `root:format`, `root:commits` and `root:lint-biome`, and no task of `cli` or `verify`
+
+#### Scenario: A change to the shell's lock
+
+- **WHEN** a commit changes `devenv.lock` and nothing else, asked the same way
+- **THEN** it lists `cli:test`, `cli:schema-generated`, `cli:tools` and `verify:module` among the tasks
 
 ### Requirement: The gate holds each git crate's hash to its tree
 
@@ -219,13 +236,13 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 - **WHEN** `root:lint-cargo-deny-cases` runs cargo-deny with the tree's `deny.toml` over a scratch workspace whose crate takes a crate named `option-ext` under MPL-2.0, and over one whose crate takes a crate of another name under MPL-2.0
 - **THEN** cargo-deny passes the first, and fails the second naming MPL-2.0
 
-### Requirement: Every gate requires the static and fast layers, and main's adds the archives
+### Requirement: Every gate requires the static and fast layers and the archives
 
-timber's `.config/sluice.toml` SHALL require `#check-static` and
-`#check-fast` of `bolt/*`, and of `main` those two and each Linux
-archive's `cli:dist-<system>`. No gate SHALL require `#check-tools` or a
+timber's `.config/sluice.toml` SHALL require of `bolt/*` and of `main`
+`#check-static`, `#check-fast` and each output's task, and of `main`
+`nix:build` too. No gate SHALL require `#check-tools` or a
 live check's tag, which agents and people run by hand
-(`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`).
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 The tasks tagged `check-static` SHALL be the tree's format, lint and
 typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 `check-fast` too (core.25).
@@ -233,7 +250,7 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static` and `#check-fast` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `site:release` and `nix:build` and nothing else
 
 #### Scenario: The static checks
 

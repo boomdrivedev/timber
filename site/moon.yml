@@ -45,17 +45,17 @@ tasks:
     inputs: ['@group(build)']
     outputs: ['dist']
     tags: [check-fast]
-  # The site's archive, the output site.tar.gz of timber's component
+  # The site's archive, the output timber-site.tar.gz of timber's component
   # `site`: the pages the build wrote, the files at the archive's root.
-  # Main's gate builds it on the pool, whose run job pushes its cache
-  # entry, so timber's publish takes it and builds nothing
+  # Main's gate and each bolt's build it on the pool, whose run job pushes
+  # its cache entry, so timber's publish takes it and builds nothing
   # (a-publish-with-verdicts-asks-the-build-seam-for-nothing). Its inputs
   # are the component's paths: the site's files and .prototools.
   release:
-    command: 'tar -czf site.tar.gz -C dist .'
+    command: 'tar -czf timber-site.tar.gz -C dist .'
     deps: ['~:build']
-    inputs: ['/site/**/*', '!/site/dist/**/*', '!/site/node_modules/**/*', '!/site/.astro/**/*', '!/site/site.tar.gz', '/.prototools']
-    outputs: ['site.tar.gz']
+    inputs: ['/site/**/*', '!/site/dist/**/*', '!/site/node_modules/**/*', '!/site/.astro/**/*', '!/site/timber-site.tar.gz', '/.prototools']
+    outputs: ['timber-site.tar.gz']
   # Reads every page the build wrote to dist/: each is at the root of
   # https://timber.dev, its header links Pricing and Sign up to the cloud,
   # the start page's hero links Get started and See pricing there, the

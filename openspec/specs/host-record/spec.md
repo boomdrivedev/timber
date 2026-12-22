@@ -12,7 +12,7 @@ alone, reaching no store, signer or target and writing nothing.
 After a publish moves a version's name to its index, the drive store SHALL
 record one publish for that version naming its component, version, tag,
 revision, branch, the index's digest and the store it was offered to,
-the store as the host's bindings name it, where the index names notes,
+as its binding names it, where the index names notes,
 the last release tag and the revisions of the commits its notes were
 rendered from, and its link whole (61, 118, 134, 144, core.20).
 

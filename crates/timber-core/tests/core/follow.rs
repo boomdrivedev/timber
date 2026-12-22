@@ -21,12 +21,12 @@ use timber_seams::{
 const GATE: &str = "gate";
 
 /// The signer each channel an `after` makes lets claim a report.
-const DEPLOYER: &str = "deployer";
+pub(crate) const DEPLOYER: &str = "deployer";
 
 /// 2026-01-01T00:00:00Z, the moment the first promotion is asked at.
-const AT: u64 = 1_767_225_600;
+pub(crate) const AT: u64 = 1_767_225_600;
 
-const HOUR: u64 = 3_600;
+pub(crate) const HOUR: u64 = 3_600;
 
 fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
     NamedSigner {
@@ -50,7 +50,7 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
     }
 }
 
-fn gate() -> NamedSigner {
+pub(crate) fn gate() -> NamedSigner {
     named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion])
 }
 
@@ -73,7 +73,11 @@ fn inst(name: &str) -> InstallationName {
 /// A channel's policy: `more`, bound to `stable`, promoted by
 /// `promoters`, a person's move of it signed by `members`, or by the
 /// promoters where none is given.
-fn bound(more: Vec<RequiredClaim>, promoters: &[NamedSigner], members: &[&str]) -> Required {
+pub(crate) fn bound(
+    more: Vec<RequiredClaim>,
+    promoters: &[NamedSigner],
+    members: &[&str],
+) -> Required {
     Required::Channel {
         claims: more,
         bound_to: Some(ChannelName::new("stable")),
@@ -87,10 +91,10 @@ fn bound(more: Vec<RequiredClaim>, promoters: &[NamedSigner], members: &[&str]) 
 }
 
 /// Two published versions of `lib` and their indexes.
-struct Two {
-    world: World,
-    first: Digest,
-    second: Digest,
+pub(crate) struct Two {
+    pub(crate) world: World,
+    pub(crate) first: Digest,
+    pub(crate) second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0 by the
@@ -105,7 +109,19 @@ fn two() -> Two {
 /// [`two`], 0.2.0 published by `second_by` instead, which signs in no
 /// run where it is not the gate.
 fn two_built(second_by: &str) -> Two {
+    two_built_as(second_by, &world::store().profile)
+}
+
+/// [`two`], each publish recorded as made into the store `name`, which
+/// the fakes open as their bound store, where the bytes went.
+pub(crate) fn two_recorded_as(name: &str) -> Two {
+    two_built_as(GATE, name)
+}
+
+/// [`two_built`], each publish recorded as made into the store `name`.
+fn two_built_as(second_by: &str, name: &str) -> Two {
     let world = World::new();
+    world.fakes.stores.bind(name, world.fakes.store.clone());
     world.fakes.landing.land(&world.main, &world.start);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
@@ -125,6 +141,7 @@ fn two_built(second_by: &str) -> Two {
         .in_run(&SignerId::new(GATE), Some(&world.main));
     let by_gate = timber_core::Ask {
         signer: SignerId::new(GATE),
+        store: timber_seams::Source::new(timber_seams::Seam::Store, name),
         ..world.ask_for("lib")
     };
     let at_start = timber_core::Ask {
@@ -179,7 +196,7 @@ fn declares(world: &World, name: &str) {
 
 /// `channel` made by an `after` naming `installations`, each report by
 /// the deployer, its policy `required`.
-fn after(world: &World, channel: &str, installations: &[&str], required: Required) {
+pub(crate) fn after(world: &World, channel: &str, installations: &[&str], required: Required) {
     let installations: Vec<InstallationName> = installations.iter().map(|e| inst(e)).collect();
     world
         .fakes
@@ -218,7 +235,7 @@ fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Va
 
 /// `stable` moved to `to` at `at` by a person's move, `chuck` asking and
 /// signing on their own device.
-fn move_to(world: &World, to: To, at: u64) {
+pub(crate) fn move_to(world: &World, to: To, at: u64) {
     let promoted = world.chuck_moves(&PromoteAsk {
         branch: Branch::new("main"),
         component: Some(lib()),
@@ -280,14 +297,14 @@ fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64)
     .unwrap();
 }
 
-fn to(version: &str) -> To {
+pub(crate) fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
 /// A report of `installation` of `lib` running `version` at `index`, from
 /// an apply at `at`, signed by `signer`, recorded through the drive store and
 /// attached to the index, as an apply makes it.
-fn report(
+pub(crate) fn report(
     world: &World,
     signer: &str,
     installation: &str,
@@ -334,8 +351,17 @@ fn report(
 
 /// The policy's move on the installations' reports, asked at `at`.
 fn followed(world: &World, at: u64) -> SeamResult<Follows> {
+    followed_over(world, &world.fakes.seams(), at)
+}
+
+/// [`followed`] over `seams`.
+pub(crate) fn followed_over(
+    world: &World,
+    seams: &timber_seams::Seams,
+    at: u64,
+) -> SeamResult<Follows> {
     follow(
-        &world.fakes.seams(),
+        seams,
         &world.history(),
         &FollowAsk {
             branch: Branch::new("main"),
@@ -347,7 +373,7 @@ fn followed(world: &World, at: u64) -> SeamResult<Follows> {
 }
 
 /// The one channel's answer of `follows`, which must name `channel`.
-fn only(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
+pub(crate) fn only(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
     let follows = follows.expect("follow answered");
     assert_eq!(follows.channels.len(), 1, "{follows:?}");
     let (id, answer) = follows.channels.into_iter().next().unwrap();
@@ -356,7 +382,7 @@ fn only(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
 }
 
 /// The version and index a move answered `Moved` went to.
-fn moved_to(answer: &SeamResult<After>) -> (Version, Digest) {
+pub(crate) fn moved_to(answer: &SeamResult<After>) -> (Version, Digest) {
     match answer {
         Ok(After::Promoted(Promoted::Moved { to, .. })) => (to.version.clone(), to.index.clone()),
         other => panic!("answered {other:?}, not moved"),
@@ -889,6 +915,43 @@ mod on_publish {
     /// its own, the host its promoter.
     fn beta_world() -> (World, Published) {
         let (world, published) = published_in(World::new());
+        follows(&world, &beta(), false, vec![], vec![host()]);
+        (world, published)
+    }
+
+    /// [`beta_world`], `lib`'s publish recorded as made into the store
+    /// `name`, which the fakes open as their bound store, where the bytes
+    /// went.
+    fn beta_world_recorded_as(name: &str) -> (World, Published) {
+        let world = World::new();
+        world.fakes.stores.bind(name, world.fakes.store.clone());
+        for o in ["lib-pack", "lib-docs"] {
+            world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
+        }
+        world.tasks_passed(&["lib-pack", "lib-docs"]);
+        world.fakes.policy.require(
+            Audience::Acceptance,
+            Required::Acceptance {
+                claims: vec![
+                    RequiredClaim {
+                        kind: ClaimKind::Provenance,
+                        check: None,
+                        installation: None,
+                        suite: None,
+                        soak_time: None,
+                        signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
+                        asked_of: AskedOf::Every,
+                    },
+                    tested(),
+                ],
+            },
+        );
+        world.pushed(&["lib-pack", "lib-docs"]);
+        let ask = timber_core::Ask {
+            store: timber_seams::Source::new(timber_seams::Seam::Store, name),
+            ..world.ask_for("lib")
+        };
+        let published = world.publish_one(&ask).unwrap();
         follows(&world, &beta(), false, vec![], vec![host()]);
         (world, published)
     }
@@ -1599,6 +1662,64 @@ mod on_publish {
             !matches!(refusal(&answer[0].1).why, Why::NoAskersKind { .. }),
             "{answer:?}"
         );
+        assert!(chain_of(&world, &beta()).is_empty());
+    }
+
+    // Requirement: A check finds the version's index by its record first
+
+    /// Whether `store` was asked to read `index` since `before`.
+    fn read_of(store: &timber_fakes::FakeStore, before: usize, index: &Digest) -> bool {
+        store.calls()[before..]
+            .iter()
+            .any(|c| c.op == StoreOp::Read && c.given["digest"] == serde_json::json!(index))
+    }
+
+    #[test]
+    fn timber_follow_names_the_index_its_record_names_and_reads_it_in_that_store() {
+        let (world, published) = beta_world_recorded_as("first");
+        let (_, index) = version_of(&published);
+        let second = timber_fakes::FakeStore::named("second");
+        let mut seams = world.fakes.seams();
+        seams.store = Box::new(second.clone());
+        let before = world.fakes.store.calls().len();
+        let answer = followed_over(&world, &seams, Some("lib"), "0.2.0").unwrap();
+        assert_eq!(&answer.index, index);
+        assert!(moved(&answer.channels[0].1), "{:?}", answer.channels);
+        assert!(
+            read_of(&world.fakes.store, before, index),
+            "the index was not read in first"
+        );
+        assert!(
+            !second.calls().iter().any(|c| c.op == StoreOp::Read
+                || (c.op == StoreOp::Resolve
+                    && c.given["name"].as_str().is_some_and(|n| n.contains("-v")))),
+            "second was asked of the version: {:?}",
+            second.calls()
+        );
+    }
+
+    #[test]
+    fn a_channel_is_refused_naming_a_recorded_store_that_serves_no_index() {
+        let (world, published) = beta_world_recorded_as("first");
+        let (_, index) = version_of(&published);
+        let mut seams = world.fakes.seams();
+        let stores = timber_fakes::FakeStores::new(world.fakes.store.clone());
+        stores.bind("first", timber_fakes::FakeStore::named("first"));
+        seams.stores = Box::new(stores);
+        let refusals = world.fakes.drive_store.refusals_recorded().len();
+        let answer = followed_over(&world, &seams, Some("lib"), "0.2.0").unwrap();
+        assert_eq!(&answer.index, index);
+        let r = refusal(&answer.channels[0].1);
+        assert_eq!(
+            r.why,
+            Why::Unserved {
+                store: "first".into(),
+                index: index.clone(),
+            }
+        );
+        let one = one_refusal_since(&world, refusals);
+        assert_eq!(one.act, Act::Promote);
+        assert_eq!(one.channel, Some(ChannelName::new("beta")));
         assert!(chain_of(&world, &beta()).is_empty());
     }
 }

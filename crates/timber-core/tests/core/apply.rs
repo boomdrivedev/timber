@@ -159,7 +159,15 @@ struct Applying {
 /// declared at the head following `stable` on the fake target, which
 /// runs 0.1.0.
 fn applying() -> Applying {
+    applying_recorded_as(&crate::world::store().profile)
+}
+
+/// [`applying`], each publish recorded as made into the store `name`,
+/// which the fakes open as their bound store, where the bytes went.
+fn applying_recorded_as(name: &str) -> Applying {
     let mut world = World::new();
+    world.fakes.stores.bind(name, world.fakes.store.clone());
+    let recorded = timber_seams::Source::new(Seam::Store, name);
     world.fakes.landing.land(&world.main, &world.start);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
@@ -174,10 +182,15 @@ fn applying() -> Applying {
     }
     let at_start = timber_core::Ask {
         revision: world.start.clone(),
+        store: recorded.clone(),
+        ..world.ask_for("lib")
+    };
+    let at_head = timber_core::Ask {
+        store: recorded,
         ..world.ask_for("lib")
     };
     let first = index_of(&world.publish_one(&at_start).unwrap(), "0.1.0");
-    let second = index_of(&world.publish_one(&world.ask_for("lib")).unwrap(), "0.2.0");
+    let second = index_of(&world.publish_one(&at_head).unwrap(), "0.2.0");
     for index in [&first, &second] {
         attach(&world, index, GATE, ClaimKind::Acceptance, json!({}));
         attach(
@@ -593,7 +606,12 @@ fn the_verified_version_names_the_components_tag() {
         .expect("the target was asked to apply");
     assert_eq!(
         apply.given["version"],
-        json!(Verified::new(index, Version::new("1.2.0"), "web-v1.2.0")),
+        json!(Verified::new(
+            index,
+            Version::new("1.2.0"),
+            "web-v1.2.0",
+            crate::world::store()
+        )),
         "the target was handed another version or tag"
     );
     assert_eq!(apply.given["version"]["tag"], json!("web-v1.2.0"));
@@ -1253,6 +1271,109 @@ fn signed_policies_read_as_last_read_make_an_apply_unreadable() {
         other => panic!("the apply answered {other:?}"),
     }
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+}
+
+// Requirement: Apply hands the target the verified version
+// Requirement: A recorded store that no longer serves the version refuses it
+// Requirement: A later claim is attached only in its version's store
+
+/// The fakes as one binding whose bound store is `second`, a store of its
+/// own holding nothing.
+fn bound_to(world: &World, bound: &timber_fakes::FakeStore) -> Seams {
+    let mut seams = world.fakes.seams();
+    seams.store = Box::new(bound.clone());
+    seams
+}
+
+#[test]
+fn the_head_recorded_in_first_is_judged_there_and_handed_over_naming_first() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying_recorded_as("first");
+    let bound = timber_fakes::FakeStore::named("second");
+    let before = world.fakes.store.calls().len();
+    let answer = applied_over(&world, &bound_to(&world, &bound), &ask());
+    assert!(answer.is_ok(), "{answer:?}");
+    assert!(
+        world.fakes.store.calls()[before..]
+            .iter()
+            .any(|c| c.op == StoreOp::ClaimsOf && c.given["digest"] == json!(second)),
+        "the head's claims were not judged in first"
+    );
+    let apply = target
+        .calls()
+        .into_iter()
+        .find(|c| c.op == TargetOp::Apply)
+        .expect("the target was asked to apply");
+    assert_eq!(
+        apply.given["version"]["store"],
+        json!(timber_seams::Source::new(Seam::Store, "first"))
+    );
+    assert!(
+        !bound.calls().iter().any(|c| c.op != StoreOp::Resolve),
+        "the bound store was asked of the head: {:?}",
+        bound.calls()
+    );
+}
+
+#[test]
+fn the_heads_report_is_attached_in_first_alone() {
+    let Applying { world, second, .. } = applying_recorded_as("first");
+    let bound = timber_fakes::FakeStore::named("second");
+    let answer = applied_over(&world, &bound_to(&world, &bound), &ask()).unwrap();
+    let report = answer.report.expect("the apply was reported");
+    assert!(
+        reports_on(&world, &second)
+            .iter()
+            .any(|e| e.digest() == report),
+        "the report is not beside the head in first"
+    );
+    assert!(
+        bound.contents().attached.is_empty(),
+        "{:?}",
+        bound.contents().attached
+    );
+}
+
+#[test]
+fn a_recorded_store_that_serves_no_head_refuses_the_apply_and_asks_the_target_nothing() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying_recorded_as("first");
+    let mut seams = world.fakes.seams();
+    let stores = timber_fakes::FakeStores::new(world.fakes.store.clone());
+    stores.bind("first", timber_fakes::FakeStore::named("first"));
+    seams.stores = Box::new(stores);
+    let answer = applied_over(&world, &seams, &ask());
+    let words = answer.as_ref().map(drop).unwrap_err().to_string();
+    assert_eq!(
+        refused(answer),
+        Why::Unserved {
+            store: "first".into(),
+            index: second.clone(),
+        }
+    );
+    assert!(words.contains(&second.to_string()), "{words}");
+    assert!(
+        !ops(&target).contains(&TargetOp::Apply),
+        "the target was asked to apply: {:?}",
+        ops(&target)
+    );
+    assert!(
+        !ops(&target).contains(&TargetOp::Desired),
+        "{:?}",
+        ops(&target)
+    );
+    let refusals = world.fakes.drive_store.refusals_recorded();
+    let [refusal] = <[_; 1]>::try_from(refusals).unwrap();
+    assert_eq!(refusal.act, timber_seams::Act::Apply);
+    assert_eq!(refusal.index, Some(second));
 }
 
 /// The drive store, keeping in `seen` each time it is let go, with what

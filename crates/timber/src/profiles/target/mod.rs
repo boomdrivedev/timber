@@ -32,8 +32,10 @@ pub mod token;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use timber_core::stored::Reach;
 use timber_seams::{
-    RepositoryName, Seam, SeamError, SeamResult, Source, Store, Target, TargetProfile,
+    DriveStore, RepositoryName, Seam, SeamError, SeamResult, Source, Store, Stores, Target,
+    TargetProfile,
 };
 
 use crate::bindings::Credentials;
@@ -42,10 +44,46 @@ use adapter::Adapter;
 use dash0::Dash0;
 use nix_fleet::push::{self, ClanPush};
 
+/// What a target reads a version through, each its own, since a store is
+/// not shared: the opener of the store each version's record names, which
+/// an apply reads the version in, and the drive store and the bound store,
+/// through which a target that reads a version by its tag finds it by its
+/// record first, and in the bound store where no record names it
+/// (a-published-version-stays-where-it-was-published).
+pub struct Reaching {
+    pub stores: Box<dyn Stores>,
+    pub drive_store: Box<dyn DriveStore>,
+    pub store: Box<dyn Store>,
+}
+
+impl Reaching {
+    /// What a version is found by its tag through
+    /// ([`timber_core::stored::of_tag_in`]).
+    pub fn reach(&self) -> Reach<'_> {
+        Reach {
+            drive_store: self.drive_store.as_ref(),
+            stores: self.stores.as_ref(),
+            store: self.store.as_ref(),
+        }
+    }
+}
+
+/// What a test's target reads through: each version in `store`, whatever
+/// its record names, and a drive store holding no record.
+#[cfg(test)]
+pub(crate) fn one_store<S: Store + Clone + 'static>(store: S) -> Reaching {
+    Reaching {
+        stores: Box::new(timber_fakes::OneStore(store.clone())),
+        drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
+        store: Box::new(store),
+    }
+}
+
 /// Every target profile built, by its profile name
 /// (the-host-binds-its-seams-in-one-file), each reading a version's index
-/// and its files through a store of its own, which `store` binds, since a
-/// store is not shared: the Dash0 target, which names its markers for
+/// and its files in the store the version's record names, through what
+/// `reaching` binds for it, since a store is not shared
+/// (a-published-version-stays-where-it-was-published): the Dash0 target, which names its markers for
 /// `repository`, the checkout's repository, and hands Dash0's CLI the
 /// path of the token `credentials`, the host's, names; and the clan push
 /// profile, which runs the fleet's own tools against `checkout`, the
@@ -58,18 +96,18 @@ use nix_fleet::push::{self, ClanPush};
 /// `cloudflare_workers`, `github_release` and `nix_cache`, read through
 /// the one reader of definitions, and then each of `adapters`, the
 /// host's, read from its bindings file, each an [`Adapter`] in `checkout`
-/// and `repository` over a store of its own: a definition of the host's
+/// and `repository` over what `reaching` binds for it: a definition of the host's
 /// stands over timber's own of its name, a code profile or a definition,
 /// whole (timber-meets-each-system-through-an-adapter,
 /// a-github-release-target-runs-gh-with-a-token-read-at-use).
 pub fn bound(
-    store: &dyn Fn() -> SeamResult<Box<dyn Store>>,
+    reaching: &dyn Fn() -> SeamResult<Reaching>,
     checkout: &Path,
     repository: SeamResult<RepositoryName>,
     credentials: &Credentials,
     adapters: &[Definition],
 ) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
-    let mut bound = code(store, checkout, repository.clone(), credentials)?;
+    let mut bound = code(reaching, checkout, repository.clone(), credentials)?;
     for definition in shipped()?.iter().chain(adapters) {
         bound.insert(
             TargetProfile::new(definition.name.as_str()),
@@ -77,7 +115,7 @@ pub fn bound(
                 definition.clone(),
                 checkout,
                 repository.clone(),
-                store()?,
+                reaching()?,
                 credentials,
             )),
         );
@@ -128,7 +166,7 @@ pub fn read_shipped(name: &str, text: &str) -> SeamResult<Definition> {
 
 /// The two target profiles timber holds in code, by their names.
 fn code(
-    store: &dyn Fn() -> SeamResult<Box<dyn Store>>,
+    reaching: &dyn Fn() -> SeamResult<Reaching>,
     checkout: &Path,
     repository: SeamResult<RepositoryName>,
     credentials: &Credentials,
@@ -136,11 +174,15 @@ fn code(
     Ok(BTreeMap::from([
         (
             TargetProfile::new(dash0::PROFILE),
-            Box::new(Dash0::new(store()?, repository.clone(), credentials)) as Box<dyn Target>,
+            Box::new(Dash0::new(
+                reaching()?.stores,
+                repository.clone(),
+                credentials,
+            )) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(push::PROFILE),
-            Box::new(ClanPush::new(store()?, checkout, repository)) as Box<dyn Target>,
+            Box::new(ClanPush::new(reaching()?.stores, checkout, repository)) as Box<dyn Target>,
         ),
     ]))
 }
@@ -159,8 +201,8 @@ mod tests {
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
 
-    fn store() -> SeamResult<Box<dyn Store>> {
-        Ok(Box::new(FakeStore::new()))
+    fn store() -> SeamResult<Reaching> {
+        Ok(one_store(FakeStore::new()))
     }
 
     fn repository() -> SeamResult<RepositoryName> {
@@ -333,7 +375,7 @@ mod tests {
         let sh = StandIn::quiet("sh");
         let fake = FakeStore::new();
         let opened = fake.clone();
-        let opening = move || Ok(Box::new(opened.clone()) as Box<dyn Store>);
+        let opening = move || Ok(one_store(opened.clone()));
         let bound = bound(
             &opening,
             Path::new("/work/checkout"),
@@ -349,7 +391,12 @@ mod tests {
         let version = Version::new("1.2.0");
         let index = IndexMeta::new(ComponentName::new("web"), version.clone(), vec![]).unwrap();
         let digest = fake.put_artifact(&Manifest::Index(index)).unwrap().digest;
-        let verified = Verified::new(digest, version, "web-v1.2.0");
+        let verified = Verified::new(
+            digest,
+            version,
+            "web-v1.2.0",
+            Source::new(Seam::Store, timber_fakes::PROFILE),
+        );
         target
             .apply(&cache(json!({ "cache": "fleet" })), &verified)
             .unwrap();

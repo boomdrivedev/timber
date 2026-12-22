@@ -213,12 +213,7 @@ impl Proof {
     /// finding the cachix the tree pins first and the host's nix after.
     fn target(&self) -> Adapter {
         let store = Layout::open(&self.made.layout).expect("the layout the test published into");
-        adapter_over(
-            &self.bin,
-            &self.made.checkout,
-            Box::new(store),
-            &self.credentials,
-        )
+        adapter_over(&self.bin, &self.made.checkout, store, &self.credentials)
     }
 
     /// The cache installation `name` of the flake's component, following

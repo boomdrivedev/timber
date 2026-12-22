@@ -17,29 +17,42 @@
 //!
 //! Each sync token is a trade: the job's identity token, asked with the
 //! cloud's origin as its audience, sent as the bearer of
-//! `POST <origin>/ci/v1/sync-token` with the store's id, and the cloud's
-//! token taken back, or its refusal with its words, which weir keeps as
-//! the store's token refusal
+//! `POST <origin>/ci/v2/sync-token`, version 2 of the trade, with the
+//! store's id, and the cloud's token taken back, or its refusal with its
+//! words, which weir keeps as the store's token refusal
 //! (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
 //! weir asks a trade only where the token it holds is due, and each trade
 //! asks an identity token of its own, since the cloud takes each once.
 //!
 //! A job's runner ends with the job, so a job's command waits: before its
 //! first act, until its store is read from its source, by the rule a
-//! read follows
-//! (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting),
+//! read follows, its copy caught up with its object as well as connected
+//! with nothing waiting, since a new runner's copy holds nothing until its
+//! first pull lands
+//! (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting,
+//! a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up),
 //! and after each write, until the store's object has taken its events.
 //! Each wait is a function of the sync's health at each look, and the
 //! cloud's refusal ends it at once.
+//!
+//! A trade's 200 answer names the drive's registry too, as the cloud
+//! writes it: an object of the registry the account names, `name`, the
+//! drive's `path` in it, and whether it is the cloud's own, `hosted`, with
+//! no other field, whose root is `<name>/<path>`; or `null` where the
+//! account names none. Any other value is the cloud naming no registry,
+//! kept as its JSON text. The job keeps the newest answer's, and no
+//! answer's registry fails the trade, so the store syncs whatever it names
+//! (timber-binds-the-registry-of-the-checkouts-drive).
 
 use std::fmt;
 use std::future::Future;
 use std::pin::{pin, Pin};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -50,6 +63,7 @@ use weir_resident::sync::{Given, Tokens};
 
 use super::live::read_of;
 use crate::profiles::signer::workflow::{Job, Unasked, WITHIN};
+use crate::profiles::store::registry::Registry;
 
 /// The setting GitHub Actions gives every step of a job, `true`.
 pub const GITHUB_ACTIONS: &str = "GITHUB_ACTIONS";
@@ -68,15 +82,82 @@ pub fn cloud_source() -> Source {
     Source::new(Seam::Host, "cloud")
 }
 
+/// The registry a job's trade answer names for its drive
+/// (timber-binds-the-registry-of-the-checkouts-drive).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JobRegistry {
+    /// The registry the drive's account names and the drive's path in it,
+    /// whose root `[store] registry` takes as a registry's host and root.
+    Named(SignedIn),
+    /// `null`: the drive's account names no registry.
+    None,
+    /// The cloud named none: its answer held no `registry`, or a value
+    /// other than a registry's `name`, `path` and `hosted` whose root is a
+    /// registry's host and root, which is kept as its JSON text; and no
+    /// answer yet, before the job's first trade.
+    Unnamed(Option<String>),
+}
+
+/// A drive's registry as `/ci/v2/sync-token` answers it: the registry the
+/// drive's account names, a host and its path such as `ghcr.io/acme-inc`;
+/// the drive's path in that registry, such as `shop`; and whether the
+/// registry is the cloud's own. A job binds the root whatever `hosted`
+/// says. No other field is read, so a field the cloud adds comes in a new
+/// version of its answer (a-released-schema-version-only-grows).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedIn {
+    /// The registry the account names, such as `ghcr.io/acme-inc`.
+    pub name: String,
+    /// The drive's path in the registry, such as `shop`.
+    pub path: String,
+    /// Whether the registry is the cloud's own.
+    pub hosted: bool,
+}
+
+impl SignedIn {
+    /// The drive's root, `<name>/<path>`, such as `ghcr.io/acme-inc/shop`.
+    pub fn root(&self) -> String {
+        format!("{}/{}", self.name, self.path)
+    }
+}
+
+impl JobRegistry {
+    /// The registry `answered` names, the `registry` of a trade's 200
+    /// answer: an object of `name`, `path` and `hosted` alone, whose root
+    /// [`Registry::new`] takes; `null`; none where the answer holds no
+    /// such key; and any other value kept as its JSON text.
+    fn of(answered: Option<&Value>) -> JobRegistry {
+        match answered {
+            None => JobRegistry::Unnamed(None),
+            Some(Value::Null) => JobRegistry::None,
+            Some(value) => {
+                let signed = match value {
+                    Value::Object(_) => SignedIn::deserialize(value).ok(),
+                    _ => None,
+                };
+                match signed.filter(|signed| Registry::new(&signed.root()).is_ok()) {
+                    Some(signed) => JobRegistry::Named(signed),
+                    None => JobRegistry::Unnamed(Some(value.to_string())),
+                }
+            }
+        }
+    }
+}
+
 /// A GitHub Actions job's sync of its drive's store: the cloud's origin,
 /// or the words that refuse `TIMBER_CLOUD`; the job's principal, or the
-/// words that name `GITHUB_REPOSITORY_ID`; and how the job's identity
-/// token is asked.
+/// words that name `GITHUB_REPOSITORY_ID`; how the job's identity token is
+/// asked; the registry the newest trade's answer named, which every clone
+/// and the job's source of tokens share; and whether its store syncs,
+/// which every job's does but a test's that stands in for its cloud.
 #[derive(Clone)]
 pub struct JobSync {
     cloud: Result<Origin, String>,
     principal: Result<String, String>,
     job: Job,
+    registry: Arc<Mutex<JobRegistry>>,
+    syncs: bool,
 }
 
 impl fmt::Debug for JobSync {
@@ -84,6 +165,7 @@ impl fmt::Debug for JobSync {
         f.debug_struct("JobSync")
             .field("cloud", &self.cloud)
             .field("principal", &self.principal)
+            .field("registry", &self.registry())
             .finish_non_exhaustive()
     }
 }
@@ -132,7 +214,47 @@ impl JobSync {
             cloud,
             principal,
             job,
+            registry: Arc::new(Mutex::new(JobRegistry::Unnamed(None))),
+            syncs: true,
         })
+    }
+
+    /// A job at timber's cloud whose trades answered `registry`, with no
+    /// cloud: its store syncs with none, so it is reached at once, for a
+    /// test of what a job binds by its registry. Its settings are
+    /// `GITHUB_ACTIONS`, its repository's id `7`, and `more`.
+    #[cfg(test)]
+    pub(crate) fn answered(registry: JobRegistry, more: &[(&str, &str)]) -> JobSync {
+        let more: std::collections::BTreeMap<String, String> = more
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        let job = JobSync::reading(move |name| match name {
+            GITHUB_ACTIONS => Some("true".into()),
+            GITHUB_REPOSITORY_ID => Some("7".into()),
+            other => more.get(other).cloned(),
+        })
+        .expect("GITHUB_ACTIONS is true");
+        *job.registry.lock().unwrap_or_else(PoisonError::into_inner) = registry;
+        JobSync {
+            syncs: false,
+            ..job
+        }
+    }
+
+    /// The registry the newest trade's 200 answer named for the drive,
+    /// [`JobRegistry::Unnamed`] with no value before any trade.
+    pub fn registry(&self) -> JobRegistry {
+        self.registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Whether the job's store syncs with its cloud: every job's but a
+    /// test's that stands in with no cloud ([`JobSync::answered`]).
+    pub fn syncs(&self) -> bool {
+        self.syncs
     }
 
     /// The cloud's origin; refused naming `TIMBER_CLOUD`, the address and
@@ -163,6 +285,7 @@ impl JobSync {
         Ok(JobTokens {
             origin: self.cloud.clone()?,
             job: self.job.clone(),
+            registry: self.registry.clone(),
         })
     }
 
@@ -185,14 +308,16 @@ impl JobSync {
 
 /// The path of the cloud's trade of a job's identity token for a sync
 /// token, under its origin.
-pub const TRADE: &str = "/ci/v1/sync-token";
+pub const TRADE: &str = "/ci/v2/sync-token";
 
 /// A job's source of sync tokens: each ask a trade, at the cloud's origin,
-/// of an identity token the job is asked for then.
+/// of an identity token the job is asked for then, the registry each 200
+/// answer names kept where the job reads it.
 #[derive(Clone)]
 pub struct JobTokens {
     origin: Origin,
     job: Job,
+    registry: Arc<Mutex<JobRegistry>>,
 }
 
 impl fmt::Debug for JobTokens {
@@ -203,12 +328,21 @@ impl fmt::Debug for JobTokens {
     }
 }
 
-/// The cloud's answer to a trade it gives.
+/// The cloud's answer to a trade it gives: its token, its store, its end,
+/// and the drive's registry, `None` where the answer holds no `registry`
+/// and its value, `null` among them, otherwise.
 #[derive(Deserialize)]
 struct Traded {
     token: String,
     store: String,
     expires_at: String,
+    #[serde(default, deserialize_with = "present")]
+    registry: Option<Value>,
+}
+
+/// A key's value, held where the key is there, `null` among them.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// The cloud's refusal of a trade: the check that refused it and its
@@ -233,7 +367,8 @@ impl JobTokens {
     /// One trade for the store `store`, blocking: the job's identity token
     /// for the cloud's origin, sent as the bearer of the trade with the
     /// body `{"store": store}` within [`WITHIN`], and the answer read. A
-    /// 200 is the cloud's token, its store and its end in RFC 3339; 429,
+    /// 200 is the cloud's token, its store and its end in RFC 3339, and the
+    /// drive's registry, kept as the job's whatever it names; 429,
     /// 502, 503 and 504 are busy, whatever their body; any other status
     /// whose body is `{ refused, words }` is the cloud's refusal; no
     /// connection is unreached; and any other answer is unreadable. No
@@ -283,6 +418,8 @@ impl JobTokens {
                             traded.expires_at
                         ))
                     })?;
+                *self.registry.lock().unwrap_or_else(PoisonError::into_inner) =
+                    JobRegistry::of(traded.registry.as_ref());
                 Ok(SyncToken::new(&traded.token, &traded.store, ends))
             }
             429 | 502 | 503 | 504 => Err(self.failed(Failure::Busy { status, wait: None })),
@@ -354,10 +491,12 @@ pub enum Wait {
 
 /// The wait before a job's first act on the store `id`, whose sync's
 /// health is `health`, `waited` into a wait of `limit`: done once the
-/// store is read from its source, connected with nothing waiting, as
-/// [`read_of`] reads it, and for a store with no backend; ended at once
-/// by the cloud's refusal of the sync's token, in its words; and ended
-/// past `limit` with the sync's words, as [`read_of`] gives them.
+/// store is read from its source, connected with nothing waiting and its
+/// copy caught up with its object, as [`read_of`] reads it, and for a
+/// store with no backend; ended at once by the cloud's refusal of the
+/// sync's token, in its words; and ended past `limit` with the sync's
+/// words, as [`read_of`] gives them, weir's words of a copy behind among
+/// them.
 pub fn reached(health: &SyncHealth, id: &str, waited: Duration, limit: Duration) -> Wait {
     let SyncHealth::Cloud(cloud) = health else {
         return Wait::Done;
@@ -456,11 +595,31 @@ pub(crate) mod stand_ins {
         Loopback::start(move |_| (status, body.to_string()))
     }
 
+    /// A stand-in of the token endpoint of the job `job`, its n-th ask
+    /// answered with the identity token `<job>-<n>`, so a stand-in cloud
+    /// knows each trade by its job.
+    pub(crate) fn token_endpoint_of(job: &'static str) -> Loopback {
+        let asks = Arc::new(AtomicUsize::new(0));
+        Loopback::start(move |_| {
+            let n = asks.fetch_add(1, Ordering::SeqCst) + 1;
+            (
+                200,
+                json!({ "count": 1, "value": format!("{job}-{n}") }).to_string(),
+            )
+        })
+    }
+
     /// The job whose token URL is `endpoint`'s and whose cloud is
     /// `cloud`'s, of the repository `7`.
     pub(crate) fn standing_in(endpoint: &Loopback, cloud: &Loopback) -> JobSync {
+        standing_in_at(endpoint, cloud.address())
+    }
+
+    /// The job whose token URL is `endpoint`'s and whose cloud is at
+    /// `address`, of the repository `7`.
+    pub(crate) fn standing_in_at(endpoint: &Loopback, address: &str) -> JobSync {
         let url = format!("{}/token?api-version=2.0", endpoint.address());
-        let address = cloud.address().to_string();
+        let address = address.to_string();
         JobSync::reading(move |name| match name {
             GITHUB_ACTIONS => Some("true".into()),
             GITHUB_REPOSITORY_ID => Some("7".into()),
@@ -591,7 +750,8 @@ mod tests {
         let asked = endpoint.asked_at("/token");
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert_eq!(asked[0].query("audience"), Some(cloud.address()));
-        let traded = cloud.asked_at(TRADE);
+        assert_eq!(TRADE, "/ci/v2/sync-token");
+        let traded = cloud.asked_at("/ci/v2/sync-token");
         assert_eq!(traded.len(), 1, "{traded:?}");
         assert_eq!(traded[0].method, "POST");
         assert_eq!(traded[0].header("authorization"), Some("Bearer id-1"));
@@ -599,6 +759,124 @@ mod tests {
         let body: Value = serde_json::from_slice(&traded[0].body).unwrap();
         assert_eq!(body, json!({ "store": "timber_d1" }));
         assert_eq!(cloud.asked().len(), 1, "the cloud was asked more");
+    }
+
+    // Requirement: A job's trade names its drive's registry
+
+    /// The job's registry after one trade for each of `answers`, the
+    /// stand-in cloud answering each 200 with a token and `registry` as
+    /// the answer gives it, none where it is `None`; each trade is given
+    /// its token.
+    fn registry_after(answers: &[Option<Value>]) -> JobRegistry {
+        let bodies: Vec<String> = answers
+            .iter()
+            .map(|registry| {
+                let mut answer = given();
+                if let Some(registry) = registry {
+                    answer["registry"] = registry.clone();
+                }
+                answer.to_string()
+            })
+            .collect();
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let cloud = crate::profiles::loopback::Loopback::start(move |_| {
+            let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (200, bodies[n.min(bodies.len() - 1)].clone())
+        });
+        let endpoint = token_endpoint();
+        let job = standing_in(&endpoint, &cloud);
+        let tokens = job.tokens().unwrap();
+        for _ in answers {
+            let token = ask(&tokens, "timber_d1", &Halt::default()).unwrap();
+            assert_eq!(token.token(), "bdj1.the-clouds-token");
+        }
+        assert_eq!(cloud.asked_at(TRADE).len(), answers.len());
+        job.registry()
+    }
+
+    /// The registry `name` names, with the drive's `path` in it, `hosted`
+    /// or not.
+    fn signed(name: &str, path: &str, hosted: bool) -> SignedIn {
+        SignedIn {
+            name: name.into(),
+            path: path.into(),
+            hosted,
+        }
+    }
+
+    /// A trade answer's `registry` that names `name`, `path` and `hosted`.
+    fn answering(name: &str, path: &str, hosted: bool) -> Value {
+        json!({ "name": name, "path": path, "hosted": hosted })
+    }
+
+    #[test]
+    fn a_trades_registry_is_kept_as_the_jobs_and_names_no_failure() {
+        let outside = registry_after(&[Some(answering("ghcr.io/acme-inc", "shop", false))]);
+        assert_eq!(
+            outside,
+            JobRegistry::Named(signed("ghcr.io/acme-inc", "shop", false))
+        );
+        let JobRegistry::Named(outside) = outside else {
+            unreachable!()
+        };
+        assert_eq!(outside.root(), "ghcr.io/acme-inc/shop");
+        assert_eq!(registry_after(&[Some(Value::Null)]), JobRegistry::None);
+        assert_eq!(registry_after(&[None]), JobRegistry::Unnamed(None));
+        for value in [
+            json!("registry.timber.dev/acme/shop"),
+            json!({ "name": "ghcr.io/acme-inc", "path": "shop" }),
+            json!({ "name": "ghcr.io/acme-inc", "path": "shop", "hosted": false, "region": "eu" }),
+            json!({ "name": "ghcr.io/acme-inc", "path": "shop", "hosted": "false" }),
+            answering("https://ghcr.io", "shop", false),
+        ] {
+            assert_eq!(
+                registry_after(&[Some(value.clone())]),
+                JobRegistry::Unnamed(Some(value.to_string())),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_clouds_own_registry_is_kept_hosted() {
+        let hosted = registry_after(&[Some(answering("registry.timber.dev/acme", "shop", true))]);
+        assert_eq!(
+            hosted,
+            JobRegistry::Named(signed("registry.timber.dev/acme", "shop", true))
+        );
+        let JobRegistry::Named(hosted) = hosted else {
+            unreachable!()
+        };
+        assert_eq!(hosted.root(), "registry.timber.dev/acme/shop");
+        assert!(hosted.hosted);
+    }
+
+    #[test]
+    fn a_job_a_test_stands_in_answers_its_registry_and_syncs_with_no_cloud() {
+        let named = JobRegistry::Named(signed("localhost:5000/acme", "shop", false));
+        let job = JobSync::answered(named.clone(), &[]);
+        assert_eq!(job.registry(), named);
+        assert!(!job.syncs());
+        assert!(in_a_job(&[]).syncs());
+        assert_eq!(in_a_job(&[]).registry(), JobRegistry::Unnamed(None));
+    }
+
+    #[test]
+    fn a_second_trades_registry_replaces_the_firsts() {
+        assert_eq!(
+            registry_after(&[
+                Some(answering("registry.timber.dev/acme", "shop", true)),
+                Some(answering("ghcr.io/acme-inc", "store", false)),
+            ]),
+            JobRegistry::Named(signed("ghcr.io/acme-inc", "store", false))
+        );
+        assert_eq!(
+            registry_after(&[
+                Some(answering("registry.timber.dev/acme", "shop", true)),
+                None
+            ]),
+            JobRegistry::Unnamed(None)
+        );
     }
 
     #[test]
@@ -671,12 +949,26 @@ mod tests {
     // Requirement: A job's command reaches its store before it acts
     // Requirement: A job's write waits until its object takes it
 
-    /// A store's sync, connected or not, with `waiting` events, and no
-    /// failure or refusal.
+    /// A store's sync, connected or not, with `waiting` events, its copy
+    /// caught up with its object at event 3, and no failure or refusal.
     fn sync(connected: bool, waiting: usize) -> weir_resident::health::CloudSync {
         weir_resident::health::CloudSync {
-            connected,
             waiting,
+            ..at(connected, Some(3), 3)
+        }
+    }
+
+    /// A store's sync, connected or not, with nothing waiting, whose
+    /// object's head is `object` as its last pull had it, or none where no
+    /// pull has had its answer, and whose copy holds its events up to
+    /// `copy`, caught up as weir's heads say.
+    fn at(connected: bool, object: Option<i64>, copy: i64) -> weir_resident::health::CloudSync {
+        let heads = weir_resident::health::Heads { object, copy };
+        weir_resident::health::CloudSync {
+            connected,
+            waiting: 0,
+            caught_up: heads.caught_up(),
+            heads,
             last_error: None,
             token_refusal: None,
             push_refusal: None,
@@ -701,7 +993,8 @@ mod tests {
     }
 
     #[test]
-    fn a_store_not_connected_then_connected_with_nothing_waiting_is_read_from_its_source() {
+    fn a_store_not_connected_then_connected_with_nothing_waiting_and_caught_up_is_read_from_its_source(
+    ) {
         let healths = [
             SyncHealth::Cloud(sync(false, 0)),
             SyncHealth::Cloud(sync(false, 0)),
@@ -710,6 +1003,55 @@ mod tests {
         ];
         assert_eq!(walk(&healths, reached), (3, Wait::Done));
         assert_eq!(walk(&[SyncHealth::NoBackend], reached), (0, Wait::Done));
+    }
+
+    #[test]
+    fn a_new_runners_copy_connected_with_nothing_waiting_is_waited_for_until_it_has_caught_up() {
+        let healths = [
+            SyncHealth::Cloud(at(false, None, 0)),
+            SyncHealth::Cloud(at(true, None, 0)),
+            SyncHealth::Cloud(at(true, Some(3), 0)),
+            SyncHealth::Cloud(at(true, Some(3), 2)),
+            SyncHealth::Cloud(at(true, Some(3), 3)),
+        ];
+        assert_eq!(walk(&healths, reached), (4, Wait::Done));
+        let empty = SyncHealth::Cloud(at(true, Some(0), 0));
+        assert_eq!(walk(&[empty], reached), (0, Wait::Done));
+    }
+
+    #[test]
+    fn a_copy_that_has_not_caught_up_past_the_wait_ends_it_in_weirs_words() {
+        let past = WAIT + LOOK_EVERY;
+        let behind = SyncHealth::Cloud(at(true, Some(3), 1));
+        assert_eq!(
+            reached(&behind, "timber_d1", WAIT - LOOK_EVERY, WAIT),
+            Wait::Waiting
+        );
+        let Wait::Ended(said) = reached(&behind, "timber_d1", past, WAIT) else {
+            panic!("the first wait did not end past its limit");
+        };
+        assert_eq!(
+            said,
+            "the copy of the store timber_d1 has not caught up with its object: the object's \
+             head was event 3 when the sync connected, and the copy holds its events up to \
+             event 1, and timber waited 60 seconds for its sync"
+        );
+        let Wait::Ended(said) = reached(
+            &SyncHealth::Cloud(at(true, None, 0)),
+            "timber_d1",
+            past,
+            WAIT,
+        ) else {
+            panic!("the first wait did not end past its limit");
+        };
+        assert!(
+            said.contains("no pull of the sync has had the object's answer"),
+            "{said}"
+        );
+        assert!(
+            !said.contains("absent") && !said.contains("empty"),
+            "{said}"
+        );
     }
 
     #[test]

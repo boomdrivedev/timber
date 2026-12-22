@@ -21,7 +21,9 @@ tasks:
   # strict validation, which fails a warning as an error, over a copy
   # whose manifest names the version a package writes, since the tree's
   # names none (../validate.sh; no-file-of-a-tree-carries-a-version).
+  # The copy holds the plugin's whole folder, which Claude Code
+  # validates, so its inputs are every file of the folder.
   validate:
     command: '../validate.sh .'
-    inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'scripts/**/*', 'skills/**/*', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['**/*', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]

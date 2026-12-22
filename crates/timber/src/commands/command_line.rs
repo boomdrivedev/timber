@@ -196,6 +196,10 @@ fn author() -> git2::Signature<'static> {
 /// requiring nothing.
 fn fakes_at(head: &Revision) -> Fakes {
     let mut fakes = Fakes::new();
+    // The record keeps the store as the host's bindings name it, and a
+    // reader opens that name as the bound store
+    // (a-published-version-stays-where-it-was-published).
+    fakes.stores.bind(&store().profile, fakes.store.clone());
     fakes.landing.land(&Branch::new("main"), head);
     fakes.signer.hold(&SignerId::new("host"));
     fakes.signer.member(

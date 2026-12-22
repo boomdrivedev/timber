@@ -65,7 +65,7 @@ use std::path::{Path, PathBuf};
 
 use timber_seams::{
     CredentialName, Digest, Head, Installation, RepositoryName, Running, Seam, SeamError,
-    SeamResult, Source, Store, Target, Verified, Why,
+    SeamResult, Source, Stores, Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -86,10 +86,11 @@ const WORDS: Words = Words {
 /// The kinds of dashboard Dash0's CLI applies, as its dry run names them.
 const KINDS: [&str; 2] = ["Dashboard", "PersesDashboard"];
 
-/// The Dash0 target, reading through a store binding of its own, opened
-/// and never made, and running Dash0's CLI.
+/// The Dash0 target, reading each version in the store its record names,
+/// opened through the binding's opener and never made, and running Dash0's
+/// CLI (a-published-version-stays-where-it-was-published).
 pub struct Dash0 {
-    store: Box<dyn Store>,
+    stores: Box<dyn Stores>,
     repository: SeamResult<RepositoryName>,
     credentials: Credentials,
     backend: Box<dyn Backend>,
@@ -97,28 +98,28 @@ pub struct Dash0 {
 }
 
 impl Dash0 {
-    /// The target reading through `store`, its markers named for
+    /// The target reading each version through `stores`, its markers named for
     /// `repository`, the checkout's, the token of each installation the
     /// file of `credentials` names, and running `dash0` as found on
     /// `PATH`.
     pub fn new(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
     ) -> Dash0 {
-        Dash0::with_program(store, repository, credentials, "dash0")
+        Dash0::with_program(stores, repository, credentials, "dash0")
     }
 
     /// The target as [`Dash0::new`] makes it, running Dash0's CLI as
     /// `program`.
     pub fn with_program(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         program: impl Into<PathBuf>,
     ) -> Dash0 {
         Dash0::with_backend(
-            store,
+            stores,
             repository,
             credentials,
             Box::new(Cli::new(program, &Dash0::source())),
@@ -126,13 +127,13 @@ impl Dash0 {
     }
 
     fn with_backend(
-        store: Box<dyn Store>,
+        stores: Box<dyn Stores>,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         backend: Box<dyn Backend>,
     ) -> Dash0 {
         Dash0 {
-            store,
+            stores,
             repository,
             credentials: credentials.clone(),
             backend,
@@ -247,7 +248,8 @@ impl Dash0 {
         repository: &RepositoryName,
         version: &Verified,
     ) -> SeamResult<Vec<Vec<u8>>> {
-        let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
+        let store = self.stores.open(version.store())?;
+        let index = file_artifact::index(store.as_ref(), version, &self.source)?;
         let (digest, number) = (version.index(), version.version());
         match index.repository() {
             Some(named) if named == repository => {}
@@ -271,7 +273,7 @@ impl Dash0 {
         for output in &table.dashboards {
             let artifact = file_artifact::artifact_of(&index, output, WORDS, &self.source)?;
             files.push(file_artifact::bytes(
-                self.store.as_ref(),
+                store.as_ref(),
                 artifact,
                 WORDS,
                 &self.source,
