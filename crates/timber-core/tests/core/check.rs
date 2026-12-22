@@ -405,7 +405,12 @@ fn a_claim_counts_only_through_a_signer_named_for_it() {
             attach(&world, artifact, kind, signer, body);
         }
     }
-    let (judging, _) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    let subject = named_version("0.2.0");
+    let (judging, _) = judged(&world, &subject, &channel(vec![])).unwrap();
+    let history = world.history();
+    let head = history.head(&world.main).unwrap();
+    let at_head = Landed::check(world.fakes.seams().landing.as_ref(), &world.main, &head).unwrap();
+    let component = lib(&world);
 
     proptest!(|(wanted in required_claim())| {
         // A signer of the case's own, so no case keeps the calls of those
@@ -428,8 +433,21 @@ fn a_claim_counts_only_through_a_signer_named_for_it() {
             .signers
             .iter()
             .any(|s| s.kinds.contains(&wanted.kind) && made_it(s));
+        let gathered = check::Gathered::of(
+            &seams,
+            &history,
+            &Asked {
+                branch: &world.main,
+                at_head: &at_head,
+                component: &component,
+                subject: &subject,
+                counted: &[],
+                at: timber_fakes::NOW,
+                acted: false,
+            },
+        );
         let count = judging
-            .judge(&seams, &channel(vec![wanted.clone()]))
+            .judge(&gathered.checking(), &channel(vec![wanted.clone()]))
             .unwrap();
         if counts {
             prop_assert!(matches!(count, Count::Counted { .. }), "{:?}", count);
@@ -1280,7 +1298,7 @@ fn a_persons_move_of_a_channel_bound_to_no_other_asks_the_build_record() {
     let edge = declared("edge", PromotionPolicy::Manual, None);
     let before = counts(&world);
     let Err(SeamError::Refused(r)) = judging.built_for(
-        &world.fakes.seams(),
+        &world.fakes.seams().signers,
         &world.main,
         &edge,
         &channel(vec![]),
@@ -1309,7 +1327,7 @@ fn a_persons_move_of_a_channel_bound_to_no_other_asks_the_build_record() {
     assert!(
         judging
             .built_for(
-                &world.fakes.seams(),
+                &world.fakes.seams().signers,
                 &world.main,
                 &edge,
                 &channel(vec![]),
@@ -1328,7 +1346,7 @@ fn a_bound_channels_person_move_asks_no_build_record() {
     let before = world.fakes.signer.calls().len();
     assert_eq!(
         judging.built_for(
-            &world.fakes.seams(),
+            &world.fakes.seams().signers,
             &world.main,
             &stable,
             &channel(vec![]),
@@ -1543,7 +1561,7 @@ fn beta_moved_to(fakes: &Fakes, versions: &[&str], asker: Option<Asker>) {
 
 fn held_by_stable(fakes: &Fakes, version: &str) -> SeamResult<()> {
     check::held_by(
-        &fakes.drive_store,
+        &check::Chained(&fakes.drive_store),
         &stable_bound_to_beta(),
         &Digest::of(version.as_bytes()),
     )
@@ -1574,7 +1592,7 @@ proptest! {
         let before = fakes.drive_store.calls().len();
         if !bound {
             let answer = check::held_by(
-                &fakes.drive_store,
+                &check::Chained(&fakes.drive_store),
                 &declared("stable", PromotionPolicy::Manual, None),
                 &Digest::of(asked.as_bytes()),
             );
@@ -1716,7 +1734,7 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
         (&second, on_second.as_slice()),
     ];
     let Err(SeamError::Refused(not)) = check::build_record(
-        &world.fakes.seams(),
+        &world.fakes.seams().signers,
         &world.main,
         &revision,
         &promoters,
@@ -1746,7 +1764,7 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
     );
     assert_eq!(
         check::build_record(
-            &world.fakes.seams(),
+            &world.fakes.seams().signers,
             &world.main,
             &revision,
             &promoters,

@@ -59,9 +59,11 @@ read lazily, call by call, so the seams are asked what they are asked now,
 in the same order.
 
 One function, `check::head(checking, &Head) -> SeamResult<Counted>`, runs
-step 4 of an apply for a move whose signer is told: `ran`, the move's
-revision, `moves_from`, `held_by`, the version read, `built_for`, then
-`judge` under `for_cause`. `apply.rs` and the follower both call it.
+step 4 of an apply for a move whose signer is told: `ran`, `moves_from`,
+`held_by`, the version found and the move's revision held to its, the
+version read, `built_for`, then `judge` under `for_cause`. The version is
+found only once the check comes to it, so the seams are asked in the order
+they are asked now. `apply.rs` and the follower both call it.
 timber-core keeps `locate`, which gives the version's revision from the
 tag, and `counted.rs`, which tells a person's signer.
 

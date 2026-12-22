@@ -10,6 +10,8 @@
 //! none of which builds for WebAssembly, and a second checker in the
 //! page's own language would be a copy that drifts.
 
+pub mod check;
+pub mod checking;
 pub mod crypto;
 // timber's store's events, as `weir schema gen
 // "$TIMBER_PUBLISHED_SCHEMAS/stores/timber" --rust
@@ -22,9 +24,14 @@ pub mod crypto;
 pub mod events;
 pub mod export;
 pub mod index;
+pub mod landed;
 pub mod module;
 pub mod policy;
 pub mod profiles;
+pub mod provenance;
+pub mod reports;
+pub mod soak;
+pub mod told;
 pub mod trust;
 #[cfg(target_arch = "wasm32")]
 mod wasm;

@@ -70,10 +70,8 @@ pub mod declared;
 pub mod follow;
 pub mod history;
 pub mod in_force;
-pub mod landed;
 pub mod notes;
 pub mod promotion;
-pub mod provenance;
 pub mod prune;
 pub mod publish;
 pub mod push;
@@ -83,7 +81,6 @@ pub mod render;
 pub mod repair;
 pub mod served;
 pub mod shared;
-pub mod soak;
 pub mod status;
 pub mod stored;
 pub mod verify;
@@ -100,9 +97,7 @@ pub use export::{verify_export, ExportDocument, ExportVerified, HeadKey, StoreVe
 pub use follow::{follow_publish, following, FollowPublish, PublishFollowed};
 pub use history::*;
 pub use in_force::*;
-pub use landed::*;
 pub use promotion::*;
-pub use provenance::*;
 pub use prune::*;
 pub use publish::*;
 pub use push::*;
@@ -112,7 +107,6 @@ pub use render::*;
 pub use repair::*;
 pub use served::*;
 pub use shared::*;
-pub use soak::{Soak, Soaking};
 pub use status::*;
 pub use verify::*;
 pub use version::*;
@@ -126,6 +120,15 @@ pub use timber_seams::{answer_json, BOUND};
 // WebAssembly too; the core names it where it always has, so every surface
 // asks the core.
 pub use timber_verify::export;
+
+// The one judgment of a move and what it stands on are timber-verify's
+// too, which a follower's check runs over signed records; the core names
+// each where it always has.
+pub use timber_verify::landed::{self, *};
+pub use timber_verify::provenance::{self, *};
+pub use timber_verify::reports::*;
+pub use timber_verify::soak::{self, Soak, Soaking};
+pub use timber_verify::told::*;
 
 // A layout and a move each judge a version under a policy; the root
 // names the layout's, and every move's is `check::judge`.

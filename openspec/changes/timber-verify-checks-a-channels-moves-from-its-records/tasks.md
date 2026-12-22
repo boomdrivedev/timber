@@ -21,9 +21,9 @@ updates each caller in the workspace, and changes no answer.
 
 ## 3. One check of a move
 
-- [ ] 3.1 Add `Versions`, `Chains` and `Checking` to timber-verify, and move into it `Landed`, `Provenance`, `Reported`, `Told`, `tell`, `tell_run`, `merged`, `by_version`, `promotion_of`, `kept_reports` and `acted_reports`, re-exported from timber-core where its callers name them. Implement the two traits in timber-core over a version's store and the drive store (design 1). Check: `devenv shell -- moon run core:test-files -- --test core -- verify:: after:: status::`.
-- [ ] 3.2 Move `soak.rs` and the judgment of `check.rs` into timber-verify over `Checking`, leaving `locate`, `served` and the reading of a version's store in timber-core. The seams are asked the same calls in the same order (design 1). Check: `devenv shell -- moon run core:test-files -- --test core -- check:: soak:: follow:: promotion:: render:: record::`.
-- [ ] 3.3 Add `check::head` as design 1 gives it, and call it from `apply.rs` for the head's move, whoever signed it. Check: `devenv shell -- moon run core:test-files -- --test core apply::`.
+- [x] 3.1 Add `Versions`, `Chains` and `Checking` to timber-verify, and move into it `Landed`, `Provenance`, `Reported`, `Told`, `tell`, `tell_run`, `merged`, `by_version`, `promotion_of`, `kept_reports` and `acted_reports`, re-exported from timber-core where its callers name them. Implement the two traits in timber-core over a version's store and the drive store (design 1). Check: `devenv shell -- moon run core:test-files -- --test core -- verify:: after:: status::`.
+- [x] 3.2 Move `soak.rs` and the judgment of `check.rs` into timber-verify over `Checking`, leaving `locate`, `served` and the reading of a version's store in timber-core. The seams are asked the same calls in the same order (design 1). Check: `devenv shell -- moon run core:test-files -- --test core -- check:: soak:: follow:: promotion:: render:: record::`.
+- [x] 3.3 Add `check::head` as design 1 gives it, and call it from `apply.rs` for the head's move, whoever signed it. Check: `devenv shell -- moon run core:test-files -- --test core apply::`.
 - [ ] 3.4 Refuse in `check::head`, and in the record of a signed move, a move whose claim names another revision than its version's, `Why::MoveRevision`, with a test in `tests/core/check.rs` for each scenario of the move-checks delta's "A move names its version's revision". Check: `devenv shell -- moon run core:test-files -- --test core check::`.
 
 ## 4. The check of a channel from its records

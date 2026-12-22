@@ -120,11 +120,11 @@ use timber_seams::{
 };
 
 use crate::check::{self, channel_of};
-use crate::verify::{tell, tell_run, Told};
 use crate::{
     answer_json, layout_address, origin, policy_at, sync, Filled, History, Landed, Provenance,
     RepositoryName, SyncAsk, BOUND,
 };
+use crate::{tell, tell_run, Told};
 
 /// The artifact space, spelled once in the seams and read back there
 /// (an-artifacts-name-points-at-its-versions-index).
@@ -759,7 +759,7 @@ pub fn policy_for(
             continue;
         }
         let told = tell(
-            seams,
+            &seams.signers,
             &counted_by,
             index,
             envelope,
@@ -886,8 +886,15 @@ pub fn judge(
                             continue;
                         }
                     };
-                    let (told, made) =
-                        tell_run(seams, &wanted.signers, on, envelope, kind, None, None)?;
+                    let (told, made) = tell_run(
+                        &seams.signers,
+                        &wanted.signers,
+                        on,
+                        envelope,
+                        kind,
+                        None,
+                        None,
+                    )?;
                     let (true, Some(made)) = (satisfies(&told, wanted), made) else {
                         continue;
                     };
@@ -912,7 +919,7 @@ pub fn judge(
                             .map(|(artifact, own)| (artifact, own.as_slice()))
                             .collect();
                         match check::build_record(
-                            seams,
+                            &seams.signers,
                             branch,
                             &claim.revision,
                             &wanted.signers,
@@ -932,7 +939,15 @@ pub fn judge(
                 // A verdict counts only carried with its check, as verify
                 // tells it.
                 if kind == Some(wanted.kind) && wanted.kind != ClaimKind::Verdict {
-                    let told = tell(seams, &wanted.signers, on, envelope, kind, None, None)?;
+                    let told = tell(
+                        &seams.signers,
+                        &wanted.signers,
+                        on,
+                        envelope,
+                        kind,
+                        None,
+                        None,
+                    )?;
                     if satisfies(&told, wanted) {
                         counted = Some(told);
                         break 'attached;
@@ -949,7 +964,7 @@ pub fn judge(
                         continue;
                     }
                     let told = tell(
-                        seams,
+                        &seams.signers,
                         &wanted.signers,
                         on,
                         &carried.envelope,

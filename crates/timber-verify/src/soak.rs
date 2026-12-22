@@ -46,10 +46,13 @@
 use serde::Serialize;
 use timber_seams::{
     utc, Act, Chain, ChannelId, Claim, ClaimKind, ComponentName, Digest, InstallationName,
-    NamedSigner, Promotion, Read, Seam, SeamError, SeamResult, Seams, SoakTime, Source, Version,
+    NamedSigner, Promotion, Read, Seam, SeamError, SeamResult, Signer, SoakTime, Source, Version,
+    BOUND,
 };
 
-use crate::{acted_reports, kept_reports, tell, ReportClaim, BOUND};
+use crate::checking::Chains;
+use crate::reports::{acted_reports, kept_reports, ReportClaim};
+use crate::told::tell;
 
 /// What a soak is judged as of: the installation and its component, the
 /// channel it follows, its own where it has one, the signers the required
@@ -82,9 +85,13 @@ pub enum Soak {
     Wanting { ran: Option<u64> },
 }
 
-/// The soak `soaking` names, judged as this module says.
-pub fn judged(seams: &Seams, soaking: &Soaking<'_>) -> SeamResult<Soak> {
-    let drive_store = seams.drive_store.as_ref();
+/// The soak `soaking` names, judged as this module says over `chains`,
+/// each report told by `signers`.
+pub fn judged(
+    chains: &dyn Chains,
+    signers: &[Box<dyn Signer>],
+    soaking: &Soaking<'_>,
+) -> SeamResult<Soak> {
     let Soaking {
         installation,
         component,
@@ -98,19 +105,19 @@ pub fn judged(seams: &Seams, soaking: &Soaking<'_>) -> SeamResult<Soak> {
 
     // 1: the installation's reports.
     let reports = if acted {
-        acted_reports(drive_store, installation, component)?
+        acted_reports(chains, installation, component)?
     } else {
-        kept_reports(drive_store, installation, component)?.0
+        kept_reports(chains, installation, component)?.0
     };
 
     // 2: its ends, a failed apply the target gave and a move back.
-    let refusals = match drive_store.refusals() {
+    let refusals = match chains.refusals() {
         Ok(refusals) => refusals,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
     if acted {
-        if let Read::Kept { at: read_at, said } = drive_store.read()? {
+        if let Read::Kept { at: read_at, said } = chains.read()? {
             return Err(last_read("the refusals".into(), read_at, said));
         }
     }
@@ -124,7 +131,7 @@ pub fn judged(seams: &Seams, soaking: &Soaking<'_>) -> SeamResult<Soak> {
                 && r.at <= at
         })
         .map(|r| r.at);
-    let chain = match drive_store.chain(follows) {
+    let chain = match chains.chain(follows) {
         Ok(Chain {
             read: Read::Kept { at: read_at, said },
             ..
@@ -153,13 +160,13 @@ pub fn judged(seams: &Seams, soaking: &Soaking<'_>) -> SeamResult<Soak> {
         .filter(|(_, r)| {
             r.report.at <= at
                 && ended.is_none_or(|end| r.report.at > end)
-                && crate::status::by_version(&r.report.version, version) != std::cmp::Ordering::Less
+                && crate::check::by_version(&r.report.version, version) != std::cmp::Ordering::Less
         })
         .collect();
     after.sort_by_key(|(order, r)| (r.report.at, *order));
     for (_, started) in after {
         let told = tell(
-            seams,
+            signers,
             reporters,
             &started.index,
             &started.envelope,

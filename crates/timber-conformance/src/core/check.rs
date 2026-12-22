@@ -794,7 +794,17 @@ fn each_kind_counted_through_its_own_list(world: &FakeWorld) {
     };
     let (head, promotion) = kindless(&beta.channel, "ci", to, &Revision::new("4f2a9c1"));
     assert_eq!(
-        refusal(check::signed(&world.seams(), &beta, &policy, &head, &promotion, None).map(|_| ())),
+        refusal(
+            check::signed(
+                &world.seams().signers,
+                &beta,
+                &policy,
+                &head,
+                &promotion,
+                None
+            )
+            .map(|_| ())
+        ),
         Why::NoAskersKind {
             channel: beta.channel.clone(),
             claim: head.digest(),
@@ -2082,9 +2092,11 @@ fn staging_refused(world: &FakeWorld, at: u64) {
 /// judges it.
 fn soak_of(world: &FakeWorld, version: &str, soak_time: &str, at: u64) -> timber_core::Soak {
     let soak = soak_of_staging(soak_time);
+    let seams = world.seams();
     ok(
         timber_core::soak::judged(
-            &world.seams(),
+            &check::Chained(seams.drive_store.as_ref()),
+            &seams.signers,
             &timber_core::Soaking {
                 installation: &InstallationName::new("staging"),
                 component: &timber_seams::ComponentName::new("repository"),
