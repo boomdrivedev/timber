@@ -1677,6 +1677,56 @@ fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() 
     );
 }
 
+/// An auto `stable` bound to `beta` and requiring two checks, one with no
+/// result and one failed at the version's revision, waits as `beta` moves:
+/// its line names the version and each check's standing, its JSON the
+/// same, and the exit is 0, on the publish and on the requirements alike
+/// (stable-moves-once-every-requirement-of-its-policy-holds).
+#[test]
+fn follow_prints_each_check_a_channel_waits_for() {
+    let host = Host::new();
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
+    let index = published_head(&host);
+    host.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: ["#check-tools", "#check-e2e"].map(check_required).to_vec(),
+            bound_to: Some(ChannelName::new("beta")),
+            approvers: Approvers::NoneNamed(vec![host_signer()]),
+            promoted_by: vec![host_signer()],
+        },
+    );
+    host.fakes.policy.auto(&stable, false);
+    check_recorded(&host, "#check-e2e", Outcome::Fail);
+    let line = format!(
+        "  stable waits for 0.1.0 ({index}): check #check-tools missing (counted from forge), check #check-e2e failed by forge"
+    );
+    for args in [vec!["follow", "0.1.0"], vec!["follow"]] {
+        let (code, printed) = host.run(&args);
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        assert!(printed.lines().any(|l| l == line), "{args:?}: {printed}");
+
+        let (code, printed) = host.run(&[args, vec!["--json"]].concat());
+        assert_eq!(code, 0, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        let answered = printed["value"]["channels"].as_array().expect("channels");
+        let waits = &answered.last().expect("stable's answer")["value"];
+        assert_eq!(waits["after"], "waits", "{printed}");
+        assert_eq!(waits["version"], "0.1.0", "{printed}");
+        assert_eq!(
+            waits["checks"],
+            json!([
+                { "check": "#check-tools", "signers": ["forge"], "standing": "missing" },
+                { "check": "#check-e2e", "signers": ["forge"], "standing": "failed", "by": "forge" },
+            ]),
+            "{printed}"
+        );
+    }
+    assert!(promotions(&host.fakes, &stable).is_empty(), "stable moved");
+}
+
 #[test]
 fn follow_holds_a_channel_whose_installations_disagree_naming_each_and_exits_0() {
     let mut host = Host::new();
