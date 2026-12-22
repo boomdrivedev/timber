@@ -267,8 +267,8 @@ impl Target for Watched {
         self.inner.report(installation, given)
     }
 
-    fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
-        Ok(vec![])
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Target::credentials(&self.inner, installation)
     }
 }
 
@@ -331,7 +331,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
         "desired was not handed the chain's head"
     );
     assert_eq!(
-        calls[2].given,
+        calls[3].given,
         json!({
             "installation": Installation {
                 name: cache(),
@@ -713,7 +713,7 @@ fn the_repositorys_definition_first(world: &FakeWorld) {
         "the target made was not the one applied"
     );
     assert_eq!(
-        made.calls()[2].given["version"]["index"],
+        made.calls()[3].given["version"]["index"],
         json!(second),
         "the target made was handed another index than the head's"
     );
@@ -806,7 +806,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
         "the target was asked otherwise than for an installation naming nothing"
     );
     assert_eq!(
-        target.calls()[2].given["version"],
+        target.calls()[3].given["version"],
         json!(Verified::new(
             second,
             Version::new("0.2.0"),
