@@ -38,4 +38,4 @@ that a task names is written by that task. The change proposes no claim
 
 ## 6. The site
 
-- [ ] 6.1 In `site/src/content/docs/guides/integrations/signers.mdx`, under what a signer may claim, say what `installations` does, with the staging job and the person's Mac as its example, how an entry is written, what timber refuses, that a signer with no list counts for every installation, and that each host and job takes a timber that knows the key before the policy does. Check: `devenv shell -- moon run site:build`.
+- [x] 6.1 In `site/src/content/docs/guides/integrations/signers.mdx`, under what a signer may claim, say what `installations` does, with the staging job and the person's Mac as its example, how an entry is written, what timber refuses, that a signer with no list counts for every installation, and that each host and job takes a timber that knows the key before the policy does. Check: `devenv shell -- moon run site:build`.
