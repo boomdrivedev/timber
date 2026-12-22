@@ -48,8 +48,8 @@ pub struct Counted {
 /// signature: the head it is at, what a signature of the policy there is
 /// over, each approver it adds, removes or changes, by the name the policy
 /// gives it, a team as `@<name>` or a member as `[signers]` names it, a
-/// member changed being listed by another member id or under another root
-/// file, the counted members who may sign it, none where the counted
+/// member changed being listed by another principal's id or under a root
+/// that pins another domain, the counted members who may sign it, none where the counted
 /// approvers are teams (a-gate-counts-an-approval-only-from-its-teams),
 /// and the statement they sign, the same for one head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -363,7 +363,7 @@ pub fn approvers_at(
 }
 
 /// What two lists of approvers are compared by: each signer's id, its
-/// listing, and its root's name with the digest of the root's file.
+/// listing, and its root's name with the domain the root pins.
 type Key = (SignerId, String, Option<(String, Digest)>);
 
 fn key(signer: &NamedSigner) -> Key {
@@ -373,7 +373,7 @@ fn key(signer: &NamedSigner) -> Key {
         signer
             .root
             .as_ref()
-            .map(|root| (root.name.clone(), Digest::of(&root.bytes))),
+            .map(|root| (root.name.clone(), root.domain.clone())),
     )
 }
 

@@ -5,8 +5,8 @@
 
 use serde_json::json;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Revision, Seam,
-    SeamError, Signer, SignerId, Why,
+    Claim, ClaimKind, Digest, Envelope, Made, Member, NamedSigner, Ran, Revision, Seam, SeamError,
+    Signer, SignerId, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -37,7 +37,7 @@ pub trait SignerRig: Rig {
     /// The member the identity at hand signs as, which verify names, none
     /// where it is no member, as a key or a workflow identity is
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
-    fn member(&self) -> Option<MemberId> {
+    fn member(&self) -> Option<Member> {
         None
     }
 

@@ -11,11 +11,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    canonical, Branch, Claim, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Root, Seam,
+    canonical, Branch, Claim, Digest, Envelope, Made, Member, NamedSigner, Ran, Root, Seam,
     SeamError, SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
-use crate::Fake;
+use crate::{Fake, SoftKey, SoftType};
 
 /// The fake signer's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,8 +28,8 @@ pub enum SignerOp {
 /// The identity at hand, the identities that have expired, the
 /// verifiers of the listings it does not read, the identities that sign
 /// in a CI job's run, by the branch it runs on, none for a run on no
-/// branch, and the identities that are members, by their member id and
-/// the root they are certified under.
+/// branch, and the identities that are members, by their principal and
+/// key and the root they are listed under.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
     identity: Option<SignerId>,
@@ -37,7 +37,20 @@ pub struct SignerState {
     unread: BTreeSet<String>,
     runs: BTreeMap<SignerId, Option<Branch>>,
     stray: BTreeSet<SignerId>,
-    members: BTreeMap<SignerId, (MemberId, Root)>,
+    members: BTreeMap<SignerId, (Member, Root)>,
+}
+
+/// The member whose principal's id is `principal`, `sha256:` and 64
+/// hexadecimal digits, holding one security key made in software from the
+/// id's first byte, whose touch makes each signature.
+pub fn person(principal: &str) -> Member {
+    let principal = Digest::parse(principal).expect("a principal's id is a digest");
+    let seed = u8::from_str_radix(&principal.hex()[..2], 16).expect("a digest is hexadecimal");
+    Member {
+        key: SoftKey::new(SoftType::Ed25519Sk, seed.clamp(1, 254)).line(),
+        touch: true,
+        principal,
+    }
 }
 
 /// A signer in memory, with no cryptography.
@@ -87,13 +100,13 @@ impl FakeSigner {
         self.state().runs.insert(identity.clone(), branch.cloned());
     }
 
-    /// `identity` is `member` from now, certified under `root`: verify
+    /// `identity` is `member` from now, listed under `root`: verify
     /// tells each signature it made, through a listing that carries
     /// `root` as the policy holds it, as made by `member`, and through a
     /// listing that carries no root or another as no listing's
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask). Every other
     /// identity's signature is told with no member.
-    pub fn member(&self, identity: &SignerId, member: &MemberId, root: &Root) {
+    pub fn member(&self, identity: &SignerId, member: &Member, root: &Root) {
         self.state()
             .members
             .insert(identity.clone(), (member.clone(), root.clone()));

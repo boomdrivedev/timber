@@ -45,8 +45,8 @@
 //! landing's own `[signing]` shape, a key in a key service by the
 //! key's own name, or the host's signer and `workflow = "github-actions"`,
 //! a GitHub Actions job's workflow identity, which signs with no key. It
-//! never names a member's passkey: a member signs on their own device,
-//! and the policy file lists each member under a root.
+//! never names a person's key: a person signs with their own key, and the
+//! policy file lists each person under a root.
 //! `[sigstore]` names the Sigstore instance the workflow identity signs
 //! through and verifies under, by the paths of its trusted root and its
 //! signing configuration; with none, it is Sigstore's public-good
@@ -181,8 +181,7 @@
 //! reading through a store binding of its own, opened and never made, the
 //! repository's installations picking among them; no other command binds a
 //! target. An apply binds the host's signer to sign its report, as a
-//! follow binds it to sign its moves, and every other signer profile verify-only,
-//! the passkey profile last
+//! follow binds it to sign its moves, and every other signer profile verify-only
 //! (timber-signs-only-what-its-own-party-observed). Only a publish and
 //! the two pushes make the layout, the given one with its parents, at the
 //! first operation asked of the store and never in binding it, so a

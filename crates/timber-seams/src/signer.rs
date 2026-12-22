@@ -6,15 +6,15 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Branch, Claim, Envelope, MemberId, NamedSigner, Revision, SeamResult, SignerId};
+use crate::{Branch, Claim, Envelope, Member, NamedSigner, Revision, SeamResult, SignerId};
 
 /// Which of the signers given made an attestation, whether its identity
 /// has expired since (a-lapsed-signers-signature-is-made-and-expired),
 /// the run of a CI job it was made in where its profile tells one (13,
 /// a-channel-move-is-signed-by-whoever-makes-it): none for a signature
 /// made in no run, as a key's is; and the member it was made by where its
-/// profile tells one, the member id its certificate names: none for a
-/// key's or a workflow identity's
+/// profile tells one, the principal who holds the key: none for a host's
+/// key's, a key service's or a workflow identity's
 /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
@@ -23,7 +23,7 @@ pub struct Made {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<Ran>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub member: Option<MemberId>,
+    pub member: Option<Member>,
 }
 
 /// The run of a CI job a signature was made in, as the forge signed it:
@@ -72,4 +72,62 @@ pub trait Signer {
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). It reads the
     /// listing's text alone: no file, no key and no service.
     fn reads(&self, listing: &NamedSigner) -> bool;
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    use super::*;
+    use crate::domain::KeyLine;
+    use crate::{arbitrary, round_trip, Digest};
+
+    proptest! {
+        /// Each answer of verify reads back from its JSON as written, its
+        /// member and its run among it where it has one.
+        #[test]
+        fn each_answer_of_verify_reads_back_as_written(made in arbitrary::made()) {
+            round_trip(made);
+        }
+    }
+
+    /// A member's answer names the principal's id, the key and the touch,
+    /// and a host key's names the signer and no member (seam-contracts:
+    /// verify names the member a signature was made by).
+    #[test]
+    fn a_members_answer_names_its_principal_its_key_and_its_touch() {
+        let made = Made {
+            signer: SignerId::new("chuck"),
+            expired: false,
+            ran: None,
+            member: Some(Member {
+                principal: Digest::of(b"chuck's first key event"),
+                key: KeyLine::new("sk-ssh-ed25519@openssh.com AAAA"),
+                touch: true,
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&made).unwrap(),
+            json!({
+                "signer": "chuck",
+                "expired": false,
+                "member": {
+                    "principal": Digest::of(b"chuck's first key event"),
+                    "key": "sk-ssh-ed25519@openssh.com AAAA",
+                    "touch": true,
+                },
+            })
+        );
+        round_trip(made.clone());
+        let host = Made {
+            member: None,
+            ..made
+        };
+        assert_eq!(
+            serde_json::to_value(&host).unwrap(),
+            json!({ "signer": "chuck", "expired": false })
+        );
+        round_trip(host);
+    }
 }

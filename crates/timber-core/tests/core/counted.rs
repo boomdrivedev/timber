@@ -12,9 +12,9 @@ use timber_core::{Landed, Promotion};
 use timber_fakes::FakeSigner;
 use timber_seams::{
     Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, Digest, Envelope, MemberId, Moved, NamedSigner, PolicyChange, PromotionPolicy,
-    Record, Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult,
-    Seams, SignedOver, SignedPolicy, Signer, SignerId, Team, Version, Waiting, Why,
+    DeclaredChannel, Digest, Envelope, Moved, NamedSigner, PolicyChange, PromotionPolicy, Record,
+    Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult, Seams,
+    SignedOver, SignedPolicy, Signer, SignerId, Team, Version, Waiting, Why,
 };
 
 const ALICE: &str = "alice";
@@ -32,7 +32,7 @@ fn edge() -> ChannelId {
 fn under(id: &str, root: Root) -> NamedSigner {
     NamedSigner {
         id: SignerId::new(id),
-        verified_by: format!("mbr_{id}@{}", root.name),
+        verified_by: format!("{}@{}", Digest::of(id.as_bytes()), root.name),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(root),
@@ -52,11 +52,11 @@ fn dana() -> NamedSigner {
     under(DANA, world::acme())
 }
 
-/// `acme` as another authority's file replaced it.
+/// `acme` pinning another domain.
 fn replaced() -> Root {
     Root {
         name: "acme".into(),
-        bytes: b"another authority's root".to_vec(),
+        domain: Digest::of(b"another domain's first entry"),
     }
 }
 
@@ -82,11 +82,21 @@ struct Line {
 impl Line {
     fn new() -> Line {
         let world = World::new();
-        for (id, member) in [(ALICE, "mbr_alice"), (DANA, "mbr_dana")] {
-            world
-                .fakes
-                .signer
-                .member(&SignerId::new(id), &MemberId::new(member), &world::acme());
+        for (id, member) in [
+            (
+                ALICE,
+                "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
+            ),
+            (
+                DANA,
+                "sha256:da7a86a62052f0a1669f96ca826fe2886245693551b1d7a0fa03095304266447",
+            ),
+        ] {
+            world.fakes.signer.member(
+                &SignerId::new(id),
+                &timber_fakes::person(member),
+                &world::acme(),
+            );
         }
         let seams = world.fakes.seams();
         Line { world, seams }
@@ -94,7 +104,7 @@ impl Line {
 
     /// A revision landed whose policy names `approvers` of `stable`,
     /// requiring `claims`, and lets `members` claim a promotion; a
-    /// signature over it is about its own digest and `acme`'s file.
+    /// signature over it is about its own digest and `authority`'s file.
     fn landing(&self, channels: &[(ChannelId, Required)], members: &[NamedSigner]) -> Revision {
         let at = self.world.next("chore: the policy");
         for (channel, required) in channels {
@@ -109,9 +119,9 @@ impl Line {
             SignedOver {
                 policy: Digest::of(format!("the policy at {at}").as_bytes()),
                 roots: vec![RootFile {
-                    name: "acme".into(),
-                    path: ".config/timber/roots/acme.json".into(),
-                    digest: Digest::of(&world::acme().bytes),
+                    name: "authority".into(),
+                    path: ".config/timber/roots/authority.json".into(),
+                    digest: Digest::of(b"a trusted root"),
                 }],
                 members: members.to_vec(),
             },
@@ -520,10 +530,11 @@ fn a_root_file_replaced_unsigned_is_refused_under_the_counted_root() {
     let counted = line.counted(&head);
     let waits = counted.waits.clone().expect("the change waits");
     assert_eq!(names(&waits.changes), [CHUCK]);
-    line.world
-        .fakes
-        .signer
-        .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &replaced());
+    line.world.fakes.signer.member(
+        &SignerId::new(CHUCK),
+        &timber_fakes::person(MEMBER),
+        &replaced(),
+    );
     not_approver(
         line.moves(&stable(), &counted, &head, CHUCK),
         CHUCK,
@@ -658,7 +669,7 @@ fn each_check_names_the_change_that_waits_and_none_where_none_does() {
 // Requirement: A change that waits is answered with the statement to sign
 
 /// The statement is the in-toto statement of a `policy_change` about the
-/// head's policy file, naming the head and `acme`'s file; asked twice at
+/// head's policy file, naming the head and `authority`'s file; asked twice at
 /// one head, it is the same byte for byte.
 #[test]
 fn a_change_that_waits_is_answered_with_one_statement_to_sign() {
@@ -686,7 +697,10 @@ fn a_change_that_waits_is_answered_with_one_statement_to_sign() {
         statement["subject"][0]["digest"]["sha256"],
         Digest::of(format!("the policy at {head}").as_bytes()).hex()
     );
-    assert_eq!(statement["predicate"]["body"]["roots"][0]["name"], "acme");
+    assert_eq!(
+        statement["predicate"]["body"]["roots"][0]["name"],
+        "authority"
+    );
     assert_eq!(once.payload.as_bytes(), line.signed(&head, CHUCK).payload);
 }
 

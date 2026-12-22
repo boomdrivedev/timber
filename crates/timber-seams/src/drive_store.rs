@@ -867,7 +867,7 @@ mod tests {
             checks: vec![],
             root: root.map(|name| Root {
                 name: name.into(),
-                bytes: b"{}".to_vec(),
+                domain: Digest::of(b"first entry"),
             }),
             machines: None,
         }
@@ -876,7 +876,7 @@ mod tests {
     fn chuck() -> NamedSigner {
         listed(
             "chuck",
-            "mbr_7Q2@acme",
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme",
             &[ClaimKind::Promotion],
             Some("acme"),
         )

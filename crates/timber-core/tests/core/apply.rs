@@ -11,9 +11,9 @@ use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp,
 use timber_seams::{
     channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
-    Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName, Report,
-    Required, RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
-    Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
+    Head, Installation, InstallationName, NamedSigner, Outcome, OutputName, Report, Required,
+    RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store,
+    Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -203,10 +203,11 @@ fn applying_recorded_as(name: &str) -> Applying {
         );
     }
     world.fakes.signer.hold(&SignerId::new(GATE));
-    world
-        .fakes
-        .signer
-        .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &acme());
+    world.fakes.signer.member(
+        &SignerId::new(CHUCK),
+        &timber_fakes::person(MEMBER),
+        &acme(),
+    );
     world
         .fakes
         .policy
@@ -564,10 +565,11 @@ fn the_verified_version_names_the_components_tag() {
     let index = index_of(&published, "1.2.0");
     attach(&world, &index, GATE, ClaimKind::Acceptance, json!({}));
     world.fakes.signer.hold(&SignerId::new(GATE));
-    world
-        .fakes
-        .signer
-        .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &acme());
+    world.fakes.signer.member(
+        &SignerId::new(CHUCK),
+        &timber_fakes::person(MEMBER),
+        &acme(),
+    );
     let web = of("web", "stable");
     world.fakes.policy.require(
         Audience::Channel(web.clone()),
@@ -1005,11 +1007,11 @@ fn a_head_mains_workflow_signed_for_a_version_it_built_is_handed_the_target() {
 // landed head
 
 #[test]
-fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
+fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
     let Applying { world, target, .. } = applying();
-    // The landed head's `acme` names none of the authorities that issued
-    // chuck's certificate: the fake signer tells chuck only through the
-    // root it was certified under.
+    // The landed head's `acme` pins another domain than the one that holds
+    // chuck's key: the fake signer tells chuck only through the root it
+    // scripts chuck under.
     let Required::Channel {
         claims,
         bound_to,
@@ -1022,7 +1024,7 @@ fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
     let rotated = NamedSigner {
         root: Some(Root {
             name: "acme".into(),
-            bytes: b"acme's trusted root, naming only a newer authority".to_vec(),
+            domain: Digest::of(b"another domain's first entry"),
         }),
         ..chuck()
     };

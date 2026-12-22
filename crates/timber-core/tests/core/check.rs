@@ -12,8 +12,8 @@ use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp};
 use timber_seams::{
     Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask, Cause,
     ChannelId, ChannelName, Check, Claim, ClaimKind, Component, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, DriveStore, InstallationName, InstallationReport, MemberId,
-    Moved, NamedSigner, Outcome, OutputName, Promotion, PromotionPolicy, Ran, Record, Required,
+    DeclaredInstallation, Digest, DriveStore, InstallationName, InstallationReport, Moved,
+    NamedSigner, Outcome, OutputName, Promotion, PromotionPolicy, Ran, Record, Required,
     RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, SoakTime, Source,
     Store, Suite, Team, TestOutcome, TestResult, Unbuilt, Version, Why,
 };
@@ -1679,7 +1679,7 @@ fn the_member_test_refuses_a_persons_move_by_a_host_key_and_passes_a_members_and
     );
 
     let by_member = person_made_through(&world, CHUCK, chuck());
-    assert_eq!(by_member.member, Some(MemberId::new(MEMBER)));
+    assert_eq!(by_member.member, Some(timber_fakes::person(MEMBER)));
     assert_eq!(check::member(&channel, Asker::Person, &by_member), Ok(()));
 }
 

@@ -204,7 +204,9 @@ fn fakes_at(head: &Revision) -> Fakes {
     fakes.signer.hold(&SignerId::new("host"));
     fakes.signer.member(
         &SignerId::new(CHUCK),
-        &timber_seams::MemberId::new("mbr_7Q2"),
+        &timber_fakes::person(
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+        ),
         &acme(),
     );
     fakes.projection(&Ecosystem::new("eco"));
@@ -1101,23 +1103,24 @@ fn host_signer() -> NamedSigner {
 
 /// The person who signs each person's move here on their own device: a
 /// member under `acme`, whom every binding's fake signer tells as
-/// `mbr_7Q2`.
+/// `sha256:7c2f…`.
 const CHUCK: &str = "chuck";
 
 /// The root `acme`, as a policy over the fakes holds it.
 fn acme() -> timber_seams::Root {
     timber_seams::Root {
         name: "acme".into(),
-        bytes: b"acme's trusted root".to_vec(),
+        domain: Digest::of(b"acme's first entry"),
     }
 }
 
-/// [`CHUCK`] as a policy lists it, `mbr_7Q2` under `acme`, who may claim
+/// [`CHUCK`] as a policy lists it, `sha256:7c2f…` under `acme`, who may claim
 /// a promotion.
 fn chuck() -> NamedSigner {
     NamedSigner {
         id: SignerId::new(CHUCK),
-        verified_by: "mbr_7Q2@acme".into(),
+        verified_by: "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
+            .into(),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
@@ -2745,7 +2748,7 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
 /// own, bound to `bound_to` where it names a channel, promoted by
 /// `promoters`, and a person's move of it signed by `members`, each a
-/// member `mbr_<name>` under `acme`, or by no member where it names none,
+/// member under `acme`, or by no member where it names none,
 /// the channel naming no approvers.
 fn channel_policy(
     host: &Host,
@@ -2757,10 +2760,10 @@ fn channel_policy(
     let id = ChannelId::new(None, ChannelName::new(channel));
     let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
     let member = |m: &&str| NamedSigner {
-        verified_by: format!("mbr_{m}@acme"),
+        verified_by: format!("{}@acme", Digest::of(m.as_bytes())),
         root: Some(timber_seams::Root {
             name: "acme".into(),
-            bytes: b"acme's trusted root".to_vec(),
+            domain: Digest::of(b"acme's first entry"),
         }),
         ..promoting(m)
     };
@@ -4055,11 +4058,12 @@ fn verify_export_that_holds_exits_0_and_prints_its_json() {
 // Requirement: Policy shows the counted approvers and each change that
 // waits
 
-/// `alice`, listed as `mbr_alice` under `acme`, who may claim a promotion.
+/// `alice`, listed as `sha256:a11c…` under `acme`, who may claim a promotion.
 fn alice() -> NamedSigner {
     NamedSigner {
         id: SignerId::new("alice"),
-        verified_by: "mbr_alice@acme".into(),
+        verified_by: "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90@acme"
+            .into(),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
@@ -4106,11 +4110,7 @@ fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
     );
     let over = timber_seams::SignedOver {
         policy: Digest::of(b"the policy file with alice"),
-        roots: vec![timber_seams::RootFile {
-            name: "acme".into(),
-            path: ".config/timber/roots/acme.json".into(),
-            digest: Digest::of(&acme().bytes),
-        }],
+        roots: vec![],
         members: named,
     };
     host.fakes.policy.signs_over(&head, over.clone());

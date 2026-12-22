@@ -24,9 +24,9 @@ use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, SignerOp
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
-    InstallationName, MemberId, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read,
-    Report, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
-    Signer, SignerId, Store, Version, Why,
+    InstallationName, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read, Report,
+    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature, Signer,
+    SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -395,7 +395,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
     proptest!(Config::with_cases(32), |(steps in prop::collection::vec(step(), 1..7))| {
         let (store, drive_store, signer) = (copy_of(&world.fakes.store), FakeDriveStore::new(), FakeSigner::new());
         signer.hold(&SignerId::new(GATE));
-        signer.member(&SignerId::new(world::CHUCK), &MemberId::new(world::MEMBER), &world::acme());
+        signer.member(&SignerId::new(world::CHUCK), &timber_fakes::person(world::MEMBER), &world::acme());
         let mut seams = world.fakes.seams();
         seams.store = Box::new(store.clone());
         seams.drive_store = Box::new(drive_store.clone());

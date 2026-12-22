@@ -31,13 +31,6 @@ text! {
 }
 
 text! {
-    /// A member of an account, by the member id the root's certificate
-    /// authority names in a member's certificate
-    /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
-    MemberId
-}
-
-text! {
     /// A check, by the name the landing gives it
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     Check
@@ -553,7 +546,8 @@ impl Envelope {
 /// its signer profile reads, a public key or a key's name), the kinds of
 /// claim, and for a verdict the checks, it may claim
 /// (a-claim-counts-only-through-a-signer-the-policy-names), and, for a
-/// member, the root the member is certified under (143).
+/// member, the root they are listed under with the trust domain it pins
+/// (a-policy-pins-its-trust-domain-by-its-first-entry).
 ///
 /// A signer of every machine of a pinned trust domain carries the
 /// machines it names, and the core's listing of one machine's key carries
@@ -598,30 +592,41 @@ pub struct ListedMachine {
 }
 
 impl NamedSigner {
-    /// The member id the root's certificate authority certifies for a
-    /// member, the text of its listing before `@` and its root's name, so
-    /// `mbr_7Q2@acme` under `acme` is `mbr_7Q2`; none for a signer listed
-    /// under no root, a key's or a workflow identity's.
-    pub fn member_id(&self) -> Option<MemberId> {
+    /// The id of the principal a member's listing names, the text of the
+    /// listing before `@` and its root's name, so `sha256:7c2f…@acme`
+    /// under `acme` is `sha256:7c2f…`; none for a signer listed under no
+    /// root, a key's or a workflow identity's, and for a listing whose
+    /// text is no digest's.
+    pub fn principal(&self) -> Option<Digest> {
         let root = self.root.as_ref()?;
-        let member = self
+        let listed = self
             .verified_by
-            .strip_suffix(&format!("@{}", root.name))
-            .unwrap_or(&self.verified_by);
-        Some(MemberId::new(member))
+            .strip_suffix(root.name.as_str())?
+            .strip_suffix('@')?;
+        Digest::parse(listed).ok()
     }
 }
 
-/// A trusted root a policy names, by the name the policy gives it and its
-/// bytes as the repository holds them, Sigstore's trusted root JSON
-/// naming a certificate authority and a log
-/// (another-systems-root-counts-only-where-the-policy-names-it). The
-/// core reads none of it: the signer profile that verifies under it does,
-/// so no profile reads a file.
+/// The root a policy lists a member under: the name of its `[roots]` table
+/// and the digest of the trust domain it pins, the leaf of its first entry
+/// (a-policy-pins-its-trust-domain-by-its-first-entry), so the profile that
+/// tells the member's signature reads no file for it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Root {
     pub name: String,
-    pub bytes: Vec<u8>,
+    pub domain: Digest,
+}
+
+/// The member a signature was made by, as the signer seam tells one: the
+/// id of the principal who holds the key, the key as the ledger holds it,
+/// and whether a touch made the signature, as a passkey's or a security
+/// key's is and a plain key's is not (who-signed-is-read-from-the-key,
+/// a-person-signs-each-act-with-the-key-itself).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    pub principal: Digest,
+    pub key: KeyLine,
+    pub touch: bool,
 }
 
 #[cfg(test)]
@@ -1067,26 +1072,38 @@ mod tests {
     }
 
     #[test]
-    fn a_members_id_is_its_listing_before_its_root() {
+    fn a_members_principal_is_its_listing_before_its_root() {
+        let principal = Digest::of(b"chuck's first key event");
         let member = NamedSigner {
             id: SignerId::new("chuck"),
-            verified_by: "mbr_7Q2@acme".into(),
+            verified_by: format!("{principal}@acme"),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: Some(Root {
                 name: "acme".into(),
-                bytes: b"{}".to_vec(),
+                domain: Digest::of(b"acme's first entry"),
             }),
             machines: None,
         };
-        assert_eq!(member.member_id(), Some(MemberId::new("mbr_7Q2")));
+        assert_eq!(member.principal(), Some(principal));
+        let written = serde_json::to_value(&member).unwrap();
+        assert_eq!(
+            written["root"],
+            json!({ "name": "acme", "domain": Digest::of(b"acme's first entry") })
+        );
+        crate::round_trip(member.clone());
+        let of_no_digest = NamedSigner {
+            verified_by: "hello@acme".into(),
+            ..member.clone()
+        };
+        assert_eq!(of_no_digest.principal(), None);
         let host = NamedSigner {
             id: SignerId::new("host"),
             verified_by: "ssh-ed25519 AAAAC3Nza".into(),
             root: None,
             ..member
         };
-        assert_eq!(host.member_id(), None);
+        assert_eq!(host.principal(), None);
     }
 
     #[test]

@@ -619,7 +619,9 @@ mod tests {
     fn chuck() -> NamedSigner {
         NamedSigner {
             id: SignerId::new("chuck"),
-            verified_by: "mbr_7Q2@acme".into(),
+            verified_by:
+                "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
+                    .into(),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: None,

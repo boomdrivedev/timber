@@ -12,8 +12,6 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use timber_seams::{Envelope, Seam, SeamError, SeamResult, Signature, SignerId, Source};
 
-use crate::profiles::signer::passkey;
-
 /// The signer the one signature of `envelope` names.
 pub fn member_of(envelope: &Envelope) -> SignerId {
     envelope
@@ -24,9 +22,8 @@ pub fn member_of(envelope: &Envelope) -> SignerId {
 /// The file at `path` read as a Sigstore bundle holding a DSSE envelope
 /// with one signature, into timber's envelope: its payload type and
 /// payload, and one signature carrying the bundle's verification material,
-/// its key id as written, named for the member its certificate's passkey
-/// extension names, or the public key's hint where the bundle names a key
-/// and no certificate. Nothing is verified: the name decides nothing at
+/// its key id as written, named for the public key's hint where the bundle
+/// names a key, and for none otherwise. Nothing is verified: the name decides nothing at
 /// any check (core.7). Unreadable naming the path, with the reader's or
 /// the parser's words, where the file cannot be read or holds no such
 /// bundle.
@@ -35,7 +32,7 @@ pub fn read_bundle(path: &Path) -> SeamResult<Envelope> {
     let unreadable =
         |words: String| SeamError::unreadable(&source, path.display().to_string(), Some(words));
     let text = std::fs::read_to_string(path).map_err(|e| unreadable(e.to_string()))?;
-    let bundle = sigstore_types::Bundle::from_json(&text).map_err(|e| unreadable(e.to_string()))?;
+    sigstore_types::Bundle::from_json(&text).map_err(|e| unreadable(e.to_string()))?;
     let json: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
     let dsse = &json["dsseEnvelope"];
@@ -62,15 +59,11 @@ pub fn read_bundle(path: &Path) -> SeamResult<Envelope> {
             signatures.len()
         )));
     };
-    let signer = passkey::named_member(&bundle)
-        .map(|member| SignerId::new(member.as_str()))
-        .or_else(|| {
-            json["verificationMaterial"]["publicKey"]["hint"]
-                .as_str()
-                .filter(|hint| !hint.is_empty())
-                .map(SignerId::new)
-        })
-        .unwrap_or_else(|| SignerId::new(""));
+    let signer = SignerId::new(
+        json["verificationMaterial"]["publicKey"]["hint"]
+            .as_str()
+            .unwrap_or_default(),
+    );
     Ok(Envelope::signed(
         &field(&dsse["payloadType"], "payload type")?,
         decoded(&dsse["payload"], "payload")?,

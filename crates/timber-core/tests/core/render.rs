@@ -908,22 +908,27 @@ fn a_build_record_made_at_another_revision_is_refused_naming_the_first_artifact_
 fn acme() -> timber_seams::Root {
     timber_seams::Root {
         name: "acme".into(),
-        bytes: b"acme's trusted root".to_vec(),
+        domain: Digest::of(b"acme's first entry"),
     }
 }
 
 /// `chuck`, listed with the root `acme` as the consumer's file lists a
-/// member by its passkey, and scripted in `fakes`' signer as the member
-/// `mbr_7Q2` under it.
+/// person by their principal's id, and scripted in `fakes`' signer as the member
+/// `sha256:7c2f…` under it.
 fn chuck_a_member(fakes: &Fakes) -> NamedSigner {
     fakes.signer.member(
         &SignerId::new("chuck"),
-        &timber_seams::MemberId::new("mbr_7Q2"),
+        &timber_fakes::person(
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+        ),
         &acme(),
     );
     NamedSigner {
         root: Some(acme()),
-        ..promoter("chuck", "mbr_7Q2@acme")
+        ..promoter(
+            "chuck",
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme",
+        )
     }
 }
 

@@ -101,7 +101,7 @@ fn the_fake_signer_keeps_the_signers_contract_as_a_scripted_member() {
 fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
     use timber_conformance::fakes::{member, root};
     use timber_fakes::FakeSigner;
-    use timber_seams::{Claim, ClaimKind, MemberId, Revision, Signer, SignerId};
+    use timber_seams::{Claim, ClaimKind, Revision, Signer, SignerId};
 
     let fake = FakeSigner::new();
     let promotion = Claim {
@@ -112,7 +112,12 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
         body: serde_json::json!({}),
     };
     let (chuck, desk) = (SignerId::new("chuck"), SignerId::new("desk"));
-    let (mbr, acme) = (MemberId::new("mbr_7Q2"), root("acme"));
+    let (mbr, acme) = (
+        timber_fakes::person(
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+        ),
+        root("acme"),
+    );
 
     fake.member(&chuck, &mbr, &acme);
     fake.hold(&chuck);

@@ -17,7 +17,7 @@ use timber_seams::{
     Adapters, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Build, BuildId,
     BuildTask, ChannelId, ChannelName, Checksum, Claim, ClaimKind, ComponentName, Declarations,
     DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, HeldChannel,
-    Installation, InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output,
+    Installation, InstallationName, Landing, Left, Member, NamedSigner, Outcome, Output,
     OutputName, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
     Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Signature,
     SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, Upstream,
@@ -30,7 +30,7 @@ use crate::seams::build::{BuildRig, Made};
 use crate::seams::domain::DomainRig;
 use crate::seams::drive_store::DriveStoreRig;
 use crate::seams::landing::{LandingRig, Recorded};
-use crate::seams::policy::{Declares, PolicyRig};
+use crate::seams::policy::{Declares, PolicyRig, AUTHORITY};
 use crate::seams::projection::{ProjectionRig, RigUpstream, UPSTREAM_DOWN};
 use crate::seams::signer::SignerRig;
 use crate::seams::store::{StoreRig, BYTES};
@@ -353,7 +353,7 @@ impl LandingRig for FakeLandingRig {
 /// is.
 pub struct FakeSignerRig {
     pub fakes: Fakes,
-    member: Option<(MemberId, Root)>,
+    member: Option<(Member, Root)>,
 }
 
 impl FakeSignerRig {
@@ -363,10 +363,11 @@ impl FakeSignerRig {
     /// The branch the rig's identity signs in a run on.
     pub const BRANCH: &'static str = "main";
 
-    /// The member id the member rig's identity signs as.
-    pub const MEMBER: &'static str = "mbr_7Q2";
+    /// The principal's id the member rig's identity signs as.
+    pub const MEMBER: &'static str =
+        "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
 
-    /// The root the member rig's identity is certified under.
+    /// The root whose domain the member rig's identity is listed under.
     pub const ROOT: &'static str = "acme";
 
     pub fn new() -> Self {
@@ -388,7 +389,7 @@ impl FakeSignerRig {
     pub fn member() -> Self {
         let fakes = Fakes::new();
         let host = SignerId::new(Self::HOST);
-        let (member, root) = (MemberId::new(Self::MEMBER), root(Self::ROOT));
+        let (member, root) = (timber_fakes::person(Self::MEMBER), root(Self::ROOT));
         fakes.signer.hold(&host);
         fakes.signer.member(&host, &member, &root);
         fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
@@ -404,21 +405,21 @@ impl FakeSignerRig {
 pub const NO_ROOT: &str = "the fake signer verifies under no root: it tells a scripted member by \
                            the name of the root its listing carries, and reads no authority";
 
-/// The root named `name` as a policy over the fakes holds it, its bytes
-/// saying whose it is.
+/// The root named `name` as a policy holds it, pinning a trust domain of
+/// its own.
 pub fn root(name: &str) -> Root {
     Root {
         name: name.into(),
-        bytes: format!("{name}'s trusted root").into_bytes(),
+        domain: Digest::of(format!("{name}'s first entry").as_bytes()),
     }
 }
 
 /// `id` as a policy names it, a member under `root`, who may claim a
 /// promotion.
-pub fn member(id: &SignerId, member: &MemberId, root: &Root) -> NamedSigner {
+pub fn member(id: &SignerId, member: &Member, root: &Root) -> NamedSigner {
     NamedSigner {
         id: id.clone(),
-        verified_by: format!("{member}@{}", root.name),
+        verified_by: format!("{}@{}", member.principal, root.name),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(root.clone()),
@@ -485,7 +486,7 @@ impl SignerRig for FakeSignerRig {
         })
     }
 
-    fn member(&self) -> Option<MemberId> {
+    fn member(&self) -> Option<Member> {
         self.member.as_ref().map(|(member, _)| member.clone())
     }
 
@@ -552,12 +553,6 @@ impl Rig for FakePolicyRig {
 impl PolicyRig for FakePolicyRig {
     fn policy(&self) -> &dyn Policy {
         &self.policy
-    }
-
-    /// A root whose bytes say whose it is: the fake policy reads none of
-    /// them.
-    fn root(&self, name: &str) -> Root {
-        root(name)
     }
 
     fn at(&self, policies: &[(Audience, Required)]) -> Revision {
@@ -664,21 +659,17 @@ impl PolicyRig for FakePolicyRig {
     }
 
     /// The fake set to answer, at a new revision, what a policy file
-    /// naming `member`'s root and listing it would: a digest of the
-    /// rig's own, the root with a path and its bytes' digest, and the
-    /// member.
+    /// naming a trusted root's file and listing `member` would: a digest
+    /// of the rig's own, the file's root with a path and a digest, and
+    /// the member.
     fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests) {
         let at = revision(&self.revisions);
-        let root = member
-            .root
-            .as_ref()
-            .expect("a member is listed under a root");
         let written = PolicyDigests {
             policy: Digest::of(format!("the policy at {at}").as_bytes()),
             roots: vec![RootFile {
-                name: root.name.clone(),
-                path: format!(".config/timber/roots/{}.json", root.name),
-                digest: Digest::of(&root.bytes),
+                name: AUTHORITY.into(),
+                path: format!(".config/timber/roots/{AUTHORITY}.json"),
+                digest: Digest::of(AUTHORITY.as_bytes()),
             }],
         };
         self.policy.signs_over(

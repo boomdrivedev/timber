@@ -23,8 +23,8 @@ use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
     ComponentName, CredentialName, DeclaredInstallation, Digest, Head, Installation,
-    InstallationName, MemberId, NamedSigner, Required, RequiredClaim, Running, Seam, SeamError,
-    SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version, Why,
+    InstallationName, NamedSigner, Required, RequiredClaim, Running, Seam, SeamError, SeamResult,
+    SignerId, Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -297,7 +297,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             index: second.clone(),
             asker: Asker::Person,
             signer: SignerId::new(CHUCK),
-            member: Some(MemberId::new(MEMBER)),
+            member: Some(timber_fakes::person(MEMBER).principal),
             applied: true,
             current: Ok(first),
             running: Ok(Running {
@@ -771,7 +771,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
             index: second.clone(),
             asker: Asker::Person,
             signer: SignerId::new(CHUCK),
-            member: Some(MemberId::new(MEMBER)),
+            member: Some(timber_fakes::person(MEMBER).principal),
             applied: true,
             current: Ok(first),
             running: Ok(Running {

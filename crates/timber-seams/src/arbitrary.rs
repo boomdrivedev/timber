@@ -213,11 +213,34 @@ pub(crate) fn envelope() -> impl Strategy<Value = Envelope> {
         })
 }
 
-/// A trusted root a policy names, its bytes any bytes, since the seams
-/// read none of them.
+/// The root a member is listed under and the domain it pins.
 pub(crate) fn root() -> impl Strategy<Value = Root> {
-    (word(), prop::collection::vec(any::<u8>(), 0..16))
-        .prop_map(|(name, bytes)| Root { name, bytes })
+    (word(), digest()).prop_map(|(name, domain)| Root { name, domain })
+}
+
+/// A member a signature was made by.
+pub(crate) fn member() -> impl Strategy<Value = Member> {
+    (digest(), key_line(), any::<bool>()).prop_map(|(principal, key, touch)| Member {
+        principal,
+        key,
+        touch,
+    })
+}
+
+/// What verify answers of a signature: a member's, a run's or neither's.
+pub(crate) fn made() -> impl Strategy<Value = Made> {
+    (
+        signer(),
+        any::<bool>(),
+        proptest::option::of((proptest::option::of(branch()), revision())),
+        proptest::option::of(member()),
+    )
+        .prop_map(|(signer, expired, ran, member)| Made {
+            signer,
+            expired,
+            ran: ran.map(|(branch, revision)| Ran { branch, revision }),
+            member,
+        })
 }
 
 /// One machine of a domain and one of its keys.

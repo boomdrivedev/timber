@@ -16,10 +16,9 @@ use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component, ComponentName,
     Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta, Layout,
-    Manifest, MemberId, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Pinned, Projection, Put, Range, Rendered, Report, Request, Requirement, Response, Revision,
-    Root, Seam, SeamResult, Seams, Signature, Signer, SignerId, Source, Store, Upstream, Verdict,
-    Version,
+    Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
+    Projection, Put, Range, Rendered, Report, Request, Requirement, Response, Revision, Root, Seam,
+    SeamResult, Seams, Signature, Signer, SignerId, Source, Store, Upstream, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -168,14 +167,14 @@ pub fn build_of(output: &str, revision: &Revision) -> BuildId {
 /// `acme`, whom the fake signer tells as [`MEMBER`].
 pub const CHUCK: &str = "chuck";
 
-/// The member id the account certifies `chuck` as.
-pub const MEMBER: &str = "mbr_7Q2";
+/// The id of `chuck`'s principal.
+pub const MEMBER: &str = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
 
 /// The root `acme`, as a policy over the fakes holds it.
 pub fn acme() -> Root {
     Root {
         name: "acme".into(),
-        bytes: b"acme's trusted root".to_vec(),
+        domain: Digest::of(b"acme's first entry"),
     }
 }
 
@@ -192,14 +191,15 @@ pub fn chuck() -> NamedSigner {
 }
 
 /// The person a change of the approvers adds: a member under `acme`,
-/// whom the fake signer tells as `mbr_alice` once a test makes her one.
+/// whom the fake signer tells as `sha256:a11c…` once a test makes her one.
 pub const ALICE: &str = "alice";
 
-/// `alice`, listed as `mbr_alice` under `acme`, who may claim a promotion.
+/// `alice`, listed as `sha256:a11c…` under `acme`, who may claim a promotion.
 pub fn alice() -> NamedSigner {
     NamedSigner {
         id: SignerId::new(ALICE),
-        verified_by: "mbr_alice@acme".into(),
+        verified_by: "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90@acme"
+            .into(),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
@@ -298,9 +298,13 @@ impl World {
         required: &timber_seams::Required,
     ) {
         self.fakes.landing.land(&self.main, &self.start);
-        self.fakes
-            .signer
-            .member(&SignerId::new(ALICE), &MemberId::new("mbr_alice"), &acme());
+        self.fakes.signer.member(
+            &SignerId::new(ALICE),
+            &timber_fakes::person(
+                "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
+            ),
+            &acme(),
+        );
         self.fakes.policy.first_policy(&self.start);
         self.fakes.policy.require_at(
             &self.head,
@@ -311,11 +315,7 @@ impl World {
             &self.head,
             timber_seams::SignedOver {
                 policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
-                roots: vec![timber_seams::RootFile {
-                    name: "acme".into(),
-                    path: ".config/timber/roots/acme.json".into(),
-                    digest: Digest::of(&acme().bytes),
-                }],
+                roots: vec![],
                 members: vec![chuck(), alice()],
             },
         );
@@ -417,9 +417,11 @@ impl World {
         fakes.landing.land(&self.main, &self.head);
         fakes.signer.hold(&SignerId::new(HOST));
         fakes.signer.in_run(&SignerId::new(HOST), Some(&self.main));
-        fakes
-            .signer
-            .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &acme());
+        fakes.signer.member(
+            &SignerId::new(CHUCK),
+            &timber_fakes::person(MEMBER),
+            &acme(),
+        );
         fakes.projection(&eco("eco-a"));
         fakes.projection(&eco("eco-b"));
         for o in ["lib-pack", "lib-docs", "site"] {

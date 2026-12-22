@@ -254,8 +254,8 @@ impl Signer for Workflow {
 }
 
 /// The SHA-256 digest the in-toto statement `payload` is about, its first
-/// subject's. The passkey profile reads a member's yes by it too.
-pub fn subject(payload: &[u8]) -> Option<ArtifactDigest> {
+/// subject's.
+fn subject(payload: &[u8]) -> Option<ArtifactDigest> {
     let statement: serde_json::Value = serde_json::from_slice(payload).ok()?;
     let hex = statement["subject"][0]["digest"]["sha256"].as_str()?;
     let bytes = (0..hex.len())
@@ -268,8 +268,7 @@ pub fn subject(payload: &[u8]) -> Option<ArtifactDigest> {
 /// The v0.3 bundle `held`, one of `attestation`'s signatures, was made
 /// as: the envelope's payload and type under that signature, and the
 /// material it carries; or the words saying why its material is none.
-/// The passkey profile rebuilds a member's bundle by it too.
-pub fn rebuilt(attestation: &Envelope, held: &Signature) -> Result<Bundle, String> {
+fn rebuilt(attestation: &Envelope, held: &Signature) -> Result<Bundle, String> {
     let material: VerificationMaterial =
         serde_json::from_value(held.material.clone().unwrap_or_default()).map_err(|e| {
             format!(

@@ -1035,11 +1035,13 @@ fn stable_asked_by(world: &FakeWorld, members: &[&str]) {
     );
 }
 
-/// `id` scripted as the member `mbr_9K4` under the world's root, and its
+/// `id` scripted as the member `sha256:9b4e…` under the world's root, and its
 /// listing.
 fn dana_a_member(world: &FakeWorld, id: &str) -> timber_seams::NamedSigner {
     let (member, root) = (
-        timber_seams::MemberId::new("mbr_9K4"),
+        timber_fakes::person(
+            "sha256:9b4e1dd64a21ffe94214bc6d17deeb43873a5cf2f0a71b4b5caa9a5c81b6967d",
+        ),
         crate::fakes::root(crate::world::ACME),
     );
     world

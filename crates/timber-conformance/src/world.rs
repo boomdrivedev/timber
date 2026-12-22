@@ -341,7 +341,7 @@ impl FakeWorld {
         fakes.signer.in_run(&host, Some(&Branch::new(MAIN)));
         fakes.signer.member(
             &SignerId::new(CHUCK),
-            &timber_seams::MemberId::new(MEMBER),
+            &timber_fakes::person(MEMBER),
             &crate::fakes::root(ACME),
         );
         fakes.projection(&Ecosystem::new(FILE));
@@ -1179,10 +1179,10 @@ pub const GATE: &str = "gate";
 /// as [`MEMBER`] (a-yes-that-moves-a-channel-is-the-members-signed-ask).
 pub const CHUCK: &str = "chuck";
 
-/// The member id the account certifies [`CHUCK`] as.
-pub const MEMBER: &str = "mbr_7Q2";
+/// The id of [`CHUCK`]'s principal.
+pub const MEMBER: &str = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
 
-/// The root every member of the world is certified under.
+/// The root whose domain every member of the world is listed under.
 pub const ACME: &str = "acme";
 
 /// [`CHUCK`] as a policy lists it: [`MEMBER`] under [`ACME`], who may
@@ -1190,7 +1190,7 @@ pub const ACME: &str = "acme";
 pub fn chuck() -> timber_seams::NamedSigner {
     crate::fakes::member(
         &SignerId::new(CHUCK),
-        &timber_seams::MemberId::new(MEMBER),
+        &timber_fakes::person(MEMBER),
         &crate::fakes::root(ACME),
     )
 }
@@ -1548,12 +1548,14 @@ impl FakeWorld {
 /// [`FakeWorld::approvers_change`] makes her one.
 pub const ALICE: &str = "alice";
 
-/// [`ALICE`] as a policy lists her: `mbr_alice` under [`ACME`], who may
+/// [`ALICE`] as a policy lists her: `sha256:a11c…` under [`ACME`], who may
 /// claim a promotion.
 pub fn alice() -> timber_seams::NamedSigner {
     crate::fakes::member(
         &SignerId::new(ALICE),
-        &timber_seams::MemberId::new("mbr_alice"),
+        &timber_fakes::person(
+            "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
+        ),
         &crate::fakes::root(ACME),
     )
 }
@@ -1565,7 +1567,7 @@ impl FakeWorld {
     /// person; and at the head the same policy naming no approvers and
     /// letting [`CHUCK`] and [`ALICE`], a member the fake signer tells,
     /// claim a promotion. A signature over the
-    /// head is about its own digest and [`ACME`]'s file
+    /// head is about its own digest, which holds [`ACME`]'s domain
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     pub fn approvers_change(&self, channel: &str) {
         let channel = ChannelId::new(None, ChannelName::new(channel));
@@ -1583,7 +1585,9 @@ impl FakeWorld {
         };
         self.fakes.signer.member(
             &SignerId::new(ALICE),
-            &timber_seams::MemberId::new("mbr_alice"),
+            &timber_fakes::person(
+                "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
+            ),
             &crate::fakes::root(ACME),
         );
         self.fakes.policy.first_policy(&self.start);
@@ -1597,16 +1601,11 @@ impl FakeWorld {
                 approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
             },
         );
-        let root = crate::fakes::root(ACME);
         self.fakes.policy.signs_over(
             &self.head,
             timber_seams::SignedOver {
                 policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
-                roots: vec![timber_seams::RootFile {
-                    name: root.name.clone(),
-                    path: format!(".config/timber/roots/{ACME}.json"),
-                    digest: Digest::of(&root.bytes),
-                }],
+                roots: vec![],
                 members: vec![chuck(), alice()],
             },
         );

@@ -363,7 +363,7 @@ impl Approvers {
 
     /// Whether two answers name the same approvers: the same teams in any
     /// order, or, where neither names any, the same members in any order,
-    /// each with the same listing and the same root. The kinds and checks
+    /// each with the same listing, root name and pinned domain. The kinds and checks
     /// each member may claim are not compared, since every one may claim a
     /// promotion of the channel. A list of teams and a list of members are
     /// never the same.
@@ -375,7 +375,7 @@ impl Approvers {
                 s.verified_by.clone(),
                 s.root
                     .as_ref()
-                    .map(|root| (root.name.clone(), crate::Digest::of(&root.bytes))),
+                    .map(|root| (root.name.clone(), root.domain.clone())),
             )
         };
         match (self, other) {

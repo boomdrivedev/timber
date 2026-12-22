@@ -61,14 +61,14 @@
 //! ssh = "ssh-ed25519 QQQQ… qa@staging"
 //! kinds = ["test"]
 //!
-//! # A member of the account, under the trusted root the repository holds
-//! # at .config/timber/roots/acme.json: a person, whose passkey signs a
-//! # person's move, and who promotes nothing.
+//! # A person, by the id of their principal in the trust domain that acme
+//! # pins: any key its ledger holds for them signs a person's move, and
+//! # they promote nothing.
 //! [roots.acme]
-//! trusted_root = ".config/timber/roots/acme.json"
+//! domain = "sha256:4c1f…"
 //!
 //! [signers.chuck]
-//! passkey = "mbr_7Q2@acme"
+//! key = "sha256:7c2f…@acme"
 //! kinds = ["promotion"]
 //!
 //! [acceptance]
@@ -131,12 +131,14 @@
 //! A signer's table names exactly one key besides `kinds` and `checks`,
 //! whose text is what its signer profile verifies it by, handed on whole so
 //! each signer profile reads its own
-//! (a-claim-counts-only-through-a-signer-the-policy-names). `passkey` lists
-//! a member as `<member id>@<root>`, the member id the root's authority
-//! certifies and the name of a `[roots]` table, and the signer is handed
-//! with that root's name and bytes, so the profile that verifies a member
-//! reads no file; one with no `@`, or naming a root no table holds, is
-//! unreadable naming the signer's table (143). No signer
+//! (a-claim-counts-only-through-a-signer-the-policy-names). `key` lists
+//! a person as `<principal id>@<root>`, the id of their principal and the
+//! name of a `[roots]` table that pins a trust domain, and the signer is
+//! handed with that root's name and domain
+//! (a-policy-pins-its-trust-domain-by-its-first-entry); one with no `@`,
+//! an id of no digest's form, or a root that no table holds or that pins
+//! no domain, is unreadable naming the signer's table, as is a `passkey`.
+//! No signer
 //! claims an acceptance and no `require` names one: timber signs none, and
 //! each check of a move works out from a version's claims whether it
 //! carries what `[acceptance]` requires, so `acceptance` written in a
@@ -149,8 +151,7 @@
 //! root by `trusted_root`, the path from the repository's top of a file
 //! in Sigstore's trusted root form, which the profile takes with git from
 //! the same tree as the policy file, never from a checkout, and checks
-//! names a certificate authority and a log, the signer profile that
-//! verifies under it reading the rest (143,
+//! names a certificate authority and a log (143,
 //! the-policy-is-read-from-a-landed-revision,
 //! another-systems-root-counts-only-where-the-policy-names-it); or a
 //! trust domain it pins by `domain`, the domain's digest, `sha256:` and
@@ -167,10 +168,7 @@
 //! A table naming neither, both, another key, a path that leaves the
 //! repository, a file the tree does not hold or one that is no such
 //! trusted root, or a `domain` of no digest's form, makes the file
-//! unreadable naming the table. A member is listed by `passkey` under a
-//! trusted root's file alone, so one listed under a root that pins a
-//! domain makes the file unreadable naming the signer's table and the
-//! root (143).
+//! unreadable naming the table.
 //!
 //! A `[signers.<name>]` table may name `machines`, a root that pins a
 //! trust domain, in place of a key: its signer is every machine principal
@@ -401,10 +399,11 @@ use timber_seams::{
     AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
     InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
-    PinnedDomain, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root,
+    PinnedDomain, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision,
     RootFile, Seam, SeamError, SeamResult, SetupName, SignedOver, SignerId, SoakTime, Source,
     Suite, TargetProfile, TargetTable, Team,
 };
+use timber_verify::trust::Roots;
 use toml::Spanned;
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
@@ -435,7 +434,7 @@ const MACHINES: &str = "machines";
 /// What a `[roots.<name>]` table names: a trusted root's file, read, or
 /// the trust domain it pins.
 enum RootTable {
-    Trusted(Root, String),
+    Trusted(RootFile),
     Domain(Digest),
 }
 
@@ -985,30 +984,28 @@ impl AtRevision {
         let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.before = top.remove(TABLE_OF_BEFORE);
-        let mut roots = BTreeMap::new();
+        let mut roots = Roots::new();
         let mut domains = Vec::new();
         let mut files = Vec::new();
         for (name, table) in &file.roots {
             match root(name, table, blob)?.map_err(unreadable)? {
-                RootTable::Trusted(read, path) => {
-                    files.push(RootFile {
-                        name: name.clone(),
-                        path,
-                        digest: Digest::of(&read.bytes),
-                    });
-                    roots.insert(name.clone(), read);
+                RootTable::Trusted(file) => {
+                    files.push(file);
+                    roots.insert(name.clone(), None);
                 }
-                RootTable::Domain(domain) => domains.push(PinnedDomain {
-                    root: name.clone(),
-                    domain,
-                }),
+                RootTable::Domain(domain) => {
+                    domains.push(PinnedDomain {
+                        root: name.clone(),
+                        domain: domain.clone(),
+                    });
+                    roots.insert(name.clone(), Some(domain));
+                }
             }
         }
         let mut written = Vec::new();
         for (name, table) in &file.signers {
-            no_member_under_a_domain(name.as_ref(), table, &domains).map_err(unreadable)?;
             let named = match table.get(MACHINES) {
-                Some(value) => every_machine(name.as_ref(), table, value, &roots, &domains),
+                Some(value) => every_machine(name.as_ref(), table, value, &roots),
                 None => timber_verify::trust::signer(name.as_ref(), table, &roots),
             }
             .map_err(unreadable)?;
@@ -2946,7 +2943,7 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<RootTa
         (None, Some(value)) => Ok(domain(&header, value).map(RootTable::Domain)),
         (Some(value), None) => {
             Ok(trusted_root(name, &header, value, blob)?
-                .map(|(root, path)| RootTable::Trusted(root, path)))
+                .map(RootTable::Trusted))
         }
     }
 }
@@ -2972,7 +2969,7 @@ fn trusted_root(
     header: &str,
     value: &toml::Value,
     blob: Blob,
-) -> SeamResult<Result<(Root, String), String>> {
+) -> SeamResult<Result<RootFile, String>> {
     let Some(written) = value.as_str() else {
         return Ok(Err(format!(
             "{header} {TRUSTED_ROOT} is not a path, the path in the repository of the trusted root it names"
@@ -2989,14 +2986,10 @@ fn trusted_root(
         )));
     };
     Ok(trusted(&bytes)
-        .map(|()| {
-            (
-                Root {
-                    name: name.to_string(),
-                    bytes,
-                },
-                path.clone(),
-            )
+        .map(|()| RootFile {
+            name: name.to_string(),
+            path: path.clone(),
+            digest: Digest::of(&bytes),
         })
         .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
 }
@@ -3008,16 +3001,15 @@ fn trusted_root(
 /// revision read pins it
 /// (a-policy-signer-names-every-machine-of-its-domain-for-reports).
 /// Why it cannot be read otherwise: another key beside `machines` and
-/// `kinds`; a root no `[roots]` table holds, or one of a trusted root's
-/// file (`roots`), since only a root of `domains` pins a trust domain;
+/// `kinds`; a root that `roots` does not hold, or one of a trusted root's
+/// file, which pins no trust domain;
 /// `checks`, or a kind but `report`, since a machine's key signs only for
 /// its machine (only-an-owner-adds-or-revokes-a-machines-key).
 fn every_machine(
     name: &str,
     table: &toml::Table,
     value: &toml::Value,
-    roots: &BTreeMap<String, Root>,
-    domains: &[PinnedDomain],
+    roots: &Roots,
 ) -> Result<NamedSigner, String> {
     let header = format!("[signers.{name}]");
     let mut others: Vec<&str> = table
@@ -3036,7 +3028,7 @@ fn every_machine(
     let root = value
         .as_str()
         .ok_or_else(|| format!("{header} {MACHINES} is not a string"))?;
-    let Some(pinned) = domains.iter().find(|pinned| pinned.root == root) else {
+    let Some(domain) = roots.get(root).and_then(Option::as_ref) else {
         let why = if roots.contains_key(root) {
             format!("[roots.{root}] names a trusted root's file and pins no trust domain")
         } else {
@@ -3072,34 +3064,10 @@ fn every_machine(
         root: None,
         machines: Some(Machines {
             root: root.to_string(),
-            domain: pinned.domain.clone(),
+            domain: domain.clone(),
             machine: None,
         }),
     })
-}
-
-/// Why `[signers.<name>]`, `table`, cannot be read where it lists a
-/// member by `passkey` under a root of `domains`, one that pins a trust
-/// domain: a member is certified under a trusted root's file (143).
-fn no_member_under_a_domain(
-    name: &str,
-    table: &toml::Table,
-    domains: &[PinnedDomain],
-) -> Result<(), String> {
-    let Some((member, root)) = table
-        .get(timber_verify::trust::PASSKEY)
-        .and_then(toml::Value::as_str)
-        .and_then(|listed| listed.split_once('@'))
-    else {
-        return Ok(());
-    };
-    match domains.iter().find(|pinned| pinned.root == root) {
-        Some(_) => Err(format!(
-            "[signers.{name}] lists {member} under the root {root}, which pins a trust domain; a member listed by {} is certified under a trusted root's file, [roots.<name>] {TRUSTED_ROOT}",
-            timber_verify::trust::PASSKEY
-        )),
-        None => Ok(()),
-    }
 }
 
 /// `written`, a path in the repository from its top, as git names it,

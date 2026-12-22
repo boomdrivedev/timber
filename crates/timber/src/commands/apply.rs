@@ -257,7 +257,7 @@ mod tests {
         }
     }
 
-    /// `chuck`, the member `mbr_7Q2` under `acme`, who signs a person's
+    /// `chuck`, the member `sha256:7c2f…` under `acme`, who signs a person's
     /// move on their own device.
     const CHUCK: &str = "chuck";
 
@@ -265,7 +265,7 @@ mod tests {
     fn acme() -> timber_seams::Root {
         timber_seams::Root {
             name: "acme".into(),
-            bytes: b"acme's trusted root".to_vec(),
+            domain: Digest::of(b"acme's first entry"),
         }
     }
 
@@ -293,7 +293,9 @@ mod tests {
                 named(BUILDER, &[ClaimKind::Provenance, ClaimKind::Promotion]),
             ],
             approvers: Approvers::NoneNamed(vec![NamedSigner {
-                verified_by: "mbr_7Q2@acme".into(),
+                verified_by:
+                    "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
+                        .into(),
                 root: Some(acme()),
                 ..named(CHUCK, &[ClaimKind::Promotion])
             }]),
@@ -343,7 +345,9 @@ mod tests {
             fakes.signer.hold(&SignerId::new(HOST));
             fakes.signer.member(
                 &SignerId::new(CHUCK),
-                &timber_seams::MemberId::new("mbr_7Q2"),
+                &timber_fakes::person(
+                    "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+                ),
                 &acme(),
             );
             let target = fakes.target(&TargetProfile::new("fake"));
@@ -561,7 +565,7 @@ mod tests {
                     "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
                     s.second
                 ),
-                "  a person's move by chuck, the member mbr_7Q2".into(),
+                "  a person's move by chuck, the member sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f".into(),
                 format!("  before: {}", s.first),
                 format!("  runs: {}, converged {CONVERGED}", s.second),
                 format!("  report: {}", s.reports_on(&s.second)[0]),
@@ -603,7 +607,12 @@ mod tests {
             index: s.second.clone(),
             asker: Asker::Person,
             signer: SignerId::new(CHUCK),
-            member: Some(timber_seams::MemberId::new("mbr_7Q2")),
+            member: Some(
+                timber_fakes::person(
+                    "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+                )
+                .principal,
+            ),
             applied: true,
             current: Ok(s.first.clone()),
             running: Ok(Running {
@@ -631,7 +640,7 @@ mod tests {
                     "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
                     s.second
                 ),
-                "  a person's move by chuck, the member mbr_7Q2".into(),
+                "  a person's move by chuck, the member sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f".into(),
                 "  before:".to_string(),
                 "    the target (fake) could not read what cache runs".to_string(),
                 NO_MARKER.to_string(),
@@ -759,7 +768,9 @@ mod tests {
         };
         let mut listed = approvers.signers().to_vec();
         listed.push(NamedSigner {
-            verified_by: "mbr_alice@acme".into(),
+            verified_by:
+                "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90@acme"
+                    .into(),
             root: Some(acme()),
             ..named("alice", &[ClaimKind::Promotion])
         });

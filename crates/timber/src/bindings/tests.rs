@@ -19,7 +19,6 @@ use crate::profiles::drive_store::drive::job::{self, stand_ins};
 use crate::profiles::drive_store::drive::open;
 use crate::profiles::landing::checkout;
 use crate::profiles::run::stand_in::StandIn;
-use crate::profiles::signer::passkey::Passkeys;
 use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
 /// A configuration directory and a home in a temporary directory, and
@@ -679,14 +678,12 @@ fn a_binding_for_apply_makes_no_ledger_in_its_state_folder() {
 /// Who signs: status, policy and prune name no signer whatever
 /// `[signing]` names, and bind every signer profile verify-only
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); a
-/// promote names none either, since a member signs a person's move on
-/// their own device
-/// (a-member-signs-with-a-short-lived-key-on-their-device); a publish, a
+/// promote names none either, since a person signs their move with their
+/// own key (a-person-signs-each-act-with-the-key-itself); a publish, a
 /// follow and an apply sign as the signer `[signing]` names, and each
 /// signer profile they bind but the first, the one they sign with, signs
 /// as no one (timber-signs-only-what-its-own-party-observed). Every
-/// command binds every signer profile, the passkey profile last and
-/// verify-only, so a member's signature is told on any host. The other
+/// command binds every signer profile. The other
 /// commands sign nothing, so what signer their binding names is no one's
 /// to rely on.
 #[test]
@@ -698,15 +695,7 @@ fn status_policy_prune_and_promote_name_no_signer_and_the_signing_commands_sign_
     for (name, command) in COMMANDS {
         let binding = bound(&host, &layout, true, command)
             .unwrap_or_else(|not| panic!("{name} bound nothing: {not}"));
-        let last = binding.seams.signers.last().expect("a signer is bound");
-        assert_eq!(binding.seams.signers.len(), 4, "{name}");
-        match last.sign(&claim(), &SignerId::new("laptop")) {
-            Err(SeamError::Absent(a)) => {
-                assert_eq!(a.source, Passkeys::source(), "{name}");
-                assert!(a.what.contains("on their own device"), "{name}: {a:?}");
-            }
-            other => panic!("{name}'s last signer answered {other:?}"),
-        }
+        assert_eq!(binding.seams.signers.len(), 3, "{name}");
         let verify_only = match command {
             For::Status | For::Policy | For::Prune | For::Promote => {
                 assert_eq!(binding.signer, None, "{name}");
@@ -1992,8 +1981,8 @@ fn none_signs_as(binding: &Binding, identity: &str) -> Vec<String> {
 }
 
 /// Every signer profile, verify-only, as a binding that signs nothing
-/// orders them: the passkey profile last.
-const VERIFY_ONLY: [&str; 4] = ["host key", "KMS key", "workflow identity", "passkey"];
+/// orders them.
+const VERIFY_ONLY: [&str; 3] = ["host key", "KMS key", "workflow identity"];
 
 #[test]
 fn a_ci_jobs_promote_binds_no_signer_to_sign_and_its_follow_signs_as_main() {
@@ -2005,7 +1994,7 @@ fn a_ci_jobs_promote_binds_no_signer_to_sign_and_its_follow_signs_as_main() {
     assert_eq!(none_signs_as(&promote, "main"), VERIFY_ONLY);
     let follow = host.bind(host.dir.path(), For::Follow).unwrap();
     assert_eq!(follow.signer, Some(SignerId::new("main")));
-    assert_eq!(follow.seams.signers.len(), 4);
+    assert_eq!(follow.seams.signers.len(), 3);
 }
 
 #[test]
