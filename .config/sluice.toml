@@ -2,7 +2,10 @@
 # checks moon tags, in timber's devenv shell. Every branch's gate requires
 # the tasks tagged check-static, each project's format, lint and
 # typecheck, and those tagged check-fast, each crate's unit and seam tests
-# and the tree's fast checks, for the projects a candidate affects; and
+# and the tree's fast checks, for the projects a candidate affects;
+# check-timber, `timber check` over timber's own policy, which timber's
+# Boomdrive plugin asks of every gate
+# (a-plugin-gives-policies-that-require-its-own-checks); and
 # every output task, the release's archives, the two Linux ones and the
 # macOS one, and the site's archive, each built on its own system on
 # timber's pool, so a bolt's merge builds the same files as a merge into
@@ -71,8 +74,8 @@ setup = "proto"
 
 # Where each check may run (a-policy-lists-where-a-check-may-run), as the
 # person ruled on 2026-12-20, through design: "Cheap on the host; Linux
-# and heavy tests on GitHub's pool". The static and fast layers run on
-# the hosts. The archives, the gate's Linux checks and its binary tier,
+# and heavy tests on GitHub's pool". The static and fast layers and the
+# check of timber's policy run on the hosts. The archives, the gate's Linux checks and its binary tier,
 # run on the pool, the macOS one on its Mac. The flake's checks stay on
 # the hosts, where Nix is, since the pool's machines install none
 # (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
@@ -82,18 +85,19 @@ setup = "proto"
 [place]
 "#check-static" = ["hosts"]
 "#check-fast" = ["hosts"]
+"#check-timber" = ["hosts"]
 "#check-tools" = ["hosts"]
 "cli:dist-*" = ["forge"]
 "site:release" = ["forge"]
 "nix:*" = ["hosts"]
 
-# A bolt's gate requires check-static and check-fast, and every output
-# task main's gate requires, each archive's and the site's, each on the
+# A bolt's gate requires check-static, check-fast and check-timber, and
+# every output task main's gate requires, each archive's and the site's, each on the
 # system main runs it on, so a bolt's merge builds the same files as a
 # merge into main and each version of a bolt can be installed or deployed
 # (a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787,
 # each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
-# It counts the runs deneb signs and the pool's, as main does. Both layers
+# It counts the runs deneb signs and the pool's, as main does. The three
 # run on deneb: [place] keeps them on the hosts, and the bolt names
 # macos-arm64, which the pool has no runner for (its Mac is
 # pool-macos-arm64), so the pool takes only the output tasks, each on its
@@ -104,6 +108,7 @@ setup = "proto"
 required = [
   "#check-static",
   "#check-fast",
+  "#check-timber",
   "cli:dist-x86_64-linux",
   "cli:dist-aarch64-linux",
   "cli:dist-aarch64-darwin",
@@ -125,8 +130,8 @@ trust = ["sessions", "forge"]
 "cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
 "site:release" = ["linux-x64"]
 
-# main counts the runs deneb signs and the pool's. #check-static and
-# #check-fast run on deneb, and each archive on its own system on the
+# main counts the runs deneb signs and the pool's. #check-static,
+# #check-fast and #check-timber run on deneb, and each archive on its own system on the
 # pool, the macOS one on pool-macos-arm64 and the site's archive on
 # linux-x64, whose verdicts of them timber's publish takes. nix:build
 # builds the flake's default package and holds its binary to the commit,
@@ -138,6 +143,7 @@ trust = ["sessions", "forge"]
 required = [
   "#check-static",
   "#check-fast",
+  "#check-timber",
   "cli:dist-x86_64-linux",
   "cli:dist-aarch64-linux",
   "cli:dist-aarch64-darwin",
