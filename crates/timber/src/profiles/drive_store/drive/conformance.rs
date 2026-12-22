@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -22,15 +23,19 @@ use timber_seams::{
     Version, Why,
 };
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
-use weir_resident::health::{CloudSync, SyncFailure, SyncHealth};
+use weir_resident::health::{CloudSync, Heads, SyncFailure, SyncHealth};
 use weir_resident::store::DriveId;
 use weir_resident::sync::{Attached, AttachedTokens};
 
 use super::alone::Alone;
+use super::client::{Client, Starter};
+use super::cloud::Cloud;
 use super::events::{v1, Event};
+use super::job::stand_ins::{standing_in_at, token_endpoint_of};
 use super::live::{encoded, read_of, Keeping, Reading};
 use super::open::{SyncBy, HOST_TOML, LOCAL};
 use crate::clock::MOMENT;
+use crate::profiles::loopback::Loopback;
 
 const GATE: &str = "gate";
 
@@ -447,20 +452,32 @@ fn a_repository_the_binding_names_no_owner_of_is_unreadable_naming_its_remote() 
     );
 }
 
+/// A store's sync, connected or not, with `waiting` events, its copy at
+/// `heads`, and its last error `last_error`.
+fn behind(connected: bool, waiting: usize, heads: Heads, last_error: Option<&str>) -> SyncHealth {
+    SyncHealth::Cloud(CloudSync {
+        connected,
+        waiting,
+        caught_up: heads.caught_up(),
+        heads,
+        last_error: last_error.map(|words| SyncFailure {
+            words: words.into(),
+            at: time::OffsetDateTime::UNIX_EPOCH,
+        }),
+        token_refusal: None,
+        push_refusal: None,
+        last_answer: None,
+    })
+}
+
 #[test]
 fn a_store_is_read_from_its_source_only_while_its_sync_is_connected_with_nothing_waiting() {
+    let caught_up = Heads {
+        object: Some(3),
+        copy: 3,
+    };
     let cloud = |connected, waiting, last_error: Option<&str>| {
-        SyncHealth::Cloud(CloudSync {
-            connected,
-            waiting,
-            last_error: last_error.map(|words| SyncFailure {
-                words: words.into(),
-                at: time::OffsetDateTime::UNIX_EPOCH,
-            }),
-            token_refusal: None,
-            push_refusal: None,
-            last_answer: None,
-        })
+        behind(connected, waiting, caught_up, last_error)
     };
     let id = "timber_d1";
     assert_eq!(
@@ -505,6 +522,58 @@ fn a_store_is_read_from_its_source_only_while_its_sync_is_connected_with_nothing
 }
 
 #[test]
+fn a_store_connected_with_nothing_waiting_is_read_from_its_source_only_once_its_copy_has_caught_up()
+{
+    let id = "timber_d1";
+    let fresh = Heads {
+        object: None,
+        copy: 0,
+    };
+    let said = read_of(&behind(true, 0, fresh, None), false, id, None)
+        .expect_err("a fresh copy was read from its source");
+    assert_eq!(
+        said,
+        "the copy of the store timber_d1 has not caught up with its object: no pull of the \
+         sync has had the object's answer, and the copy holds none of its events"
+    );
+    let partly = Heads {
+        object: Some(3),
+        copy: 1,
+    };
+    assert_eq!(
+        read_of(
+            &behind(true, 0, partly, Some("a pull failed")),
+            false,
+            id,
+            Some(7)
+        ),
+        Ok(Read::Kept {
+            at: 7,
+            said: "the copy of the store timber_d1 has not caught up with its object: the \
+                   object's head was event 3 when the sync connected, and the copy holds its \
+                   events up to event 1; the sync's last error, at 1970-01-01T00:00:00Z: a pull \
+                   failed"
+                .into(),
+        })
+    );
+    for heads in [
+        Heads {
+            object: Some(3),
+            copy: 3,
+        },
+        Heads {
+            object: Some(0),
+            copy: 0,
+        },
+    ] {
+        assert_eq!(
+            read_of(&behind(true, 0, heads, None), false, id, None),
+            Ok(Read::Source)
+        );
+    }
+}
+
+#[test]
 fn a_read_from_the_source_keeps_its_moment_beside_weirs_folder() {
     let state = TempDir::new().unwrap();
     let app = drive_store(state.path(), &acme("App"), &[]);
@@ -512,4 +581,119 @@ fn a_read_from_the_source_keeps_its_moment_beside_weirs_folder() {
     let kept = std::fs::read_to_string(state.path().join("read/timber_local")).unwrap();
     assert_eq!(kept.trim(), MOMENT.to_string());
     assert!(!state.path().join("stores/timber_local/read").exists());
+}
+
+// Requirement: A job's command reaches its store before it acts
+// Requirement: A job's write waits until its object takes it
+
+/// How long a job's command of these cases waits for its sync.
+const SYNCING: Duration = Duration::from_secs(20);
+
+/// The command of a job of the repository `7` over the drive `d1`'s
+/// store in its own state folder `state`, as a job on its own runner:
+/// its identity tokens asked of `endpoint`, and its store synced with the
+/// stand-in `cloud`, waiting up to `syncing` for its sync.
+fn on_a_runner(state: &Path, endpoint: &Loopback, cloud: &Cloud, syncing: Duration) -> Client {
+    let job = standing_in_at(endpoint, cloud.address());
+    let start: Starter = Arc::new(|| panic!("a job's command started the serving process"));
+    Client::new(
+        state,
+        &DriveId::new("d1").unwrap(),
+        &acme("App"),
+        &[],
+        None,
+        Some(job),
+        start,
+    )
+    .syncing(syncing)
+}
+
+/// A push job's follow on a runner of its own: `beta` moved to its first
+/// claim in the store that `cloud` holds, and that claim. The follow
+/// answers only once the cloud holds its move
+/// (a-ci-jobs-command-answers-after-its-writes-reach-the-cloud).
+fn followed(cloud: &Cloud) -> Envelope {
+    let (runner, endpoint) = (TempDir::new().unwrap(), token_endpoint_of("push"));
+    let follow = on_a_runner(runner.path(), &endpoint, cloud, SYNCING);
+    let moved = nth(&beta(), 1);
+    follow.append(&beta(), &moved, None).unwrap();
+    assert!(
+        cloud.log().iter().any(|name| name.ends_with(".Promoted")),
+        "the follow answered before the cloud held its move: {:?}",
+        cloud.log()
+    );
+    moved
+}
+
+#[test]
+fn a_second_jobs_apply_on_its_own_runner_reads_the_head_that_a_first_jobs_follow_wrote() {
+    let cloud = Cloud::start();
+    let moved = followed(&cloud);
+
+    let (runner, endpoint) = (TempDir::new().unwrap(), token_endpoint_of("apply"));
+    let apply = on_a_runner(runner.path(), &endpoint, &cloud, SYNCING);
+    let chain = apply.chain(&beta()).unwrap();
+    assert_eq!(chain.claims, [moved]);
+    assert_eq!(chain.read, Read::Source);
+}
+
+#[test]
+fn a_second_jobs_copy_behind_the_cloud_waits_for_its_pull_and_never_reads_beta_empty() {
+    let cloud = Arc::new(Cloud::start());
+    let moved = followed(&cloud);
+
+    cloud.hold_pulls_of("apply");
+    let let_go = Arc::new(AtomicBool::new(false));
+    let letting = {
+        let (cloud, let_go) = (cloud.clone(), let_go.clone());
+        std::thread::spawn(move || {
+            let until = Instant::now() + SYNCING;
+            while cloud.pulls_of("apply") == 0 && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // The copy's socket is open with nothing waiting, and its first
+            // pull has no answer: a new runner's copy, behind its object.
+            std::thread::sleep(Duration::from_millis(500));
+            let_go.store(true, Ordering::SeqCst);
+            cloud.let_pulls_go("apply");
+        })
+    };
+    let (runner, endpoint) = (TempDir::new().unwrap(), token_endpoint_of("apply"));
+    let apply = on_a_runner(runner.path(), &endpoint, &cloud, SYNCING);
+    let chain = apply.chain(&beta());
+    let read_after_its_pull = let_go.load(Ordering::SeqCst);
+    letting.join().unwrap();
+    assert!(
+        read_after_its_pull,
+        "the apply read beta before its pull landed: {chain:?}"
+    );
+    let chain = chain.unwrap();
+    assert_eq!(chain.claims, [moved]);
+    assert_eq!(chain.read, Read::Source);
+}
+
+#[test]
+fn a_second_jobs_copy_still_behind_past_its_wait_is_unreadable_and_never_absent() {
+    let cloud = Cloud::start();
+    followed(&cloud);
+
+    cloud.hold_pulls_of("apply");
+    let (runner, endpoint) = (TempDir::new().unwrap(), token_endpoint_of("apply"));
+    let apply = on_a_runner(runner.path(), &endpoint, &cloud, Duration::from_secs(2));
+    match apply.chain(&beta()) {
+        Err(SeamError::Unreadable(unreadable)) => {
+            assert!(unreadable.what.contains("timber_d1"), "{unreadable:?}");
+            let said = unreadable.said.unwrap_or_default();
+            assert!(
+                said.starts_with(
+                    "the copy of the store timber_d1 has not caught up with its object: \
+                     no pull of the sync has had the object's answer"
+                ),
+                "{said}"
+            );
+            assert!(said.contains("timber waited 2 seconds"), "{said}");
+        }
+        other => panic!("a copy behind its object answered {other:?}"),
+    }
+    cloud.let_pulls_go("apply");
 }

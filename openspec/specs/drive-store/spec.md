@@ -177,16 +177,21 @@ which then leads the store; a read SHALL start none.
 
 A publish whose version's name moved to its index SHALL be one
 `Published` event naming the repository, the component, the version, its
-tag, the revision, the branch, the index's digest, the store as the
-host's bindings name it, where the index names notes, the last release
-tag and the commits they were rendered from, and the publish's link,
-its envelope whole as signed with its digest. It SHALL hold no
-artifact's bytes and no credential.
+tag, the revision, the branch, the index's digest, the store the
+version was published to, as its binding names it, where the index
+names notes, the last release tag and the commits they were rendered
+from, and the publish's link, its envelope whole as signed with its
+digest. It SHALL hold no artifact's bytes and no credential.
 
 #### Scenario: A publish recorded
 
 - **WHEN** `0.2.0` of `lib` is published by the host signing as `main` from revision `4f2a9c1` on `main`
 - **THEN** the store holds one `Published` event naming `lib`, `0.2.0`, its tag, `4f2a9c1`, `main`, the index's digest and the store, and a link whose envelope verifies under `main` and is byte for byte the link attached to `0.2.0`'s index
+
+#### Scenario: A job's publish names its sign-in's registry
+
+- **WHEN** a GitHub Actions job of the drive `d1`, whose trade answer names `localhost:5000/acme/shop`, publishes `0.2.0` of `lib`
+- **THEN** the `Published` event names the store `registry localhost:5000/acme/shop` beside `0.2.0`'s index's digest
 
 ### Requirement: Each promotion is a Promoted event carrying its claim
 
@@ -263,15 +268,21 @@ promotion appended to it, a move back among them
 ### Requirement: A read says whether it was read from the source
 
 A store with no backend SHALL answer as read from the source. A synced
-store SHALL answer from the source only while its sync is connected and
-no event waits to go; else as last read, with the moment it was last
-read so and its sync's words, and unreadable with those words where it
-was never read so.
+store SHALL answer from the source only while its sync is connected, no
+event waits to go, and its copy has caught up with its object; else as
+last read, with the moment it was last read so and its sync's words, and
+unreadable with those words where it was never read so
+(`a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up`).
 
 #### Scenario: The drive local
 
 - **WHEN** the chain of `beta` is read from `timber_local`
 - **THEN** it is answered as read from the source
+
+#### Scenario: A copy behind its object
+
+- **WHEN** `timber_d1`'s sync is connected with nothing waiting, and its copy holds the object's events up to event 1 while the object's head was event 3 when the sync connected
+- **THEN** a read of `beta` is not answered from the source, and its words say that the copy of `timber_d1` has not caught up with its object
 
 #### Scenario: A synced store cut off
 

@@ -20,9 +20,11 @@
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 //!
 //! A read says where it was read
-//! (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting):
+//! (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting,
+//! a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up):
 //! a store with no backend is its own source; a synced store is its
-//! source while its sync is connected with nothing waiting, and then the
+//! source while its sync is connected with nothing waiting and its copy
+//! has caught up with its object, as weir's health says, and then the
 //! moment is written to `<state>/read/timber_<drive>`; otherwise it is
 //! answered as last read at that moment, with the sync's words, and
 //! unreadable with them where it was never read so. An append takes only
@@ -172,7 +174,11 @@ fn now() -> u64 {
 /// source, or as last read at the moment `kept` with the sync's words; the
 /// words alone where it was never read from the source. `alone` is a
 /// synced drive's store a command holds with no backend, which no serving
-/// process syncs.
+/// process syncs. A synced store connected with nothing waiting whose copy
+/// has not caught up with its object is not its source, in weir's words,
+/// so a fresh copy that holds nothing yet is never read as an object that
+/// holds nothing
+/// (a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up).
 pub fn read_of(
     health: &SyncHealth,
     alone: bool,
@@ -185,7 +191,10 @@ pub fn read_of(
             format!("no serving process syncs the store {id}, which this command holds alone")
         }
         SyncHealth::Cloud(cloud) if cloud.connected && cloud.waiting == 0 => {
-            return Ok(Read::Source)
+            match cloud.behind(id) {
+                None => return Ok(Read::Source),
+                Some(behind) => behind,
+            }
         }
         SyncHealth::Cloud(cloud) => match &cloud.last_error {
             Some(failure) => failure.words.clone(),

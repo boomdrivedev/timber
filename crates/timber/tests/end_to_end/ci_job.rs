@@ -2,13 +2,13 @@
 //! end: the built binary in a stand-in job, `GITHUB_ACTIONS=true`, the
 //! keyless stand-in's token endpoint as the job's, its repository's id
 //! `7`, the drive `d1`, and `TIMBER_CLOUD` at a stand-in cloud on the
-//! loopback that refuses each trade of the job's identity token for the
-//! store's sync token, as it does for a repository no drive of the owner's
-//! holds. The publish exits 3 naming `timber_d1` with the cloud's words,
-//! before it tags the repository or names anything in its store, and the
-//! cloud took one trade, of an identity token asked for its origin
-//! (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity). The
-//! binary runs with its home, its configuration and its state in the
+//! loopback that refuses each trade, at version 2, of the job's identity
+//! token for the store's sync token, as it does for a repository no drive
+//! of the owner's holds. The publish exits 3 naming `timber_d1` with the
+//! cloud's words, before it tags the repository or names anything in its
+//! store, and the cloud took one trade, of an identity token asked for its
+//! origin (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
+//! The binary runs with its home, its configuration and its state in the
 //! scratch directory, and none of the `SLUICE_*` or `MOON_*` variables of
 //! a gate that may be running these tests.
 
@@ -208,7 +208,7 @@ fn a_jobs_publish_whose_trade_the_cloud_refuses_exits_3_before_it_tags_or_names_
     assert_eq!(taken.len(), 1, "{taken:?}");
     let trade = &taken[0];
     assert_eq!(trade.method, "POST");
-    assert_eq!(trade.path, "/ci/v1/sync-token");
+    assert_eq!(trade.path, "/ci/v2/sync-token");
     let body: Value = serde_json::from_slice(&trade.body).unwrap();
     assert_eq!(body, json!({ "store": "timber_d1" }));
     let bearer = trade.headers["authorization"]

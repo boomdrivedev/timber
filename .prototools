@@ -1,7 +1,7 @@
 # The application tools, installed by proto and activated by the devenv
 # shell: moon itself, the toolchain moon runs tasks with
 # (.moon/toolchains.yml reads the rust pin), the zig and cargo-zigbuild
-# that build the Linux archives, and the bun that builds the site. A pool
+# that build the archives, and the bun that builds the site. A pool
 # set up by proto alone installs the same pins. The system tools, proto
 # among them, are devenv.nix's.
 moon = "2.6.1"
@@ -10,10 +10,11 @@ moon = "2.6.1"
 # proto's Rust plugin names none, and rustup adds each one the file lists
 # at the first cargo in the tree.
 rust = "1.99.1"
-# The one C compiler and linker of the Linux archives, on a host and on a
-# pool alike (the-linux-archives-build-with-zig-from-the-trees-pins):
+# The one C compiler and linker of the archives, the Linux ones and the
+# macOS one, on a host and on a pool alike
+# (the-linux-archives-build-with-zig-from-the-trees-pins):
 # crates/timber/dist.sh builds each with `cargo zigbuild`, which compiles
-# the C code of its crates and links the static binary with this zig.
+# the C code of its crates and links the binary with this zig.
 # proto's own Zig plugin takes the release from ziglang.org's index and
 # checks it against the index's SHA-256. cargo-zigbuild comes by proto's
 # cargo backend, `cargo install` of this release from crates.io. Both are

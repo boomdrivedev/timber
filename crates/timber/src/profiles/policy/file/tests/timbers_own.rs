@@ -1,8 +1,9 @@
 //! timber's own policy, as the tree holds it and this profile reads it,
 //! governing a landing that makes a version of each of its two
-//! components: `timber`, its two Linux archives, and `site`, its site's
-//! archive. Each version is followed to `beta` under the policy's
-//! `[acceptance]`, which requires the pool's verdict of all three tasks,
+//! components: `timber`, its two Linux archives and its macOS one, and
+//! `site`, its site's archive. Each version is followed to `beta` under
+//! the policy's `[acceptance]`, which requires the pool's verdict of all
+//! four tasks,
 //! and is asked its own tasks' verdicts alone
 //! (the-policy-names-the-artifacts-each-claim-is-asked-of,
 //! each-check-of-a-move-works-out-the-acceptance). Every seam but the
@@ -16,7 +17,7 @@ use super::*;
 
 /// Each output of timber's policy with the task `[build.outputs]` names
 /// for it, by component.
-const OUTPUTS: [(&str, &str, &str); 3] = [
+const OUTPUTS: [(&str, &str, &str); 4] = [
     (
         "timber",
         "timber-x86_64-linux.tar.gz",
@@ -27,7 +28,12 @@ const OUTPUTS: [(&str, &str, &str); 3] = [
         "timber-aarch64-linux.tar.gz",
         "cli:dist-aarch64-linux",
     ),
-    ("site", "site.tar.gz", "site:release"),
+    (
+        "timber",
+        "timber-aarch64-darwin.tar.gz",
+        "cli:dist-aarch64-darwin",
+    ),
+    ("site", "timber-site.tar.gz", "site:release"),
 ];
 
 /// timber's own policy as this profile reads it from the tree's file,
@@ -130,7 +136,7 @@ fn published(world: &FakeWorld, seams: &Seams) -> Vec<(String, String)> {
 
 /// Under timber's own policy, a version of each component moves to its
 /// `beta`: the archives' version is asked no verdict of `site:release`,
-/// and the site's none of either archive's task. Run 50246070085 refused
+/// and the site's none of any archive's task. Run 50246070085 refused
 /// timber 0.22.0 at a212b63 wanting the verdict of `site:release`, the
 /// policy declaring the site a component of its own since 30925059d.
 #[test]

@@ -16,7 +16,7 @@ use timber_seams::{
     Seam, SeamError, SeamResult, SignerId, Store, Verdict,
 };
 
-use crate::core::publish::{one, passing_with, tasks_passed, version_of, TAG, VERSION};
+use crate::core::publish::{one, passing_with, tasks_passed, version_of, VERSION};
 use crate::fixture::POLICY_FILE;
 use crate::world::{build_of, FakeWorld, Write, HOST, LANDING, POLICY};
 use crate::{ok, Scenario};
@@ -178,12 +178,18 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
 
     let verified = verified(world);
 
-    // The name resolved to its index first, and every act on it
-    // (every-act-resolves-a-name-to-a-digest-first).
+    // The version found by its record, which names its index, so no name
+    // is resolved and the index is read by digest first, and every act is
+    // on it (every-act-resolves-a-name-to-a-digest-first,
+    // a-published-version-stays-where-it-was-published).
     assert_eq!(&verified.index, index, "verify named another index");
     let calls = &world.fakes.store.calls()[asked..];
-    assert_eq!(calls[0].op, StoreOp::Resolve, "{calls:?}");
-    assert_eq!(calls[0].given["name"], TAG);
+    assert_eq!(calls[0].op, StoreOp::Read, "{calls:?}");
+    assert_eq!(calls[0].given["digest"], index.as_str(), "{calls:?}");
+    assert!(
+        calls.iter().all(|call| call.op != StoreOp::Resolve),
+        "verify resolved a name: {calls:?}"
+    );
 
     // The stranger's verdict listed, made by no signer the policy names,
     // checked against those it names, and not counted

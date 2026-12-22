@@ -75,8 +75,8 @@ for target in wasm32-unknown-unknown x86_64-unknown-linux-musl aarch64-unknown-l
   echo "rust $pin has the target $target"
 done
 
-# zig and cargo-zigbuild, which build the Linux archives on a host and on
-# a pool alike, are the releases .prototools pins
+# zig and cargo-zigbuild, which build the archives on a host and on a
+# pool alike, are the releases .prototools pins
 # (the-linux-archives-build-with-zig-from-the-trees-pins). The
 # cargo-zigbuild asked is the one `cargo zigbuild` runs: cargo finds a
 # subcommand in its home's bin before PATH, so a host's own there would

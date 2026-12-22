@@ -1,26 +1,31 @@
 #!/bin/sh
 # The archive of timber for <system>, the binary tier that main's gate runs
 # for each landing on timber's pool
-# (`a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier`),
+# (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`),
 # copied from boomdrivedev/sluice's crates/sluice/dist.sh at 024439c75, for
-# timber's one binary and the two Linux systems: `timber`, built by
-# `cargo zigbuild` for the system's musl target, --release --locked, in
-# the target folder the task names, and packed alone into
+# timber's one binary and its three systems: `timber`, built by
+# `cargo zigbuild` for the system's target, --release --locked, in the
+# target folder the task names, and packed alone into
 # crates/timber/dist/timber-<system>.tar.gz, the task's one output, which
 # timber's publish takes from the cache entry the pool pushed. zig
-# compiles the C code of timber's crates and links the static binary: the
-# zig and cargo-zigbuild that .prototools pins, on a host and on a pool
-# set up by proto alike
-# (`the-linux-archives-build-with-zig-from-the-trees-pins`), for the
-# targets rust-toolchain.toml lists. The binary is static, so it runs on a
-# GitHub-hosted runner with no Nix
-# (`a-timber-release-runs-on-a-runner-with-no-nix`). It refuses a host of
-# another system, naming both, and packs nothing; fails unless the zig and
+# compiles the C code of timber's crates and links the binary: the zig
+# and cargo-zigbuild that .prototools pins, on a host and on a pool set up
+# by proto alike
+# (`the-linux-archives-build-with-zig-from-the-trees-pins`), for the musl
+# targets rust-toolchain.toml lists and for aarch64-apple-darwin, the
+# target of the Mac that builds it. A Linux binary is static, so it runs
+# on a GitHub-hosted runner with no Nix
+# (`a-timber-release-runs-on-a-runner-with-no-nix`). A macOS binary
+# cannot be static: it links only the system's own libraries, under
+# /usr/lib and /System, so it runs on any Mac of its processor, with no
+# Nix and no library of a package manager. It refuses a host of another
+# system, naming both, and packs nothing; fails unless the zig and
 # cargo-zigbuild it runs are the pinned releases
 # (`tools-at-their-pinned-versions`); and fails unless the binary it built
-# names its revision and asks for no program interpreter.
+# names its revision and, on Linux, asks for no program interpreter, or,
+# on macOS, links no library outside /usr/lib and /System.
 #
-# Usage: sh crates/timber/dist.sh x86_64-linux|aarch64-linux
+# Usage: sh crates/timber/dist.sh x86_64-linux|aarch64-linux|aarch64-darwin
 set -eu
 
 fail() {
@@ -32,8 +37,9 @@ system=${1:-}
 case $system in
 x86_64-linux) target=x86_64-unknown-linux-musl ;;
 aarch64-linux) target=aarch64-unknown-linux-musl ;;
+aarch64-darwin) target=aarch64-apple-darwin ;;
 *)
-  echo "usage: sh crates/timber/dist.sh x86_64-linux|aarch64-linux" >&2
+  echo "usage: sh crates/timber/dist.sh x86_64-linux|aarch64-linux|aarch64-darwin" >&2
   exit 2
   ;;
 esac
@@ -91,9 +97,22 @@ case $line in
 "timber revision "*) ;;
 *) fail "the timber it built says $line, where it names its revision" ;;
 esac
-if readelf -l "$built/timber" | grep -q 'INTERP'; then
-  fail "timber for $system asks for a program interpreter, where a Linux archive's binary is static"
-fi
+case $system in
+*-linux)
+  if readelf -l "$built/timber" | grep -q 'INTERP'; then
+    fail "timber for $system asks for a program interpreter, where a Linux archive's binary is static"
+  fi
+  ;;
+*-darwin)
+  # Each library the binary loads, as otool names it on the lines after
+  # the binary's own, each outside /usr/lib and /System refused.
+  said=$(otool -L "$built/timber") || fail "otool could not read timber for $system: $said"
+  outside=$(printf '%s\n' "$said" | sed -n '2,$s/^[[:space:]]*\([^[:space:]]*\) (.*$/\1/p' |
+    grep -v -e '^/usr/lib/' -e '^/System/') || true
+  [ -z "$outside" ] ||
+    fail "timber for $system links $(printf '%s' "$outside" | tr '\n' ' ')where a macOS archive's binary links only the system's libraries, under /usr/lib and /System"
+  ;;
+esac
 
 mkdir -p crates/timber/dist
 tar -czf "crates/timber/dist/timber-$system.tar.gz" -C "$built" timber

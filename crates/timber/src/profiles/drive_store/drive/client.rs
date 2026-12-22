@@ -220,6 +220,17 @@ impl Client {
         self
     }
 
+    /// The registry the job's trade answered for the drive, once the store
+    /// is reached in a job, its trade made; none outside a job, and before
+    /// the store is reached
+    /// (timber-binds-the-registry-of-the-checkouts-drive).
+    pub fn registry(&self) -> Option<job::JobRegistry> {
+        self.job
+            .as_ref()
+            .filter(|_| self.reached.load(Ordering::SeqCst))
+            .map(JobSync::registry)
+    }
+
     /// The store reached: its way taken, and in a job the store held alone
     /// with the job's sync and read from its source, waiting for it as a
     /// first act does; unreadable naming the store where it is not. A
