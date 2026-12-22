@@ -1400,6 +1400,154 @@ mod tests {
         });
     }
 
+    /// drive-store: A store with no backend. A promotion recorded in the
+    /// drive `local` as the store's third event is at number 3 of the store
+    /// `timber`, and an envelope the store holds nowhere is absent.
+    #[test]
+    fn a_store_with_no_backend_places_an_act_at_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+            for made in [signed("a"), signed("b")] {
+                drive_store
+                    .record(&Record::SignedPolicy(made))
+                    .await
+                    .unwrap();
+            }
+            let beta = ChannelId::new(None, ChannelName::new("beta"));
+            let promotion = super::super::conformance::nth(&beta, 1);
+            let digest = drive_store.append(&beta, &promotion, None).await.unwrap();
+            assert_eq!(
+                drive_store.place(&digest),
+                Ok(Placed::At(Place {
+                    store: "timber".into(),
+                    drive: LOCAL.into(),
+                    host: LOCAL.into(),
+                    number: 3,
+                }))
+            );
+            match drive_store.place(&signed("c").envelope.digest()) {
+                Err(SeamError::Absent(absent)) => {
+                    assert_eq!(absent.source, drive_store.source());
+                }
+                other => panic!("an envelope held nowhere answered {other:?}"),
+            }
+        });
+    }
+
+    /// An envelope that two events hold, as where two repositories of the
+    /// drive record one, is placed at the first, whose head comes first.
+    #[test]
+    fn an_envelope_held_twice_is_placed_at_its_first_event() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let held = signed("a");
+            for name in ["App", "Site", "Docs"] {
+                let keeping = Keeping::new(&repository(name), &[]);
+                let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+                let made = if name == "App" {
+                    signed("b")
+                } else {
+                    held.clone()
+                };
+                drive_store
+                    .record(&Record::SignedPolicy(made))
+                    .await
+                    .unwrap();
+                if name == "App" {
+                    continue;
+                }
+                match drive_store.place(&held.envelope.digest()) {
+                    Ok(Placed::At(place)) => assert_eq!(place.number, 2, "from {name}"),
+                    other => panic!("{name} answered {other:?}"),
+                }
+            }
+        });
+    }
+
+    /// drive-store: A write not yet taken. A synced store whose object
+    /// cannot be reached holds the envelope with no place yet, and places
+    /// it once the object took it and the copy caught up.
+    #[test]
+    fn a_write_that_waits_has_no_place_until_its_object_took_it() {
+        use weir_resident::kit::cloud::TOKEN;
+        use weir_resident::kit::Cloud;
+        use weir_resident::tasks::Tasks;
+
+        const DRIVE: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+        let state = tempfile::TempDir::new().unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let cloud = Cloud::serve().await;
+            cloud.refuse_upgrades_of(TOKEN, usize::MAX, 503);
+            let attached = cloud.attached(state.path(), "acct-1");
+            let mut attachment = weir_attach::read_attachment(&attached.host_toml)
+                .unwrap()
+                .expect("the host is attached");
+            attachment.drives.push(weir_attach::Drive {
+                id: DRIVE.into(),
+                name: None,
+                stores: vec![STORE.into()],
+            });
+            weir_attach::write_attachment(&attached.host_toml, &attachment).unwrap();
+            let drive = DriveId::new(DRIVE).unwrap();
+            let tasks = Tasks::new();
+            let store = open::open(
+                state.path(),
+                &drive,
+                Some(open::SyncBy::Host(attached)),
+                tasks.tracker(),
+                tasks.token().child_token(),
+            )
+            .await
+            .unwrap();
+            let reading = Reading::new(state.path(), &drive, false).on("hst-1".into());
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+            let made = signed("a");
+            let digest = made.envelope.digest();
+            drive_store
+                .record(&Record::SignedPolicy(made))
+                .await
+                .unwrap();
+            let waits = Placed::NoneYet {
+                store: STORE.into(),
+                drive: DRIVE.into(),
+            };
+            assert_eq!(drive_store.place(&digest), Ok(waits.clone()));
+            assert_eq!(cloud.log(), []);
+
+            cloud.refuse_upgrades_of(TOKEN, 0, 503);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            let placed = loop {
+                let placed = drive_store.place(&digest).unwrap();
+                if placed != waits || std::time::Instant::now() > until {
+                    break placed;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            };
+            assert_eq!(cloud.log().len(), 1);
+            assert_eq!(
+                placed,
+                Placed::At(Place {
+                    store: STORE.into(),
+                    drive: DRIVE.into(),
+                    host: "hst-1".into(),
+                    number: 1,
+                })
+            );
+            store.shut().await.unwrap();
+            tasks.tracker().close();
+        });
+    }
+
     /// A refusal of the act `policy` is written as the event's act and
     /// read back as it was recorded.
     #[test]
