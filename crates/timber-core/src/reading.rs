@@ -1,0 +1,275 @@
+//! The reading of a whole policy: each part of it that an apply reads,
+//! judged at once, and each part that cannot be read refused naming it.
+//! `timber check` runs it over a checkout before a merge, and
+//! [`crate::apply`] runs it at the branch's landed head before it reads
+//! anything else, so the two refuse the same policy in the same words.
+//!
+//! It judges [`Stated`], the answers of the policy seam, and never where
+//! they were read: at a landed revision, for an apply
+//! (the-policy-is-read-from-a-landed-revision), or in a checkout, which
+//! governs nothing. The settings of a target are the target's alone to
+//! read (timber-keeps-no-credential), so the reading asks each
+//! installation's target the credentials its settings name, which opens
+//! none and asks nothing of what the installation runs. A target is the
+//! one the binding's maker makes from the repository's definition of its
+//! adapter, and otherwise the one bound by the adapter's name
+//! (timber-meets-each-system-through-an-adapter).
+
+use std::collections::BTreeMap;
+
+use timber_seams::{
+    ActionCommit, Adapters, Audience, ChannelId, ComponentName, Declarations, DeclaredInstallation,
+    Installation, InstallationName, Policy, Required, Revision, Seam, SeamError, SeamResult, Seams,
+    Source, Target, TargetProfile, TargetTable,
+};
+
+use crate::BOUND;
+
+/// What a policy states of each part an apply reads, each the policy
+/// seam's answer or why it gave none. No part is optional, so whoever
+/// makes one answers every part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stated {
+    pub declarations: SeamResult<Declarations>,
+    pub installations: SeamResult<Vec<DeclaredInstallation>>,
+    /// The claims each version requires, absent where the policy writes
+    /// none.
+    pub acceptance: SeamResult<Required>,
+    /// The policy of each channel that an installation follows, once
+    /// each, in the installations' order.
+    pub channels: Vec<SeamResult<Required>>,
+    pub action: SeamResult<Option<ActionCommit>>,
+}
+
+impl Stated {
+    /// What `policy` states at `revision`, a landed revision
+    /// (the-policy-is-read-from-a-landed-revision).
+    pub fn at(policy: &dyn Policy, revision: &Revision) -> Stated {
+        let installations = policy.installations(revision);
+        Stated {
+            declarations: policy.declarations(revision),
+            acceptance: policy.policy_for(revision, &Audience::Acceptance),
+            channels: followed(&installations)
+                .into_iter()
+                .map(|channel| policy.policy_for(revision, &Audience::Channel(channel)))
+                .collect(),
+            action: policy.workflow_action(revision),
+            installations,
+        }
+    }
+}
+
+/// Each channel that one of `installations` follows, once each, in their
+/// order; none where they could not be read.
+pub fn followed(installations: &SeamResult<Vec<DeclaredInstallation>>) -> Vec<ChannelId> {
+    let mut channels = Vec::new();
+    for installation in installations.iter().flatten() {
+        if !channels.contains(&installation.channel) {
+            channels.push(installation.channel.clone());
+        }
+    }
+    channels
+}
+
+/// The installation an apply asks for: its name, in the component named
+/// or, with none named, in whichever declares it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AskedFor<'a> {
+    pub component: Option<&'a ComponentName>,
+    pub installation: &'a InstallationName,
+}
+
+impl AskedFor<'_> {
+    fn is(&self, declared: &DeclaredInstallation) -> bool {
+        declared.name == *self.installation
+            && self
+                .component
+                .is_none_or(|component| declared.channel.component_name() == *component)
+    }
+}
+
+/// An installation's target as the reading finds it: made by the
+/// binding's maker from the repository's definition of the table's
+/// adapter where the policy carries one, or bound by the adapter's name.
+pub enum FoundTarget<'a> {
+    Made(Box<dyn Target>),
+    Bound(&'a dyn Target),
+}
+
+impl FoundTarget<'_> {
+    pub fn target(&self) -> &dyn Target {
+        match self {
+            FoundTarget::Made(made) => made.as_ref(),
+            FoundTarget::Bound(bound) => *bound,
+        }
+    }
+}
+
+/// The targets an installation's is found among: those bound, by their
+/// names, and the binding's maker of targets from the repository's
+/// definitions.
+#[derive(Clone, Copy)]
+pub struct Targets<'a> {
+    pub bound: &'a BTreeMap<TargetProfile, Box<dyn Target>>,
+    pub adapters: &'a dyn Adapters,
+}
+
+impl<'a> Targets<'a> {
+    /// The targets `seams` binds.
+    pub fn bound_in(seams: &'a Seams) -> Targets<'a> {
+        Targets {
+            bound: &seams.targets,
+            adapters: seams.adapters.as_ref(),
+        }
+    }
+
+    /// The target of an installation whose target table is `table`: the
+    /// one the binding's maker makes from the repository's definition of
+    /// the table's adapter where the policy carries one, what stops the
+    /// maker the answer (timber-meets-each-system-through-an-adapter), and
+    /// otherwise the one bound by the adapter's name, absent naming the
+    /// profile where none is (the-host-binds-its-seams-in-one-file).
+    pub fn of(&self, table: &TargetTable) -> SeamResult<FoundTarget<'a>> {
+        match &table.definition {
+            Some(definition) => self
+                .adapters
+                .defined(&table.profile, definition)
+                .map(FoundTarget::Made),
+            None => self
+                .bound
+                .get(&table.profile)
+                .map(|bound| FoundTarget::Bound(bound.as_ref()))
+                .ok_or_else(|| {
+                    SeamError::absent(
+                        &Source::new(Seam::Target, BOUND),
+                        format!("target profile {}", table.profile),
+                    )
+                }),
+        }
+    }
+
+    /// Whether neither the repository nor the binding gives the adapter
+    /// `table` names.
+    fn lacks(&self, table: &TargetTable) -> bool {
+        table.definition.is_none() && !self.bound.contains_key(&table.profile)
+    }
+}
+
+/// A policy in which the reading refused nothing: its declarations, and
+/// each installation it declares with its target.
+pub struct Reading<'a> {
+    pub declarations: Declarations,
+    pub installations: Vec<ReadInstallation<'a>>,
+}
+
+/// An installation the reading read, and its target; none where it names
+/// none, or where it is another than the one asked for and this host
+/// lacks its adapter.
+pub struct ReadInstallation<'a> {
+    pub declared: DeclaredInstallation,
+    pub target: Option<FoundTarget<'a>>,
+}
+
+/// What `stated` declares, or each part of it that is refused, once each,
+/// in this order: the declarations; the channels and installations; the
+/// claims of acceptance, and then of each channel followed, one the policy
+/// writes none for passed over; the workflow's action; and each
+/// installation's target, in the installations' order. A part refused
+/// hides no other.
+///
+/// An installation that names no target is absent naming its target where
+/// it names what runs its apply, or is the one asked for, and otherwise
+/// passes, since nothing applies it. A target's settings are read by
+/// asking it the credentials they name. With `asked`, an apply's, another
+/// installation whose adapter neither the repository nor the binding gives
+/// is passed over, since the host that applies it may define the adapter;
+/// with none, it is absent naming the adapter, since what cannot be judged
+/// does not pass (a-gate-check-fails-what-it-cannot-read).
+pub fn reading<'a>(
+    stated: Stated,
+    targets: Targets<'a>,
+    asked: Option<AskedFor<'_>>,
+) -> Result<Reading<'a>, Vec<SeamError>> {
+    let mut refused = Refused::default();
+    let declarations = refused.or(stated.declarations);
+    let installations = refused.or(stated.installations);
+    for claims in std::iter::once(stated.acceptance).chain(stated.channels) {
+        if !matches!(claims, Err(SeamError::Absent(_))) {
+            refused.or(claims);
+        }
+    }
+    refused.or(stated.action);
+    let installations = installations
+        .into_iter()
+        .flatten()
+        .map(|declared| {
+            let is_asked = asked.is_some_and(|asked| asked.is(&declared));
+            let another = asked.is_some() && !is_asked;
+            let target = refused
+                .or(target(&declared, targets, is_asked, another))
+                .flatten();
+            ReadInstallation { declared, target }
+        })
+        .collect();
+    match declarations {
+        Some(declarations) if refused.0.is_empty() => Ok(Reading {
+            declarations,
+            installations,
+        }),
+        _ => Err(refused.0),
+    }
+}
+
+/// The answers refused, in order, each once.
+#[derive(Default)]
+struct Refused(Vec<SeamError>);
+
+impl Refused {
+    /// What `answer` answers, or none, its refusal kept.
+    fn or<T>(&mut self, answer: SeamResult<T>) -> Option<T> {
+        match answer {
+            Ok(value) => Some(value),
+            Err(not) => {
+                if !self.0.contains(&not) {
+                    self.0.push(not);
+                }
+                None
+            }
+        }
+    }
+}
+
+/// The target of `declared`, its settings read, as [`reading`] says:
+/// `is_asked` where it is the one an apply asks for, and `another` where
+/// an apply asks for another.
+fn target<'a>(
+    declared: &DeclaredInstallation,
+    targets: Targets<'a>,
+    is_asked: bool,
+    another: bool,
+) -> SeamResult<Option<FoundTarget<'a>>> {
+    let Some(table) = &declared.target else {
+        if is_asked || declared.applied_by.is_some() {
+            return Err(SeamError::absent(
+                &Source::new(Seam::Policy, BOUND),
+                format!(
+                    "target of installation {} of {}",
+                    declared.name,
+                    declared.channel.component_name()
+                ),
+            ));
+        }
+        return Ok(None);
+    };
+    if another && targets.lacks(table) {
+        return Ok(None);
+    }
+    let found = targets.of(table)?;
+    found.target().credentials(&Installation {
+        name: declared.name.clone(),
+        channel: declared.channel.clone(),
+        waits: declared.waits,
+        settings: table.settings.clone(),
+    })?;
+    Ok(Some(found))
+}

@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
-use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
+use timber_fakes::{Call, FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
     ComponentName, CredentialName, DeclaredInstallation, Digest, Head, Installation,
@@ -224,9 +224,18 @@ fn applied(world: &FakeWorld) -> SeamResult<Applied> {
     apply(&world.seams(), &world.history(), &ask(world))
 }
 
-/// The operations the fake target was asked, in order.
+/// What the fake target was asked of what it runs, or to apply, in order:
+/// every operation but the credentials its settings name, by which the
+/// reading of the policy judges those settings.
+pub(super) fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
+    let mut calls = target.calls();
+    calls.retain(|c| c.op != TargetOp::Credentials);
+    calls
+}
+
+/// The operations of [`asked`], in order.
 fn ops(target: &FakeTarget) -> Vec<TargetOp> {
-    target.calls().into_iter().map(|c| c.op).collect()
+    asked(target).into_iter().map(|c| c.op).collect()
 }
 
 fn absent(answer: SeamResult<Applied>, asked: &str) -> timber_seams::Absent {
@@ -318,7 +327,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             TargetOp::Report
         ]
     );
-    let calls = target.calls();
+    let calls = asked(&target);
     assert_eq!(
         calls[0].answer,
         Ok(json!(second)),
@@ -343,7 +352,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
         "the target was handed another installation or version"
     );
     let at = at.get().expect("the target was asked to apply");
-    let read = |range: &[timber_fakes::Call<StoreOp>]| {
+    let read = |range: &[Call<StoreOp>]| {
         range
             .iter()
             .any(|c| c.op == StoreOp::ClaimsOf && c.given["digest"] == json!(second))
@@ -610,7 +619,7 @@ fn an_empty_channel(world: &FakeWorld) {
         a.what.contains("beta"),
         "the answer did not name beta: {a:?}"
     );
-    assert_eq!(world.target_calls(), [], "the target was asked");
+    assert_eq!(ops(&target(world)), [], "the target was asked");
 }
 
 fn an_unbound_profile(world: &FakeWorld) {
@@ -701,7 +710,7 @@ fn the_repositorys_definition_first(world: &FakeWorld) {
         "the target made was not the one applied"
     );
     assert_eq!(
-        made.calls()[2].given["version"]["index"],
+        asked(&made)[2].given["version"]["index"],
         json!(second),
         "the target made was handed another index than the head's"
     );
@@ -793,7 +802,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
         "the target was asked otherwise than for an installation naming nothing"
     );
     assert_eq!(
-        target.calls()[2].given["version"],
+        asked(&target)[2].given["version"],
         json!(Verified::new(
             second,
             Version::new("0.2.0"),

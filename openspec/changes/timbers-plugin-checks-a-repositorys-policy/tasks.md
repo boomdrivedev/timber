@@ -14,7 +14,7 @@ design.md's. The family's release rules are left to
 ## 2. Apply runs it first
 
 - [ ] 2.1 In `crates/timber-core/src/apply.rs`, run the reading right after the head is found landed, answer its first refusal, and take the declarations, the installation and its target from what it answers, so that the policy and the maker are asked once; say so in the module's and the function's comments. In `crates/timber-core/tests/core/apply.rs`, leave `Credentials` out of the operations that count as asking a target, and add tests for each scenario of the `installation-apply` delta that the fakes can hold: another installation's settings, a bad `[workflow]` with no chain read, another host's adapter passed over. Check: `devenv shell -- moon run core:test-files -- --test core apply::`.
-- [ ] 2.2 Bring the conformance suite's apply group (`crates/timber-conformance/src/core/apply.rs`) to the same count of what a target is asked, its `Watched` target among it. Check: `devenv shell -- moon run conformance:test-files -- apply`.
+- [x] 2.2 Bring the conformance suite's apply group (`crates/timber-conformance/src/core/apply.rs`) to the same count of what a target is asked, its `Watched` target among it. Check: `devenv shell -- moon run conformance:test-files -- --test suite the_core_`, the groups of the core, more than one of which applies.
 - [ ] 2.3 Hold that a host's definition of `nix_cache` with a setting `bucket` reads the settings of the installation asked for, in the tests of `crates/timber/src/commands/apply.rs`. Check: `devenv shell -- moon run cli:test-files -- --lib commands::apply::`.
 
 ## 3. The command

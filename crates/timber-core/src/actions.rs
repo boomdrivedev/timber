@@ -37,8 +37,7 @@ use timber_seams::{
     Seams, Source, Why,
 };
 
-use crate::apply::target_of;
-use crate::{declared, policy_channels_at, History, Landed, BOUND};
+use crate::{declared, policy_channels_at, History, Landed, Targets, BOUND};
 
 /// Where the workflow is written, under the checkout's root.
 pub const WORKFLOW: &str = ".github/workflows/timber.yml";
@@ -152,7 +151,7 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
         let mut credentials = match declared.target {
             None => Vec::new(),
             Some(table) => {
-                let found = target_of(seams, &table)?;
+                let found = Targets::bound_in(seams).of(&table)?;
                 let installation = Installation {
                     name: declared.name,
                     channel: declared.channel,
