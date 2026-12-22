@@ -361,6 +361,12 @@ impl FakeStores {
 }
 
 impl Stores for FakeStores {
+    /// What [`Stores::open`] answers: a fake store holds every name as
+    /// written, whatever it is bound for.
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.open(store)
+    }
+
     fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
         match self
             .get(&store.profile)
@@ -389,5 +395,9 @@ pub struct OneStore<S>(pub S);
 impl<S: Store + Clone + 'static> Stores for OneStore<S> {
     fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
         Ok(Box::new(self.0.clone()))
+    }
+
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.open(store)
     }
 }

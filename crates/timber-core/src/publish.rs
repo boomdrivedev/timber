@@ -1,7 +1,7 @@
 //! `timber publish`: one landed revision turned into a version of each
-//! component it publishes, in this order: landed, declared, rooted, the
-//! policy, then for each component judged and built, claimed, packed, put,
-//! attested, indexed, linked, named, recorded, answered
+//! component it publishes, in this order: landed, declared, rooted,
+//! moved, the policy, then for each component judged and built, claimed,
+//! packed, put, attested, indexed, linked, named, recorded, answered
 //! (publish-refuses-a-revision-that-has-not-landed,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
 //! every-outputs-outcome-is-read-before-anything-is-offered,
@@ -9,7 +9,13 @@
 //! the-version-is-derived-and-claimed-before-anything-is-packed). Rooted
 //! is the record's root read against the store's, a first root recorded
 //! and a moved repository's history carried to the root bound before
-//! anything is built. The policy is the channels and the installations
+//! anything is built. Moved is the store the drive's newest publish
+//! record names read against the store bound, and where the two differ,
+//! each cache entry a passing verdict of a branch's newest landing names
+//! carried from the store left into the store bound
+//! ([`crate::moved`];
+//! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+//! The policy is the channels and the installations
 //! the landed revision declares, handed to the drive store as the landing's
 //! policy before any component is derived, whatever the publish then
 //! offers (timbers-records-are-events-of-its-store-for-each-drive); one
@@ -62,6 +68,7 @@ use timber_seams::{
 
 use crate::cache::{cache_name, fill};
 use crate::carry::{self, Rooted};
+use crate::moved::{moved, Moved};
 use crate::notes::{self, Rendered};
 use crate::{
     answer_json, claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at,
@@ -100,6 +107,9 @@ pub struct Ask {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publish {
     pub rooted: Option<Rooted>,
+    /// The move of the store this publish read and each cache entry it
+    /// carried, none where the store did not move.
+    pub moved: Option<Moved>,
     pub policy: SeamResult<DeclaredPolicy>,
     pub components: Vec<(ComponentName, SeamResult<Published>)>,
 }
@@ -200,6 +210,9 @@ impl Serialize for Publish {
         if let Some(rooted) = &self.rooted {
             value["rooted"] = json!(rooted);
         }
+        if let Some(moved) = &self.moved {
+            value["moved"] = json!(moved);
+        }
         value.serialize(serializer)
     }
 }
@@ -218,7 +231,11 @@ fn bound(seam: Seam) -> Source {
 /// else is read; then, once the policy's declarations are read, the root:
 /// a move read and a moved repository's history carried before any
 /// component is derived, built, claimed or offered, its refusal the
-/// publish's; then the policy the landed revision declares, its channels
+/// publish's; then the move of the store, read from the drive's newest
+/// publish record, and each cache entry a branch's newest landing names
+/// carried into the bound store where the store moved, any answer of the
+/// carry but held, absent or made the publish's ([`crate::moved`]); then
+/// the policy the landed revision declares, its channels
 /// and its installations, is handed to the drive store, whatever the ask names,
 /// and answered apart: one that cannot be read or held stops no component
 /// and is recorded as no refusal
@@ -248,6 +265,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
     let rooted = carry::root(seams, history, &landed, &declared)?;
+    let moved = moved(seams, &ask.store)?;
     let policy = policy(seams, &landed);
     let versions: Vec<Derived> = match &ask.component {
         Some(name) => {
@@ -316,6 +334,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
         .collect();
     Ok(Publish {
         rooted,
+        moved,
         policy,
         components,
     })

@@ -281,6 +281,19 @@ installation's report, and the channel's name, moved in the store of the
 version it moves to. Where that store takes no write, its refusal,
 naming it, is the answer, and nothing is written to another.
 
+A move of the drive's store carries its cache entries and no version.
+The first publish whose store is another than the one the drive's
+newest publish record names carries each cache entry that a passing
+verdict of a branch's newest landing names, on main or on a bolt, from
+the store that record names into the store it binds, before it builds
+anything. An entry the bound store holds already is not read again, and
+one the store left does not hold is named in the answer and carried
+nowhere. Keep the store left readable, with its credential at hand,
+until that publish has run: where it cannot be read, the publish ends
+with its answer, records no publish, and the next publish carries
+again. The publish's text says `carried the cache from <from> to <to>`
+with how many entries it carried and found held already (52).
+
 ## Keeping cache entries
 
 A repository's cache entries are kept for as long as its policy says,
@@ -294,6 +307,17 @@ record of claimed versions (22) or the promotion chains (34). timber never start
 it: a scheduled workflow of the repository's own runs it (see
 [self-hosting](/guides/self-hosting/)). A build whose entry is
 gone builds again (54).
+
+Prune keeps each entry that a passing verdict of a branch's newest
+landing names, on main or on a bolt, however old, since each later
+landing with the same inputs takes that pass again and publishes from
+the entry. A bolt held longer than the keeping time keeps its entries
+for as long as it lives; once it is deleted, they go at their time.
+Prune asks the landing for each branch's newest landing and its
+verdicts before it asks the store anything, and where it cannot read
+them it removes nothing. Its text names each branch's newest landing,
+and each entry kept so as `<build> kept, named by the newest landing
+of <branches>` (145).
 
 Each member says when an entry was pushed and removes one its own way
 (record 0045, beside records 0040 to 0042):

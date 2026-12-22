@@ -316,17 +316,25 @@ impl LandingRig for FakeLandingRig {
     }
 
     fn landed(&self, verdicts: &[Recorded]) -> Revision {
+        self.landed_on(&self.branch(), verdicts)
+    }
+
+    fn landed_on(&self, branch: &Branch, verdicts: &[Recorded]) -> Revision {
         assert!(
             self.records || verdicts.is_empty(),
             "a landing that records no verdicts was handed {} to record",
             verdicts.len()
         );
         let at = revision(&self.revisions);
-        self.fakes.landing.land(&self.branch(), &at);
+        self.fakes.landing.land(branch, &at);
         for recorded in verdicts {
             self.fakes.landing.verdict(&at, signed(&at, recorded));
         }
         at
+    }
+
+    fn delete(&self, branch: &Branch) {
+        self.fakes.landing.delete(branch);
     }
 
     fn not_landed(&self) -> Revision {

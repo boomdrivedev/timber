@@ -5,7 +5,11 @@
 //! `layout <path>`, and each is bound as `[store]` binds that key, for the
 //! checkout's repository, opened and never made. The core names the
 //! binding's own store [`BOUND`], for a version no record names, and the
-//! opener opens it as the binding bound it.
+//! opener opens it as the binding bound it. Opened for its cache, as the
+//! carry after a move opens the store a record names, a registry is bound
+//! for the build profile's cache repository as well, and nothing is put
+//! there (a-published-version-stays-where-it-was-published,
+//! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 
 use std::path::Path;
 
@@ -14,6 +18,7 @@ use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source, Store, S
 use super::layout::Layout;
 use super::registry::Registry;
 use crate::bindings::Table;
+use crate::profiles;
 
 /// The opener of each store a record names, for the repository the
 /// checkout is of as the binding answered it, its absent or unreadable
@@ -54,10 +59,26 @@ impl Stores for Recorded {
     /// opened and never made, where the opener binds one; and any other
     /// text unreadable naming it, no other store asked.
     fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.opened(store, None)
+    }
+
+    /// The store `store` names as [`Recorded::open`] opens it, a registry
+    /// and the binding's own bound for the build profile's cache
+    /// repository, putting nothing there; a layout holds every name as
+    /// written.
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.opened(store, Some(profiles::build::name()))
+    }
+}
+
+impl Recorded {
+    /// The store `store` names, bound for the build profile `build` where
+    /// one is given.
+    fn opened(&self, store: &Source, build: Option<&str>) -> SeamResult<Box<dyn Store>> {
         let text = store.profile.as_str();
         if let (Seam::Store, BOUND, Some(own)) = (store.seam, text, &self.own) {
             let table = own.as_ref().map_err(Clone::clone)?;
-            return super::bind(table, false, self.repository.clone());
+            return super::bind_for(table, false, build, false, self.repository.clone());
         }
         let other = |said: String| {
             SeamError::unreadable(
@@ -78,7 +99,11 @@ impl Stores for Recorded {
                     SeamError::Refused(r) => other(r.said.unwrap_or_else(|| r.why.to_string())),
                     not => not,
                 })?;
-                Ok(Box::new(registry.for_repository(self.repository.clone())))
+                let registry = registry.for_repository(self.repository.clone());
+                Ok(Box::new(match build {
+                    Some(build) => registry.bound_for(build, false),
+                    None => registry,
+                }))
             }
             Some(("layout", at)) if Path::new(at).is_absolute() => Ok(Box::new(Layout::open(at)?)),
             Some(("layout", at)) => Err(other(format!(
@@ -147,6 +172,54 @@ mod tests {
             path.display()
         );
         assert!(!path.exists(), "the open made {}", path.display());
+    }
+
+    /// A record names `registry localhost:<port>/r1`, the checkout is
+    /// `Acme/Site` and the build profile `moon`: opened for its cache, a
+    /// cache entry's name is resolved in `r1/acme/site/cache/moon`, and
+    /// no repository is made there.
+    #[test]
+    fn a_recorded_registry_opened_for_its_cache_resolves_in_its_cache_repository() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let store = Recorded::new(acme_site())
+            .cache_of(&named(&format!("registry {}", stub.repository("r1"))))
+            .unwrap();
+        assert!(matches!(
+            store.resolve(&Name::new("cache/b7e1")),
+            Err(SeamError::Absent(_))
+        ));
+        let asked = stub.asked();
+        assert!(
+            asked
+                .iter()
+                .any(|a| a.path == "/v2/r1/acme/site/cache/moon/manifests/b7e1"),
+            "the entry's name was not resolved in the cache repository: {asked:?}"
+        );
+        for asked in &asked {
+            assert!(
+                asked.method == "GET" || asked.method == "HEAD",
+                "the open for the cache wrote: {asked:?}"
+            );
+            assert!(
+                asked
+                    .repository()
+                    .is_some_and(|r| r.starts_with("r1/acme/site")),
+                "{asked:?}"
+            );
+        }
+        assert!(stub.repositories().is_empty(), "a repository was made");
+    }
+
+    /// A record names the store `tape /dev/st0`: opened for its cache, it
+    /// is unreadable naming it, and no other store is asked.
+    #[test]
+    fn a_record_of_no_form_opened_for_its_cache_is_unreadable() {
+        let not = Recorded::new(acme_site())
+            .cache_of(&named("tape /dev/st0"))
+            .err()
+            .expect("tape /dev/st0 opened");
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+        assert!(said(not).contains("tape /dev/st0"));
     }
 
     #[test]

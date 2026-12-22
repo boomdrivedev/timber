@@ -1,0 +1,173 @@
+//! The carry after a move of the store: the first publish whose store is
+//! another than the one the drive's newest publish record names puts into
+//! the store it binds each cache entry that a passing verdict of a
+//! branch's newest landing names, read from the store the record names,
+//! before any component is derived
+//! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store,
+//! a-change-of-registry-takes-effect-at-the-next-publish). Each entry is
+//! resolved in the bound store first, and the store left is opened, once,
+//! only for an entry the bound store lacks; an entry the bound store
+//! holds, or whose name it holds at any digest when the carry makes it,
+//! is held already and unmoved
+//! (a-name-moves-only-from-the-digest-it-is-expected-at); an entry the
+//! store left lacks is not held, and the carry goes on. An entry carried
+//! is its bytes, then its name made from nothing. Any other answer of
+//! either store, the opening of the store left among them, is the
+//! publish's answer before any tag is claimed: no publish is recorded, so
+//! the newest record still names the store left and the next publish
+//! carries again.
+
+use serde::{Serialize, Serializer};
+use serde_json::{json, Value};
+use timber_seams::{
+    cache_name, BuildId, Digest, Held, Refusal, Seam, SeamError, SeamResult, Seams, Source, Store,
+    Why,
+};
+
+use crate::{named, BOUND};
+
+/// What became of one cache entry a newest landing names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "entry", rename_all = "snake_case")]
+pub enum MovedEntry {
+    /// Put into the bound store from the store left, named at `digest`.
+    Carried { digest: Digest },
+    /// The bound store holds its name already, at `digest`; the store
+    /// left was not read for it.
+    HeldAlready { digest: Digest },
+    /// Neither the bound store nor the store left holds it.
+    NotHeld,
+}
+
+/// A move of the store a publish read: the store the newest record
+/// names, the store the publish binds, and each cache entry a newest
+/// landing names, by build identity, with what became of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub from: Source,
+    pub to: Source,
+    pub entries: Vec<(BuildId, MovedEntry)>,
+}
+
+impl Moved {
+    /// How many entries were carried, and how many found held already.
+    pub fn counts(&self) -> (usize, usize) {
+        let carried = self
+            .entries
+            .iter()
+            .filter(|(_, e)| matches!(e, MovedEntry::Carried { .. }))
+            .count();
+        let held = self
+            .entries
+            .iter()
+            .filter(|(_, e)| matches!(e, MovedEntry::HeldAlready { .. }))
+            .count();
+        (carried, held)
+    }
+}
+
+impl Serialize for Moved {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let entries: Vec<Value> = self
+            .entries
+            .iter()
+            .map(|(build, entry)| {
+                let mut value = json!(entry);
+                value["build"] = json!(build);
+                value
+            })
+            .collect();
+        json!({ "from": self.from, "to": self.to, "entries": entries }).serialize(serializer)
+    }
+}
+
+/// The move a publish binding `to` reads, and each entry it carried:
+/// none where the drive store holds no publish or its newest names `to`;
+/// otherwise each build identity a passing verdict of a branch's newest
+/// landing names, in order, carried into the bound store as the module
+/// says. Any answer of the drive store but its publishes or absent, of
+/// the landing but its newest landings and their verdicts, and of either
+/// store but held, absent or a name made, is the answer.
+pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
+    let from = match seams.drive_store.published(None) {
+        Ok(publishes) => match publishes.last() {
+            Some(newest) => newest.store.clone(),
+            None => return Ok(None),
+        },
+        Err(SeamError::Absent(_)) => return Ok(None),
+        Err(not) => return Err(not),
+    };
+    if from == *to {
+        return Ok(None);
+    }
+    let named = named(seams.landing.as_ref())?;
+    let mut left: Option<Box<dyn Store>> = None;
+    let mut entries = Vec::new();
+    for build in named.every_build() {
+        let entry = carry(seams, &from, &mut left, &build)?;
+        entries.push((build, entry));
+    }
+    Ok(Some(Moved {
+        from,
+        to: to.clone(),
+        entries,
+    }))
+}
+
+/// The cache entry of `build` carried from the store `from` names, opened
+/// into `left` the first time an entry the bound store lacks is read.
+fn carry(
+    seams: &Seams,
+    from: &Source,
+    left: &mut Option<Box<dyn Store>>,
+    build: &BuildId,
+) -> SeamResult<MovedEntry> {
+    let name = cache_name(build);
+    match seams.store.resolve(&name) {
+        Ok(digest) => return Ok(MovedEntry::HeldAlready { digest }),
+        Err(SeamError::Absent(_)) => {}
+        Err(not) => return Err(not),
+    }
+    let left = match left {
+        Some(store) => store,
+        None => left.insert(seams.stores.cache_of(from)?),
+    };
+    let digest = match left.resolve(&name) {
+        Ok(digest) => digest,
+        Err(SeamError::Absent(_)) => return Ok(MovedEntry::NotHeld),
+        Err(not) => return Err(not),
+    };
+    let bytes = match left.read(&digest) {
+        Ok(Held::Bytes(bytes)) => bytes,
+        Ok(Held::Manifest(_)) => {
+            return Err(SeamError::unreadable(
+                &Source::new(Seam::Store, from.profile.as_str()),
+                format!("the cache entry {build}"),
+                Some(format!(
+                    "{name} names {digest}, which holds a manifest, not a cache entry's bytes"
+                )),
+            ))
+        }
+        Err(SeamError::Absent(_)) => return Ok(MovedEntry::NotHeld),
+        Err(not) => return Err(not),
+    };
+    let put = seams.store.put_bytes(&bytes)?;
+    if put.digest != digest {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Store, BOUND),
+            Why::OtherBytes {
+                expected: digest,
+                answered: put.digest,
+            },
+            None,
+        ));
+    }
+    match seams.store.name(&name, &digest, None) {
+        Ok(()) => Ok(MovedEntry::Carried { digest }),
+        Err(SeamError::Refused(Refusal {
+            why: Why::NameAt { at: Some(at) },
+            ..
+        })) => Ok(MovedEntry::HeldAlready { digest: at }),
+        Err(not) => Err(not),
+    }
+}

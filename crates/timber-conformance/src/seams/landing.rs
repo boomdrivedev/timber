@@ -1,5 +1,5 @@
-//! The landing's group: whether a branch landed a revision, and the
-//! verdicts the landing recorded for it. The rig stages what a landing
+//! The landing's group: whether a branch landed a revision, the verdicts
+//! the landing recorded for it, and each branch's newest landing. The rig stages what a landing
 //! records of each verdict, and the landing makes the rest: the signed
 //! claim is the landing's to make and timber's only to carry, so the suite
 //! makes none (timber-signs-only-what-its-own-party-observed). A landing
@@ -7,7 +7,8 @@
 //! not answer.
 
 use timber_seams::{
-    Branch, BuildId, Check, Landing, Outcome, Read, Revision, Seam, SignerId, Verdict, IN_TOTO,
+    Branch, BuildId, Check, Landing, NewestLanding, Outcome, Read, Revision, Seam, SignerId,
+    Verdict, IN_TOTO,
 };
 
 use crate::seams::unreadable;
@@ -45,6 +46,16 @@ pub trait LandingRig: Rig {
     /// `verdicts` for it as it records any verdict. The suite hands it
     /// verdicts only where the rig records them.
     fn landed(&self, verdicts: &[Recorded]) -> Revision;
+
+    /// A new revision that `branch`, another than [`LandingRig::branch`],
+    /// has landed, the landing recording `verdicts` for it as
+    /// [`LandingRig::landed`] does; the branch made where the repository
+    /// does not hold it yet.
+    fn landed_on(&self, branch: &Branch, verdicts: &[Recorded]) -> Revision;
+
+    /// `branch` deleted from the repository the landing reads, the
+    /// remote's where it reads one, whatever the landing recorded of it.
+    fn delete(&self, branch: &Branch);
 
     /// A revision the branch has not landed.
     fn not_landed(&self) -> Revision;
@@ -102,6 +113,12 @@ pub fn scenarios() -> Vec<Scenario<dyn LandingRig>> {
             plays: None,
             cites: &[59, 61, 77, 78],
             run: a_landing_read_as_last_fetched,
+        },
+        Scenario {
+            name: "each branch's newest landing",
+            plays: None,
+            cites: &[77, 145],
+            run: each_branchs_newest_landing,
         },
     ]
 }
@@ -350,5 +367,55 @@ fn a_landing_read_as_last_fetched(rig: &dyn LandingRig) {
         since,
         &words,
         "landed of a revision landed after the copy",
+    );
+}
+
+/// The rig lands two revisions on its branch and one on `bolt/x`, then
+/// deletes `bolt/x`: newest answers its branch at the second revision,
+/// read from the landing, and not the branch deleted, each branch it
+/// answers once and by name (77,
+/// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+fn each_branchs_newest_landing(rig: &dyn LandingRig) {
+    let branch = rig.branch();
+    let bolt = Branch::new("bolt/x");
+    let first = rig.landed(&[]);
+    let second = rig.landed(&[]);
+    let on_the_bolt = rig.landed_on(&bolt, &[]);
+    assert!(
+        ok(
+            rig.landing().landed(&bolt, &on_the_bolt),
+            "landed on a bolt"
+        )
+        .landed,
+        "{bolt} has not landed {on_the_bolt}, which it landed"
+    );
+    rig.delete(&bolt);
+    let newest = ok(rig.landing().newest(), "newest");
+    assert_eq!(
+        newest.read,
+        Read::Source,
+        "a landing that answers said it read a copy"
+    );
+    let names: Vec<&Branch> = newest.landings.iter().map(|l| &l.branch).collect();
+    let mut ordered = names.clone();
+    ordered.sort();
+    ordered.dedup();
+    assert_eq!(
+        names, ordered,
+        "newest answered its branches out of order or twice: {newest:?}"
+    );
+    assert!(
+        newest.landings.contains(&NewestLanding {
+            branch: branch.clone(),
+            revision: second.clone(),
+        }),
+        "newest did not answer {branch} at {second}, its newest landing: {newest:?}"
+    );
+    assert!(
+        !newest
+            .landings
+            .iter()
+            .any(|l| l.branch == bolt || l.revision == first),
+        "newest answered {bolt}, deleted, or {first}, landed before {second}: {newest:?}"
     );
 }

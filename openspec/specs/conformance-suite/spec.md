@@ -186,12 +186,13 @@ an entry another host made while the build's tool is out of reach.
 
 ### Requirement: The landing's contract
 
-The landing's group SHALL hold a landing to 77 and 78. The rig SHALL
-stage a landed revision from each verdict's check, build identity,
-outcome and signer, and the landing SHALL make the envelope, never the
-suite (12, core.8). The rig SHALL say whether its landing records
-verdicts; for one that records none (C.6), verdicts as the landing
-recorded them SHALL be not applicable.
+The landing's group SHALL hold a landing to 77 and 78, and to newest.
+The rig SHALL stage a landed revision from each verdict's check, build
+identity, outcome and signer, and the landing SHALL make the envelope,
+never the suite (12, core.8). The rig SHALL say whether its landing
+records verdicts; for one that records none (C.6), verdicts as the
+landing recorded them SHALL be not applicable. The rig SHALL delete a
+branch it landed on.
 
 #### Scenario: Landed and not landed
 
@@ -212,6 +213,11 @@ recorded them SHALL be not applicable.
 
 - **WHEN** the landing's group runs over a rig that says its landing records no verdicts
 - **THEN** the report names verdicts as the landing recorded them as not applicable, with the rig's reason, every other scenario of the group runs, and the run passes when they do
+
+#### Scenario: Each branch's newest landing
+
+- **WHEN** the rig lands two revisions on its branch and one on a second branch, deletes the second branch, and newest is asked
+- **THEN** the landing answers its branch at the second revision, and not the branch deleted, over every landing
 
 ### Requirement: The signer's contract
 
@@ -1444,8 +1450,9 @@ its store for a build profile, the registry's for `moon` (rule core.33).
 The core's cache group SHALL hold, below its line, scenarios citing
 145, 22, 34 and 54: an entry past its time removed and one within kept;
 an entry with no moment removed; the keeping time read from the policy
-at the landed revision; and a version published and promoted read back
-whole after its entries are removed.
+at the landed revision; an entry a branch's newest landing names kept
+however old; and a version published and promoted read back whole after
+its entries are removed.
 
 #### Scenario: The cache group over the fakes
 
@@ -2404,3 +2411,17 @@ fake policy and over the policy file; its scenario SHALL cite 136.
 
 - **WHEN** the rig declares `cache`, following `beta`, applied by the CI service `github-actions` with the setup `proto`; `stage`, following `beta`, applied by the CI service `github-actions` with the setup `mise` and then `proto`; and `prod`, manual and following `stable`, applied by the CI service `github-actions` and naming no setup, at a landed revision
 - **THEN** installations answers `cache` with the setup `proto`, `stage` with the setup `mise` and then `proto`, and `prod` naming no setup
+
+### Requirement: The cache group holds the carry after a move
+
+The core's cache group SHALL hold, over the fakes, scenarios citing 52,
+16 and 58: a publish after a move carrying each entry that a branch's
+newest landing names into the bound store, an entry the bound store
+holds answered held already with the store left not read, an entry
+neither store holds answered not held, and a store left that cannot be
+read ending the publish with its answer, no publish recorded.
+
+#### Scenario: The carry over the fakes
+
+- **WHEN** the core's cache group runs over the fakes
+- **THEN** every carry scenario passes, and each names 52 among its clauses

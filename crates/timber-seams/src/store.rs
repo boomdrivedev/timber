@@ -103,4 +103,11 @@ pub trait Stores {
     /// making nothing; unreadable naming it where it names no store this
     /// opener binds.
     fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>>;
+
+    /// The store `store` names, as [`Stores::open`] opens it, bound for
+    /// the build profile's cache repository, so a cache entry's name is
+    /// read there; the carry after a move reads it and writes nothing in
+    /// it (52, 135, a-published-version-stays-where-it-was-published,
+    /// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>>;
 }

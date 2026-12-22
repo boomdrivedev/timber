@@ -8,6 +8,7 @@
 //! the key's `SHA256:` fingerprint, added to `refs/sluice/runs/<signer>`.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -102,14 +103,14 @@ struct Signature {
     sig: String,
 }
 
-/// sluice's records of `main` in a repository, kept on its remote or in
-/// the host's own files.
+/// sluice's records of each branch it lands on in a repository, `main`
+/// among them, kept on its remote or in the host's own files.
 pub struct Recorder {
     repo: Repo,
     remote: bool,
     keys: PathBuf,
-    log: RefCell<String>,
-    version: Cell<u64>,
+    /// Each branch's log and the version of its records.
+    logs: RefCell<BTreeMap<String, (String, u64)>>,
     next: Cell<u64>,
 }
 
@@ -123,8 +124,7 @@ impl Recorder {
             repo: repo.clone(),
             remote,
             keys: keys.to_path_buf(),
-            log: RefCell::default(),
-            version: Cell::new(0),
+            logs: RefCell::default(),
             next: Cell::new(1),
         }
     }
@@ -135,6 +135,33 @@ impl Recorder {
     /// combination; the log's `landing` line before the branch moves, and
     /// its `landed` line after where `done`.
     pub fn land(&self, entries: usize, done: bool) -> Landed {
+        self.land_on(MAIN, entries, done)
+    }
+
+    /// [`Recorder::land`] on `branch`, made from `main`'s head where the
+    /// repository does not hold it yet, and `main` checked out after.
+    pub fn land_on(&self, branch: &str, entries: usize, done: bool) -> Landed {
+        if branch != MAIN {
+            let held = format!("refs/heads/{branch}");
+            let exists = self
+                .repo
+                .git(&["for-each-ref", "--format=%(refname)", &held])
+                .contains(&held);
+            if exists {
+                self.repo.git(&["checkout", "-q", branch]);
+            } else {
+                self.repo.git(&["checkout", "-q", "-b", branch]);
+            }
+        }
+        let landed = self.landing(branch, entries, done);
+        if branch != MAIN {
+            self.repo.git(&["checkout", "-q", MAIN]);
+        }
+        landed
+    }
+
+    /// The landing of [`Recorder::land_on`], on the branch checked out.
+    fn landing(&self, branch: &str, entries: usize, done: bool) -> Landed {
         let from = self.repo.head();
         let combination = self.repo.git(&[
             "commit-tree",
@@ -151,8 +178,8 @@ impl Recorder {
                 id
             })
             .collect();
-        self.append(&format!(
-            r#"{{"schema":"sluice/log@1","at":"2026-10-19T12:00:00Z","event":"testing","combination":"{combination}","submissions":{ids:?},"place":"sluice/try/main/{}"}}"#,
+        self.append(branch, &format!(
+            r#"{{"schema":"sluice/log@1","at":"2026-10-19T12:00:00Z","event":"testing","combination":"{combination}","submissions":{ids:?},"place":"sluice/try/{branch}/{}"}}"#,
             ids[0]
         ));
         let mut commits = Vec::new();
@@ -175,59 +202,67 @@ impl Recorder {
             commits.push(self.repo.head());
         }
         let to = commits.last().unwrap().clone();
-        self.append(&format!(
+        self.append(branch, &format!(
             r#"{{"schema":"sluice/log@1","at":"2026-10-19T12:00:01Z","event":"landing","ids":{ids:?},"from":"{from}","to":"{to}"}}"#
         ));
         if self.remote {
-            self.repo.push();
+            self.repo.git(&["push", "-q", "origin", branch]);
         }
         if done {
-            self.append(&format!(
+            self.append(branch, &format!(
                 r#"{{"schema":"sluice/log@1","at":"2026-10-19T12:00:02Z","event":"landed","ids":{ids:?},"to":"{to}"}}"#
             ));
         }
-        self.write_state();
+        self.write_state(branch);
         Landed {
             commits,
             combination,
         }
     }
 
-    /// A line added to the log, as sluice appends one.
-    fn append(&self, line: &str) {
-        let mut log = self.log.borrow_mut();
+    /// A line added to `branch`'s log, as sluice appends one.
+    fn append(&self, branch: &str, line: &str) {
+        let mut logs = self.logs.borrow_mut();
+        let (log, _) = logs.entry(branch.to_string()).or_default();
         log.push_str(line);
         log.push('\n');
     }
 
-    /// The branch's records written where sluice keeps them: a new root
-    /// commit of `log.jsonl` and `version` at `refs/sluice/state/main` on
-    /// the remote, or the host's own `log.jsonl` under the common
+    /// `branch`'s records written where sluice keeps them: a new root
+    /// commit of `log.jsonl` and `version` at `refs/sluice/state/<branch>`
+    /// on the remote, or the host's own `log.jsonl` under the common
     /// directory.
-    fn write_state(&self) {
-        let version = self.version.get() + 1;
-        self.version.set(version);
+    fn write_state(&self, branch: &str) {
+        let (log, version) = {
+            let mut logs = self.logs.borrow_mut();
+            let (log, version) = logs.entry(branch.to_string()).or_default();
+            *version += 1;
+            (log.clone(), *version)
+        };
         if !self.remote {
             let common =
                 self.repo
                     .git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-            let dir = Path::new(&common).join("sluice").join(MAIN);
+            let dir = Path::new(&common).join("sluice").join(branch);
             fs::create_dir_all(&dir).unwrap();
-            fs::write(dir.join("log.jsonl"), self.log.borrow().as_bytes()).unwrap();
+            fs::write(dir.join("log.jsonl"), log.as_bytes()).unwrap();
             fs::write(dir.join("version"), format!("{version}\n")).unwrap();
             return;
         }
-        let log = self.blob(self.log.borrow().as_bytes());
-        let version = self.blob(format!("{version}\n").as_bytes());
-        let tree = self.tree(None, &[("log.jsonl", &log), ("version", &version)]);
-        let commit = self
-            .repo
-            .git(&["commit-tree", &tree, "-m", &format!("{MAIN} at {version}")]);
+        let log = self.blob(log.as_bytes());
+        let version_blob = self.blob(format!("{version}\n").as_bytes());
+        let tree = self.tree(None, &[("log.jsonl", &log), ("version", &version_blob)]);
+        let commit = self.repo.git(&[
+            "commit-tree",
+            &tree,
+            "-m",
+            &format!("{branch} at {version}"),
+        ]);
         self.repo.git(&[
             "push",
             "-q",
             "origin",
-            &format!("+{commit}:refs/sluice/state/{MAIN}"),
+            &format!("+{commit}:refs/sluice/state/{branch}"),
         ]);
     }
 

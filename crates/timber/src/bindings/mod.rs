@@ -227,7 +227,7 @@ use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, Branch, BuildId, Chain, ChannelId, Digest, DriveStore, Ecosystem, EcosystemName,
-    Envelope, Held, IsLanded, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision,
+    Envelope, Held, IsLanded, Landing, Manifest, Name, NamedSigner, Newest, Pushed, Put, Revision,
     RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Stores, Target,
     TargetProfile, Upstream, Verdicts, Version, Why,
 };
@@ -842,6 +842,10 @@ impl Stores for NoStores {
     fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
         Ok(NoStores::unopened())
     }
+
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.open(store)
+    }
 }
 
 impl Store for Unopened {
@@ -907,6 +911,9 @@ impl Landing for NoLanding {
     }
 
     fn verdicts_of(&self, _: &Revision) -> SeamResult<Verdicts> {
+        Err(NoLanding::absent())
+    }
+    fn newest(&self) -> SeamResult<Newest> {
         Err(NoLanding::absent())
     }
 }
