@@ -5,7 +5,6 @@
 //! none.
 
 pub mod apply;
-pub mod bundle;
 pub mod follow;
 pub mod init;
 pub mod keys;
@@ -16,6 +15,7 @@ pub mod publish;
 pub mod push;
 pub mod rebuild;
 pub mod serve;
+pub mod signed_file;
 pub mod status;
 pub mod sync;
 pub mod verify;

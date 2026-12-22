@@ -120,6 +120,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, channel_of};
+use crate::standing::stands;
 use crate::verify::{tell, tell_run, Told};
 use crate::{
     answer_json, layout_address, origin, policy_at, sync, Filled, History, Landed, Provenance,
@@ -833,7 +834,11 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// nothing of one that names none (offering-is-never-trusting); then,
 /// told as made by a signer the required claim names, the check's own
 /// tests of its member ([`check::member`]) and its run on `branch`, the
-/// layout's governed branch ([`check::ran`]); and for a `ci` move the
+/// layout's governed branch ([`check::ran`]); for a person's move, how it
+/// stands in the ledger that the member's root pins, by its place where the
+/// drive's store holds it and else by its key at the ledger's last head,
+/// one that waits counted, since a sync moves no channel
+/// ([`Stands::counts`](crate::standing::Stands::counts)); and for a `ci` move the
 /// version's build record ([`check::build_record`]) through the same
 /// signers, at the revision the promotion's claim names, over the claims
 /// of each artifact of the index, read from the store only then, so a
@@ -843,11 +848,11 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// The first required claim that none satisfies is refused
 /// [`Why::VersionWanting`], naming it and the signers checked, its words
 /// naming each promotion that counted for nothing for its kind, its
-/// member, its run or its build record, in the words the check of a move
+/// member, its run, its key or its build record, in the words the check of a move
 /// refuses it with. A claim by an expired signer counts, and the answer
 /// names the expired signers whose claims counted
-/// (a-lapsed-signers-signature-is-made-and-expired). A signer that
-/// cannot say, or a store that cannot answer, is the outer answer; a
+/// (a-lapsed-signers-signature-is-made-and-expired). A signer or a ledger
+/// that cannot say, or a store that cannot answer, is the outer answer; a
 /// claim list the store does not hold is the pin's own, unreadable naming
 /// its digest.
 pub fn judge(
@@ -896,6 +901,13 @@ pub fn judge(
                     if let Err(not) = moved {
                         uncounted.push(words(not));
                         continue;
+                    }
+                    if asker == Asker::Person {
+                        let stands = stands(seams, &wanted.signers, &made, &envelope.digest())?;
+                        if let Err(not) = stands.counts() {
+                            uncounted.push(words(not));
+                            continue;
+                        }
                     }
                     if asker == Asker::Ci {
                         if built.is_none() {

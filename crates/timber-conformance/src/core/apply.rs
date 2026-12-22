@@ -134,6 +134,18 @@ fn channel(name: &str) -> ChannelId {
     ChannelId::new(None, ChannelName::new(name))
 }
 
+/// How the person's move that `answer` applied stands: for good, as a gate
+/// counts it.
+fn for_good(answer: &SeamResult<Applied>) -> timber_core::Stands {
+    let stands = match answer {
+        Ok(applied) => applied.stands.clone(),
+        Err(not) => panic!("the apply answered {not}"),
+    };
+    let stands = stands.expect("a person's move applied names how it stands");
+    ok(stands.for_good(), "the move's standing");
+    stands
+}
+
 /// The target's own settings, as the installation's table writes them
 /// (timber-keeps-no-credential).
 fn settings() -> serde_json::Value {
@@ -287,6 +299,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
         [Write::Attach { subject, envelope }] if *subject == second => envelope.digest(),
         other => panic!("the apply wrote other than one claim beside the index: {other:?}"),
     };
+    let stands = for_good(&answer);
     assert_eq!(
         answer,
         Ok(Applied {
@@ -306,6 +319,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             }),
             report: Ok(report),
             waits: None,
+            stands: Some(stands),
         }),
         "the apply named another installation, channel, version or report"
     );
@@ -761,6 +775,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
         [Write::Attach { subject, envelope }] if *subject == second => envelope.digest(),
         other => panic!("the apply wrote other than one claim beside the index: {other:?}"),
     };
+    let stands = for_good(&answer);
     assert_eq!(
         answer,
         Ok(Applied {
@@ -780,6 +795,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
             }),
             report: Ok(report),
             waits: None,
+            stands: Some(stands),
         }),
         "an installation applied by CI was applied otherwise than one naming nothing"
     );

@@ -20,7 +20,7 @@
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool). Who signs
 //! a person's move of each channel is its counted approvers, and beneath
 //! the channels each change of them that waits is shown with who may sign
-//! it, the statement to sign in its JSON
+//! it, the statement and the bytes to sign in its JSON
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 //! It is bound as status is, to the landing, the policy and the drive store's
 //! signed policies, shown as last read where the drive store answers them so,
@@ -29,11 +29,14 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 //!
 //! `timber policy --signed <path>` records a member's signed policy: the
-//! file a Sigstore bundle holding it as a DSSE envelope, read as `timber
-//! promote --signed` reads a signed move, and handed to the core, which
-//! holds it through the drive store only where it would count; a file that is
-//! no such bundle is unreadable naming it, and the core is not asked
+//! file DSSE's JSON, read as `timber promote --signed` reads a signed move
+//! ([`signed_file`]), and handed to the core, which holds it through the
+//! drive store only where it would count; a file that is no such envelope is
+//! unreadable naming it, and the core is not asked
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! It says whether the signed policy counts for good or waits for its
+//! store's head, and exits 0 either way
+//! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 //! It reads the asker's time from the clock and hands it to the core.
 
 use std::io::{self, Write};
@@ -47,8 +50,7 @@ use timber_seams::{
     Read, Required, RequiredClaim, SeamError, SeamResult,
 };
 
-use crate::commands::bundle::read_bundle;
-use crate::commands::now;
+use crate::commands::{now, signed_file};
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -56,8 +58,9 @@ pub struct PolicyArgs {
     /// The branch whose landed head holds the policy.
     #[arg(long, default_value = "main")]
     pub branch: String,
-    /// Record the policy a member signed: a Sigstore bundle holding the
-    /// signed policy `timber policy --json` answered as a DSSE envelope.
+    /// Record the policy a member signed: a DSSE envelope in JSON holding
+    /// the statement `timber policy --json` answered and the signature of
+    /// the member's key.
     #[arg(long)]
     pub signed: Option<PathBuf>,
     /// The drive whose store this command reads and records in; by
@@ -82,7 +85,8 @@ pub fn run(
 ) -> i32 {
     if let Some(path) = &args.signed {
         let drive = binding.as_ref().ok().map(|b| &b.drive);
-        let answer = read_bundle(path).and_then(|envelope| record(args, binding, at, envelope));
+        let answer =
+            signed_file::read(path).and_then(|envelope| record(args, binding, at, envelope));
         let _ = if args.json {
             render::json_in(out, &answer, drive)
         } else {
@@ -134,13 +138,13 @@ fn record(
 
 /// A signed policy recorded, as a person reads it: the revision and the
 /// policy's digest it is over, the member who signed it and each channel
-/// it counts for; or its refusal, naming who may sign each change that
+/// it counts for, and beneath it how it stands; or its refusal, naming who may sign each change that
 /// waits.
 fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result<()> {
     match answer {
         Ok(held) => writeln!(
             out,
-            "the policy at {}, {}, signed by {}, held: it counts for {}",
+            "the policy at {}, {}, signed by {}, held: it counts for {}\n  {}",
             held.revision,
             held.policy,
             held.signer,
@@ -148,7 +152,8 @@ fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result
                 .iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", "),
+            held.stands
         ),
         Err(not) => render::not(out, "", not),
     }
@@ -418,10 +423,16 @@ fn signers(signers: &[NamedSigner]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
     use timber_core::ChannelsInForce;
     use timber_seams::{Revision, Seam, Source};
+    use timber_verify::profiles::signer::host_key::pae;
 
     use super::*;
+    use crate::commands::command_line::{acme, alice_waits, signed_file, Host, ALICE, MEMBER};
 
     fn shown(cache: SeamResult<Keeping>) -> String {
         shown_with(cache, Ok(vec![]))
@@ -653,6 +664,151 @@ mod tests {
                 "trust domains\n  local pins {LOCAL}\n\nchannels\n"
             )),
             "{shown}"
+        );
+    }
+
+    // Requirement: Policy records a signed policy given as a DSSE envelope
+
+    /// The policy at `head`, whose signature is about `over`, signed by the key
+    /// of the person whose principal is `principal`, as the cloud's page writes
+    /// it; its path.
+    fn signed_policy(
+        host: &Host,
+        head: &Revision,
+        over: &timber_seams::SignedOver,
+        principal: &str,
+    ) -> PathBuf {
+        signed_file(host, &counted::statement(head, over).payload, principal)
+    }
+
+    /// `chuck`, `stable`'s counted approver, signed the policy at the head
+    /// adding `alice`: `timber policy --signed` prints the head's revision,
+    /// the policy's digest, `chuck` and `stable`, the drive store holds it, and
+    /// the exit is 0.
+    #[test]
+    fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
+        let host = Host::new();
+        let (head, over) = alice_waits(&host);
+        let path = signed_policy(&host, &head, &over, MEMBER);
+        let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 0, "{printed}");
+        for named in [
+            head.as_str(),
+            over.policy.as_str(),
+            "signed by chuck",
+            "it counts for stable",
+            "it counts for good, at the ledger's entry",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
+        let (code, printed) = host.run(&["policy"]);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            !printed.contains("changes that wait"),
+            "a change still waits: {printed}"
+        );
+    }
+
+    /// `alice`, who is no counted approver, signed it: refused, exit 1,
+    /// naming her and, for `stable`, `chuck` as who may sign; nothing held.
+    #[test]
+    fn policy_signed_by_a_signer_who_is_no_counted_approver_exits_1_naming_who_may_sign() {
+        let host = Host::new();
+        let (head, over) = alice_waits(&host);
+        let member = timber_fakes::person(ALICE);
+        host.fakes
+            .member(&timber_seams::SignerId::new("alice"), &member, &acme());
+        let path = signed_policy(&host, &head, &over, ALICE);
+        let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 1, "{printed}");
+        assert!(
+            printed.contains("alice's signed policy counts for no channel"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("the change of stable waits for one of chuck to sign it"),
+            "{printed}"
+        );
+        assert_eq!(host.fakes.drive_store.signed_recorded(), vec![]);
+    }
+
+    /// A file that is no DSSE envelope: exit 3 naming it with the parser's
+    /// words, and the core is not asked.
+    #[test]
+    fn policy_signed_given_a_file_that_is_no_envelope_exits_3_naming_it() {
+        let host = Host::new();
+        let path = host.root().join("notes.txt");
+        fs::write(&path, "a release's notes, and no envelope").unwrap();
+        let (drive_store, policy) = (
+            host.fakes.drive_store.calls().len(),
+            host.fakes.policy.calls().len(),
+        );
+        let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 3, "{printed}");
+        assert!(printed.contains("notes.txt"), "{printed}");
+        assert_eq!(
+            host.fakes.drive_store.calls().len(),
+            drive_store,
+            "the drive store was asked"
+        );
+        assert_eq!(
+            host.fakes.policy.calls().len(),
+            policy,
+            "the core was asked"
+        );
+    }
+
+    /// Each change that waits gives beside its statement the bytes a person's
+    /// key signs: DSSE's encoding of the statement, in base64.
+    #[test]
+    fn each_change_that_waits_gives_the_bytes_to_sign() {
+        let host = Host::new();
+        alice_waits(&host);
+        let (code, printed) = host.run(&["policy", "--json"]);
+        assert_eq!(code, 0, "{printed}");
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let channels = &printed["value"]["channels"]["value"]["in_force"];
+        let waits = &channels[0]["counted"]["value"]["waits"];
+        let payload = waits["statement"]["payload"]
+            .as_str()
+            .expect("the statement");
+        assert_eq!(
+            STANDARD
+                .decode(waits["signs"].as_str().expect("the bytes"))
+                .unwrap(),
+            pae(timber_seams::IN_TOTO, payload.as_bytes())
+        );
+    }
+
+    /// A signed policy that no head holds is held, says it waits, and exits 0;
+    /// one whose key was revoked is refused naming the entry, and not held.
+    #[test]
+    fn a_signed_policy_says_that_it_waits_and_a_revoked_keys_is_refused() {
+        let host = Host::new();
+        let (head, over) = alice_waits(&host);
+        let path = signed_policy(&host, &head, &over, MEMBER);
+        let given = || host.run(&["policy", "--signed", path.to_str().unwrap()]);
+        let key = timber_fakes::person(MEMBER).key;
+        host.fakes.keys.revokes(&acme().domain, &key, 35);
+        let (code, printed) = given();
+        assert_eq!(code, 1, "{printed}");
+        assert!(printed.contains("entry 35"), "{printed}");
+        assert_eq!(host.fakes.drive_store.signed_recorded(), vec![]);
+
+        let act = crate::commands::signed_file::read(&path).unwrap().digest();
+        host.fakes
+            .keys
+            .holds(&acme().domain, &timber_fakes::person(MEMBER), 12);
+        host.fakes
+            .keys
+            .stands(&act, timber_seams::keys::Standing::Waits);
+        let (code, printed) = given();
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed.contains("signed by chuck, held")
+                && printed.contains("it waits for a head of the store"),
+            "{printed}"
         );
     }
 }

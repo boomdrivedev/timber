@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use crate::world::MEMBER;
 use proptest::prelude::*;
 use serde_json::json;
 use tempfile::TempDir;
@@ -29,12 +30,13 @@ use timber_core::{
 use timber_fakes::{
     FakeProjection, FakeSigner, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp, Times,
 };
+use timber_seams::keys::Standing;
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
-    ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, IndexMeta, Manifest,
-    Moved, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Ran, Range, Required,
-    RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamError, Signer, SignerId, Store,
-    Verdict, Version, Why,
+    ClaimKind, ComponentName, Digest, DriveStore as _, Ecosystem, EcosystemName, Envelope,
+    IndexMeta, Manifest, Moved, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Ran,
+    Range, Required, RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamError, Signer,
+    SignerId, Store, Verdict, Version, Why,
 };
 
 const ECO: &str = "eco";
@@ -918,9 +920,7 @@ fn acme() -> timber_seams::Root {
 fn chuck_a_member(fakes: &Fakes) -> NamedSigner {
     fakes.member(
         &SignerId::new("chuck"),
-        &timber_fakes::person(
-            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
-        ),
+        &timber_fakes::person(MEMBER),
         &acme(),
     );
     NamedSigner {
@@ -995,6 +995,86 @@ fn a_members_signature_told_as_made_in_a_run_is_refused_naming_it_and_the_run() 
         "chuck signed a person's move in a run on main at p1b11s4, \
          and a CI job never signs a person's move"
     );
+}
+
+// Requirement: A layout counts a person's promotion by the host's copy of the
+// ledger; A layout that needs a ledger the host lacks is unreadable
+
+/// `pkg` 1.1.0, `chuck`'s promotion of it, and the claims a consumer's file
+/// that names him requires.
+fn chucks_promotion(fakes: &Fakes) -> (Located, Envelope, Vec<RequiredClaim>) {
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    let act = moved_in(fakes, &located, Asker::Person, "chuck", None);
+    let required = files_given(fakes, &located, vec![chuck_a_member(fakes)]);
+    (located, act, required)
+}
+
+/// `chuck`'s key revoked since: his promotion that the drive's store holds,
+/// which counts for good, holds the version, and so does one that waits;
+/// one the store holds not is told by the key, and refused naming its
+/// fingerprint and the revocation's entry.
+#[test]
+fn a_persons_promotion_of_a_key_revoked_since_counts_only_where_the_store_holds_it() {
+    let member = timber_fakes::person(MEMBER);
+    for standing in [Standing::ForGood { entry: 20 }, Standing::Waits] {
+        let fakes = Fakes::new();
+        let (located, act, required) = chucks_promotion(&fakes);
+        let beta = timber_seams::ChannelId::new(
+            Some(timber_seams::ComponentName::new("pkg")),
+            timber_seams::ChannelName::new("beta"),
+        );
+        fakes.drive_store.append(&beta, &act, None).unwrap();
+        fakes.keys.revokes(&acme().domain, &member.key, 35);
+        fakes.keys.stands(&act.digest(), standing);
+        assert_eq!(
+            judged_for(&fakes, "main", &required, &located),
+            Ok(vec![]),
+            "{standing:?}"
+        );
+    }
+
+    let fakes = Fakes::new();
+    let (located, _, required) = chucks_promotion(&fakes);
+    fakes.keys.revokes(&acme().domain, &member.key, 35);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["chuck"]);
+    let key = timber_core::domain::fingerprint(&member.key);
+    assert!(
+        words.contains(&key) && words.contains("entry 35"),
+        "{words}"
+    );
+}
+
+/// A consumer whose file requires a promotion by `chuck` under a domain
+/// that the host holds no ledger of: the judging answers nothing, unreadable
+/// naming `chuck`, the root and the domain.
+#[test]
+fn a_layout_that_needs_a_ledger_the_host_lacks_is_unreadable() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Person, "chuck", None);
+    let chuck = chuck_a_member(&fakes);
+    fakes.keys.fault(
+        timber_fakes::KeysOp::Standing,
+        Fault::Unreadable("this host is attached to no account".into()),
+        Times::Once,
+    );
+    let required = files_given(&fakes, &located, vec![chuck]);
+    let on_index = fakes.store.claims_of(&located.index).unwrap();
+    match judge(
+        &fakes.seams(),
+        &governed(),
+        &required,
+        &located,
+        &on_index,
+        &[],
+    ) {
+        Err(SeamError::Unreadable(not)) => {
+            for part in ["chuck", "acme", acme().domain.as_str()] {
+                assert!(not.what.contains(part), "{}", not.what);
+            }
+        }
+        other => panic!("judged {other:?}"),
+    }
 }
 
 // Requirement: A promotion that counts for nothing is named beside the

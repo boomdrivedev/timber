@@ -8,6 +8,7 @@ use crate::world::{acme, build_of, chuck, version_of, World, CHUCK, MEMBER};
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
 use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp, Times};
+use timber_seams::keys::Standing;
 use timber_seams::{
     channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
@@ -669,6 +670,7 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
                     "value": { "digest": second, "converged_at": CONVERGED },
                 },
                 "report": { "answer": "ok", "value": report },
+                "stands": answer.unwrap().stands,
             },
         })
     );
@@ -1480,4 +1482,120 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
         "an apply that applied nothing let its store go: {:?}",
         seen.lock().unwrap()
     );
+}
+
+// Requirement: Apply runs a person's move only once it counts for good;
+// A gate counts a person's move only once it counts for good
+
+/// The digest of the move at the head of `stable`'s chain.
+fn head_of(world: &World) -> Digest {
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    chain.last().expect("stable has a head").digest()
+}
+
+/// `chuck`'s move, which no head in the ledger holds: refused naming the
+/// move and the store's head it waits for, the target asked nothing and the
+/// refusal recorded; and once a head that holds it entered, the same apply
+/// hands the target the version and names the ledger's entry.
+#[test]
+fn a_head_that_waits_is_refused_and_applied_once_it_counts_for_good() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    let act = head_of(&world);
+    world.fakes.keys.stands(&act, Standing::Waits);
+    let answer = applied(&world);
+    let words = answer.as_ref().unwrap_err().to_string();
+    match refused(answer) {
+        Why::ActWaits {
+            signer,
+            act: named,
+            store,
+            ..
+        } => {
+            assert_eq!((signer, named), (SignerId::new(CHUCK), act.clone()));
+            assert!(words.contains(&store), "{words}");
+        }
+        other => panic!("refused for {other:?}"),
+    }
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    let refusals = world.fakes.drive_store.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert_eq!(refusals[0].act, timber_seams::Act::Apply);
+    assert_eq!(refusals[0].words, words);
+
+    world
+        .fakes
+        .keys
+        .stands(&act, Standing::ForGood { entry: 31 });
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!(applied.index, second);
+    assert_eq!(
+        applied.stands.map(|s| s.standing),
+        Some(Standing::ForGood { entry: 31 })
+    );
+    assert!(ops(&target).contains(&TargetOp::Apply));
+}
+
+/// `chuck`'s move whose key was revoked before any head held it: refused
+/// naming `chuck`, the key's fingerprint and the revocation's entry.
+#[test]
+fn a_head_whose_key_was_revoked_first_is_refused_naming_the_entry() {
+    let Applying { world, target, .. } = applying();
+    world
+        .fakes
+        .keys
+        .stands(&head_of(&world), Standing::Revoked { entry: 28 });
+    assert_eq!(
+        refused(applied(&world)),
+        Why::KeyRevoked {
+            signer: SignerId::new(CHUCK),
+            key: timber_core::domain::fingerprint(&timber_fakes::person(MEMBER).key),
+            entry: 28,
+        }
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+}
+
+/// A host with no ledger of the pinned domain: a person's head is
+/// unreadable there, and the policy's own move is applied with the keys'
+/// seam asked nothing.
+#[test]
+fn the_policys_head_is_applied_where_no_ledger_can_be_read() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    let asked = |world: &World| world.fakes.keys.calls().len();
+    world.fakes.keys.fault(
+        timber_fakes::KeysOp::Standing,
+        Fault::Unreadable("this host holds no ledger".into()),
+        Times::Once,
+    );
+    assert!(matches!(applied(&world), Err(SeamError::Unreadable(_))));
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    stable_follows_publishes(&world);
+    head_moved_in(
+        &world,
+        crate::world::HOST,
+        &world.main,
+        (
+            Some(timber_seams::Asker::Ci),
+            Some(timber_seams::Cause::Publish {
+                revision: world.start.clone(),
+                index: first.clone(),
+            }),
+        ),
+        ("0.2.0", &second),
+        ("0.1.0", &first),
+    );
+    let before = asked(&world);
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!((applied.index, applied.stands), (first, None));
+    assert_eq!(asked(&world), before, "the policy's move asked a ledger");
 }

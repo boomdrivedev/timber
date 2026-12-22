@@ -101,6 +101,7 @@ fn listed(
             revision: head,
             approvers: required.approvers().cloned().unwrap(),
             waits: None,
+            rests_on: vec![],
         }),
         required,
     }

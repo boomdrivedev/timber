@@ -10,6 +10,7 @@ use crate::world::{self, World, CHUCK, MEMBER};
 use timber_core::counted::{self, Counted, PolicyHeld, SignedPolicyAsk};
 use timber_core::{Landed, Promotion};
 use timber_fakes::FakeSigner;
+use timber_seams::keys::Standing;
 use timber_seams::{
     Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredChannel, Digest, Envelope, Moved, NamedSigner, PolicyChange, PromotionPolicy, Record,
@@ -554,6 +555,163 @@ fn a_signed_policy_by_a_signer_who_is_no_counted_approver_counts_for_nothing() {
     assert_eq!(counted.revision, first);
     assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
     assert!(counted.waits.is_some());
+}
+
+/// `alice` listed by another principal's id, and `alice` listed under a root
+/// of another name that pins the same domain: neither is the approver
+/// counted, so each change waits naming her changed.
+#[test]
+fn an_approver_listed_by_another_principal_or_under_another_root_waits() {
+    let line = Line::new();
+    line.first(&[chuck(), alice()]);
+    let mut principal = alice();
+    principal.verified_by = format!("{}@acme", Digest::of(b"another alice"));
+    let named = under(
+        ALICE,
+        Root {
+            name: "acme-too".into(),
+            ..world::acme()
+        },
+    );
+    for changed in [principal, named] {
+        let head = line.at(&[chuck(), changed]);
+        let waits = line.counted(&head).waits.expect("the change waits");
+        assert_eq!(waits.changes, [ALICE]);
+        assert_eq!(names(&waits.may_sign), [CHUCK, ALICE]);
+    }
+}
+
+// Requirement: A signed policy whose key was revoked first counts for nothing
+
+impl Line {
+    /// The act of `chuck`'s signed policy over `at` stands as `standing`.
+    fn stands(&self, at: &Revision, standing: Standing) {
+        let act = self.signed(at, CHUCK).digest();
+        self.world.fakes.keys.stands(&act, standing);
+    }
+
+    /// `chuck` counted, a revision adding `alice`, and his signed policy
+    /// over it held.
+    fn alice_added() -> (Line, Revision) {
+        let line = Line::new();
+        line.first(&[chuck()]);
+        let head = line.at(&[chuck(), alice()]);
+        line.holds(&head, CHUCK);
+        (line, head)
+    }
+}
+
+/// `chuck`'s key revoked before a head that holds his signed policy, and a
+/// key the ledger never held: `alice` is no counted approver, her move is
+/// refused naming the change that waits, and the change waits again.
+#[test]
+fn a_signed_policy_whose_key_was_revoked_before_its_head_is_passed_over() {
+    let (line, head) = Line::alice_added();
+    for standing in [Standing::Revoked { entry: 28 }, Standing::NeverHeld] {
+        line.stands(&head, standing);
+        let counted = line.counted(&head);
+        assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+        assert_eq!(counted.rests_on, []);
+        let waits = counted.waits.clone().expect("the change waits again");
+        assert_eq!(waits.revision, head);
+        match line.moves(&stable(), &counted, &head, ALICE) {
+            Err(SeamError::Refused(r)) => match r.why {
+                Why::NotApprover { asker, waits, .. } => {
+                    assert_eq!((asker.as_str(), waits), (ALICE, Some(head.clone())));
+                }
+                other => panic!("refused for {other:?}"),
+            },
+            other => panic!("alice's move answered {other:?}"),
+        }
+    }
+}
+
+/// A head that holds the signed policy, and then the key's revocation:
+/// `alice` stays a counted approver, and her standing is settled.
+#[test]
+fn a_signed_policy_whose_key_was_revoked_after_its_head_still_counts() {
+    let (line, head) = Line::alice_added();
+    line.world
+        .fakes
+        .keys
+        .revokes(&world::acme().domain, &timber_fakes::person(MEMBER).key, 35);
+    line.stands(&head, Standing::ForGood { entry: 30 });
+    let counted = line.counted(&head);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
+    assert_eq!(counted.waits, None);
+    counted.settled(&SignerId::new(ALICE)).unwrap();
+}
+
+/// A ledger that cannot be read leaves the counted policy unreadable, and
+/// never the approvers as if the policy counted for nothing.
+#[test]
+fn a_ledger_that_cannot_be_read_leaves_the_counted_policy_unreadable() {
+    let (line, head) = Line::alice_added();
+    line.world.fakes.keys.fault(
+        timber_fakes::KeysOp::Standing,
+        timber_fakes::Fault::Unreadable("the head was refused".into()),
+        timber_fakes::Times::Once,
+    );
+    match line.counted_of(&head, &stable()) {
+        Err(SeamError::Unreadable(u)) => assert!(u.what.contains(CHUCK), "{}", u.what),
+        other => panic!("answered {other:?}"),
+    }
+}
+
+// Requirement: A move settles the signed policies it rests on
+
+/// `chuck`'s signed policy adding `alice` waits: `alice` counts as an
+/// approver, and at a gate her standing is refused naming the policy and
+/// the store's head it waits for, while `chuck`'s, which rests on the first
+/// policy, is settled; once one head holds both, hers is settled too.
+#[test]
+fn an_approver_is_settled_once_the_policy_that_brought_them_counts_for_good() {
+    let (line, head) = Line::alice_added();
+    line.stands(&head, Standing::Waits);
+    let counted = line.counted(&head);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
+    counted.settled(&SignerId::new(CHUCK)).unwrap();
+    match counted.settled(&SignerId::new(ALICE)) {
+        Err(SeamError::Refused(r)) => match r.why {
+            Why::ActWaits { signer, act, .. } => {
+                assert_eq!(signer.as_str(), CHUCK);
+                assert_eq!(act, line.signed(&head, CHUCK).digest());
+            }
+            other => panic!("refused for {other:?}"),
+        },
+        other => panic!("answered {other:?}"),
+    }
+    line.stands(&head, Standing::ForGood { entry: 30 });
+    line.counted(&head).settled(&SignerId::new(ALICE)).unwrap();
+}
+
+// Requirement: A signed policy by a revoked key is not recorded
+
+/// `chuck`'s key revoked at entry 35, and a policy signed with it given to
+/// be recorded: refused naming `chuck`, the fingerprint and the entry;
+/// nothing held.
+#[test]
+fn a_signed_policy_by_a_revoked_key_is_refused_and_nothing_is_held() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let key = timber_fakes::person(MEMBER).key;
+    line.world
+        .fakes
+        .keys
+        .revokes(&world::acme().domain, &key, 35);
+    match line.record(line.signed(&head, CHUCK)) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::KeyRevoked {
+                signer: SignerId::new(CHUCK),
+                key: timber_core::domain::fingerprint(&key),
+                entry: 35,
+            }
+        ),
+        other => panic!("answered {other:?}"),
+    }
+    assert!(line.held().is_empty());
 }
 
 // Requirement: A channel that a policy does not declare has its members as approvers

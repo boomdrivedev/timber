@@ -111,7 +111,8 @@ fn part<T>(
 /// change of who signs the channel that waits, where one does
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it); then the head's
 /// move, its asker's kind, the signer it was told by and, for a person's
-/// move, the member that signer is; then what the
+/// move, the member that signer is, by their principal's id, and the
+/// ledger's entry the move counts for good at; then what the
 /// installation ran before and what the target's report says it runs
 /// after, each its digest or its unread answer; and the report claim's
 /// digest, or the answer given in its place.
@@ -141,6 +142,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
         Some(member) => writeln!(out, "  {kind} by {}, the member {member}", applied.signer)?,
         None => writeln!(out, "  {kind} by {}", applied.signer)?,
     }
+    if let Some(stands) = &applied.stands {
+        writeln!(out, "    {stands}")?;
+    }
     part(out, "before", &applied.current, ToString::to_string)?;
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
@@ -159,6 +163,7 @@ mod tests {
     use tempfile::TempDir;
     use timber_core::answer_json;
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
+    use timber_seams::keys::{LedgerKeys, Standing};
     use timber_seams::{
         AgentRules, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName,
         Claim, ClaimKind, DeclaredInstallation, Digest, DriveStore, Ecosystem, EcosystemName,
@@ -261,6 +266,13 @@ mod tests {
     /// move on their own device.
     const CHUCK: &str = "chuck";
 
+    /// `chuck` as the member that acme's ledger holds a key for.
+    fn member() -> timber_seams::Member {
+        timber_fakes::person(
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+        )
+    }
+
     /// The root `acme`, as a policy over the fakes holds it.
     fn acme() -> timber_seams::Root {
         timber_seams::Root {
@@ -343,7 +355,7 @@ mod tests {
             fakes.policy.declares(declared());
             fakes.landing.land(&Branch::new("main"), &head);
             fakes.signer.hold(&SignerId::new(HOST));
-            fakes.signer.member(
+            fakes.member(
                 &SignerId::new(CHUCK),
                 &timber_fakes::person(
                     "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
@@ -524,6 +536,35 @@ mod tests {
             self.run_over(&Ok(self.binding()), args)
         }
 
+        /// The digest of `chuck`'s move at the head of `beta`.
+        fn head(&self) -> Digest {
+            let chain = self.fakes.drive_store.chain(&of("beta")).unwrap();
+            chain.claims.last().expect("beta has a head").digest()
+        }
+
+        /// How `chuck`'s move at the head of `beta` stands: for good, at the
+        /// entry after the one that the fake ledger registers their key at.
+        fn stands(&self) -> timber_core::Stands {
+            let act = self.head();
+            let Ok(timber_seams::Placed::At(place)) = self.fakes.drive_store.place(&act) else {
+                panic!("beta's head has no place")
+            };
+            let registered = match self.fakes.keys.holder(&acme().domain, &member().key) {
+                Ok(timber_seams::keys::Holder::Held { registered, .. }) => registered,
+                other => panic!("chuck's key is held by {other:?}"),
+            };
+            timber_core::Stands {
+                act,
+                signer: SignerId::new(CHUCK),
+                key: timber_core::domain::fingerprint(&member().key),
+                store: Some(place.store),
+                drive: Some(place.drive),
+                standing: Standing::ForGood {
+                    entry: registered + 1,
+                },
+            }
+        }
+
         fn ops(&self) -> Vec<TargetOp> {
             self.target.calls().into_iter().map(|c| c.op).collect()
         }
@@ -566,6 +607,7 @@ mod tests {
                     s.second
                 ),
                 "  a person's move by chuck, the member sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f".into(),
+                format!("    {}", s.stands()),
                 format!("  before: {}", s.first),
                 format!("  runs: {}, converged {CONVERGED}", s.second),
                 format!("  report: {}", s.reports_on(&s.second)[0]),
@@ -621,6 +663,7 @@ mod tests {
             }),
             report: Ok(s.reports_on(&s.second)[0].clone()),
             waits: None,
+            stands: Some(s.stands()),
         });
         assert_eq!(printed, answer_json(&core));
     }
@@ -641,6 +684,7 @@ mod tests {
                     s.second
                 ),
                 "  a person's move by chuck, the member sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f".into(),
+                format!("    {}", s.stands()),
                 "  before:".to_string(),
                 "    the target (fake) could not read what cache runs".to_string(),
                 NO_MARKER.to_string(),
@@ -809,5 +853,36 @@ mod tests {
             json!(["alice"]),
             "{printed}"
         );
+    }
+
+    // Requirement: A command says how a person's act stands
+
+    /// `chuck`'s move of `beta` that no head in the ledger holds, and then one
+    /// whose key was revoked first: each apply exits as a refusal, saying
+    /// the move waits for its store's head or naming the key and the entry,
+    /// and the target is asked nothing.
+    #[test]
+    fn an_apply_of_a_move_that_does_not_count_for_good_exits_1_saying_why() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let key = timber_core::domain::fingerprint(&member().key);
+        for (standing, said) in [
+            (
+                Standing::Waits,
+                vec![s.head().to_string(), "waits for a head of the store".into()],
+            ),
+            (
+                Standing::Revoked { entry: 28 },
+                vec![key, "counts for nothing".into(), "entry 28".into()],
+            ),
+        ] {
+            s.fakes.keys.stands(&s.head(), standing);
+            let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
+            assert_eq!(code, render::REFUSED, "{printed}");
+            for named in said {
+                assert!(printed.contains(&named), "{named} is not in {printed}");
+            }
+        }
+        assert_eq!(s.ops(), vec![], "the target was asked");
     }
 }

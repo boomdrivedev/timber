@@ -54,9 +54,10 @@ use timber_seams::{
     Source, Store, Target, TargetTable, Verified, Version, Why,
 };
 
-use crate::check::{self, Subject};
+use crate::check::{self, Signed, Subject};
 use crate::counted::{self, Waits};
 use crate::promotion::{held, listed, promotion_of};
+use crate::standing::Stands;
 use crate::stored;
 use crate::{
     acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
@@ -92,7 +93,8 @@ pub struct ApplyAsk {
 /// unread one with its reason; the `report` claim's digest, or the
 /// answer given in its place; and, for a person's move, the change of the
 /// channel's approvers that waits, where one does
-/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
+/// and how the move stands, for good at the ledger's entry it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Applied {
     pub installation: InstallationName,
@@ -113,6 +115,8 @@ pub struct Applied {
     pub report: SeamResult<Digest>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waits: Option<Waits>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stands: Option<Stands>,
 }
 
 /// The body of a report claim, what the host that ran an apply observed
@@ -369,8 +373,8 @@ fn applying(
     // counted approvers, read from the policy seam and the drive store with no
     // service
     // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
-    // made in the run its kind asks, the
-    // policy's in a run on the governed branch and a person's in none, the
+    // counted only once it counts for good in the ledger, made in the run its
+    // kind asks, the policy's in a run on the governed branch and a person's in none, the
     // move from where the claim before it moved the channel to, for a
     // bound channel the version one its bound channel's chain held, for
     // the policy's move and a person's of a channel bound to no other its
@@ -389,9 +393,9 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let (asker, made, waits) = if head_move.promotion.asker == Some(Asker::Person) {
+    let (signed, counted) = if head_move.promotion.asker == Some(Asker::Person) {
         let counted = counted::counted(seams, history, &at_head, &installation.channel, &required)?;
-        let (asker, made) = counted::signed(
+        let signed = counted::signed(
             seams,
             &counted,
             &listed,
@@ -400,9 +404,9 @@ fn applying(
             &head_move.promotion,
             None,
         )?;
-        (asker, made, counted.waits)
+        (signed, Some(counted))
     } else {
-        let (asker, made) = check::signed(
+        let signed = check::signed(
             seams,
             &listed,
             &required,
@@ -410,9 +414,20 @@ fn applying(
             &head_move.promotion,
             None,
         )?;
-        (asker, made, None)
+        (signed, None)
     };
-    check::ran(&ask.branch, asker, &made)?;
+    check::ran(&ask.branch, signed.asker, &signed.made)?;
+    // A person's move applied only once it counts for good, the signed
+    // policy that brought its signer too
+    // (a-release-moves-only-on-a-yes-that-counts-for-good).
+    if let Some(counted) = &counted {
+        counted.for_good(&signed)?;
+    }
+    let Signed {
+        asker,
+        made,
+        stands,
+    } = signed;
     check::moves_from(
         &installation.channel,
         head_move.before.as_ref(),
@@ -519,7 +534,8 @@ fn applying(
         current,
         running,
         report,
-        waits,
+        waits: counted.and_then(|counted| counted.waits),
+        stands,
     })
 }
 

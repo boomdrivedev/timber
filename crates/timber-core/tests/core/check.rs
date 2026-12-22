@@ -1015,7 +1015,11 @@ fn claims_that_cannot_be_read_are_unreadable_naming_the_digest() {
 
 /// `name` of `lib`, of `policy`, bound to `bound_to` where it names one,
 /// coming after no installation and taking no prerelease.
-fn declared(name: &str, policy: PromotionPolicy, bound_to: Option<&str>) -> DeclaredChannel {
+pub(crate) fn declared(
+    name: &str,
+    policy: PromotionPolicy,
+    bound_to: Option<&str>,
+) -> DeclaredChannel {
     DeclaredChannel {
         channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name)),
         policy,
@@ -2317,4 +2321,91 @@ fn the_policys_move_on_requirements_fits_an_auto_channel_bound_to_another() {
         check::may_sign(&beta, &required, &ci, Asker::Ci, Some(&publish)),
         Ok(())
     );
+}
+
+// Requirement: A person's move counts only through a member's signature
+
+/// `stable`, bound to `beta`, promoted by `ci` and moved by a person
+/// through `approvers`, and what [`check::signed`] tells of its move by
+/// `signer` of `asker`'s kind.
+fn signed_through(
+    world: &World,
+    approvers: Vec<NamedSigner>,
+    signer: &str,
+    asker: Asker,
+) -> SeamResult<check::Signed> {
+    let (stable, required) = stable_of(PromotionPolicy::Auto);
+    let required = crate::world::naming(&required, approvers);
+    let promotion = Promotion {
+        asked_by: None,
+        asker: Some(asker),
+        cause: (asker == Asker::Ci).then(a_publish),
+        ..a_move(None, "0.2.0")
+    };
+    let signer = SignerId::new(signer);
+    let device = FakeSigner::new();
+    device.hold(&signer);
+    let envelope = device
+        .sign(&promotion.claim(Revision::new("4f2a9c1")), &signer)
+        .unwrap();
+    check::signed(
+        &world.fakes.seams(),
+        &stable,
+        &required,
+        &envelope,
+        &promotion,
+        None,
+    )
+}
+
+/// A move that `chuck`, a member, signed: told as made by the member, and
+/// how it stands is asked once, of the domain that the member's root pins.
+#[test]
+fn a_members_move_is_told_with_how_it_stands_in_the_ledger_its_root_pins() {
+    let world = World::new();
+    let signed = signed_through(&world, vec![chuck()], CHUCK, Asker::Person).unwrap();
+    assert_eq!(signed.made.member, Some(timber_fakes::person(MEMBER)));
+    assert!(signed.stands.is_some());
+    assert_eq!(signed.counts(), Ok(()));
+    let calls = world.fakes.keys.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(
+        calls[0].given["domain"],
+        crate::world::acme().domain.as_str()
+    );
+}
+
+/// A person's move that the host key `desk` signed, listed as an approver:
+/// refused naming `desk` and that a member signs it, no ledger asked.
+#[test]
+fn a_persons_move_a_host_key_signed_is_refused_and_asks_no_ledger() {
+    let world = World::new();
+    let desk = named("desk", &[ClaimKind::Promotion], &[]);
+    let Err(SeamError::Refused(not)) =
+        signed_through(&world, vec![desk, chuck()], "desk", Asker::Person)
+    else {
+        panic!("a host key's move was told as a person's")
+    };
+    assert_eq!(
+        not.why,
+        Why::NotAMember {
+            channel: stable_of(PromotionPolicy::Auto).0.channel,
+            signer: SignerId::new("desk"),
+        }
+    );
+    assert_eq!(world.fakes.keys.calls(), vec![]);
+}
+
+/// The policy's move that `ci` signed, under a policy that lists `chuck`:
+/// told and counted, and the keys' seam asked nothing, though no ledger of
+/// the domain is held.
+#[test]
+fn a_ci_signature_under_a_policy_that_lists_a_person_asks_no_ledger() {
+    let world = World::new();
+    let mut elsewhere = chuck();
+    elsewhere.root.as_mut().unwrap().domain = Digest::of(b"a domain with no ledger here");
+    let signed = signed_through(&world, vec![elsewhere], "ci", Asker::Ci).unwrap();
+    assert_eq!((signed.asker, &signed.stands), (Asker::Ci, &None));
+    assert_eq!(signed.counts(), Ok(()));
+    assert_eq!(world.fakes.keys.calls(), vec![]);
 }

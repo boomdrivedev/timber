@@ -45,6 +45,7 @@ use timber_seams::{
 };
 
 use crate::soak::{self, Soak, Soaking};
+use crate::standing::{stands, Stands};
 use crate::stored::{self, Stored};
 use crate::verify::tell_run;
 use crate::{merged, policy_at, tell, History, Landed, Provenance, BOUND, LOCAL};
@@ -398,6 +399,25 @@ pub fn not_on(
     SeamError::refused(&Source::new(Seam::Policy, BOUND), why, said)
 }
 
+/// A move told by its signature ([`signed`]): its asker's kind, what the
+/// signer seam told of the signature, and, for a person's move, how it
+/// stands; none for the policy's move, which asks no ledger.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Signed {
+    pub asker: Asker,
+    pub made: timber_seams::Made,
+    pub stands: Option<Stands>,
+}
+
+impl Signed {
+    /// The move counts where it is recorded or read back in a chain: the
+    /// policy's as told, and a person's for good or while it waits
+    /// ([`Stands::counts`]).
+    pub fn counts(&self) -> SeamResult<()> {
+        self.stands.as_ref().map_or(Ok(()), Stands::counts)
+    }
+}
+
 /// `envelope`, a move of `channel` holding `promotion`, names its asker's
 /// kind ([`kind`]), refused before anything else is asked where it names
 /// none, and was signed by one of the signers the channel's policy,
@@ -411,7 +431,12 @@ pub fn not_on(
 /// [`Why::NotAMember`] naming the channel and its signer, whatever list it
 /// is on, since a person's move counts only through a member's signature
 /// (only-the-gate-accepts-or-promotes,
-/// a-yes-that-moves-a-channel-is-the-members-signed-ask). `said` is beside
+/// a-yes-that-moves-a-channel-is-the-members-signed-ask). How a person's
+/// move stands is asked of the ledger that the member's root pins
+/// ([`stands`]) and answered beside, for each caller to count: one that
+/// records or reads back by [`Signed::counts`], and a gate only for good
+/// (a-release-moves-only-on-a-yes-that-counts-for-good). The policy's move
+/// asks no ledger. `said` is beside
 /// every refusal (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-claim-counts-only-through-a-signer-the-policy-names,
 /// offering-is-never-trusting). Every caller asks [`ran`] of what it
@@ -423,7 +448,7 @@ pub fn signed(
     envelope: &Envelope,
     promotion: &Promotion,
     said: Option<String>,
-) -> SeamResult<(Asker, timber_seams::Made)> {
+) -> SeamResult<Signed> {
     let beside = |not: SeamError| match (not, &said) {
         (SeamError::Refused(mut r), Some(said)) => {
             r.said = Some(said.clone());
@@ -459,7 +484,15 @@ pub fn signed(
     match made {
         Some(made) if told.counts => {
             member(&channel.channel, asker, &made).map_err(beside)?;
-            Ok((asker, made))
+            let stands = match asker {
+                Asker::Person => Some(stands(seams, &signers, &made, &envelope.digest())?),
+                Asker::Ci => None,
+            };
+            Ok(Signed {
+                asker,
+                made,
+                stands,
+            })
         }
         made => {
             let signer = made.map_or(claimed, |m| m.signer);
