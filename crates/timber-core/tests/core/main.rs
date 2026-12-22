@@ -23,6 +23,7 @@ mod publish;
 mod push;
 mod record;
 mod render;
+mod setup;
 mod soak;
 mod status;
 mod stored;

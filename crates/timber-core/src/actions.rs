@@ -145,34 +145,11 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
     for declared in in_ci {
         let component = declared.channel.component.clone();
         let name = declared.name.clone();
-        let releases = declared
-            .target
-            .as_ref()
-            .is_some_and(|table| table.profile.as_str() == GITHUB_RELEASE);
-        let mut credentials = match declared.target {
-            None => Vec::new(),
-            Some(table) => {
-                let found = target_of(seams, &table)?;
-                let installation = Installation {
-                    name: declared.name,
-                    channel: declared.channel,
-                    waits: declared.waits,
-                    settings: table.settings,
-                };
-                found.target().credentials(&installation)?
-            }
-        };
-        credentials.sort();
-        credentials.dedup();
-        let (job_token, credentials) = if releases {
-            (credentials, Vec::new())
-        } else {
-            (Vec::new(), credentials)
-        };
+        let Credentials { keys, job_token } = credentials_of(seams, declared)?;
         installations.push(WorkflowInstallation {
             component,
             name,
-            credentials,
+            credentials: keys,
             job_token,
         });
     }
@@ -194,8 +171,53 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
     })
 }
 
+/// The credentials an installation's target names, each once in order by
+/// name, parted into its keys and the job's own token.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Credentials {
+    pub keys: Vec<CredentialName>,
+    pub job_token: Vec<CredentialName>,
+}
+
+/// The credentials that `declared`'s target answers for it, the target
+/// found as an apply finds it: a `github_release` target's are the job's
+/// own token, and any other's are keys. None where it names no target.
+pub(crate) fn credentials_of(
+    seams: &Seams,
+    declared: DeclaredInstallation,
+) -> SeamResult<Credentials> {
+    let Some(table) = declared.target else {
+        return Ok(Credentials::default());
+    };
+    let releases = table.profile.as_str() == GITHUB_RELEASE;
+    let found = target_of(seams, &table)?;
+    let installation = Installation {
+        name: declared.name,
+        channel: declared.channel,
+        waits: declared.waits,
+        settings: table.settings,
+    };
+    let mut credentials = found.target().credentials(&installation)?;
+    credentials.sort();
+    credentials.dedup();
+    Ok(if releases {
+        Credentials {
+            keys: Vec::new(),
+            job_token: credentials,
+        }
+    } else {
+        Credentials {
+            keys: credentials,
+            job_token: Vec::new(),
+        }
+    })
+}
+
 /// `component`'s installation `name` as an answer names it.
-fn installation_named(component: &Option<ComponentName>, name: &InstallationName) -> String {
+pub(crate) fn installation_named(
+    component: &Option<ComponentName>,
+    name: &InstallationName,
+) -> String {
     match component {
         None => format!("installation {name}"),
         Some(component) => format!("installation {name} of {component}"),
