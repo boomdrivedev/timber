@@ -1,7 +1,7 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:f7d1e03f15449b642956e284ffcbc4b01f2e2620aea95f85c9521f1f00214739",
+    "record": "sha256:e0e9d8399496b7685a02955918f36b68a4ce59b6e723eccb1a6ece5067aeab66",
     "revision": "0000000000000000000000000000000000000001",
     "policy": "sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550",
     "moves": [
@@ -9,25 +9,25 @@
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:8b9ac4f63b8bdf462212704a771b35362f7ad6d36573dfdefee633793ae39990",
-            "sha256:bdbcb45c0bd7f4bb17593a152714fefee669bf9a9db04a4f9509cbd7299c2939"
+            "sha256:8305a54a1c4a424761a2746656b607d3d8194220b60fd8a3cfdcbc034ccb0550",
+            "sha256:bdcd47e103c6f4c024daa91fed7292e9f48e79209e4c588c13a17724605afb50"
           ]
         },
-        "claim": "sha256:5aa2b0e410dab2be622aad722a1f476b808625b716a172a30af89f0de57c3cf4",
+        "claim": "sha256:0cd4da2f4a1a05948a943b9dc72be8cb0d0e43a840fa4a17c5c666a8959ea314",
         "version": "0.1.0",
-        "index": "sha256:0d531c0e27fbd7774dab19b4267db1ddac1036b0707986423811fdc9fbbc6226"
+        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
       },
       {
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:8a9d5d30850735f2b3e88f7e802c548818a13bcbc14ab0f00ac8cf4d9cf2699e",
-            "sha256:9932a06ce561d8f92288eda158720cc72043206a2fce932f9a6490737e256e8a"
+            "sha256:86ec1028963e0137a47f2bed648c595668298f9b20d0f5c6851a081aaad0741d",
+            "sha256:f81f5e2d9963e8d7f3819537fc4f2ce44dbc8e1c0eadc5971b4c84128c4b53c7"
           ]
         },
-        "claim": "sha256:4c667dcc1a9ae0613ced78744013c730dd31c7f42a46df012e17c0e87064b44f",
+        "claim": "sha256:ac51558cc3f09e86221ca521f34922b83c86b8c65217d09c33ba6dd10f734819",
         "version": "0.2.0",
-        "index": "sha256:0ea6d3b92ec60ec624e36181bf56eb080c065858b4db7eb4029b3b32528650fb"
+        "index": "sha256:4b9bac0ef357200840d4a39069ae3daae2b9da5063a454c13e7e20cc8851ec68"
       }
     ]
   }

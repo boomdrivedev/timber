@@ -81,7 +81,9 @@ check in timber-verify: a copy that drifts.
 `timber-verify/src/policy/` takes `AtRevision`, `File`, `declarations.rs`,
 `givens.toml`, and their tests, wrong cases and snapshots. `PolicyFile`
 stays in the binary with git alone: `commit`, `blob`, `at` and
-`first_counted`. The renderer of the wrong cases, `wrong.rs`, moves to
+`first_counted`. The crate takes `glob`, `semver` and `url` with it, which
+the file's paths, first version and addresses are read by, and each builds
+for WebAssembly. The renderer of the wrong cases, `wrong.rs`, moves to
 timber-fakes, which both crates test with.
 
 The givens are those of the timber-verify that the reader runs. A
@@ -134,6 +136,12 @@ It then requires the certificate's run to be on that branch. It does not
 hold the claim's revision to the run's, since a repository's first record
 names an older policy than the landing whose run signs it.
 
+The identity ends in the ref of the run, so the repository's workflow run
+on `dev` signs as another identity and that listing refuses it. The record
+is then told once more by the identity its own certificate names, only
+where that is the same workflow file, and only so the refusal can name the
+run (`RecordRun`). It counts for nothing either way.
+
 ### 5. What the check is given and answers
 
 `timber-verify/src/followed.rs`:
@@ -175,9 +183,11 @@ the answer that carried the records.
 
 In order: its kind (a `person` move refused here); its predecessor given;
 its signer (`check::signed`); then `check::head`. The version's revision
-is the one that the move's signed claim names. The publisher's side has
-the tag, so the shared check refuses a move whose claim names another
-revision, and the two cannot part.
+is the one its index names, whose digest the signed move names, or, for an
+index published before indexes named one, the one that the move's claim
+names. The publisher's side has the tag, which names the same revision as
+the index, so the shared check refuses a move whose claim names another
+for the same reason on each side.
 
 A bound channel's move is judged by the same function, once for each
 index, and a version counts as held only where one counted. The policy

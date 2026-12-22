@@ -14,6 +14,7 @@ mod check;
 mod claim;
 mod counted;
 mod follow;
+mod followed;
 mod history;
 mod in_force;
 mod notes;

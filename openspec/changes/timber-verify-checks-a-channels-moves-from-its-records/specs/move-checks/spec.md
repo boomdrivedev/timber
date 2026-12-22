@@ -21,7 +21,8 @@ judge a move by rules of its own
 
 Each check SHALL count a move only where the revision that the move's
 claim names is the version's: the one its tag names, where the check has
-the repository. Otherwise it SHALL refuse the move naming both revisions
+the repository, and the one its index names, where it has not and the index
+names one. Otherwise it SHALL refuse the move naming both revisions
 (`every-claim-names-its-revision-and-its-build`).
 
 #### Scenario: A move naming another revision

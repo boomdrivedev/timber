@@ -93,7 +93,8 @@ impl<'a> Judge<'a> {
     /// move before it given, refused [`Why::NoPredecessor`] otherwise; its
     /// signer one that the channel's policy names; and then the check of a
     /// chain's head that an apply asks ([`check::head`]), its version's
-    /// revision the one that the signed claim names.
+    /// revision the one that its index names, or that the claim names for
+    /// an index published before indexes named one.
     fn judge(&self, listed: &DeclaredChannel, link: &Link<'_>) -> SeamResult<Vec<Digest>> {
         let Link {
             digest,
@@ -140,7 +141,10 @@ impl<'a> Judge<'a> {
                 before: before.as_ref(),
                 found: &|| {
                     Ok(Found {
-                        revision: revision.clone(),
+                        revision: match of.index(index)?.revision() {
+                            Some(named) => named.clone(),
+                            None => revision.clone(),
+                        },
                         store: Source::new(Seam::Store, BOUND),
                     })
                 },

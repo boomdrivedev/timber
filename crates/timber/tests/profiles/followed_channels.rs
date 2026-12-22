@@ -24,7 +24,7 @@ use timber_seams::{
 };
 use timber_verify::followed::{Bytes, Records};
 use timber_verify::index::{
-    Descriptor, ImageIndex, COMPONENT, ECOSYSTEM, IMAGE_INDEX, INDEX_TYPE, NAME, VERSION,
+    Descriptor, ImageIndex, COMPONENT, ECOSYSTEM, IMAGE_INDEX, INDEX_TYPE, NAME, REVISION, VERSION,
 };
 use timber_verify::provenance::{Carried, Found, Provenance};
 
@@ -295,7 +295,11 @@ impl Shop {
                     named(VERSION, version),
                 ]),
             }],
-            annotations: BTreeMap::from([named(COMPONENT, "shop"), named(VERSION, version)]),
+            annotations: BTreeMap::from([
+                named(COMPONENT, "shop"),
+                named(VERSION, version),
+                named(REVISION, revision(n).as_str()),
+            ]),
         })
         .unwrap();
         let digest = Digest::of(&index);

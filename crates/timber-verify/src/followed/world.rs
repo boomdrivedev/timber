@@ -15,7 +15,7 @@ use timber_seams::{
 use super::policy::WORKFLOW;
 use super::{moves_told_by, Bytes, Followed, Records};
 use crate::index::{
-    Descriptor, ImageIndex, COMPONENT, ECOSYSTEM, IMAGE_INDEX, INDEX_TYPE, NAME, VERSION,
+    Descriptor, ImageIndex, COMPONENT, ECOSYSTEM, IMAGE_INDEX, INDEX_TYPE, NAME, REVISION, VERSION,
 };
 use crate::provenance::{Carried, Found, Provenance};
 
@@ -156,7 +156,11 @@ impl World {
                     named(VERSION, version),
                 ]),
             }],
-            annotations: BTreeMap::from([named(COMPONENT, "shop"), named(VERSION, version)]),
+            annotations: BTreeMap::from([
+                named(COMPONENT, "shop"),
+                named(VERSION, version),
+                named(REVISION, revision(n).as_str()),
+            ]),
         })
         .unwrap();
         let digest = Digest::of(&index);

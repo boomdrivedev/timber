@@ -11,7 +11,7 @@ use timber_seams::{
     Signature, SignerId, IN_TOTO,
 };
 
-use super::super::world::{absent, why, World, POLICY};
+use super::super::world::{absent, revision, why, World, POLICY};
 use super::super::{moves_told_by, Bytes, Followed};
 use super::*;
 use crate::profiles::signer::host_key::pae;
@@ -282,6 +282,26 @@ fn a_bound_channels_move_by_a_person_holds_nothing_here() {
     let answer = world.answer(&claim);
     assert!(matches!(why(answer.clone()), Why::NeverHeld { .. }));
     assert!(said(answer).contains(persons.as_str()));
+}
+
+/// The version's revision is the one its index names, which the signed
+/// move holds by its digest.
+#[test]
+fn a_move_that_names_another_revision_than_its_index_is_refused_naming_both() {
+    let mut world = World::under(POLICY);
+    let one = world.accepted("0.1.0", 1);
+    let named = revision(9);
+    let claim = {
+        let promotion = world.promotion("beta", &one, None);
+        world.moves(&promotion, &named, "main")
+    };
+    assert_eq!(
+        why(world.answer(&claim)),
+        Why::MoveRevision {
+            named,
+            revision: one.revision,
+        }
+    );
 }
 
 #[test]

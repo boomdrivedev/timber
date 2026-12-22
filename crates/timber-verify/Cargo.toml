@@ -2,7 +2,7 @@
 name = "timber-verify"
 edition.workspace = true
 license.workspace = true
-description = "timber's check of a drive's export, the reading of its trusted root and the verify half of each signer it gives, for the binary and, as WebAssembly, for the page."
+description = "timber's check of a drive's export and of a channel's moves, the reading of the policy file and of the trusted root, and the verify half of each signer, for the binary and, as WebAssembly, for the page."
 
 # An rlib for timber-core and the binary, and a cdylib for wasm-bindgen to
 # make the WebAssembly module of.

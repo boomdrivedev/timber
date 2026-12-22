@@ -1,7 +1,7 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:4e87579da9bc8991a718fd3e1cfc213e760c52850fb40ada7830347c715cc408",
+    "record": "sha256:047c2b250d962e2ec50a5a81377dbf9c44d9e8e41942452aae334022e30cf797",
     "revision": "0000000000000000000000000000000000000001",
     "policy": "sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550",
     "moves": [
@@ -9,13 +9,13 @@
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:017674bef8363dc58ec84a7859d892c69e9e3d56bd770a9b04b72c5275c7311e",
-            "sha256:0b17508f2c504579a11778428fb7183e51ff44e7998cc8d9ae9a97923d360716"
+            "sha256:946522df3695ce2564a70d828135899ad760cc33b316a61fe8b9eb616a16126a",
+            "sha256:b3ef4b01aec163b3b3c78625b14de7085a7d9382aff9a3759bc5af92f2f62e21"
           ]
         },
-        "claim": "sha256:b3e33322188826b82dc88dd9c20339e0b2ea1ccc82c1d239725c1e8039971d00",
+        "claim": "sha256:dec793bf97e7ee94fff8223f8321445410a099cb4f250a9f3d510d27074d8bc2",
         "version": "0.1.0",
-        "index": "sha256:0d531c0e27fbd7774dab19b4267db1ddac1036b0707986423811fdc9fbbc6226"
+        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
       },
       {
         "answer": "refused",
@@ -28,14 +28,17 @@
             "wanting": {
               "kind": "verdict",
               "check": "cli:test",
-              "signers": ["gate", "forge"]
+              "signers": [
+                "gate",
+                "forge"
+              ]
             }
           },
           "said": "the artifact sha256:a5164f1414557dd15405f8a7d2cccf35953cccd905709dd48ce62037b69d8043 lacks verdict of cli:test: no claim attached counts for it"
         },
-        "claim": "sha256:557131a7288a5b4a13db5e5721acc84fbe921b11831f54171cd743b741b5d02b",
+        "claim": "sha256:8bfb8156291ea4023367a469702161aa69e6a26ebc7a6920278935125b811e7e",
         "version": "0.2.0",
-        "index": "sha256:0ea6d3b92ec60ec624e36181bf56eb080c065858b4db7eb4029b3b32528650fb"
+        "index": "sha256:4b9bac0ef357200840d4a39069ae3daae2b9da5063a454c13e7e20cc8851ec68"
       }
     ]
   }

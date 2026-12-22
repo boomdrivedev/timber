@@ -1,9 +1,19 @@
-//! timber's check of a drive's export, and what the check needs and
-//! nothing else: the export's form and its checks, the reading of the
-//! trusted root, and the verify half of each signer that the root gives.
-//! `timber verify --export` runs it natively, through timber-core, and the
-//! page runs the same source built as WebAssembly to check each link of a
-//! history as it opens (the-page-checks-each-link-of-a-history-as-it-opens).
+//! timber's checks that need nothing but what they are given, and what
+//! they need and nothing else.
+//!
+//! - The check of a drive's export ([`export`]): its form and its checks,
+//!   and the reading of the trusted root ([`trust`]). `timber verify
+//!   --export` runs it natively, through timber-core, and the page runs the
+//!   same source built as WebAssembly to check each link of a history as it
+//!   opens (the-page-checks-each-link-of-a-history-as-it-opens).
+//! - The check of a move ([`check`]), over a view of the records
+//!   ([`checking`]) that timber-core gathers from the publisher's store and
+//!   drive store, and [`followed`] from signed records alone
+//!   (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
+//! - The policy file's reading ([`policy`]), from its text and each root
+//!   file's bytes at one revision, whoever holds them.
+//! - The verify half of each signer ([`profiles`]).
+//!
 //! It is a crate of its own, as Boom's judge is
 //! (booms-judge-is-one-crate-that-the-page-runs-as-webassembly), because
 //! timber-core takes git and the binary takes a runtime and a cloud SDK,
