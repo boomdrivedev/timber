@@ -30,12 +30,12 @@ of them here.
 
 ## 4. The words
 
-- [ ] 4.1 In `site/src/content/docs/guides/self-hosting.mdx`, "The check of the policy", say which files the check reads, give each rule with what a refusal asks for, the list of design 5, that a gate names a task beside its tag, that `timber apply` judges no rule of a release, and the three rules that a pass says nothing of; add the two inputs to the moon example. Check: `devenv shell -- moon run site:build`.
-- [ ] 4.2 In `plugins/claude-code/skills/setting-up-timber/SKILL.md`, "The check of the policy", teach what the `claude-code-plugin` delta states, each rule with its claim's name, and add the two inputs to the example. Check: `devenv shell -- moon run plugin-claude-code:validate`.
+- [x] 4.1 In `site/src/content/docs/guides/self-hosting.mdx`, "The check of the policy", say which files the check reads, give each rule with what a refusal asks for, the list of design 5, that a gate names a task beside its tag, that `timber apply` judges no rule of a release, and the three rules that a pass says nothing of; add the two inputs to the moon example. Check: `devenv shell -- moon run site:build`.
+- [x] 4.2 In `plugins/claude-code/skills/setting-up-timber/SKILL.md`, "The check of the policy", teach what the `claude-code-plugin` delta states, each rule with its claim's name, and add the two inputs to the example. Check: `devenv shell -- moon run plugin-claude-code:validate`.
 
 ## 5. The specs
 
-- [ ] 5.1 Write the Purpose of `openspec/specs/policy-check/spec.md` to say that the check also refuses each rule of a release that timber owns, and read each delta of this change against what was built, amending what the build showed wrong. Check: `devenv shell -- moon run root:changes`.
+- [x] 5.1 Write the Purpose of `openspec/specs/policy-check/spec.md` to say that the check also refuses each rule of a release that timber owns, and read each delta of this change against what was built, amending what the build showed wrong. Check: `devenv shell -- moon run root:changes`.
 
 ## Workflow follow-up
 

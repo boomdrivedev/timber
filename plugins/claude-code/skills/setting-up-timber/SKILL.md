@@ -179,8 +179,10 @@ binary refuses a key, its words name the table and the form to use.
 `timber check` refuses a `.config/timber.toml` that timber could not
 apply, before it merges. It reads the checkout's file, committed or not,
 with no bindings file, no key and no network, and `timber apply` refuses
-the same policy in the same words. So write no check of the policy of
-the repository's own.
+the same policy in the same words. It also refuses each rule of a release
+below that the checkout breaks, for which it reads `.config/sluice.toml`
+and the workflows. So write no check of the policy of the repository's
+own.
 
 1. Pin timber with the repository's other tools, and write a task in the
    repository's own runner that runs `timber check`
@@ -189,8 +191,9 @@ the repository's own.
 2. Give the task the tag `check-timber` and no other, the tag that
    timber's Boomdrive plugin requires of each gate
    (`a-plugin-gives-policies-that-require-its-own-checks`).
-3. Name among the task's inputs the policy, the roots' files and the file
-   that holds the pin, so that it runs again when any of them changes.
+3. Name among the task's inputs the policy, the roots' files,
+   `.config/sluice.toml`, the workflows and the file that holds the pin,
+   so that it runs again when any of them changes.
 4. Require `#check-timber` in each gate of the merge queue in the same
    change as the task. sluice lands no tree whose gate requires a check
    that no task gives (`a-gate-never-passes-on-a-check-that-nothing-gives`).
@@ -204,6 +207,8 @@ tasks:
     inputs:
       - '/.config/timber.toml'
       - '/.config/timber/roots/**/*'
+      - '/.config/sluice.toml'
+      - '/.github/workflows/**/*'
       - '/devenv.nix'
       - '/devenv.lock'
     tags: [check-timber]
@@ -213,6 +218,41 @@ tasks:
 An adapter that only a host's file defines is absent to the check, which
 fails what it cannot judge (`a-gate-check-fails-what-it-cannot-read`).
 Write its definition in the repository's own `[adapters]`.
+
+Each rule of a release that the check refuses, with its claim
+(`each-family-rule-of-a-release-is-a-refusal-of-the-tool-that-owns-it`):
+
+- `timber.yml` means what `timber init actions` writes from the policy,
+  and a checkout holds it where an installation runs in `github-actions`
+  or a signer is a workflow `timber.yml`
+  (`every-merge-and-each-deploy-runs-one-timber-workflow`).
+- No other workflow publishes or deploys by steps of its own
+  (`every-merge-and-each-deploy-runs-one-timber-workflow`), or builds a
+  site by them
+  (`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
+- No step of a workflow installs Nix: a job gets it from the setup that
+  its policy names
+  (`a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names`).
+- Each output of a component is packed as `file` and has its `task` in
+  `[build.outputs]`
+  (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`).
+- Main's gate and each bolt's gate require each output's task by its name.
+  A tag counts for no task, so name the task beside it
+  (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
+- `[acceptance]` requires provenance, and the verdict of each output's own
+  task (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+- A workflow signer of provenance or promotions is `timber.yml`, one of
+  verdicts is the workflow that a pool signs as, and a ref is
+  `refs/heads/main` (`timber-signs-in-a-ci-job-by-its-workflow-identity`).
+
+The check does not hold three rules yet. A pass says nothing of them, so
+say so when asked, and look at each by hand:
+
+- that the runner has the task that `[build.outputs]` names;
+- that a component's paths hold every file its outputs are built from;
+- that each run of the merge queue ends with `timber push --left`.
+
+`timber apply` judges no rule of a release.
 
 ## 5. The host's file is the operator's
 

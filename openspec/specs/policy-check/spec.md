@@ -1,9 +1,10 @@
 # policy-check Specification
 
 ## Purpose
-`timber check`: a repository's `.config/timber.toml` read from its
-checkout, offline and with no key, and refused, before a merge, for each
-thing in it that an apply would refuse.
+`timber check`: a checkout read offline and with no key, and refused,
+before a merge, for each thing in its `.config/timber.toml` that an apply
+would refuse, and for each rule of a release that timber owns and the
+checkout breaks.
 
 ## Requirements
 
