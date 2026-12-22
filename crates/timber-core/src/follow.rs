@@ -236,7 +236,11 @@ fn publish_followed(
     let channels = following(seams, &at_head, &component.name, &ask.version)?
         .into_iter()
         .filter_map(|listed| {
-            let held = check::held_by(seams.drive_store.as_ref(), &listed, &judging.index);
+            let held = check::held_by(
+                &check::Chained(seams.drive_store.as_ref()),
+                &listed,
+                &judging.index,
+            );
             if let Err(SeamError::Refused(r)) = &held {
                 if matches!(r.why, Why::NeverHeld { .. }) {
                     return None;

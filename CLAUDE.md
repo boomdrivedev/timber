@@ -12,8 +12,9 @@ code cite by number. Nothing new goes into the statement
 
 The code takes sluice's shape
 (`the-scaffold-is-sluices-and-the-binary-names-its-revision`): six
-crates under `crates/`, the sixth the check of a drive's export, which
-the page runs as WebAssembly, with sluice's gate and flake.
+crates under `crates/`, the sixth, `timber-verify`, the check of a drive's
+export, the check of a move and the policy file's reading, which the page
+runs as WebAssembly, with sluice's gate and flake.
 The language is Rust. Every cargo and moon command runs inside
 `devenv shell`.
 

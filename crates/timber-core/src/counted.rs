@@ -30,7 +30,7 @@ use timber_seams::{
 
 use crate::check;
 use crate::promotion::Statement;
-use crate::verify::tell_run;
+use crate::tell_run;
 use crate::{channels_at, policy_at, recorded, History, Landed, Refusing, BOUND};
 
 /// A channel's counted policy at the landed head: the revision it was read
@@ -311,7 +311,7 @@ fn signed_by(
 ) -> SeamResult<bool> {
     let listings = with_policy_change(approvers);
     let (told, made) = tell_run(
-        seams,
+        &seams.signers,
         &listings,
         policy,
         envelope,
@@ -462,7 +462,7 @@ pub fn signed(
     said: Option<String>,
 ) -> SeamResult<(Asker, Made)> {
     check::signed(
-        seams,
+        &seams.signers,
         listed,
         &counted.required(head),
         envelope,
@@ -516,7 +516,7 @@ fn head_alone(
         return None;
     }
     let (told, made) = tell_run(
-        seams,
+        &seams.signers,
         &listings,
         on,
         envelope,

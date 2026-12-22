@@ -391,8 +391,8 @@ mod tests {
     fn every_wrong_table_is_refused_in_its_own_words() {
         insta::with_settings!({ prepend_module_to_snapshot => false }, {
             insta::glob!("wrong/tables/*.toml", |case| {
-                let installation = production(crate::wrong::settings(case));
-                insta::assert_snapshot!(crate::wrong::answers([
+                let installation = production(timber_fakes::wrong::settings(case));
+                insta::assert_snapshot!(timber_fakes::wrong::answers([
                     (
                         "read".to_string(),
                         Table::read(&alchemy(MAPPED), &installation, &source()),

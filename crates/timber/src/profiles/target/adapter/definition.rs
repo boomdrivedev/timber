@@ -1254,7 +1254,7 @@ mod tests {
             insta::glob!("wrong/definitions/*.toml", |case| {
                 let text = std::fs::read_to_string(case).unwrap();
                 let read = read(&table(&text), "fly", ORIGIN);
-                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+                insta::assert_snapshot!(timber_fakes::wrong::answers([("read".to_string(), read)]));
             });
         });
     }

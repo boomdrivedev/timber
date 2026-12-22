@@ -64,7 +64,8 @@ use x509_cert::{Certificate, TbsCertificate, Version};
 /// The repository every run of the stand-in's job is of.
 pub const REPOSITORY: &str = "acme/shop";
 
-/// The workflow file every run of the stand-in's job runs.
+/// The workflow file a run of the stand-in's job runs, until a test names
+/// another ([`StandIn::runs`]).
 pub const WORKFLOW: &str = "acme/shop/.github/workflows/ci.yml";
 
 /// The bearer the job's token endpoint asks.
@@ -88,11 +89,20 @@ const BUILD_SIGNER_URI: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1
 const SOURCE_DIGEST: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.4.1.57264.1.13");
 const SOURCE_REF: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.4.1.57264.1.14");
 
-/// The run the stand-in's job is: the ref it runs on and the revision.
+/// The run the stand-in's job is: the workflow file it runs, the ref it
+/// runs on and the revision.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
+    pub workflow: String,
     pub reference: String,
     pub sha: String,
+}
+
+impl Run {
+    /// The identity a certificate names the run by.
+    fn identity(&self) -> String {
+        format!("https://github.com/{}@{}", self.workflow, self.reference)
+    }
 }
 
 /// What the stand-in holds and has been asked.
@@ -297,7 +307,7 @@ fn ca_certificate(ca: &SigningKey) -> Vec<u8> {
 /// another, the run's ref and revision, and the certificate log's
 /// timestamp of it embedded.
 fn leaf(keys: &Keys, public: &[u8], run: &Run, issuer: &str, at: Duration) -> Vec<u8> {
-    let identity = format!("https://github.com/{WORKFLOW}@{}", run.reference);
+    let identity = run.identity();
     let mut tbs = TbsCertificate {
         version: Version::V3,
         serial_number: serial(),
@@ -445,6 +455,7 @@ impl StandIn {
         std::fs::write(&signing, signing_config(&address, &address).to_string()).unwrap();
         let state = Arc::new(Mutex::new(State {
             run: Run {
+                workflow: WORKFLOW.into(),
                 reference: "refs/heads/main".into(),
                 sha: "4f2a9c1".into(),
             },
@@ -549,15 +560,21 @@ impl StandIn {
 
     /// The identity the job's run signs as now.
     pub fn identity(&self) -> String {
-        StandIn::identity_on(&self.run().reference)
+        self.run().identity()
     }
 
     /// The job's run from now.
     pub fn run_on(&self, reference: &str, sha: &str) {
-        self.state.lock().unwrap().run = Run {
-            reference: reference.into(),
-            sha: sha.into(),
-        };
+        let mut state = self.state.lock().unwrap();
+        state.run.reference = reference.into();
+        state.run.sha = sha.into();
+    }
+
+    /// The job runs `file` of the repository's `.github/workflows/` from
+    /// now, as `timber.yml`.
+    pub fn runs(&self, file: &str) {
+        let workflow = format!("{REPOSITORY}/.github/workflows/{file}");
+        self.state.lock().unwrap().run.workflow = workflow;
     }
 
     pub fn run(&self) -> Run {
@@ -788,7 +805,7 @@ fn token(target: &str, headers: &BTreeMap<String, String>, state: &Mutex<State>)
         "aud": audience,
         "exp": now().as_secs() + 300,
         "iat": at,
-        "job_workflow_ref": format!("{WORKFLOW}@{}", run.reference),
+        "job_workflow_ref": format!("{}@{}", run.workflow, run.reference),
         "ref": run.reference,
         "sha": run.sha,
         "repository": REPOSITORY,

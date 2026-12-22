@@ -1,7 +1,7 @@
 //! The OCI forms of what the store profiles hold, and the keys timber
 //! names: an artifact as an image manifest whose config is its metadata
 //! and whose layers are its bytes, an index as an image index naming each
-//! artifact, and an attestation as the envelope's own JSON. Each is
+//! artifact, which timber-verify's `index` reads, and an attestation as the envelope's own JSON. Each is
 //! written through one struct whose fields are in a fixed order and whose
 //! annotations are sorted, so the same manifest writes the same bytes, and
 //! so the same digest, on every host and in every store. A registry holds
@@ -19,13 +19,15 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use timber_seams::{
-    canonical, utc, utc_seconds, Artifact, ArtifactMeta, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, IndexMeta, Manifest, Name, RepositoryName, Revision, SeamError,
-    SeamResult, Source, Version, Why, IN_TOTO,
+    canonical, utc, utc_seconds, ArtifactMeta, Digest, Ecosystem, Envelope, IndexMeta, Manifest,
+    Name, SeamError, SeamResult, Source, Why, IN_TOTO,
 };
+use timber_verify::index::{
+    self, ImageIndex, COMPONENT, ECOSYSTEM, NAME, REPOSITORY, REVISION, VERSION,
+};
+pub(super) use timber_verify::index::{Descriptor, IMAGE_INDEX, INDEX_TYPE};
 
 pub(super) const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
-pub(super) const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 /// An artifact's config: its metadata as canonical JSON.
 pub(super) const META: &str = "application/vnd.agentplot.timber.meta.v1+json";
 /// An artifact's layer, and a blob a name names that no manifest entry
@@ -33,8 +35,6 @@ pub(super) const META: &str = "application/vnd.agentplot.timber.meta.v1+json";
 pub(super) const OCTETS: &str = "application/octet-stream";
 /// An attestation: the envelope as canonical JSON.
 pub(super) const ENVELOPE: &str = "application/vnd.agentplot.timber.envelope.v1+json";
-/// An index's artifact type.
-pub(super) const INDEX_TYPE: &str = "application/vnd.agentplot.timber.index";
 /// An artifact's artifact type, before its ecosystem.
 const ARTIFACT_TYPE: &str = "application/vnd.agentplot.timber.artifact.";
 /// A cache manifest's artifact type: the manifest a registry names bytes
@@ -49,20 +49,6 @@ pub(super) const EMPTY_JSON: &[u8] = b"{}";
 pub(super) const REF_NAME: &str = "org.opencontainers.image.ref.name";
 /// An attestation's entry in `index.json`: the digest it is about.
 pub(super) const SUBJECT: &str = "io.github.agentplot.timber.subject";
-const VERSION: &str = "org.opencontainers.image.version";
-const COMPONENT: &str = "io.github.agentplot.timber.component";
-const ECOSYSTEM: &str = "io.github.agentplot.timber.ecosystem";
-const NAME: &str = "io.github.agentplot.timber.name";
-/// An index's revision, the key the OCI image specification defines for
-/// a source control revision
-/// (every-claim-names-its-revision-and-its-build,
-/// an-artifacts-name-points-at-its-versions-index).
-const REVISION: &str = "org.opencontainers.image.revision";
-/// An index's publishing repository, `owner/name`; never the image
-/// source key, which is a URL and names a host
-/// (an-address-a-client-records-names-no-host-and-no-owner,
-/// an-artifacts-name-points-at-its-versions-index).
-const REPOSITORY: &str = "io.github.agentplot.timber.repository";
 /// A referrer's annotation: the predicate type of the in-toto statement
 /// its envelope holds, which no media type can carry.
 pub(super) const PREDICATE_TYPE: &str = "in-toto.io/predicate-type";
@@ -76,20 +62,6 @@ pub(super) const STORE_NAME: &str = "io.github.agentplot.timber.store-name";
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) const CREATED: &str = "org.opencontainers.image.created";
 
-/// An OCI descriptor: what a manifest, an index or `index.json` names a
-/// blob by.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Descriptor {
-    pub media_type: String,
-    pub digest: Digest,
-    pub size: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub artifact_type: Option<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub annotations: BTreeMap<String, String>,
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ImageManifest {
@@ -99,16 +71,6 @@ struct ImageManifest {
     config: Descriptor,
     layers: Vec<Descriptor>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    annotations: BTreeMap<String, String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ImageIndex {
-    schema_version: u32,
-    media_type: String,
-    artifact_type: String,
-    manifests: Vec<Descriptor>,
     annotations: BTreeMap<String, String>,
 }
 
@@ -293,38 +255,7 @@ pub(super) fn read(media_type: &str, bytes: &[u8]) -> Result<Read, String> {
                 layers: manifest.layers.into_iter().map(|l| l.digest).collect(),
             })
         }
-        IMAGE_INDEX => {
-            let index: ImageIndex = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-            let artifacts = index
-                .manifests
-                .into_iter()
-                .map(|d| {
-                    let meta = ArtifactMeta::new(
-                        Ecosystem::new(annotation(&d.annotations, ECOSYSTEM)?),
-                        EcosystemName::new(annotation(&d.annotations, NAME)?),
-                        Version::new(annotation(&d.annotations, VERSION)?),
-                    )
-                    .map_err(|e| format!("the descriptor of {}: {e}", d.digest))?;
-                    Ok(Artifact {
-                        digest: d.digest,
-                        meta,
-                    })
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            let revision = index.annotations.get(REVISION).cloned().map(Revision::new);
-            let repository = index
-                .annotations
-                .get(REPOSITORY)
-                .map(|r| repository(r.as_str()))
-                .transpose()?;
-            IndexMeta::new(
-                ComponentName::new(annotation(&index.annotations, COMPONENT)?),
-                Version::new(annotation(&index.annotations, VERSION)?),
-                artifacts,
-            )
-            .map(|meta| Read::Index(meta.with(revision, repository)))
-            .map_err(|e| e.to_string())
-        }
+        IMAGE_INDEX => index::read(bytes).map(Read::Index),
         other => Err(format!("{other} is no manifest's media type")),
     }
 }
@@ -601,32 +532,13 @@ pub(super) fn meta(config: &[u8]) -> Result<ArtifactMeta, String> {
     serde_json::from_slice(config).map_err(|e| e.to_string())
 }
 
-/// The repository an index's annotation names, `owner/name` split at its
-/// first `/`; timber's words for one with no `/` or a part empty.
-fn repository(written: &str) -> Result<RepositoryName, String> {
-    match written.split_once('/') {
-        Some((owner, name)) if !owner.is_empty() && !name.is_empty() => Ok(RepositoryName {
-            owner: owner.into(),
-            name: name.into(),
-        }),
-        _ => Err(format!(
-            "its annotation {REPOSITORY} is \"{written}\", and a repository is written owner/name"
-        )),
-    }
-}
-
-fn annotation(annotations: &BTreeMap<String, String>, key: &str) -> Result<String, String> {
-    annotations
-        .get(key)
-        .cloned()
-        .ok_or_else(|| format!("it names no annotation {key}"))
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
     use serde_json::{json, Value};
-    use timber_seams::{Seam, Source};
+    use timber_seams::{
+        Artifact, ComponentName, EcosystemName, RepositoryName, Revision, Seam, Source, Version,
+    };
 
     use super::*;
 

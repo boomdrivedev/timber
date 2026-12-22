@@ -2,7 +2,7 @@
 name = "timber-verify"
 edition.workspace = true
 license.workspace = true
-description = "timber's check of a drive's export, the reading of its trusted root and the verify half of each signer it gives, for the binary and, as WebAssembly, for the page."
+description = "timber's check of a drive's export and of a channel's moves, the reading of the policy file and of the trusted root, and the verify half of each signer, for the binary and, as WebAssembly, for the page."
 
 # An rlib for timber-core and the binary, and a cdylib for wasm-bindgen to
 # make the WebAssembly module of.
@@ -14,11 +14,19 @@ doctest = false
 timber-seams = { path = "../timber-seams" }
 base64.workspace = true
 ed25519-dalek.workspace = true
+# Reads the passkey a member's certificate names: its COSE key and its
+# assertion's authenticator data.
+coset.workspace = true
+passkey-types.workspace = true
+# Reads timber's passkey extension from a member's certificate.
+x509-cert.workspace = true
 # Reads a key service signer's ECDSA P-256 signature, and verifies one for
 # sigstore-rust in the module.
 p256.workspace = true
 # Verifies an ECDSA P-384 signature for sigstore-rust in the module.
 p384.workspace = true
+# Reads each of a component's `paths` in the policy file.
+glob.workspace = true
 # Reads the moment of a check that the module is given.
 jiff.workspace = true
 # The derive of timber's store's events, which the store writes and the
@@ -40,6 +48,8 @@ sigstore-crypto.workspace = true
 sigstore-trust-root.workspace = true
 sigstore-types.workspace = true
 sigstore-verify.workspace = true
+# Reads the policy file's `[version] initial`.
+semver.workspace = true
 # Reads a host key's listing and verifies its SSH signature.
 ssh-key.workspace = true
 tlog_tiles.workspace = true
@@ -49,6 +59,9 @@ weir-instance.workspace = true
 # Reads the trusted root, and the tables of it that the policy file and the
 # bindings file share.
 toml.workspace = true
+# Reads an installation's address in the policy file, one https URL with a
+# host.
+url.workspace = true
 
 # aws-lc's backend for sigstore-rust on the machine, as the binary takes
 # it; it builds for no WebAssembly target.

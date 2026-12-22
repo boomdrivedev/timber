@@ -1854,7 +1854,7 @@ fn bound_for_each_command(text: &str) -> String {
     let checkout = host.dir.path().join("checkout");
     let asked =
         COMMANDS.map(|(command, of)| (command.to_string(), host.bind(&checkout, of).map(drop)));
-    crate::wrong::answers(asked).replace(&host.dir.path().display().to_string(), "<scratch>")
+    timber_fakes::wrong::answers(asked).replace(&host.dir.path().display().to_string(), "<scratch>")
 }
 
 /// Each case of `wrong/`, a bindings file with one kind of refusal,

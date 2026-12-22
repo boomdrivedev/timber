@@ -10,7 +10,8 @@
 //! a promotion counted only as each apply counts its move, a `ci` move
 //! made in a run on the governed branch with the version's build record
 //! and a `person` move signed by a member, each one that counts for
-//! nothing named beside the refusal.
+//! nothing named beside the refusal, one whose claim names another
+//! revision than its version's among them.
 
 use crate::common;
 use std::fs;
@@ -104,6 +105,7 @@ fn published(store: &dyn Store, name: &str, version: &str) -> Located {
         index,
         artifact: ours,
         artifacts,
+        revision: None,
     }
 }
 
@@ -205,7 +207,8 @@ fn signed(subject: &Digest, kind: ClaimKind, body: serde_json::Value, signer: &s
 
 /// A promotion about `index`, of `asker`'s kind, none where it names
 /// none, signed as `signer`: the policy's move names the publish of
-/// `index` as its cause. A layout reads its index and its kind alone.
+/// `index` as its cause. A layout reads its index, its kind and its
+/// claim's revision alone.
 fn promoted_as(index: &Digest, asker: Option<Asker>, signer: &str) -> Envelope {
     let promotion = Promotion {
         channel: timber_seams::ChannelName::new("beta"),
@@ -847,6 +850,7 @@ fn published_with_notes(store: &dyn Store) -> (Located, Artifact) {
         index,
         artifact: ours,
         artifacts,
+        revision: None,
     };
     (located, notes)
 }
@@ -987,6 +991,73 @@ fn a_members_signature_told_as_made_in_a_run_is_refused_naming_it_and_the_run() 
         "chuck signed a person's move in a run on main at p1b11s4, \
          and a CI job never signs a person's move"
     );
+}
+
+// Requirement: A move names its version's revision
+// (every-claim-names-its-revision-and-its-build)
+
+/// `pkg 1.1.0` published to `store`, its index naming `revision`, and
+/// located as a pin of it is.
+fn published_at(store: &dyn Store, revision: &str) -> Located {
+    let ours = artifact(store, meta(ECO, "pkg", "1.1.0"));
+    let index = IndexMeta::new(ComponentName::new("pkg"), Version::new("1.1.0"), vec![ours])
+        .unwrap()
+        .with(Some(Revision::new(revision)), None);
+    let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+    let at = pin("pkg", "1.1.0");
+    store
+        .name(&artifact_name(&eco(), &at.name, &at.version), &index, None)
+        .unwrap();
+    locate(store, &eco(), &at).unwrap().unwrap()
+}
+
+#[test]
+fn a_ci_promotion_whose_claim_names_another_revision_is_refused_naming_both() {
+    let fakes = Fakes::new();
+    // Built at the revision the promotion names too, so its revision alone
+    // is what counts it for nothing.
+    let located = published_at(&fakes.store, "7b0e3d9");
+    counted(&fakes.store, &located, "main");
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["main"]);
+    assert_eq!(words, another_revision("p1b11s4", "7b0e3d9"));
+}
+
+#[test]
+fn a_persons_promotion_whose_claim_names_another_revision_is_refused_naming_both() {
+    let fakes = Fakes::new();
+    let located = published_at(&fakes.store, "7b0e3d9");
+    moved_in(&fakes, &located, Asker::Person, "chuck", None);
+    let chuck = chuck_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![chuck]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["chuck"]);
+    assert_eq!(words, another_revision("p1b11s4", "7b0e3d9"));
+}
+
+/// The words an apply refuses a move with whose claim names `named` for a
+/// version at `revision`.
+fn another_revision(named: &str, revision: &str) -> String {
+    Why::MoveRevision {
+        named: Revision::new(named),
+        revision: Revision::new(revision),
+    }
+    .to_string()
+}
+
+#[test]
+fn a_promotion_whose_claim_names_the_indexs_revision_holds_the_version() {
+    let fakes = Fakes::new();
+    let located = published_at(&fakes.store, "p1b11s4");
+    counted(&fakes.store, &located, "main");
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
+
+    let fakes = Fakes::new();
+    let located = published_at(&fakes.store, "p1b11s4");
+    moved_in(&fakes, &located, Asker::Person, "chuck", None);
+    let chuck = chuck_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![chuck]);
+    assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
 }
 
 // Requirement: A promotion that counts for nothing is named beside the

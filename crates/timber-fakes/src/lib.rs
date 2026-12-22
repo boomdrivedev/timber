@@ -52,6 +52,7 @@ pub mod shared;
 pub mod signer;
 pub mod store;
 pub mod target;
+pub mod wrong;
 
 pub use build::*;
 pub use drive_store::*;

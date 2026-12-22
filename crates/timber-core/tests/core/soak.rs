@@ -4,6 +4,7 @@
 //! (a-soak-counts-the-versions-after-it,
 //! a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
 
+use timber_core::check::Chained;
 use timber_core::soak::{judged, Soak, Soaking};
 use timber_core::Reported;
 use timber_fakes::{FakeDriveStore, FakeSigner, Fakes};
@@ -197,7 +198,8 @@ fn soaked_over(
     let (reporters, version) = (reporters(), Version::new(version));
     let soak_time = SoakTime::parse(soak_time).unwrap();
     judged(
-        seams,
+        &Chained(seams.drive_store.as_ref()),
+        &seams.signers,
         &Soaking {
             installation: &installation,
             component: &component,
