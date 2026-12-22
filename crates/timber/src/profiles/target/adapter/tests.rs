@@ -20,6 +20,7 @@ use super::runs::Fill;
 use super::*;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
+use crate::profiles::target::one_store;
 
 const CHECKOUT: &str = "/work/checkout";
 const COMPONENT: &str = "web";
@@ -88,7 +89,7 @@ impl World {
             definition(text),
             Path::new(CHECKOUT),
             repository,
-            Box::new(store.clone()),
+            one_store(store.clone()),
             &Credentials::default(),
         );
         World { store, target }
@@ -159,7 +160,12 @@ pub(super) fn publish_noted(
         .unwrap()
         .with(revision.map(Revision::new), None);
     let digest = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-    Verified::new(digest, version, "web-v1.2.0")
+    Verified::new(
+        digest,
+        version,
+        "web-v1.2.0",
+        timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+    )
 }
 
 /// The reason an unreadable answer gives, and what it names.
@@ -458,7 +464,12 @@ mod group {
             self.aliases
                 .borrow_mut()
                 .insert(digest.clone(), published.index().clone());
-            Verified::new(digest.clone(), published.version().clone(), published.tag())
+            Verified::new(
+                digest.clone(),
+                published.version().clone(),
+                published.tag(),
+                timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+            )
         }
     }
 
@@ -523,7 +534,7 @@ mod group {
                 definition(text),
                 Path::new(CHECKOUT),
                 repository(),
-                Box::new(store.clone()),
+                one_store(store.clone()),
                 &Credentials::default(),
             );
             AdapterRig {
@@ -625,7 +636,7 @@ mod group {
             let opened = store.clone();
             MadeRig {
                 made: Made::new(
-                    Box::new(move || Ok(Box::new(opened.clone()) as Box<dyn Store>)),
+                    Box::new(move || Ok(one_store(opened.clone()))),
                     Path::new(CHECKOUT),
                     repository(),
                     &Credentials::default(),
@@ -768,7 +779,12 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         source: &source,
     };
     let operation = runs.begin().unwrap();
-    let version = Verified::new(index(2), Version::new("1.2.0"), "web-v1.2.0");
+    let version = Verified::new(
+        index(2),
+        Version::new("1.2.0"),
+        "web-v1.2.0",
+        Source::new(Seam::Store, timber_fakes::PROFILE),
+    );
     let applying = Applying {
         version: &version,
         files: Path::new("/tmp/the-files"),
@@ -934,7 +950,7 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
         definition(CODED),
         Path::new(CHECKOUT),
         repository(),
-        Box::new(store.clone()),
+        one_store(store.clone()),
         &credentials,
     )
     .with_code(Box::new(own.clone()));

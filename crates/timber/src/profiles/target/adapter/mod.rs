@@ -51,6 +51,7 @@ use timber_seams::{
 use crate::bindings::Credentials;
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words, FILE};
+use crate::profiles::target::Reaching;
 use code::{Applied, Code, Handed, Roles};
 use definition::{Definition, Typed};
 use runs::{Applying, Runs};
@@ -69,16 +70,20 @@ const NOTES: Words = Words {
 };
 
 /// The target over a definition: the definition, the checkout every run
-/// runs in and its repository as the binding read it from its remote, a
-/// store binding of its own, through which an apply reads the
-/// version's index and files by digest, and the host's credentials, which
-/// the binding opens none of (timber-keeps-no-credential).
+/// runs in and its repository as the binding read it from its remote,
+/// what it reads a version through, its own: the opener of the store each
+/// version's record names, through which an apply reads the version's
+/// index and files by digest, and the drive store and the bound store its
+/// code finds a version by its tag through
+/// (a-published-version-stays-where-it-was-published), and the host's
+/// credentials, which the binding opens none of
+/// (timber-keeps-no-credential).
 pub struct Adapter {
     definition: Definition,
     code: Option<Box<dyn Code>>,
     checkout: PathBuf,
     repository: SeamResult<RepositoryName>,
-    store: Box<dyn Store>,
+    reaching: Reaching,
     credentials: Credentials,
     source: Source,
     git: Tool,
@@ -89,7 +94,7 @@ impl Adapter {
         definition: Definition,
         checkout: &Path,
         repository: SeamResult<RepositoryName>,
-        store: Box<dyn Store>,
+        reaching: Reaching,
         credentials: &Credentials,
     ) -> Adapter {
         let source = Source::new(Seam::Target, definition.name.clone());
@@ -99,7 +104,7 @@ impl Adapter {
             definition,
             checkout: checkout.to_path_buf(),
             repository,
-            store,
+            reaching,
             credentials: credentials.clone(),
             source,
         }
@@ -134,7 +139,7 @@ impl Adapter {
         let handed = Handed {
             table: &table,
             installation,
-            store: self.store.as_ref(),
+            reach: self.reaching.reach(),
             repository,
             source: &self.source,
             roles: Roles::new(&operation, None),
@@ -282,14 +287,20 @@ impl Adapter {
             })
     }
 
-    /// The version's notes, which `index` names, read through the store
-    /// by digest and written to `notes.md` in `folder`, and that file;
-    /// refused naming the version and its notes where the index names
-    /// none or they are not UTF-8
+    /// The version's notes, which `index` names, read through `store`, the
+    /// version's, by digest and written to `notes.md` in `folder`, and
+    /// that file; refused naming the version and its notes where the index
+    /// names none or they are not UTF-8
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
-    fn notes(&self, index: &IndexMeta, version: &Verified, folder: &Path) -> SeamResult<PathBuf> {
+    fn notes(
+        &self,
+        store: &dyn Store,
+        index: &IndexMeta,
+        version: &Verified,
+        folder: &Path,
+    ) -> SeamResult<PathBuf> {
         let artifact = file_artifact::notes_of(index, NOTES, &self.source)?;
-        let bytes = file_artifact::bytes(self.store.as_ref(), artifact, NOTES, &self.source)?;
+        let bytes = file_artifact::bytes(store, artifact, NOTES, &self.source)?;
         if let Err(e) = std::str::from_utf8(&bytes) {
             return Err(self.refused(format!(
                 "the notes of version {} are not UTF-8, and the runs are handed them as text: {e}",
@@ -323,9 +334,9 @@ impl Adapter {
     }
 
     /// Each file artifact `index` holds, written under its name in
-    /// `files`, its bytes read through the store by digest; unreadable
-    /// naming the artifact where the store holds it not.
-    fn files(&self, index: &IndexMeta, files: &Path) -> SeamResult<()> {
+    /// `files`, its bytes read through `store`, the version's, by digest;
+    /// unreadable naming the artifact where the store holds it not.
+    fn files(&self, store: &dyn Store, index: &IndexMeta, files: &Path) -> SeamResult<()> {
         for artifact in index.artifacts() {
             if artifact.meta.ecosystem().as_str() != FILE {
                 continue;
@@ -341,7 +352,7 @@ impl Adapter {
                     file_artifact::Named(artifact, WORDS)
                 )));
             }
-            let bytes = file_artifact::bytes(self.store.as_ref(), artifact, WORDS, &self.source)?;
+            let bytes = file_artifact::bytes(store, artifact, WORDS, &self.source)?;
             fs::write(files.join(name), bytes).map_err(|e| {
                 SeamError::unreadable(
                     &self.source,
@@ -395,16 +406,17 @@ impl Target for Adapter {
         self.repository_read()?;
         let runs = self.runs(&table, installation);
         let operation = runs.begin()?;
-        let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
+        let store = self.reaching.stores.open(version.store())?;
+        let index = file_artifact::index(store.as_ref(), version, &self.source)?;
         if self.definition.at_revision {
             self.at_revision(&index, version)?;
         }
         let files = self.folder("timber-files-", "files", version)?;
-        self.files(&index, files.path())?;
+        self.files(store.as_ref(), &index, files.path())?;
         let notes = match self.definition.names(&["notes"]) {
             true => {
                 let folder = self.folder("timber-notes-", "notes", version)?;
-                let file = self.notes(&index, version, folder.path())?;
+                let file = self.notes(store.as_ref(), &index, version, folder.path())?;
                 Some((folder, file))
             }
             false => None,
@@ -422,7 +434,7 @@ impl Target for Adapter {
         let handed = Handed {
             table: &table,
             installation,
-            store: self.store.as_ref(),
+            reach: self.reaching.reach(),
             repository: self.repository.as_ref().map_err(Clone::clone)?,
             source: &self.source,
             roles: Roles::new(&operation, Some(&applying)),
@@ -451,17 +463,18 @@ impl Target for Adapter {
 /// it.
 pub const REPOSITORY: &str = "the repository's .config/timber.toml";
 
-/// A binding of the store, opened for each target made, since a store is
-/// not shared.
-pub type StoreBinder = Box<dyn Fn() -> SeamResult<Box<dyn Store>>>;
+/// A binding of what a target reads a version through, opened for each
+/// target made, since a store is not shared.
+pub type Binder = Box<dyn Fn() -> SeamResult<Reaching>>;
 
 /// The maker of targets from the repository's definitions, bound for
 /// apply: each definition the policy carries read through the one reader,
 /// and the [`Adapter`] over it, in the checkout and its repository,
-/// through a store binding of its own, with the host's credentials
-/// (timber-meets-each-system-through-an-adapter).
+/// reading each version through what `reaching` binds for it, with the
+/// host's credentials (timber-meets-each-system-through-an-adapter,
+/// a-published-version-stays-where-it-was-published).
 pub struct Made {
-    store: StoreBinder,
+    reaching: Binder,
     checkout: PathBuf,
     repository: SeamResult<RepositoryName>,
     credentials: Credentials,
@@ -469,13 +482,13 @@ pub struct Made {
 
 impl Made {
     pub fn new(
-        store: StoreBinder,
+        reaching: Binder,
         checkout: &Path,
         repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
     ) -> Made {
         Made {
-            store,
+            reaching,
             checkout: checkout.to_path_buf(),
             repository,
             credentials: credentials.clone(),
@@ -502,7 +515,7 @@ impl Adapters for Made {
             definition,
             &self.checkout,
             self.repository.clone(),
-            (self.store)()?,
+            (self.reaching)()?,
             &self.credentials,
         )))
     }

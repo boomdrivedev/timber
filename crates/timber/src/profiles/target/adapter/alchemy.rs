@@ -128,7 +128,7 @@ mod tests {
                 owner: "acme".into(),
                 name: "control-plane".into(),
             }),
-            Box::new(store.clone()),
+            crate::profiles::target::one_store(store.clone()),
             credentials,
         )
     }

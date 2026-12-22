@@ -129,7 +129,7 @@ store of a drive other than `local` syncs by the job's identity instead.
 The cloud is at `TIMBER_CLOUD`, else `https://app.timber.dev`; an address
 that is not `https`, or `http` on the loopback, refuses the command,
 naming it. For each sync token, timber asks the job's ID token with the
-cloud's origin as its audience and trades it at `/ci/v1/sync-token` for
+cloud's origin as its audience and trades it at `/ci/v2/sync-token` for
 a short-lived token of the drive's store. The job reads no `host.toml`,
 holds no host key and keeps no token: each lives in the command's memory
 alone. The job needs the `id-token: write` permission; without it, each

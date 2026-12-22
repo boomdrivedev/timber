@@ -126,7 +126,7 @@ impl Fleet {
         let nix_store = program(&bin.join("nix-store"), "#!/bin/sh\nexit 0\n");
         let store = FakeStore::new();
         let target = ClanPush::with_programs(
-            Box::new(store.clone()),
+            Box::new(timber_fakes::OneStore(store.clone())),
             &scratch.repo.path,
             Ok(repository()),
             clan,
@@ -176,7 +176,12 @@ impl Fleet {
             .put_artifact(&Manifest::Index(index))
             .unwrap()
             .digest;
-        Verified::new(index, version, format!("{COMPONENT}-v{VERSION}"))
+        Verified::new(
+            index,
+            version,
+            format!("{COMPONENT}-v{VERSION}"),
+            timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
+        )
     }
 
     /// The directory the machine keeps the marker of `srv` in.

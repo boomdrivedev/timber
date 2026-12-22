@@ -201,12 +201,7 @@ impl World {
     /// target over timber's own definition, in the checkout.
     fn apply(&self, table: Value, version: &Verified) -> SeamResult<()> {
         let store = Layout::open(self.at.join("layout")).expect("the world's layout");
-        let target = adapter_over(
-            &self.bin,
-            &self.checkout.path,
-            Box::new(store),
-            &self.credentials,
-        );
+        let target = adapter_over(&self.bin, &self.checkout.path, store, &self.credentials);
         let installation = Installation {
             name: InstallationName::new(INSTALLATION),
             channel: ChannelId::new(

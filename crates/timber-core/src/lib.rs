@@ -85,6 +85,7 @@ pub mod served;
 pub mod shared;
 pub mod soak;
 pub mod status;
+pub mod stored;
 pub mod verify;
 pub mod version;
 

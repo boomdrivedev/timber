@@ -122,13 +122,33 @@ fn judged_as_of(
     at: u64,
     acted: bool,
 ) -> SeamResult<(Judging, Count)> {
-    let seams = world.fakes.seams();
+    judged_in(
+        world,
+        &world.fakes.seams(),
+        subject,
+        required,
+        counted,
+        at,
+        acted,
+    )
+}
+
+/// [`judged_as_of`] over `seams`.
+fn judged_in(
+    world: &World,
+    seams: &timber_seams::Seams,
+    subject: &Subject,
+    required: &Required,
+    counted: &[Digest],
+    at: u64,
+    acted: bool,
+) -> SeamResult<(Judging, Count)> {
     let history = world.history();
     let head = history.head(&world.main)?;
     let at_head = Landed::check(seams.landing.as_ref(), &world.main, &head)?;
     let component = lib(world);
     check::judge(
-        &seams,
+        seams,
         &history,
         &Asked {
             branch: &world.main,
@@ -201,7 +221,7 @@ fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
     writes.extend(
         world.fakes.drive_store.calls()[before.1..]
             .iter()
-            .filter(|c| c.op != DriveStoreOp::Chain)
+            .filter(|c| !matches!(c.op, DriveStoreOp::Chain | DriveStoreOp::Published))
             .map(|c| format!("drive store {:?}", c.op)),
     );
     writes.extend(
@@ -1734,6 +1754,42 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
         ),
         Ok(()),
         "the first artifact, built in a run on main, has no build record"
+    );
+}
+
+// Requirement: A check finds the version's index by its record first
+
+#[test]
+fn a_version_is_judged_in_the_store_its_record_names_and_not_in_the_bound_one() {
+    let (world, published) = published(vec![provenance()]);
+    let (_, index) = version_of(&published);
+    let second = timber_fakes::FakeStore::named("second");
+    let mut seams = world.fakes.seams();
+    seams.store = Box::new(second.clone());
+    let before = world.fakes.store.calls().len();
+    let (judging, count) = judged_in(
+        &world,
+        &seams,
+        &named_version("0.2.0"),
+        &channel(vec![]),
+        &[],
+        timber_fakes::NOW,
+        false,
+    )
+    .unwrap();
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+    assert_eq!(&judging.index, index);
+    assert_eq!(judging.store, crate::world::store());
+    assert!(
+        second.calls().is_empty(),
+        "second was asked: {:?}",
+        second.calls()
+    );
+    assert!(
+        world.fakes.store.calls()[before..]
+            .iter()
+            .any(|c| c.op == StoreOp::ClaimsOf),
+        "the version's claims were not read in its record's store"
     );
 }
 

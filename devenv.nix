@@ -439,7 +439,7 @@ let
 in
 {
   # The system tools are this file's, pinned by devenv.lock; the application
-  # tools (moon, Rust, and the zig and cargo-zigbuild that build the Linux
+  # tools (moon, Rust, and the zig and cargo-zigbuild that build the
   # archives) are .prototools', installed by the timber:proto:install task
   # on entering the shell and activated by enterShell. The shell gives no C
   # compiler of its own for the archives: zig links them on a host and on a
@@ -526,8 +526,10 @@ in
   # read only in the Nix store: timber's store's schema is stores/timber of
   # it (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
   # cli:schema-generated and the drive store's unit tests read it, and name
-  # the variable among their inputs, whose store path changes exactly when
-  # the pinned files do (a-test-tasks-key-changes-only-with-what-its-tests-read).
+  # this file and devenv.lock, which pin it, among their inputs, never the
+  # variable: moon counts a task whose input is a variable that is set as
+  # affected by every change
+  # (a-test-tasks-key-changes-only-with-what-its-tests-read).
   env.TIMBER_PUBLISHED_SCHEMAS = "${inputs.schemas}";
 
   # The flake's checks (nix/check.sh): the pinned nix by its path, and the
@@ -551,16 +553,6 @@ in
     }
   );
 
-  # The programs verify:module runs, by their store paths, which its key
-  # names, so a test of the module replays only where it was built and
-  # replayed by these same programs
-  # (a-test-tasks-key-changes-only-with-what-its-tests-read): the
-  # wasm-bindgen CLI and wasm-opt that build the module, and the bun that
-  # holds it to the example exports.
-  env.TIMBER_VERIFY_WASM_BINDGEN = "${pkgs.wasm-bindgen-cli_0_2_127}/bin/wasm-bindgen";
-  env.TIMBER_VERIFY_WASM_OPT = "${binaryen}/bin/wasm-opt";
-  env.TIMBER_VERIFY_BUN = "${bun}/bin/bun";
-
   # The tools layer's tests run the pinned sluice, ssh-keygen, registries and
   # attic by these paths: in a moon task, moon's Rust toolchain puts cargo's
   # own bin first on PATH, where a sluice or an attic built from source may
@@ -573,19 +565,6 @@ in
   env.TIMBER_TOOLS_ATTIC = "${pkgs.attic-client}/bin/attic";
   env.TIMBER_TOOLS_ATTICD = "${pkgs.attic-server}/bin/atticd";
   env.TIMBER_TOOLS_ATTICADM = "${pkgs.attic-server}/bin/atticadm";
-  # The programs the tools layer's tests, and the timber they run, find on
-  # PATH, the shell's own, named here by their store paths for the keys of
-  # the tasks that run `end_to_end` alone (crates/timber/moon.yml), which
-  # change with a program's build and not with the rest of this file
-  # (a-test-tasks-key-changes-only-with-what-its-tests-read): git, the npm
-  # of the Node.js the npm projection's tests run, the shellcheck that
-  # lints the script of timber's own nix_cache definition, and ECR's
-  # credential helper, which the host's Docker configuration names for the
-  # ECR check. No test reads them.
-  env.TIMBER_TOOLS_GIT = "${pkgs.git}/bin/git";
-  env.TIMBER_TOOLS_NPM = "${pkgs.nodejs}/bin/npm";
-  env.TIMBER_TOOLS_SHELLCHECK = "${shellcheck}/bin/shellcheck";
-  env.TIMBER_TOOLS_ECR_HELPER = "${pkgs.amazon-ecr-credential-helper}/bin/docker-credential-ecr-login";
   # The Dash0 target's proof by hand runs this CLI, never the `dash0` on a
   # person's path, which on deneb is swancloud's wrapper.
   env.TIMBER_TOOLS_DASH0_CLI = "${dash0}/bin/dash0";
