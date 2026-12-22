@@ -6,13 +6,17 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
+use timber_core::domain::NAMESPACE;
 use timber_fakes::{SoftKey, SoftType};
+use timber_seams::domain::{KeyEvent, Ledger as _, Sshsig};
 use timber_seams::keys::Place;
+use timber_seams::Digest;
 use weir_attach::HeadWords;
 use weir_ledger::Words;
 use weir_resident::kit::cloud::{CLIENT, DOMAIN, HOST, SESSION};
@@ -22,8 +26,11 @@ use weir_resident::tasks::Tasks;
 
 use super::account::{store_id, Copy};
 use crate::commands::serve::drive_store::Leading;
-use crate::profiles::domain::open::leaf;
+use crate::profiles::domain::events::v1;
+use crate::profiles::domain::open::{leaf, open};
+use crate::profiles::domain::LocalLedger;
 use crate::profiles::drive_store::drive::open::{call_labels, Accounts, STORE};
+use crate::profiles::drive_store::drive::protocol::SOCKET;
 
 /// The account whose ledger a test writes.
 pub(crate) const ACCOUNT: &str = "acct-1";
@@ -169,19 +176,7 @@ impl Log {
     /// Appends a head of timber's store in `drive`, written by `host`, at
     /// `size`, and gives its entry.
     pub(crate) fn head_of(&mut self, drive: &str, host: &str, size: u64) -> u64 {
-        let root = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
-        self.push(
-            "v1.HeadWritten",
-            json!({
-                "store": "timber",
-                "drive": drive,
-                "host": host,
-                "size": size,
-                "root": root,
-                "checkpoint": format!("example.dev/Timber/timber_{drive}\n{size}\n{root}\n\nno key signed it\n"),
-                "at": "2026-12-14T12:00:00Z",
-            }),
-        )
+        self.push("v1.HeadWritten", head_args(drive, host, size))
     }
 }
 
@@ -299,6 +294,51 @@ impl Host {
         )
     }
 
+    /// `leading` answering on the socket of the host's state folder, from a
+    /// thread of its own.
+    pub(crate) fn serve(&self, leading: &Arc<Leading>) {
+        answering(self.state.path(), leading);
+    }
+
+    /// The host's own domain made, its owner's key `key`: its digest.
+    pub(crate) fn makes_domain(&self, key: &SoftKey) -> Digest {
+        let at = "2026-12-14T09:00:00Z";
+        let made = timber_core::domain::domain_made(&key.line(), at);
+        LocalLedger::at(self.state.path())
+            .append(
+                None,
+                &KeyEvent::First {
+                    key: key.line(),
+                    signature: Sshsig::new(key.sign(NAMESPACE, &made).unwrap()),
+                    at: at.into(),
+                },
+            )
+            .unwrap()
+            .leaf
+    }
+
+    /// The head of timber's store in `drive` at `size` written into the
+    /// host's own ledger, as the host that keeps the store writes it: its
+    /// entry.
+    pub(crate) fn writes_head(&self, drive: &str, size: u64) -> u64 {
+        let args = head_args(drive, HOST, size);
+        let event: v1::HeadWritten = serde_json::from_value(args).unwrap();
+        self.runtime.block_on(async {
+            let tasks = Tasks::new();
+            let store = open(
+                self.state.path(),
+                tasks.tracker(),
+                tasks.token().child_token(),
+            )
+            .await
+            .unwrap();
+            store.commit(vec![event.into()]).await.unwrap();
+            store.shut().await.unwrap();
+        });
+        let held = LocalLedger::at(self.state.path()).entries().unwrap();
+        held.len() as u64
+    }
+
     /// Whether the state folder holds a copy of `account`'s ledger.
     pub(crate) fn holds_copy(&self, account: &str) -> bool {
         self.state
@@ -314,4 +354,32 @@ pub(crate) fn write_to(cloud: &Cloud, events: &[(&'static str, Value)]) {
     for (name, args) in events {
         cloud.write(name, args.clone());
     }
+}
+
+/// The arguments of the head of timber's store in `drive` at `size`, as
+/// `host` writes it.
+fn head_args(drive: &str, host: &str, size: u64) -> Value {
+    let root = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    json!({
+        "store": "timber",
+        "drive": drive,
+        "host": host,
+        "size": size,
+        "root": root,
+        "checkpoint": format!("example.dev/Timber/timber_{drive}\n{size}\n{root}\n\nno key signed it\n"),
+        "at": "2026-12-14T12:00:00Z",
+    })
+}
+
+/// `leading` answering on the socket of the state folder `state`, from a
+/// thread of its own.
+pub(crate) fn answering(state: &Path, leading: &Arc<Leading>) {
+    let listener = UnixListener::bind(state.join(SOCKET)).unwrap();
+    let leading = Arc::clone(leading);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let leading = Arc::clone(&leading);
+            std::thread::spawn(move || leading.serve(stream));
+        }
+    });
 }

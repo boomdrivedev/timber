@@ -5,9 +5,9 @@
 //! ledger answers unreadable naming `ledger_local`. The serving process
 //! does not lead it.
 
-use std::cell::RefCell;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
@@ -64,11 +64,12 @@ impl Drop for Opened {
 
 /// The ledger of the host's local trust domain, the store `ledger_local`
 /// of timber's state folder, opened at its first operation and held
-/// until it is dropped.
+/// until it and each of its clones, which share the store, is dropped.
+#[derive(Clone)]
 pub struct LocalLedger {
     state: PathBuf,
     wait: Duration,
-    opened: RefCell<Option<Opened>>,
+    opened: Arc<Mutex<Option<Opened>>>,
 }
 
 impl LocalLedger {
@@ -77,7 +78,7 @@ impl LocalLedger {
         LocalLedger {
             state: state.to_path_buf(),
             wait: WAIT,
-            opened: RefCell::new(None),
+            opened: Arc::default(),
         }
     }
 
@@ -164,9 +165,27 @@ impl LocalLedger {
         }
     }
 
+    fn opened(&self) -> MutexGuard<'_, Option<Opened>> {
+        self.opened.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Every entry the ledger holds, as [`Ledger::entries`] answers them,
+    /// the store let go again where no operation held it before: a check
+    /// that reads the ledger keeps no other command from it. None where the
+    /// host has no such store, which it does not make.
+    pub fn entries_once(&self) -> SeamResult<Option<Vec<Entry>>> {
+        if let Some(opened) = self.opened().as_ref() {
+            return Self::read(opened).map(Some);
+        }
+        if !self.folder().exists() {
+            return Ok(None);
+        }
+        Self::read(&self.open()?).map(Some)
+    }
+
     /// `act` over the store, opened at the first operation and held after.
     fn with_store<T>(&self, act: impl FnOnce(&Opened) -> SeamResult<T>) -> SeamResult<T> {
-        let mut opened = self.opened.borrow_mut();
+        let mut opened = self.opened();
         if opened.is_none() {
             *opened = Some(self.open()?);
         }

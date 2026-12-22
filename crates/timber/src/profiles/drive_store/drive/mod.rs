@@ -10,6 +10,7 @@
 // store writes it with. cli:schema-generated checks it byte for byte.
 pub use timber_verify::events;
 pub mod alone;
+pub mod asking;
 pub mod client;
 #[cfg(test)]
 mod cloud;

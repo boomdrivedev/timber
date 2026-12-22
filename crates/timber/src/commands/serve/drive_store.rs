@@ -36,7 +36,7 @@ use crate::profiles::drive_store::drive::protocol::{
     answer, Answer, Ask, AskKeys, Asked, AskedKeys, Hello, Line,
 };
 use crate::profiles::keys::account::{self, Copy};
-use crate::profiles::keys::unheld;
+use crate::profiles::keys::of_no_account;
 
 /// How long the serving process waits for a store a command holds alone
 /// before it answers that store unreadable.
@@ -197,7 +197,7 @@ impl Leading {
     /// of, naming those it holds.
     fn holding(&self, reads: &mut Reads, drive: &DriveId, domain: &Digest) -> SeamResult<String> {
         let Some(accounts) = &self.accounts else {
-            return Err(unheld(domain, "this host keeps no accounts folder"));
+            return Err(of_no_account(domain, &[], &[]));
         };
         let attaching = accounts.attaching(drive);
         let mut held = Vec::new();
@@ -223,16 +223,7 @@ impl Leading {
         if let Some(why) = unread {
             return Err(why);
         }
-        let mut why = if held.is_empty() {
-            "this host holds no copy of it: no host.toml attaches it to an account".to_string()
-        } else {
-            format!("this host holds no copy of it: {}", held.join(", "))
-        };
-        for host_toml in &attaching.unread {
-            why.push_str("; ");
-            why.push_str(host_toml);
-        }
-        Err(unheld(domain, why))
+        Err(of_no_account(domain, &held, &attaching.unread))
     }
 
     /// `asked` answered from the one read of the domain's ledger among a

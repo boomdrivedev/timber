@@ -18,8 +18,6 @@
 //! (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
 
 use std::cell::RefCell;
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,20 +34,17 @@ use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenError};
 
 use super::alone::Alone;
+use super::asking::Asking;
 use super::job::{self, JobSync, Wait};
 use super::live::{Keeping, Reading};
 use super::open::{self, Accounts, SyncBy};
-use super::protocol::{Answer, Ask, Asked, Hello, SOCKET};
+use super::protocol::{Ask, Asked};
 
 /// How long a command waits for a store another command holds alone.
 pub const WAIT: Duration = Duration::from_secs(30);
 
 /// How long a command waits between two looks at a held store.
 const LOOK_EVERY: Duration = Duration::from_millis(25);
-
-/// How long a command that started the serving process waits for it to
-/// answer on its socket.
-const STARTING: Duration = Duration::from_secs(5);
 
 /// What starts the host's serving process and returns once it is
 /// started: the binary's `timber serve`, detached, for a command.
@@ -101,7 +96,11 @@ pub struct Client {
     syncing: Duration,
     way: Arc<Mutex<Option<Way>>>,
     reached: Arc<AtomicBool>,
+    also: Option<LetGo>,
 }
+
+/// What a command lets go of beside its store, run at each let go.
+pub type LetGo = Arc<dyn Fn() + Send + Sync>;
 
 impl Clone for Client {
     fn clone(&self) -> Client {
@@ -117,6 +116,7 @@ impl Clone for Client {
             syncing: self.syncing,
             way: self.way.clone(),
             reached: self.reached.clone(),
+            also: self.also.clone(),
         }
     }
 }
@@ -126,12 +126,6 @@ impl Clone for Client {
 enum Way {
     Asking(Asking),
     Alone(Box<Alone>),
-}
-
-/// A connection to the serving process on its socket, past its `hello`.
-struct Asking {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
 }
 
 impl Client {
@@ -188,6 +182,7 @@ impl Client {
             syncing: job::WAIT,
             way: Arc::new(Mutex::new(None)),
             reached: Arc::new(AtomicBool::new(false)),
+            also: None,
         }
     }
 
@@ -210,6 +205,14 @@ impl Client {
     /// The client waiting `wait` for a held store, in place of [`WAIT`].
     pub fn waiting(mut self, wait: Duration) -> Client {
         self.wait = wait;
+        self
+    }
+
+    /// The client that lets go with `also` whenever it lets its store go,
+    /// as the command's reads of the ledgers go, so an act after a wait on
+    /// a person reads them again.
+    pub fn letting_go(mut self, also: LetGo) -> Client {
+        self.also = Some(also);
         self
     }
 
@@ -247,34 +250,11 @@ impl Client {
         )
     }
 
-    fn socket(&self) -> PathBuf {
-        self.state.join(SOCKET)
-    }
-
     /// The serving process on its socket, past its `hello`: none where
     /// nothing answers there; unreadable where what answers speaks another
     /// protocol.
     fn connect(&self) -> SeamResult<Option<Asking>> {
-        let Ok(stream) = UnixStream::connect(self.socket()) else {
-            return Ok(None);
-        };
-        let unread = |said: String| {
-            SeamError::unreadable(
-                &self.source(),
-                format!("the serving process on {}", self.socket().display()),
-                Some(said),
-            )
-        };
-        let writer = stream.try_clone().map_err(|e| unread(e.to_string()))?;
-        let mut reader = BufReader::new(stream);
-        let mut hello = String::new();
-        reader
-            .read_line(&mut hello)
-            .map_err(|e| unread(e.to_string()))?;
-        match serde_json::from_str::<Hello>(&hello) {
-            Ok(said) if said == Hello::ours() => Ok(Some(Asking { reader, writer })),
-            _ => Err(unread(format!("it said {:?}", hello.trim_end()))),
-        }
+        Asking::connect(&self.state, &self.source())
     }
 
     /// The store opened alone, waiting up to the client's wait while
@@ -321,28 +301,6 @@ impl Client {
                     ))
                 }
             }
-        }
-    }
-
-    /// The serving process started, and its socket once it answers.
-    fn started(&self) -> SeamResult<Way> {
-        (self.start)()?;
-        let until = Instant::now() + STARTING;
-        loop {
-            if let Some(asking) = self.connect()? {
-                return Ok(Way::Asking(asking));
-            }
-            if Instant::now() >= until {
-                return Err(SeamError::unreadable(
-                    &self.source(),
-                    format!("the serving process on {}", self.socket().display()),
-                    Some(format!(
-                        "it was started and did not answer in {} seconds",
-                        STARTING.as_secs()
-                    )),
-                ));
-            }
-            std::thread::sleep(LOOK_EVERY);
         }
     }
 
@@ -403,7 +361,9 @@ impl Client {
         if way.is_none() {
             *way = Some(match self.connect()? {
                 Some(asking) => Way::Asking(asking),
-                None if writes && self.synced => self.started()?,
+                None if writes && self.synced => {
+                    Way::Asking(Asking::started(&self.state, &self.source(), &self.start)?)
+                }
                 None => self.alone()?,
             });
         }
@@ -429,31 +389,12 @@ impl Client {
                 }
                 Ok(serde_json::from_value(answer).expect("the drive store's answer reads back"))
             }
-            Way::Asking(asking) => {
-                let unread = |said: String| {
-                    SeamError::unreadable(
-                        &self.source(),
-                        format!("the serving process on {}", self.socket().display()),
-                        Some(said),
-                    )
-                };
-                let asked = Asked {
-                    drive: self.drive.as_str().to_string(),
-                    repository: self.repository.clone()?,
-                    roots: self.roots.borrow().clone(),
-                    ask,
-                };
-                let line = serde_json::to_string(&asked).expect("an ask is plain data");
-                writeln!(asking.writer, "{line}").map_err(|e| unread(e.to_string()))?;
-                let mut answer = String::new();
-                asking
-                    .reader
-                    .read_line(&mut answer)
-                    .map_err(|e| unread(e.to_string()))?;
-                let answer: Answer =
-                    serde_json::from_str(&answer).map_err(|e| unread(format!("{e}: {answer}")))?;
-                serde_json::from_value(answer.answer?).map_err(|e| unread(e.to_string()))
-            }
+            Way::Asking(asking) => asking.ask(&Asked {
+                drive: self.drive.as_str().to_string(),
+                repository: self.repository.clone()?,
+                roots: self.roots.borrow().clone(),
+                ask,
+            }),
         }
     }
 
@@ -575,6 +516,9 @@ impl DriveStore for Client {
     fn let_go(&self) {
         if self.job.is_none() {
             *self.way.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            if let Some(also) = &self.also {
+                also();
+            }
         }
     }
 }
@@ -601,6 +545,7 @@ mod tests {
     use crate::profiles::drive_store::drive::conformance::nth;
     use crate::profiles::drive_store::drive::job::stand_ins::{self, standing_in, token_endpoint};
     use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
+    use crate::profiles::drive_store::drive::protocol::SOCKET;
     use crate::profiles::loopback::Loopback;
     use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
