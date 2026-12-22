@@ -1484,9 +1484,9 @@ wrote .github/workflows/timber.yml: from the policy at main's landed head, 3f2a9
   cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive
 ```
 
-For each installation it names, timber's setup makes a GitHub {/* boom: allow environment */}
-environment of the installation's name, and copies each credential the {/* boom: allow environment */}
-command names for it into that set's one secret, `TIMBER_CREDENTIALS`,
+For each installation it names, a person puts each credential the
+command names for it into the one secret `TIMBER_CREDENTIALS` of the
+GitHub environment of the installation's name, {/* boom: allow environment */}
 a line `<name>=<value>` each. The step takes that secret as its one
 `credentials` input, and the file holds no line for any one credential
 but a GitHub release's. A `github_release` target releases in the
@@ -1510,6 +1510,92 @@ refused, naming each, and the file is not written.
 says so. A file that differs is left, naming its first line that
 differs, what it holds and what timber writes there;
 `timber init actions --force` writes timber's file in its place.
+
+### Each installation's vault
+
+`timber init`, with no subcommand, sets up each installation of the
+policy at `main`'s landed head, and does for each only what is missing,
+so it is run again after any change of the policy. For an installation
+whose target names a credential, each one its key, it does four things:
+
+1. It makes the installation's 1Password vault, named
+   `<owner>.<name>.<component>.<installation>`, with `_` for the
+   component of an installation of none.
+2. It names each key that the vault lacks, and at a terminal asks for
+   its value, which is not shown, and stores it in the vault through
+   [SecretSpec](https://secretspec.dev).
+3. It makes a service account that reads that vault alone.
+4. It puts the account's token where the installation's deploy runs. It
+   prints no token and keeps none.
+
+export const timberInit = [
+  "$ timber init --drive d1",
+  "from the policy at main's landed head, 3f2a9c1…",
+  "control-plane/production runs in github-actions: its vault acme.shop.control-plane.production is made and holds 1 of 2 keys, its token was put in the GitHub environment production", // boom: allow environment
+  "docs/live is run by the kind timber/apply: its vault acme.shop.docs.live is there and holds 1 of 1 key, its token is there, in this host's weir store",
+  "WORKOS_API_KEY for control-plane/production is missing",
+  "the repository's TIMBER_DRIVE is set to d1",
+].join("\n");
+
+<Code code={timberInit} lang="console" wrap />
+
+It exits 0 once nothing is missing, 1 where a key is missing or a part is
+refused, 3 where a part cannot be read, and 4 where one is absent.
+`--json` asks nothing and prints the same as one JSON document, for an
+agent that runs it first and leaves the keys to a person.
+
+**An apply does not read the vault yet.** Until timber's apply gets its
+credentials through SecretSpec, it reads them as it did: a job from the
+secret `TIMBER_CREDENTIALS`, and a host from the files that
+`[credentials]` names.
+
+**The sign-ins it needs.** 1Password's `op`, signed in as a person who may
+make vaults and service accounts, with `OP_ACCOUNT` naming the account
+where they have several; and GitHub's `gh`, signed in with administration
+of the repository. With `OP_SERVICE_ACCOUNT_TOKEN` set it refuses, since
+a service account can make no account.
+
+**A deploy on GitHub.** For `runs = { ci = "github-actions" }`, the place
+is the repository's GitHub environment of the installation's name. It {/* boom: allow environment */}
+admits the default branch alone, and holds the token as its one secret,
+`OP_SERVICE_ACCOUNT_TOKEN`, the vault's address in the variable
+`SECRETSPEC_PROVIDER`, and timber's mark, the variable
+`TIMBER_INSTALLATION`. An installation whose target names no key, or only
+the job's own token, has one with its mark and no secret. The reviewers
+and the wait that a person sets there stay. One whose installation the
+policy no longer runs there is removed, and its vault is left. Where the
+repository has no variable `TIMBER_DRIVE`, the command sets it to the
+drive of `--drive`.
+
+**A deploy that a host runs.** For any other `runs` but a CI service, run
+the command on the host that applies the installation. The place is weir's
+store there, the macOS keychain or a Linux user's `systemd-creds`, and an
+entry of SecretSpec's own file, `~/.config/secretspec/config.toml`, names
+the vault. Where Nix makes that file it is a link, which timber does not
+write: the command refuses with the line to add under
+`[defaults.providers]`, and makes the account once the file holds it:
+
+```toml
+"acme.shop.docs.live" = "onepassword+token://acme.shop.docs.live"
+```
+
+**What it refuses.** Each is one installation's answer, and the others are
+set up:
+
+- A GitHub environment of the installation's name without timber's mark, {/* boom: allow environment */}
+  which it never changes: delete it, or set its `TIMBER_INSTALLATION`.
+- A secret beside the token, which it names and leaves for a person to
+  delete.
+- A credential whose name is not letters, digits and `_`, such as
+  `cloudflare-sites`, or a component whose name holds a dot.
+- An item for a key in the vault that holds no value: delete the item.
+- Another CI service, where timber knows no place for the token. Its vault
+  is made and its keys asked for.
+
+A token that still stands is never replaced. To put a new one, delete the
+secret on GitHub, or the vault's entry in SecretSpec's file, and run the
+command again; and delete the old service account in 1Password, whose
+name is the vault's and then `github` or the host's.
 
 ### The publish workflow
 
