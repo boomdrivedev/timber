@@ -63,6 +63,29 @@ github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 github = { workflow = ".github/workflows/sluice.yml" }
 signer = "forge"
 runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
+# The pool's machines take their tools from .prototools by proto, and
+# install no Nix, since no check the pool runs builds a Nix package
+# (a-pool-names-the-setup-of-its-machines,
+# nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
+setup = "proto"
+
+# Where each check may run (a-policy-lists-where-a-check-may-run), as the
+# person ruled on 2026-12-20, through design: "Cheap on the host; Linux
+# and heavy tests on GitHub's pool". The static and fast layers run on
+# the hosts. The archives, the gate's Linux checks and its binary tier,
+# run on the pool, the macOS one on its Mac. The flake's checks stay on
+# the hosts, where Nix is, since the pool's machines install none
+# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
+# The end-to-end tier, check-tools, which no gate requires, stays on the
+# hosts too: it runs the tools devenv.nix pins and the host's Nix, which
+# the pool's proto setup does not give.
+[place]
+"#check-static" = ["hosts"]
+"#check-fast" = ["hosts"]
+"#check-tools" = ["hosts"]
+"cli:dist-*" = ["forge"]
+"site:release" = ["forge"]
+"nix:*" = ["hosts"]
 
 # A bolt's gate requires check-static and check-fast, and every output
 # task main's gate requires, each archive's and the site's, each on the
@@ -71,10 +94,11 @@ runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm
 # (a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787,
 # each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
 # It counts the runs deneb signs and the pool's, as main does. Both layers
-# run on deneb: the bolt names macos-arm64, which the pool has no runner
-# for (its Mac is pool-macos-arm64), so the pool takes only the output
-# tasks, each on its own system. The pool's jobs carry none of the lint
-# tools the shell gives, and no pool's setup installs Nix
+# run on deneb: [place] keeps them on the hosts, and the bolt names
+# macos-arm64, which the pool has no runner for (its Mac is
+# pool-macos-arm64), so the pool takes only the output tasks, each on its
+# own system. The pool's jobs carry none of the lint tools the shell
+# gives, and the pool's setup, proto, installs no Nix
 # (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d).
 [branches."bolt/*"]
 required = [
@@ -107,11 +131,9 @@ trust = ["sessions", "forge"]
 # linux-x64, whose verdicts of them timber's publish takes. nix:build
 # builds the flake's default package and holds its binary to the commit,
 # on deneb: main's system is macos-arm64, which the pool has no runner for
-# (its Mac is pool-macos-arm64), so the check stays on the hosts, where
-# Nix is. [place] would say so by name, `"nix:build" = ["hosts"]`
-# (a-policy-lists-where-a-check-may-run), and deneb's sluice 0.133.0
-# refuses the table; it is written once deneb's sluice reads it. The
-# flake's Linux build comes with timber's nix_cache installation.
+# (its Mac is pool-macos-arm64), and [place] keeps every nix: task on the
+# hosts, where Nix is. The flake's Linux build comes with timber's
+# nix_cache installation.
 [branches.main]
 required = [
   "#check-static",
