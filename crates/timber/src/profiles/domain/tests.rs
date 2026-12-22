@@ -92,6 +92,12 @@ fn input(name: &str, args: Value) -> EventInput {
         "v2.MachineKeyRegistered" => EventInput::from(
             serde_json::from_value::<events::v2::MachineKeyRegistered>(args).unwrap(),
         ),
+        super::map::HEAD => {
+            EventInput::from(serde_json::from_value::<events::v1::HeadWritten>(args).unwrap())
+        }
+        "v1.HourlyHeadWritten" => {
+            EventInput::from(serde_json::from_value::<events::v1::HourlyHeadWritten>(args).unwrap())
+        }
         other => panic!("no test commits {other}"),
     }
 }
@@ -476,6 +482,55 @@ fn an_event_the_profile_does_not_map_is_read_by_its_name() {
             entries[1].event,
             KeyEvent::Unmapped {
                 name: "v2.MachineKeyRegistered".into()
+            }
+        );
+    });
+}
+
+/// A store's head reads back by its store, its drive and its size at its
+/// entry, the hourly one that a store's object writes stays an event the
+/// profile does not map, and the profile writes no head
+/// (domain-ledger: The local ledger's heads of a store are read).
+#[test]
+fn a_stores_head_reads_back_at_its_entry_and_the_hourly_one_is_not_mapped() {
+    const HOURLY: &str = "v1.HourlyHeadWritten";
+    let mut head = example(super::map::HEAD, 0);
+    head["store"] = "timber".into();
+    head["drive"] = "local".into();
+    head["size"] = 5.into();
+    let read = KeyEvent::StoreHead {
+        store: "timber".into(),
+        drive: "local".into(),
+        size: 5,
+    };
+    assert!(super::map::published(&read, None)
+        .unwrap_err()
+        .contains("the head of the store timber of the drive local"));
+    kit::run(Setup::default(), |kit| async move {
+        let tasks = kit.tasks();
+        let store = open::open(kit.state(), tasks.tracker(), tasks.token().child_token())
+            .await
+            .unwrap();
+        store
+            .commit(vec![
+                input(FIRST, example(FIRST, 0)),
+                input(super::map::HEAD, head),
+                input(HOURLY, example(HOURLY, 0)),
+            ])
+            .await
+            .unwrap();
+        store.shut().await.unwrap();
+        drop(store);
+        let state = kit.state().to_path_buf();
+        let entries = tokio::task::spawn_blocking(move || LocalLedger::at(&state).entries())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((entries[1].number, &entries[1].event), (2, &read));
+        assert_eq!(
+            entries[2].event,
+            KeyEvent::Unmapped {
+                name: HOURLY.into()
             }
         );
     });

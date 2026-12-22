@@ -4,9 +4,11 @@
 //! (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
 //! a-key-event-counts-only-with-its-domains-proof).
 
+use proptest::strategy::Strategy as _;
 use timber_core::domain::{self, check, holds, owner_registered, read, Domain, NAMESPACE};
 use timber_fakes::{FakeDomainLedger, SoftKey, SoftType};
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
+use timber_seams::keys::{Holder, Place, Standing};
 use timber_seams::{Digest, Seam, SeamError};
 
 const AT: &str = "2026-12-13T09:00:00Z";
@@ -1814,4 +1816,245 @@ fn the_entries_of_a_new_domain_hold_public_keys_and_signatures_alone() {
         files,
         [PathBuf::from("a"), PathBuf::from("a"), PathBuf::from("b")]
     );
+}
+
+// Requirement: The local ledger's heads of a store are read
+// (domain-ledger), and how an act stands (act-standing)
+
+/// A head of timber's store in the drive `local` at `size`.
+fn store_head(size: u64) -> KeyEvent {
+    KeyEvent::StoreHead {
+        store: "timber".into(),
+        drive: "local".into(),
+        size,
+    }
+}
+
+/// The event `number` of timber's store in the drive `local`.
+fn act(number: u64) -> Place {
+    Place {
+        store: "timber".into(),
+        drive: "local".into(),
+        host: "local".into(),
+        number,
+    }
+}
+
+/// A ledger whose owner holds [`ed`]'s 1 at entry 1 and [`ecdsa`]'s 2 at
+/// entry 2, with the heads of `sizes` before the first key's revocation,
+/// signed by the second.
+fn revoked_after(sizes: &[u64]) -> (FakeDomainLedger, Entry) {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(later(&one, &ecdsa(2), &ed(1)));
+    let mut last = two.clone();
+    for size in sizes {
+        last = ledger.holds(store_head(*size));
+    }
+    ledger.holds(owner_gone(
+        &one,
+        &ed(1).line(),
+        &two.leaf,
+        &last.head(),
+        &ecdsa(2),
+    ));
+    (ledger, one)
+}
+
+/// How the act numbered `number` that `key` signed as the owner stands.
+fn stands(domain: &Domain, key: &SoftKey, number: u64) -> Standing {
+    domain.standing(&key.line(), &domain.owner, Some(&act(number)))
+}
+
+/// domain-ledger: A head beside key events; act-standing: The head entered
+/// before the revocation, The head entered after the revocation, and A
+/// claim that names an earlier time, since no time is asked at all.
+#[test]
+fn an_act_counts_for_good_where_a_head_that_holds_it_comes_before_its_keys_revocation() {
+    let (ledger, _) = revoked_after(&[5]);
+    ledger.holds(store_head(9));
+    let domain = domain_of(&ledger);
+    assert_eq!(stands(&domain, &ed(1), 5), Standing::ForGood { entry: 3 });
+    assert_eq!(stands(&domain, &ed(1), 6), Standing::Revoked { entry: 4 });
+    assert_eq!(
+        stands(&domain, &ecdsa(2), 6),
+        Standing::ForGood { entry: 5 }
+    );
+    assert_eq!(
+        stands(&domain, &ed(1), 10),
+        Standing::Revoked { entry: 4 },
+        "no head holds the act, and its key is revoked"
+    );
+}
+
+/// act-standing: A move just recorded, A key revoked while the act waits
+/// and A move that waits to sync, whose act has no place.
+#[test]
+fn an_act_no_head_holds_waits_while_its_key_stands() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let two = ledger.holds(later(&one, &ecdsa(2), &ed(1)));
+    let three = ledger.holds(store_head(40));
+    let domain = domain_of(&ledger);
+    let no_place = |domain: &Domain| domain.standing(&ed(1).line(), &domain.owner, None);
+    assert_eq!(stands(&domain, &ed(1), 41), Standing::Waits);
+    assert_eq!(no_place(&domain), Standing::Waits);
+    ledger.holds(owner_gone(
+        &one,
+        &ed(1).line(),
+        &two.leaf,
+        &three.head(),
+        &ecdsa(2),
+    ));
+    ledger.holds(store_head(41));
+    let domain = domain_of(&ledger);
+    assert_eq!(stands(&domain, &ed(1), 41), Standing::Revoked { entry: 4 });
+    assert_eq!(no_place(&domain), Standing::Revoked { entry: 4 });
+}
+
+/// act-standing: A key registered after the act's head; and a key never
+/// registered, one held for another principal, and a head of another store
+/// or drive.
+#[test]
+fn an_act_whose_key_the_ledger_did_not_hold_there_counts_for_nothing() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&ed(1)));
+    let head = ledger.holds(store_head(7));
+    ledger.holds(later_by(
+        &one,
+        &one.leaf,
+        &head.head(),
+        &ecdsa(2),
+        &ed(1),
+        &ecdsa(2),
+    ));
+    let domain = domain_of(&ledger);
+    assert_eq!(stands(&domain, &ecdsa(2), 7), Standing::NeverHeld);
+    assert_eq!(stands(&domain, &ecdsa(2), 8), Standing::Waits);
+    assert_eq!(stands(&domain, &ed(3), 7), Standing::NeverHeld);
+    let another = Digest::of(b"another principal");
+    assert_eq!(
+        domain.standing(&ed(1).line(), &another, Some(&act(7))),
+        Standing::NeverHeld
+    );
+    for other in [
+        Place {
+            store: "flume".into(),
+            ..act(7)
+        },
+        Place {
+            drive: "d1".into(),
+            ..act(7)
+        },
+    ] {
+        assert_eq!(
+            domain.standing(&ed(1).line(), &domain.owner, Some(&other)),
+            Standing::Waits,
+            "{other}"
+        );
+    }
+}
+
+/// domain-ledger: Keys unchanged; and who holds each key.
+#[test]
+fn a_stores_head_between_two_key_events_changes_no_key() {
+    let (with, one) = revoked_after(&[5]);
+    let (without, _) = revoked_after(&[]);
+    let (with, without) = (domain_of(&with), domain_of(&without));
+    assert_eq!(with.uncounted, []);
+    assert_eq!(with.keys.len(), without.keys.len());
+    let lines = |domain: &Domain| -> Vec<(KeyLine, bool)> {
+        domain.principals[0]
+            .keys
+            .iter()
+            .map(|held| (held.key.clone(), held.stands()))
+            .collect()
+    };
+    assert_eq!(lines(&with), lines(&without));
+    assert_eq!(
+        serde_json::to_value(&with).unwrap().get("heads"),
+        None,
+        "the domain's JSON names a store's head"
+    );
+    assert_eq!(
+        with.holder(&ed(1).line()),
+        Holder::Held {
+            principal: one.leaf.clone(),
+            registered: 1,
+            revoked: Some(4),
+        }
+    );
+    assert_eq!(with.holder(&ed(3).line()), Holder::Never);
+}
+
+/// What a random ledger takes next.
+#[derive(Clone, Copy, Debug)]
+enum Next {
+    Head(u64),
+    Machine(u8),
+    Gone(u8),
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
+
+    /// An act that counts for good under a ledger counts for good, at the
+    /// same entry, under each longer one, whatever heads, registrations
+    /// and revocations follow.
+    #[test]
+    fn an_act_that_counts_for_good_does_under_each_longer_ledger(
+        nexts in proptest::collection::vec(
+            proptest::prop_oneof![
+                (1..8u64).prop_map(Next::Head),
+                (10..13u8).prop_map(Next::Machine),
+                (10..13u8).prop_map(Next::Gone),
+            ],
+            1..12,
+        ),
+    ) {
+        let ledger = FakeDomainLedger::new();
+        let one = ledger.holds(first(&ed(1)));
+        for next in nexts {
+            let held = domain_of(&ledger);
+            let machine = held.machine("deneb").map(|m| m.last_key_event.clone());
+            match (next, &machine) {
+                (Next::Head(size), _) => {
+                    ledger.holds(store_head(size));
+                }
+                (Next::Machine(seed), previous) => {
+                    ledger.holds(machine_by(
+                        &one, "deneb", &plain(seed).line(), None, previous.as_ref(), &held.head,
+                        &ed(1),
+                    ));
+                }
+                (Next::Gone(seed), Some(previous)) => {
+                    ledger.holds(machine_gone(
+                        &one, "deneb", &plain(seed).line(), previous, &held.head, &ed(1),
+                    ));
+                }
+                (Next::Gone(_), None) => {}
+            }
+        }
+        let entries = ledger.held();
+        let domains: Vec<Domain> = (1..=entries.len())
+            .map(|n| read(&entries[..n]).unwrap().unwrap())
+            .collect();
+        let last = domains.last().unwrap();
+        let Some(machine) = last.machine("deneb") else {
+            return Ok(());
+        };
+        for held in &machine.keys {
+            for number in 1..8 {
+                let mut settled = None;
+                for domain in &domains {
+                    let stands = domain.standing(&held.key, &machine.id, Some(&act(number)));
+                    if let Some(before) = settled {
+                        proptest::prop_assert_eq!(stands, before);
+                    } else if matches!(stands, Standing::ForGood { .. }) {
+                        settled = Some(stands);
+                    }
+                }
+            }
+        }
+    }
 }

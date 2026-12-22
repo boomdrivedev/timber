@@ -86,7 +86,9 @@ impl fmt::Display for Principal {
 /// a machine's key registered or revoked, the machine by its name, after
 /// the machine's previous key event, none for its first registration, and
 /// the head read, signed by the owner whose id `by` is, a KMS key with
-/// its ARN (only-an-owner-adds-or-revokes-a-machines-key). An event of
+/// its ARN (only-an-owner-adds-or-revokes-a-machines-key). A store's
+/// signed head, by the store, its drive and its size, is no key event and
+/// changes no key (each-store-writes-its-signed-head-into-the-ledger). An event of
 /// the published set that the profile does not map is answered by its
 /// name, and counts for nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,14 +135,19 @@ pub enum KeyEvent {
         signature: Sshsig,
         at: String,
     },
+    StoreHead {
+        store: String,
+        drive: String,
+        size: u64,
+    },
     Unmapped {
         name: String,
     },
 }
 
 impl KeyEvent {
-    /// The key the event registers or revokes; none for an event not
-    /// mapped.
+    /// The key the event registers or revokes; none for a store's head and
+    /// an event not mapped.
     pub fn key(&self) -> Option<&KeyLine> {
         match self {
             KeyEvent::First { key, .. }
@@ -148,7 +155,7 @@ impl KeyEvent {
             | KeyEvent::Revoked { key, .. }
             | KeyEvent::MachineRegistered { key, .. }
             | KeyEvent::MachineRevoked { key, .. } => Some(key),
-            KeyEvent::Unmapped { .. } => None,
+            KeyEvent::StoreHead { .. } | KeyEvent::Unmapped { .. } => None,
         }
     }
 }

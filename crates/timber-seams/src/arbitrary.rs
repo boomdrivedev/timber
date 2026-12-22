@@ -1247,6 +1247,8 @@ pub(crate) fn key_event() -> impl Strategy<Value = domain::KeyEvent> {
                     at,
                 }
             }),
+        (word(), word(), 1..1_000u64)
+            .prop_map(|(store, drive, size)| domain::KeyEvent::StoreHead { store, drive, size }),
         word().prop_map(|name| domain::KeyEvent::Unmapped { name }),
     ]
 }

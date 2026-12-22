@@ -41,12 +41,19 @@
 //! held, for any principal, is never registered again, and no rule
 //! refuses a revocation for the owner keys it leaves
 //! (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
+//!
+//! The ledger holds each store's signed heads beside the key events, which
+//! change no key. [`Domain::standing`] orders an act, by the first head
+//! that holds it, against each registration and revocation of its key
+//! (each-account-has-one-ledger-of-its-keys-and-its-stores-heads,
+//! an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Serialize;
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
+use timber_seams::keys::{Holder, Place, Standing};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, BOUND};
 use weir_sign::{PublicKey, Touch};
 
@@ -251,11 +258,30 @@ impl PrincipalKeys {
     }
 }
 
+/// A store's head that the ledger holds: the number of its entry, its
+/// store, its drive and the number of events that the store held then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreHead {
+    pub entry: u64,
+    pub store: String,
+    pub drive: String,
+    pub size: u64,
+}
+
+impl StoreHead {
+    /// Whether the head holds the act at `place`: it is of the act's store
+    /// and drive, and its size is at least the act's number.
+    fn holds(&self, place: &Place) -> bool {
+        self.store == place.store && self.drive == place.drive && self.size >= place.number
+    }
+}
+
 /// The domain as its ledger's entries give it: its digest, the owner's
 /// id, each standing owner key with its entry, the owner's last key
 /// event, the ledger's head, each entry that counts for nothing with why,
 /// and each principal with every key it holds or held, the owner first
-/// and each machine after it in the order of its first key event
+/// and each machine after it in the order of its first key event; and
+/// each store's head it holds, in order, which its JSON leaves out
 /// (timber-manages-every-key-of-every-principal,
 /// every-member-sees-every-public-key-and-each-change).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -267,9 +293,49 @@ pub struct Domain {
     pub head: Head,
     pub uncounted: Vec<Uncounted>,
     pub principals: Vec<PrincipalKeys>,
+    #[serde(skip)]
+    pub heads: Vec<StoreHead>,
 }
 
 impl Domain {
+    /// Who holds `key`: its principal and the entries that registered and
+    /// revoked it, or never held.
+    pub fn holder(&self, key: &KeyLine) -> Holder {
+        match self.held(key) {
+            Some((principal, held)) => Holder::Held {
+                principal: principal.id.clone(),
+                registered: held.registered,
+                revoked: held.revoked,
+            },
+            None => Holder::Never,
+        }
+    }
+
+    /// How an act at `place` that `key` signed as the principal whose id is
+    /// `principal` stands: ordered by the first head that holds the act,
+    /// for good at that head where the key was registered for the principal
+    /// before it and not revoked before it, and revoked where it was; where
+    /// no head holds the act, or it has no place, it waits while the key
+    /// stands, and is revoked once it does not; and never held where no
+    /// registration of the key for the principal comes before
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    /// The ledger's order alone decides it.
+    pub fn standing(&self, key: &KeyLine, principal: &Digest, place: Option<&Place>) -> Standing {
+        let holding = place.and_then(|place| self.heads.iter().find(|head| head.holds(place)));
+        let before = |entry: u64| holding.is_none_or(|head| entry < head.entry);
+        let held = self
+            .held(key)
+            .filter(|(holder, held)| holder.id == *principal && before(held.registered));
+        match held {
+            None => Standing::NeverHeld,
+            Some((_, held)) => match (held.revoked.filter(|at| before(*at)), holding) {
+                (Some(entry), _) => Standing::Revoked { entry },
+                (None, Some(head)) => Standing::ForGood { entry: head.entry },
+                (None, None) => Standing::Waits,
+            },
+        }
+    }
+
     /// The standing owner key whose line is `key`, if one is.
     pub fn owner_key(&self, key: &KeyLine) -> Option<&OwnerKey> {
         self.keys.iter().find(|owner| owner.key == *key)
@@ -405,6 +471,9 @@ fn first_counts(event: &KeyEvent) -> Result<(), String> {
         | KeyEvent::MachineRevoked { .. } => {
             Err("it is a later key event, and a domain begins with its first entry".into())
         }
+        KeyEvent::StoreHead { .. } => {
+            Err("it is a store's head, and a domain begins with its first entry".into())
+        }
         KeyEvent::Unmapped { name } => Err(format!(
             "it is the event {name}, and a domain begins with its first entry"
         )),
@@ -426,6 +495,12 @@ enum Change {
     },
     /// A machine's key revoked.
     MachineRevoked { machine: String, key: KeyLine },
+    /// A store's head, which changes no key.
+    StoreHead {
+        store: String,
+        drive: String,
+        size: u64,
+    },
 }
 
 /// Refused where `signature` is by no standing owner key of `domain` over
@@ -521,7 +596,8 @@ fn owner_signs(domain: &Domain, by: &Digest) -> Result<(), String> {
 ///   key;
 /// - a machine's key revoked is signed for the owner, names a machine the
 ///   domain holds, its last key event, a head `head_held` takes and a
-///   standing key of the machine; signed by a standing owner key.
+///   standing key of the machine; signed by a standing owner key;
+/// - a store's head is kept as written, and changes no key.
 fn counts(
     domain: &Domain,
     event: &KeyEvent,
@@ -712,6 +788,11 @@ fn counts(
         KeyEvent::First { .. } => {
             Err("it is a first entry, and the domain has its first already".into())
         }
+        KeyEvent::StoreHead { store, drive, size } => Ok(Change::StoreHead {
+            store: store.clone(),
+            drive: drive.clone(),
+            size: *size,
+        }),
         KeyEvent::Unmapped { name } => Err(format!(
             "it is the event {name}, which the core counts for nothing"
         )),
@@ -778,6 +859,12 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change) {
                 principal.last_key_event = leaf;
             }
         }
+        Change::StoreHead { store, drive, size } => domain.heads.push(StoreHead {
+            entry: number,
+            store,
+            drive,
+            size,
+        }),
     }
 }
 
@@ -820,6 +907,7 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
             last_key_event: first.leaf.clone(),
             keys: vec![registered(key, None, first.number)],
         }],
+        heads: Vec::new(),
     };
     for (at, entry) in entries.iter().enumerate().skip(1) {
         let earlier = &entries[..at];
@@ -892,7 +980,7 @@ impl Ask {
             KeyEvent::First {
                 signature: signed, ..
             } => *signed = signature,
-            KeyEvent::Unmapped { .. } => {}
+            KeyEvent::StoreHead { .. } | KeyEvent::Unmapped { .. } => {}
         }
         event
     }
