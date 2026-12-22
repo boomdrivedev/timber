@@ -111,7 +111,7 @@ edit .config/timber.toml '{ sub(/task = "site:release"/, "task = \"site:build\""
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the output and both tasks: $out" \
-  says "$out" 'release: [build.outputs."site.tar.gz"] names site:build, where site:release makes it'
+  says "$out" 'release: [build.outputs."timber-site.tar.gz"] names site:build, where site:release makes it'
 
 named="An input outside the component"
 fresh
