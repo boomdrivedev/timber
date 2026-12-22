@@ -54,6 +54,9 @@ http = "1"
 # (wrong-input-is-one-table-of-cases-for-each-input), reading the cases
 # from the table's folder.
 insta = { version = "1.49", features = ["glob"] }
+# `timber init`'s hidden ask of a key at a terminal: the crate SecretSpec
+# asks with, at the version it takes, so a build holds one copy.
+inquire = "0.9.4"
 # The moment of a check, which the WebAssembly module of timber-verify is
 # given in RFC 3339, at the release sigstore-rust takes.
 jiff = "1"
@@ -68,6 +71,12 @@ p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 # module, where aws-lc does not build, at p256's release.
 p384 = { version = "0.13", features = ["ecdsa"] }
 regex = "1"
+# `timber init` learns which keys an installation's vault holds, and
+# stores each one a person gives, through SecretSpec alone
+# (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec).
+# With no default feature it holds its 1Password and dotenv providers,
+# which are all that timber takes of it.
+secretspec = { version = "0.22", default-features = false }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -134,6 +143,9 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # (an-installations-address-is-declared-in-its-policy).
 url = "2"
 toml_edit = "0.25"
+# The memory of a vault's token and of a key's value, wiped when it drops
+# (timber-keeps-no-credential), as weir's secret store takes its bytes.
+zeroize = "1"
 # timber's store for each drive, opened through weir's one way for a tool
 # to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),
 # and the check that the store's committed Rust is what weir's generator

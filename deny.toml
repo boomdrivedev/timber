@@ -48,6 +48,41 @@ confidence-threshold = 0.93
 crate = "option-ext"
 allow = ["MPL-2.0"]
 
+# The four crates below come with SecretSpec, which `timber init` reads and
+# stores a vault's keys through
+# (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec).
+# CC0-1.0 gives each to the public domain and asks nothing of a user, not
+# even a notice, so it leaves timber's licence free. It says that it grants
+# no patent, so it is allowed crate by crate and is not on the list.
+
+# bip39, the word lists of BIP 39, which SecretSpec generates a passphrase
+# from.
+[[licenses.exceptions]]
+crate = "bip39"
+allow = ["CC0-1.0"]
+
+# bitcoin_hashes, the hash functions that bip39 takes.
+[[licenses.exceptions]]
+crate = "bitcoin_hashes"
+allow = ["CC0-1.0"]
+
+# hex-conservative, the hexadecimal forms that bitcoin_hashes takes.
+[[licenses.exceptions]]
+crate = "hex-conservative"
+allow = ["CC0-1.0"]
+
+# tiny-keccak, the hash that const-random takes at build time, which
+# SecretSpec's reader of INI files takes through dlv-list.
+[[licenses.exceptions]]
+crate = "tiny-keccak"
+allow = ["CC0-1.0"]
+
+# colored, the colours of SecretSpec's words on a terminal. MPL-2.0 binds
+# the files of that crate alone, as option-ext's above.
+[[licenses.exceptions]]
+crate = "colored"
+allow = ["MPL-2.0"]
+
 # LiveStore's crates, from afterthought/livestore-contrib at the revision
 # that Cargo.lock names, name no licence in their manifests. The
 # repository's LICENSE, three folders above each crate, is Apache-2.0, so
