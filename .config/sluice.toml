@@ -67,7 +67,6 @@ runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm
 # install no Nix, since no check the pool runs builds a Nix package
 # (a-pool-names-the-setup-of-its-machines,
 # nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
-setup = "proto"
 
 # Where each check may run (a-policy-lists-where-a-check-may-run), as the
 # person ruled on 2026-12-20, through design: "Cheap on the host; Linux
