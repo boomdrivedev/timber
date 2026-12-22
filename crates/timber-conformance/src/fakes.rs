@@ -329,6 +329,12 @@ impl LandingRig for FakeLandingRig {
         at
     }
 
+    fn checked(&self, at: &Revision, results: &[Recorded]) {
+        for result in results {
+            self.fakes.landing.check(at, signed(at, result));
+        }
+    }
+
     fn not_landed(&self) -> Revision {
         revision(&self.revisions)
     }

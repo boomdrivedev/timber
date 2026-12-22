@@ -40,6 +40,21 @@ impl SluiceRig {
             landing,
         }
     }
+
+    /// Each signer's `results` recorded in one run record of `combination`.
+    fn record(&self, combination: &str, results: &[Recorded]) {
+        let mut signers: Vec<&str> = results.iter().map(|v| v.signer.as_str()).collect();
+        signers.sort_unstable();
+        signers.dedup();
+        for signer in signers {
+            let ran: Vec<Ran> = results
+                .iter()
+                .filter(|v| v.signer.as_str() == signer)
+                .map(|v| Ran::new(v.check.as_str(), v.build.as_str(), outcome(v.outcome)))
+                .collect();
+            self.recorder.record(signer, combination, SYSTEM, &ran);
+        }
+    }
 }
 
 fn outcome(outcome: Outcome) -> &'static str {
@@ -77,19 +92,13 @@ impl LandingRig for SluiceRig {
     /// run record of the combination that landed it.
     fn landed(&self, verdicts: &[Recorded]) -> Revision {
         let landed = self.recorder.land(1, true);
-        let mut signers: Vec<&str> = verdicts.iter().map(|v| v.signer.as_str()).collect();
-        signers.sort_unstable();
-        signers.dedup();
-        for signer in signers {
-            let results: Vec<Ran> = verdicts
-                .iter()
-                .filter(|v| v.signer.as_str() == signer)
-                .map(|v| Ran::new(v.check.as_str(), v.build.as_str(), outcome(v.outcome)))
-                .collect();
-            self.recorder
-                .record(signer, &landed.combination, SYSTEM, &results);
-        }
+        self.record(&landed.combination, verdicts);
         Revision::new(&landed.commits[0])
+    }
+
+    /// Each signer's results in one run record of the revision itself.
+    fn checked(&self, revision: &Revision, results: &[Recorded]) {
+        self.record(revision.as_str(), results);
     }
 
     /// A commit no landing made.
