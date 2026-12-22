@@ -34,7 +34,6 @@ use std::rc::Rc;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
-use timber::bindings::Credentials;
 use timber::profiles::projection::file::FileProjection;
 use timber::profiles::store::layout::Layout;
 use timber::profiles::target::dash0::{self, Dash0};
@@ -43,10 +42,12 @@ use timber_conformance::Rig;
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Manifest, Name,
-    Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError, SeamResult,
-    Store, Target, Verified, Version,
+    EcosystemName, Envelope, Given, Held, IndexMeta, Installation, InstallationName, Manifest,
+    Name, Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError,
+    SeamResult, Store, Target, Verified, Version,
 };
+
+use crate::handed::{given, given_from};
 
 /// The setting a host names its throwaway dataset by.
 const SETTING: &str = "TIMBER_TOOLS_DASH0";
@@ -60,11 +61,12 @@ const COMPONENT: &str = "timber-proof";
 const OUTPUT: &str = "dashboards";
 
 /// The credential's name, as the installations' tables give it.
-const CREDENTIAL: &str = "timber-proof";
+const CREDENTIAL: &str = "TIMBER_PROOF";
 
-/// A credential whose file is not there, which the unreadable installation
-/// names.
-const NO_TOKEN: &str = "timber-proof-no-token";
+/// A credential Dash0's CLI refuses, which the unreadable installation
+/// names, and its value.
+const REFUSED: &str = "TIMBER_PROOF_REFUSED";
+const REFUSED_TOKEN: &str = "timber-proof-is-no-token";
 
 /// The dashboards the versions hold, and the one a person makes.
 const A: &str = "timber-proof-a";
@@ -292,17 +294,9 @@ impl Proof {
             layout,
             aliases: Rc::default(),
         };
-        let credentials = Credentials {
-            file: dir.path().join("config.toml"),
-            paths: BTreeMap::from([
-                (CREDENTIAL.to_string(), dataset.token.clone()),
-                (NO_TOKEN.to_string(), dir.path().join("no-token")),
-            ]),
-        };
         let target = Dash0::with_program(
             Box::new(timber_fakes::OneStore(store.clone())),
             Ok(repository()),
-            &credentials,
             cli,
         );
         Proof {
@@ -313,6 +307,12 @@ impl Proof {
             target,
             made: RefCell::new(vec![A.into(), B.into(), C.into(), HAND.into()]),
         }
+    }
+
+    /// The credential each of the run's own installations names, as an
+    /// apply hands it: the operator's token.
+    fn given(&self) -> Given {
+        given_from(CREDENTIAL, &self.dataset.token)
     }
 
     /// The installation `name`, its marker deleted with the run's
@@ -421,8 +421,8 @@ impl Drop for Proof {
 
 /// The target group's rig over the profile and the dataset: each
 /// installation is one of its own in the dataset, the unreadable one names
-/// a credential whose file is not there, whose words the rig reads from
-/// the CLI itself, and the foreign settings add a `token`.
+/// a credential the CLI refuses, whose words the rig reads from the CLI
+/// itself, and the foreign settings add a `token`.
 struct Dash0Rig {
     proof: Rc<Proof>,
     installations: Cell<u32>,
@@ -465,10 +465,11 @@ impl TargetRig for Dash0Rig {
     }
 
     fn unreadable_installation(&self) -> (Installation, String) {
-        let installation = self.next(NO_TOKEN);
-        let missing = self.proof.dir.path().join("no-token");
+        let installation = self.next(REFUSED);
+        let refused = self.proof.dir.path().join("refused");
+        fs::write(&refused, REFUSED_TOKEN).unwrap();
         let ran = self.proof.dash0(
-            Some(&missing),
+            Some(&refused),
             &[
                 "dashboards",
                 "get",
@@ -477,9 +478,16 @@ impl TargetRig for Dash0Rig {
                 "json",
             ],
         );
-        assert!(!ran.status.success(), "dash0 read a token from no file");
+        assert!(!ran.status.success(), "dash0 took {REFUSED_TOKEN}");
         let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
         (installation, words)
+    }
+
+    fn given(&self, installation: &Installation) -> Given {
+        match installation.settings["credential"] == REFUSED {
+            true => given(REFUSED, REFUSED_TOKEN),
+            false => self.proof.given(),
+        }
     }
 
     fn foreign_settings(&self) -> (Installation, String) {
@@ -505,7 +513,10 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
     let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
     assert_eq!(
         inapplicable,
-        ["applied where no marker is held"],
+        [
+            "applied where no marker is held",
+            "handed the credentials it answered"
+        ],
         "{report}"
     );
 
@@ -522,18 +533,18 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
         let named = format!("the apply of {}", version.version());
         proof
             .target
-            .apply(&installation, version)
+            .apply(&installation, version, &proof.given())
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
         proof.dataset_holds(held, gone, &named);
         assert!(proof.holds(&marker), "after {named}, no marker is held");
         assert_eq!(
-            proof.target.current(&installation),
+            proof.target.current(&installation, &proof.given()),
             Ok(version.index().clone()),
             "{named}"
         );
         let running = proof
             .target
-            .report(&installation)
+            .report(&installation, &proof.given())
             .unwrap_or_else(|not| panic!("report after {named}: {not:?}"));
         assert_eq!(&running.digest, version.index(), "{named}");
         assert!(!running.converged_at.is_empty(), "{named}");
@@ -545,7 +556,7 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
         "the marker deleted: {}",
         String::from_utf8_lossy(&ran.stderr)
     );
-    match proof.target.current(&installation) {
+    match proof.target.current(&installation, &proof.given()) {
         Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
             assert!(

@@ -22,22 +22,20 @@ pub const DEFINITION: &str = include_str!("cloudflare_workers.toml");
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
-    use std::fs;
     use std::path::{Path, PathBuf};
 
     use serde_json::{json, Value};
-    use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Installation, InstallationName, RepositoryName,
-        SeamError, Target,
+        ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName,
+        RepositoryName, SeamError, Target,
     };
 
     use super::super::definition::Handed;
     use super::super::tests::{git_at, publish};
     use super::super::Adapter;
     use super::*;
-    use crate::bindings::Credentials;
+    use crate::credentials::file::stand_in::given as handing;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::shipped;
@@ -61,15 +59,10 @@ mod tests {
         assert!(definition.read.is_none());
     }
 
-    /// The host's credentials, `cloudflare-sites` a file holding the
-    /// token and a newline, in `dir`.
-    fn credentials(dir: &Path) -> Credentials {
-        let file = dir.join("cloudflare-sites");
-        fs::write(&file, format!("{TOKEN}\n")).unwrap();
-        Credentials {
-            file: PathBuf::from("/home/a/.config/timber/config.toml"),
-            paths: [("cloudflare-sites".to_string(), file)].into(),
-        }
+    /// What the core hands each operation: `CLOUDFLARE_SITES`, the token
+    /// and a newline.
+    fn given() -> Given {
+        handing(&[("CLOUDFLARE_SITES", &format!("{TOKEN}\n"))])
     }
 
     /// The installation `live` of `site`, its table `table`.
@@ -86,12 +79,12 @@ mod tests {
     fn site_table() -> Value {
         json!({
             "folder": "site",
-            "credentials": { "CLOUDFLARE_API_TOKEN": "cloudflare-sites" },
+            "credentials": { "CLOUDFLARE_API_TOKEN": "CLOUDFLARE_SITES" },
         })
     }
 
     /// The target over timber's own definition, through `store`.
-    fn target(store: &FakeStore, credentials: &Credentials) -> Adapter {
+    fn target(store: &FakeStore) -> Adapter {
         let definition = shipped()
             .unwrap()
             .into_iter()
@@ -105,7 +98,6 @@ mod tests {
                 name: "timber".into(),
             }),
             crate::profiles::target::one_store(store.clone()),
-            credentials,
         )
     }
 
@@ -116,15 +108,16 @@ mod tests {
 
     #[test]
     fn a_site_is_deployed_from_its_folder_at_the_versions_revision() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let bun = quiet("bun");
         let mkdir = quiet("mkdir");
         let tar = quiet("tar");
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        target.apply(&live(site_table()), &version).unwrap();
+        target
+            .apply(&live(site_table()), &version, &given())
+            .unwrap();
 
         let folder = Path::new(CHECKOUT).join("site");
         let made = mkdir.calls();
@@ -170,7 +163,6 @@ mod tests {
 
     #[test]
     fn a_lockfile_that_does_not_match_stops_the_apply() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let bun = StandIn::new("bun", |_: &Call| {
             Ok(Ran::exited(
@@ -182,9 +174,9 @@ mod tests {
         let tar = quiet("tar");
         let mkdir = quiet("mkdir");
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        match target.apply(&live(site_table()), &version) {
+        match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Unreadable(u)) => {
                 let said = u.said.unwrap_or_default();
                 assert!(said.contains("lockfile is frozen"), "{said}");
@@ -198,13 +190,12 @@ mod tests {
 
     #[test]
     fn a_checkout_at_another_revision_runs_nothing() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let bun = quiet("bun");
         let _git = git_at("r3", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        match target.apply(&live(site_table()), &version) {
+        match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Refused(r)) => {
                 let words = format!("{r:?}");
                 assert!(words.contains("r2") && words.contains("r3"), "{words}");
@@ -216,13 +207,12 @@ mod tests {
 
     #[test]
     fn no_run_reads_the_hosts_own_cloudflare_or_wrangler_settings() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let bun = quiet("bun");
         let _mkdir = quiet("mkdir");
         let _tar = quiet("tar");
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         let host = [
             ("CLOUDFLARE_ACCOUNT_ID", "the host's account"),
@@ -231,7 +221,9 @@ mod tests {
             ("WRANGLER_LOG", "debug"),
         ];
         under_env(&host, || {
-            target.apply(&live(site_table()), &version).unwrap();
+            target
+                .apply(&live(site_table()), &version, &given())
+                .unwrap();
         });
         for call in bun.calls() {
             assert_eq!(call.var("CLOUDFLARE_ACCOUNT_ID"), None);
@@ -249,13 +241,12 @@ mod tests {
 
     #[test]
     fn current_reads_nothing_of_what_runs() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let bun = quiet("bun");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         for answer in [
-            target.current(&live(site_table())).map(drop),
-            target.report(&live(site_table())).map(drop),
+            target.current(&live(site_table()), &given()).map(drop),
+            target.report(&live(site_table()), &given()).map(drop),
         ] {
             match answer {
                 Err(SeamError::Unreadable(u)) => {

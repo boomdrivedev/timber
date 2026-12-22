@@ -2029,6 +2029,7 @@ pub(crate) fn staging_reported(
         runs: index.clone(),
         converged_at: timber_seams::utc(converged),
         at: converged - 300,
+        credentials: Default::default(),
     };
     let deployer = SignerId::new("deployer");
     let theirs = FakeSigner::new();

@@ -338,6 +338,32 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the drive: $out" \
   says "$out" "release: timber.yml: gives boomdrivedev/timber-action no drive"
 
+named="A job that names no store"
+fresh
+edit .github/workflows/timber.yml '$0 !~ /^      SECRETSPEC_PROVIDER: / { print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not SECRETSPEC_PROVIDER: $out" \
+  says "$out" 'release: timber.yml: sets no SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }} in its job, by which an apply reads its credentials'
+
+named="A credential given to the step"
+fresh
+edit .github/workflows/timber.yml '{ print } /^          drive: / { print "          credentials: ${{ secrets.CLOUDFLARE_SITES }}" }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not the input credentials: $out" \
+  says "$out" "release: timber.yml: gives boomdrivedev/timber-action credentials, where an apply reads each from its installation's store"
+
+named="Another credential's name"
+fresh
+edit .config/timber.toml '{ sub(/"TIMBER_RELEASES"/, "\"RELEASES\""); sub(/"CLOUDFLARE_SITES"/, "\"SITES\""); print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not TIMBER_RELEASES: $out" \
+  says "$out" "release: installations.timber.github: its GitHub release names no credential TIMBER_RELEASES"
+expect "$named" "it names not CLOUDFLARE_SITES: $out" \
+  says "$out" "release: installations.site.live: its deploy names no credential CLOUDFLARE_SITES"
+
 named="A publish that installs Nix"
 fresh
 edit .github/workflows/timber.yml "
