@@ -21,6 +21,7 @@
 //! bound, the host's own records are the landing.
 
 mod dsse;
+mod files;
 mod log;
 mod records;
 

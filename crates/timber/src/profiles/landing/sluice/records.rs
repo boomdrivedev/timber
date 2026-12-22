@@ -1,10 +1,11 @@
 //! sluice's signed run records, as verdicts: a file in the tree of
 //! `refs/sluice/runs/<signer>` at `<combination>/<system or any>/<16
 //! hex>.json`, a DSSE envelope, bare from a host or in a Sigstore bundle
-//! from a pool, whose payload is an in-toto statement of one run, a
-//! subject `<check>@<system>` per result with the key as its sha256
-//! digest, and a predicate holding each result, the signer's claims of the
-//! run, and its combination.
+//! from a pool, whose payload is an in-toto statement of one run. Its
+//! subjects are the run's results and their files: for each result, one
+//! named `<check>@<system>` with the key as its sha256 digest, then one for
+//! each file that the result names ([`files`]). Its predicate holds each
+//! result, the signer's claims of the run, and its combination.
 //!
 //! Each result of the combination that landed a revision is one verdict,
 //! carrying the record's envelope whole. A result sluice marks replayed
@@ -22,6 +23,7 @@ use timber_seams::{
     BuildId, Check, Envelope, Outcome, SeamError, SeamResult, SignerId, Source, Verdict, IN_TOTO,
 };
 
+use super::files::{self, Files, Pushed};
 use super::{dsse, Sluice};
 use crate::profiles::run::GIT_REPOSITORY_ENV;
 
@@ -44,19 +46,23 @@ struct Statement {
     predicate: Run,
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
-struct Subject {
-    name: String,
-    digest: BTreeMap<String, String>,
+/// A subject of a run's statement: a result's check, or a file it names.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub(super) struct Subject {
+    pub name: String,
+    pub digest: BTreeMap<String, String>,
 }
 
 /// What this profile reads of a run: its results, the system it ran on,
-/// and its combination; every other field is sluice's own.
+/// its combination, and whether it pushed the files that its results
+/// name; every other field is sluice's own.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub(super) struct Run {
     pub results: Vec<RunResult>,
     pub claims: Claims,
     pub combination: String,
+    #[serde(default)]
+    pub pushed: Pushed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -66,6 +72,8 @@ pub(super) struct RunResult {
     pub outcome: Outcome,
     #[serde(default)]
     pub replayed: bool,
+    #[serde(default)]
+    pub files: Files,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -98,7 +106,8 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 /// The record `bytes` hold, found under `signer`'s ref at `path` on
 /// `remote`; unreadable naming the ref and the path, with the parser's
 /// words, when they are neither a bare DSSE envelope nor a bundle of
-/// [`dsse::BUNDLE`] holding one, or the envelope holds no run's statement.
+/// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, or
+/// the run breaks sluice's form of the files that it names ([`files`]).
 /// sluice writes no such file, so one is a record changed by hand, which
 /// is never answered as no verdict
 /// (absent-refused-and-unreadable-are-three-answers).
@@ -132,16 +141,8 @@ pub(super) fn record(
             ));
         }
         let run = statement.predicate;
-        let subjects: Vec<Subject> = run
-            .results
-            .iter()
-            .map(|r| Subject {
-                name: format!("{}@{}", r.check, run.claims.system),
-                digest: BTreeMap::from([("sha256".to_string(), r.key.clone())]),
-            })
-            .collect();
-        if subjects != statement.subject {
-            return Err("the statement's subjects are not its results".into());
+        if files::subjects(&run)? != statement.subject {
+            return Err("the statement's subjects are not its results and their files".into());
         }
         Ok(Record { envelope, run })
     };
@@ -316,13 +317,13 @@ impl Sluice {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
     use serde_json::{json, Value};
     use timber_seams::Seam;
 
-    use super::super::fixtures::POOL;
+    use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL};
     use super::*;
 
     const REMOTE: &str = "origin";
@@ -340,19 +341,23 @@ mod tests {
         r
     }
 
-    /// A run of `results` on `system` for `combination`, in sluice's
-    /// statement, signed with a key named `keyid`.
-    fn run(combination: &str, system: &str, results: &[Value], keyid: &str) -> Vec<u8> {
-        let subject: Vec<Value> = results
-            .iter()
-            .map(|r| {
-                json!({
-                    "name": format!("{}@{system}", r["check"].as_str().unwrap()),
-                    "digest": { "sha256": r["key"] },
-                })
-            })
-            .collect();
-        let statement = json!({
+    /// sluice's statement of a run of `results` on `system` for
+    /// `combination`: the subject of each result's check, then one for each
+    /// file that it names, in the byte order of their names.
+    pub fn statement(combination: &str, system: &str, results: &[Value]) -> Value {
+        let mut subject = Vec::new();
+        for result in results {
+            subject.push(json!({
+                "name": format!("{}@{system}", result["check"].as_str().unwrap()),
+                "digest": { "sha256": result["key"] },
+            }));
+            let files: BTreeMap<&String, &Value> =
+                result["files"].as_object().into_iter().flatten().collect();
+            for (file, digest) in files {
+                subject.push(json!({ "name": file, "digest": { "sha256": digest } }));
+            }
+        }
+        json!({
             "_type": STATEMENT,
             "subject": subject,
             "predicateType": RUN,
@@ -363,14 +368,39 @@ mod tests {
                 "combination": combination,
                 "at": "2026-10-19T12:00:00Z",
             },
-        });
-        let payload = serde_json::to_vec(&statement).unwrap();
+        })
+    }
+
+    /// `statement` in a host's envelope, signed with a key named `keyid`.
+    pub fn signed(statement: &Value, keyid: &str) -> Vec<u8> {
+        let payload = serde_json::to_vec(statement).unwrap();
         serde_json::to_vec(&json!({
             "payload": STANDARD.encode(payload),
             "payloadType": IN_TOTO,
             "signatures": [{ "keyid": keyid, "sig": STANDARD.encode(format!("signed by {keyid}")) }],
         }))
         .unwrap()
+    }
+
+    /// A run of `results` on `system` for `combination`, in sluice's
+    /// statement, signed with a key named `keyid`.
+    fn run(combination: &str, system: &str, results: &[Value], keyid: &str) -> Vec<u8> {
+        signed(&statement(combination, system, results), keyid)
+    }
+
+    /// Why `statement`, signed, does not read, once the refusal is seen to
+    /// name its record; or the run it holds.
+    pub fn read(statement: &Value) -> Result<Run, String> {
+        let path = "c0ffee/linux-x64/0123456789abcdef.json";
+        match record(&source(), REMOTE, "box", path, &signed(statement, "k")) {
+            Ok(record) => Ok(record.run),
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.source, source());
+                assert_eq!(u.what, format!("origin refs/sluice/runs/box:{path}"));
+                Err(u.said.unwrap())
+            }
+            Err(other) => panic!("answered {other:?}"),
+        }
     }
 
     fn held(signer: &str, path: &str, bytes: &[u8]) -> Held {
@@ -569,6 +599,97 @@ mod tests {
         assert_eq!(unbundled, host.envelope);
     }
 
+    /// sluice's example of a run that names its files reads from a host's
+    /// envelope and from a pool's bundle to one run, with the file on the
+    /// check that made it and the word that the run pushed it.
+    #[test]
+    fn a_run_that_names_its_files_reads_in_both_forms() {
+        let path = "f0b4e0048365b49a1ca11509b749ce04bbb4170e/linux-x64/0123456789abcdef.json";
+        let bundle = pool_changed(|b| b["dsseEnvelope"] = serde_json::from_str(NAMED).unwrap());
+        let host = record(&source(), REMOTE, "box", path, NAMED.as_bytes()).unwrap();
+        let pool = record(&source(), REMOTE, "box", path, &bundle).unwrap();
+        assert_eq!(pool.run, host.run);
+        assert_eq!(dsse::write(&pool.envelope), bundle);
+        let mut unbundled = pool.envelope.clone();
+        assert!(unbundled.signatures[0].material.take().is_some());
+        assert_eq!(unbundled, host.envelope);
+
+        let statement: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();
+        let file = &statement["subject"][1];
+        let named = json!({ file["name"].as_str().unwrap(): file["digest"]["sha256"] });
+        let read: Vec<_> = host
+            .run
+            .results
+            .iter()
+            .map(|r| (r.check.as_str(), r.outcome, r.replayed, r.files.clone()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (
+                    "cli:build",
+                    Outcome::Pass,
+                    false,
+                    serde_json::from_value(named).unwrap()
+                ),
+                ("cli:lint", Outcome::Pass, false, Files::default()),
+                ("cli:test", Outcome::Fail, false, Files::default()),
+                ("site:archive", Outcome::Pass, true, Files::default()),
+            ]
+        );
+        assert_eq!(
+            host.run.pushed,
+            serde_json::from_value(json!(true)).unwrap()
+        );
+    }
+
+    #[test]
+    fn subjects_that_say_other_than_the_results_and_their_files_are_unreadable() {
+        // An uppercase letter's byte is before a lowercase one's, so the
+        // files' order here is neither the order given nor the alphabet's.
+        let (first, second) = ("4863a9af.Zip", "4863a9af.tar.gz");
+        let mut built = result("app:build", "4863a9af", "pass", false);
+        built["files"] = json!({ second: "b".repeat(64), first: "a".repeat(64) });
+        let lint = result("app:lint", "6de6b709", "pass", false);
+        let mut agreed = statement("c0ffee", "linux-x64", &[built, lint]);
+        agreed["predicate"]["pushed"] = json!(true);
+        let named: Vec<&str> = agreed["subject"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            named,
+            ["app:build@linux-x64", first, second, "app:lint@linux-x64"]
+        );
+        assert!(read(&agreed).is_ok());
+
+        type Change = fn(&mut Vec<Value>);
+        let cases: [(&str, Change); 5] = [
+            ("a subject that no result names", |s| {
+                s.push(json!({ "name": "4863a9af.txt", "digest": { "sha256": "c".repeat(64) } }));
+            }),
+            ("a file's subject with another digest", |s| {
+                s[1]["digest"]["sha256"] = json!("c".repeat(64));
+            }),
+            ("no subject for a named file", |s| {
+                s.remove(1);
+            }),
+            ("a file's subject before its check's", |s| s.swap(0, 1)),
+            ("two files' subjects out of order", |s| s.swap(1, 2)),
+        ];
+        for (case, change) in cases {
+            let mut other = agreed.clone();
+            change(other["subject"].as_array_mut().unwrap());
+            assert_eq!(
+                read(&other),
+                Err("the statement's subjects are not its results and their files".into()),
+                "{case}"
+            );
+        }
+    }
+
     /// `POOL` with `change` made to its bundle.
     fn pool_changed(change: impl FnOnce(&mut Value)) -> Vec<u8> {
         let mut bundle: Value = serde_json::from_str(POOL).unwrap();
@@ -645,7 +766,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             record(&source(), REMOTE, "box", path, &forged),
-            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("the statement's subjects are not its results")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("the statement's subjects are not its results and their files")
         ));
     }
 }
