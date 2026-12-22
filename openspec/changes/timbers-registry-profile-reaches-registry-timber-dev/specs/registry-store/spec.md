@@ -49,11 +49,12 @@ before (`timber-sends-a-file-over-64-mib-to-a-registry-in-parts`).
 
 ### Requirement: A part the registry refuses ends the upload
 
-Where the registry answers a part's `PATCH` with any status but 202, or
-with no `Location`, put-bytes SHALL be refused in the registry's words,
-naming the upload, or answer unreadable naming the missing location,
-and SHALL send no further part and no closing `PUT`. A part is never
-sent again.
+put-bytes SHALL answer a part's `PATCH` that the registry does not take:
+unreadable in the registry's words for a 5xx, refused in the registry's
+words for any other status but 202, and unreadable, naming the missing
+location, for a 202 with no `Location`. Each answer names the upload. In
+each case put-bytes SHALL send no further part and no closing `PUT`. A
+part is never sent again.
 
 #### Scenario: A part refused
 

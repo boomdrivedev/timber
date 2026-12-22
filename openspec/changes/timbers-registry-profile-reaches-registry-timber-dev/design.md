@@ -187,9 +187,10 @@ follow, apply and policy (host-bindings).
 2. A larger one: for each part in order, a `PATCH` of the latest
    location, its absolute form, with `content-type: application/octet-stream`,
    `content-range: <start>-<end>`, the end inclusive, and the part as its
-   body. A 202 with a `Location` gives the next location. Any other
-   answer is refused in the registry's words, and no 202 `Location` is
-   unreadable naming the upload. Then a `PUT <location>?digest=` with an
+   body. A 202 with a `Location` gives the next location. A 5xx is
+   unreadable in the registry's words, any other status is refused in
+   the registry's words, and a 202 with no `Location` is unreadable, each
+   naming the upload, with nothing more sent. Then a `PUT <location>?digest=` with an
    empty body, read as the single `PUT` is.
 
 `mount`'s fallback and `upload` both go through `upload_to`, so a
