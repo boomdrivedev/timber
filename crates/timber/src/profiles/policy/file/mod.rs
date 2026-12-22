@@ -351,6 +351,24 @@
 //! no whole number from 0 within 2^32, is unreadable naming the key and the
 //! file, read when the keeping time is asked, as an audience's table is.
 //!
+//! Where the repository's keys are is `[secrets]`
+//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42):
+//!
+//! ```toml
+//! [secrets]
+//! store = "onepassword+token://acme-{installation}"
+//! sign_in = ["service_account_token"]
+//! ```
+//!
+//! `store` is one address `<scheme>://<rest>`, `{installation}` the one word
+//! in braces it takes, and `sign_in` the names of what opens it, `[]` for a
+//! provider with a session of its own. Both are required and no other key
+//! is taken. The profile knows no scheme and no name of a provider's. A
+//! table outside its form is unreadable naming `[secrets]` and the key, read
+//! when it is asked where the keys are, and no answer repeats an address
+//! outside its form, which may hold a password. A file with no `[secrets]`
+//! answers none.
+//!
 //! Every operation begins by reading the fragment and resolving the
 //! revision in the repository, so a fragment or a repository that cannot
 //! be read answers unreadable with the parser's or git's words before any
@@ -368,8 +386,8 @@ use timber_seams::{
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
     InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
     PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
-    SeamError, SeamResult, SetupName, SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile,
-    TargetTable, Team,
+    SeamError, SeamResult, Secrets, SetupName, SignedOver, SignerId, SoakTime, Source, Suite,
+    TargetProfile, TargetTable, Team,
 };
 use toml::Spanned;
 
@@ -463,8 +481,9 @@ struct Givens {
 /// installations' tables as written, read once the components are known,
 /// the repository's definitions of adapters as written, carried with the
 /// installations whose target names each, the repository's
-/// declarations, judged when they are asked, and `[workflow]` as
-/// written, read when the commit of timber's action is asked.
+/// declarations, judged when they are asked, `[workflow]` as written,
+/// read when the commit of timber's action is asked, and `[secrets]` as
+/// written, read when it is asked where the keys are.
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
@@ -491,6 +510,7 @@ struct File {
     build: BuildTable,
     adapters: Option<toml::Value>,
     workflow: Option<toml::Value>,
+    secrets: Option<toml::Value>,
     /// The table of before, as written, read apart from the rest of the
     /// file only to refuse it ([`TABLE_OF_BEFORE`]).
     #[serde(skip)]
@@ -998,6 +1018,20 @@ impl AtRevision {
         }
     }
 
+    /// `[secrets]`: where the repository's keys are and what opens the
+    /// place; none where the file names no `[secrets]` or the revision
+    /// holds no file; unreadable naming the file, the revision,
+    /// `[secrets]` and the key where the table breaks its form
+    /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+    fn secrets(&self) -> SeamResult<Option<Secrets>> {
+        match self.read.as_ref().and_then(|r| r.file.secrets.as_ref()) {
+            Some(secrets) => secrets_of(secrets)
+                .map(Some)
+                .map_err(|said| self.unreadable(said)),
+            None => Ok(None),
+        }
+    }
+
     /// Unreadable naming the file and the revision, with `said`.
     fn unreadable(&self, said: String) -> SeamError {
         SeamError::unreadable(
@@ -1317,6 +1351,57 @@ fn action_of(workflow: &toml::Value) -> Result<ActionCommit, String> {
             "{WORKFLOW} action is {other}, and it is a commit's full hash of 40 lowercase hex digits"
         )),
     }
+}
+
+/// The table that says where the repository's keys are.
+const SECRETS: &str = "[secrets]";
+
+/// `[secrets]`, a table that holds `store` and `sign_in` alone, each in its
+/// form; otherwise the words of what breaks it, which never repeat a value
+/// of the wrong kind or an address, as either may hold a password
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42,
+/// no-credential-in-the-repository).
+fn secrets_of(secrets: &toml::Value) -> Result<Secrets, String> {
+    let Some(table) = secrets.as_table() else {
+        return Err(format!(
+            "{SECRETS} is no table, and it is one that names store and sign_in"
+        ));
+    };
+    if let Some(key) = table
+        .keys()
+        .find(|key| !matches!(key.as_str(), "store" | "sign_in"))
+    {
+        return Err(format!(
+            "{SECRETS} names {key}, and {SECRETS} holds store and sign_in alone"
+        ));
+    }
+    let store = match table.get("store") {
+        None => {
+            return Err(format!(
+                "{SECRETS} names no store, the address where the repository's keys are"
+            ))
+        }
+        Some(store) => store
+            .as_str()
+            .ok_or_else(|| format!("{SECRETS} store is no text, and it is one address"))?,
+    };
+    let sign_in = match table.get("sign_in") {
+        None => {
+            return Err(format!(
+                "{SECRETS} names no sign_in, the names of what opens its store: a provider with a session of its own takes sign_in = []"
+            ))
+        }
+        Some(names) => names
+            .as_array()
+            .and_then(|names| {
+                names
+                    .iter()
+                    .map(|name| name.as_str().map(str::to_string))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or_else(|| format!("{SECRETS} sign_in is no list of names"))?,
+    };
+    Secrets::new(store, sign_in).map_err(|bad| format!("{SECRETS} {bad}"))
 }
 
 /// The components `file` declares, each by its name
@@ -3151,6 +3236,10 @@ impl Policy for PolicyFile {
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
     }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        self.at(revision)?.secrets()
+    }
 }
 
 impl File {
@@ -3172,6 +3261,7 @@ impl File {
             build: BuildTable::default(),
             adapters: None,
             workflow: None,
+            secrets: None,
             before: None,
         }
     }
