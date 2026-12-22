@@ -207,7 +207,7 @@ said "$scratch/component"
 # The gates and the pool: main's and each bolt's, which build the same
 # files.
 for branch in main 'bolt/*'; do
-  [ "$(of "$sluice" '.branches[$v].required // [] | index("#check-static") != null' "$branch")" = true ] ||
+  [ "$(of "$sluice" '.branches[$v].require // [] | index("#check-static") != null' "$branch")" = true ] ||
     fail "$branch: requires no #check-static"
   [ "$(of "$sluice" '.branches[$v].systems // [] | join(" ")' "$branch")" = macos-arm64 ] ||
     fail "$branch: runs #check-static on $(of "$sluice" '.branches[$v].systems // [] | join(", ")' "$branch"), where it runs on macos-arm64"
@@ -216,7 +216,7 @@ for branch in main 'bolt/*'; do
 done
 # The flake: deneb builds it in main's gate, on macos-arm64, which the
 # pool has no runner for.
-[ "$(of "$sluice" '.branches.main.required // [] | index("nix:build") != null')" = true ] ||
+[ "$(of "$sluice" '.branches.main.require // [] | index("nix:build") != null')" = true ] ||
   fail "main: requires no nix:build, which builds the flake on deneb"
 flake=$(of "$sluice" '.branches.main.systems_for["nix:build"] // [] | join(" ")')
 [ -z "$flake" ] || [ "$flake" = macos-arm64 ] ||
@@ -226,7 +226,7 @@ flake=$(of "$sluice" '.branches.main.systems_for["nix:build"] // [] | join(" ")'
 sessions=$(of "$sluice" 'if .signers.sessions.systems == null then "every" else (.signers.sessions.systems | join(" ")) end')
 printf '%s\n' "$outputs" | while read -r component output task system; do
   for branch in main 'bolt/*'; do
-    [ "$(of "$sluice" ".branches[\"$branch\"].required // [] | index(\$v) != null" "$task")" = true ] ||
+    [ "$(of "$sluice" ".branches[\"$branch\"].require // [] | index(\$v) != null" "$task")" = true ] ||
       echo "release: $branch: requires no $task, so a merge into it builds no $output"
     on=$(of "$sluice" ".branches[\"$branch\"].systems_for[\$v] // [] | join(\" \")" "$task")
     [ "$on" = "$system" ] ||
