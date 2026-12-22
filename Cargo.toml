@@ -71,12 +71,35 @@ p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 # module, where aws-lc does not build, at p256's release.
 p384 = { version = "0.13", features = ["ecdsa"] }
 regex = "1"
-# `timber init` learns which keys an installation's vault holds, and
-# stores each one a person gives, through SecretSpec alone
+# SecretSpec's Rust library, through which `timber init` learns which keys an
+# installation's place holds, and stores each one a person gives
 # (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec).
-# With no default feature it holds its 1Password and dotenv providers,
-# which are all that timber takes of it.
-secretspec = { version = "0.22", default-features = false }
+# It takes every store of SecretSpec's, since a policy names any of them and
+# timber knows none, but its keychain's, `keyring`, left out: a key kept on
+# a machine is weir's to keep. `cli` is the program's own. Pinned exactly,
+# as a young crate.
+secretspec = { version = "=0.22.0", default-features = false, features = [
+  "aac",
+  "age",
+  "akv",
+  "awsps",
+  "awssm",
+  "bw",
+  "bws",
+  "cloudflare",
+  "doppler",
+  "ejson",
+  "gcsm",
+  "infisical",
+  "kdbx",
+  "keeper",     # boom: allow keeper
+  "kubernetes",
+  "openbao",
+  "scaleway",
+  "setec",
+  "sops",
+  "vault",
+] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

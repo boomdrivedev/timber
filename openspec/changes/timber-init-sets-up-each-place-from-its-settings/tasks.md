@@ -11,8 +11,8 @@ marker on the same line: `// boom: allow environment` in Rust and
 
 ## 1. The code to start from
 
-- [ ] 1.1 Pick `5a2f6cf5f`, `d7c598d6b`, `cea639b9f`, `37e81dab0`, `1bd8c8f23` and `60dedc222` in that order with `git cherry-pick -n`, and before each commit put `openspec/` back as HEAD has it (`git reset -q -- openspec`, `git checkout -q -- openspec`, and remove the files that the pick left in `openspec/changes/timbers-setup-makes-each-installations-github-environment`, and nothing else). Each is a commit of its own with its own subject. Verify: `git diff --stat 1b17818bd HEAD -- openspec ':!openspec/changes/timber-init-sets-up-each-place-from-its-settings'` prints nothing, and `moon run cli:typecheck` passes <!-- boom: allow environment -->
-- [ ] 1.2 In the workspace's `Cargo.toml`, pin `secretspec` to `=0.22.0` with no default feature and the features of the list in `git show origin/bolt/timber-reads-each-credential-through-secretspec:Cargo.toml`, every store's but `keyring` and `cli`, and say why beside it (design 9). Verify: `moon run root:lint-cargo-deny` passes
+- [x] 1.1 Pick `5a2f6cf5f`, `d7c598d6b`, `cea639b9f`, `37e81dab0`, `1bd8c8f23` and `60dedc222` in that order with `git cherry-pick -n`, and before each commit put `openspec/` back as HEAD has it (`git reset -q -- openspec`, `git checkout -q -- openspec`, and remove the files that the pick left in `openspec/changes/timbers-setup-makes-each-installations-github-environment`, and nothing else). Each is a commit of its own with its own subject. Verify: `git diff --stat 1b17818bd HEAD -- openspec ':!openspec/changes/timber-init-sets-up-each-place-from-its-settings'` prints nothing, and `moon run cli:typecheck` passes <!-- boom: allow environment -->
+- [x] 1.2 In the workspace's `Cargo.toml`, pin `secretspec` to `=0.22.0` with no default feature and the features of the list in `git show origin/bolt/timber-reads-each-credential-through-secretspec:Cargo.toml`, every store's but `keyring` and `cli`, and say why beside it (design 9). Verify: `moon run root:lint-cargo-deny` passes
 
 ## 2. What the policy says of the keys
 
