@@ -196,6 +196,35 @@ fn an_item_with_no_value_is_refused_and_no_value_is_asked_for() {
 }
 
 #[test]
+fn with_no_terminal_an_item_with_no_value_is_refused_and_the_rest_done() {
+    let world = World::new().vault(VAULT, &[]);
+    world
+        .vaults
+        .borrow_mut()
+        .get_mut(VAULT)
+        .unwrap()
+        .insert(KEY.into(), None);
+    let made = world.sets_up(
+        vec![installation(
+            "site/live",
+            github(),
+            &[KEY, "WORKOS_API_KEY"],
+        )],
+        "local",
+        false,
+    );
+    let said = refused_said(&made, 0);
+    assert!(
+        said.contains("secretspec/timber/default/CLOUDFLARE_API"),
+        "{said}"
+    );
+    assert!(!said.contains("WORKOS_API_KEY"), "{said}");
+    assert_eq!(missing(&made, 0), [KEY, "WORKOS_API_KEY"]);
+    assert!(!world.calls.borrow().iter().any(|c| c.starts_with("ask")));
+    assert!(made.installations[0].token.is_some());
+}
+
+#[test]
 fn an_unmarked_one_is_refused_before_a_vault_is_read() {
     let world = World::new().place("Live", &[], &["A_SECRET"]);
     let made = live(&world);

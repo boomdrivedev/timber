@@ -328,8 +328,9 @@ impl Setup<'_> {
         })
     }
 
-    /// `vault` found or made, and each key it lacks asked for where a
-    /// person is there to answer.
+    /// `vault` found or made, each item it holds with no value named to be
+    /// deleted, and each other key it lacks asked for where a person is
+    /// there to answer.
     fn fill(
         &self,
         vault: &VaultName,
@@ -354,9 +355,6 @@ impl Setup<'_> {
         let of = &made.installation;
         let missing = keys.missing(&address, of, named)?;
         made.missing = Some(missing.clone());
-        let Some(prompt) = prompt else {
-            return Ok(id);
-        };
         for key in missing {
             // Over an item with no value, SecretSpec hands `op` the new
             // value in an argument, which any process of the host reads.
@@ -370,6 +368,9 @@ impl Setup<'_> {
                 ));
                 continue;
             }
+            let Some(prompt) = prompt else {
+                continue;
+            };
             let Some(value) = ask_key(*prompt, &key, of)? else {
                 continue;
             };
