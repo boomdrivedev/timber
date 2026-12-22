@@ -17,6 +17,11 @@
 //! module [`domain`] and not re-exported here
 //! (each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
 //!
+//! The keys of the ledgers that the host holds, its own and its copy of
+//! each account's, are another, [`keys::LedgerKeys`], holding `holder` and
+//! `standing`, declared as the module [`keys`]
+//! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+//!
 //! The core is handed them as one [`Seams`]
 //! (the-host-binds-its-seams-in-one-file). A profile implements one of
 //! these traits and nothing of the core, and the core reaches every seam
@@ -68,6 +73,7 @@ pub mod digest;
 pub mod domain;
 pub mod drive_store;
 pub mod error;
+pub mod keys;
 pub mod landing;
 pub mod policy;
 pub mod projection;

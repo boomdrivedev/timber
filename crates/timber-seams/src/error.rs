@@ -598,6 +598,29 @@ pub enum Why {
     /// the ledger's head; `head` is its head, `None` where it holds no
     /// entry (each-principals-key-events-form-their-own-chain).
     NotLedgersHead { head: Option<crate::domain::Head> },
+    /// `signer`'s act, whose envelope's digest is `act`, waits: no head of
+    /// the store `store` of the drive `drive` in the ledger holds it yet,
+    /// so nothing is released on it
+    /// (a-release-moves-only-on-a-yes-that-counts-for-good).
+    ActWaits {
+        signer: SignerId,
+        act: Digest,
+        store: String,
+        drive: String,
+    },
+    /// `signer`'s act counts for nothing: its key, by its fingerprint
+    /// `key`, was revoked at the ledger's entry `entry`, before any head
+    /// that holds the act
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    KeyRevoked {
+        signer: SignerId,
+        key: String,
+        entry: u64,
+    },
+    /// `signer`'s act counts for nothing: the ledger did not hold its key,
+    /// by its fingerprint `key`, for them there
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    KeyNeverHeld { signer: SignerId, key: String },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -1152,6 +1175,23 @@ impl fmt::Display for Why {
                 f,
                 "the head read is not the ledger's head, which is {head}"
             ),
+            Why::ActWaits {
+                signer,
+                act,
+                store,
+                drive,
+            } => write!(
+                f,
+                "{signer}'s act {act} waits for a head of the store {store} of the drive {drive} in the ledger"
+            ),
+            Why::KeyRevoked { signer, key, entry } => write!(
+                f,
+                "{signer}'s act counts for nothing: its key {key} was revoked at the ledger's entry {entry}, before any head that holds the act"
+            ),
+            Why::KeyNeverHeld { signer, key } => write!(
+                f,
+                "{signer}'s act counts for nothing: the ledger did not hold its key {key} for {signer} there"
+            ),
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1367,6 +1407,45 @@ mod tests {
             "chuck's signed policy counts for no channel: no change waits"
         );
         for why in [kind, other, waiting, none] {
+            crate::round_trip(why);
+        }
+    }
+
+    /// Each refusal of a person's act that does not count for good reads
+    /// back from its JSON, naming what it names, and says it in words
+    /// (seam-contracts: The refusals of an act that does not count for
+    /// good).
+    #[test]
+    fn each_refusal_of_an_act_reads_back_naming_what_it_names() {
+        let act = Digest::of(b"chuck's move");
+        let waits = Why::ActWaits {
+            signer: SignerId::new("chuck"),
+            act: act.clone(),
+            store: "timber".into(),
+            drive: "drv_1".into(),
+        };
+        assert_eq!(
+            waits.to_string(),
+            format!("chuck's act {act} waits for a head of the store timber of the drive drv_1 in the ledger")
+        );
+        let revoked = Why::KeyRevoked {
+            signer: SignerId::new("chuck"),
+            key: "SHA256:q1Zr".into(),
+            entry: 28,
+        };
+        assert_eq!(
+            revoked.to_string(),
+            "chuck's act counts for nothing: its key SHA256:q1Zr was revoked at the ledger's entry 28, before any head that holds the act"
+        );
+        let never = Why::KeyNeverHeld {
+            signer: SignerId::new("chuck"),
+            key: "SHA256:q1Zr".into(),
+        };
+        assert_eq!(
+            never.to_string(),
+            "chuck's act counts for nothing: the ledger did not hold its key SHA256:q1Zr for chuck there"
+        );
+        for why in [waits, revoked, never] {
             crate::round_trip(why);
         }
     }

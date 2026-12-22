@@ -455,6 +455,20 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
         proptest::option::of(domain_head()).prop_map(|head| Why::NotLedgersHead { head }),
+        (signer(), digest(), word(), word()).prop_map(|(signer, act, store, drive)| {
+            Why::ActWaits {
+                signer,
+                act,
+                store,
+                drive,
+            }
+        }),
+        (signer(), word(), 1..1_000u64).prop_map(|(signer, key, entry)| Why::KeyRevoked {
+            signer,
+            key,
+            entry,
+        }),
+        (signer(), word()).prop_map(|(signer, key)| Why::KeyNeverHeld { signer, key }),
         Just(Why::Said),
     ]
     .boxed();
@@ -1073,6 +1087,37 @@ pub(crate) fn principal() -> impl Strategy<Value = domain::Principal> {
     prop_oneof![
         digest().prop_map(domain::Principal::Owner),
         word().prop_map(domain::Principal::Machine),
+    ]
+}
+
+pub(crate) fn place() -> impl Strategy<Value = keys::Place> {
+    (word(), word(), word(), 1..1_000u64).prop_map(|(store, drive, host, number)| keys::Place {
+        store,
+        drive,
+        host,
+        number,
+    })
+}
+
+pub(crate) fn holder() -> impl Strategy<Value = keys::Holder> {
+    prop_oneof![
+        (digest(), 1..1_000u64, proptest::option::of(1..1_000u64)).prop_map(
+            |(principal, registered, revoked)| keys::Holder::Held {
+                principal,
+                registered,
+                revoked,
+            }
+        ),
+        Just(keys::Holder::Never),
+    ]
+}
+
+pub(crate) fn standing() -> impl Strategy<Value = keys::Standing> {
+    prop_oneof![
+        (1..1_000u64).prop_map(|entry| keys::Standing::ForGood { entry }),
+        Just(keys::Standing::Waits),
+        (1..1_000u64).prop_map(|entry| keys::Standing::Revoked { entry }),
+        Just(keys::Standing::NeverHeld),
     ]
 }
 
