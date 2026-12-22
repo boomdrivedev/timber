@@ -25,6 +25,8 @@ updates each caller in the workspace, and changes no answer.
 - [x] 3.2 Move `soak.rs` and the judgment of `check.rs` into timber-verify over `Checking`, leaving `locate`, `served` and the reading of a version's store in timber-core. The seams are asked the same calls in the same order (design 1). Check: `devenv shell -- moon run core:test-files -- --test core -- check:: soak:: follow:: promotion:: render:: record::`.
 - [x] 3.3 Add `check::head` as design 1 gives it, and call it from `apply.rs` for the head's move, whoever signed it. Check: `devenv shell -- moon run core:test-files -- --test core apply::`.
 - [x] 3.4 Refuse in `check::head`, and in the record of a signed move, a move whose claim names another revision than its version's, `Why::MoveRevision`, with a test in `tests/core/check.rs` for each scenario of the move-checks delta's "A move names its version's revision". Check: `devenv shell -- moon run core:test-files -- --test core check::`.
+- [x] 3.5 Hold a layout's admission to the same check: `render::judge` counts a promotion only where its claim names the revision the version's index names, where it names one, and names one that does not beside the refusal, with a test of a `ci` and of a person's promotion. Check: `devenv shell -- moon run core:test-files -- --test core render::`.
+- [x] 3.6 Sign each promotion of the conformance suite's world at the revision its version's index names (`promote_fake_naming` in `crates/timber-conformance/src/world.rs`). Check: `devenv shell -- moon run conformance:test-files -- fakes::`.
 
 ## 4. The check of a channel from its records
 

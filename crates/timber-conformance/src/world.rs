@@ -923,7 +923,7 @@ impl FakeWorld {
     /// signed by `signer` and attached to the index; the policy's move
     /// names the publish of the index at the world's start as its cause
     /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
-    /// A layout reads its index and its kind alone.
+    /// A layout reads its index, its kind and its claim's revision alone.
     pub fn attach_promotion(
         &self,
         index: &Digest,
@@ -1485,7 +1485,10 @@ impl FakeWorld {
     }
 
     /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind,
-    /// or none: a person's move chuck signs, and any other the gate.
+    /// or none: a person's move chuck signs, and any other the gate. Its
+    /// claim names the revision the version's index names, as each move's
+    /// does, or the head for an index that names none
+    /// (every-claim-names-its-revision-and-its-build).
     fn promote_fake_naming(
         &self,
         channel: &str,
@@ -1498,6 +1501,11 @@ impl FakeWorld {
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
                 .expect("the version is named in the store");
+        let revision = match timber_seams::Store::read(&self.fakes.store, &index) {
+            Ok(Held::Manifest(Manifest::Index(meta))) => meta.revision().cloned(),
+            other => panic!("{index} is no index: {other:?}"),
+        }
+        .unwrap_or_else(|| self.head.clone());
         let read =
             timber_core::channel(&self.fakes.drive_store, &channel).expect("the chain is read");
         let (from, predecessor, made) = match read {
@@ -1529,7 +1537,7 @@ impl FakeWorld {
         let theirs = FakeSigner::new();
         theirs.hold(&SignerId::new(signer));
         let envelope = theirs
-            .sign(&promotion.claim(self.head.clone()), &SignerId::new(signer))
+            .sign(&promotion.claim(revision), &SignerId::new(signer))
             .expect("their signer holds their identity");
         timber_seams::DriveStore::append(
             &self.fakes.drive_store,

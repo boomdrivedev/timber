@@ -64,6 +64,9 @@ step 4 of an apply for a move whose signer is told: `ran`, `moves_from`,
 version read, `built_for`, then `judge` under `for_cause`. The version is
 found only once the check comes to it, so the seams are asked in the order
 they are asked now. `apply.rs` and the follower both call it.
+A layout's admission, `render::judge`, asks the same revision check of
+each promotion after its run, over the revision that the version's index
+names, and names one that fails it beside its refusal.
 timber-core keeps `locate`, which gives the version's revision from the
 tag, and `counted.rs`, which tells a person's signer.
 

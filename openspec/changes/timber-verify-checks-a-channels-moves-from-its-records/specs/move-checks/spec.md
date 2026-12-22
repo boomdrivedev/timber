@@ -34,3 +34,8 @@ names one. Otherwise it SHALL refuse the move naming both revisions
 
 - **WHEN** the same move's claim names `4f2a9c1`
 - **THEN** the check goes on to the version's claims
+
+#### Scenario: A layout's promotion naming another revision
+
+- **WHEN** a version's index names `4f2a9c1`, and the one promotion on it, `main`'s made in a run on `main` or the member `chuck`'s, has a claim that names `7b0e3d9`
+- **THEN** a layout refuses the version naming the promotion as the claim found wanting, its words naming `4f2a9c1` and `7b0e3d9`

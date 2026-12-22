@@ -140,14 +140,17 @@ pub type Pinning<T> = SeamResult<SeamResult<T>>;
 
 /// A pin found: the index its name resolved to, the one artifact of the
 /// pin's ecosystem, name and version the index names
-/// (an-artifacts-name-points-at-its-versions-index), and every artifact
+/// (an-artifacts-name-points-at-its-versions-index), every artifact
 /// the index names, in its order, whose build record a `ci` move counts
-/// on (a-given-layout-admits-what-a-counted-move-reached).
+/// on (a-given-layout-admits-what-a-counted-move-reached), and the
+/// revision the index names, none where it names none, which a move's
+/// claim names too (every-claim-names-its-revision-and-its-build).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Located {
     pub index: Digest,
     pub artifact: Artifact,
     pub artifacts: Vec<Artifact>,
+    pub revision: Option<Revision>,
 }
 
 /// `pin` of `ecosystem` resolved to its index and the artifact in it
@@ -193,6 +196,7 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
             index,
             artifact: (*artifact).clone(),
             artifacts: meta.artifacts().to_vec(),
+            revision: meta.revision().cloned(),
         })),
         none_or_several => Ok(Err(not_found(format!(
             "{index} names {} artifacts of {ecosystem} {} {}, and a pin takes one",
@@ -832,8 +836,10 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// ([`check::kind`]), read before it is told, so the signer seam is asked
 /// nothing of one that names none (offering-is-never-trusting); then,
 /// told as made by a signer the required claim names, the check's own
-/// tests of its member ([`check::member`]) and its run on `branch`, the
-/// layout's governed branch ([`check::ran`]); and for a `ci` move the
+/// tests of its member ([`check::member`]), its run on `branch`, the
+/// layout's governed branch ([`check::ran`]), and, where the index names
+/// its revision, that the promotion's claim names the same one
+/// ([`check::names_revision`]); and for a `ci` move the
 /// version's build record ([`check::build_record`]) through the same
 /// signers, at the revision the promotion's claim names, over the claims
 /// of each artifact of the index, read from the store only then, so a
@@ -843,9 +849,9 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// The first required claim that none satisfies is refused
 /// [`Why::VersionWanting`], naming it and the signers checked, its words
 /// naming each promotion that counted for nothing for its kind, its
-/// member, its run or its build record, in the words the check of a move
-/// refuses it with. A claim by an expired signer counts, and the answer
-/// names the expired signers whose claims counted
+/// member, its run, its revision or its build record, in the words the
+/// check of a move refuses it with. A claim by an expired signer counts,
+/// and the answer names the expired signers whose claims counted
 /// (a-lapsed-signers-signature-is-made-and-expired). A signer that
 /// cannot say, or a store that cannot answer, is the outer answer; a
 /// claim list the store does not hold is the pin's own, unreadable naming
@@ -899,7 +905,11 @@ pub fn judge(
                         continue;
                     };
                     let moved = check::member(&channel_of(&promotion), asker, &made)
-                        .and_then(|()| check::ran(branch, asker, &made));
+                        .and_then(|()| check::ran(branch, asker, &made))
+                        .and_then(|()| match &located.revision {
+                            Some(revision) => check::names_revision(&claim.revision, revision),
+                            None => Ok(()),
+                        });
                     if let Err(not) = moved {
                         uncounted.push(words(not));
                         continue;
@@ -1530,6 +1540,7 @@ fn judged_public(
         index: artifact.digest.clone(),
         artifact: artifact.clone(),
         artifacts: vec![artifact.clone()],
+        revision: None,
     };
     match judge(seams, &ask.branch, &required, &located, &[], &on_artifact)? {
         Ok(expired) => {
