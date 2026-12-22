@@ -1021,6 +1021,7 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
         runs: index.clone(),
         converged_at: "2026-11-05T09:00:00Z".into(),
         at: 1_793_000_000,
+        credentials: Default::default(),
     };
     let envelope = host
         .fakes
@@ -2055,6 +2056,7 @@ fn reported_on(
         runs: index.clone(),
         converged_at: converged_at.into(),
         at,
+        credentials: Default::default(),
     };
     let envelope = host
         .fakes

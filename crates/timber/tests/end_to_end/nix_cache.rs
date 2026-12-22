@@ -49,9 +49,9 @@ use timber::profiles::target::adapter::{definition, nix_cache, Adapter};
 use timber::profiles::target::Reaching;
 use timber_core::paths_hold;
 use timber_seams::{
-    Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, IndexMeta, Installation,
-    InstallationName, Manifest, Output, OutputName, PackAt, Projection, RepositoryName, Revision,
-    Store, Target, Verified, Version,
+    Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Given, IndexMeta,
+    Installation, InstallationName, Manifest, Output, OutputName, PackAt, Projection,
+    RepositoryName, Revision, Store, Target, Verified, Version,
 };
 
 /// The server as the installation's attic configuration names it, and the
@@ -703,7 +703,11 @@ fn a_closure_made_at_the_revision_is_realised_from_the_cache_alone() {
     );
     fleet
         .target()
-        .apply(&fleet.installation("cache"), &fleet.verified)
+        .apply(
+            &fleet.installation("cache"),
+            &fleet.verified,
+            &Given::none(),
+        )
         .unwrap_or_else(|not| panic!("the apply: {not}"));
     assert!(
         server.holds(&fleet.root) && server.holds(&fleet.leaf),

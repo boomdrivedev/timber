@@ -40,8 +40,8 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, CredentialName, Installation, InstallationName,
-        RepositoryName, SeamError, SeamResult, Target,
+        ChannelId, ChannelName, ComponentName, CredentialName, Given, Installation,
+        InstallationName, RepositoryName, SeamError, SeamResult, Target,
     };
 
     use super::super::definition::{Handed, Typed};
@@ -229,8 +229,10 @@ mod tests {
         let _git = git_at("r2", "");
         let target = target(&store, &token_in(dir.path()));
         let version = publish(&store, Some("r2"), &[("set-aarch64-darwin", "")], &[]);
-        target.apply(&on_cachix(), &version).unwrap();
-        target.apply(&on_attic(), &version).unwrap();
+        target
+            .apply(&on_cachix(), &version, &Given::none())
+            .unwrap();
+        target.apply(&on_attic(), &version, &Given::none()).unwrap();
 
         let calls = sh.calls();
         let [cachix, attic] = calls.as_slice() else {
@@ -279,7 +281,10 @@ mod tests {
             ("CACHIX_SIGNING_KEY", "the host's signing key"),
             ("GIT_DIR", "/elsewhere/.git"),
         ];
-        under_env(&hosts, || target.apply(&on_cachix(), &version)).unwrap();
+        under_env(&hosts, || {
+            target.apply(&on_cachix(), &version, &Given::none())
+        })
+        .unwrap();
         let call = sh.calls().remove(0);
         assert_eq!(call.var("CACHIX_AUTH_TOKEN"), Some(OsStr::new(TOKEN)));
         assert_eq!(call.var("CACHIX_SIGNING_KEY"), None);
@@ -309,7 +314,7 @@ mod tests {
         ] {
             let mut installation = on_attic();
             installation.settings[key] = value;
-            let (what, said) = unread(target.apply(&installation, &version));
+            let (what, said) = unread(target.apply(&installation, &version, &Given::none()));
             assert_eq!(
                 what,
                 format!("setting {key} of installation cache-darwin of flake")
@@ -333,7 +338,7 @@ mod tests {
         let _git = git_at("r3", "");
         let target = target(&store, &host(&[]));
         let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
-        let said = refused(target.apply(&on_attic(), &version));
+        let said = refused(target.apply(&on_attic(), &version, &Given::none()));
         assert!(
             said.starts_with("the checkout /work/flake is at r3, and version 1.2.0 is of r2"),
             "{said}"
@@ -348,7 +353,7 @@ mod tests {
         let git = git_at("r2", "");
         let target = target(&store, &host(&[]));
         let version = publish(&store, None, &[("swancloud-srv", "")], &[]);
-        let said = refused(target.apply(&on_attic(), &version));
+        let said = refused(target.apply(&on_attic(), &version, &Given::none()));
         assert_eq!(
             said,
             format!(
@@ -374,7 +379,8 @@ mod tests {
         let version = publish(&store, Some("r2"), &[("set-aarch64-darwin", "")], &[]);
         let named = format!("credential {CREDENTIAL} of installation cache-darwin of flake");
 
-        let (what, said) = unread(target(&store, &host(&[])).apply(&on_cachix(), &version));
+        let (what, said) =
+            unread(target(&store, &host(&[])).apply(&on_cachix(), &version, &Given::none()));
         assert_eq!(what, named);
         assert!(
             said.contains(BINDINGS) && said.contains(CREDENTIAL),
@@ -382,8 +388,11 @@ mod tests {
         );
 
         let gone = dir.path().join("gone");
-        let (what, said) =
-            unread(target(&store, &host(&[(CREDENTIAL, &gone)])).apply(&on_cachix(), &version));
+        let (what, said) = unread(target(&store, &host(&[(CREDENTIAL, &gone)])).apply(
+            &on_cachix(),
+            &version,
+            &Given::none(),
+        ));
         assert_eq!(
             what,
             format!("credential {CREDENTIAL} at {}", gone.display())
@@ -392,8 +401,11 @@ mod tests {
 
         let blank = dir.path().join("blank");
         fs::write(&blank, "\n").unwrap();
-        let (what, said) =
-            unread(target(&store, &host(&[(CREDENTIAL, &blank)])).apply(&on_cachix(), &version));
+        let (what, said) = unread(target(&store, &host(&[(CREDENTIAL, &blank)])).apply(
+            &on_cachix(),
+            &version,
+            &Given::none(),
+        ));
         assert_eq!(what, named);
         assert!(said.contains("holds no token"), "{said}");
 
@@ -416,11 +428,11 @@ mod tests {
         for installation in [on_cachix(), on_attic()] {
             let what = "what installation cache-darwin of flake runs";
             assert_eq!(
-                unread(target.current(&installation)),
+                unread(target.current(&installation, &Given::none())),
                 (what.to_string(), words.to_string())
             );
             assert_eq!(
-                unread(target.report(&installation)),
+                unread(target.report(&installation, &Given::none())),
                 (what.to_string(), words.to_string())
             );
         }
@@ -439,7 +451,7 @@ mod tests {
         assert_eq!(target.credentials(&on_attic()), Ok(vec![]));
         assert_eq!(
             target.credentials(&on_cachix()),
-            Ok(vec![CredentialName::new(CREDENTIAL)])
+            Ok(vec![CredentialName::of(CREDENTIAL).unwrap()])
         );
     }
 }

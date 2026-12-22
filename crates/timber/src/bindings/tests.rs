@@ -1154,7 +1154,7 @@ fn init_binds_the_targets_and_no_store_and_no_signer() {
     };
     assert_eq!(
         github.credentials(&installation),
-        Ok(vec![timber_seams::CredentialName::new("gh-release")])
+        Ok(vec![timber_seams::CredentialName::of("gh-release").unwrap()])
     );
     assert!(!layout.exists(), "init made {}", layout.display());
     assert_eq!(files(host.dir.path()), before, "binding init made a file");

@@ -14,8 +14,8 @@ use tempfile::TempDir;
 use timber_fakes::{FakeDriveStore, FakeStore, FakeStores, OneStore};
 use timber_seams::{
     version_name, Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, CredentialName,
-    Ecosystem, EcosystemName, Envelope, Held as Holds, Installation, InstallationName, Manifest,
-    Name, Put, Seam, Store, Target, Version,
+    Ecosystem, EcosystemName, Envelope, Given, Held as Holds, Installation, InstallationName,
+    Manifest, Name, Put, Seam, Store, Target, Version,
 };
 
 use super::scripted::{Asked, Held, Scripted, CLOCK};
@@ -368,9 +368,9 @@ mod credential {
     fn each_unreadable(world: &World) -> Vec<(String, String)> {
         let version = world.version("0.31.0");
         let answers = vec![
-            unreadable(world.target.apply(&github(), &version)),
-            unreadable(world.target.current(&github())),
-            unreadable(world.target.report(&github())),
+            unreadable(world.target.apply(&github(), &version, &Given::none())),
+            unreadable(world.target.current(&github(), &Given::none())),
+            unreadable(world.target.report(&github(), &Given::none())),
         ];
         assert_eq!(world.github.ran(), Vec::<&str>::new(), "gh was asked");
         answers
@@ -394,9 +394,12 @@ mod credential {
     fn the_token_is_handed_with_its_trailing_newline_trimmed() {
         let world = World::new();
         let version = world.version("0.31.0");
-        world.target.apply(&github(), &version).unwrap();
-        world.target.current(&github()).unwrap();
-        world.target.report(&github()).unwrap();
+        world
+            .target
+            .apply(&github(), &version, &Given::none())
+            .unwrap();
+        world.target.current(&github(), &Given::none()).unwrap();
+        world.target.report(&github(), &Given::none()).unwrap();
         let tokens = world.github.tokens();
         assert_eq!(tokens.len(), 9, "{:?}", world.github.ran());
         assert!(tokens.iter().all(|t| t == TOKEN), "{tokens:?}");
@@ -408,11 +411,11 @@ mod credential {
         let version = world.version("0.31.0");
         let words_of_gh = "HTTP 403: Resource not accessible by personal access token";
         world.github.fails("create", words_of_gh);
-        let applied = world.target.apply(&github(), &version);
-        let (_, said) = unreadable(world.target.apply(&github(), &version));
+        let applied = world.target.apply(&github(), &version, &Given::none());
+        let (_, said) = unreadable(world.target.apply(&github(), &version, &Given::none()));
         assert_eq!(said, words_of_gh);
-        let current = world.target.current(&github());
-        let report = world.target.report(&github());
+        let current = world.target.current(&github(), &Given::none());
+        let report = world.target.report(&github(), &Given::none());
         for answer in [words(&applied), words(&current), words(&report)] {
             assert!(!answer.contains(TOKEN), "{answer}");
         }
@@ -431,7 +434,10 @@ mod reads {
     /// `version` applied and its release marked latest.
     fn converged(world: &World, version: &str) -> Verified {
         let verified = world.version(version);
-        world.target.apply(&github(), &verified).unwrap();
+        world
+            .target
+            .apply(&github(), &verified, &Given::none())
+            .unwrap();
         verified
     }
 
@@ -440,8 +446,8 @@ mod reads {
         let world = World::new();
         world.version("0.31.0");
         for (what, said) in [
-            unreadable(world.target.current(&github())),
-            unreadable(world.target.report(&github())),
+            unreadable(world.target.current(&github(), &Given::none())),
+            unreadable(world.target.report(&github(), &Given::none())),
         ] {
             assert_eq!(what, "what installation github of flume runs");
             assert_eq!(
@@ -466,8 +472,8 @@ mod reads {
             .holds_release(theirs.tag(), Held::of(theirs.tag(), "sluice's", false));
         world.github.marks_latest(theirs.tag());
         for (what, said) in [
-            unreadable(world.target.current(&github())),
-            unreadable(world.target.report(&github())),
+            unreadable(world.target.current(&github(), &Given::none())),
+            unreadable(world.target.report(&github(), &Given::none())),
         ] {
             assert_eq!(what, "what installation github of flume runs");
             assert!(
@@ -526,7 +532,10 @@ mod reads {
         .unwrap();
         let (_dir, target) = beside(&world, stores, &second);
         let before = first.calls().len();
-        assert_eq!(target.current(&github()), Ok(published.index().clone()));
+        assert_eq!(
+            target.current(&github(), &Given::none()),
+            Ok(published.index().clone())
+        );
         assert!(
             first.calls()[before..]
                 .iter()
@@ -547,7 +556,7 @@ mod reads {
         world.github.marks_latest("nightly");
         let second = FakeStore::named("second");
         let (_dir, target) = beside(&world, FakeStores::new(second.clone()), &second);
-        let (what, said) = unreadable(target.current(&github()));
+        let (what, said) = unreadable(target.current(&github(), &Given::none()));
         assert_eq!(what, "what installation github of flume runs");
         assert!(said.contains("the tag nightly"), "{said}");
         assert!(
@@ -563,8 +572,8 @@ mod reads {
         let other = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d";
         world.github.holds_tag("v0.31.0", other);
         for (what, said) in [
-            unreadable(world.target.current(&github())),
-            unreadable(world.target.report(&github())),
+            unreadable(world.target.current(&github(), &Given::none())),
+            unreadable(world.target.report(&github(), &Given::none())),
         ] {
             assert_eq!(what, "what installation github of flume runs");
             assert!(
@@ -587,12 +596,18 @@ mod reads {
         );
         let world = World::of(Err(reason.clone()), &credentials(&[]));
         let version = world.version("0.31.0");
-        assert_eq!(world.target.current(&github()), Err(reason.clone()));
         assert_eq!(
-            world.target.report(&github()),
+            world.target.current(&github(), &Given::none()),
+            Err(reason.clone())
+        );
+        assert_eq!(
+            world.target.report(&github(), &Given::none()),
             Err::<Running, _>(reason.clone())
         );
-        assert_eq!(world.target.apply(&github(), &version), Err(reason));
+        assert_eq!(
+            world.target.apply(&github(), &version, &Given::none()),
+            Err(reason)
+        );
         assert_eq!(world.github.ran(), Vec::<&str>::new());
     }
 }
@@ -609,7 +624,7 @@ mod draft_reads {
     /// What a draft table's current answers unread, once it names what
     /// `action` runs; its words.
     fn unread_current(world: &World) -> String {
-        let (what, said) = unreadable(world.target.current(&action()));
+        let (what, said) = unreadable(world.target.current(&action(), &Given::none()));
         assert_eq!(what, "what installation action of flume runs");
         said
     }
@@ -618,9 +633,12 @@ mod draft_reads {
     fn draft_current_after_a_converged_apply_answers_the_index() {
         let world = World::new();
         let verified = world.version_at("1.4.0");
-        world.target.apply(&action(), &verified).unwrap();
+        world
+            .target
+            .apply(&action(), &verified, &Given::none())
+            .unwrap();
         assert_eq!(
-            world.target.current(&action()),
+            world.target.current(&action(), &Given::none()),
             Ok(verified.index().clone())
         );
         let asked = world.github.asked();
@@ -634,11 +652,17 @@ mod draft_reads {
         let second = world.version_at("2.0.0");
         world.github.holds_major("v1", &commit("1.5.0"));
         world.github.holds_major("v2", &commit("2.0.0"));
-        assert_eq!(world.target.current(&action()), Ok(second.index().clone()));
+        assert_eq!(
+            world.target.current(&action(), &Given::none()),
+            Ok(second.index().clone())
+        );
         // By number, not by the names' order.
         let tenth = world.version_at("10.0.0");
         world.github.holds_major("v10", &commit("10.0.0"));
-        assert_eq!(world.target.current(&action()), Ok(tenth.index().clone()));
+        assert_eq!(
+            world.target.current(&action(), &Given::none()),
+            Ok(tenth.index().clone())
+        );
     }
 
     #[test]
@@ -691,13 +715,16 @@ mod draft_reads {
     fn draft_report_answers_the_index_and_its_releases_updated_at() {
         let world = World::new();
         let verified = world.version_at("1.4.0");
-        world.target.apply(&action(), &verified).unwrap();
+        world
+            .target
+            .apply(&action(), &verified, &Given::none())
+            .unwrap();
         let draft = world.github.release_of("v1.4.0").unwrap();
         assert!(draft.draft);
         let when = "2026-12-17T10:00:00Z";
         world.github.holds_release("v1.4.0", draft.updated(when));
         assert_eq!(
-            world.target.report(&action()),
+            world.target.report(&action(), &Given::none()),
             Ok(Running {
                 digest: verified.index().clone(),
                 converged_at: when.into(),
@@ -712,7 +739,7 @@ mod draft_reads {
         let world = World::new();
         world.version_at("1.4.0");
         world.github.holds_major("v1", &commit("1.4.0"));
-        let (what, said) = unreadable(world.target.report(&action()));
+        let (what, said) = unreadable(world.target.report(&action(), &Given::none()));
         assert_eq!(what, "when installation action of flume converged");
         assert!(
             said.starts_with("github.com/boomdrivedev/flume holds no release of the tag v1.4.0"),
@@ -728,7 +755,7 @@ mod draft_reads {
         world
             .github
             .holds_release("v1.4.0", Held::of("v1.4.0", &notes("1.4.0"), true));
-        let (what, said) = unreadable(world.target.report(&action()));
+        let (what, said) = unreadable(world.target.report(&action(), &Given::none()));
         assert_eq!(what, "when installation action of flume converged");
         assert!(
             said.starts_with("GitHub answered the release of the tag v1.4.0 with no updated_at"),
@@ -740,10 +767,10 @@ mod draft_reads {
     fn draft_report_where_current_is_unread_is_unread_with_its_reason() {
         let world = World::new();
         world.version_at("1.4.0");
-        let current = world.target.current(&action());
+        let current = world.target.current(&action(), &Given::none());
         assert!(current.is_err(), "{current:?}");
         assert_eq!(
-            world.target.report(&action()),
+            world.target.report(&action(), &Given::none()),
             current.map(|_| unreachable!())
         );
         assert!(!world.github.ran().contains(&"releases"));
@@ -778,7 +805,7 @@ mod refusals {
     /// The refusal `publishing`'s apply answers, once nothing but `ran`
     /// was asked of GitHub.
     fn refused_after(world: &World, verified: &Verified, ran: &[&str]) -> String {
-        let said = refused_said(world.target.apply(&github(), verified));
+        let said = refused_said(world.target.apply(&github(), verified, &Given::none()));
         assert_eq!(world.github.ran(), ran, "{said}");
         said
     }
@@ -856,7 +883,7 @@ mod refusals {
             let verified = world.publish(Publishing::of("0.31.0"));
             let other = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d";
             world.github.holds_tag("v0.31.0", other);
-            let said = refused_said(world.target.apply(&installation, &verified));
+            let said = refused_said(world.target.apply(&installation, &verified, &Given::none()));
             assert_eq!(world.github.ran(), ["tag"], "{said}");
             assert_eq!(
                 said,
@@ -915,7 +942,10 @@ mod applies {
     fn a_first_apply_makes_a_draft_uploads_its_assets_and_publishes_it_latest() {
         let world = World::new();
         let verified = world.version("0.31.0");
-        assert_eq!(world.target.apply(&github(), &verified), Ok(()));
+        assert_eq!(
+            world.target.apply(&github(), &verified, &Given::none()),
+            Ok(())
+        );
         assert_eq!(
             world.github.asked(),
             [
@@ -1005,7 +1035,7 @@ mod applies {
                 world.github.holds_release("v0.31.0", held.clone());
             }
             let installation = installation("github", table(&named));
-            prop_assert_eq!(world.target.apply(&installation, &verified), Ok(()));
+            prop_assert_eq!(world.target.apply(&installation, &verified, &Given::none()), Ok(()));
 
             let uploaded = |asset: &str| {
                 held.is_some() && assets[usize::from(asset == DARWIN)] == Before::Uploaded
@@ -1038,14 +1068,26 @@ mod applies {
         let world = World::new();
         let earlier = world.version("0.30.0");
         let later = world.version("0.31.0");
-        world.target.apply(&github(), &earlier).unwrap();
-        world.target.apply(&github(), &later).unwrap();
-        assert_eq!(world.target.current(&github()), Ok(later.index().clone()));
+        world
+            .target
+            .apply(&github(), &earlier, &Given::none())
+            .unwrap();
+        world
+            .target
+            .apply(&github(), &later, &Given::none())
+            .unwrap();
+        assert_eq!(
+            world.target.current(&github(), &Given::none()),
+            Ok(later.index().clone())
+        );
         let mut edited = world.github.release_of("v0.30.0").unwrap();
         edited.notes = "edited by hand".into();
         world.github.holds_release("v0.30.0", edited);
         let before = world.github.asked().len();
-        world.target.apply(&github(), &earlier).unwrap();
+        world
+            .target
+            .apply(&github(), &earlier, &Given::none())
+            .unwrap();
         assert_eq!(
             world.github.asked()[before..],
             [
@@ -1059,7 +1101,10 @@ mod applies {
             world.github.release_of("v0.30.0").unwrap().notes,
             notes("0.30.0")
         );
-        assert_eq!(world.target.current(&github()), Ok(earlier.index().clone()));
+        assert_eq!(
+            world.target.current(&github(), &Given::none()),
+            Ok(earlier.index().clone())
+        );
         // A table without draft makes or moves no tag.
         assert!(
             !world
@@ -1087,7 +1132,7 @@ mod applies {
             let world = World::new();
             let verified = world.version("0.31.0");
             world.github.fails(step, words);
-            let (_, said) = unreadable(world.target.apply(&github(), &verified));
+            let (_, said) = unreadable(world.target.apply(&github(), &verified, &Given::none()));
             assert_eq!(said, words, "{step}");
             assert_eq!(world.github.ran(), ran, "{step}");
             assert_ne!(
@@ -1110,7 +1155,10 @@ mod draft_applies {
     fn draft_apply_of_a_first_version_leaves_a_draft_with_its_assets_unmarked() {
         let world = World::new();
         let verified = world.version_at("1.4.0");
-        assert_eq!(world.target.apply(&action(), &verified), Ok(()));
+        assert_eq!(
+            world.target.apply(&action(), &verified, &Given::none()),
+            Ok(())
+        );
         let release = world.github.release_of("v1.4.0").unwrap();
         assert!(release.draft && !release.prerelease, "{release:?}");
         assert_eq!(release.title, "v1.4.0");
@@ -1136,7 +1184,11 @@ mod draft_applies {
             theirs.title = "Version 1.4.0".into();
             world.github.holds_release("v1.4.0", theirs);
             world.github.marks_latest(latest);
-            assert_eq!(world.target.apply(&action(), &verified), Ok(()), "{latest}");
+            assert_eq!(
+                world.target.apply(&action(), &verified, &Given::none()),
+                Ok(()),
+                "{latest}"
+            );
             let release = world.github.release_of("v1.4.0").unwrap();
             assert!(world.github.published("v1.4.0"), "{latest}: {release:?}");
             assert!(!release.prerelease, "{latest}: {release:?}");
@@ -1151,7 +1203,10 @@ mod draft_applies {
     fn draft_apply_makes_the_major_tag_where_github_holds_none() {
         let world = World::new();
         let verified = world.version_at("1.4.0");
-        world.target.apply(&action(), &verified).unwrap();
+        world
+            .target
+            .apply(&action(), &verified, &Given::none())
+            .unwrap();
         assert_eq!(world.github.major("v1"), Some(commit("1.4.0")));
         let asked = world.github.asked();
         assert_eq!(
@@ -1173,7 +1228,10 @@ mod draft_applies {
         let earlier = world.version_at("1.4.0");
         world.version_at("1.5.0");
         world.github.holds_major("v1", &commit("1.5.0"));
-        world.target.apply(&action(), &earlier).unwrap();
+        world
+            .target
+            .apply(&action(), &earlier, &Given::none())
+            .unwrap();
         assert_eq!(world.github.major("v1"), Some(commit("1.4.0")));
         assert!(world.github.asked().contains(&Asked::Set {
             tag: "v1".into(),
@@ -1191,7 +1249,10 @@ mod draft_applies {
         world.version_at("1.5.0");
         world.github.holds_major("v1", &commit("1.5.0"));
         let next = world.version_at("2.0.0");
-        world.target.apply(&action(), &next).unwrap();
+        world
+            .target
+            .apply(&action(), &next, &Given::none())
+            .unwrap();
         assert_eq!(world.github.major("v2"), Some(commit("2.0.0")));
         assert_eq!(world.github.major("v1"), Some(commit("1.5.0")));
         assert!(!world
@@ -1205,7 +1266,10 @@ mod draft_applies {
         let world = World::new();
         let verified = world.version_at("1.4.0");
         world.github.holds_major("v1", &commit("1.4.0"));
-        world.target.apply(&action(), &verified).unwrap();
+        world
+            .target
+            .apply(&action(), &verified, &Given::none())
+            .unwrap();
         assert_eq!(world.github.ran().last(), Some(&"reference"));
         assert!(!world.github.ran().contains(&"set"));
         assert_eq!(world.github.major("v1"), Some(commit("1.4.0")));
@@ -1217,7 +1281,7 @@ mod draft_applies {
         let verified = world.version_at("1.4.0");
         world.github.holds_major("v1", &commit("1.5.0"));
         world.github.moves_after_read("v1", &commit("1.6.0"));
-        let (_, said) = unreadable(world.target.apply(&action(), &verified));
+        let (_, said) = unreadable(world.target.apply(&action(), &verified, &Given::none()));
         assert_eq!(
             said,
             format!(
@@ -1234,7 +1298,10 @@ mod draft_applies {
     fn draft_apply_runs_its_steps_in_order() {
         let world = World::new();
         let verified = world.version_at("1.4.0");
-        world.target.apply(&action(), &verified).unwrap();
+        world
+            .target
+            .apply(&action(), &verified, &Given::none())
+            .unwrap();
         assert_eq!(
             world.github.ran(),
             [
@@ -1257,7 +1324,10 @@ mod draft_applies {
         for installation in [unwritten, installation("github", written)] {
             let world = World::new();
             let verified = world.version_at("1.4.0");
-            world.target.apply(&installation, &verified).unwrap();
+            world
+                .target
+                .apply(&installation, &verified, &Given::none())
+                .unwrap();
             assert_eq!(
                 world.github.ran(),
                 ["tag", "release", "create", "upload", "publish"],
@@ -1285,7 +1355,7 @@ mod draft_applies {
             let world = World::new();
             let verified = world.version_at("1.4.0");
             world.github.fails(step, words);
-            let (_, said) = unreadable(world.target.apply(&action(), &verified));
+            let (_, said) = unreadable(world.target.apply(&action(), &verified, &Given::none()));
             assert_eq!(said, words, "{step}");
             assert_eq!(world.github.ran(), steps[..=at], "{step}");
             assert_eq!(world.github.major("v1"), None, "{step}");
@@ -1297,7 +1367,7 @@ mod draft_applies {
     fn draft_apply_of_a_version_that_is_no_semantic_version_is_refused_with_nothing_run() {
         let world = World::new();
         let verified = world.version_at("nightly");
-        let said = refused_said(world.target.apply(&action(), &verified));
+        let said = refused_said(world.target.apply(&action(), &verified, &Given::none()));
         assert!(
             said.starts_with("version nightly is no semantic version"),
             "{said}"
@@ -1533,7 +1603,7 @@ fn credentials_are_the_tables_credential() {
     );
     assert_eq!(
         world.target.credentials(&installation),
-        Ok(vec![CredentialName::new("gh-release")])
+        Ok(vec![CredentialName::of("gh-release").unwrap()])
     );
     assert_eq!(world.github.ran(), Vec::<&str>::new(), "gh was asked");
 }
@@ -1592,7 +1662,7 @@ mod stores {
             Source::new(Seam::Store, "first"),
         );
         let before = first.calls().len();
-        target.apply(&github(), &handed).unwrap();
+        target.apply(&github(), &handed, &Given::none()).unwrap();
         let read: Vec<Value> = first.calls()[before..]
             .iter()
             .filter(|c| c.op == timber_fakes::StoreOp::Read)

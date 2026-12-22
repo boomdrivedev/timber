@@ -194,8 +194,8 @@ mod tests {
     use serde_json::json;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, CredentialName, Digest, IndexMeta, Installation,
-        InstallationName, Manifest, Verified, Version,
+        ChannelId, ChannelName, ComponentName, CredentialName, Digest, Given, IndexMeta,
+        Installation, InstallationName, Manifest, Verified, Version,
     };
 
     use super::*;
@@ -292,7 +292,7 @@ mod tests {
         );
         assert_eq!(
             target.credentials(&github(table.clone())),
-            Ok(vec![CredentialName::new("flume-releases")])
+            Ok(vec![CredentialName::of("flume-releases").unwrap()])
         );
         let mut foreign = table.clone();
         foreign["token"] = json!("a token");
@@ -352,7 +352,9 @@ mod tests {
                 "nix_cache"
             ]
         );
-        match bound[&TargetProfile::new("dash0")].current(&cache(json!({ "dataset": "web" }))) {
+        match bound[&TargetProfile::new("dash0")]
+            .current(&cache(json!({ "dataset": "web" })), &Given::none())
+        {
             Err(SeamError::Unreadable(u)) => assert_eq!(
                 u.said.as_deref(),
                 Some(
@@ -398,7 +400,11 @@ mod tests {
             Source::new(Seam::Store, timber_fakes::PROFILE),
         );
         target
-            .apply(&cache(json!({ "cache": "fleet" })), &verified)
+            .apply(
+                &cache(json!({ "cache": "fleet" })),
+                &verified,
+                &Given::none(),
+            )
             .unwrap();
         let pushed: Vec<Vec<String>> = attic.calls().iter().map(|c| c.args_text()).collect();
         assert_eq!(pushed, [vec!["push", "fleet"]]);

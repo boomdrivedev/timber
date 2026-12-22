@@ -44,8 +44,8 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
-    Adapters, CredentialName, Digest, Head, IndexMeta, Installation, RepositoryName, Running, Seam,
-    SeamError, SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
+    Adapters, CredentialName, Digest, Given, Head, IndexMeta, Installation, RepositoryName,
+    Running, Seam, SeamError, SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
 };
 
 use crate::bindings::Credentials;
@@ -381,11 +381,22 @@ impl Target for Adapter {
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         let table = Table::read(&self.definition, installation, &self.source)?;
         let names: BTreeSet<&String> = table.credentials.values().collect();
-        Ok(names.into_iter().map(CredentialName::new).collect())
+        names
+            .into_iter()
+            .map(|name| {
+                CredentialName::of(name.as_str()).map_err(|said| {
+                    SeamError::unreadable(
+                        &self.source,
+                        format!("credentials of {}", Named(installation)),
+                        Some(said.into()),
+                    )
+                })
+            })
+            .collect()
     }
 
     /// The index the definition's read finds, or its code answers.
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+    fn current(&self, installation: &Installation, _given: &Given) -> SeamResult<Digest> {
         if let Some(code) = &self.code {
             return self.coded(code.as_ref(), installation, |code, handed| {
                 code.current(handed)
@@ -401,7 +412,12 @@ impl Target for Adapter {
     /// names found among its files, each before any program runs; the
     /// files and the notes are removed once the apply ends. Then its code,
     /// where it names one, applies the version through its runs by role.
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        _given: &Given,
+    ) -> SeamResult<()> {
         let table = Table::read(&self.definition, installation, &self.source)?;
         self.repository_read()?;
         let runs = self.runs(&table, installation);
@@ -449,7 +465,7 @@ impl Target for Adapter {
 
     /// The index and the moment the definition's read finds, or its code
     /// answers.
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+    fn report(&self, installation: &Installation, _given: &Given) -> SeamResult<Running> {
         if let Some(code) = &self.code {
             return self.coded(code.as_ref(), installation, |code, handed| {
                 code.report(handed)

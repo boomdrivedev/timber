@@ -43,9 +43,9 @@ use timber_conformance::Rig;
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Manifest, Name,
-    Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError, SeamResult,
-    Store, Target, Verified, Version,
+    EcosystemName, Envelope, Given, Held, IndexMeta, Installation, InstallationName, Manifest,
+    Name, Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError,
+    SeamResult, Store, Target, Verified, Version,
 };
 
 /// The setting a host names its throwaway dataset by.
@@ -522,18 +522,18 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
         let named = format!("the apply of {}", version.version());
         proof
             .target
-            .apply(&installation, version)
+            .apply(&installation, version, &Given::none())
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
         proof.dataset_holds(held, gone, &named);
         assert!(proof.holds(&marker), "after {named}, no marker is held");
         assert_eq!(
-            proof.target.current(&installation),
+            proof.target.current(&installation, &Given::none()),
             Ok(version.index().clone()),
             "{named}"
         );
         let running = proof
             .target
-            .report(&installation)
+            .report(&installation, &Given::none())
             .unwrap_or_else(|not| panic!("report after {named}: {not:?}"));
         assert_eq!(&running.digest, version.index(), "{named}");
         assert!(!running.converged_at.is_empty(), "{named}");
@@ -545,7 +545,7 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
         "the marker deleted: {}",
         String::from_utf8_lossy(&ran.stderr)
     );
-    match proof.target.current(&installation) {
+    match proof.target.current(&installation, &Given::none()) {
         Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
             assert!(

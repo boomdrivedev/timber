@@ -64,8 +64,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    CredentialName, Digest, Head, IndexMeta, Installation, RepositoryName, Revision, Running, Seam,
-    SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
+    CredentialName, Digest, Given, Head, IndexMeta, Installation, RepositoryName, Revision,
+    Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target, Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
@@ -323,14 +323,19 @@ impl Target for ClanPush {
 
     /// The marker's index, where the machine runs the closure the
     /// marker names.
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+    fn current(&self, installation: &Installation, _given: &Given) -> SeamResult<Digest> {
         self.running(installation).map(|marker| marker.index)
     }
 
     /// The version's one root, checked against the revision's flake and
     /// realised from substituters alone, switched to with one update of
     /// the machine, then marked and read back.
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        _given: &Given,
+    ) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
         let (repository, path) = self.marker(installation)?;
         let store = self.stores.open(version.store())?;
@@ -397,7 +402,7 @@ impl Target for ClanPush {
 
     /// The marker's index and the time it was written, where the
     /// machine runs the closure the marker names.
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+    fn report(&self, installation: &Installation, _given: &Given) -> SeamResult<Running> {
         self.running(installation).map(|marker| Running {
             digest: marker.index,
             converged_at: marker.at,

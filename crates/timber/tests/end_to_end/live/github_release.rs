@@ -66,7 +66,7 @@ use timber_core::{publish, Ask, History, Published};
 use timber_fakes::{FakeStore, Fakes};
 use timber_seams::{
     version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, Installation, InstallationName, Manifest, Name, Outcome,
+    EcosystemName, Envelope, Given, Held, Installation, InstallationName, Manifest, Name, Outcome,
     OutputName, Projection, Put, Report, RepositoryName, Revision, Seam, SeamResult, SignerId,
     Source, Store, Target, Verified, Version,
 };
@@ -649,13 +649,13 @@ impl Proof {
         );
         let index = version.verified.index();
         assert_eq!(
-            self.target.current(installation),
+            self.target.current(installation, &Given::none()),
             Ok(index.clone()),
             "{after}"
         );
         let running = self
             .target
-            .report(installation)
+            .report(installation, &Given::none())
             .unwrap_or_else(|not| panic!("report after {after}: {not:?}"));
         assert_eq!(&running.digest, index, "{after}");
         assert_eq!(running.converged_at, self.updated_at(tag), "{after}");
@@ -698,13 +698,13 @@ impl Proof {
         assert_eq!(self.latest().as_deref(), Some(tag), "{after}");
         let index = version.verified.index();
         assert_eq!(
-            self.target.current(installation),
+            self.target.current(installation, &Given::none()),
             Ok(index.clone()),
             "{after}"
         );
         let running = self
             .target
-            .report(installation)
+            .report(installation, &Given::none())
             .unwrap_or_else(|not| panic!("report after {after}: {not:?}"));
         assert_eq!(&running.digest, index, "{after}");
         assert!(!running.converged_at.is_empty(), "{after}");
@@ -910,7 +910,7 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
         let named = format!("apply {} of {}", step + 1, version.version());
         proof
             .target
-            .apply(&installation, version)
+            .apply(&installation, version, &Given::none())
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
         proof.released(&installation, n, &named);
         if step == 0 {
@@ -947,7 +947,7 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
     );
     proof
         .target
-        .apply(&installation, c)
+        .apply(&installation, c, &Given::none())
         .unwrap_or_else(|not| panic!("the apply of C: {not:?}"));
     proof.released(&installation, 2, "the apply of C over its draft");
     assert_eq!(
@@ -974,7 +974,7 @@ fn a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published(
         let named = format!("draft apply {} of {}", step + 1, version.version());
         proof
             .target
-            .apply(&installation, version)
+            .apply(&installation, version, &Given::none())
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
         proof.kept(&installation, n, true, &named);
     }
@@ -1003,7 +1003,7 @@ fn a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published(
     );
     proof
         .target
-        .apply(&installation, a)
+        .apply(&installation, a, &Given::none())
         .unwrap_or_else(|not| panic!("the draft apply of A: {not:?}"));
     proof.kept(&installation, 0, false, "the draft apply of A, published");
 }

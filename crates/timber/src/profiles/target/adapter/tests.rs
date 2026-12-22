@@ -10,7 +10,7 @@ use std::rc::Rc;
 use serde_json::{json, Value};
 use timber_fakes::FakeStore;
 use timber_seams::{
-    Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
+    Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName, Given,
     IndexMeta, InstallationName, Manifest, Revision, Version,
 };
 
@@ -219,9 +219,12 @@ mod reads {
         );
         let tool = reading(printed);
         let world = World::new(READS);
-        assert_eq!(world.target.current(&production()), Ok(index(2)));
         assert_eq!(
-            world.target.report(&production()),
+            world.target.current(&production(), &Given::none()),
+            Ok(index(2))
+        );
+        assert_eq!(
+            world.target.report(&production(), &Given::none()),
             Ok(Running {
                 digest: index(2),
                 converged_at: "2026-12-08T10:00:00Z".into(),
@@ -235,7 +238,11 @@ mod reads {
     #[test]
     fn an_answer_that_is_no_json_is_unread() {
         let _tool = reading("Error: no stage\n");
-        let (what, said) = unread(World::new(READS).target.current(&production()));
+        let (what, said) = unread(
+            World::new(READS)
+                .target
+                .current(&production(), &Given::none()),
+        );
         assert_eq!(what, "what installation production of web runs");
         assert!(
             said.starts_with("the read's last run printed no JSON document (")
@@ -249,8 +256,14 @@ mod reads {
         let _tool = reading("{\"url\": \"https://example.com\"}");
         let world = World::new(READS);
         for answer in [
-            world.target.current(&production()).map(|_| ()),
-            world.target.report(&production()).map(|_| ()),
+            world
+                .target
+                .current(&production(), &Given::none())
+                .map(|_| ()),
+            world
+                .target
+                .report(&production(), &Given::none())
+                .map(|_| ()),
         ] {
             let (_, said) = unread(answer);
             assert_eq!(said, "the read's answer holds nothing at /timber/index");
@@ -260,7 +273,11 @@ mod reads {
     #[test]
     fn a_value_that_is_no_digest_is_unread() {
         let _tool = reading("{\"timber\": {\"index\": \"i2\", \"at\": 3}}");
-        let (_, said) = unread(World::new(READS).target.current(&production()));
+        let (_, said) = unread(
+            World::new(READS)
+                .target
+                .current(&production(), &Given::none()),
+        );
         assert_eq!(
             said,
             "the read's answer holds \"i2\" at /timber/index, which is no digest"
@@ -294,7 +311,7 @@ mod applies {
         let version = world.publish(None, &[("worker", "the worker"), ("page", "the page")], &[]);
         world
             .target
-            .apply(&installation(json!({})), &version)
+            .apply(&installation(json!({})), &version, &Given::none())
             .unwrap();
         let (files, held) = seen.borrow().clone().expect("the run ran");
         assert_eq!(
@@ -313,7 +330,11 @@ mod applies {
         let _git = git_at("r3", "");
         let world = World::new(AT_REVISION);
         let version = world.publish(Some("r2"), &[], &[]);
-        let said = refused(world.target.apply(&installation(json!({})), &version));
+        let said = refused(
+            world
+                .target
+                .apply(&installation(json!({})), &version, &Given::none()),
+        );
         assert!(
             said.starts_with("the checkout /work/checkout is at r3, and version 1.2.0 is of r2"),
             "{said}"
@@ -327,7 +348,11 @@ mod applies {
         let git = git_at("r2", " M workers/control-plane/alchemy.run.ts\n");
         let world = World::new(AT_REVISION);
         let version = world.publish(Some("r2"), &[], &[]);
-        let said = refused(world.target.apply(&installation(json!({})), &version));
+        let said = refused(
+            world
+                .target
+                .apply(&installation(json!({})), &version, &Given::none()),
+        );
         assert!(
             said.starts_with("the checkout /work/checkout holds a change to a tracked file"),
             "{said}"
@@ -355,7 +380,11 @@ mod applies {
         let git = git_at("r2", "");
         let world = World::new(AT_REVISION);
         let version = world.publish(None, &[], &[]);
-        let said = refused(world.target.apply(&installation(json!({})), &version));
+        let said = refused(
+            world
+                .target
+                .apply(&installation(json!({})), &version, &Given::none()),
+        );
         assert_eq!(
             said,
             format!(
@@ -380,7 +409,11 @@ mod applies {
             "at_revision = true\napply = [[\"tool\", \"first\"], [\"tool\", \"second\"]]\n",
         );
         let version = world.publish(Some("r2"), &[], &[]);
-        let (what, said) = unread(world.target.apply(&installation(json!({})), &version));
+        let (what, said) = unread(world.target.apply(
+            &installation(json!({})),
+            &version,
+            &Given::none(),
+        ));
         assert_eq!(
             (what.as_str(), said.as_str()),
             ("tool first", "no such stage")
@@ -391,7 +424,7 @@ mod applies {
         let tool = StandIn::quiet("tool");
         world
             .target
-            .apply(&installation(json!({})), &version)
+            .apply(&installation(json!({})), &version, &Given::none())
             .unwrap();
         let ran: Vec<Vec<String>> = tool.calls().iter().map(|c| c.args_text()).collect();
         assert_eq!(ran, [vec!["first"], vec!["second"]]);
@@ -711,8 +744,8 @@ fn credentials_are_the_installations_map_in_order() {
     assert_eq!(
         world.target.credentials(&installation),
         Ok(vec![
-            CredentialName::new("aws-staging"),
-            CredentialName::new("cf-production"),
+            CredentialName::of("aws-staging").unwrap(),
+            CredentialName::of("cf-production").unwrap(),
         ])
     );
     assert_eq!(world.target.credentials(&production()), Ok(vec![]));
@@ -962,16 +995,16 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
     );
     assert_eq!(
         target.credentials(&installation),
-        Ok(vec![CredentialName::new("tool")])
+        Ok(vec![CredentialName::of("tool").unwrap()])
     );
     assert!(
         tool.calls().is_empty(),
         "desired or credentials ran a program"
     );
 
-    assert_eq!(target.current(&installation), Ok(index(2)));
+    assert_eq!(target.current(&installation, &Given::none()), Ok(index(2)));
     assert_eq!(
-        target.report(&installation),
+        target.report(&installation, &Given::none()),
         Ok(Running {
             digest: index(2),
             converged_at: "now".into(),
@@ -984,7 +1017,9 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
         &[],
         Some(b"## 1.2.0\n"),
     );
-    target.apply(&installation, &version).unwrap();
+    target
+        .apply(&installation, &version, &Given::none())
+        .unwrap();
 
     let ran = seen.borrow().clone();
     let asked: Vec<&str> = ran.iter().map(|(args, _)| args[0].as_str()).collect();
@@ -1029,7 +1064,7 @@ fn the_versions_notes_are_handed_to_the_runs_and_removed_after() {
     let version = publish_noted(&world.store, None, &[], &[], Some(notes.as_bytes()));
     world
         .target
-        .apply(&installation(json!({})), &version)
+        .apply(&installation(json!({})), &version, &Given::none())
         .unwrap();
     let (file, text) = seen.borrow().clone().expect("the run ran");
     assert_eq!(text, notes);
@@ -1046,13 +1081,21 @@ fn a_version_with_no_notes_is_refused_where_the_definition_names_them() {
     let tool = StandIn::quiet("tool");
     let world = World::new("apply = [[\"tool\", \"--notes-file\", \"{{notes}}\"]]\n");
     let none = world.publish(None, &[], &[]);
-    let said = refused(world.target.apply(&installation(json!({})), &none));
+    let said = refused(
+        world
+            .target
+            .apply(&installation(json!({})), &none, &Given::none()),
+    );
     assert_eq!(
         said,
         "version 1.2.0 of web names no notes artifact of web, so it carries no notes"
     );
     let unreadable = publish_noted(&world.store, None, &[], &[], Some(&[b'#', 0xff, b'\n']));
-    let said = refused(world.target.apply(&installation(json!({})), &unreadable));
+    let said = refused(
+        world
+            .target
+            .apply(&installation(json!({})), &unreadable, &Given::none()),
+    );
     assert!(
         said.starts_with("the notes of version 1.2.0 are not UTF-8"),
         "{said}"
@@ -1062,7 +1105,10 @@ fn a_version_with_no_notes_is_refused_where_the_definition_names_them() {
     // A definition that names no notes applies a version that has none.
     let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
     let none = world.publish(None, &[], &[]);
-    world.target.apply(&installation(json!({})), &none).unwrap();
+    world
+        .target
+        .apply(&installation(json!({})), &none, &Given::none())
+        .unwrap();
     assert_eq!(tool.calls().len(), 1);
 }
 
@@ -1077,11 +1123,11 @@ fn an_output_the_version_holds_no_file_of_is_refused() {
     );
     let version = world.publish(None, &[("worker", "the worker")], &[]);
     let refused_of = |assets: Value| {
-        refused(
-            world
-                .target
-                .apply(&installation(json!({ "assets": assets })), &version),
-        )
+        refused(world.target.apply(
+            &installation(json!({ "assets": assets })),
+            &version,
+            &Given::none(),
+        ))
     };
     assert_eq!(
         refused_of(json!(["worker", "web.tar.gz"])),
@@ -1091,7 +1137,11 @@ fn an_output_the_version_holds_no_file_of_is_refused() {
     assert!(tool.calls().is_empty(), "a program was run");
     world
         .target
-        .apply(&installation(json!({ "assets": ["worker"] })), &version)
+        .apply(
+            &installation(json!({ "assets": ["worker"] })),
+            &version,
+            &Given::none(),
+        )
         .unwrap();
     assert_eq!(tool.calls().len(), 1);
 }
@@ -1120,9 +1170,12 @@ fn the_checkouts_repository_is_given_to_every_run() {
     let version = world.publish(None, &[], &[]);
     world
         .target
-        .apply(&installation(json!({})), &version)
+        .apply(&installation(json!({})), &version, &Given::none())
         .unwrap();
-    world.target.current(&installation(json!({}))).unwrap();
+    world
+        .target
+        .current(&installation(json!({})), &Given::none())
+        .unwrap();
     let calls = tool.calls();
     assert_eq!(
         calls[0].args_text(),
@@ -1149,12 +1202,18 @@ fn an_unread_checkout_repository_stops_an_operation_that_names_it() {
     );
     let version = world.publish(None, &[], &[]);
     let installation = installation(json!({}));
-    assert_eq!(world.target.current(&installation), Err(reason.clone()));
     assert_eq!(
-        world.target.report(&installation),
+        world.target.current(&installation, &Given::none()),
+        Err(reason.clone())
+    );
+    assert_eq!(
+        world.target.report(&installation, &Given::none()),
         Err::<Running, _>(reason.clone())
     );
-    assert_eq!(world.target.apply(&installation, &version), Err(reason));
+    assert_eq!(
+        world.target.apply(&installation, &version, &Given::none()),
+        Err(reason)
+    );
     assert!(tool.calls().is_empty(), "a program was run");
 
     // A definition that names no part of it runs as it would.
@@ -1163,7 +1222,10 @@ fn an_unread_checkout_repository_stops_an_operation_that_names_it() {
         Err(unread_repository()),
     );
     let version = world.publish(None, &[], &[]);
-    world.target.apply(&installation, &version).unwrap();
+    world
+        .target
+        .apply(&installation, &version, &Given::none())
+        .unwrap();
     assert_eq!(tool.calls().len(), 1);
 }
 

@@ -30,8 +30,8 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Installation, InstallationName, RepositoryName,
-        Target,
+        ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName,
+        RepositoryName, Target,
     };
 
     use super::super::definition::Handed;
@@ -142,8 +142,13 @@ mod tests {
         let target = target(&store, &credentials(dir.path()));
         let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        target.apply(&installation, &version).unwrap();
-        assert_eq!(target.current(&installation), Ok(version.index().clone()));
+        target
+            .apply(&installation, &version, &Given::none())
+            .unwrap();
+        assert_eq!(
+            target.current(&installation, &Given::none()),
+            Ok(version.index().clone())
+        );
         let calls = alchemy.calls();
         let asked: Vec<Vec<String>> = calls.iter().map(Call::args_text).collect();
         assert_eq!(
@@ -186,9 +191,11 @@ mod tests {
         let target = target(&store, &credentials(dir.path()));
         let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        at_terminal(|| target.apply(&installation, &version)).unwrap();
-        at_terminal(|| target.current(&installation)).unwrap();
-        target.apply(&installation, &version).unwrap();
+        at_terminal(|| target.apply(&installation, &version, &Given::none())).unwrap();
+        at_terminal(|| target.current(&installation, &Given::none())).unwrap();
+        target
+            .apply(&installation, &version, &Given::none())
+            .unwrap();
         let ran: Vec<(Vec<String>, bool)> = alchemy
             .calls()
             .iter()
@@ -232,8 +239,10 @@ mod tests {
             "folder": "workers/control-plane",
         }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        target.apply(&installation, &version).unwrap();
-        target.report(&installation).unwrap();
+        target
+            .apply(&installation, &version, &Given::none())
+            .unwrap();
+        target.report(&installation, &Given::none()).unwrap();
         let folder = Path::new(CHECKOUT).join("workers/control-plane");
         for call in alchemy.calls() {
             assert_eq!(call.dir.as_deref(), Some(folder.as_path()));
@@ -268,8 +277,8 @@ mod tests {
         }));
         let unnamed = production(json!({ "stage": "production" }));
         under_env(&host, || {
-            let _ = target.current(&named);
-            let _ = target.current(&unnamed);
+            let _ = target.current(&named, &Given::none());
+            let _ = target.current(&unnamed, &Given::none());
         });
         let seen = seen.borrow();
         let [(named, named_empty), (unnamed, unnamed_empty)] = seen.as_slice() else {

@@ -41,7 +41,9 @@ use tempfile::TempDir;
 use timber::bindings::Credentials;
 use timber::profiles::store::layout::Layout;
 use timber::profiles::target::adapter::Adapter;
-use timber_seams::{ChannelId, ChannelName, ComponentName, Installation, InstallationName, Target};
+use timber_seams::{
+    ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName, Target,
+};
 
 use crate::nix_cache::{adapter_over, made_at_a_revision, Made};
 
@@ -260,7 +262,7 @@ fn a_closure_made_at_the_revision_is_realised_from_cachix_alone() {
     std::env::set_var("CACHIX_AUTH_TOKEN", "not-the-caches-token");
     std::env::set_var("CACHIX_SIGNING_KEY", "not-a-signing-key");
     target
-        .apply(&installation, &proof.made.verified)
+        .apply(&installation, &proof.made.verified, &Given::none())
         .unwrap_or_else(|not| panic!("the apply: {not}"));
 
     let at = proof.at();
@@ -284,6 +286,6 @@ fn a_closure_made_at_the_revision_is_realised_from_cachix_alone() {
     }
 
     target
-        .apply(&installation, &proof.made.verified)
+        .apply(&installation, &proof.made.verified, &Given::none())
         .unwrap_or_else(|not| panic!("the second apply: {not}"));
 }

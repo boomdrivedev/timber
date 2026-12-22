@@ -11,7 +11,7 @@ use timber_conformance::Rig;
 use timber_fakes::{FakeStore, OneStore};
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, Held, InstallationName, Manifest, Name, Put, Version,
+    Envelope, Given, Held, InstallationName, Manifest, Name, Put, Version,
 };
 
 use super::scripted::{Asked, Scripted, BEFORE, CLOCK};
@@ -297,7 +297,7 @@ fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
 fn a_closure_of_two_roots_is_refused_naming_the_artifact_and_both_and_clan_is_not_run() {
     let world = World::new();
     let version = world.publish(&[("file", COMPONENT, &closure_of(&[root(), other_root()]))]);
-    let said = refused_said(world.target.apply(&srv(), &version));
+    let said = refused_said(world.target.apply(&srv(), &version, &Given::none()));
     assert!(
         said.starts_with("the closure file swancloud-srv@0.4.0"),
         "{said}"
@@ -313,7 +313,7 @@ fn a_closure_of_two_roots_is_refused_naming_the_artifact_and_both_and_clan_is_no
 fn no_artifact_of_the_output_is_absent_naming_it_and_the_index_and_nothing_runs() {
     let world = World::new();
     let version = world.publish(&[("file", "notes", &closure_of(&[root()]))]);
-    match world.target.apply(&srv(), &version) {
+    match world.target.apply(&srv(), &version, &Given::none()) {
         Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, ClanPush::source());
             assert_eq!(
@@ -340,7 +340,7 @@ fn an_index_of_another_repository_or_of_no_revision_is_refused_and_nothing_runs(
         name: "else".into(),
     };
     let elsewhere = world.publish_from(&files, Some(Revision::new(&world.commit)), Some(other));
-    let said = refused_said(world.target.apply(&srv(), &elsewhere));
+    let said = refused_said(world.target.apply(&srv(), &elsewhere, &Given::none()));
     assert!(
         said.contains(
             "names the publishing repository someone/else, and this checkout is of \
@@ -349,7 +349,7 @@ fn an_index_of_another_repository_or_of_no_revision_is_refused_and_nothing_runs(
         "{said}"
     );
     let unrevised = world.publish_from(&files, None, None);
-    let said = refused_said(world.target.apply(&srv(), &unrevised));
+    let said = refused_said(world.target.apply(&srv(), &unrevised, &Given::none()));
     assert!(said.contains("names no revision"), "{said}");
     assert!(world.fleet.ran().is_empty(), "{:?}", world.fleet.ran());
 }
@@ -361,7 +361,7 @@ fn a_revision_the_checkout_lacks_is_absent_naming_it_and_nothing_runs() {
     let files = [("file", COMPONENT, text.as_str())];
     let missing = "0123456789abcdef0123456789abcdef01234567";
     let version = world.publish_from(&files, Some(Revision::new(missing)), Some(repository()));
-    match world.target.apply(&srv(), &version) {
+    match world.target.apply(&srv(), &version, &Given::none()) {
         Err(SeamError::Absent(a)) => {
             assert!(a.what.starts_with(&format!("revision {missing}")), "{a:?}")
         }
@@ -378,9 +378,18 @@ fn a_checkout_whose_repository_is_unread_answers_so_at_every_operation_and_nothi
     );
     let world = World::of(Err(words.clone()));
     let version = world.version();
-    assert_eq!(world.target.apply(&srv(), &version), Err(words.clone()));
-    assert_eq!(world.target.current(&srv()), Err(words.clone()));
-    assert_eq!(world.target.report(&srv()).map(drop), Err(words));
+    assert_eq!(
+        world.target.apply(&srv(), &version, &Given::none()),
+        Err(words.clone())
+    );
+    assert_eq!(
+        world.target.current(&srv(), &Given::none()),
+        Err(words.clone())
+    );
+    assert_eq!(
+        world.target.report(&srv(), &Given::none()).map(drop),
+        Err(words)
+    );
     assert!(world.fleet.ran().is_empty());
 }
 
@@ -390,7 +399,7 @@ fn a_checkout_whose_repository_is_unread_answers_so_at_every_operation_and_nothi
 fn a_flake_evaluating_to_another_path_is_refused_naming_both_and_no_update_runs() {
     let world = World::new();
     world.fleet.evaluates(MACHINE, &other_root());
-    let said = refused_said(world.target.apply(&srv(), &world.version()));
+    let said = refused_said(world.target.apply(&srv(), &world.version(), &Given::none()));
     assert_eq!(
         said,
         format!(
@@ -415,7 +424,7 @@ fn a_path_no_substituter_holds_is_refused_in_nixs_words_and_clan_is_not_run() {
     );
     world.fleet.lacks(&root(), &words);
     assert_eq!(
-        refused_said(world.target.apply(&srv(), &world.version())),
+        refused_said(world.target.apply(&srv(), &world.version(), &Given::none())),
         words
     );
     assert_eq!(world.fleet.ran(), ["eval", "realise"]);
@@ -428,7 +437,7 @@ fn an_update_clan_refuses_answers_its_words_verbatim() {
     let world = World::new();
     let words = "error: switch-to-configuration failed: unit sshd.service failed to start";
     world.fleet.update_fails(words);
-    let (what, said) = unreadable(world.target.apply(&srv(), &world.version()));
+    let (what, said) = unreadable(world.target.apply(&srv(), &world.version(), &Given::none()));
     assert_eq!(said, words);
     assert_eq!(what, "clan machines update swancloud-srv");
     assert_eq!(world.fleet.ran(), ["eval", "realise", "update"]);
@@ -438,7 +447,7 @@ fn an_update_clan_refuses_answers_its_words_verbatim() {
 fn a_converged_update_runs_once_from_the_revisions_worktree_and_reuses_it() {
     let world = World::new();
     let version = world.version();
-    assert_eq!(world.target.apply(&srv(), &version), Ok(()));
+    assert_eq!(world.target.apply(&srv(), &version, &Given::none()), Ok(()));
     assert_eq!(
         world.fleet.ran(),
         ["eval", "realise", "update", "mark", "read"]
@@ -482,7 +491,7 @@ fn a_converged_update_runs_once_from_the_revisions_worktree_and_reuses_it() {
             },
         ]
     );
-    assert_eq!(world.target.apply(&srv(), &version), Ok(()));
+    assert_eq!(world.target.apply(&srv(), &version, &Given::none()), Ok(()));
     assert_eq!(
         world.fleet.ran().iter().filter(|r| **r == "update").count(),
         2
@@ -500,7 +509,10 @@ fn a_converged_update_runs_once_from_the_revisions_worktree_and_reuses_it() {
 fn the_marker_names_the_index_the_version_the_root_and_the_time_of_the_switch() {
     let world = World::new();
     let version = world.version();
-    world.target.apply(&srv(), &version).unwrap();
+    world
+        .target
+        .apply(&srv(), &version, &Given::none())
+        .unwrap();
     let bytes = world.fleet.marker(MACHINE, &marker_of(&srv())).unwrap();
     let marker: Marker = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(
@@ -526,7 +538,7 @@ fn a_marker_that_cannot_be_written_is_unreadable_naming_it_and_saying_the_switch
     let world = World::new();
     let words = "mkdir: cannot create directory '/root/.local/state/timber': Read-only file system";
     world.fleet.mark_fails(words);
-    let (what, said) = unreadable(world.target.apply(&srv(), &world.version()));
+    let (what, said) = unreadable(world.target.apply(&srv(), &world.version(), &Given::none()));
     assert_eq!(
         what,
         format!("the marker {} on swancloud-srv", marker_of(&srv()))
@@ -545,7 +557,7 @@ fn a_marker_that_cannot_be_written_is_unreadable_naming_it_and_saying_the_switch
 fn a_read_back_naming_another_closure_is_unread_naming_what_runs() {
     let world = World::new();
     world.fleet.switches_to(MACHINE, &other_root());
-    let (what, said) = unreadable(world.target.apply(&srv(), &world.version()));
+    let (what, said) = unreadable(world.target.apply(&srv(), &world.version(), &Given::none()));
     assert_eq!(what, "what installation srv of swancloud-srv runs");
     assert!(
         said.starts_with(&format!(
@@ -563,11 +575,14 @@ fn a_read_back_naming_another_closure_is_unread_naming_what_runs() {
 fn a_machine_deployed_by_hand_after_timber_is_unread_naming_both() {
     let world = World::new();
     let version = world.version();
-    world.target.apply(&srv(), &version).unwrap();
+    world
+        .target
+        .apply(&srv(), &version, &Given::none())
+        .unwrap();
     world.fleet.runs(MACHINE, &other_root());
     for (what, said) in [
-        unreadable(world.target.current(&srv())),
-        unreadable(world.target.report(&srv())),
+        unreadable(world.target.current(&srv(), &Given::none())),
+        unreadable(world.target.report(&srv(), &Given::none())),
     ] {
         assert_eq!(what, "what installation srv of swancloud-srv runs");
         assert_eq!(
@@ -588,8 +603,8 @@ fn a_machine_deployed_by_hand_after_timber_is_unread_naming_both() {
 fn a_machine_timber_never_applied_is_unread_naming_what_it_runs_and_no_marker() {
     let world = World::new();
     for (what, said) in [
-        unreadable(world.target.current(&srv())),
-        unreadable(world.target.report(&srv())),
+        unreadable(world.target.current(&srv(), &Given::none())),
+        unreadable(world.target.report(&srv(), &Given::none())),
     ] {
         assert_eq!(what, "what installation srv of swancloud-srv runs");
         assert_eq!(
@@ -607,7 +622,7 @@ fn a_machine_timber_never_applied_is_unread_naming_what_it_runs_and_no_marker() 
 fn a_marker_timber_did_not_write_is_unreadable_naming_it() {
     let world = World::new();
     world.fleet.holds(MACHINE, &marker_of(&srv()), b"not json");
-    let (what, said) = unreadable(world.target.current(&srv()));
+    let (what, said) = unreadable(world.target.current(&srv(), &Given::none()));
     assert_eq!(
         what,
         format!("the marker {} on swancloud-srv", marker_of(&srv()))

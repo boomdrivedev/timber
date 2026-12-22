@@ -29,8 +29,8 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Installation, InstallationName, RepositoryName,
-        SeamError, Target,
+        ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName,
+        RepositoryName, SeamError, Target,
     };
 
     use super::super::definition::Handed;
@@ -124,7 +124,9 @@ mod tests {
         let _git = git_at("r2", "");
         let target = target(&store, &credentials(dir.path()));
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        target.apply(&live(site_table()), &version).unwrap();
+        target
+            .apply(&live(site_table()), &version, &Given::none())
+            .unwrap();
 
         let folder = Path::new(CHECKOUT).join("site");
         let made = mkdir.calls();
@@ -184,7 +186,7 @@ mod tests {
         let _git = git_at("r2", "");
         let target = target(&store, &credentials(dir.path()));
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        match target.apply(&live(site_table()), &version) {
+        match target.apply(&live(site_table()), &version, &Given::none()) {
             Err(SeamError::Unreadable(u)) => {
                 let said = u.said.unwrap_or_default();
                 assert!(said.contains("lockfile is frozen"), "{said}");
@@ -204,7 +206,7 @@ mod tests {
         let _git = git_at("r3", "");
         let target = target(&store, &credentials(dir.path()));
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        match target.apply(&live(site_table()), &version) {
+        match target.apply(&live(site_table()), &version, &Given::none()) {
             Err(SeamError::Refused(r)) => {
                 let words = format!("{r:?}");
                 assert!(words.contains("r2") && words.contains("r3"), "{words}");
@@ -231,7 +233,9 @@ mod tests {
             ("WRANGLER_LOG", "debug"),
         ];
         under_env(&host, || {
-            target.apply(&live(site_table()), &version).unwrap();
+            target
+                .apply(&live(site_table()), &version, &Given::none())
+                .unwrap();
         });
         for call in bun.calls() {
             assert_eq!(call.var("CLOUDFLARE_ACCOUNT_ID"), None);
@@ -254,8 +258,10 @@ mod tests {
         let bun = quiet("bun");
         let target = target(&store, &credentials(dir.path()));
         for answer in [
-            target.current(&live(site_table())).map(drop),
-            target.report(&live(site_table())).map(drop),
+            target
+                .current(&live(site_table()), &Given::none())
+                .map(drop),
+            target.report(&live(site_table()), &Given::none()).map(drop),
         ] {
             match answer {
                 Err(SeamError::Unreadable(u)) => {

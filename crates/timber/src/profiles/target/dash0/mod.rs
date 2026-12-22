@@ -64,7 +64,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    CredentialName, Digest, Head, Installation, RepositoryName, Running, Seam, SeamError,
+    CredentialName, Digest, Given, Head, Installation, RepositoryName, Running, Seam, SeamError,
     SeamResult, Source, Stores, Target, Verified, Why,
 };
 
@@ -387,18 +387,30 @@ impl Target for Dash0 {
     /// table; no credential is opened.
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         let table = Table::read(installation, &self.source)?;
-        Ok(vec![CredentialName::new(table.credential)])
+        let name = CredentialName::of(table.credential).map_err(|said| {
+            SeamError::unreadable(
+                &self.source,
+                format!("setting credential of {}", Named(installation)),
+                Some(said.into()),
+            )
+        })?;
+        Ok(vec![name])
     }
 
     /// The index the marker names as applied in full.
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+    fn current(&self, installation: &Installation, _given: &Given) -> SeamResult<Digest> {
         self.running(installation).map(|(index, _)| index)
     }
 
     /// The version's dashboards applied by their identifiers, every one
     /// named in the marker before any is applied, and each the marker
     /// named that the version does not hold removed after.
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        _given: &Given,
+    ) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
         let token = self.token(installation, &table)?;
         let (repository, marker) = self.marker(installation)?;
@@ -434,7 +446,7 @@ impl Target for Dash0 {
 
     /// The index the marker names as applied in full, and when Dash0
     /// says the marker was last written.
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+    fn report(&self, installation: &Installation, _given: &Given) -> SeamResult<Running> {
         let (digest, held) = self.running(installation)?;
         let converged_at = held.updated_at.ok_or_else(|| {
             SeamError::unreadable(

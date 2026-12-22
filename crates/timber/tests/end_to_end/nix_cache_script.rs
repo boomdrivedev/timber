@@ -25,7 +25,7 @@ use timber::bindings::Credentials;
 use timber::profiles::store::layout::Layout;
 use timber::profiles::target::adapter::nix_cache;
 use timber_seams::{
-    ChannelId, ChannelName, ComponentName, Installation, InstallationName, Seam, SeamError,
+    ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName, Seam, SeamError,
     SeamResult, Source, Target, Verified,
 };
 
@@ -211,7 +211,7 @@ impl World {
             waits: false,
             settings: table,
         };
-        target.apply(&installation, version)
+        target.apply(&installation, version, &Given::none())
     }
 
     /// How many runs of a stand-in there were.

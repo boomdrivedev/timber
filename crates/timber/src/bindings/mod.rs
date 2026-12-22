@@ -226,10 +226,10 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Adapters, Branch, BuildId, Chain, ChannelId, Digest, DriveStore, Ecosystem, EcosystemName,
-    Envelope, Held, IsLanded, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision,
-    RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Stores, Target,
-    TargetProfile, Upstream, Verdicts, Version, Why,
+    Adapters, Branch, BuildId, Chain, ChannelId, CredentialName, Digest, DriveStore, Ecosystem,
+    EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing, Manifest, Name,
+    NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, Stores, Target, TargetProfile, Upstream, Verdicts, Version, Why,
 };
 
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
@@ -927,6 +927,21 @@ impl Adapters for NoAdapters {
     }
 }
 
+/// The reader of credentials of every command but apply, which reads
+/// none: each read answered unreadable, saying so
+/// (timber-gets-each-credential-through-secretspec).
+struct NoCredentials(For);
+
+impl timber_seams::Credentials for NoCredentials {
+    fn read(&self, installation: &Installation, _: &[CredentialName]) -> SeamResult<Given> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::Host, "unbound"),
+            format!("the credentials of installation {}", installation.name),
+            Some(format!("timber {} reads no credential", self.0.word())),
+        ))
+    }
+}
+
 impl For {
     /// Whether the command writes the store of the drive's own versions or
     /// cache entries, which an account's drive binds from its sign-in:
@@ -1445,6 +1460,7 @@ pub fn bind_in(
             projections,
             targets,
             adapters,
+            credentials: Box::new(NoCredentials(command)),
             roots: Box::new(HostRoots {
                 store: bound_store.clone(),
                 repository: named_repository.clone(),
