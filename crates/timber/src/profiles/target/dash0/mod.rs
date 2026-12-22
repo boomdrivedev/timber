@@ -168,6 +168,7 @@ impl Dash0 {
         let at = At {
             api: &table.api,
             dataset: &table.dataset,
+            credential: &table.credential,
             token: token.path(),
         };
         let id = marker.id();
@@ -388,12 +389,13 @@ impl Target for Dash0 {
         let token = self.token(installation, &table, given)?;
         let (repository, marker) = self.marker(installation)?;
         let files = self.files(installation, &table, &repository, version)?;
-        let documents = self.backend.validate(&files)?;
+        let documents = self.backend.validate(&table.credential, &files)?;
         let identifiers =
             self.identifiers(installation, &table, &marker.id(), version, &documents)?;
         let at = At {
             api: &table.api,
             dataset: &table.dataset,
+            credential: &table.credential,
             token: token.path(),
         };
         let before = self.before(&at, &marker)?;

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde::Deserialize;
-use timber_seams::{SeamError, SeamResult, Source};
+use timber_seams::{CredentialName, SeamError, SeamResult, Source};
 
 use super::cli::{At, Backend, Document};
 use super::marker::{Held, Marker, Record};
@@ -185,7 +185,11 @@ fn documents(file: &[u8]) -> Vec<StandIn> {
 }
 
 impl Backend for Scripted {
-    fn validate(&self, files: &[Vec<u8>]) -> SeamResult<Vec<Document>> {
+    fn validate(
+        &self,
+        _credential: &CredentialName,
+        files: &[Vec<u8>],
+    ) -> SeamResult<Vec<Document>> {
         self.ask(Asked::Validate(files.len()), None)?;
         let mut read = Vec::new();
         for (file, bytes) in files.iter().enumerate() {
