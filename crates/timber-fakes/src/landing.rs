@@ -1,7 +1,7 @@
-//! The fake landing: the revisions each branch landed and the verdicts
-//! recorded for each, as a test scripts them, and what it held when it
-//! last answered, which it answers as last fetched once made
-//! unreachable.
+//! The fake landing: the revisions each branch landed, the verdicts
+//! recorded for each and the results recorded at each, as a test scripts
+//! them, and what it held when it last answered, which it answers as last
+//! fetched once made unreachable.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,13 +18,16 @@ use crate::{Fake, NOW};
 pub enum LandingOp {
     Landed,
     VerdictsOf,
+    ChecksAt,
 }
 
-/// What each branch landed and the verdicts recorded for each revision.
+/// What each branch landed, the verdicts recorded for each revision, and
+/// apart from them the results recorded at each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Held {
     landed: BTreeMap<Branch, BTreeSet<Revision>>,
     verdicts: BTreeMap<Revision, Vec<Verdict>>,
+    checks: BTreeMap<Revision, Vec<Verdict>>,
 }
 
 impl Held {
@@ -36,6 +39,10 @@ impl Held {
 
     fn verdicts(&self, revision: &Revision) -> Vec<Verdict> {
         self.verdicts.get(revision).cloned().unwrap_or_default()
+    }
+
+    fn checks(&self, revision: &Revision) -> Vec<Verdict> {
+        self.checks.get(revision).cloned().unwrap_or_default()
     }
 }
 
@@ -111,6 +118,17 @@ impl FakeLanding {
             .push(verdict);
     }
 
+    /// `result` recorded at `revision` itself, after those recorded before,
+    /// and apart from the verdicts recorded for it.
+    pub fn check(&self, revision: &Revision, result: Verdict) {
+        self.state()
+            .held
+            .checks
+            .entry(revision.clone())
+            .or_default()
+            .push(result);
+    }
+
     /// The landing's remote no longer answers, for `words`, its own:
     /// every question is answered from what the landing held when it
     /// last answered, [`Read::Kept`] with the time of that answer and the
@@ -137,5 +155,73 @@ impl Landing for FakeLanding {
             let (verdicts, read) = s.read(source, what, |h| h.verdicts(revision))?;
             Ok(Verdicts { verdicts, read })
         })
+    }
+
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        let given = json!({ "revision": revision });
+        let what = format!("the results at {revision}");
+        self.ask(LandingOp::ChecksAt, given, what.clone(), |s, source| {
+            let (verdicts, read) = s.read(source, what, |h| h.checks(revision))?;
+            Ok(Verdicts { verdicts, read })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::{BuildId, Check, Envelope, Outcome, Signature, SignerId, IN_TOTO};
+
+    use super::*;
+
+    fn passed(check: &str) -> Verdict {
+        let signer = SignerId::new("forge");
+        Verdict {
+            check: Check::new(check),
+            build: BuildId::new("b7e1"),
+            outcome: Outcome::Pass,
+            signer: signer.clone(),
+            envelope: Envelope::signed(
+                IN_TOTO,
+                check.as_bytes().to_vec(),
+                Signature {
+                    signer,
+                    keyid: String::new(),
+                    sig: vec![1],
+                    material: None,
+                },
+            ),
+            found: "a test".into(),
+        }
+    }
+
+    /// The results recorded at a revision and the verdicts recorded for it
+    /// are each answered by their own operation, each ask a call of its
+    /// own; and once unreachable, the results are answered as last fetched,
+    /// with the landing's words.
+    #[test]
+    fn results_at_a_revision_stand_apart_from_its_verdicts() {
+        let landing = FakeLanding::new();
+        let revision = Revision::new("4f2a9c1");
+        landing.verdict(&revision, passed("lint"));
+        landing.check(&revision, passed("#check-tools"));
+
+        let verdicts = landing.verdicts_of(&revision).unwrap();
+        assert_eq!(verdicts.verdicts, [passed("lint")]);
+        let results = landing.checks_at(&revision).unwrap();
+        assert_eq!(results.verdicts, [passed("#check-tools")]);
+        assert_eq!(results.read, Read::Source);
+        let ops: Vec<LandingOp> = landing.calls().into_iter().map(|c| c.op).collect();
+        assert_eq!(ops, [LandingOp::VerdictsOf, LandingOp::ChecksAt]);
+
+        landing.unreachable("no route");
+        let kept = landing.checks_at(&revision).unwrap();
+        assert_eq!(kept.verdicts, [passed("#check-tools")]);
+        assert_eq!(
+            kept.read,
+            Read::Kept {
+                at: NOW,
+                said: "no route".into()
+            }
+        );
     }
 }

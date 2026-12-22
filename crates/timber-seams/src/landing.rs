@@ -32,8 +32,8 @@ pub struct IsLanded {
     pub read: Read,
 }
 
-/// Every verdict the landing recorded for a revision, and how they were
-/// read.
+/// Every verdict the landing recorded for a revision, or every result
+/// recorded at it, and how they were read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdicts {
     pub verdicts: Vec<Verdict>,
@@ -57,4 +57,14 @@ pub trait Landing {
     /// recorded them; empty when it recorded none, which is neither
     /// absent nor unreadable.
     fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts>;
+
+    /// Every signed result recorded at `revision` itself, before or after
+    /// it landed, such as a slow check's that ran once it had, each as it
+    /// was recorded and by its own signer; empty when none is, which is
+    /// neither absent nor unreadable. A verdict that the merge that landed
+    /// the revision reached on another combination is none of them, and
+    /// [`Landing::verdicts_of`] answers as it does without them, so a
+    /// result recorded here never enters what a publish signs
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts>;
 }

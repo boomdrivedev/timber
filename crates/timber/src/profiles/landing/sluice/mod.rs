@@ -325,6 +325,14 @@ impl Landing for Sluice {
             read: opened.read,
         })
     }
+
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        Err(SeamError::unreadable(
+            self.source(),
+            format!("the results at {revision}"),
+            Some("this landing does not read the results at a revision yet".into()),
+        ))
+    }
 }
 
 impl Sluice {

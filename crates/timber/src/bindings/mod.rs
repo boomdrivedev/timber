@@ -909,6 +909,10 @@ impl Landing for NoLanding {
     fn verdicts_of(&self, _: &Revision) -> SeamResult<Verdicts> {
         Err(NoLanding::absent())
     }
+
+    fn checks_at(&self, _: &Revision) -> SeamResult<Verdicts> {
+        Err(NoLanding::absent())
+    }
 }
 
 /// The maker of targets from definitions of every command but apply, which
