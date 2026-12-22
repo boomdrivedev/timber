@@ -28,8 +28,8 @@ that a task names is written by that task. The change proposes no claim
 
 ## 4. Apply's answer
 
-- [ ] 4.1 In `crates/timber-core/src/apply.rs`, add `uncounted` to `Applied`, set where this apply signed a report that does not count, or where the policy cannot say (design, decision 6), and `uncounted: None` to each literal the compiler names. Test in `tests/core/apply.rs` a signer that names another installation, one that names this one, one without `report`, a second apply that signs again, and a second apply that finds a counted report. Check: `devenv shell -- cargo test -p timber-core --test core apply_says_where_its_report_does_not_count`.
-- [ ] 4.2 In `crates/timber/src/commands/apply.rs`, print it beneath the report's digest, with the exit unchanged. Test the text and the JSON, and bring the tests of this module whose host may not report to the new line. Check: `devenv shell -- cargo test -p timber --lib commands::apply`.
+- [x] 4.1 In `crates/timber-core/src/apply.rs`, add `uncounted` to `Applied`, set where this apply signed a report that does not count, or where the policy cannot say (design, decision 6), and `uncounted: None` to each literal the compiler names. Test in `tests/core/apply.rs` a signer that names another installation, one that names this one, one without `report`, a second apply that signs again, and a second apply that finds a counted report. Check: `devenv shell -- cargo test -p timber-core --test core apply_says_where_its_report_does_not_count`.
+- [x] 4.2 In `crates/timber/src/commands/apply.rs`, print it beneath the report's digest, with the exit unchanged. Test the text and the JSON, and bring the tests of this module whose host may not report to the new line. Check: `devenv shell -- cargo test -p timber --lib commands::apply`.
 
 ## 5. The fake and the suite
 
