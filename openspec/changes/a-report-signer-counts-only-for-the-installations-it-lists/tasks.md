@@ -33,8 +33,8 @@ that a task names is written by that task. The change proposes no claim
 
 ## 5. The fake and the suite
 
-- [ ] 5.1 In `crates/timber-fakes/src/policy.rs`, narrow the signers of each report an `after` requires by `may_report`. In `crates/timber-conformance/src/seams/policy.rs`, add the scenario `a canary's soak by the signers that count`, over a rig's `soaking` with `any`, `job` and `mac`. Check: `devenv shell -- cargo test -p timber-conformance --test suite the_fake_policy_keeps_the_policys_contract`.
-- [ ] 5.2 In `crates/timber/tests/end_to_end/policy_file.rs`, write each reporter's list in its table in the rig's `soaking`. Check: `devenv shell -- cargo test -p timber --features tools --test end_to_end the_policy_group_over_the_policy_file`.
+- [x] 5.1 In `crates/timber-fakes/src/policy.rs`, narrow the signers of each report an `after` requires by `may_report`. In `crates/timber-conformance/src/seams/policy.rs`, add the scenario `a canary's soak by the signers that count`, over a rig's `soaking` with `any`, `job` and `mac`. Check: `devenv shell -- cargo test -p timber-conformance --test suite the_fake_policy_keeps_the_policys_contract`.
+- [x] 5.2 In `crates/timber/tests/end_to_end/policy_file.rs`, write each reporter's list in its table in the rig's `soaking`. Check: `devenv shell -- cargo test -p timber --features tools --test end_to_end the_policy_group_over_the_policy_file`.
 
 ## 6. The site
 
