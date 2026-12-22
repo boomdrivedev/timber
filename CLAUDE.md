@@ -104,10 +104,19 @@ says where its pages and diagram live.
 `.github/workflows/` holds three files: sluice's pool, `sluice.yml` and
 `sluice-pr.yml`, and timber's one workflow, `timber.yml`, which publishes
 and follows each landing of main and applies each installation the cloud
-dispatches. `root:release` fails on any other file there. `timber init
-actions` writes `timber.yml`, at the commit of timber's action that the
-policy's `[workflow] action` names while timber's release is stuck; the
-step's `registry` line is the one written by hand.
+dispatches. `root:release` fails on any other file there. `sluice init
+actions --force` writes the pool's two from `.config/sluice.toml`,
+keeping timber's push step and the checks job's `packages: write`; each
+step of sluice's action names the commit that `[pools.forge]`'s `action`
+gives, so a new version of the action moves that key and the command
+writes the steps. `sluice.yml`'s one sign job signs a dispatched run and
+a pull request's head alike, holds no secret and records nothing: the
+host that leads the branch reads the signed result from the workflow run
+and records it
+(`the-leading-host-records-a-pools-signed-result@3b73ff3c3f21`). `timber
+init actions` writes `timber.yml`, at the commit of timber's action that
+the policy's `[workflow] action` names while timber's release is stuck;
+the step's `registry` line is the one written by hand.
 
 ## Claude Code
 
