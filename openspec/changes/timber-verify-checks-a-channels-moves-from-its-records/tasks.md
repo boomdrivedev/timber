@@ -43,4 +43,4 @@ updates each caller in the workspace, and changes no answer.
 
 ## 6. The change
 
-- [ ] 6.1 Validate the change as it would archive. Check: `devenv shell -- moon run root:changes`.
+- [x] 6.1 Validate the change as it would archive. Check: `devenv shell -- moon run root:changes`.
