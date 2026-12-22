@@ -842,6 +842,7 @@ fn stable_waits(world: &FakeWorld) {
             index: held[2].1.clone(),
             wanting: crate::core::check::soak_of_staging("48h"),
             ran: Some(HOUR),
+            checks: vec![],
         })),
         "stable did not wait naming the newest version and the soak"
     );

@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check, ClaimKind,
-    ComponentName, Digest, InstallationName, Moved, Outcome, OutputName, PolicyDigests,
-    PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
+    standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
+    CheckWanting, ClaimKind, ComponentName, Digest, InstallationName, Moved, Outcome, OutputName,
+    PolicyDigests, PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId,
+    SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -388,6 +389,16 @@ pub enum Why {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ran: Option<u64>,
     },
+    /// `version`, whose tag names `revision`, does not meet every check
+    /// that `channel`, with its component, requires: each of `checks`, in
+    /// the policy's order, missing or failed
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    ChecksWanting {
+        channel: ChannelId,
+        version: crate::Version,
+        revision: Revision,
+        checks: Vec<CheckWanting>,
+    },
     /// `channel`, with its component
     /// (a-channel-is-its-component-and-its-name), is at `at`, its
     /// head's version and index, `None` when it is empty, and not where
@@ -664,8 +675,10 @@ impl fmt::Display for Source {
 /// and the index it resolved to, the first claim in the policy's order it
 /// wants, and, for a soak, the seconds its installation has run the
 /// version or a later one since the soak's start, none where no report
-/// started it. Nothing is signed, appended or recorded for it, and its
-/// words say what it waits for (57,
+/// started it. Where it wants required checks, `checks` holds each one not
+/// met, in the policy's order, and `wanting` is the first of them; it is
+/// left out of the JSON where empty. Nothing is signed, appended or
+/// recorded for it, and its words say what it waits for (57,
 /// stable-moves-once-every-requirement-of-its-policy-holds).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waits {
@@ -674,17 +687,17 @@ pub struct Waits {
     pub wanting: RequiredClaim,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckWanting>,
 }
 
 impl fmt::Display for Waits {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "waits for {} ({}): {}",
-            self.version,
-            self.index,
-            self.wanting.words()
-        )?;
+        write!(f, "waits for {} ({}): ", self.version, self.index)?;
+        if !self.checks.is_empty() {
+            return f.write_str(&standing::checks_words(&self.checks));
+        }
+        f.write_str(&self.wanting.words())?;
         if self.wanting.soak_time.is_some() {
             match self.ran {
                 Some(ran) => write!(f, ", which ran {}", time_run(ran))?,
@@ -893,6 +906,17 @@ impl fmt::Display for Why {
                     list(signers)
                 )
             }
+            Why::ChecksWanting {
+                channel,
+                version,
+                revision,
+                checks,
+            } => write!(
+                f,
+                "{version} at {revision} does not meet each check that {channel} requires: {}; {}",
+                standing::checks_words(checks),
+                standing::asks_for(channel, version, checks)
+            ),
             Why::ChannelAt { channel, at: None } => write!(f, "{channel} is empty"),
             Why::ChannelAt {
                 channel,
@@ -1239,10 +1263,15 @@ mod tests {
         fn every_wait_reads_back_from_its_json(waits in arbitrary::waits()) {
             let json = serde_json::to_value(&waits).unwrap();
             prop_assert_eq!(json.get("ran").is_none(), waits.ran.is_none());
+            prop_assert_eq!(json.get("checks").is_none(), waits.checks.is_empty());
             let text = waits.to_string();
             let named = format!("waits for {} ({}): {}", waits.version, waits.index, waits.wanting.words());
             prop_assert!(text.starts_with(&named), "{}", text);
-            if waits.wanting.soak_time.is_some() {
+            if !waits.checks.is_empty() {
+                for check in &waits.checks {
+                    prop_assert!(text.contains(&check.to_string()), "{}", text);
+                }
+            } else if waits.wanting.soak_time.is_some() {
                 prop_assert!(text.contains(", which "), "{}", text);
             } else {
                 prop_assert_eq!(&text, &named);
@@ -1434,8 +1463,10 @@ mod tests {
             index: index.clone(),
             wanting: soak_of_staging(),
             ran: Some(20 * 3600),
+            checks: vec![],
         };
         let json = serde_json::to_value(&waits).unwrap();
+        assert!(json.get("checks").is_none(), "{json}");
         assert_eq!(json["version"], "1.4.3", "{json}");
         assert_eq!(json["wanting"]["installation"], "staging", "{json}");
         assert_eq!(json["wanting"]["soak_time"], "48h", "{json}");
@@ -1472,6 +1503,138 @@ mod tests {
             tested.to_string(),
             format!("waits for 1.4.3 ({index}): test of smoke on us")
         );
+    }
+
+    fn wanting(check: &str, unmet: crate::Unmet) -> CheckWanting {
+        CheckWanting {
+            check: Check::new(check),
+            signers: vec![SignerId::new("forge")],
+            unmet,
+        }
+    }
+
+    fn missing(check: &str) -> CheckWanting {
+        wanting(check, crate::Unmet::Missing { expired: None })
+    }
+
+    fn failed(check: &str) -> CheckWanting {
+        let by = SignerId::new("forge");
+        wanting(check, crate::Unmet::Failed { by })
+    }
+
+    /// A refusal for checks names the version, its revision, the channel
+    /// and each check not met, and reads back the same. Where one is
+    /// missing it gives the command that asks for it, of the version alone
+    /// where the repository declares no component; where each failed it
+    /// gives none and says that the version cannot meet them
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    #[test]
+    fn a_refusal_for_checks_names_each_and_the_command() {
+        let refusal = |component: Option<&str>, checks: Vec<CheckWanting>| Why::ChecksWanting {
+            channel: ChannelId::new(
+                component.map(ComponentName::new),
+                crate::ChannelName::new("stable"),
+            ),
+            version: crate::Version::new("0.42.0"),
+            revision: Revision::new("4f2a9c1"),
+            checks,
+        };
+        let declared = refusal(
+            Some("cli"),
+            vec![missing("#check-e2e"), failed("#check-perf")],
+        );
+        let words = declared.to_string();
+        for named in [
+            "0.42.0 at 4f2a9c1",
+            &stable_of("cli").to_string(),
+            "check #check-e2e missing (counted from forge), check #check-perf failed by forge",
+            "`timber test cli@0.42.0 --for stable`",
+        ] {
+            assert!(words.contains(named), "{named}: {words}");
+        }
+        let json = serde_json::to_value(&declared).unwrap();
+        assert_eq!(
+            json["checks_wanting"]["checks"],
+            json!([
+                { "check": "#check-e2e", "signers": ["forge"], "standing": "missing" },
+                { "check": "#check-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
+            ])
+        );
+        crate::round_trip(declared);
+
+        let undeclared = refusal(None, vec![missing("#check-tools")]);
+        let words = undeclared.to_string();
+        assert!(
+            words.contains("`timber test 0.42.0 --for stable`"),
+            "{words}"
+        );
+        crate::round_trip(undeclared);
+
+        let failed_alone = refusal(Some("cli"), vec![failed("#check-tools")]);
+        let words = failed_alone.to_string();
+        assert!(words.contains("#check-tools failed by forge"), "{words}");
+        assert!(!words.contains("timber test"), "{words}");
+        assert!(
+            words.ends_with("a later version starts with no check passed"),
+            "{words}"
+        );
+        crate::round_trip(failed_alone);
+
+        let expired = refusal(
+            None,
+            vec![wanting(
+                "#check-tools",
+                crate::Unmet::Missing {
+                    expired: Some(SignerId::new("forge")),
+                },
+            )],
+        );
+        let words = expired.to_string();
+        assert!(
+            words.contains("forge passed it, and its identity has expired"),
+            "{words}"
+        );
+        crate::round_trip(expired);
+    }
+
+    fn stable_of(component: &str) -> ChannelId {
+        ChannelId::new(
+            Some(ComponentName::new(component)),
+            crate::ChannelName::new("stable"),
+        )
+    }
+
+    /// `stable` waiting for `1.4.3` on two checks names both, in its words
+    /// and in its JSON, and reads back the same (57).
+    #[test]
+    fn a_wait_for_checks_names_each() {
+        let index = Digest::of(b"1.4.3's index");
+        let waits = Waits {
+            version: crate::Version::new("1.4.3"),
+            index: index.clone(),
+            wanting: RequiredClaim {
+                kind: ClaimKind::Check,
+                check: Some(Check::new("#check-tools")),
+                installation: None,
+                soak_time: None,
+                asked_of: crate::AskedOf::Version,
+                ..soak_of_staging()
+            },
+            ran: None,
+            checks: vec![missing("#check-tools"), missing("#check-e2e")],
+        };
+        assert_eq!(
+            waits.to_string(),
+            format!(
+                "waits for 1.4.3 ({index}): check #check-tools missing (counted from forge), \
+                 check #check-e2e missing (counted from forge)"
+            )
+        );
+        let json = serde_json::to_value(&waits).unwrap();
+        assert_eq!(json["checks"][0]["check"], "#check-tools", "{json}");
+        assert_eq!(json["checks"][1]["check"], "#check-e2e", "{json}");
+        assert_eq!(json["checks"][1]["standing"], "missing", "{json}");
+        crate::round_trip(waits);
     }
 
     #[test]

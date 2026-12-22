@@ -68,6 +68,7 @@ pub mod projection;
 pub mod root;
 pub mod shared;
 pub mod signer;
+pub mod standing;
 pub mod store;
 pub mod target;
 
@@ -85,6 +86,7 @@ pub use projection::*;
 pub use root::*;
 pub use shared::*;
 pub use signer::*;
+pub use standing::*;
 pub use store::*;
 pub use target::*;
 

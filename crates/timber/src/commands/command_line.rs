@@ -1655,6 +1655,7 @@ fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() 
                         index: index.clone(),
                         wanting: soak_of_staging("48h"),
                         ran,
+                        checks: vec![],
                     })),
                 )],
             },

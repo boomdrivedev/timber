@@ -742,6 +742,7 @@ fn eu_wanting_the_smoke_check_on_us_waits_on_reports_naming_the_version_and_the_
             index: first,
             wanting: smoke,
             ran: None,
+            checks: vec![],
         }))
     );
     assert_eq!(written_since(&world, before), (0, 0));
@@ -1474,6 +1475,7 @@ mod on_publish {
                     index: index.clone(),
                     wanting: soak,
                     ran: None,
+                    checks: vec![],
                 }))
             )
         );
@@ -2408,6 +2410,7 @@ mod on_requirements {
                 index: held[2].index.clone(),
                 wanting: soak_of("staging", "48h"),
                 ran: Some(20 * HOUR),
+                checks: vec![],
             }))
         );
         assert_eq!(written_since(&world, before), (0, 0));
@@ -2474,6 +2477,7 @@ mod on_requirements {
                 index: held[1].index.clone(),
                 wanting: soak_of("us", "1h"),
                 ran: Some(600),
+                checks: vec![],
             }))
         );
         assert!(chain_of(&world, &of("eu")).is_empty());
@@ -2572,6 +2576,7 @@ mod on_requirements {
                 index: held[1].index.clone(),
                 wanting: soak_of("us", "2h"),
                 ran: Some(600),
+                checks: vec![],
             }))
         );
         assert_eq!(written_since(&world, before), (0, 0));

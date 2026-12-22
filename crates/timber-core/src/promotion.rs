@@ -734,6 +734,7 @@ impl Wants {
             index: self.to.index,
             wanting: self.wanting,
             ran,
+            checks: vec![],
         }))
     }
 }

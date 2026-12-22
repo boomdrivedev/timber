@@ -346,21 +346,47 @@ pub(crate) fn cause() -> impl Strategy<Value = Cause> {
     ]
 }
 
-/// A channel that waits: any version and index, a required claim, and a
-/// soak's time run where it ran.
+/// A channel that waits: any version and index, and a required claim with
+/// a soak's time run where it ran, or each required check not met with the
+/// first of them as the one wanted.
 pub(crate) fn waits() -> impl Strategy<Value = Waits> {
-    (
-        version(),
-        digest(),
-        required_claim(),
-        proptest::option::of(any::<u64>()),
-    )
-        .prop_map(|(version, index, wanting, ran)| Waits {
+    let claim = (claimed(), proptest::option::of(any::<u64>()))
+        .prop_map(|(wanting, ran)| (wanting, ran, vec![]));
+    let checks = prop::collection::vec((required_check(), unmet()), 1..3).prop_map(|wanted| {
+        let checks = wanted
+            .iter()
+            .map(|(claim, unmet)| CheckWanting {
+                check: claim.check.clone().expect("a required check names one"),
+                signers: claim.signers.iter().map(|s| s.id.clone()).collect(),
+                unmet: unmet.clone(),
+            })
+            .collect();
+        (wanted[0].0.clone(), None, checks)
+    });
+    (version(), digest(), prop_oneof![claim, checks]).prop_map(
+        |(version, index, (wanting, ran, checks))| Waits {
             version,
             index,
             wanting,
             ran,
-        })
+            checks,
+        },
+    )
+}
+
+fn unmet() -> impl Strategy<Value = Unmet> {
+    prop_oneof![
+        signer().prop_map(|by| Unmet::Failed { by }),
+        proptest::option::of(signer()).prop_map(|expired| Unmet::Missing { expired }),
+    ]
+}
+
+fn check_wanting() -> impl Strategy<Value = CheckWanting> {
+    (check(), signers(), unmet()).prop_map(|(check, signers, unmet)| CheckWanting {
+        check,
+        signers,
+        unmet,
+    })
 }
 
 pub(crate) fn ran() -> impl Strategy<Value = Ran> {
@@ -492,6 +518,18 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 ran,
             }
         ),
+        (
+            channel(),
+            version(),
+            revision(),
+            prop::collection::vec(check_wanting(), 1..3)
+        )
+            .prop_map(|(channel, version, revision, checks)| Why::ChecksWanting {
+                channel,
+                version,
+                revision,
+                checks,
+            }),
         (channel(), of(moved())).prop_map(|(channel, at)| Why::ChannelAt { channel, at }),
         (channel(), channel()).prop_map(|(channel, bound_to)| Why::NeverHeld { channel, bound_to }),
         (channel(), signer(), signers(), of(revision())).prop_map(
