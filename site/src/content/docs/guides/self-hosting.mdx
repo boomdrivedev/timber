@@ -1368,6 +1368,58 @@ operator makes the repository `timber/acme/site/cache/moon` once, or a
 template covering `timber/acme/site/`, before the first push, and the
 key needs no `ecr:CreateRepository` (C.1).
 
+### The check of the policy
+
+A policy that timber cannot apply is best refused before it merges.
+`timber check` reads the `.config/timber.toml` of the checkout it runs
+in, committed or not, with each root's file that it names. It reads no
+bindings file, opens no key, credential or store, reaches no network and
+runs no program, so it runs in any checkout.
+
+It refuses each part of the policy that an apply reads and cannot take:
+
+- the components and the version rule;
+- the channels and the installations;
+- the claims that `[acceptance]` and each followed channel require;
+- `[workflow]`;
+- each installation's target: an adapter that neither the repository nor
+  timber defines, a setting that its adapter does not read, and an
+  installation that names `runs` and no `target`.
+
+It answers every refusal, each on a line that names the entry and why,
+and exits 0 only where it refuses nothing. `--json` prints them as one
+document. `timber apply` reads the whole policy the same way at the
+branch's landed head, before anything else, and refuses the same policy
+in the same words, so one broken entry stops the apply of every
+installation.
+
+An adapter that only a host's bindings file defines is absent to the
+check, which cannot judge its settings. Write its definition in the
+repository's own `[adapters]`.
+
+A repository runs the check from a task of its own. Pin timber with the
+repository's other tools, and give the task the tag `check-timber` and no
+other. Its inputs name the policy, the roots' files and the file that
+holds the pin, so that it runs again when any of them changes. In moon,
+with timber pinned by devenv:
+
+```yaml
+tasks:
+  policy:
+    command: 'timber check'
+    inputs:
+      - '/.config/timber.toml'
+      - '/.config/timber/roots/**/*'
+      - '/devenv.nix'
+      - '/devenv.lock'
+    tags: [check-timber]
+    options: {runFromWorkspaceRoot: true}
+```
+
+In the same change, require `#check-timber` in each gate of the merge
+queue: a gate that requires a check no task gives lands nothing.
+`timber init` writes no task.
+
 ### The timber workflow
 
 `timber init actions` writes `.github/workflows/timber.yml` from the

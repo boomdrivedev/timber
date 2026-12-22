@@ -27,7 +27,7 @@ name the tasks and the folder (core.25).
 #### Scenario: The tree as it is
 
 - **WHEN** `root:targets` reads the tree
-- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, each by-hand task of `cli`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
+- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, `cli:policy`, each by-hand task of `cli`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`
 
 ### Requirement: Each crate's tests build into two programs
 
@@ -239,7 +239,8 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 ### Requirement: Every gate requires the static and fast layers and the archives
 
 timber's `.config/sluice.toml` SHALL require of `bolt/*` and of `main`
-`#check-static`, `#check-fast` and each output's task, and of `main`
+`#check-static`, `#check-fast`, `#check-timber` and each output's task,
+and of `main`
 `nix:build` too. No gate SHALL require `#check-tools` or a
 live check's tag, which agents and people run by hand
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
@@ -250,7 +251,7 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `site:release` and `nix:build` and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static`, `#check-fast`, `#check-timber`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `#check-timber`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `site:release` and `nix:build` and nothing else
 
 #### Scenario: The static checks
 
@@ -261,3 +262,26 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 
 - **WHEN** `nix:typecheck` runs
 - **THEN** it evaluates the flake's packages and modules offline and read-only against a dummy store, and builds nothing
+
+### Requirement: timber's own policy passes timber check in a task of its own
+
+`cli:policy` SHALL run `timber check`, built from the tree, over timber's
+own `.config/timber.toml`. It SHALL carry the tag `check-timber` and no
+other, and no other task SHALL carry that tag. Its key SHALL change with
+the policy and with what the program is built from, which is its pin
+(`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
+
+#### Scenario: The task
+
+- **WHEN** moon lists the tasks tagged `check-timber`
+- **THEN** it lists `cli:policy` alone, whose one tag it is
+
+#### Scenario: A change to the policy
+
+- **WHEN** `.config/timber.toml` changes, and nothing else
+- **THEN** `cli:policy` runs again
+
+#### Scenario: A change to the site
+
+- **WHEN** a page under `site/` changes, and nothing else
+- **THEN** `cli:policy` replays from moon's cache

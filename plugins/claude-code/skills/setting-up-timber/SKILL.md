@@ -174,7 +174,47 @@ The list is the one that `File` in
 reads, each table as timber's `policy-file` spec states it. Where the
 binary refuses a key, its words name the table and the form to use.
 
-## 4. The host's file is the operator's
+## 4. The check of the policy
+
+`timber check` refuses a `.config/timber.toml` that timber could not
+apply, before it merges. It reads the checkout's file, committed or not,
+with no bindings file, no key and no network, and `timber apply` refuses
+the same policy in the same words. So write no check of the policy of
+the repository's own.
+
+1. Pin timber with the repository's other tools, and write a task in the
+   repository's own runner that runs `timber check`
+   (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
+   `timber init` writes no task.
+2. Give the task the tag `check-timber` and no other, the tag that
+   timber's Boomdrive plugin requires of each gate
+   (`a-plugin-gives-policies-that-require-its-own-checks`).
+3. Name among the task's inputs the policy, the roots' files and the file
+   that holds the pin, so that it runs again when any of them changes.
+4. Require `#check-timber` in each gate of the merge queue in the same
+   change as the task. sluice lands no tree whose gate requires a check
+   that no task gives (`a-gate-never-passes-on-a-check-that-nothing-gives`).
+
+In moon, with timber pinned by devenv:
+
+```yaml
+tasks:
+  policy:
+    command: 'timber check'
+    inputs:
+      - '/.config/timber.toml'
+      - '/.config/timber/roots/**/*'
+      - '/devenv.nix'
+      - '/devenv.lock'
+    tags: [check-timber]
+    options: {runFromWorkspaceRoot: true}
+```
+
+An adapter that only a host's file defines is absent to the check, which
+fails what it cannot judge (`a-gate-check-fails-what-it-cannot-read`).
+Write its definition in the repository's own `[adapters]`.
+
+## 5. The host's file is the operator's
 
 `~/.config/timber/config.toml` binds a host's store, landing and signer,
 each seam's table naming its profile by one key. The repository binds
@@ -182,7 +222,7 @@ the build, the projections and the policy
 (`the-host-binds-its-seams-in-one-file`). Write the host's file only
 when the person asks you to.
 
-## 5. The workflow
+## 6. The workflow
 
 One workflow, `timber.yml`, runs at every merge into main or into a
 bolt, at each deploy that the cloud asks for, and when a bolt's branch
@@ -212,7 +252,7 @@ The step names the drive from the variable `TIMBER_DRIVE` and the
 credentials from the secret `TIMBER_CREDENTIALS`. Their values are the
 operator's.
 
-## 6. The registry
+## 7. The registry
 
 timber publishes a checkout's versions under its drive's path in the
 account's registry. A job, or an attached host, learns that registry
@@ -230,7 +270,7 @@ Where the action that a workflow runs still asks for an input that
 `timber init actions` does not write, such as `registry`, that line is
 the person's. Say so, and do not write it.
 
-## 7. Read back
+## 8. Read back
 
 Once the policy lands, run `timber policy` at the landed head and read
 its answer against what the person asked for: what acceptance and a

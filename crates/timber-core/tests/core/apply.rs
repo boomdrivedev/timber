@@ -7,7 +7,9 @@
 use crate::world::{acme, build_of, chuck, version_of, World, CHUCK, MEMBER};
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
-use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp, Times};
+use timber_fakes::{
+    Call, DriveStoreOp, FakeTarget, Fault, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
+};
 use timber_seams::{
     channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
@@ -329,9 +331,18 @@ fn signed(world: &World) -> Vec<Value> {
         .collect()
 }
 
-/// The operations the fake target was asked, in order.
+/// What the fake target was asked of what it runs, or to apply, in order:
+/// every operation but the credentials its settings name, by which the
+/// reading of the policy judges those settings.
+fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
+    let mut calls = target.calls();
+    calls.retain(|c| c.op != TargetOp::Credentials);
+    calls
+}
+
+/// The operations of [`asked`], in order.
 fn ops(target: &FakeTarget) -> Vec<TargetOp> {
-    target.calls().into_iter().map(|c| c.op).collect()
+    asked(target).into_iter().map(|c| c.op).collect()
 }
 
 fn absent(answer: SeamResult<Applied>) -> timber_seams::Absent {
@@ -420,7 +431,7 @@ fn an_installation_the_policy_does_not_declare_in_the_component_is_absent_naming
     let a = absent(applied_over(&world, &world.fakes.seams(), &web));
     assert_eq!(a.source.seam, Seam::Policy);
     assert!(a.what.contains("installation cache of web"), "{}", a.what);
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert_eq!(ops(&target), [], "the target was asked");
 }
 
 #[test]
@@ -430,10 +441,84 @@ fn the_installations_are_asked_of_the_policy_at_the_branchs_landed_head() {
     assert!(applied(&world).is_ok());
     let asked: Vec<Value> = world.fakes.policy.calls()[before..]
         .iter()
-        .filter(|c| c.op == timber_fakes::PolicyOp::Installations)
+        .filter(|c| c.op == PolicyOp::Installations)
         .map(|c| c.given["revision"].clone())
         .collect();
     assert_eq!(asked, [json!(world.head)]);
+}
+
+// Requirement: Apply reads the whole policy first, as timber check does
+// Requirement: Apply passes over another installation's adapter that its
+// host lacks
+
+/// `lib`'s installation `name`, on beta and on the target `profile`, its
+/// settings `settings`.
+fn beside(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new(name),
+        target: Some(TargetTable {
+            profile: TargetProfile::new(profile),
+            settings,
+            definition: None,
+        }),
+        ..cache_on(of("lib", "beta"), None)
+    }
+}
+
+/// What the drive store, the store and the signer have been asked.
+fn asked_elsewhere(world: &World) -> [usize; 3] {
+    [
+        world.fakes.drive_store.calls().len(),
+        world.fakes.store.calls().len(),
+        world.fakes.signer.calls().len(),
+    ]
+}
+
+#[test]
+fn another_installations_settings_the_target_cannot_read_stop_the_apply() {
+    let Applying { world, target, .. } = applying();
+    target.reads(["at", "outputs"]);
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, beside("docs", "fake", json!({ "floder": 1 })));
+    let before = asked_elsewhere(&world);
+    let answer = applied(&world);
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("answered {answer:?}, not unreadable")
+    };
+    assert_eq!(u.what, "setting floder of docs");
+    assert_eq!(ops(&target), [], "the target was asked");
+    assert_eq!(asked_elsewhere(&world), before);
+}
+
+#[test]
+fn a_workflow_table_that_cannot_be_read_stops_the_apply_before_any_chain_is_read() {
+    let Applying { world, target, .. } = applying();
+    world.fakes.policy.fault(
+        PolicyOp::WorkflowAction,
+        Fault::Unreadable(WORDS.into()),
+        Times::Once,
+    );
+    let before = asked_elsewhere(&world);
+    let answer = applied(&world);
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("answered {answer:?}, not unreadable")
+    };
+    assert_eq!(u.source.seam, Seam::Policy);
+    assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
+    assert_eq!(ops(&target), [], "the target was asked");
+    assert_eq!(asked_elsewhere(&world), before);
+}
+
+#[test]
+fn another_installation_on_an_adapter_this_host_lacks_is_passed_over() {
+    let Applying { world, .. } = applying();
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, beside("lab", "fly", json!({ "app": "lab" })));
+    assert!(applied(&world).unwrap().applied);
 }
 
 // Requirement: Apply reaches the target the installation names
@@ -452,7 +537,7 @@ fn an_installation_with_no_target_is_absent_naming_its_target_and_no_target_is_a
         "{}",
         a.what
     );
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert_eq!(ops(&target), [], "the target was asked");
 }
 
 // Requirement: Apply reads what the installation should run from its
@@ -475,7 +560,7 @@ fn desired_is_handed_the_chains_head_never_the_channels_name_in_the_store() {
     let before = world.fakes.store.calls().len();
     let answer = applied(&world).unwrap();
     assert_eq!(answer.index, second, "applied the name's digest");
-    let desired = &target.calls()[0];
+    let desired = &asked(&target)[0];
     assert_eq!(desired.op, TargetOp::Desired);
     assert_eq!(desired.answer, Ok(json!(second)));
     assert!(
@@ -497,7 +582,7 @@ fn a_chain_the_drive_store_answers_as_last_read_is_unreadable_and_the_target_is_
     assert_eq!(u.source.seam, Seam::DriveStore);
     assert!(u.what.contains("lib/stable"), "{}", u.what);
     assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert_eq!(ops(&target), [], "the target was asked");
 }
 
 // Requirement: A target's desired must be the chain's head

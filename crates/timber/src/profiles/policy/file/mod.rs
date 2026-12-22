@@ -1,6 +1,8 @@
 //! The policy seam bound to the policy file: `.config/timber.toml` read
 //! with git from the tree of the revision asked, never from a checkout
-//! (the-policy-is-read-from-a-landed-revision). It reads its own tables;
+//! (the-policy-is-read-from-a-landed-revision). `timber check` alone reads
+//! a checkout's, through [`PolicyFile::stated_in`], which governs nothing
+//! and is no operation of the seam. It reads its own tables;
 //! the repository's declarations, `outputs`, `[version]`, `[projections]`,
 //! each `[[component]]` and each `[build.outputs.<output>]`'s `task`, which
 //! it alone reads and answers the core
@@ -362,6 +364,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
+use timber_core::reading::{followed, Stated};
 use timber_seams::{
     given_upstream, AccessRefusal, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
     AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
@@ -843,11 +846,80 @@ impl PolicyFile {
         let text = self.blob(&commit, POLICY_FILE)?;
         AtRevision::new(
             self.source().clone(),
-            revision.clone(),
+            Some(revision.clone()),
             givens,
             text,
             &|path| self.blob(&commit, path),
         )
+    }
+
+    /// What the policy file in the working tree whose root is `checkout`
+    /// states, committed or not, for `timber check`, which governs
+    /// nothing: a publish, a move and an apply read the policy at a landed
+    /// revision (the-policy-is-read-from-a-landed-revision). The file, and
+    /// each root it names, is read as git would hold it, a symbolic link
+    /// by its link's text, and judged as [`PolicyFile::at`] judges a
+    /// revision's, so the two say the same words of the same tree, and
+    /// these name no revision. No git runs. Absent naming the file where
+    /// the working tree holds none, and unreadable naming it where it
+    /// cannot be read.
+    pub fn stated_in(&self, checkout: &Path) -> SeamResult<Stated> {
+        let blob = |path: &str| self.in_checkout(checkout, path);
+        let Some(text) = blob(POLICY_FILE)? else {
+            return Err(SeamError::absent(
+                self.source(),
+                format!("{POLICY_FILE} in the working tree"),
+            ));
+        };
+        let givens = self.givens()?.clone();
+        let read = AtRevision::new(self.source().clone(), None, givens, Some(text), &blob)?;
+        let installations = read.installations();
+        Ok(Stated {
+            declarations: read.declarations(),
+            acceptance: read.policy_for(&Audience::Acceptance),
+            channels: followed(&installations)
+                .into_iter()
+                .map(|channel| read.policy_for(&Audience::Channel(channel)))
+                .collect(),
+            action: read.workflow_action(),
+            installations,
+        })
+    }
+
+    /// The file at `path` in the working tree `checkout`, as git would hold
+    /// it: a symbolic link's text for one, and `None` where there is no
+    /// file, or where a folder on the way to it is a symbolic link, which
+    /// git holds as a file; unreadable naming `path` where it cannot be
+    /// read.
+    fn in_checkout(&self, checkout: &Path, path: &str) -> SeamResult<Option<Vec<u8>>> {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        let read = || -> std::io::Result<Option<Vec<u8>>> {
+            let mut at = checkout.to_path_buf();
+            let mut parts = Path::new(path).components().peekable();
+            while let Some(part) = parts.next() {
+                at.push(part);
+                let kind = std::fs::symlink_metadata(&at)?.file_type();
+                if parts.peek().is_some() {
+                    if !kind.is_dir() {
+                        return Ok(None);
+                    }
+                } else if kind.is_symlink() {
+                    let link = std::fs::read_link(&at)?;
+                    return Ok(Some(link.as_os_str().as_encoded_bytes().to_vec()));
+                } else if kind.is_file() {
+                    return std::fs::read(&at).map(Some);
+                }
+            }
+            Ok(None)
+        };
+        read().or_else(|e| match e.kind() {
+            NotFound | NotADirectory => Ok(None),
+            _ => Err(SeamError::unreadable(
+                self.source(),
+                path,
+                Some(e.to_string()),
+            )),
+        })
     }
 
     /// The first policy reached from `revision`: the revisions git lists
@@ -892,12 +964,13 @@ fn first_of(
         .cloned()
 }
 
-/// The policy file as one revision's tree holds it, parsed whole with its
-/// signers read, and the fragment beneath it: what each operation of the
-/// seam answers from.
+/// The policy file as one revision's tree holds it, or, with no revision,
+/// as a working tree does ([`PolicyFile::stated_in`]), parsed whole with
+/// its signers read, and the fragment beneath it: what each operation of
+/// the seam answers from.
 struct AtRevision {
     source: Source,
-    revision: Revision,
+    revision: Option<Revision>,
     givens: Givens,
     policy: Digest,
     read: Option<Read>,
@@ -911,7 +984,7 @@ impl AtRevision {
     /// other reads either.
     fn new(
         source: Source,
-        revision: Revision,
+        revision: Option<Revision>,
         givens: Givens,
         text: Option<Vec<u8>>,
         blob: Blob,
@@ -998,13 +1071,14 @@ impl AtRevision {
         }
     }
 
-    /// Unreadable naming the file and the revision, with `said`.
+    /// Unreadable naming the file, and the revision where it is read at
+    /// one, with `said`.
     fn unreadable(&self, said: String) -> SeamError {
-        SeamError::unreadable(
-            &self.source,
-            format!("{POLICY_FILE} at {}", self.revision),
-            Some(said),
-        )
+        let what = match &self.revision {
+            Some(revision) => format!("{POLICY_FILE} at {revision}"),
+            None => POLICY_FILE.to_string(),
+        };
+        SeamError::unreadable(&self.source, what, Some(said))
     }
 }
 

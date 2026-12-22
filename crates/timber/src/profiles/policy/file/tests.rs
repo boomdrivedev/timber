@@ -133,7 +133,7 @@ impl Judged<'_> {
         let text = self.repo.text(revision);
         AtRevision::new(
             self.profile.source().clone(),
-            revision.clone(),
+            Some(revision.clone()),
             givens,
             text,
             &|path| Ok(self.repo.file(revision, path)),
@@ -2834,7 +2834,7 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let at = || -> SeamResult<AtRevision> {
         AtRevision::new(
             profile.source().clone(),
-            revision.clone(),
+            Some(revision.clone()),
             profile.givens()?.clone(),
             Some(text.to_vec()),
             &|_| Ok(held.map(<[u8]>::to_vec)),
@@ -3498,4 +3498,184 @@ fn an_installations_words_outside_c10_are_unreadable() {
         words.starts_with("[installations.eu] names the soak_time \"1w\""),
         "{words}"
     );
+}
+
+// Requirement: timber check reads the checkout's policy alone
+
+/// `files`, each by its path in the repository, written in a new working
+/// tree, which no test commits.
+fn working_tree(files: &[(&str, &[u8])]) -> tempfile::TempDir {
+    let tree = tempfile::tempdir().unwrap();
+    for (path, bytes) in files {
+        let path = tree.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    tree
+}
+
+fn stated_in(tree: &tempfile::TempDir) -> SeamResult<Stated> {
+    PolicyFile::new("/nowhere").stated_in(tree.path())
+}
+
+/// What each part of `stated` that is unreadable says, each with what it
+/// names, in the reading's order.
+fn refusals(stated: Stated) -> Vec<(String, String)> {
+    let mut refused = vec![
+        stated.declarations.err(),
+        stated.installations.err(),
+        stated.acceptance.err(),
+    ];
+    refused.extend(stated.channels.into_iter().map(Result::err));
+    refused.push(stated.action.err());
+    refused
+        .into_iter()
+        .flatten()
+        .filter_map(|not| match not {
+            SeamError::Unreadable(u) => Some((u.what, u.said.unwrap())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// One tree, committed and checked out, whose policy file is `text`,
+/// beside `files`: each refusal of the one and of the other says the same
+/// words, the revision's naming it and the checkout's none; answers those
+/// words.
+fn stated_alike(text: &str, files: &[(&str, &[u8])]) -> Vec<String> {
+    let repo = Repo::new();
+    for (path, bytes) in files {
+        repo.put(path, bytes);
+    }
+    let at = repo.at(text);
+    let mut tree = files.to_vec();
+    tree.push((POLICY_FILE, text.as_bytes()));
+    let tree = working_tree(&tree);
+
+    let mut landed = refusals(Stated::at(&repo.policy(), &at));
+    let mut here = match stated_in(&tree) {
+        Ok(stated) => refusals(stated),
+        Err(SeamError::Unreadable(u)) => vec![(u.what, u.said.unwrap())],
+        Err(other) => panic!("answered {other:?}, not unreadable"),
+    };
+    landed.dedup();
+    here.dedup();
+    let named = format!("{POLICY_FILE} at {at}");
+    assert!(landed.iter().all(|(what, _)| *what == named), "{landed:?}");
+    assert!(here.iter().all(|(what, _)| what == POLICY_FILE), "{here:?}");
+    let words =
+        |refused: Vec<(String, String)>| refused.into_iter().map(|r| r.1).collect::<Vec<_>>();
+    let here = words(here);
+    assert_eq!(here, words(landed));
+    here
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_bad_installation() {
+    let said = stated_alike(
+        "[installations.live]\nchannel = \"stable\"\nruns = { ci = \"jenkins\" }\n",
+        &[],
+    );
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("[installations.live]"), "{said:?}");
+    assert!(said[0].contains("runs.ci"), "{said:?}");
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_bad_workflow() {
+    let said = stated_alike("[workflow]\naction = \"v1\"\n", &[]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("[workflow] action"), "{said:?}");
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_claim_by_a_signer_not_named() {
+    let claim = "require = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n";
+    let said = stated_alike(&format!("[acceptance]\n{claim}"), &[]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("[acceptance]"), "{said:?}");
+    assert!(said[0].contains("laptop"), "{said:?}");
+    let said = stated_alike(
+        &format!("[channels.stable]\n{claim}\n[installations.live]\nchannel = \"stable\"\n"),
+        &[],
+    );
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("[channels.stable]"), "{said:?}");
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_roots_file() {
+    assert_eq!(
+        stated_alike(&chuck_under_acme(), &[(ACME, &trusted_root())]),
+        [""; 0]
+    );
+    let said = stated_alike(&chuck_under_acme(), &[(ACME, b"{}")]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("no trusted root"), "{said:?}");
+    let elsewhere = chuck_under_acme().replace(ACME, "roots/none.json");
+    let said = stated_alike(&elsewhere, &[]);
+    assert!(
+        said[0].contains("holds no file roots/none.json"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn stated_in_states_what_the_revision_does() {
+    let text = format!(
+        "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n\n\
+         [installations.live]\nchannel = \"stable\"\n\n[installations.next]\nchannel = \"beta\"\n",
+        signers()
+    );
+    let repo = Repo::new();
+    let at = repo.at(&text);
+    let landed = Stated::at(&repo.policy(), &at);
+    assert_eq!(landed.channels.len(), 2);
+    let tree = working_tree(&[(POLICY_FILE, text.as_bytes())]);
+    assert_eq!(stated_in(&tree), Ok(landed));
+}
+
+#[test]
+fn stated_in_a_tree_with_no_policy_is_absent_naming_the_file() {
+    let Err(SeamError::Absent(a)) = stated_in(&working_tree(&[])) else {
+        panic!("a tree with no policy file is not absent")
+    };
+    assert!(a.what.starts_with(POLICY_FILE), "{}", a.what);
+}
+
+/// A policy that is a symbolic link is its link's text, as git holds it,
+/// and a root's file beneath a linked folder is none, whatever each points
+/// at.
+#[cfg(unix)]
+#[test]
+fn stated_in_reads_a_symbolic_link_by_its_text() {
+    use std::os::unix::fs::symlink;
+    let tree = working_tree(&[(".config/policy.toml", b"")]);
+    symlink("policy.toml", tree.path().join(POLICY_FILE)).unwrap();
+    let words = |text: &str| {
+        let repo = Repo::new();
+        let at = repo.at(text);
+        match repo.policy().at(&at) {
+            Err(SeamError::Unreadable(u)) => u.said,
+            _ => panic!("{text:?} reads"),
+        }
+    };
+    match stated_in(&tree) {
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said, words("policy.toml")),
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+
+    let text = chuck_under_acme().replace(ACME, "roots/acme.json");
+    let tree = working_tree(&[
+        (POLICY_FILE, text.as_bytes()),
+        ("elsewhere/acme.json", &trusted_root()),
+    ]);
+    symlink("elsewhere", tree.path().join("roots")).unwrap();
+    match stated_in(&tree) {
+        Err(SeamError::Unreadable(u)) => {
+            let said = u.said.unwrap();
+            assert!(said.contains("holds no file roots/acme.json"), "{said}");
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
 }

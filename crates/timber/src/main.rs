@@ -14,7 +14,8 @@ use timber::{run, Cli};
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
 /// apply with every target profile built beside its store, each drive store
 /// the store of the drive the command names; serve binds nothing itself,
-/// and each request the checkout that named its repository; and verify of
+/// and each request the checkout that named its repository; check binds
+/// nothing, reading the checkout's policy alone; and verify of
 /// a drive's export binds nothing, checking it under the trusted root it
 /// is given alone.
 fn main() {
