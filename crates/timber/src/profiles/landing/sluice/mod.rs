@@ -51,6 +51,23 @@ mod fixtures {
     /// its follow to beta refused.
     pub const SLUICE_X64: &str = include_str!("fixtures/sluice-0.135.0-linux-x64.json");
     pub const SLUICE_ARM64: &str = include_str!("fixtures/sluice-0.135.0-linux-arm64.json");
+
+    /// sluice's example of a signed run that names its files, the envelope
+    /// as a signer's ref holds it, byte for byte: `signed-run.json` of
+    /// `crates/sluice/tests/signing/run-with-files/`, the folder that
+    /// sluice's change `sluice-reads-a-signed-run-that-names-its-files`
+    /// adds, as its commit 905d7231a fixes it.
+    pub const NAMED: &str = include_str!("fixtures/run-with-files/signed-run.json");
+
+    /// The statement that [`NAMED`] holds, decoded, byte for byte:
+    /// `statement.json` of the same folder
+    /// `crates/sluice/tests/signing/run-with-files/`, change and commit
+    /// 905d7231a of sluice.
+    pub const NAMED_STATEMENT: &str = include_str!("fixtures/run-with-files/statement.json");
+
+    /// The public key of the signer of [`NAMED`].
+    pub const NAMED_KEY: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKsPoRE1n3H/52LTPidFwYDcHGgPs2xXBYxBVWai5Qp6";
 }
 
 #[cfg(test)]
