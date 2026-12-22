@@ -274,7 +274,7 @@ No workflow SHALL build or deploy the site by steps of its own.
 #### Scenario: The installation
 
 - **WHEN** the policy file profile reads the tree's `.config/timber.toml`
-- **THEN** `live` of `site` follows `beta`, is run by `ci = "github-actions"` with `setup = "proto"`, and names `target.cloudflare_workers` with `folder = "site"` and `credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }`
+- **THEN** `live` of `site` follows `beta`, is run by `ci = "github-actions"` with `setup = "proto"`, and names `target.cloudflare_workers` with `folder = "site"` and `credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }`
 
 ### Requirement: The site builds with the bun that .prototools pins
 
