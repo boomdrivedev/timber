@@ -203,19 +203,19 @@ mod tests {
         let landing = FakeLanding::new();
         let revision = Revision::new("4f2a9c1");
         landing.verdict(&revision, passed("lint"));
-        landing.check(&revision, passed("#check-tools"));
+        landing.check(&revision, passed("cli:test-tools"));
 
         let verdicts = landing.verdicts_of(&revision).unwrap();
         assert_eq!(verdicts.verdicts, [passed("lint")]);
         let results = landing.checks_at(&revision).unwrap();
-        assert_eq!(results.verdicts, [passed("#check-tools")]);
+        assert_eq!(results.verdicts, [passed("cli:test-tools")]);
         assert_eq!(results.read, Read::Source);
         let ops: Vec<LandingOp> = landing.calls().into_iter().map(|c| c.op).collect();
         assert_eq!(ops, [LandingOp::VerdictsOf, LandingOp::ChecksAt]);
 
         landing.unreachable("no route");
         let kept = landing.checks_at(&revision).unwrap();
-        assert_eq!(kept.verdicts, [passed("#check-tools")]);
+        assert_eq!(kept.verdicts, [passed("cli:test-tools")]);
         assert_eq!(
             kept.read,
             Read::Kept {

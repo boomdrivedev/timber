@@ -452,7 +452,7 @@ mod tests {
             timber_seams::Why::CheckNotKept {
                 component: ComponentName::new("lib"),
                 channel: ChannelName::new("stable"),
-                check: timber_seams::Check::new("#check-tools"),
+                check: timber_seams::Check::new("cli:test-tools"),
             },
             None,
         );
@@ -463,8 +463,8 @@ mod tests {
         };
         let text = written(publish.clone());
         for named in [
-            "stable of lib requires the check #check-tools",
-            "`timber-keeps-in-its-store-each-signed-run-that-it-counts`",
+            "stable of lib requires the check cli:test-tools",
+            "timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can",
             "\nlib unchanged since lib-v0.1.0\n",
         ] {
             assert!(text.contains(named), "{named} is not in {text}");
@@ -473,7 +473,7 @@ mod tests {
         let policy = &json["value"]["policy"];
         assert_eq!(policy["answer"], "refused", "{json}");
         assert_eq!(
-            policy["refused"]["why"]["check_not_kept"]["check"], "#check-tools",
+            policy["refused"]["why"]["check_not_kept"]["check"], "cli:test-tools",
             "{json}"
         );
         assert_eq!(exit(&Ok(publish)), 1);

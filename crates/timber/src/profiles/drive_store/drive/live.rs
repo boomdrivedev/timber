@@ -1804,7 +1804,7 @@ mod tests {
     }
 
     /// A policy whose `stable` requires a check is refused naming `stable`,
-    /// its component, the check and the unit that lifts the refusal, though
+    /// its component and the check, and saying to take the entry out, though
     /// it differs from the newest held: no event is appended and the one
     /// before stays the newest. One that requires none is then held.
     #[test]
@@ -1816,7 +1816,7 @@ mod tests {
             let mut checked = gated("7b0e3d9", PromotionPolicy::Auto, &[]);
             checked.channels[1].require.push(claim(
                 ClaimKind::Check,
-                Some("#check-tools"),
+                Some("cli:test-tools"),
                 "forge",
             ));
 
@@ -1833,14 +1833,15 @@ mod tests {
                 Why::CheckNotKept {
                     component: ComponentName::new("lib"),
                     channel: ChannelName::new("stable"),
-                    check: Check::new("#check-tools"),
+                    check: Check::new("cli:test-tools"),
                 }
             );
             let words = refusal.why.to_string();
             for named in [
                 "stable of lib",
-                "#check-tools",
-                "`timber-keeps-in-its-store-each-signed-run-that-it-counts`",
+                "cli:test-tools",
+                "cannot keep a required check yet",
+                "take the entry out of the policy",
             ] {
                 assert!(words.contains(named), "{named} is not in {words}");
             }

@@ -1548,7 +1548,7 @@ fn an_apply_keeps_a_check_the_landing_answers_as_last_fetched() {
 fn an_apply_keeps_a_check_and_is_refused_for_one_required_since_the_move() {
     let applying = moved_on_a_check();
     let world = &applying.world;
-    stable_requires(world, &[TOOLS, "#check-e2e"]);
+    stable_requires(world, &[TOOLS, "cli:test-e2e"]);
     let why = refused(applied(world));
     let Why::ChecksWanting {
         channel,
@@ -1561,6 +1561,6 @@ fn an_apply_keeps_a_check_and_is_refused_for_one_required_since_the_move() {
     };
     assert_eq!((channel, version), (stable(), Version::new("0.2.0")));
     let words: Vec<String> = checks.iter().map(ToString::to_string).collect();
-    assert_eq!(words, ["check #check-e2e missing (counted from forge)"]);
+    assert_eq!(words, ["check cli:test-e2e missing (counted from forge)"]);
     assert_eq!(ops(&applying.target), Vec::<TargetOp>::new());
 }

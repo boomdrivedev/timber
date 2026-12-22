@@ -3,4 +3,4 @@
 [signers.forge]
 ssh = "ssh-ed25519 FFFF"
 kinds = ["check"]
-checks = ["#check-tools"]
+checks = ["cli:test-tools"]

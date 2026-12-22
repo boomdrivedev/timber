@@ -1399,7 +1399,7 @@ fn a_policy_the_store_refuses_for_a_check_stops_no_component() {
     };
     assert_eq!(refusal.source.seam, Seam::DriveStore);
     let words = publish.policy.as_ref().unwrap_err().to_string();
-    for named in ["stable of lib", world::TOOLS, timber_seams::TAKES_CHECKS] {
+    for named in ["stable of lib", world::TOOLS, "take the entry out"] {
         assert!(words.contains(named), "{named} is not in {words}");
     }
     let [(component, Ok(published))] = publish.components.as_slice() else {

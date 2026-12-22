@@ -381,7 +381,7 @@ mod on_checks {
         (world, held, promotions)
     }
 
-    /// Both checks passed at `version`'s revision, `#check-e2e` first; the
+    /// Both checks passed at `version`'s revision, `cli:test-e2e` first; the
     /// two results in the policy's order.
     fn passes(world: &World, version: &Held) -> [Digest; 2] {
         let e2e = world.checked(&version.revision, E2E, Outcome::Pass, FORGE);

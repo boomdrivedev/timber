@@ -1058,7 +1058,7 @@ fn a_version_older_than_stables_head(world: &FakeWorld) {
 /// (stable-moves-once-every-requirement-of-its-policy-holds,
 /// timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 fn a_channel_waits_on_its_checks(world: &FakeWorld) {
-    const TOOLS: &str = "#check-tools";
+    const TOOLS: &str = "cli:test-tools";
     let stable = ChannelId::new(None, ChannelName::new("stable"));
     let revision = world.head.clone();
     crate::core::publish::passing(world, &revision);

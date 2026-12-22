@@ -2445,8 +2445,8 @@ fn refused_for_both(world: &World, answer: SeamResult<impl std::fmt::Debug>) {
     assert_eq!(
         each,
         [
-            "check #check-tools missing (counted from forge)",
-            "check #check-e2e failed by forge"
+            "check cli:test-tools missing (counted from forge)",
+            "check cli:test-e2e failed by forge"
         ]
     );
     assert!(

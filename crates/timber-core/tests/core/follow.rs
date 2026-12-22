@@ -750,8 +750,8 @@ fn eu_wanting_the_smoke_check_on_us_waits_on_reports_naming_the_version_and_the_
     assert!(chain_of(&world, &of("eu")).is_empty());
 }
 
-/// `eu`, after `us` and requiring the checks `#check-tools` and
-/// `#check-e2e`, waits on `us`'s report naming the version and the one
+/// `eu`, after `us` and requiring the checks `cli:test-tools` and
+/// `cli:test-e2e`, waits on `us`'s report naming the version and the one
 /// check not recorded at its revision, since it may yet pass; nothing is
 /// signed, appended or recorded.
 #[test]
@@ -780,7 +780,7 @@ fn eu_waits_on_its_checks_on_reports() {
     assert_eq!(waits.version, Version::new("0.1.0"));
     assert_eq!(
         waits.to_string(),
-        format!("waits for 0.1.0 ({first}): check #check-e2e missing (counted from forge)")
+        format!("waits for 0.1.0 ({first}): check cli:test-e2e missing (counted from forge)")
     );
     assert_eq!(written_since(&world, before), (0, 0));
     assert!(world.fakes.drive_store.refusals_recorded().is_empty());
@@ -1542,7 +1542,7 @@ mod on_publish {
         assert_eq!(
             waits.to_string(),
             format!(
-                "waits for 0.2.0 ({index}): check #check-tools missing (counted from forge), check #check-e2e missing (counted from forge)"
+                "waits for 0.2.0 ({index}): check cli:test-tools missing (counted from forge), check cli:test-e2e missing (counted from forge)"
             )
         );
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());

@@ -203,13 +203,13 @@ fn the_results_at_a_landed_revision() {
     assert_eq!(landing.checks_at(&revision).unwrap().verdicts, []);
 
     // A check that ran once the revision had landed.
-    let ran = [Ran::new("#check-tools", &tools, "pass")];
+    let ran = [Ran::new("cli:test-tools", &tools, "pass")];
     let (path, bytes) = recorder.record("forge", revision.as_str(), SYSTEM, &ran);
     let results = landing.checks_at(&revision).unwrap();
     assert_eq!(results.read, Read::Source);
     assert_eq!(
         named(&results.verdicts),
-        [passed("#check-tools", "forge")],
+        [passed("cli:test-tools", "forge")],
         "the merge's verdict is none of them"
     );
     assert_eq!(as_written(&results.verdicts[0].envelope), bytes);
@@ -228,17 +228,20 @@ fn the_results_at_a_landed_revision() {
 
     // A replay is the pass that ran, of another combination, with its own
     // signer's envelope; one with no such pass answers nothing.
-    let first = [Ran::new("#check-e2e", &e2e, "pass")];
+    let first = [Ran::new("cli:test-e2e", &e2e, "pass")];
     let (_, by_box) = recorder.record("box", &other, SYSTEM, &first);
     let replays = [
-        Ran::replayed("#check-e2e", &e2e),
-        Ran::replayed("#check-perf", &"d".repeat(64)),
+        Ran::replayed("cli:test-e2e", &e2e),
+        Ran::replayed("cli:test-perf", &"d".repeat(64)),
     ];
     recorder.record("forge", revision.as_str(), SYSTEM, &replays);
     let replayed = landing.checks_at(&revision).unwrap().verdicts;
     assert_eq!(
         named(&replayed),
-        [passed("#check-tools", "forge"), passed("#check-e2e", "box")]
+        [
+            passed("cli:test-tools", "forge"),
+            passed("cli:test-e2e", "box")
+        ]
     );
     assert_eq!(as_written(&replayed[1].envelope), by_box);
 

@@ -169,14 +169,16 @@
 //! `signers` is unreadable naming its table.
 //!
 //! An entry of the kind `check` requires a check of the version itself,
-//! such as stable's slow tests, by the landing's name of it, which a signed
+//! such as stable's slow tests, named by its task, which a signed
 //! result at the version's revision meets, made before or after the
-//! publish: `{ kind = "check", check = "#check-tools", signers = ["forge"]
+//! publish: `{ kind = "check", check = "cli:test-tools", signers = ["forge"]
 //! }`. It is answered as asked of the version once and of no artifact, and
 //! its signers are counted as a verdict's are, each by its own `kinds` and
 //! `checks`, since what they make is a verdict
 //! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version). One
-//! naming no `check` is unreadable naming the table, the kind and the key.
+//! naming no `check` is unreadable naming the table, the kind and the key;
+//! and one whose `check` starts with `#`, a tag, naming the table and the
+//! name, since a signed result names tasks and never a tag.
 //! It is written in a channel's table, or an installation's `require`,
 //! alone: in `[acceptance]`, `[layout]` or `[upstream]`, whose claims are
 //! judged of a version's files, it is unreadable naming the table and the
@@ -2586,10 +2588,11 @@ fn after(
 /// not hold; is a check in an audience's table, judged of a version's
 /// files; names a suite, an installation or a soak time in an
 /// audience's table, judged before any installation runs a version; names
-/// `check` on a kind but a verdict or a check, or none on a check, a suite
-/// on a kind but a test or of no characters, an installation on a kind but a test or a report, or a
-/// soak time on a kind but a report; or is a report naming no soak time,
-/// or no installation, or a soak time outside its form.
+/// `check` on a kind but a verdict or a check, or none or a tag on a
+/// check, a suite on a kind but a test or of no characters, an
+/// installation on a kind but a test or a report, or a soak time on a kind
+/// but a report; or is a report naming no soak time, or no installation,
+/// or a soak time outside its form.
 fn claims_of(
     table: &str,
     within: Within,
@@ -2667,8 +2670,17 @@ fn claims_of(
         }
         if kind == ClaimKind::Check && entry.check.as_ref().is_none_or(|c| c.as_str().is_empty()) {
             return Err(format!(
-                "{table} requires a check naming no check: check is the landing's name of the check that the channel requires of a version"
+                "{table} requires a check naming no check: check is the task, by its project and its name, that the channel requires of a version"
             ));
+        }
+        // A tag read as a check would be missing for ever
+        // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+        if let (ClaimKind::Check, Some(check)) = (kind, &entry.check) {
+            if check.as_str().starts_with('#') {
+                return Err(format!(
+                    "{table} requires the check {check}, and a name that starts with # is a tag: a check is named by its task, by its project and its name, since a signed result names tasks and never a tag"
+                ));
+            }
         }
         if entry.suite.as_deref() == Some("") {
             return Err(format!(

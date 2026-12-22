@@ -2369,7 +2369,7 @@ pub(crate) fn recorded_at(
     result.envelope.digest()
 }
 
-/// `stable` requires `#check-tools` and `canary` `#check-e2e`, of a version
+/// `stable` requires `cli:test-tools` and `canary` `cli:test-e2e`, of a version
 /// published before either ran: a person's move of `stable` is refused
 /// naming the check, and moves it once a pass is recorded at the version's
 /// revision, naming that pass; `canary`, whose check passed and failed
@@ -2377,8 +2377,8 @@ pub(crate) fn recorded_at(
 /// the version though a failure followed the move
 /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 fn a_required_check(world: &FakeWorld) {
-    const TOOLS: &str = "#check-tools";
-    const E2E: &str = "#check-e2e";
+    const TOOLS: &str = "cli:test-tools";
+    const E2E: &str = "cli:test-e2e";
     let stable = ChannelId::new(None, ChannelName::new("stable"));
     let canary = ChannelId::new(None, ChannelName::new("canary"));
     let published = offered_for_ci(world, CI, &stable, false);
@@ -2410,7 +2410,7 @@ fn a_required_check(world: &FakeWorld) {
     let (why, _) = refusal_of(ask(&stable), "the move before the check ran");
     assert_eq!(
         named_wanting(&why),
-        ["check #check-tools missing (counted from forge)"]
+        ["check cli:test-tools missing (counted from forge)"]
     );
 
     let pass = recorded_at(world, &revision, TOOLS, Outcome::Pass);
@@ -2426,7 +2426,7 @@ fn a_required_check(world: &FakeWorld) {
     recorded_at(world, &revision, E2E, Outcome::Pass);
     recorded_at(world, &revision, E2E, Outcome::Fail);
     let (why, _) = refusal_of(ask(&canary), "the move of a check that failed too");
-    assert_eq!(named_wanting(&why), ["check #check-e2e failed by forge"]);
+    assert_eq!(named_wanting(&why), ["check cli:test-e2e failed by forge"]);
 
     recorded_at(world, &revision, TOOLS, Outcome::Fail);
     let (answer, asked) = applied_on(world, &stable);

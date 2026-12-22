@@ -25,10 +25,6 @@ pub type SeamResult<T> = Result<T, SeamError>;
 /// names the one bound.
 pub const BOUND: &str = "bound";
 
-/// The unit with which timber's store for a drive takes a policy that
-/// requires a check, which [`Why::CheckNotKept`] names.
-pub const TAKES_CHECKS: &str = "timber-keeps-in-its-store-each-signed-run-that-it-counts";
-
 /// An answer as a program reads it: `answer` names which of the four it
 /// is, with the value or the reason beside it. Every surface renders
 /// this one form.
@@ -368,8 +364,7 @@ pub enum Why {
     /// The record already holds an entry at `path` with other content.
     KeptOther { path: String },
     /// `channel` of `component` requires `check` of a version, and timber's
-    /// store holds no policy that requires one until the unit
-    /// [`TAKES_CHECKS`] lands, so it takes none of the policy.
+    /// store cannot keep a required check, so it takes none of the policy.
     CheckNotKept {
         component: ComponentName,
         channel: crate::ChannelName,
@@ -877,7 +872,7 @@ impl fmt::Display for Why {
                 check,
             } => write!(
                 f,
-                "{channel} of {component} requires the check {check}; timber's store takes a policy that requires a check with the unit `{TAKES_CHECKS}`"
+                "{channel} of {component} requires the check {check}, and timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can"
             ),
             Why::WhichComponent { declared } => write!(
                 f,
@@ -1561,13 +1556,13 @@ mod tests {
         };
         let declared = refusal(
             Some("cli"),
-            vec![missing("#check-e2e"), failed("#check-perf")],
+            vec![missing("cli:test-e2e"), failed("cli:test-perf")],
         );
         let words = declared.to_string();
         for named in [
             "0.42.0 at 4f2a9c1",
             &stable_of("cli").to_string(),
-            "check #check-e2e missing (counted from forge), check #check-perf failed by forge",
+            "check cli:test-e2e missing (counted from forge), check cli:test-perf failed by forge",
             "`timber test cli@0.42.0 --for stable`",
         ] {
             assert!(words.contains(named), "{named}: {words}");
@@ -1576,13 +1571,13 @@ mod tests {
         assert_eq!(
             json["checks_wanting"]["checks"],
             json!([
-                { "check": "#check-e2e", "signers": ["forge"], "standing": "missing" },
-                { "check": "#check-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
+                { "check": "cli:test-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
             ])
         );
         crate::round_trip(declared);
 
-        let undeclared = refusal(None, vec![missing("#check-tools")]);
+        let undeclared = refusal(None, vec![missing("cli:test-tools")]);
         let words = undeclared.to_string();
         assert!(
             words.contains("`timber test 0.42.0 --for stable`"),
@@ -1590,9 +1585,9 @@ mod tests {
         );
         crate::round_trip(undeclared);
 
-        let failed_alone = refusal(Some("cli"), vec![failed("#check-tools")]);
+        let failed_alone = refusal(Some("cli"), vec![failed("cli:test-tools")]);
         let words = failed_alone.to_string();
-        assert!(words.contains("#check-tools failed by forge"), "{words}");
+        assert!(words.contains("cli:test-tools failed by forge"), "{words}");
         assert!(!words.contains("timber test"), "{words}");
         assert!(
             words.ends_with("a later version starts with no check passed"),
@@ -1603,7 +1598,7 @@ mod tests {
         let expired = refusal(
             None,
             vec![wanting(
-                "#check-tools",
+                "cli:test-tools",
                 crate::Unmet::Missing {
                     expired: Some(SignerId::new("forge")),
                 },
@@ -1634,25 +1629,25 @@ mod tests {
             index: index.clone(),
             wanting: RequiredClaim {
                 kind: ClaimKind::Check,
-                check: Some(Check::new("#check-tools")),
+                check: Some(Check::new("cli:test-tools")),
                 installation: None,
                 soak_time: None,
                 asked_of: crate::AskedOf::Version,
                 ..soak_of_staging()
             },
             ran: None,
-            checks: vec![missing("#check-tools"), missing("#check-e2e")],
+            checks: vec![missing("cli:test-tools"), missing("cli:test-e2e")],
         };
         assert_eq!(
             waits.to_string(),
             format!(
-                "waits for 1.4.3 ({index}): check #check-tools missing (counted from forge), \
-                 check #check-e2e missing (counted from forge)"
+                "waits for 1.4.3 ({index}): check cli:test-tools missing (counted from forge), \
+                 check cli:test-e2e missing (counted from forge)"
             )
         );
         let json = serde_json::to_value(&waits).unwrap();
-        assert_eq!(json["checks"][0]["check"], "#check-tools", "{json}");
-        assert_eq!(json["checks"][1]["check"], "#check-e2e", "{json}");
+        assert_eq!(json["checks"][0]["check"], "cli:test-tools", "{json}");
+        assert_eq!(json["checks"][1]["check"], "cli:test-e2e", "{json}");
         assert_eq!(json["checks"][1]["standing"], "missing", "{json}");
         crate::round_trip(waits);
     }

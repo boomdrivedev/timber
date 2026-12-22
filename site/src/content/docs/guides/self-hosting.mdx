@@ -943,12 +943,12 @@ as the slow tests that no merge waits for:
 [signers.forge]             # the build pool, whose results count
 workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
-checks = ["#check-tools", "#check-e2e"]
+checks = ["cli:test-tools", "cli:test-e2e"]
 
 [channels.stable]           # the slow tests passed at the version's revision
 require = [
-  { kind = "check", check = "#check-tools", signers = ["forge"] },
-  { kind = "check", check = "#check-e2e", signers = ["forge"] },
+  { kind = "check", check = "cli:test-tools", signers = ["forge"] },
+  { kind = "check", check = "cli:test-e2e", signers = ["forge"] },
 ]
 ```
 
@@ -967,17 +967,18 @@ require = [
   auto channel bound to no other, such as `beta`, it is unreadable naming
   the table. No signer's `kinds` hold `check`: a signer makes a
   `verdict`.
-- **What it names:** `check` and `signers`, and nothing else. An entry
-  naming no `check`, or naming a suite, an installation or a soak time,
-  is unreadable naming the table and the key.
+- **What it names:** `check` and `signers`, and nothing else. `check` is
+  a task, by its project and its name, as on a verdict. A name that
+  starts with `#` is a tag, and is unreadable naming the table and the
+  name, since a signed result names tasks and never a tag: write an entry
+  for each task instead. An entry naming no `check`, or naming a suite, an
+  installation or a soak time, is unreadable naming the table and the key.
 
-timber's store for a drive holds no policy with such an entry yet, so a
-`timber publish` of a landing whose policy names one says that the store
-refused the policy, naming the channel and the check, and exits 1. Each
-version is still published, and a move, a deploy and `timber status`
-read the entry from the landed policy and judge it. The store takes the
-entry with the unit
-`timber-keeps-in-its-store-each-signed-run-that-it-counts`.
+timber's store cannot keep a required check yet. A `timber publish` of a
+landing whose policy names one publishes each version, answers that the
+store refused the policy, naming the channel, its component and the
+check, and exits 1. Take the entry out of the policy until you run a
+timber that can keep it.
 
 `timber status` shows, under the line of each channel that requires
 checks, how each one stands, `passed` or `failed` by its signer, or
@@ -986,9 +987,9 @@ checks, how each one stands, `passed` or `failed` by its signer, or
 ```text
   stable  0.41.0 (sha256:…), manual, bound to beta
             checks required of 0.42.0 at 4f2a9c1…:
-              check #check-tools passed by forge
-              check #check-e2e missing (counted from forge)
-              check #check-perf failed by forge
+              check cli:test-tools passed by forge
+              check cli:test-e2e missing (counted from forge)
+              check cli:test-perf failed by forge
 ```
 
 They are the checks of the newest version the channel can take: for a
@@ -1164,7 +1165,7 @@ failed:
 
 ```text
 the reports:
-  stable waits for 1.4.3 (sha256:…): check #check-tools missing (counted from forge), check #check-e2e failed by forge
+  stable waits for 1.4.3 (sha256:…): check cli:test-tools missing (counted from forge), check cli:test-e2e failed by forge
 drive local
 ```
 
@@ -1312,7 +1313,7 @@ A version that lacks a check is refused with the command that asks for
 it, here of the component `cli`:
 
 ```text
-the policy (bound) refused: 0.42.0 at 4f2a9c1… does not meet each check that cli/stable requires: check #check-e2e missing (counted from forge), check #check-perf failed by forge; ask for what is missing with `timber test cli@0.42.0 --for stable`
+the policy (bound) refused: 0.42.0 at 4f2a9c1… does not meet each check that cli/stable requires: check cli:test-e2e missing (counted from forge), check cli:test-perf failed by forge; ask for what is missing with `timber test cli@0.42.0 --for stable`
 drive local
 ```
 

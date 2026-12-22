@@ -6,7 +6,7 @@ kinds = ["promotion"]
 [signers.forge]
 ssh = "ssh-ed25519 FFFF"
 kinds = ["verdict"]
-checks = ["#check-tools"]
+checks = ["cli:test-tools"]
 
 [channels.stable]
 require = [{ kind = "check", signers = ["forge"] }]

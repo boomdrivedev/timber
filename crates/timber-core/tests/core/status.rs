@@ -1845,7 +1845,7 @@ fn where_a_version_runs_carries_the_installations_refusal_for_a_head_not_landed(
 // newest version is of the channel followed; a channel's checks are an
 // answer of their own
 
-const PERF: &str = "#check-perf";
+const PERF: &str = "cli:test-perf";
 
 /// `channel` declared as [`declare`] declares it, requiring each of
 /// `checks` from `forge`.
@@ -1940,9 +1940,9 @@ fn a_channels_checks_are_each_passed_missing_or_failed_for_the_newest_version() 
         (
             "0.2.0".into(),
             vec![
-                "check #check-tools passed by forge".into(),
-                "check #check-e2e missing (counted from forge)".into(),
-                "check #check-perf failed by forge".into(),
+                "check cli:test-tools passed by forge".into(),
+                "check cli:test-e2e missing (counted from forge)".into(),
+                "check cli:test-perf failed by forge".into(),
             ]
         )
     );
@@ -1979,7 +1979,7 @@ fn a_channels_checks_are_of_the_newest_version_the_channel_followed_held() {
     );
     let (version, checks) = stables_checks(&asked(&world, &ask(&world)));
     assert_eq!(version, "1.4.3");
-    assert_eq!(checks, ["check #check-tools passed by forge"]);
+    assert_eq!(checks, ["check cli:test-tools passed by forge"]);
 }
 
 /// A channel bound to none shows the newest version its component's record
@@ -2043,7 +2043,7 @@ fn a_channels_checks_keep_what_its_heads_move_counted() {
         world::FORGE,
     );
     let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
-    assert_eq!(checks, ["check #check-tools passed by forge"]);
+    assert_eq!(checks, ["check cli:test-tools passed by forge"]);
 }
 
 #[test]
@@ -2093,6 +2093,6 @@ fn a_channels_checks_as_last_fetched_are_shown_with_when_and_the_landings_words(
     );
     assert_eq!(
         checks.checks[0].to_string(),
-        "check #check-tools passed by forge"
+        "check cli:test-tools passed by forge"
     );
 }

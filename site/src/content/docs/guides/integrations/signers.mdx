@@ -67,7 +67,8 @@ A signer's `checks` are the landing's names of the checks whose verdicts
 it may make, and they decide two entries of a `require`. An entry of the
 kind `verdict` names a check of the merge, which each version's
 provenance carries. An entry of the kind `check`, in a channel's
-`require`, names a check of the version itself: a signed result at the
+`require`, names a check of the version itself, by its task and never by
+a tag: a signed result at the
 version's own revision, made before the publish or after it, meets it
 (see [self-hosting](/guides/self-hosting/#checks-a-channel-requires-of-a-version)):
 
@@ -75,10 +76,10 @@ version's own revision, made before the publish or after it, meets it
 [signers.forge]
 workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
-checks = ["cli:test", "#check-tools"]
+checks = ["cli:test", "cli:test-tools"]
 
 [channels.stable]
-require = [{ kind = "check", check = "#check-tools", signers = ["forge"] }]
+require = [{ kind = "check", check = "cli:test-tools", signers = ["forge"] }]
 ```
 
 The key `check` is written on those two kinds alone. `check` is no kind a

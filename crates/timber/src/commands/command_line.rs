@@ -1692,16 +1692,18 @@ fn follow_prints_each_check_a_channel_waits_for() {
     host.fakes.policy.require(
         Audience::Channel(stable.clone()),
         Required::Channel {
-            claims: ["#check-tools", "#check-e2e"].map(check_required).to_vec(),
+            claims: ["cli:test-tools", "cli:test-e2e"]
+                .map(check_required)
+                .to_vec(),
             bound_to: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![host_signer()]),
             promoted_by: vec![host_signer()],
         },
     );
     host.fakes.policy.auto(&stable, false);
-    check_recorded(&host, "#check-e2e", Outcome::Fail);
+    check_recorded(&host, "cli:test-e2e", Outcome::Fail);
     let line = format!(
-        "  stable waits for 0.1.0 ({index}): check #check-tools missing (counted from forge), check #check-e2e failed by forge"
+        "  stable waits for 0.1.0 ({index}): check cli:test-tools missing (counted from forge), check cli:test-e2e failed by forge"
     );
     for args in [vec!["follow", "0.1.0"], vec!["follow"]] {
         let (code, printed) = host.run(&args);
@@ -1718,8 +1720,8 @@ fn follow_prints_each_check_a_channel_waits_for() {
         assert_eq!(
             waits["checks"],
             json!([
-                { "check": "#check-tools", "signers": ["forge"], "standing": "missing" },
-                { "check": "#check-e2e", "signers": ["forge"], "standing": "failed", "by": "forge" },
+                { "check": "cli:test-tools", "signers": ["forge"], "standing": "missing" },
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "failed", "by": "forge" },
             ]),
             "{printed}"
         );
@@ -2750,13 +2752,15 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
     host.fakes.policy.require(
         Audience::Channel(ChannelId::new(None, ChannelName::new("stable"))),
         Required::Channel {
-            claims: ["#check-tools", "#check-e2e"].map(check_required).to_vec(),
+            claims: ["cli:test-tools", "cli:test-e2e"]
+                .map(check_required)
+                .to_vec(),
             bound_to: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![chuck()]),
             promoted_by: vec![host_signer()],
         },
     );
-    let pass = check_recorded(&host, "#check-tools", Outcome::Pass);
+    let pass = check_recorded(&host, "cli:test-tools", Outcome::Pass);
 
     let (code, printed) = host.run(&["status"]);
     assert_eq!(code, 0, "{printed}");
@@ -2769,8 +2773,8 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
         lines[stable + 1..stable + 4],
         [
             format!("            checks required of 0.1.0 at {}:", host.head).as_str(),
-            "              check #check-tools passed by forge",
-            "              check #check-e2e missing (counted from forge)",
+            "              check cli:test-tools passed by forge",
+            "              check cli:test-e2e missing (counted from forge)",
         ],
         "{printed}"
     );
@@ -2793,8 +2797,8 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
             "revision": host.head,
             "landing": "source",
             "checks": [
-                { "check": "#check-tools", "signers": ["forge"], "standing": "passed", "by": "forge", "envelope": pass },
-                { "check": "#check-e2e", "signers": ["forge"], "standing": "missing" },
+                { "check": "cli:test-tools", "signers": ["forge"], "standing": "passed", "by": "forge", "envelope": pass },
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
             ],
         }}),
         "{json}"
@@ -2810,7 +2814,7 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
     );
     assert!(printed.contains(&fetched), "{printed}");
     assert!(
-        printed.contains("check #check-tools passed by forge"),
+        printed.contains("check cli:test-tools passed by forge"),
         "{printed}"
     );
 }
@@ -3386,24 +3390,24 @@ fn stable_requiring(component: Option<&str>, checks: &[&str]) -> Host {
 /// each exits 1.
 #[test]
 fn promote_names_each_check_missing_and_the_command() {
-    let checks = ["#check-tools", "#check-e2e", "#check-perf"];
+    let checks = ["cli:test-tools", "cli:test-e2e", "cli:test-perf"];
     for (component, command) in [
         (Some("cli"), "`timber test cli@0.1.0 --for stable`"),
         (None, "`timber test 0.1.0 --for stable`"),
     ] {
         let host = stable_requiring(component, &checks);
-        check_recorded(&host, "#check-tools", Outcome::Pass);
-        check_recorded(&host, "#check-perf", Outcome::Fail);
+        check_recorded(&host, "cli:test-tools", Outcome::Pass);
+        check_recorded(&host, "cli:test-perf", Outcome::Fail);
         let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable"]);
         assert_eq!(code, 1, "{printed}");
         for named in [
-            "check #check-e2e missing (counted from forge)",
-            "check #check-perf failed by forge",
+            "check cli:test-e2e missing (counted from forge)",
+            "check cli:test-perf failed by forge",
             command,
         ] {
             assert!(printed.contains(named), "{named} is not in {printed}");
         }
-        assert!(!printed.contains("#check-tools"), "{printed}");
+        assert!(!printed.contains("cli:test-tools"), "{printed}");
 
         let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable", "--json"]);
         assert_eq!(code, 1, "{printed}");
@@ -3411,8 +3415,8 @@ fn promote_names_each_check_missing_and_the_command() {
         assert_eq!(
             printed["refused"]["why"]["checks_wanting"]["checks"],
             json!([
-                { "check": "#check-e2e", "signers": ["forge"], "standing": "missing" },
-                { "check": "#check-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
+                { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
+                { "check": "cli:test-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
             ]),
             "{printed}"
         );
@@ -3426,12 +3430,12 @@ fn promote_names_each_check_missing_and_the_command() {
         );
     }
 
-    let host = stable_requiring(None, &["#check-perf"]);
-    check_recorded(&host, "#check-perf", Outcome::Fail);
+    let host = stable_requiring(None, &["cli:test-perf"]);
+    check_recorded(&host, "cli:test-perf", Outcome::Fail);
     let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable"]);
     assert_eq!(code, 1, "{printed}");
     assert!(
-        printed.contains("check #check-perf failed by forge"),
+        printed.contains("check cli:test-perf failed by forge"),
         "{printed}"
     );
     assert!(!printed.contains("timber test"), "{printed}");

@@ -863,8 +863,8 @@ impl timber_seams::DriveStore for NoNotes {
 
 /// Two checks a channel requires of a version, and the build pool whose
 /// signed results count for them.
-pub const TOOLS: &str = "#check-tools";
-pub const E2E: &str = "#check-e2e";
+pub const TOOLS: &str = "cli:test-tools";
+pub const E2E: &str = "cli:test-e2e";
 pub const FORGE: &str = "forge";
 
 /// `check` required of the version itself, from [`FORGE`], which may claim

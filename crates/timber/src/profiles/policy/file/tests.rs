@@ -3424,7 +3424,7 @@ fn required_check(check: &str, signer: NamedSigner) -> RequiredClaim {
 /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 #[test]
 fn stable_requires_two_checks_and_a_rebuild() {
-    let checks = ["#check-tools", "#check-e2e"];
+    let checks = ["cli:test-tools", "cli:test-e2e"];
     let stable = |entries: &str| {
         required_by(
             &with_forge(
@@ -3435,8 +3435,8 @@ fn stable_requires_two_checks_and_a_rebuild() {
         )
     };
     let claims = stable(
-        "{ kind = \"check\", check = \"#check-tools\", signers = [\"forge\"] }, \
-         { kind = \"check\", check = \"#check-e2e\", signers = [\"forge\"] }, \
+        "{ kind = \"check\", check = \"cli:test-tools\", signers = [\"forge\"] }, \
+         { kind = \"check\", check = \"cli:test-e2e\", signers = [\"forge\"] }, \
          { kind = \"rebuild\", signers = [\"box\"] }",
     )
     .unwrap();
@@ -3455,15 +3455,15 @@ fn stable_requires_two_checks_and_a_rebuild() {
             "no check",
         ),
         (
-            "{ kind = \"check\", check = \"#check-e2e\", installation = \"staging\", signers = [\"forge\"] }",
+            "{ kind = \"check\", check = \"cli:test-e2e\", installation = \"staging\", signers = [\"forge\"] }",
             "installation",
         ),
         (
-            "{ kind = \"check\", check = \"#check-e2e\", suite = \"e2e\", signers = [\"forge\"] }",
+            "{ kind = \"check\", check = \"cli:test-e2e\", suite = \"e2e\", signers = [\"forge\"] }",
             "suite",
         ),
         (
-            "{ kind = \"check\", check = \"#check-e2e\", soak_time = \"1h\", signers = [\"forge\"] }",
+            "{ kind = \"check\", check = \"cli:test-e2e\", soak_time = \"1h\", signers = [\"forge\"] }",
             "soak_time",
         ),
     ] {
@@ -3481,15 +3481,15 @@ fn stable_requires_two_checks_and_a_rebuild() {
 #[test]
 fn a_canarys_installation_requires_a_check() {
     let text = with_forge(
-        &["#check-e2e"],
+        &["cli:test-e2e"],
         "[installations.us]\nchannel = \"stable\"\n\n\
          [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n\
-         require = [{ kind = \"check\", check = \"#check-e2e\", signers = [\"forge\"] }]\n",
+         require = [{ kind = \"check\", check = \"cli:test-e2e\", signers = [\"forge\"] }]\n",
     );
     assert_eq!(
         required_by(&text, "eu"),
         Ok(vec![
-            required_check("#check-e2e", forge(&["#check-e2e"])),
+            required_check("cli:test-e2e", forge(&["cli:test-e2e"])),
             report_of_us(None),
         ])
     );
@@ -3502,8 +3502,8 @@ fn a_canarys_installation_requires_a_check() {
 fn a_required_checks_signer_may_claim_its_verdict() {
     let claims = required_by(
         &with_forge(
-            &["#check-tools"],
-            "[channels.stable]\nrequire = [{ kind = \"check\", check = \"#check-tools\", signers = [\"forge\"] }]\n",
+            &["cli:test-tools"],
+            "[channels.stable]\nrequire = [{ kind = \"check\", check = \"cli:test-tools\", signers = [\"forge\"] }]\n",
         ),
         "stable",
     )
@@ -3516,7 +3516,7 @@ fn a_required_checks_signer_may_claim_its_verdict() {
     };
     assert_eq!(signer.id, SignerId::new("forge"));
     assert_eq!(signer.kinds, [ClaimKind::Verdict]);
-    assert_eq!(signer.checks, [Check::new("#check-tools")]);
+    assert_eq!(signer.checks, [Check::new("cli:test-tools")]);
 }
 
 // Requirement: An installation's require is its channel's own claims; an
