@@ -62,9 +62,14 @@ installation, a fix build or an Action's `v<major>`, and before any
 `setting-up-timber` loads when a session sets timber up, writes, changes
 or explains `.config/timber.toml` or `.github/workflows/timber.yml`, or
 meets a job's publish refused naming its registry or its drive. From it
-a session learns each table of the policy, that the host's
-`~/.config/timber/config.toml` is the operator's, that the policy lands
-before `timber init actions` writes the workflow whole, and that a job
+a session learns each table of the policy; that a repository pins timber
+and runs `timber check` from a task of its own, tagged `check-timber`
+alone, whose inputs name the policy, the roots' files and the pin, and
+that the task and each gate's entry `#check-timber` land in one change
+([the check of the policy](/guides/self-hosting/#the-check-of-the-policy));
+that the host's
+`~/.config/timber/config.toml` is the operator's; that the policy lands
+before `timber init actions` writes the workflow whole; and that a job
 learns its registry when it signs in.
 
 ## Set up a repository
