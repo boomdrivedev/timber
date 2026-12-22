@@ -232,6 +232,7 @@ use timber_seams::{
     SignerId, Source, Store, Stores, Target, TargetProfile, Upstream, Verdicts, Version, Why,
 };
 
+use crate::credentials::secretspec::SecretSpec;
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
@@ -1460,7 +1461,10 @@ pub fn bind_in(
             projections,
             targets,
             adapters,
-            credentials: Box::new(NoCredentials(command)),
+            credentials: match command {
+                For::Apply => Box::new(SecretSpec::bound(place.job.is_some(), file, home)),
+                _ => Box::new(NoCredentials(command)),
+            },
             roots: Box::new(HostRoots {
                 store: bound_store.clone(),
                 repository: named_repository.clone(),

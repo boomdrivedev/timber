@@ -226,7 +226,7 @@ livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", 
 livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 # Wipes a credential's bytes as they are dropped
 # (timber-keeps-no-credential).
-zeroize = "1"
+zeroize = { version = "1", features = ["serde"] }
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"

@@ -71,8 +71,11 @@ executable again, as `timber __read-credentials`, through `Tool::fed`.
 - Standard input: one JSON object of the store, as an alias or an
   address, the component, the installation and the names.
 - Variables: timber's own, less `SECRETSPEC_PROVIDER`,
-  `SECRETSPEC_PROFILE`, `SECRETSPEC_SCOPE`, `SECRETSPEC_REASON` and each
-  variable of decision 4's table, then the store's one variable set.
+  `SECRETSPEC_PROFILE`, `SECRETSPEC_SCOPE`, `SECRETSPEC_REASON`,
+  `OP_CONNECT_*` and `OP_SESSION_*`, 1Password's other ways to sign in,
+  and each variable of decision 4's table, then the store's one variable
+  set. Where the store is `env`, a variable that is a credential's own
+  name stays, since the store is those variables.
 - Standard output: one JSON object, each name's value in base64 with its
   fingerprint, or what could not be read, where SecretSpec looked, as its
   credential-free address, and its words.
@@ -102,11 +105,19 @@ A process whose `GITHUB_ACTIONS` is `true` is a job, as `JobSync` reads
 it. Every other process is on a host.
 
 - **Host:** the store is the alias `<component>-<installation>`, the
-  claim's own `site-live`, looked up with `GlobalConfig::load` first, so a
-  missing entry never falls to a default.
+  claim's own `site-live`, which timber looks up in `[defaults.providers]`
+  of SecretSpec's file first, so a missing entry never falls to a default.
+  SecretSpec's library gives no reader of that file, so timber reads the
+  one entry itself, at the place SecretSpec keeps it. The entry is an
+  address, or a table of `uri` and SecretSpec's `ref` alone. One with a
+  `cache` would keep the credential on the host, one with a `fallback` is
+  more than one store, and one with `credentials` takes its token from
+  elsewhere than weir's store, so each is unreadable.
 - **Job:** the store is `SECRETSPEC_PROVIDER`. `main` removes that store's
   token variable from its own variables before any thread or program
-  starts, and keeps it in memory for `read`.
+  starts, and keeps it in memory for `read`. A name with no colon, such as
+  `env`, is given to SecretSpec as `env://`, which is never an entry of
+  its file.
 
 One table maps a store's scheme to its token's variable:
 
