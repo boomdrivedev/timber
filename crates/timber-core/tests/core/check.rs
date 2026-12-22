@@ -2329,3 +2329,207 @@ fn the_policys_move_on_requirements_fits_an_auto_channel_bound_to_another() {
         Ok(())
     );
 }
+
+// Requirement: A move names its version's revision
+
+/// `beta`, unbound and moved by publishes, whose policy lets the host's
+/// signer, main's CI job, promote and requires a review of `a` that no
+/// version carries, and `edge` following it on a target. `beta`'s chain
+/// is one move to 0.2.0 by the host, whose claim names `named`.
+fn beta_moved_naming(
+    world: &mut World,
+    published: &Published,
+    named_revision: &Revision,
+) -> timber_fakes::FakeTarget {
+    let (version, index) = version_of(published);
+    let beta = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"));
+    let review = wanted(
+        ClaimKind::Review,
+        named("a", &[ClaimKind::Review], &[]),
+        AskedOf::Every,
+    );
+    world.fakes.policy.auto(&beta, false);
+    world.fakes.policy.require(
+        Audience::Channel(beta.clone()),
+        Required::Channel {
+            claims: vec![review],
+            bound_to: None,
+            promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
+    world.fakes.policy.declares_at(
+        &world.head,
+        DeclaredInstallation {
+            name: InstallationName::new("edge"),
+            channel: beta.clone(),
+            waits: false,
+            approvers: vec![],
+            target: Some(timber_seams::TargetTable {
+                profile: timber_seams::TargetProfile::new("fake"),
+                settings: json!({}),
+                definition: None,
+            }),
+            applied_by: None,
+            setup: vec![],
+            address: None,
+            agents: Default::default(),
+        },
+    );
+    let promotion = Promotion {
+        channel: beta.name.clone(),
+        component: beta.component_name(),
+        to: Moved {
+            version: version.clone(),
+            index: index.clone(),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: Some(SignerId::new(HOST)),
+        asker: Some(Asker::Ci),
+        cause: Some(Cause::Publish {
+            revision: world.head.clone(),
+            index: index.clone(),
+        }),
+        policy: timber_seams::Satisfied {
+            revision: world.head.clone(),
+            claims: vec![],
+        },
+        at: timber_fakes::NOW,
+    };
+    let envelope = world
+        .fakes
+        .signer
+        .sign(
+            &promotion.claim(named_revision.clone()),
+            &SignerId::new(HOST),
+        )
+        .unwrap();
+    world
+        .fakes
+        .drive_store
+        .append(&beta, &envelope, None)
+        .unwrap();
+    world
+        .fakes
+        .target(&timber_seams::TargetProfile::new("fake"))
+}
+
+/// An apply of `edge`, which follows `beta`.
+fn edge_applied(world: &World) -> SeamResult<timber_core::Applied> {
+    timber_core::apply(
+        &world.fakes.seams(),
+        &world.history(),
+        &timber_core::ApplyAsk {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            installation: InstallationName::new("edge"),
+            signer: SignerId::new(HOST),
+            at: timber_fakes::NOW,
+        },
+    )
+}
+
+#[test]
+fn a_move_whose_claim_names_another_revision_is_refused_naming_both() {
+    let (mut world, published) = published(vec![]);
+    let named_revision = world.start.clone();
+    let target = beta_moved_naming(&mut world, &published, &named_revision);
+    let refused = why(edge_applied(&world).map(|_| ()));
+    assert_eq!(
+        refused,
+        Err(Why::MoveRevision {
+            named: world.start.clone(),
+            revision: world.head.clone(),
+        })
+    );
+    assert!(target.calls().is_empty(), "the target was asked");
+}
+
+#[test]
+fn a_move_whose_claim_names_its_versions_revision_goes_on_to_the_versions_claims() {
+    let (mut world, published) = published(vec![]);
+    let named_revision = world.head.clone();
+    let target = beta_moved_naming(&mut world, &published, &named_revision);
+    let refused = why(edge_applied(&world).map(|_| ()));
+    assert!(
+        matches!(
+            refused,
+            Err(Why::Wanting {
+                kind: ClaimKind::Review,
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+    assert!(target.calls().is_empty(), "the target was asked");
+}
+
+/// A person's signed move is recorded only where its claim names the
+/// revision its version's tag names, so none is appended that an apply
+/// would refuse.
+#[test]
+fn a_signed_move_whose_claim_names_another_revision_is_not_recorded() {
+    let (world, published) = published(vec![]);
+    let (version, index) = version_of(&published);
+    let stable = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("stable"));
+    world.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
+    let promotion = Promotion {
+        channel: stable.name.clone(),
+        component: stable.component_name(),
+        to: Moved {
+            version: version.clone(),
+            index: index.clone(),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: None,
+        asker: Some(Asker::Person),
+        cause: None,
+        policy: timber_seams::Satisfied {
+            revision: world.head.clone(),
+            claims: vec![],
+        },
+        at: timber_fakes::NOW,
+    };
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(CHUCK));
+    let record = |named_revision: &Revision| {
+        let envelope = device
+            .sign(
+                &promotion.claim(named_revision.clone()),
+                &SignerId::new(CHUCK),
+            )
+            .unwrap();
+        timber_core::record_signed(
+            &world.fakes.seams(),
+            &world.history(),
+            &timber_core::RecordAsk {
+                branch: world.main.clone(),
+                envelope,
+                at: timber_fakes::NOW,
+            },
+        )
+        .map(|_| ())
+    };
+    assert_eq!(
+        why(record(&world.start)),
+        Err(Why::MoveRevision {
+            named: world.start.clone(),
+            revision: world.head.clone(),
+        })
+    );
+    assert!(matches!(
+        world.fakes.drive_store.chain(&stable),
+        Err(SeamError::Absent(_))
+    ));
+    assert_eq!(record(&world.head), Ok(()));
+}
