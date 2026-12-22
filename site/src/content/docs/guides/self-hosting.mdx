@@ -797,43 +797,6 @@ it, and is written on a `verdict` and on an entry of the kind `check`
 alone: on any other kind it is unreadable naming the table, the kind and
 `check`.
 
-#### Checks a channel requires of a version
-
-An entry of the kind `check` requires a check of the version itself, such
-as the slow tests that no merge waits for:
-
-```toml
-[signers.forge]             # the build pool, whose results count
-workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
-kinds = ["verdict"]
-checks = ["#check-tools", "#check-e2e"]
-
-[channels.stable]           # the slow tests passed at the version's revision
-require = [
-  { kind = "check", check = "#check-tools", signers = ["forge"] },
-  { kind = "check", check = "#check-e2e", signers = ["forge"] },
-]
-```
-
-- **What meets it:** a signed result that passed, that the landing
-  recorded at the version's own revision, by a signer the entry names
-  whose `kinds` hold `verdict` and whose `checks` hold that check. It
-  counts whether it was recorded before the publish or after, and it is
-  asked of the version once, however many artifacts the version has. A
-  verdict that the merge recorded on another combination, and that the
-  version's provenance names, does not meet it.
-- **What fails it:** a failure at that revision by such a signer, on any
-  system, beside any pass. A later version meets the check instead.
-- **Where it is written:** in the table of a channel that is manual or
-  bound to another, or in the `require` of an installation that makes a
-  channel. In `[acceptance]`, `[layout]` or `[upstream]`, and under an
-  auto channel bound to no other, such as `beta`, it is unreadable naming
-  the table. No signer's `kinds` hold `check`: a signer makes a
-  `verdict`.
-- **What it names:** `check` and `signers`, and nothing else. An entry
-  naming no `check`, or naming a suite, an installation or a soak time,
-  is unreadable naming the table and the key.
-
 A channel of your own is a table under a name the fragment does not
 hold, naming its `policy`, and moves as it says:
 
@@ -970,6 +933,43 @@ The policy lists a repository's channels, each with its component, its
 policy, its binding and the installations its followers see, read the
 same way as the policy for one channel, so the two never disagree
 (131).
+
+#### Checks a channel requires of a version
+
+An entry of the kind `check` requires a check of the version itself, such
+as the slow tests that no merge waits for:
+
+```toml
+[signers.forge]             # the build pool, whose results count
+workflow = "https://github.com/acme/shop/.github/workflows/sluice.yml@refs/heads/main"
+kinds = ["verdict"]
+checks = ["#check-tools", "#check-e2e"]
+
+[channels.stable]           # the slow tests passed at the version's revision
+require = [
+  { kind = "check", check = "#check-tools", signers = ["forge"] },
+  { kind = "check", check = "#check-e2e", signers = ["forge"] },
+]
+```
+
+- **What meets it:** a signed result that passed, that the landing
+  recorded at the version's own revision, by a signer the entry names
+  whose `kinds` hold `verdict` and whose `checks` hold that check. It
+  counts whether it was recorded before the publish or after, and it is
+  asked of the version once, however many artifacts the version has. A
+  verdict that the merge recorded on another combination, and that the
+  version's provenance names, does not meet it.
+- **What fails it:** a failure at that revision by such a signer, on any
+  system, beside any pass. A later version meets the check instead.
+- **Where it is written:** in the table of a channel that is manual or
+  bound to another, or in the `require` of an installation that makes a
+  channel. In `[acceptance]`, `[layout]` or `[upstream]`, and under an
+  auto channel bound to no other, such as `beta`, it is unreadable naming
+  the table. No signer's `kinds` hold `check`: a signer makes a
+  `verdict`.
+- **What it names:** `check` and `signers`, and nothing else. An entry
+  naming no `check`, or naming a suite, an installation or a soak time,
+  is unreadable naming the table and the key.
 
 ### A change of who signs
 
@@ -1142,8 +1142,9 @@ another branch, move no channel.
 
 Each move is checked before anything is signed, against the policy as
 it stands at the branch's landed head when it moves, so a policy that
-lands binds every move after it (107). The version is judged artifact
-by artifact against the claims each version requires, `[acceptance]`'s
+lands binds every move after it (107). Each check the channel requires
+of the version comes first, and every one not met is named together.
+Then the version is judged artifact by artifact against the claims each version requires, `[acceptance]`'s
 `require`, and then the channel's own, in the policy's order; the first
 found wanting refuses that channel, naming the artifact and the claim
 (28), and the others move on their own. Nothing records that a version
@@ -1247,12 +1248,33 @@ version `beta` has held, now or before (37); and for a channel bound to
 no other, the version must carry main's CI job's build record, as for
 the policy's move. A channel an `after` makes takes no person's move,
 and a channel whose policy names no approver and lets no member claim a
-promotion is refused naming it, before the version is read (C.10). The
-answer is the move: where `stable` moves from and to, the move it
+promotion is refused naming it, before the version is read (C.10).
+Where the channel requires checks of the version, they are judged before
+any artifact, and a refusal names each one not met, as missing or as
+failed, with the signers whose results count. The answer to a move that
+is not refused is the move: where `stable` moves from and to, the move it
 follows, the policy's revision with the claims that satisfied it, and,
 with `--json`, the statement a member signs. It signs nothing and
 appends nothing, and asked again it answers the same move but for its
 moment.
+
+A version that lacks a check is refused with the command that asks for
+it, here of the component `cli`:
+
+```text
+the policy (bound) refused: 0.42.0 at 4f2a9c1… does not meet each check that cli/stable requires: check #check-e2e missing (counted from forge), check #check-perf failed by forge; ask for what is missing with `timber test cli@0.42.0 --for stable`
+drive local
+```
+
+A repository that declares no component names the version alone, as in
+`timber test 0.42.0 --for stable`. timber starts no check by itself.
+Where every check not met has failed, the refusal gives no command: that
+version cannot meet them, and a later version starts with no check
+passed. A move that is recorded names each result it counted, and a
+deploy keeps those results: a failure recorded after the move, or a
+signer that has expired since, stops no deploy of the version. A check
+that a landed policy comes to require after the move is asked of the
+version at its next deploy.
 
 A member signs the statement with their passkey on their own device,
 a member the policy lets claim a promotion, under the root the policy
