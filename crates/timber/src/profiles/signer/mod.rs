@@ -135,25 +135,8 @@ pub fn host_signer(name: &str) -> SeamResult<SignerId> {
 /// The host's name as the operating system answers it; unreadable naming
 /// it, in the operating system's words, where it cannot be read.
 fn host_name() -> SeamResult<String> {
-    let mut name = [0u8; 256];
-    // SAFETY: the pointer and the length are the buffer's own, and
-    // gethostname writes no more than the length it is given.
-    let made = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
-    if made != 0 {
-        return Err(SeamError::unreadable(
-            &HostKey::source(),
-            "the host's name",
-            Some(io::Error::last_os_error().to_string()),
-        ));
-    }
-    let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-    String::from_utf8(name[..end].to_vec()).map_err(|e| {
-        SeamError::unreadable(
-            &HostKey::source(),
-            "the host's name",
-            Some(format!("the host's name is not UTF-8: {e}")),
-        )
-    })
+    crate::profiles::run::host_name()
+        .map_err(|said| SeamError::unreadable(&HostKey::source(), "the host's name", Some(said)))
 }
 
 /// One signer profile to bind, and the key or the name it signs with,

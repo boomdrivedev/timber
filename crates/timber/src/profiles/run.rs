@@ -66,6 +66,21 @@ pub(crate) struct Call {
     pub terminal: bool,
 }
 
+/// The host's name as the operating system answers it, or its words where
+/// it cannot be read.
+pub(crate) fn host_name() -> Result<String, String> {
+    let mut name = [0u8; 256];
+    // SAFETY: the pointer and the length are the buffer's own, and
+    // gethostname writes no more than the length it is given.
+    let made = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
+    if made != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+    String::from_utf8(name[..end].to_vec())
+        .map_err(|e| format!("the host's name is not UTF-8: {e}"))
+}
+
 /// Whether timber runs in a terminal: its stdin is one, so a person is
 /// there to answer what a run asks, as boomdrive's setup asks only there.
 #[cfg(not(test))]
@@ -285,7 +300,7 @@ impl Tool {
         input: Option<&[u8]>,
         terminal: bool,
     ) -> SeamResult<Ran> {
-        let call = Call {
+        let mut call = Call {
             program: self.program.clone(),
             args: args.iter().map(|a| a.as_ref().to_os_string()).collect(),
             dir: dir.map(Path::to_path_buf),
@@ -293,7 +308,13 @@ impl Tool {
             input: input.map(<[u8]>::to_vec),
             terminal,
         };
-        started(&call).map_err(|e| self.unreadable(args, e.to_string()))
+        let ran = started(&call);
+        // What a run is fed can be a secret, so the copy the call kept is
+        // wiped (timber-keeps-no-credential).
+        if let Some(input) = &mut call.input {
+            zeroize::Zeroize::zeroize(input);
+        }
+        ran.map_err(|e| self.unreadable(args, e.to_string()))
     }
 
     /// Unreadable naming the command `ran` came from, carrying its
