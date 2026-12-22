@@ -1765,6 +1765,9 @@ impl DriveStore for ReportsUnreadable {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.drive_store.sync()
     }
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.drive_store.place(envelope)
+    }
     fn read(&self) -> SeamResult<Read> {
         self.drive_store.read()
     }

@@ -391,7 +391,7 @@ impl FakeSignerRig {
         let host = SignerId::new(Self::HOST);
         let (member, root) = (timber_fakes::person(Self::MEMBER), root(Self::ROOT));
         fakes.signer.hold(&host);
-        fakes.signer.member(&host, &member, &root);
+        fakes.member(&host, &member, &root);
         fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
         FakeSignerRig {
             fakes,

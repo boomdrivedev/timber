@@ -92,7 +92,7 @@ impl Line {
                 "sha256:da7a86a62052f0a1669f96ca826fe2886245693551b1d7a0fa03095304266447",
             ),
         ] {
-            world.fakes.signer.member(
+            world.fakes.member(
                 &SignerId::new(id),
                 &timber_fakes::person(member),
                 &world::acme(),
@@ -530,7 +530,7 @@ fn a_root_file_replaced_unsigned_is_refused_under_the_counted_root() {
     let counted = line.counted(&head);
     let waits = counted.waits.clone().expect("the change waits");
     assert_eq!(names(&waits.changes), [CHUCK]);
-    line.world.fakes.signer.member(
+    line.world.fakes.member(
         &SignerId::new(CHUCK),
         &timber_fakes::person(MEMBER),
         &replaced(),

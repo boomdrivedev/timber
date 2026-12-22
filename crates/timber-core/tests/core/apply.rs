@@ -203,7 +203,7 @@ fn applying_recorded_as(name: &str) -> Applying {
         );
     }
     world.fakes.signer.hold(&SignerId::new(GATE));
-    world.fakes.signer.member(
+    world.fakes.member(
         &SignerId::new(CHUCK),
         &timber_fakes::person(MEMBER),
         &acme(),
@@ -565,7 +565,7 @@ fn the_verified_version_names_the_components_tag() {
     let index = index_of(&published, "1.2.0");
     attach(&world, &index, GATE, ClaimKind::Acceptance, json!({}));
     world.fakes.signer.hold(&SignerId::new(GATE));
-    world.fakes.signer.member(
+    world.fakes.member(
         &SignerId::new(CHUCK),
         &timber_fakes::person(MEMBER),
         &acme(),
@@ -1250,6 +1250,9 @@ impl DriveStore for SignedKept {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()
     }
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.0.place(envelope)
+    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.0.read()
     }
@@ -1421,6 +1424,9 @@ impl DriveStore for LettingGo {
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.store.sync()
+    }
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.store.place(envelope)
     }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.store.read()

@@ -241,3 +241,81 @@ impl Signer for FakeSigner {
         .unwrap_or(false)
     }
 }
+
+/// What the fake signer does that the signer's group does not play: a
+/// scripted member told by their principal and their key (seam-fakes: The
+/// fake signer tells a scripted identity as a member).
+#[cfg(test)]
+mod tests {
+    use timber_seams::{ClaimKind, Revision};
+
+    use super::*;
+
+    const CHUCK: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
+
+    /// The root `acme`, pinning a domain.
+    fn acme() -> Root {
+        Root {
+            name: "acme".into(),
+            domain: Digest::of(b"acme's first entry"),
+        }
+    }
+
+    /// `id` listed for promotions, under `root` where one is given.
+    fn listed(id: &str, root: Option<Root>) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root,
+            machines: None,
+        }
+    }
+
+    /// A claim `id` signed through `signer`.
+    fn signed(signer: &FakeSigner, id: &str) -> Envelope {
+        let id = SignerId::new(id);
+        signer.hold(&id);
+        let claim = Claim {
+            subject: Digest::of(b"0.2.0's index"),
+            kind: ClaimKind::Promotion,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: serde_json::Map::new().into(),
+        };
+        signer.sign(&claim, &id).unwrap()
+    }
+
+    /// seam-fakes: A member scripted.
+    #[test]
+    fn a_scripted_member_is_told_by_their_principal_and_their_key() {
+        let (signer, chuck) = (FakeSigner::new(), person(CHUCK));
+        signer.member(&SignerId::new("chuck"), &chuck, &acme());
+        let envelope = signed(&signer, "chuck");
+        assert_eq!(
+            signer.verify(&envelope, &[listed("chuck", Some(acme()))]),
+            Ok(Made {
+                signer: SignerId::new("chuck"),
+                expired: false,
+                ran: None,
+                member: Some(chuck.clone()),
+            })
+        );
+        assert_eq!(chuck.principal.as_str(), CHUCK);
+        assert!(
+            signer.verify(&envelope, &[listed("chuck", None)]).is_err(),
+            "a listing under no root told a member's signature"
+        );
+    }
+
+    /// seam-fakes: A key's identity.
+    #[test]
+    fn a_keys_identity_is_told_with_no_member() {
+        let signer = FakeSigner::new();
+        let envelope = signed(&signer, "desk");
+        let made = signer.verify(&envelope, &[listed("desk", None)]).unwrap();
+        assert_eq!(made.signer, SignerId::new("desk"));
+        assert_eq!(made.member, None);
+    }
+}

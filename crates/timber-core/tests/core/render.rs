@@ -916,7 +916,7 @@ fn acme() -> timber_seams::Root {
 /// person by their principal's id, and scripted in `fakes`' signer as the member
 /// `sha256:7c2f…` under it.
 fn chuck_a_member(fakes: &Fakes) -> NamedSigner {
-    fakes.signer.member(
+    fakes.member(
         &SignerId::new("chuck"),
         &timber_fakes::person(
             "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",

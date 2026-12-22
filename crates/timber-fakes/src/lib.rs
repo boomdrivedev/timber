@@ -20,6 +20,9 @@
 //! | the drive store | [`FakeDriveStore`] | per channel and its component, a chain of promotion claims |
 //! | the trust domain's ledger | [`FakeDomainLedger`] | the domain's key events, in order, each with its number and a leaf of its own form |
 //!
+//! Beside the ledger, [`FakeKeys`] answers who holds a key and how an act
+//! stands in each domain a test sets.
+//!
 //! Beside them, [`SoftKeys`] gives keys made in software from a seed that
 //! sign as a security key signs, through weir-sign's signer of a person's
 //! act (every-tool-takes-a-passkey-and-both-security-key-types).
@@ -45,11 +48,12 @@
 
 use std::collections::BTreeMap;
 
-use timber_seams::{Ecosystem, Seams, TargetProfile};
+use timber_seams::{Ecosystem, Member, Root, Seams, SignerId, TargetProfile};
 
 pub mod build;
 pub mod domain;
 pub mod drive_store;
+pub mod keys;
 pub mod landing;
 pub mod policy;
 pub mod projection;
@@ -63,6 +67,7 @@ pub mod target;
 pub use build::*;
 pub use domain::*;
 pub use drive_store::*;
+pub use keys::*;
 pub use landing::*;
 pub use policy::*;
 pub use projection::*;
@@ -87,6 +92,7 @@ pub struct Fakes {
     pub policy: FakePolicy,
     pub drive_store: FakeDriveStore,
     pub domain: FakeDomainLedger,
+    pub keys: FakeKeys,
     pub projections: BTreeMap<Ecosystem, FakeProjection>,
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
     pub adapters: FakeAdapters,
@@ -105,6 +111,7 @@ impl Fakes {
     /// target and no root bound, and a maker that makes no adapter.
     pub fn new() -> Self {
         let store = FakeStore::new();
+        let drive_store = FakeDriveStore::new();
         Fakes {
             stores: FakeStores::new(store.clone()),
             store,
@@ -112,13 +119,22 @@ impl Fakes {
             landing: FakeLanding::new(),
             signer: FakeSigner::new(),
             policy: FakePolicy::new(),
-            drive_store: FakeDriveStore::new(),
+            keys: FakeKeys::new(&drive_store),
+            drive_store,
             domain: FakeDomainLedger::new(),
             projections: BTreeMap::new(),
             targets: BTreeMap::new(),
             adapters: FakeAdapters::new(),
             roots: FakeRoots::new(),
         }
+    }
+
+    /// `identity` is `member` listed under `root` from now, as the fake
+    /// signer tells it ([`FakeSigner::member`]), and the ledger of the
+    /// domain that `root` pins holds their key, registered at its entry 1.
+    pub fn member(&self, identity: &SignerId, member: &Member, root: &Root) {
+        self.signer.member(identity, member, root);
+        self.keys.holds(&root.domain, member, 1);
     }
 
     /// The projection bound for `ecosystem`, bound now if none is.
@@ -144,6 +160,7 @@ impl Fakes {
             policy: Box::new(self.policy.clone()),
             drive_store: Box::new(self.drive_store.clone()),
             domain: Box::new(self.domain.clone()),
+            keys: Box::new(self.keys.clone()),
             signers: vec![Box::new(self.signer.clone())],
             projections: self
                 .projections

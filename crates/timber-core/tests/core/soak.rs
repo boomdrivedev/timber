@@ -442,6 +442,9 @@ impl DriveStore for AsLastRead {
     fn sync(&self) -> SeamResult<StoreSync> {
         self.inner.sync()
     }
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.inner.place(envelope)
+    }
     fn read(&self) -> SeamResult<Read> {
         match self.kept {
             Kept::Read => Ok(Self::kept()),

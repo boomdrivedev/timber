@@ -14,6 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::keys::Place;
 use crate::{
     AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName,
@@ -545,6 +546,18 @@ pub struct PushRefusal {
     pub since: u64,
 }
 
+/// Where the drive store holds an envelope.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Placed {
+    /// The event that holds the envelope, by the number the store's object
+    /// gave it, or the store's own where the store has no backend.
+    At(Place),
+    /// The envelope is held in the store `store` of the drive `drive`, and
+    /// its event waits for the store's object, so it has no number yet.
+    NoneYet { store: String, drive: String },
+}
+
 /// The drive store: it never removes or reorders a claim, and answers
 /// the same chain to every reader for as long as it holds it. A chain is
 /// a channel's with its component, so two components' channels of one
@@ -633,6 +646,14 @@ pub trait DriveStore {
     /// as last read where the source does not answer
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn signed_policies(&self) -> SeamResult<HeldSignedPolicies>;
+
+    /// Where the drive store holds the envelope whose digest is `envelope`:
+    /// the place of the first event that holds it, given only while the
+    /// store is read from its source; held with no place yet while its
+    /// event waits for the store's object; and absent where no event of the
+    /// store holds it
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    fn place(&self, envelope: &Digest) -> SeamResult<Placed>;
 
     /// The sync of the store the drive store keeps, read with no call to a
     /// remote.

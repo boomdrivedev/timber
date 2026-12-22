@@ -148,6 +148,9 @@ impl DriveStore for Alone {
         self.with_drive_store(|drive_store| drive_store.sync())
     }
 
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.with_drive_store(|drive_store| drive_store.place(envelope))
+    }
     fn read(&self) -> SeamResult<Read> {
         self.with_drive_store(|drive_store| drive_store.read_now())
     }

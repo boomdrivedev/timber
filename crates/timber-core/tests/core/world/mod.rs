@@ -298,7 +298,7 @@ impl World {
         required: &timber_seams::Required,
     ) {
         self.fakes.landing.land(&self.main, &self.start);
-        self.fakes.signer.member(
+        self.fakes.member(
             &SignerId::new(ALICE),
             &timber_fakes::person(
                 "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
@@ -417,7 +417,7 @@ impl World {
         fakes.landing.land(&self.main, &self.head);
         fakes.signer.hold(&SignerId::new(HOST));
         fakes.signer.in_run(&SignerId::new(HOST), Some(&self.main));
-        fakes.signer.member(
+        fakes.member(
             &SignerId::new(CHUCK),
             &timber_fakes::person(MEMBER),
             &acme(),
@@ -824,6 +824,9 @@ impl timber_seams::DriveStore for NoNotes {
         self.0.sync()
     }
 
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.0.place(envelope)
+    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.0.read()
     }

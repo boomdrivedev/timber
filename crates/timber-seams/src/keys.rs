@@ -116,10 +116,12 @@ mod tests {
         #[test]
         fn each_value_of_the_keys_reads_back_as_written(
             place in arbitrary::place(),
+            placed in arbitrary::placed(),
             holder in arbitrary::holder(),
             standing in arbitrary::standing(),
         ) {
             round_trip(place);
+            round_trip(placed);
             round_trip(holder);
             round_trip(standing);
         }

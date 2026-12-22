@@ -1085,6 +1085,9 @@ impl DriveStore for Raced {
         self.inner.sync()
     }
 
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.inner.place(envelope)
+    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.inner.read()
     }

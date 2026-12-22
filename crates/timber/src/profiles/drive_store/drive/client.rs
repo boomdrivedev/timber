@@ -550,6 +550,14 @@ impl DriveStore for Client {
         self.ask(false, Ask::Sync)
     }
 
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.ask(
+            false,
+            Ask::Place {
+                envelope: envelope.clone(),
+            },
+        )
+    }
     fn read(&self) -> SeamResult<Read> {
         self.ask(false, Ask::Read)
     }

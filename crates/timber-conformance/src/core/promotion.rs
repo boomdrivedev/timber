@@ -370,6 +370,9 @@ impl DriveStore for Watching {
         self.inner.sync()
     }
 
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.inner.place(envelope)
+    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.inner.read()
     }
@@ -1044,10 +1047,7 @@ fn dana_a_member(world: &FakeWorld, id: &str) -> timber_seams::NamedSigner {
         ),
         crate::fakes::root(crate::world::ACME),
     );
-    world
-        .fakes
-        .signer
-        .member(&SignerId::new(id), &member, &root);
+    world.fakes.member(&SignerId::new(id), &member, &root);
     crate::fakes::member(&SignerId::new(id), &member, &root)
 }
 

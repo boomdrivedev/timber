@@ -79,6 +79,9 @@ pub enum Ask {
     Refusals,
     Policies,
     SignedPolicies,
+    Place {
+        envelope: Digest,
+    },
     Sync,
     Read,
 }
@@ -126,6 +129,7 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
         Ask::Refusals => value(drive_store.refusals()?),
         Ask::Policies => value(drive_store.policies()?),
         Ask::SignedPolicies => value(drive_store.signed_policies()?),
+        Ask::Place { envelope } => value(drive_store.place(&envelope)?),
         Ask::Sync => value(drive_store.sync()?),
         Ask::Read => value(drive_store.read_now()?),
     })

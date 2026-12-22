@@ -41,11 +41,12 @@ use std::time::UNIX_EPOCH;
 use base64::Engine;
 use livestore_schema::EventInput;
 use serde_json::{Map, Value};
+use timber_seams::keys::Place;
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
     Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope,
     HeldReport, HeldReports, HeldSignedPolicies, InstallationAddress, InstallationName, NotesFrom,
-    PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
+    Placed, PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
     PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
     SignerId, Source, StoreSync, SyncFailure, Team, Version, Why,
 };
@@ -53,7 +54,7 @@ use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
 
 use super::events::{v1, v3, Event};
-use super::open::store_id;
+use super::open::{store_id, LOCAL, STORE};
 
 /// The folder of timber's state that holds when each store was last read
 /// from its source, beside weir's `stores/` and not in it.
@@ -142,6 +143,8 @@ impl Keeping {
 pub struct Reading {
     moment: PathBuf,
     alone: bool,
+    drive: String,
+    host: String,
 }
 
 impl Reading {
@@ -152,7 +155,16 @@ impl Reading {
         Reading {
             moment: state.join(READ).join(store_id(drive)),
             alone,
+            drive: drive.as_str().to_string(),
+            host: LOCAL.to_string(),
         }
+    }
+
+    /// The reading on the host whose id is `host`, as the `host.toml` that
+    /// names the drive gives it: a store no `host.toml` names is on the
+    /// host `local`.
+    pub fn on(self, host: String) -> Reading {
+        Reading { host, ..self }
     }
 
     /// The file the moment of the last read from the source is kept in.
@@ -764,6 +776,56 @@ impl<'a> LiveDriveStore<'a> {
             return Err(SeamError::absent(&self.source(), "signed policies"));
         }
         Ok(HeldSignedPolicies { signed, read })
+    }
+
+    /// Where the store holds the envelope whose digest is `envelope`: the
+    /// number of the first event that holds it, whichever repository
+    /// recorded it, only while the store is read from its source; held with
+    /// no place yet otherwise, since an event that waits takes another
+    /// number where another host's reaches the object first; and absent
+    /// where no event holds it
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    pub fn place(&self, envelope: &Digest) -> SeamResult<Placed> {
+        let what = format!("the place of {envelope}");
+        // How the store is read comes first: a number read once the store
+        // is its source is the object's, and one read before may not be.
+        let settled = matches!(self.read(), Ok(Read::Source));
+        let mut first: Option<u64> = None;
+        for (table, column) in [
+            ("promotions", "digest"),
+            ("signed_policies", "digest"),
+            ("reports", "digest"),
+            ("publishes", "link_digest"),
+        ] {
+            let rows = self.rows(
+                &format!(
+                    "select seq from \"{table}\" where {column} = {} order by seq limit 1",
+                    literal(envelope.as_str())
+                ),
+                &what,
+            )?;
+            if let Some(row) = rows.first() {
+                let number = row
+                    .get("seq")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| self.unreadable(&what, "a row holds no event's number"))?;
+                first = Some(first.map_or(number, |held| held.min(number)));
+            }
+        }
+        let number = first.ok_or_else(|| {
+            SeamError::absent(&self.source(), format!("an event that holds {envelope}"))
+        })?;
+        let (store, drive) = (STORE.to_string(), self.reading.drive.clone());
+        Ok(if settled {
+            Placed::At(Place {
+                store,
+                drive,
+                host: self.reading.host.clone(),
+                number,
+            })
+        } else {
+            Placed::NoneYet { store, drive }
+        })
     }
 
     /// The store's sync, read with no call to a remote.

@@ -1122,6 +1122,13 @@ pub(crate) fn place() -> impl Strategy<Value = keys::Place> {
     })
 }
 
+pub(crate) fn placed() -> impl Strategy<Value = crate::Placed> {
+    prop_oneof![
+        place().prop_map(crate::Placed::At),
+        (word(), word()).prop_map(|(store, drive)| crate::Placed::NoneYet { store, drive }),
+    ]
+}
+
 pub(crate) fn holder() -> impl Strategy<Value = keys::Holder> {
     prop_oneof![
         (digest(), 1..1_000u64, proptest::option::of(1..1_000u64)).prop_map(

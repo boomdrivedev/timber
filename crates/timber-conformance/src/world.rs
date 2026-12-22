@@ -339,7 +339,7 @@ impl FakeWorld {
         let host = SignerId::new(HOST);
         fakes.signer.hold(&host);
         fakes.signer.in_run(&host, Some(&Branch::new(MAIN)));
-        fakes.signer.member(
+        fakes.member(
             &SignerId::new(CHUCK),
             &timber_fakes::person(MEMBER),
             &crate::fakes::root(ACME),
@@ -1583,7 +1583,7 @@ impl FakeWorld {
         else {
             panic!("a channel's policy is a channel's")
         };
-        self.fakes.signer.member(
+        self.fakes.member(
             &SignerId::new(ALICE),
             &timber_fakes::person(
                 "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",

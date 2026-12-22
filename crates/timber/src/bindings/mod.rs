@@ -970,6 +970,40 @@ impl For {
     }
 }
 
+/// The keys of no ledger: every domain unreadable naming it, as one the
+/// host holds no ledger of.
+struct NoLedgers;
+
+impl NoLedgers {
+    fn unreadable(domain: &Digest) -> SeamError {
+        SeamError::unreadable(
+            &Source::new(Seam::Domain, "unbound"),
+            format!("the ledger of the domain {domain}"),
+            Some("this host binds the keys of no ledger".into()),
+        )
+    }
+}
+
+impl timber_seams::keys::LedgerKeys for NoLedgers {
+    fn holder(
+        &self,
+        domain: &Digest,
+        _: &timber_seams::domain::KeyLine,
+    ) -> SeamResult<timber_seams::keys::Holder> {
+        Err(NoLedgers::unreadable(domain))
+    }
+
+    fn standing(
+        &self,
+        domain: &Digest,
+        _: &timber_seams::domain::KeyLine,
+        _: &Digest,
+        _: Option<&timber_seams::keys::Place>,
+    ) -> SeamResult<timber_seams::keys::Standing> {
+        Err(NoLedgers::unreadable(domain))
+    }
+}
+
 /// The drive store of prune or init, which ask none: every operation
 /// absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
@@ -1021,6 +1055,9 @@ impl DriveStore for NoDriveStore {
         Err(self.absent())
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        Err(self.absent())
+    }
+    fn place(&self, _: &Digest) -> SeamResult<timber_seams::Placed> {
         Err(self.absent())
     }
     fn read(&self) -> SeamResult<timber_seams::Read> {
@@ -1440,6 +1477,7 @@ pub fn bind_in(
             // state folder, opened at its first read and never here, so a
             // command that reads no machine's key opens no ledger.
             domain: Box::new(profiles::domain::LocalLedger::at(&place.state)),
+            keys: Box::new(NoLedgers),
             signers: match command {
                 For::Status | For::Policy | For::Prune | For::Init => {
                     profiles::signer::unreaching(&instance)

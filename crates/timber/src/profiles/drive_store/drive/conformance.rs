@@ -203,6 +203,9 @@ impl DriveStore for DriveRig {
     fn sync(&self) -> SeamResult<StoreSync> {
         self.alone(|alone| alone.sync())
     }
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.alone(|alone| alone.place(envelope))
+    }
     fn read(&self) -> SeamResult<Read> {
         self.alone(|alone| alone.read())
     }
