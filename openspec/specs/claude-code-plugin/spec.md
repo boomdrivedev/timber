@@ -97,3 +97,17 @@ names a version as a package writes it, since the tree's names none
 
 - **WHEN** `plugin-claude-code:validate` and `root:marketplace` run over the tree, whose plugin manifest names no version
 - **THEN** each validates a scratch copy whose manifest names `0.1.0` and passes, and the tree's manifest still names no version
+
+### Requirement: A skill gives the steps of a provider
+
+The plugin SHALL hold a skill for the setup of a repository's places. For
+each provider it covers it SHALL give the lines of `[secrets]`, how a
+person or an agent makes each place, and how they make a sign-in that reads
+that place alone. It SHALL then have them run `timber init`. It SHALL tell
+an agent never to ask for a key or a sign-in in the conversation, since
+`timber init` asks for each at a terminal, hidden.
+
+#### Scenario: The skill is found
+
+- **WHEN** the pinned Claude Code validates the plugin with `--strict`
+- **THEN** the skill `setting-up-places` is read with its name and its description, and passes
