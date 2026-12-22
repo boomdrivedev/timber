@@ -38,9 +38,11 @@ tasks:
   # inherited `test`, whose key changes only with Cargo's files and the
   # crates' sources and tests
   # (a-test-tasks-key-changes-only-with-what-its-tests-read): this test also
-  # runs wasm-bindgen, wasm-opt and bun, each named by its store path, and
-  # reads the bun test under module/, which lies outside tests/ so a change
-  # to it leaves `test` as it was. A script, so it takes no argument after
+  # runs wasm-bindgen, wasm-opt and bun, so it names the files that pin
+  # them: devenv.nix and devenv.lock, and for wasm-opt, binaryen of the
+  # flake's nixpkgs, flake.lock as nix/inputs.nix reads it. It also reads
+  # the bun test under module/, which lies outside tests/ so a change to it
+  # leaves `test` as it was. A script, so it takes no argument after
   # `--` and always runs every example.
   module:
     script: 'sh crates/timber-verify/test-wasm.sh'
@@ -54,8 +56,9 @@ tasks:
       - '/Cargo.toml'
       - '/Cargo.lock'
       - '/rust-toolchain.toml'
-      - '$TIMBER_VERIFY_WASM_BINDGEN'
-      - '$TIMBER_VERIFY_WASM_OPT'
-      - '$TIMBER_VERIFY_BUN'
+      - '/devenv.nix'
+      - '/devenv.lock'
+      - '/flake.lock'
+      - '/nix/inputs.nix'
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
