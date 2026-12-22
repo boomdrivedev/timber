@@ -9,7 +9,7 @@ use timber_fakes::{Fault, PolicyOp, SignerOp, Times};
 use timber_seams::{
     Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName, Digest,
     Held, IndexMeta, Manifest, Name, NamedSigner, Outcome, Required, RequiredClaim, Seam,
-    SeamError, SeamResult, SignerId, Store, Version, Why,
+    SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -284,6 +284,89 @@ fn a_provenance_and_its_carried_verdicts_are_told_by_their_signers() {
     assert_eq!(links.len(), 1, "{:?}", verified.claims);
     assert_eq!(links[0].on, *index);
     assert_eq!(links[0].envelope, link.envelope);
+}
+
+// Requirement: A report counts only through a signer the policy lets
+// claim one
+
+/// `job` may claim a report of `staging` of `lib` alone: of its three
+/// reports beside the version's index, verify counts the one of `staging`
+/// of `lib`, and lists the others, of `production` and of another
+/// component's `staging`, as made by it and not counted, as it does one
+/// whose body is no report's.
+#[test]
+fn a_report_of_an_installation_its_signer_does_not_name() {
+    let (world, published) = published();
+    let (_, index) = world::version_of(&published);
+    let job = NamedSigner {
+        installations: Some(vec!["lib.staging".into()]),
+        ..named("job", &[ClaimKind::Report], &[])
+    };
+    let Required::Acceptance { mut claims } = acceptance() else {
+        unreachable!("acceptance's policy")
+    };
+    claims.push(RequiredClaim {
+        kind: ClaimKind::Report,
+        check: None,
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: vec![job],
+        asked_of: AskedOf::Every,
+    });
+    world
+        .fakes
+        .policy
+        .require(Audience::Acceptance, Required::Acceptance { claims });
+
+    let signer = timber_fakes::FakeSigner::new();
+    let id = SignerId::new("job");
+    signer.hold(&id);
+    let attached = |body: serde_json::Value| {
+        let claim = timber_seams::Claim {
+            subject: index.clone(),
+            kind: ClaimKind::Report,
+            revision: world.head.clone(),
+            build: None,
+            body,
+        };
+        let envelope = signer.sign(&claim, &id).unwrap();
+        world.fakes.store.attach(index, &envelope).unwrap();
+        envelope.digest()
+    };
+    let report = |component: &str, installation: &str| {
+        attached(serde_json::json!({
+            "installation": installation,
+            "component": component,
+            "channel": "stable",
+            "version": "0.2.0",
+            "index": index,
+            "runs": index,
+            "converged_at": "2026-12-22T09:00:00Z",
+            "at": 1_796_029_200,
+        }))
+    };
+    let made = [
+        (report("lib", "staging"), Some("staging"), true),
+        (report("lib", "production"), Some("production"), false),
+        (report("api", "staging"), Some("staging"), false),
+        (attached(serde_json::json!({ "of": index })), None, false),
+    ];
+
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    for (envelope, installation, counts) in made {
+        let told = verified
+            .claims
+            .iter()
+            .find(|t| t.envelope == envelope)
+            .unwrap_or_else(|| panic!("no report {envelope}: {:?}", verified.claims));
+        assert_eq!(told.made_by, Some(id.clone()));
+        assert_eq!(
+            told.installation,
+            installation.map(timber_seams::InstallationName::new)
+        );
+        assert_eq!(told.counts, counts, "{told:?}");
+    }
 }
 
 // Requirement: A listing that no bound signer profile reads is unreadable

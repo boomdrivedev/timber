@@ -1422,6 +1422,65 @@ fn a_remotes_address_is_read_as_written_with_no_rewrite_applied() {
 // Requirement: The reports are fetched into the host's copy
 
 /// The signer whose reports the policy lets count.
+/// `job` names `staging` and `mac` names `production`, and each signed a
+/// later report of the other's: each installation runs what its own
+/// signer reported last.
+#[test]
+fn status_reads_each_installation_through_its_signers() {
+    let world = World::new();
+    let naming = |id: &str, installation: &str| timber_seams::NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        installations: Some(vec![format!("lib.{installation}")]),
+        ..deployer()
+    };
+    world.fakes.policy.require(
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![],
+            given: false,
+            signers: vec![naming("job", "staging"), naming("mac", "production")],
+        },
+    );
+    declare(&world, &stable(), None);
+    declares(&world, "staging", &stable(), false, &[]);
+    declares(&world, "production", &stable(), false, &[]);
+    let chain = held_chain(&world, &stable(), &["0.3.0", "0.4.0"]);
+    let (third, fourth) = (&chain[0].1.to.index, &chain[1].1.to.index);
+    let report = |signer: &str, installation: &str, version, at| {
+        reported_by(&world, signer, (installation, &stable()), version, at).digest()
+    };
+    let staging = report("job", "staging", ("0.4.0", fourth), AT);
+    report("mac", "staging", ("0.3.0", third), AT + 1);
+    let production = report("mac", "production", ("0.3.0", third), AT);
+    report("job", "production", ("0.4.0", fourth), AT + 1);
+
+    let answer = asked(&world, &ask(&world));
+    for (name, version, claim, signer, state) in [
+        (
+            "staging",
+            "0.4.0",
+            staging,
+            "job",
+            timber_core::State::Converged,
+        ),
+        (
+            "production",
+            "0.3.0",
+            production,
+            "mac",
+            timber_core::State::Behind,
+        ),
+    ] {
+        let status = one(&answer, name);
+        let runs = status.runs.as_ref().expect("a counted report");
+        assert_eq!(runs.version, Version::new(version), "{name}");
+        assert_eq!(runs.claim, claim, "{name}");
+        assert_eq!(runs.signer, SignerId::new(signer), "{name}");
+        assert_eq!(status.state, Ok(state), "{name}");
+    }
+}
+
 const DEPLOYER: &str = "deployer";
 
 fn inst(name: &str) -> timber_seams::InstallationName {

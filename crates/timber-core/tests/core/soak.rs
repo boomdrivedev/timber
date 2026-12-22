@@ -194,8 +194,19 @@ fn soaked_over(
     at: u64,
     acted: bool,
 ) -> Result<Soak, SeamError> {
+    soaked_by(seams, &reporters(), version, soak_time, at, acted)
+}
+
+fn soaked_by(
+    seams: &Seams,
+    reporters: &[NamedSigner],
+    version: &str,
+    soak_time: &str,
+    at: u64,
+    acted: bool,
+) -> Result<Soak, SeamError> {
     let (installation, component, follows) = (staging(), lib(), beta());
-    let (reporters, version) = (reporters(), Version::new(version));
+    let version = Version::new(version);
     let soak_time = SoakTime::parse(soak_time).unwrap();
     judged(
         seams,
@@ -203,7 +214,7 @@ fn soaked_over(
             installation: &installation,
             component: &component,
             follows: &follows,
-            reporters: &reporters,
+            reporters,
             version: &version,
             soak_time: &soak_time,
             at,
@@ -261,6 +272,26 @@ fn a_report_its_signer_may_not_make_starts_no_soak() {
         soak(&fakes, "1.4.1", "1h", MONDAY + 2 * DAY),
         Ok(Soak::Wanting { ran: None })
     );
+}
+
+/// `mac`, which names `production`, reports staging first and starts no
+/// soak on it; the soak starts at the first report by `job`, which names
+/// `staging`.
+#[test]
+fn a_soak_starts_at_its_installations_signers_report() {
+    let fakes = Fakes::new();
+    let naming = |id: &str, installation: &str| NamedSigner {
+        installations: Some(vec![format!("lib.{installation}")]),
+        ..named(id, &[ClaimKind::Report])
+    };
+    let reporters = [naming("mac", "production"), naming("job", "staging")];
+    let soak = |at: u64| soaked_by(&fakes.seams(), &reporters, "1.4.1", "1h", at, false).unwrap();
+    reported(&fakes, "1.4.1", MONDAY, "mac");
+    assert_eq!(soak(MONDAY + DAY), Soak::Wanting { ran: None });
+
+    let by_job = reported(&fakes, "1.4.1", MONDAY + DAY, "job");
+    assert_eq!(soak(MONDAY + DAY + 600), Soak::Wanting { ran: Some(600) });
+    assert_eq!(soak(MONDAY + DAY + HOUR), Soak::Holds { report: by_job });
 }
 
 /// A failed apply its target gave ends every soak on staging: 1.4.1's
