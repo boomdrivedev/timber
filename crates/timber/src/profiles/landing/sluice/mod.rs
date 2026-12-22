@@ -74,6 +74,9 @@ mod fixtures {
 #[cfg(test)]
 mod followed;
 
+#[cfg(test)]
+mod published;
+
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;

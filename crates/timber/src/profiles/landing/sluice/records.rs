@@ -605,7 +605,7 @@ pub(super) mod tests {
     #[test]
     fn a_run_that_names_its_files_reads_in_both_forms() {
         let path = "f0b4e0048365b49a1ca11509b749ce04bbb4170e/linux-x64/0123456789abcdef.json";
-        let bundle = pool_changed(|b| b["dsseEnvelope"] = serde_json::from_str(NAMED).unwrap());
+        let bundle = in_a_pools_bundle(NAMED);
         let host = record(&source(), REMOTE, "box", path, NAMED.as_bytes()).unwrap();
         let pool = record(&source(), REMOTE, "box", path, &bundle).unwrap();
         assert_eq!(pool.run, host.run);
@@ -688,6 +688,12 @@ pub(super) mod tests {
                 "{case}"
             );
         }
+    }
+
+    /// `POOL` with `envelope` in place of its own. Its certificate and its
+    /// log entry stay another run's, which no reader of a record reads.
+    pub fn in_a_pools_bundle(envelope: &str) -> Vec<u8> {
+        pool_changed(|b| b["dsseEnvelope"] = serde_json::from_str(envelope).unwrap())
     }
 
     /// `POOL` with `change` made to its bundle.
