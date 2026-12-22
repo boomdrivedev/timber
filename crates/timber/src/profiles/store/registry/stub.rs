@@ -5,7 +5,12 @@
 //! kept, a mount it may decline, repositories it may make on push or hold
 //! only where made, a tag list it pages, a blob it may serve only beside a
 //! manifest, and a manifest deleted by its digest with every tag at it, or
-//! a delete it refuses. Where a test asks, it plays GitHub's REST API for
+//! a delete it refuses. An upload takes its bytes in one `PUT`, or in
+//! parts, each a `PATCH` naming its byte range, which it appends where the
+//! range starts at the length held, before a closing `PUT`. Where a test
+//! asks, it challenges each request for a credential, `Basic`, or a
+//! `Bearer` token of a realm the test serves, a write's token naming
+//! `push`. Where a test asks, it plays GitHub's REST API for
 //! a namespace: the namespace's type, each repository under it a package
 //! whose versions are its manifests, named by their digests, read page by
 //! page and deleted by their ids with every tag at them, each request kept
@@ -19,11 +24,15 @@ use timber_seams::Digest;
 
 use super::served::{self, Request};
 
-/// One request the stub was asked: its method and its path with query.
+/// One request the stub was asked: its method, its path with query, the
+/// byte range its `content-range` names, as an upload's part names one,
+/// and its `authorization`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Asked {
     pub method: String,
     pub path: String,
+    pub range: Option<String>,
+    pub authorization: Option<String>,
 }
 
 impl Asked {
@@ -56,6 +65,11 @@ struct State {
     repositories: BTreeMap<String, Held>,
     asked: Vec<Asked>,
     uploads: u64,
+    /// The bytes each open upload's parts held, by the upload's number.
+    parts: BTreeMap<String, Vec<u8>>,
+    /// How many parts the stub has taken, which numbers each location a
+    /// part's answer gives.
+    patches: u64,
     /// The namespaces GitHub's API answers, each with its type.
     namespaces: BTreeMap<String, String>,
     /// Every request to GitHub's API, with its headers.
@@ -85,9 +99,23 @@ impl ApiAsked {
     }
 }
 
+/// The credential the stub challenges each request for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asks {
+    /// `Basic`, any credential taken.
+    Basic,
+    /// A `Bearer` token of the realm `/token` of the host served at this
+    /// port of `127.0.0.1`, any token taken for a read and a token that
+    /// names `push` for a write.
+    TokenOf(u16),
+}
+
 /// What the stub does beside holding what it is given.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Behaviour {
+    /// The credential it challenges each request for; none where it asks
+    /// none.
+    pub asks: Option<Asks>,
     /// It makes a repository at its first write, as zot does; otherwise
     /// a write to one it does not hold is `NAME_UNKNOWN`, as ECR answers
     /// where no creation template applies.
@@ -112,11 +140,18 @@ pub(crate) struct Behaviour {
     /// It answers a package version's delete through GitHub's API 403,
     /// in [`GITHUB_FORBIDDEN`]'s words.
     pub github_refuses_deletes: bool,
+    /// It answers every part of an upload 416, in [`PART_REFUSED`]'s
+    /// words, as a registry that takes no upload in chunks may.
+    pub refuses_parts: bool,
+    /// It takes each part of an upload and answers 202 with no
+    /// `Location`.
+    pub loses_part_locations: bool,
 }
 
 impl Default for Behaviour {
     fn default() -> Self {
         Behaviour {
+            asks: None,
             makes_on_push: true,
             declines_mounts: false,
             page: 100,
@@ -124,6 +159,8 @@ impl Default for Behaviour {
             serves_blobs_beside_a_manifest_alone: false,
             refuses_deletes: false,
             github_refuses_deletes: false,
+            refuses_parts: false,
+            loses_part_locations: false,
         }
     }
 }
@@ -143,6 +180,10 @@ pub(crate) const NAME_UNKNOWN: &str =
 /// not enabled.
 pub(crate) const UNSUPPORTED: &str =
     r#"{"errors":[{"code":"UNSUPPORTED","message":"The operation is unsupported."}]}"#;
+
+/// The registry's words for a part of an upload it refuses.
+pub(crate) const PART_REFUSED: &str =
+    r#"{"errors":[{"code":"BLOB_UPLOAD_INVALID","message":"the upload takes no part"}]}"#;
 
 /// GitHub's API's words for a delete the token may not make.
 pub(crate) const GITHUB_FORBIDDEN: &str = r#"{"message":"Must have admin rights to Repository.","documentation_url":"https://docs.github.com/rest/packages/packages#delete-package-version-for-an-organization","status":"403"}"#;
@@ -308,11 +349,13 @@ fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u
     let (method, path) = (request.method(), request.path());
     let reply = {
         let mut state = state.lock().unwrap();
+        let (headers, body) = (request.headers(), request.body.clone());
         state.asked.push(Asked {
             method: method.to_string(),
             path: path.to_string(),
+            range: header(&headers, "content-range").map(str::to_string),
+            authorization: header(&headers, "authorization").map(str::to_string),
         });
-        let (headers, body) = (request.headers(), request.body.clone());
         handle(&mut state, behaviour, port, method, path, &headers, body)
     };
     let head = method == "HEAD";
@@ -329,6 +372,23 @@ fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u
         bytes.extend_from_slice(&reply.body);
     }
     bytes
+}
+
+/// The header `name`'s value, its name lowercased.
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, v)| v.as_str())
+}
+
+/// The first and the last byte a `content-range` of `<start>-<end>`
+/// names, the end inclusive.
+fn range(text: &str) -> Option<(usize, usize)> {
+    let text = text.trim();
+    let text = text.strip_prefix("bytes ").unwrap_or(text);
+    let (start, end) = text.split_once('-')?;
+    Some((start.trim().parse().ok()?, end.trim().parse().ok()?))
 }
 
 /// The query's value of `key`, percent-decoded.
@@ -384,6 +444,42 @@ fn named(bytes: &[u8]) -> Vec<(bool, Digest)> {
     blobs
 }
 
+/// The challenge `asked` is answered with where the stub asks a
+/// credential and the request carries none it takes: `Basic`, or a
+/// `Bearer` naming the realm, the stub's host as the service, and the
+/// repository's scope, `pull` for a read and `pull,push` for a write.
+fn challenged(
+    behaviour: Behaviour,
+    port: u16,
+    method: &str,
+    asked: &Asked,
+    headers: &[(String, String)],
+) -> Option<Reply> {
+    let given = header(headers, "authorization").unwrap_or_default();
+    let write = !matches!(method, "GET" | "HEAD");
+    let header = match behaviour.asks? {
+        Asks::Basic if given.starts_with("Basic ") => return None,
+        Asks::Basic => "Basic realm=\"stub\"".to_string(),
+        Asks::TokenOf(_) if given.starts_with("Bearer ") && (!write || given.contains("push")) => {
+            return None
+        }
+        Asks::TokenOf(realm) => {
+            let actions = if write { "pull,push" } else { "pull" };
+            let scope = asked
+                .repository()
+                .map(|r| format!(",scope=\"repository:{r}:{actions}\""))
+                .unwrap_or_default();
+            format!(
+                "Bearer realm=\"http://127.0.0.1:{realm}/token\",service=\"127.0.0.1:{port}\"{scope}"
+            )
+        }
+    };
+    Some(
+        Reply::error(401, "UNAUTHORIZED", "authentication required")
+            .header("www-authenticate", header),
+    )
+}
+
 fn handle(
     state: &mut State,
     behaviour: Behaviour,
@@ -407,13 +503,18 @@ fn handle(
     let asked = Asked {
         method: method.into(),
         path: path.into(),
+        range: None,
+        authorization: None,
     };
+    if let Some(challenge) = challenged(behaviour, port, method, &asked, headers) {
+        return challenge;
+    }
     let Some(repository) = asked.repository().map(str::to_string) else {
         return Reply::error(404, "NOT_FOUND", "no such route");
     };
     let rest = &path["/v2/".len() + repository.len()..];
     let bare = rest.split('?').next().unwrap_or(rest);
-    let write = matches!(method, "PUT" | "POST");
+    let write = matches!(method, "PUT" | "POST" | "PATCH");
     if !state.repositories.contains_key(&repository) {
         if write && behaviour.makes_on_push {
             state
@@ -474,11 +575,50 @@ fn handle(
             ),
         );
     }
-    if bare.starts_with("/blobs/uploads/") && method == "PUT" {
+    if let (Some(upload), "PATCH") = (bare.strip_prefix("/blobs/uploads/"), method) {
+        if behaviour.refuses_parts {
+            return Reply::new(416)
+                .header("content-type", "application/json")
+                .body(PART_REFUSED);
+        }
+        let held = state.parts.get(upload).map_or(0, Vec::len);
+        let named = header(headers, "content-range").and_then(range);
+        let Some((start, end)) = named.filter(|(start, end)| {
+            *start == held && !body.is_empty() && *end == start + body.len() - 1
+        }) else {
+            return Reply::error(
+                416,
+                "BLOB_UPLOAD_INVALID",
+                &format!("the part's range is not the {held} bytes held and its own"),
+            )
+            .header("range", format!("0-{}", held.saturating_sub(1)));
+        };
+        state
+            .parts
+            .entry(upload.to_string())
+            .or_default()
+            .extend_from_slice(&body);
+        state.patches += 1;
+        if behaviour.loses_part_locations {
+            return Reply::new(202).header("range", format!("{start}-{end}"));
+        }
+        return Reply::new(202)
+            .header(
+                "location",
+                format!(
+                    "/v2/{repository}/blobs/uploads/{upload}?part={}",
+                    state.patches
+                ),
+            )
+            .header("range", format!("{start}-{end}"));
+    }
+    if let (Some(upload), "PUT") = (bare.strip_prefix("/blobs/uploads/"), method) {
         let Some(digest) = query(path, "digest").and_then(|d| Digest::parse(&d).ok()) else {
             return Reply::error(400, "DIGEST_INVALID", "no digest");
         };
-        if Digest::of(&body) != digest {
+        let mut whole = state.parts.remove(upload).unwrap_or_default();
+        whole.extend_from_slice(&body);
+        if Digest::of(&whole) != digest {
             return Reply::error(400, "DIGEST_INVALID", "the bytes are not the digest's");
         }
         state
@@ -486,7 +626,7 @@ fn handle(
             .get_mut(&repository)
             .unwrap()
             .blobs
-            .insert(digest.clone(), body);
+            .insert(digest.clone(), whole);
         return Reply::new(201).header("docker-content-digest", digest.as_str());
     }
     if let Some(reference) = bare.strip_prefix("/manifests/") {

@@ -2145,6 +2145,150 @@ fn a_jobs_timber_registry_changes_no_binding() {
     );
 }
 
+// Requirement: A job's hosted registry is signed in to as the job
+
+/// A job of the drive `d1` whose trade answered the registry at `stub`'s
+/// host, `acme` there and the path `shop`, `hosted` or not, its cloud the
+/// realm served at `cloud` and its token endpoint `endpoint`'s.
+fn a_job_of_the_registry_at(
+    stub: &crate::profiles::store::registry::stub::Stub,
+    hosted: bool,
+    cloud: u16,
+    endpoint: &crate::profiles::loopback::Loopback,
+) -> JobSync {
+    let (address, url) = (
+        format!("http://127.0.0.1:{cloud}"),
+        format!("{}/token?api-version=2.0", endpoint.address()),
+    );
+    JobSync::answered(
+        JobRegistry::Named(job::SignedIn {
+            name: format!("127.0.0.1:{}/acme", stub.port),
+            path: "shop".into(),
+            hosted,
+        }),
+        &[
+            (job::TIMBER_CLOUD, address.as_str()),
+            (TOKEN_URL, url.as_str()),
+            (TOKEN_BEARER, "the job's bearer"),
+        ],
+    )
+}
+
+/// A stub registry asking a `Bearer` token of the realm served at
+/// `realm`.
+fn asking_a_token_of(realm: u16) -> crate::profiles::store::registry::stub::Stub {
+    use crate::profiles::store::registry::stub::{Asks, Behaviour, Stub};
+    Stub::start(
+        Behaviour {
+            asks: Some(Asks::TokenOf(realm)),
+            ..Behaviour::default()
+        },
+        &[],
+    )
+}
+
+#[test]
+fn a_jobs_hosted_registry_signs_in_as_the_job() {
+    use crate::profiles::store::registry::stand_ins::{audiences, passwords, realm};
+    use crate::profiles::store::registry::under_docker_config;
+
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let (cloud, asked) = realm();
+    let stub = asking_a_token_of(cloud);
+    let endpoint = stand_ins::token_endpoint();
+    let job = a_job_of_the_registry_at(&stub, true, cloud, &endpoint);
+    let login = passwords(&[&stub]);
+    let root = format!("registry 127.0.0.1:{}/acme/shop", stub.port);
+
+    let publish = host
+        .bind_job(&repo, For::Publish, job.clone())
+        .unwrap_or_else(|not| panic!("the job's publish bound nothing: {not}"));
+    assert_eq!(publish.store, Source::new(Seam::Store, root.as_str()));
+    under_docker_config(login.path(), || {
+        publish.seams.store.put_bytes(b"an artifact")
+    })
+    .unwrap();
+    let published = asked.lock().unwrap().len();
+    assert!(published > 0, "the publish asked the cloud's realm nothing");
+    drop(publish);
+
+    let apply = host
+        .bind_job(&repo, For::Apply, job)
+        .unwrap_or_else(|not| panic!("the job's apply bound nothing: {not}"));
+    let recorded = apply
+        .seams
+        .stores
+        .open(&Source::new(Seam::Store, root.as_str()))
+        .unwrap();
+    let read = under_docker_config(login.path(), || recorded.resolve(&Name::new("v0.1.0")));
+    assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+
+    let realmed = asked.lock().unwrap().clone();
+    assert!(
+        realmed.len() > published,
+        "the record's store asked the realm nothing"
+    );
+    for (n, ask) in realmed.iter().enumerate() {
+        assert_eq!(ask.method, "POST", "{ask:?}");
+        assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
+        assert_eq!(ask.field("refresh_token"), Some(format!("id-{}", n + 1)));
+    }
+    assert_eq!(
+        audiences(&endpoint),
+        vec![format!("http://127.0.0.1:{cloud}"); realmed.len()]
+    );
+    let sent = stub.asked();
+    assert!(
+        sent.iter().all(|a| !a
+            .authorization
+            .as_deref()
+            .is_some_and(|g| g.starts_with("Basic "))),
+        "a password was sent: {sent:#?}"
+    );
+}
+
+#[test]
+fn a_jobs_outside_registry_signs_in_nowhere() {
+    use crate::profiles::store::registry::stand_ins::{audiences, basic, passwords, realm};
+    use crate::profiles::store::registry::under_docker_config;
+
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let (other_realm, asked) = realm();
+    let stub = asking_a_token_of(other_realm);
+    let (cloud, at_cloud) = realm();
+    let endpoint = stand_ins::token_endpoint();
+    let job = a_job_of_the_registry_at(&stub, false, cloud, &endpoint);
+    let login = passwords(&[&stub]);
+
+    let publish = host
+        .bind_job(&repo, For::Publish, job)
+        .unwrap_or_else(|not| panic!("the job's publish bound nothing: {not}"));
+    under_docker_config(login.path(), || {
+        publish.seams.store.put_bytes(b"an artifact")
+    })
+    .unwrap();
+
+    let realmed = asked.lock().unwrap().clone();
+    assert!(
+        !realmed.is_empty(),
+        "the registry's realm was asked nothing"
+    );
+    for ask in &realmed {
+        assert_eq!(ask.method, "GET", "{ask:?}");
+        assert_eq!(
+            ask.authorization.as_deref(),
+            Some(format!("Basic {}", basic()).as_str())
+        );
+    }
+    assert!(
+        audiences(&endpoint).is_empty(),
+        "an identity token was asked"
+    );
+    assert!(at_cloud.lock().unwrap().is_empty());
+}
+
 #[test]
 fn a_jobs_push_of_an_accounts_drive_reaches_its_store_in_binding() {
     let host = Host::new();

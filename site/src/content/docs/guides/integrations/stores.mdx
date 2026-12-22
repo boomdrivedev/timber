@@ -68,6 +68,7 @@ its bytes and its digest (13).
 | Amazon ECR | C.1, an OCI registry | over the distribution protocol, under one root the host names; the credential from ECR's helper; proven by hand, outside the gate, by a push on 2026-10-25, and removing cache entries on 2026-11-19 | built |
 | GitHub Container Registry | C.1 | the same, under the owner's packages, each made on its first push, private; attestations listed by the referrers tag; cache entries removed through GitHub's API; proven by hand, outside the gate, on 2026-11-17, under a root per repository on 2026-11-18, carrying a moved repository's history on 2026-11-18, and removing cache entries on 2026-11-19 | built |
 | Harbor | C.1 | the same, in a project of the operator's | designed |
+| the cloud's registry | C.1 | the same, `registry.timber.dev`, kept by the cloud for an account, under the account's and the drive's paths; a job signs in as itself, with its identity token for the cloud's origin; to be proven by hand on the test copy, outside the gate, by `moon run cli:sign-in-hosted-registry` | built |
 | zot | C.1 | the same, on a host or on object storage, attestations listed by its referrers API; proven in the gate | built |
 | the reference distribution | C.1 | the same, the smallest registry, with no referrers API, so attestations are listed by the referrers tag; proven in the gate | built |
 | an OCI layout on disk | C.2, an OCI image layout | a directory, every operation a file write under the digest's path; an artifact is an OCI manifest, an attestation an entry of `index.json` annotated with its subject, and a name an entry with a ref name, moved only from where it is | built |
@@ -178,7 +179,10 @@ names, reached when the registry asks for one and kept nowhere (64). A
 read asks the registry's token service for the scope its challenge
 names, a delete for pulling and deleting in its repository, and any
 other write for pulling and pushing its repository, whatever the
-challenge names. Bytes a registry answers held and will not serve, as
+challenge names. A file over 64 MiB goes to every registry in parts of
+64 MiB or less, each part a request of its own through the upload,
+naming its byte range, and a last request naming the file's digest; a
+file of 64 MiB or less goes in one request. Bytes a registry answers held and will not serve, as
 GitHub's registry does in a package that holds no manifest yet, are
 unreadable in the registry's words, never absent (59).
 
@@ -235,7 +239,17 @@ account's registry, `name`, such as `ghcr.io/acme-inc`, the drive's
 own, `hosted`. Each command binds `<name>/<path>`, such as
 `ghcr.io/acme-inc/shop`, whatever `hosted` says, as `[store] registry`
 binds a registry, for the checkout's repository, and never reads the
-file's `[store]`. Where the account names no registry, each of them is
+file's `[store]`. Where `hosted` is true, every registry the job's
+binding opens at that registry's host, the one it binds and each one a
+version's record names there, signs in as the job: at each challenge it
+asks the job's identity token for the cloud's origin, `TIMBER_CLOUD`'s
+or `https://app.timber.dev`, and sends it as the refresh token only to
+the cloud's token service, a token service at that origin. A challenge
+that names a token service anywhere else is refused, naming it and the
+cloud's origin, and nothing is sent. It reads no Docker configuration
+for that host, so a password a job's step wrote for it is never sent.
+Every other host's credential is its Docker configuration's, as on any
+host. Where the account names no registry, each of them is
 refused naming the drive and the account's setting, a refused publish
 recorded, and nothing is built or written. Where the cloud's answer
 names none, or names a registry in another form, each is unreadable
@@ -243,6 +257,29 @@ naming the cloud, and the value where it named one. An attached host's
 sign-in names no registry yet, so outside a job these commands are
 unreadable for an account's drive, naming it and the host's sign-in,
 and nothing is opened.
+
+A job's other tools, docker among them, sign in to the cloud's registry
+through `docker-credential-timber`, the credential helper that ships
+beside `timber` in each release archive and in the flake's package. A
+Docker configuration names it for the registry's host:
+
+```json
+{"credHelpers": {"registry.timber.dev": "timber"}}
+```
+
+In a GitHub Actions job, its `get` answers the address it is given as
+`ServerURL`, `<token>` as `Username`, and, as `Secret`, the job's
+identity token, asked at that moment for the cloud's origin,
+`TIMBER_CLOUD`'s or `https://app.timber.dev`, and written nowhere.
+Outside a job, and in a job that gives no token URL or bearer, as a job
+without the `id-token: write` permission gives none, it answers
+`credentials not found in native keychain`, as Docker's helpers answer
+no credential, names why on its standard error, asks nothing, and exits
+1. Where the cloud's address is no origin, or the token cannot be had,
+it exits 1 naming `TIMBER_CLOUD` or the token URL's answer, and answers
+no credential. It keeps none: `store` and `erase` write nothing and exit
+1, `list` answers `{}`, and `version` names the revision that
+`timber --version` names.
 
 timber reads no registry variable: no setting of the process names a
 store, `TIMBER_REGISTRY` among them. A job's registry is its trade's

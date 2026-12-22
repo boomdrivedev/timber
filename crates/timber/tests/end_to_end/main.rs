@@ -74,6 +74,7 @@ mod live {
     mod dash0;
     mod github;
     mod github_release;
+    mod hosted_registry;
     mod keyless_instance;
     mod kms_account;
     mod nix_fleet_push;

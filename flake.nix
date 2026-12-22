@@ -5,7 +5,11 @@
 # the-flakes-module-writes-the-hosts-bindings-file-alone). The development
 # shell is devenv's (devenv.nix); everything else of the flake's is under nix/,
 # the moon project `nix`. Rust is the version .prototools names, so the
-# package is built by the compiler the checks ran with. The packages name no
+# package is built by the compiler the checks ran with. Its `bin/` holds
+# `bin/timber` and, beside it, `bin/docker-credential-timber`, the
+# credential helper for the cloud's own registry, both of the one build of
+# the timber crate
+# (docker-credential-timber-signs-in-to-the-clouds-registry). The packages name no
 # version, and the flake reads none from Cargo.toml: no file of the tree
 # carries timber's version, which timber's publish names and tags
 # (no-file-of-a-tree-carries-a-version). The binary names the revision it
@@ -15,9 +19,9 @@
 # the version it installed beside the binary
 # (a-tool-reads-its-version-from-the-package-that-installed-it,
 # whatever-installs-timber-writes-timber-version-beside-its-binary): the
-# package's `withVersion "<x.y.z>"` gives the same files, copied, with
-# `bin/timber.version` beside the binary, for an installer that takes a
-# version's tag. It compiles nothing.
+# package's `withVersion "<x.y.z>"` gives the same files, copied, both
+# binaries among them, with `bin/timber.version` beside them, for an
+# installer that takes a version's tag. It compiles nothing.
 # timber-verify-wasm is timber's check of a drive's
 # export as a WebAssembly module and its bindings for a JavaScript host,
 # built for size by its one recipe, crates/timber-verify/build-wasm.sh, for
@@ -98,9 +102,9 @@
             name = "timber";
             env.TIMBER_REVISION = revision;
             # The package at `version`, three release numbers: its files
-            # copied whole, so bin/timber is the same bytes and no link
-            # into a package of no version, and bin/timber.version beside
-            # it. It compiles nothing.
+            # copied whole, so bin/timber and bin/docker-credential-timber
+            # are the same bytes and no link into a package of no version,
+            # and bin/timber.version beside them. It compiles nothing.
             passthru.withVersion =
               version:
               if builtins.match "[0-9]+\\.[0-9]+\\.[0-9]+" version == null then

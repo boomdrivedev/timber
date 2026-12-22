@@ -236,6 +236,8 @@ use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::signer::{Signing, Sigstore};
+use crate::profiles::store::registry::Hosted;
+use crate::profiles::store::SignIn;
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
 use crate::{profiles, Binding};
@@ -1299,8 +1301,12 @@ pub fn bind_in(
     if place.job.is_some() && (writes || signed_in) {
         client.reach()?;
     }
-    let bound_store = match from_file {
-        Some(bound) => bound,
+    // How every registry the binding opens signs in: as the job at the
+    // host of the registry its trade marks hosted, and through the host's
+    // Docker configuration at every other
+    // (docker-credential-timber-signs-in-to-the-clouds-registry).
+    let (bound_store, sign_in) = match from_file {
+        Some(bound) => (bound, job_sign_in(in_job, place, &client)?),
         None => signed_in_registry(file, drive, place, &client)?,
     };
     let named = match (&bound_store, command) {
@@ -1311,14 +1317,20 @@ pub fn bind_in(
     // checkout's repository, opening the binding's own as `bound`
     // (a-published-version-stays-where-it-was-published).
     let recorded = profiles::store::recorded::Recorded::new(named_repository.clone())
-        .binding(bound_store.clone());
+        .binding(bound_store.clone())
+        .signing_in(sign_in.clone());
     // The store bound: the table's, or, where the drive's account names no
     // registry, one whose every act answers so.
     let open = |make: bool, build: Option<&str>, push: bool| -> SeamResult<Box<dyn Store>> {
         match &bound_store {
-            Ok(table) => {
-                profiles::store::bind_for(table, make, build, push, named_repository.clone())
-            }
+            Ok(table) => profiles::store::bind_for(
+                table,
+                make,
+                build,
+                push,
+                named_repository.clone(),
+                &sign_in,
+            ),
             Err(not) => Ok(Unopened::answering(not.clone())),
         }
     };
@@ -1406,15 +1418,21 @@ pub fn bind_in(
     let adapters: Box<dyn Adapters> = if command == For::Apply {
         let (recorded, client) = (recorded.clone(), client.clone());
         let (table, named) = (bound_store.clone(), named_repository.clone());
+        let sign_in = sign_in.clone();
         Box::new(profiles::target::adapter::Made::new(
             Box::new(move || {
                 Ok(Reaching {
                     stores: Box::new(recorded.clone()),
                     drive_store: Box::new(client.clone()),
                     store: match &table {
-                        Ok(table) => {
-                            profiles::store::bind_for(table, false, None, false, named.clone())?
-                        }
+                        Ok(table) => profiles::store::bind_for(
+                            table,
+                            false,
+                            None,
+                            false,
+                            named.clone(),
+                            &sign_in,
+                        )?,
                         Err(not) => Unopened::answering(not.clone()),
                     },
                 })
@@ -1454,6 +1472,7 @@ pub fn bind_in(
             adapters,
             roots: Box::new(HostRoots {
                 store: bound_store.clone(),
+                sign_in,
                 repository: named_repository.clone(),
                 drive_store: client,
                 named: named.clone(),
@@ -1480,9 +1499,11 @@ pub fn bind_in(
 /// drive's store, apart from the bound root's, with the store's source
 /// (a-root-left-refuses-every-write-of-history). Where no store is bound,
 /// as for a drive whose account names no registry, every act answers as
-/// the store does.
+/// the store does. The root left's registry signs in as the bound one
+/// does.
 struct HostRoots {
     store: Result<Table, SeamError>,
+    sign_in: SignIn,
     repository: SeamResult<RepositoryName>,
     drive_store: Client,
     named: Source,
@@ -1500,7 +1521,7 @@ impl Roots for HostRoots {
     fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
         let table = self.store.as_ref().map_err(Clone::clone)?;
         let to = self.repository.clone()?;
-        let store = profiles::store::left(table, from, &to)?;
+        let store = profiles::store::left(table, from, &to, &self.sign_in)?;
         Ok(RootLeft {
             store,
             drive_store: Box::new(self.drive_store.for_root(from)),
@@ -1517,8 +1538,46 @@ impl Roots for HostRoots {
 /// none, no store, every act refused [`Why::NoRegistry`] naming the drive;
 /// and unreadable naming the cloud's origin, and the value where it named
 /// one, where the cloud named no registry in that form, nothing bound
-/// (timber-binds-the-registry-of-the-checkouts-drive).
+/// (timber-binds-the-registry-of-the-checkouts-drive); and beside the
+/// store, the sign-in every registry of the binding takes, as
+/// [`job_sign_in`] makes it.
 fn signed_in_registry(
+    file: &Path,
+    drive: &weir_resident::store::DriveId,
+    place: &DriveStorePlace,
+    client: &Client,
+) -> SeamResult<(Result<Table, SeamError>, SignIn)> {
+    let sign_in = job_sign_in(true, place, client)?;
+    Ok((signed_in_store(file, drive, place, client)?, sign_in))
+}
+
+/// The sign-in every registry an account's drive's binding opens takes
+/// (docker-credential-timber-signs-in-to-the-clouds-registry): where
+/// `in_job` and the job's reached store's trade answered a registry
+/// marked hosted, the job's own at that registry's host, the part of its
+/// `name` before its first `/`, with its identity token for the job's
+/// cloud's origin; and the default, through the host's Docker
+/// configuration, for any other answer, before the store is reached, and
+/// outside a job.
+fn job_sign_in(in_job: bool, place: &DriveStorePlace, client: &Client) -> SeamResult<SignIn> {
+    let (true, Some(job), Some(JobRegistry::Named(signed))) =
+        (in_job, &place.job, client.registry())
+    else {
+        return Ok(SignIn::default());
+    };
+    if !signed.hosted {
+        return Ok(SignIn::default());
+    }
+    let host = signed.name.split('/').next().unwrap_or(&signed.name);
+    Ok(SignIn::hosted(Hosted::new(
+        host,
+        job.cloud()?.clone(),
+        job.clone(),
+    )))
+}
+
+/// The store of [`signed_in_registry`].
+fn signed_in_store(
     file: &Path,
     drive: &weir_resident::store::DriveId,
     place: &DriveStorePlace,
