@@ -49,8 +49,8 @@ store or keychain.
 
 ## 7. The site
 
-- [ ] 7.1 In `site/src/content/docs/guides/integrations/targets.mdx`, rewrite how a credential reaches a target and each target's own section: the SecretSpec name, the installation's store, the file in memory, the unreadable answer and the report's fingerprint. Check: `moon run site:build` passes, and `grep -c '\[credentials\]' site/src/content/docs/guides/integrations/targets.mdx` prints 0.
-- [ ] 7.2 In `site/src/content/docs/guides/self-hosting.mdx`, write how an operator names a store on a host in SecretSpec's file with its token in weir's store, what a job's settings hold, which variable each store's token takes, and that `[credentials]` is refused with what to do. Update the workflow's text there. Check: `moon run site:build` passes, and `grep -c 'TIMBER_CREDENTIALS' site/src/content/docs/guides/self-hosting.mdx` prints 0.
+- [x] 7.1 In `site/src/content/docs/guides/integrations/targets.mdx`, rewrite how a credential reaches a target and each target's own section: the SecretSpec name, the installation's store, the file in memory, the unreadable answer and the report's fingerprint. Check: `moon run site:build` passes, and `grep -c '\[credentials\]' site/src/content/docs/guides/integrations/targets.mdx` prints 0.
+- [x] 7.2 In `site/src/content/docs/guides/self-hosting.mdx`, write how an operator names a store on a host in SecretSpec's file with its token in weir's store, what a job's settings hold, which variable each store's token takes, and that `[credentials]` is refused with what to do. Update the workflow's text there. Check: `moon run site:build` passes, and `grep -c 'TIMBER_CREDENTIALS' site/src/content/docs/guides/self-hosting.mdx` prints 0.
 
 ## Workflow follow-up
 
