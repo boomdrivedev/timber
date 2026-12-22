@@ -475,7 +475,10 @@ impl<'a> LiveDriveStore<'a> {
     /// newest, read from the source, declares other installations or
     /// channels, none counting as a policy that declares neither; where
     /// the store is not read from its source, the policy is written
-    /// whatever it holds.
+    /// whatever it holds. A policy a channel of which requires a check is
+    /// refused before it is compared, and nothing of it is written, since
+    /// the event names no kind for one and would show a gate that asks less
+    /// than it does ([`check_not_kept`]).
     pub async fn record(&self, record: &Record) -> SeamResult<()> {
         let bound = v1::Repository(self.keeping.bound().to_string());
         let event = match record {
@@ -565,6 +568,9 @@ impl<'a> LiveDriveStore<'a> {
                 })
             }
             Record::Policy(policy) => {
+                if let Some(why) = check_not_kept(policy) {
+                    return Err(SeamError::refused(&self.source(), why, None));
+                }
                 let what = format!("the policy of {}", policy.revision);
                 if self.read() == Ok(Read::Source) {
                     let newest = self.rows(
@@ -836,6 +842,19 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
         .ok_or_else(|| format!("a row holds no {column}"))
 }
 
+/// Why the store takes nothing of `policy`: the first check a channel of
+/// it requires of a version; `None` where none does.
+fn check_not_kept(policy: &DeclaredPolicy) -> Option<Why> {
+    policy.channels.iter().find_map(|c| {
+        let required = c.require.iter().find(|r| r.kind == ClaimKind::Check)?;
+        Some(Why::CheckNotKept {
+            component: c.component.clone(),
+            channel: c.channel.clone(),
+            check: required.check.clone()?,
+        })
+    })
+}
+
 /// The event of `policy`, recorded under the root `bound` now at version
 /// 3, the version of timber's store that holds a channel's gate
 /// (timbers-gate-and-signed-policy-are-version-3-of-its-store): what runs
@@ -911,7 +930,8 @@ fn promotion_policy_read(written: &v3::DeclaredChannelsItemPolicy) -> PromotionP
 /// which the schema names no kind for, is no claim a channel requires:
 /// the policy reads it under `[upstream]` alone
 /// (timber-reads-public-packages-through-a-pull-through-cache), so a
-/// channel requiring one is refused with words saying so, never written.
+/// channel requiring one is refused with words saying so, never written;
+/// and so is a check, which [`check_not_kept`] refuses before.
 fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireItem, String> {
     use v3::DeclaredChannelsItemRequireItemKind as Kind;
     let kind = match claim.kind {
@@ -1780,6 +1800,56 @@ mod tests {
             recorded(&kit, &store, &made).await;
             assert_eq!(held(&kit, &store), Ok(made.to_vec()));
             assert_eq!(rows(&store).len(), 2);
+        });
+    }
+
+    /// A policy whose `stable` requires a check is refused naming `stable`,
+    /// its component, the check and the unit that lifts the refusal, though
+    /// it differs from the newest held: no event is appended and the one
+    /// before stays the newest. One that requires none is then held.
+    #[test]
+    fn a_policy_that_requires_a_check_is_refused_and_the_one_before_stays() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let first = gated("4f2a9c1", PromotionPolicy::Manual, &["@release"]);
+            recorded(&kit, &store, std::slice::from_ref(&first)).await;
+            let mut checked = gated("7b0e3d9", PromotionPolicy::Auto, &[]);
+            checked.channels[1].require.push(claim(
+                ClaimKind::Check,
+                Some("#check-tools"),
+                "forge",
+            ));
+
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let refused = LiveDriveStore::new(&store, &keeping, &reading)
+                .record(&Record::Policy(checked))
+                .await;
+            let Err(SeamError::Refused(refusal)) = &refused else {
+                panic!("a policy requiring a check answered {refused:?}")
+            };
+            assert_eq!(
+                refusal.why,
+                Why::CheckNotKept {
+                    component: ComponentName::new("lib"),
+                    channel: ChannelName::new("stable"),
+                    check: Check::new("#check-tools"),
+                }
+            );
+            let words = refusal.why.to_string();
+            for named in [
+                "stable of lib",
+                "#check-tools",
+                "`timber-keeps-in-its-store-each-signed-run-that-it-counts`",
+            ] {
+                assert!(words.contains(named), "{named} is not in {words}");
+            }
+            assert_eq!(rows(&store).len(), 1);
+            assert_eq!(held(&kit, &store), Ok(vec![first.clone()]));
+
+            let later = gated("9c1d2e3", PromotionPolicy::Auto, &[]);
+            recorded(&kit, &store, std::slice::from_ref(&later)).await;
+            assert_eq!(held(&kit, &store), Ok(vec![first, later]));
         });
     }
 

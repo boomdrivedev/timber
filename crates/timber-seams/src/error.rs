@@ -25,6 +25,10 @@ pub type SeamResult<T> = Result<T, SeamError>;
 /// names the one bound.
 pub const BOUND: &str = "bound";
 
+/// The unit with which timber's store for a drive takes a policy that
+/// requires a check, which [`Why::CheckNotKept`] names.
+pub const TAKES_CHECKS: &str = "timber-keeps-in-its-store-each-signed-run-that-it-counts";
+
 /// An answer as a program reads it: `answer` names which of the four it
 /// is, with the value or the reason beside it. Every surface renders
 /// this one form.
@@ -363,6 +367,14 @@ pub enum Why {
     },
     /// The record already holds an entry at `path` with other content.
     KeptOther { path: String },
+    /// `channel` of `component` requires `check` of a version, and timber's
+    /// store holds no policy that requires one until the unit
+    /// [`TAKES_CHECKS`] lands, so it takes none of the policy.
+    CheckNotKept {
+        component: ComponentName,
+        channel: crate::ChannelName,
+        check: Check,
+    },
     /// The repository declares several components, `declared`, and the
     /// question named none of them
     /// (a-version-belongs-to-a-declared-component).
@@ -859,6 +871,14 @@ impl fmt::Display for Why {
                 or_nothing(first)
             ),
             Why::KeptOther { path } => write!(f, "{path} already holds another entry"),
+            Why::CheckNotKept {
+                component,
+                channel,
+                check,
+            } => write!(
+                f,
+                "{channel} of {component} requires the check {check}; timber's store takes a policy that requires a check with the unit `{TAKES_CHECKS}`"
+            ),
             Why::WhichComponent { declared } => write!(
                 f,
                 "several components are declared, {}, and none was named",

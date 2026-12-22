@@ -477,6 +477,13 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             now,
         }),
         words().prop_map(|path| Why::KeptOther { path }),
+        (component(), channel_name(), check()).prop_map(|(component, channel, check)| {
+            Why::CheckNotKept {
+                component,
+                channel,
+                check,
+            }
+        }),
         prop::collection::vec(component(), 0..3)
             .prop_map(|declared| Why::WhichComponent { declared }),
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
