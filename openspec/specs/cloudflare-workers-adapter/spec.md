@@ -4,7 +4,8 @@
 timber's own adapter for a site served by Cloudflare, `cloudflare_workers`:
 a definition timber ships, with no code, which deploys a version's archive
 of a site's static files to a Worker at the version's revision, the Worker
-and its custom domains named by the site's Wrangler configuration.
+and its custom domains named by the site's Wrangler configuration, marks
+the deploy finished, and reads the version the Worker runs from that mark.
 
 ## Requirements
 
@@ -19,7 +20,7 @@ on every host under that name. A host's or a repository's
 #### Scenario: The shipped definition reads
 
 - **WHEN** timber's own `cloudflare_workers` definition is read
-- **THEN** it reads with no refusal, names no code, applies at the version's revision, its settings `archive` and `folder`, its credentials handed by value
+- **THEN** it reads with no refusal, names no code, applies at the version's revision, its settings `archive` and `folder`, its credentials handed by value, and it names a read
 
 #### Scenario: An installation that names cloudflare_workers
 
@@ -42,19 +43,18 @@ by value, each in the variable the installation names, such as
 
 ### Requirement: The cloudflare_workers adapter deploys the archive at the version's revision
 
-The adapter's apply SHALL run, in order, in the checkout at the revision
-the verified index names: `bun install --frozen-lockfile`, so wrangler is
-the version the site's lockfile fixes; `mkdir <scratch>/site`;
-`tar -xzf <files>/<archive> -C <scratch>/site`; and `bun x --bun
-wrangler deploy --assets <scratch>/site --tag <version> --message
-<index>`. The Worker and its custom domains are those of the site's
-Wrangler configuration at that revision. The apply SHALL stop at the
-first run that fails.
+The adapter's apply SHALL run, in order, in the checkout at the index's
+revision: `bun install --frozen-lockfile`, for the wrangler the lockfile
+fixes; `mkdir <scratch>/site`; `tar -xzf <files>/<archive> -C
+<scratch>/site`; `bun x --bun wrangler deploy --assets <scratch>/site
+--tag <version> --message <index>`; and the run that marks the deploy
+finished. The site's Wrangler configuration names the Worker and its
+domains. The apply SHALL stop at the first run that fails.
 
 #### Scenario: A site deployed
 
 - **WHEN** the version `0.2.0` of `site`, at index `sha256:<i2>`, whose file artifact `site.tar.gz` holds the built site, is applied with the checkout at the index's revision
-- **THEN** `bun` is run with `install` and `--frozen-lockfile`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`
+- **THEN** `bun` is run with `install` and `--frozen-lockfile`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`, and then runs the script that marks the deploy finished, handed `sha256:<i2>`
 
 #### Scenario: A lockfile that does not match
 
@@ -64,7 +64,7 @@ first run that fails.
 #### Scenario: A checkout at another revision
 
 - **WHEN** the checkout's head is not the revision the index names
-- **THEN** the apply is refused naming both revisions, and no program is run
+- **THEN** the apply is refused naming both revisions, and no version is deployed
 
 ### Requirement: No run of cloudflare_workers reads the host's own Cloudflare or Wrangler settings
 
@@ -79,15 +79,84 @@ names is set after (`timber-keeps-no-credential`).
 - **WHEN** timber runs with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }`
 - **THEN** each run sees no `CLOUDFLARE_ACCOUNT_ID`, sees `CLOUDFLARE_API_TOKEN` set to the text of the file `cloudflare-sites` names, and sees `WRANGLER_SEND_METRICS` set to `false`
 
-### Requirement: The cloudflare_workers adapter reads nothing of what runs
+### Requirement: The cloudflare_workers adapter marks a deploy that finished
 
-The definition SHALL name no `read`. wrangler keeps the index as the
-deployed version's message, which it answers only by the version's id, a
-second call that a read's runs cannot make from the first's answer. So
-current and report SHALL answer unreadable, saying the adapter reads
-nothing of what runs, and every apply SHALL deploy.
+wrangler moves the traffic to a version before it attaches the site's
+routes and custom domains. So, once `wrangler deploy` ends well, the
+apply's last run, one script of `bun`, SHALL deploy the version that
+takes all of the traffic once more, by its id at 100%, with the
+deployment message `converged <index>`. It SHALL mark nothing, exit
+other than zero and say why where the traffic is split, or where that
+version's own message is not the index.
+
+#### Scenario: A deploy that finished
+
+- **WHEN** `wrangler deploy` exits 0, and the version `<id>`, whose message is `sha256:<i2>`, takes all of the traffic
+- **THEN** the script runs `wrangler versions deploy <id>@100% --message "converged sha256:<i2>" --yes`, and the apply answers that it was applied
+
+#### Scenario: A deploy that failed after the traffic moved
+
+- **WHEN** `wrangler deploy` moves the traffic to the new version, and exits 1 attaching the custom domain
+- **THEN** the apply answers unreadable carrying wrangler's words, and the deploy is not marked
+
+#### Scenario: Another version takes the traffic
+
+- **WHEN** `wrangler deploy` exits 0, and the version that takes all of the traffic has another message than the index
+- **THEN** the apply answers unreadable naming that version and its message, and the deploy is not marked
+
+### Requirement: The cloudflare_workers adapter reads the mark of the latest deployment
+
+The read SHALL run `bun install --frozen-lockfile --ignore-scripts`, so
+it runs the wrangler the site's lockfile fixes where nothing is
+installed, and then one script of `bun`, which asks `wrangler
+deployments status --json` once. It SHALL answer the index from a latest
+deployment whose message is `converged <index>` and whose one version
+takes 100% of the traffic, and that deployment's `created_on` as the
+time it converged (`timber-meets-each-system-through-an-adapter@bf91dc200fd8`).
 
 #### Scenario: Current of a deployed site
 
-- **WHEN** current is asked of an installation through `cloudflare_workers`
-- **THEN** it answers unreadable saying the `cloudflare_workers` adapter reads nothing of what runs, and no program is run
+- **WHEN** the latest deployment's message is `converged sha256:<i2>`, its one version takes 100%, and it was created at `2026-12-22T21:09:00.5Z`
+- **THEN** current answers `sha256:<i2>`, and report answers it converged at `2026-12-22T21:09:00.5Z`
+
+#### Scenario: A folder where nothing is installed
+
+- **WHEN** current is asked in a checkout whose site has no `node_modules`
+- **THEN** the site's packages are installed from its lockfile, no install script is run, and the site's own wrangler is asked
+
+#### Scenario: The index already runs
+
+- **WHEN** an apply's index is the one the read answers
+- **THEN** no version is deployed, and the apply exits 0
+
+#### Scenario: A site applied
+
+- **WHEN** an apply of a site ends well and its mark is read back
+- **THEN** the apply exits 0, and its report is signed
+
+### Requirement: The cloudflare_workers adapter never guesses what runs
+
+Where the latest deployment has another message or none, or its traffic
+is split, the read SHALL exit other than zero and say which on standard
+error, so current and report answer unreadable and an apply deploys. A
+failure of wrangler's SHALL be answered in its own words.
+
+#### Scenario: A deploy that did not finish is read
+
+- **WHEN** the latest deployment's message is `sha256:<i2>`, with no mark
+- **THEN** current answers unreadable naming that message, and the next apply deploys
+
+#### Scenario: A deployment with no message
+
+- **WHEN** the latest deployment, made in Cloudflare's dashboard, has no message
+- **THEN** current answers unreadable saying the latest deployment has no message
+
+#### Scenario: Split traffic
+
+- **WHEN** the latest deployment's traffic is split between two versions
+- **THEN** current answers unreadable naming each version and its percentage
+
+#### Scenario: A Worker that does not exist
+
+- **WHEN** `wrangler deployments status` exits 1 saying the Worker does not exist
+- **THEN** current answers unreadable in Cloudflare's words, and the apply goes on to deploy
