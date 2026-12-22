@@ -1957,7 +1957,7 @@ fn a_failed_test(world: &FakeWorld) {
         (e2e_on_staging(), WhyWanting::Missing),
         "a failed test counted for the required test of e2e on staging"
     );
-    let refused = checked(world, &required).map(|(_, count)| count.counted());
+    let refused = checked(world, &required).map(|(_, count)| count.counted(&beta()));
     let words = match refused {
         Ok(Err(SeamError::Refused(r))) => r.said.unwrap_or_default(),
         other => panic!("the move on a failed test answered {other:?}"),
@@ -2234,7 +2234,7 @@ fn a_test_of_another_suite_or_on_another_installation(world: &FakeWorld) {
         (e2e_on_staging(), WhyWanting::Missing),
         "a test of another suite or on another installation counted for the required test of e2e on staging"
     );
-    let refused = checked(world, &required).map(|(_, count)| count.counted());
+    let refused = checked(world, &required).map(|(_, count)| count.counted(&beta()));
     let words = match refused {
         Ok(Err(SeamError::Refused(r))) => r.said.unwrap_or_default(),
         other => panic!("the move on another suite's or installation's test answered {other:?}"),

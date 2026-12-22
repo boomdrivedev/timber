@@ -287,7 +287,7 @@ fn publish_followed(
                 })
                 .and_then(|moving| match moving {
                     Moving::Promoted(promoted) => Ok(After::Promoted(promoted)),
-                    Moving::Wants(wants) => wants.answered(false),
+                    Moving::Wants(wants) => wants.answered(&listed.channel, false),
                 });
             let answer = recorded(seams.drive_store.as_ref(), answer, refusing);
             Some((listed.channel, answer))

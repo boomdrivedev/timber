@@ -1344,7 +1344,7 @@ fn judged_at(
         required,
     )?
     .1
-    .counted()
+    .counted(&stable())
 }
 
 /// Whatever reports are attached, each by the deployer or by `desk`, of

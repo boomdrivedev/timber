@@ -446,7 +446,7 @@ fn applying(
                 check::back(head_move.promotion.from.as_ref(), &head_move.promotion.to),
             ),
         )?
-        .counted()?;
+        .counted(&installation.channel)?;
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
     // (a-published-version-stays-where-it-was-published).

@@ -69,7 +69,7 @@ use timber_seams::{
     Seams, SignerId, Source, Why,
 };
 
-use crate::check::{self, Asked, Count, Judging, Subject};
+use crate::check::{self, Asked, Judging, Subject};
 use crate::promotion::{moved, Asking, Move, Moving, Wants};
 use crate::{
     answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History, Landed,
@@ -625,7 +625,7 @@ fn on_requirements(
                 refusing,
             )? {
                 Moving::Promoted(promoted) => Some(After::Promoted(promoted)),
-                Moving::Wants(wants) => Some(wants.answered(true)?),
+                Moving::Wants(wants) => Some(wants.answered(channel, true)?),
             },
         )
     };
@@ -709,30 +709,19 @@ fn on_requirements(
                 acted: true,
             },
         )?;
-        match judging.judge_own(seams, &required)? {
-            (Count::Counted { .. }, met) => {
+        let (count, met) = judging.judge_own(seams, &required)?;
+        match count.claims() {
+            Ok(_) => {
                 let cause = Cause::Requirements(std::iter::once(promotion).chain(met).collect());
                 return policys_move(&to, &cause, refusing);
             }
-            (
-                Count::Wanting {
-                    artifact,
-                    wanting,
-                    why,
-                },
-                _,
-            ) => {
-                newest.get_or_insert(Wants {
-                    to,
-                    artifact,
-                    wanting,
-                    why,
-                });
+            Err(lacks) => {
+                newest.get_or_insert(Wants { to, lacks });
             }
         }
     }
     let wants = newest.expect("a version was judged");
-    Ok(Some(wants.answered(true)?))
+    Ok(Some(wants.answered(channel, true)?))
 }
 
 /// What every channel that comes after the installation is followed with.
@@ -832,7 +821,7 @@ fn one(
         refusing,
     )? {
         Moving::Promoted(promoted) => Ok(After::Promoted(promoted)),
-        Moving::Wants(wants) => wants.answered(false),
+        Moving::Wants(wants) => wants.answered(channel, false),
     }
 }
 

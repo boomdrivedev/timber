@@ -30,15 +30,15 @@ use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
-    Read, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Version, Why, IN_TOTO,
+    Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    Version, Why, IN_TOTO,
 };
 
 pub use timber_seams::Promotion;
 
 use crate::attached;
 use crate::carry;
-use crate::check::{self, Count, Judging, Subject, WhyWanting};
+use crate::check::{self, Judging, Lacks, Subject, WhyWanting};
 use crate::counted::{self, Counted, Waits};
 use crate::stored;
 use crate::After;
@@ -363,7 +363,7 @@ fn asking(
             });
         }
         Ready::Judged(prepared) => prepared,
-        Ready::Wanting(w) => return Err(check::refused(&w.artifact, &w.wanting, &w.why)),
+        Ready::Wanting(w) => return Err(w.lacks.refused(&m.listed.channel)),
     };
 
     // The claim a member signs: a person's, naming no cause and no one who
@@ -574,7 +574,7 @@ fn recording(
         &found.required,
         Asker::Person,
     )?;
-    judging.judge(seams, &found.required)?.counted()?;
+    judging.judge(seams, &found.required)?.counted(channel)?;
 
     // Held by the drive store as made, before the store is written, after the
     // chain the store's claims project where the drive store held none of it.
@@ -695,14 +695,12 @@ enum Ready {
 }
 
 /// A version the policy's move judged and found wanting: the version and
-/// index judged, the first artifact wanting, the first claim it wants in
-/// the policy's order, and why.
+/// index judged, and what it lacks: the first claim an artifact of it
+/// wants in the policy's order, or each check of it that is not met.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Wants {
     pub to: Moved,
-    pub artifact: Digest,
-    pub wanting: RequiredClaim,
-    pub why: WhyWanting,
+    pub lacks: Lacks,
 }
 
 impl Wants {
@@ -711,8 +709,11 @@ impl Wants {
     /// installation runs the version
     /// (stable-moves-once-every-requirement-of-its-policy-holds).
     pub(crate) fn of_installation(&self) -> bool {
-        self.wanting.soak_time.is_some()
-            || (self.wanting.kind == ClaimKind::Test && self.wanting.installation.is_some())
+        let Lacks::Claim { wanting, .. } = &self.lacks else {
+            return false;
+        };
+        wanting.soak_time.is_some()
+            || (wanting.kind == ClaimKind::Test && wanting.installation.is_some())
     }
 
     /// The channel's answer: waiting where `every` wanting claim waits, as
@@ -721,20 +722,25 @@ impl Wants {
     /// time it ran; refused naming the claim otherwise, as every check
     /// refuses a version wanting one ([`check::refused`]). A wait signs,
     /// appends and records nothing (57).
-    pub(crate) fn answered(self, every: bool) -> SeamResult<After> {
+    pub(crate) fn answered(self, channel: &ChannelId, every: bool) -> SeamResult<After> {
         if !every && !self.of_installation() {
-            return Err(check::refused(&self.artifact, &self.wanting, &self.why));
+            return Err(self.lacks.refused(channel));
         }
-        let ran = match self.why {
-            WhyWanting::Soaking { ran } => ran,
-            _ => None,
+        let (wanting, ran, checks) = match self.lacks {
+            Lacks::Claim { wanting, why, .. } => match why {
+                WhyWanting::Soaking { ran } => (wanting, ran, vec![]),
+                _ => (wanting, None, vec![]),
+            },
+            Lacks::Checks {
+                wanting, checks, ..
+            } => (wanting, None, checks),
         };
         Ok(After::Waits(timber_seams::Waits {
             version: self.to.version,
             index: self.to.index,
-            wanting: self.wanting,
+            wanting,
             ran,
-            checks: vec![],
+            checks,
         }))
     }
 }
@@ -881,20 +887,9 @@ fn prepare(
         }
         Asking::Person { .. } => m.required.clone(),
     };
-    let claims = match judging.judge(seams, &under)? {
-        Count::Counted { claims } => claims,
-        Count::Wanting {
-            artifact,
-            wanting,
-            why,
-        } => {
-            return Ok(Ready::Wanting(Wants {
-                to,
-                artifact,
-                wanting,
-                why,
-            }))
-        }
+    let claims = match judging.judge(seams, &under)?.claims() {
+        Ok(claims) => claims,
+        Err(lacks) => return Ok(Ready::Wanting(Wants { to, lacks })),
     };
     Ok(Ready::Judged(Prepared {
         kept,
