@@ -166,6 +166,7 @@ impl PlainBranch {
         };
         Ok(IsLanded {
             landed: self.holds(&head, revision)?,
+            judging: None,
             read: Read::Kept { at, said },
         })
     }
@@ -220,6 +221,7 @@ impl Landing for PlainBranch {
             };
             return Ok(IsLanded {
                 landed,
+                judging: None,
                 read: Read::Source,
             });
         };
@@ -230,6 +232,7 @@ impl Landing for PlainBranch {
         };
         let source = |landed| IsLanded {
             landed,
+            judging: None,
             read: Read::Source,
         };
         // A branch the remote does not list leaves the copy, so the copy

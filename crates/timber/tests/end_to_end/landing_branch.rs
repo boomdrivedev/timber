@@ -254,6 +254,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         landing.landed(&main_branch(), &head),
         Ok(IsLanded {
             landed: true,
+            judging: None,
             read: Read::Source
         })
     );
@@ -305,6 +306,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         landing.landed(&next, &head),
         Ok(IsLanded {
             landed: false,
+            judging: None,
             read: Read::Source
         })
     );
@@ -322,6 +324,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
     let fresh = PlainBranch::new(&scratch.repo.path, Some("origin".into()));
     let Ok(IsLanded {
         landed: true,
+        judging: None,
         read: Read::Kept { at, said },
     }) = fresh.landed(&main_branch(), &pushed)
     else {

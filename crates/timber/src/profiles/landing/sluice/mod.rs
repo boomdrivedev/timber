@@ -308,6 +308,7 @@ impl Landing for Sluice {
         let landed = self.landed_over(&opened, branch, revision)?;
         Ok(IsLanded {
             landed,
+            judging: None,
             read: opened.read,
         })
     }

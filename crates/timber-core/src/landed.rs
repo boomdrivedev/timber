@@ -35,7 +35,9 @@ impl Landed {
     ) -> SeamResult<Landed> {
         let source = Source::new(Seam::Landing, BOUND);
         match landing.landed(branch, revision)? {
-            IsLanded { landed: true, read } => Ok(Landed {
+            IsLanded {
+                landed: true, read, ..
+            } => Ok(Landed {
                 branch: branch.clone(),
                 revision: revision.clone(),
                 read,
@@ -43,6 +45,7 @@ impl Landed {
             IsLanded {
                 landed: false,
                 read: Read::Source,
+                ..
             } => Err(SeamError::refused(
                 &source,
                 Why::NotLanded {
@@ -54,6 +57,7 @@ impl Landed {
             IsLanded {
                 landed: false,
                 read: Read::Kept { at, said },
+                ..
             } => Err(SeamError::refused(
                 &source,
                 Why::NotLandedAsFetched {

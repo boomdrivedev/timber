@@ -126,7 +126,11 @@ impl Landing for FakeLanding {
         let what = format!("branch {branch}");
         self.ask(LandingOp::Landed, given, what.clone(), |s, source| {
             let (landed, read) = s.read(source, what, |h| h.landed(branch, revision))?;
-            Ok(IsLanded { landed, read })
+            Ok(IsLanded {
+                landed,
+                judging: None,
+                read,
+            })
         })
     }
 
