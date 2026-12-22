@@ -1,42 +1,24 @@
 # Verify
 
-**Verdict: falls short.** One test of `cli:test` fails, so the change is
-not archived. Every other check passes, OpenSpec holds the change valid,
-and reading the work against the specs found no requirement that it
-misses.
+**Verdict: holds.** Every check that ran passes, OpenSpec holds the change
+valid with every task done, and reading the work against the specs found no
+requirement that it misses. The change can be archived.
 
 ## The checks
 
 `sluice exec bolt/timber-checks-a-repositorys-policy-before-it-lands`, run
-once at 233c8e54b against the bolt at 4362d663c: 43 tasks passed and 1
-failed, exit 1. It left out `cli:dist-*` and `site:release`, which run only
-in the pool `forge`, so no archive was built here.
+once at da8a0b325 against the bolt at 4362d663c: 43 tasks passed, 33 of
+them replayed from the cache, and none failed, exit 0. `cli:test` ran, 985
+library tests and 62 others passed. `cli:policy` ran over timber's own
+files and passed.
 
-`failed: cli:test`, 984 passed and 1 failed:
-
-```text
----- profiles::policy::file::tests::stated_in_reads_a_symbolic_link_by_its_text stdout ----
-panicked at crates/timber/src/profiles/policy/file/tests.rs:3681:18:
-answered Ok(Stated { ..., acceptance: Err(Unreadable(Unreadable { ...,
-what: ".config/timber.toml", said: Some("[roots.acme] names trusted_root =
-\"roots/acme.json\", and the revision holds no file roots/acme.json") })),
-channels: [], action: Ok(None) }), not unreadable
-```
-
-The cause: ba0547936 and the commits before it make `stated_in` the
-`stated` of `read_in`, which keeps a signer or a root that cannot be read
-apart from the other parts (design 4). So `stated_in` answers `Ok`, with
-the refusal in `acceptance`. The second half of the test, a root's file
-beneath a linked folder, still expects the whole answer to be unreadable.
-The refusal's words are the ones the test looks for: the behaviour is the
-design's, and the test was not brought to it. The filtered checks of tasks
-1.4 and 3.2 do not run this test.
+It left out `cli:dist-*` and `site:release`, which run only in the pool
+`forge`, so no archive was built here.
 
 ## OpenSpec
 
-- `openspec instructions apply --json`: 16 of 16 tasks done.
+- `openspec instructions apply --json`: 17 of 17 tasks done.
 - `openspec validate --strict`: the change is valid.
-- `openspec archive`: not run, since a check fails.
 
 ## The requirements
 
@@ -63,9 +45,3 @@ above unless it says otherwise.
 | `the-gate`: `cli:policy` in a task of its own | Met: `cli:policy` passed, with the two new inputs |
 | `releases`: timber's own policy | Met: `timbers_own_policy_reads` holds the action's commit |
 | `claude-code-plugin`: both requirements | Met by the skill's text. No fresh session was run for their scenarios |
-
-## What the apply stage does
-
-Bring `stated_in_reads_a_symbolic_link_by_its_text` to `read_in`'s answer:
-the refusal of `roots/acme.json` in `signers` and in `stated.acceptance`.
-Then run `moon run cli:test` whole, not by a filter.
