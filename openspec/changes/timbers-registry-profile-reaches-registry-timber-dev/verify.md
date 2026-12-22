@@ -5,10 +5,15 @@ The verify stage's report on
 `ba13c22ff`, against `bolt/timber-reaches-the-clouds-registry` at
 `a6dfe80`. The branch was cut from the bolt at `e6edd1c`.
 
-**Verdict: not archived.** The checks pass, and the code does what the
-specs say. But the specs change what a job on `ghcr.io` sees: a file over
-64 MiB goes there in parts of 64 MiB, which GitHub's registry is reported
-to refuse. Nothing may change for such a job, so a ruling is needed.
+**Verdict: not archived; back to the apply stage.** The checks pass. Three
+points are the apply stage's:
+
+1. Merge the bolt, with the job's sign-in through its new `cache_of`. See
+   "The merge with the bolt".
+2. Add a test of `cache_of` on the hosted host.
+3. In the `registry-store` delta, make "A part the registry refuses ends
+   the upload" say what the code does: a 5xx answers unreadable, in the
+   registry's words, and no further part and no `PUT` follows.
 
 ## The checks
 
@@ -31,12 +36,18 @@ bolt".
 
 ## What a job on an account that names ghcr.io sees change
 
-### 1. A file over 64 MiB goes in parts: likely refused
+### 1. A file over 64 MiB goes in parts, as decided
 
 `Registry::upload_to` (`crates/timber/src/profiles/store/registry/mod.rs`)
 sends every blob over 64 MiB, on every registry, as `PATCH`es of up to
 64 MiB with a `Content-Range`. Before, a job sent it to `ghcr.io` in one
 `PUT`.
+
+boomdrive-planner's ruling on this change: the accepted claim
+`timber-sends-a-file-over-64-mib-to-a-registry-in-parts@ad3807fcd735`
+says a registry, with no exception, so parts go to every registry, as
+built, and nothing changes for `ghcr.io`. boomdrive-design rules on the
+claim's words apart from this change.
 
 A user of `ghcr.io` reported in 2023 that it answers 416 to a part with
 a `Content-Range` over 4 MiB: "the request body is too large and exceeds
@@ -45,26 +56,9 @@ body of several GB passes in one `PATCH` with no `Content-Range`
 (<https://github.com/containers/image/pull/1869#issuecomment-1652116318>).
 
 If that still holds, a job that publishes a file over 64 MiB to `ghcr.io`
-today fails after this change: a part that is refused ends the upload,
-and nothing falls back to one `PUT`. This was not tried against
-`ghcr.io`. The proofs stand on the stub, zot and the reference
-distribution, and no test puts a file over 64 MiB to `ghcr.io`.
-
-The code follows the spec ("This holds on every registry") and the
-accepted claim
-`timber-sends-a-file-over-64-mib-to-a-registry-in-parts@ad3807fcd735`,
-which names any registry. Its reason is the cloud's Worker alone. So this
-is a ruling on the design, and not a fault of the apply stage's.
-
-Recommended: parts at the hosted registry's host alone, and one `PUT`
-everywhere else, as before. That needs a new version of the claim, the
-`registry-store` requirement, design decision 5 and the site's words
-changed, and the size chosen by the client's sign-in. The other way is
-to keep parts everywhere once a run against `ghcr.io` shows that it
-takes a part of 64 MiB.
-
-timber's own archives are 16 to 18 MB at v0.24.3, so timber's own publish
-does not meet this.
+is refused: nothing falls back to one `PUT`. This was not tried against
+`ghcr.io`. By the planner's word, no file of ours meets it today: the
+largest release file of any tool is 29 MiB.
 
 ### 2. The archive holds a second binary: no change of behaviour
 
