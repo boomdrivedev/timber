@@ -417,7 +417,10 @@ fn the_target_group_passes_and_a_machine_runs_a_then_b_then_a_with_its_marker_af
     let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
     assert_eq!(
         inapplicable,
-        ["applied where no marker is held"],
+        [
+            "applied where no marker is held",
+            "handed the credentials it answered"
+        ],
         "{report}"
     );
 

@@ -21,14 +21,14 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber::bindings::Credentials;
 use timber::profiles::store::layout::Layout;
 use timber::profiles::target::adapter::nix_cache;
 use timber_seams::{
-    ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName, Seam, SeamError,
+    ChannelId, ChannelName, ComponentName, Installation, InstallationName, Seam, SeamError,
     SeamResult, Source, Target, Verified,
 };
 
+use crate::handed::given;
 use crate::nix_cache::{adapter_over, publish};
 use crate::scratch::{self, on_path, Repo};
 
@@ -39,8 +39,8 @@ const INSTALLATION: &str = "cache-darwin";
 /// The output whose file is the version's list.
 const LIST: &str = "set-aarch64-darwin";
 
-/// The host's credential holding the Cachix token, and the token.
-const CREDENTIAL: &str = "cachix-boomdrive";
+/// The credential holding the Cachix token, and the token.
+const CREDENTIAL: &str = "CACHIX_BOOMDRIVE";
 const TOKEN: &str = "cachix-token-9c8d7e";
 
 /// The paths the stand-in nix makes, a test's list among them.
@@ -110,8 +110,7 @@ impl Ran {
 }
 
 /// A test's own world: a scratch repository at one commit, the stand-ins'
-/// folder and what they recorded, the answers they give, and the host's
-/// credentials.
+/// folder and what they recorded, and the answers they give.
 struct World {
     _dir: TempDir,
     at: PathBuf,
@@ -119,13 +118,10 @@ struct World {
     revision: String,
     bin: PathBuf,
     ran: PathBuf,
-    credentials: Credentials,
 }
 
 impl World {
-    /// The repository committed with one file, the stand-ins written, and
-    /// the host's credentials `cachix-boomdrive` and `attic-fleet`, each
-    /// a file holding the token and a newline.
+    /// The repository committed with one file, and the stand-ins written.
     fn new() -> World {
         let dir = TempDir::new().expect("a temporary directory");
         // The canonical path, as the checkout's folder names it back.
@@ -162,13 +158,6 @@ impl World {
             fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         }
 
-        let secrets = at.join("secrets");
-        fs::create_dir_all(&secrets).unwrap();
-        let mut paths = std::collections::BTreeMap::new();
-        for name in [CREDENTIAL, "attic-fleet"] {
-            fs::write(secrets.join(name), format!("{TOKEN}\n")).unwrap();
-            paths.insert(name.to_string(), secrets.join(name));
-        }
         World {
             _dir: dir,
             at,
@@ -176,10 +165,6 @@ impl World {
             revision,
             bin,
             ran,
-            credentials: Credentials {
-                file: PathBuf::from("/home/a/.config/timber/config.toml"),
-                paths,
-            },
         }
     }
 
@@ -198,10 +183,12 @@ impl World {
     }
 
     /// The installation of `table` applied with `version` through the
-    /// target over timber's own definition, in the checkout.
+    /// target over timber's own definition, in the checkout, handed the
+    /// credential the table names with a newline after the token, as a
+    /// file ends.
     fn apply(&self, table: Value, version: &Verified) -> SeamResult<()> {
         let store = Layout::open(self.at.join("layout")).expect("the world's layout");
-        let target = adapter_over(&self.bin, &self.checkout.path, store, &self.credentials);
+        let target = adapter_over(&self.bin, &self.checkout.path, store);
         let installation = Installation {
             name: InstallationName::new(INSTALLATION),
             channel: ChannelId::new(
@@ -211,7 +198,9 @@ impl World {
             waits: false,
             settings: table,
         };
-        target.apply(&installation, version, &Given::none())
+        let name = installation.settings["credentials"]["CACHIX_AUTH_TOKEN"].as_str();
+        let given = name.map(|name| given(name, format!("{TOKEN}\n")));
+        target.apply(&installation, version, &given.unwrap_or_default())
     }
 
     /// How many runs of a stand-in there were.
@@ -280,7 +269,7 @@ fn unread(answer: SeamResult<()>) -> String {
     }
 }
 
-/// boomdrive's Cachix cache, its token the host's `cachix-boomdrive`.
+/// boomdrive's Cachix cache, its token the credential `CACHIX_BOOMDRIVE`.
 fn on_cachix() -> Value {
     json!({
         "cachix": "boomdrive",
@@ -348,7 +337,7 @@ fn a_credential_beside_attic_is_refused() {
     let table = with(
         on_attic(),
         "credentials",
-        json!({ "CACHIX_AUTH_TOKEN": "attic-fleet" }),
+        json!({ "CACHIX_AUTH_TOKEN": "ATTIC_FLEET" }),
     );
     assert_eq!(
         refused_before_any_run(table),
@@ -357,7 +346,7 @@ fn a_credential_beside_attic_is_refused() {
     );
 }
 
-// Requirement: A Cachix cache is named by its name, with the host's credential
+// Requirement: A Cachix cache is named by its name, with the installation's credential
 
 #[test]
 fn a_cachix_address_is_refused() {
@@ -377,7 +366,7 @@ fn cachix_with_no_credential_is_refused() {
     assert_eq!(
         refused_before_any_run(with(on_cachix(), "credentials", Value::Null)),
         "nix_cache: cachix is boomdrive, and installation cache-darwin of flake maps no \
-         CACHIX_AUTH_TOKEN in credentials: Cachix needs the host's credential holding a token \
+         CACHIX_AUTH_TOKEN in credentials: Cachix needs the installation's credential holding a token \
          that may push to the cache"
     );
 }

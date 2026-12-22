@@ -3,20 +3,22 @@
 //! identifier, from the host that holds the dataset's write token.
 //!
 //! An installation names it in its `target` table, which names the API's
-//! address, the dataset, the host's credential and the component's outputs
+//! address, the dataset, the credential's SecretSpec name and the component's outputs
 //! whose files are dashboard files, and nothing else
 //! (timber-keeps-no-credential):
 //!
 //! ```toml
 //! [installations.dashboards.deneb]
 //! channel = "stable"
-//! target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "dash0-dashboards", dashboards = ["dashboards"] }
+//! target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }
 //! ```
 //!
-//! The token is the host's: the bindings file's `[credentials]` names the
-//! path of the file holding it, and the target hands that path to Dash0's
-//! CLI as `--auth-token-file`, never opening the file
-//! (the-host-binds-its-seams-in-one-file, timber-keeps-no-credential).
+//! The token is the installation's, which the core reads through SecretSpec
+//! from the installation's own store
+//! (timber-gets-each-credential-through-secretspec): each operation holds
+//! it in a file in memory of its own, gone when the operation ends, and
+//! hands that file's path to Dash0's CLI as `--auth-token-file`
+//! (timber-keeps-no-credential).
 //! Every run of the CLI is given each setting as a flag, in a
 //! configuration folder of its own, with no `DASH0_*` variable (see
 //! [`cli`]).
@@ -61,7 +63,7 @@ mod table;
 mod tests;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use timber_seams::{
     CredentialName, Digest, Given, Head, Installation, RepositoryName, Running, Seam, SeamError,
@@ -69,7 +71,7 @@ use timber_seams::{
 };
 
 use super::file_artifact::{self, Words};
-use crate::bindings::Credentials;
+use crate::credentials::file::{self, File};
 use cli::{At, Backend, Cli, Document};
 use marker::{Applying, Held, Marker, Record};
 use table::{Named, Table};
@@ -92,22 +94,16 @@ const KINDS: [&str; 2] = ["Dashboard", "PersesDashboard"];
 pub struct Dash0 {
     stores: Box<dyn Stores>,
     repository: SeamResult<RepositoryName>,
-    credentials: Credentials,
     backend: Box<dyn Backend>,
     source: Source,
 }
 
 impl Dash0 {
     /// The target reading each version through `stores`, its markers named for
-    /// `repository`, the checkout's, the token of each installation the
-    /// file of `credentials` names, and running `dash0` as found on
+    /// `repository`, the checkout's, and running `dash0` as found on
     /// `PATH`.
-    pub fn new(
-        stores: Box<dyn Stores>,
-        repository: SeamResult<RepositoryName>,
-        credentials: &Credentials,
-    ) -> Dash0 {
-        Dash0::with_program(stores, repository, credentials, "dash0")
+    pub fn new(stores: Box<dyn Stores>, repository: SeamResult<RepositoryName>) -> Dash0 {
+        Dash0::with_program(stores, repository, "dash0")
     }
 
     /// The target as [`Dash0::new`] makes it, running Dash0's CLI as
@@ -115,13 +111,11 @@ impl Dash0 {
     pub fn with_program(
         stores: Box<dyn Stores>,
         repository: SeamResult<RepositoryName>,
-        credentials: &Credentials,
         program: impl Into<PathBuf>,
     ) -> Dash0 {
         Dash0::with_backend(
             stores,
             repository,
-            credentials,
             Box::new(Cli::new(program, &Dash0::source())),
         )
     }
@@ -129,13 +123,11 @@ impl Dash0 {
     fn with_backend(
         stores: Box<dyn Stores>,
         repository: SeamResult<RepositoryName>,
-        credentials: &Credentials,
         backend: Box<dyn Backend>,
     ) -> Dash0 {
         Dash0 {
             stores,
             repository,
-            credentials: credentials.clone(),
             backend,
             source: Dash0::source(),
         }
@@ -151,23 +143,11 @@ impl Dash0 {
         SeamError::refused(&self.source, Why::Said, Some(said))
     }
 
-    /// The path of the file holding the table's credential, as the host's
-    /// `[credentials]` names it; unreadable naming the credential and the
-    /// bindings file where it names none, so nothing runs
-    /// (the-host-binds-its-seams-in-one-file). The file is never opened.
-    fn token<'a>(&'a self, installation: &Installation, table: &Table) -> SeamResult<&'a Path> {
-        let name = &table.credential;
-        self.credentials.path(name).ok_or_else(|| {
-            SeamError::unreadable(
-                &self.source,
-                format!("credential {name} of {}", Named(installation)),
-                Some(format!(
-                    "the bindings file {} names no {name} in its [credentials], the path of the \
-                     file holding the token the {PROFILE} target hands Dash0's CLI",
-                    self.credentials.file.display()
-                )),
-            )
-        })
+    /// The table's credential, of those `given`, in a file in memory of
+    /// the operation's own, whose path the CLI is handed; unreadable naming
+    /// the credential where the host cannot hold it, so nothing runs.
+    fn token(&self, installation: &Installation, table: &Table, given: &Given) -> SeamResult<File> {
+        file::holding(given, &table.credential, &Named(installation), &self.source)
     }
 
     /// The marker of `installation`, named for the checkout's repository,
@@ -181,14 +161,14 @@ impl Dash0 {
     /// What `installation` runs, as its marker says: the index the marker
     /// names as applied in full, and the marker as Dash0 holds it; unread
     /// naming why where the marker does not say.
-    fn running(&self, installation: &Installation) -> SeamResult<(Digest, Held)> {
+    fn running(&self, installation: &Installation, given: &Given) -> SeamResult<(Digest, Held)> {
         let table = Table::read(installation, &self.source)?;
-        let token = self.token(installation, &table)?;
+        let token = self.token(installation, &table, given)?;
         let (_, marker) = self.marker(installation)?;
         let at = At {
             api: &table.api,
             dataset: &table.dataset,
-            token,
+            token: token.path(),
         };
         let id = marker.id();
         let dataset = &table.dataset;
@@ -387,19 +367,12 @@ impl Target for Dash0 {
     /// table; no credential is opened.
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         let table = Table::read(installation, &self.source)?;
-        let name = CredentialName::of(table.credential).map_err(|said| {
-            SeamError::unreadable(
-                &self.source,
-                format!("setting credential of {}", Named(installation)),
-                Some(said.into()),
-            )
-        })?;
-        Ok(vec![name])
+        Ok(vec![table.credential])
     }
 
     /// The index the marker names as applied in full.
-    fn current(&self, installation: &Installation, _given: &Given) -> SeamResult<Digest> {
-        self.running(installation).map(|(index, _)| index)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.running(installation, given).map(|(index, _)| index)
     }
 
     /// The version's dashboards applied by their identifiers, every one
@@ -409,10 +382,10 @@ impl Target for Dash0 {
         &self,
         installation: &Installation,
         version: &Verified,
-        _given: &Given,
+        given: &Given,
     ) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
-        let token = self.token(installation, &table)?;
+        let token = self.token(installation, &table, given)?;
         let (repository, marker) = self.marker(installation)?;
         let files = self.files(installation, &table, &repository, version)?;
         let documents = self.backend.validate(&files)?;
@@ -421,7 +394,7 @@ impl Target for Dash0 {
         let at = At {
             api: &table.api,
             dataset: &table.dataset,
-            token,
+            token: token.path(),
         };
         let before = self.before(&at, &marker)?;
         let applied = before.as_ref().and_then(Record::applied);
@@ -446,8 +419,8 @@ impl Target for Dash0 {
 
     /// The index the marker names as applied in full, and when Dash0
     /// says the marker was last written.
-    fn report(&self, installation: &Installation, _given: &Given) -> SeamResult<Running> {
-        let (digest, held) = self.running(installation)?;
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        let (digest, held) = self.running(installation, given)?;
         let converged_at = held.updated_at.ok_or_else(|| {
             SeamError::unreadable(
                 &self.source,

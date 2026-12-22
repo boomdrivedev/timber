@@ -6,8 +6,7 @@
 //! dashboards with. A test's scripted Dash0 answers in its place.
 //!
 //! Every run is given each setting and nothing of the host's
-//! (a-targets-credential-is-a-file-the-host-names,
-//! timber-keeps-no-credential): it runs in a folder the operation makes
+//! (timber-keeps-no-credential): it runs in a folder the operation makes
 //! under the system's temporary directory and removes when it ends, holding
 //! an empty `config/`, and is given
 //!
@@ -20,7 +19,8 @@
 //! `--api-url` or `--dataset`. Every variable whose name begins `DASH0_`
 //! is removed from its environment, and with an empty configuration
 //! folder there is no profile, so no setting of the host's own `dash0` is
-//! read; timber never opens the token's file, which the CLI alone reads.
+//! read; the token's file, in memory, is the operation's own, which the CLI
+//! alone reads.
 //! `--agent-mode` gives JSON output and JSON errors with no prompt. A run
 //! that exits other than as its operation allows is unreadable, naming the
 //! command run and carrying the CLI's stderr verbatim
@@ -327,7 +327,6 @@ impl Backend for Cli {
 mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
-    use std::os::unix::fs::PermissionsExt;
     use std::rc::Rc;
 
     use serde_json::json;
@@ -713,22 +712,18 @@ mod tests {
         of_their_own(&runs, None);
     }
 
-    // Requirement: The credential is the host's, handed by its path
+    // Requirement: The credential is the installation's, handed by a file in memory
 
     #[test]
     fn the_token_goes_by_its_path_and_its_contents_are_in_no_argument_or_variable() {
         let played = Played::new();
         played.answers(0, &answered(&record()), "", 0);
         let (cli, token) = (played.cli(), played.token());
-        // timber never opens the token's file, so it may be one timber
-        // cannot read.
-        fs::set_permissions(&token, fs::Permissions::from_mode(0o000)).unwrap();
         let at = at(&token);
         cli.marker(&at, &marker().id()).unwrap();
         cli.put_marker(&at, &marker(), &record()).unwrap();
         cli.apply(&at, &[b"a: 1\n".to_vec()]).unwrap();
         cli.delete(&at, "sluice").unwrap();
-        fs::set_permissions(&token, fs::Permissions::from_mode(0o600)).unwrap();
         for run in played.runs().iter() {
             let given = run.args.iter().position(|a| a == "--auth-token-file");
             let path = given.map(|at| run.args[at + 1].as_str());

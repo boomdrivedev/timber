@@ -11,13 +11,14 @@ use serde_json::{json, Value};
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName, Given,
-    IndexMeta, InstallationName, Manifest, Revision, Version,
+    IndexMeta, InstallationName, Manifest, Revision, Secret, Version,
 };
 
 use super::code::{Applied, Code, Handed};
 use super::definition::Typed;
 use super::runs::Fill;
 use super::*;
+use crate::credentials::file::stand_in::given as handing;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
 use crate::profiles::target::one_store;
@@ -90,7 +91,6 @@ impl World {
             Path::new(CHECKOUT),
             repository,
             one_store(store.clone()),
-            &Credentials::default(),
         );
         World { store, target }
     }
@@ -550,14 +550,23 @@ mod group {
     /// definition's pointers find them, where the definition reads at
     /// all; the unreadable installation's state is one whose read fails
     /// with the rig's words, and the foreign settings add a `token`
-    /// (timber-keeps-no-credential).
+    /// (timber-keeps-no-credential). Where the definition takes
+    /// credentials, each installation names two, each in a variable of its
+    /// own, as [`NAMED`] lists them.
     struct AdapterRig {
         store: Aliased,
         target: Adapter,
         marker: bool,
         installations: Cell<u32>,
-        _tool: StandIn,
+        tool: StandIn,
     }
+
+    /// Each variable an installation's credential is handed in, with the
+    /// credential's name.
+    const NAMED: [(&str, &str); 2] = [
+        ("FIRST_TOKEN", "TOOL_FIRST"),
+        ("SECOND_TOKEN", "TOOL_SECOND"),
+    ];
 
     impl AdapterRig {
         fn new(text: &str) -> AdapterRig {
@@ -568,21 +577,24 @@ mod group {
                 Path::new(CHECKOUT),
                 repository(),
                 one_store(store.clone()),
-                &Credentials::default(),
             );
             AdapterRig {
                 store,
                 marker: target.definition().read.is_some(),
                 target,
                 installations: Cell::new(0),
-                _tool: tool,
+                tool,
             }
         }
 
         fn next(&self, state: Option<&str>) -> Installation {
             self.installations.set(self.installations.get() + 1);
             let own = format!("state-{}", self.installations.get());
-            installation(json!({ "state": state.unwrap_or(&own) }))
+            let mut table = json!({ "state": state.unwrap_or(&own) });
+            if self.target.definition().credentials.is_some() {
+                table["credentials"] = json!(BTreeMap::from(NAMED));
+            }
+            installation(table)
         }
     }
 
@@ -632,6 +644,24 @@ mod group {
             installation.settings["token"] = json!("a credential");
             (installation, "token".into())
         }
+
+        fn given(&self, _installation: &Installation) -> Given {
+            match self.target.definition().credentials {
+                Some(_) => handing(&NAMED.map(|(_, name)| (name, name))),
+                None => Given::none(),
+            }
+        }
+
+        /// What the last run of the tool saw in each credential's variable.
+        fn handed(&self) -> Option<BTreeMap<CredentialName, Secret>> {
+            let calls = self.tool.calls();
+            let seen = NAMED.into_iter().filter_map(|(variable, name)| {
+                let value = calls.last()?.var(variable)?;
+                let name = CredentialName::of(name).unwrap();
+                Some((name, Secret::new(value.as_encoded_bytes().to_vec())))
+            });
+            Some(seen.collect())
+        }
     }
 
     #[test]
@@ -643,6 +673,17 @@ mod group {
     }
 
     #[test]
+    fn an_adapter_that_takes_credentials_keeps_the_targets_contract() {
+        let text = format!("credentials = \"value\"\n{READS}");
+        let report = run(target::GROUP, &target::scenarios(), &|| {
+            Box::new(AdapterRig::new(&text))
+        });
+        report.assert();
+        let not: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
+        assert_eq!(not, ["applied where no marker is held"], "{report}");
+    }
+
+    #[test]
     fn an_adapter_with_no_read_keeps_the_targets_contract() {
         let report = run(target::GROUP, &target::scenarios(), &|| {
             Box::new(AdapterRig::new(
@@ -651,7 +692,14 @@ mod group {
         });
         report.assert();
         let not: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
-        assert_eq!(not, ["converged and reported"], "{report}");
+        assert_eq!(
+            not,
+            [
+                "converged and reported",
+                "handed the credentials it answered"
+            ],
+            "{report}"
+        );
     }
 
     /// The adapters group's rig over the maker: its store an aliased one,
@@ -672,7 +720,6 @@ mod group {
                     Box::new(move || Ok(one_store(opened.clone()))),
                     Path::new(CHECKOUT),
                     repository(),
-                    &Credentials::default(),
                 ),
                 store,
                 states: Cell::new(0),
@@ -727,7 +774,7 @@ mod group {
 
 // Requirement: A target answers the credentials its installation names
 
-/// A target over a definition that takes credentials answers the host's
+/// A target over a definition that takes credentials answers the
 /// name of each its installation's `credentials` maps a variable to, in
 /// order by name; over one that takes none, a table naming credentials
 /// is unreadable as desired is (timber-keeps-no-credential).
@@ -737,15 +784,15 @@ fn credentials_are_the_installations_map_in_order() {
     let installation = installation(json!({
         "state": "the-state",
         "credentials": {
-            "CLOUDFLARE_API_TOKEN": "cf-production",
-            "AWS_SHARED_CREDENTIALS_FILE": "aws-staging",
+            "CLOUDFLARE_API_TOKEN": "CF_PRODUCTION",
+            "AWS_SHARED_CREDENTIALS_FILE": "AWS_STAGING",
         },
     }));
     assert_eq!(
         world.target.credentials(&installation),
         Ok(vec![
-            CredentialName::of("aws-staging").unwrap(),
-            CredentialName::of("cf-production").unwrap(),
+            CredentialName::of("AWS_STAGING").unwrap(),
+            CredentialName::of("CF_PRODUCTION").unwrap(),
         ])
     );
     assert_eq!(world.target.credentials(&production()), Ok(vec![]));
@@ -792,15 +839,9 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         })
     });
     let definition = definition(CODED);
-    let installation = installation(json!({ "assets": [], "credential": "tool" }));
+    let installation = installation(json!({ "assets": [], "credential": "TOOL" }));
     let table = Table::read(&definition, &installation, &Source::new(Seam::Target, NAME)).unwrap();
-    let dir = tempfile::TempDir::new().unwrap();
-    let token = dir.path().join("tool");
-    std::fs::write(&token, "a-token\n").unwrap();
-    let credentials = Credentials {
-        file: PathBuf::from("/home/a/.config/timber/config.toml"),
-        paths: [("tool".to_string(), token)].into(),
-    };
+    let given = handing(&[("TOOL", "a-token\n")]);
     let source = Source::new(Seam::Target, NAME);
     let runs = runs::Runs {
         definition: &definition,
@@ -808,7 +849,7 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         installation: &installation,
         checkout: Path::new(CHECKOUT),
         repository: &repository(),
-        credentials: &credentials,
+        given: &given,
         source: &source,
     };
     let operation = runs.begin().unwrap();
@@ -970,13 +1011,7 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
             _ => Ran::exited(0, "", ""),
         })
     });
-    let dir = tempfile::TempDir::new().unwrap();
-    let token = dir.path().join("tool");
-    std::fs::write(&token, "a-token\n").unwrap();
-    let credentials = Credentials {
-        file: PathBuf::from("/home/a/.config/timber/config.toml"),
-        paths: [("tool".to_string(), token)].into(),
-    };
+    let given = handing(&[("TOOL", "a-token\n")]);
     let store = FakeStore::new();
     let own = Own::default();
     let target = Adapter::new(
@@ -984,10 +1019,9 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
         Path::new(CHECKOUT),
         repository(),
         one_store(store.clone()),
-        &credentials,
     )
     .with_code(Box::new(own.clone()));
-    let installation = installation(json!({ "assets": ["web.tar.gz"], "credential": "tool" }));
+    let installation = installation(json!({ "assets": ["web.tar.gz"], "credential": "TOOL" }));
 
     assert_eq!(
         target.desired(&installation, &|| Ok(index(7))),
@@ -995,16 +1029,16 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
     );
     assert_eq!(
         target.credentials(&installation),
-        Ok(vec![CredentialName::of("tool").unwrap()])
+        Ok(vec![CredentialName::of("TOOL").unwrap()])
     );
     assert!(
         tool.calls().is_empty(),
         "desired or credentials ran a program"
     );
 
-    assert_eq!(target.current(&installation, &Given::none()), Ok(index(2)));
+    assert_eq!(target.current(&installation, &given), Ok(index(2)));
     assert_eq!(
-        target.report(&installation, &Given::none()),
+        target.report(&installation, &given),
         Ok(Running {
             digest: index(2),
             converged_at: "now".into(),
@@ -1017,9 +1051,7 @@ fn a_code_definitions_current_report_and_apply_are_its_codes() {
         &[],
         Some(b"## 1.2.0\n"),
     );
-    target
-        .apply(&installation, &version, &Given::none())
-        .unwrap();
+    target.apply(&installation, &version, &given).unwrap();
 
     let ran = seen.borrow().clone();
     let asked: Vec<&str> = ran.iter().map(|(args, _)| args[0].as_str()).collect();

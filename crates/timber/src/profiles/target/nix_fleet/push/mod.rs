@@ -314,8 +314,7 @@ impl Target for ClanPush {
     }
 
     /// None, once the table is read: the push reaches its machine over
-    /// SSH as the host's own user, and takes no credential of the host's
-    /// `[credentials]`.
+    /// SSH as the host's own user, and names no credential.
     fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
         Table::read(installation, &self.source)?;
         Ok(vec![])

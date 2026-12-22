@@ -42,7 +42,6 @@ use ssh_key::rand_core::{OsRng, RngCore};
 use tempfile::TempDir;
 
 use crate::scratch::{self, Repo};
-use timber::bindings::Credentials;
 use timber::profiles::projection::file::FileProjection;
 use timber::profiles::store::layout::Layout;
 use timber::profiles::target::adapter::{definition, nix_cache, Adapter};
@@ -315,13 +314,8 @@ pub fn definition_over(bin: &Path) -> definition::Definition {
 /// The target over timber's own `nix_cache` definition, its run finding
 /// `bin`'s programs first, in `checkout` of the repository `acme/flake`,
 /// which no run of the definition names, reading each version in `store`,
-/// whatever its record names, with the host's `credentials`.
-pub fn adapter_over(
-    bin: &Path,
-    checkout: &Path,
-    store: Layout,
-    credentials: &Credentials,
-) -> Adapter {
+/// whatever its record names.
+pub fn adapter_over(bin: &Path, checkout: &Path, store: Layout) -> Adapter {
     let repository = RepositoryName {
         owner: "acme".into(),
         name: "flake".into(),
@@ -335,7 +329,6 @@ pub fn adapter_over(
             drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
             store: Box::new(store),
         },
-        credentials,
     )
 }
 
@@ -465,7 +458,7 @@ impl Fleet {
     /// finding attic as this host runs it first and the host's nix after.
     fn target(&self) -> Adapter {
         let store = Layout::open(&self.layout).expect("the layout the test published into");
-        adapter_over(&self.bin, &self.checkout, store, &Credentials::default())
+        adapter_over(&self.bin, &self.checkout, store)
     }
 
     /// The cache installation `name` of the machine's component, following

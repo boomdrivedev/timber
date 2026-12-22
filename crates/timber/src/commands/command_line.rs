@@ -4458,11 +4458,11 @@ fn in_ci(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
 }
 
 /// `host`, whose policy declares `cache-darwin`, run by `github-actions`,
-/// its Nix cache target naming the credential `cachix-boomdrive` in its
+/// its Nix cache target naming the credential `CACHIX_BOOMDRIVE` in its
 /// `credentials`, for `CACHIX_AUTH_TOKEN`.
 fn with_cache_darwin(host: &mut Host) {
     let target = host.fakes.target(&TargetProfile::new("nix_cache"));
-    target.credentials(&InstallationName::new("cache-darwin"), ["cachix-boomdrive"]);
+    target.credentials(&InstallationName::new("cache-darwin"), ["CACHIX_BOOMDRIVE"]);
     host.fakes.policy.declares_at(
         &host.head,
         in_ci(
@@ -4472,7 +4472,7 @@ fn with_cache_darwin(host: &mut Host) {
                 "cachix": "boomdrive",
                 "build": "packages",
                 "list": "set-aarch64-darwin",
-                "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
+                "credentials": { "CACHIX_AUTH_TOKEN": "CACHIX_BOOMDRIVE" },
             }),
         ),
     );
@@ -4547,13 +4547,13 @@ fn init_actions_the_caches_credential_named() {
     let lines: Vec<&str> = printed.lines().collect();
     assert_eq!(
         lines[1..],
-        ["  cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive"],
+        ["  cache-darwin: its TIMBER_CREDENTIALS holds a line for CACHIX_BOOMDRIVE"],
         "{printed}"
     );
-    assert!(!printed.contains("cachix-boomdrive="), "{printed}");
+    assert!(!printed.contains("CACHIX_BOOMDRIVE="), "{printed}");
     let written = fs::read_to_string(workflow(&host)).unwrap();
     assert!(
-        !written.contains("cachix-boomdrive") && !written.contains("cache-darwin"),
+        !written.contains("CACHIX_BOOMDRIVE") && !written.contains("cache-darwin"),
         "{written}"
     );
 }
@@ -4732,7 +4732,7 @@ fn init_actions_a_written_file_as_json() {
         json!([{
             "component": null,
             "name": "cache-darwin",
-            "credentials": ["cachix-boomdrive"],
+            "credentials": ["CACHIX_BOOMDRIVE"],
             "job_token": [],
         }]),
         "{printed}"

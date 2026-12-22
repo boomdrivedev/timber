@@ -9,9 +9,11 @@
 //! one that is given the store's token, since SecretSpec takes that token
 //! from its process's variables. [`job`] takes a job's token out of
 //! timber's own variables before any program runs, and [`host`] names a
-//! host's token in weir's store. No credential is written anywhere
-//! (timber-keeps-no-credential).
+//! host's token in weir's store. [`file`] holds a credential in a file in
+//! memory, for a target whose tool takes it by a path. No credential is
+//! written to a disk (timber-keeps-no-credential).
 
+pub mod file;
 pub mod host;
 pub mod job;
 pub mod reader;

@@ -27,7 +27,6 @@ mod tests {
     use std::rc::Rc;
 
     use serde_json::{json, Value};
-    use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
         ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName,
@@ -38,7 +37,7 @@ mod tests {
     use super::super::tests::{git_at, publish};
     use super::super::Adapter;
     use super::*;
-    use crate::bindings::Credentials;
+    use crate::credentials::file::stand_in::given as handing;
     use crate::profiles::run::stand_in::{at_terminal, StandIn};
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::shipped;
@@ -62,15 +61,10 @@ mod tests {
         assert!(alchemy.at_revision);
     }
 
-    /// The host's credentials, `cf-production` a file holding the token
-    /// and a newline, in `dir`.
-    fn credentials(dir: &Path) -> Credentials {
-        let file = dir.join("cf-production");
-        fs::write(&file, format!("{TOKEN}\n")).unwrap();
-        Credentials {
-            file: PathBuf::from("/home/a/.config/timber/config.toml"),
-            paths: [("cf-production".to_string(), file)].into(),
-        }
+    /// What the core hands each operation: `CF_PRODUCTION`, the token and
+    /// a newline.
+    fn given() -> Given {
+        handing(&[("CF_PRODUCTION", &format!("{TOKEN}\n"))])
     }
 
     /// The installation `production` of `control-plane`, its table `table`.
@@ -115,7 +109,7 @@ mod tests {
     }
 
     /// The target over timber's own definition, through `store`.
-    fn target(store: &FakeStore, credentials: &Credentials) -> Adapter {
+    fn target(store: &FakeStore) -> Adapter {
         let definition = shipped()
             .unwrap()
             .into_iter()
@@ -129,24 +123,20 @@ mod tests {
                 name: "control-plane".into(),
             }),
             crate::profiles::target::one_store(store.clone()),
-            credentials,
         )
     }
 
     #[test]
     fn a_stage_alone_is_deployed_and_read_in_the_checkouts_root() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let alchemy = alchemy();
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        target
-            .apply(&installation, &version, &Given::none())
-            .unwrap();
+        target.apply(&installation, &version, &given()).unwrap();
         assert_eq!(
-            target.current(&installation, &Given::none()),
+            target.current(&installation, &given()),
             Ok(version.index().clone())
         );
         let calls = alchemy.calls();
@@ -184,18 +174,15 @@ mod tests {
 
     #[test]
     fn in_a_terminal_the_deploy_asks_the_person_there_and_in_a_job_is_given_yes() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let alchemy = alchemy();
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        at_terminal(|| target.apply(&installation, &version, &Given::none())).unwrap();
-        at_terminal(|| target.current(&installation, &Given::none())).unwrap();
-        target
-            .apply(&installation, &version, &Given::none())
-            .unwrap();
+        at_terminal(|| target.apply(&installation, &version, &given())).unwrap();
+        at_terminal(|| target.current(&installation, &given())).unwrap();
+        target.apply(&installation, &version, &given()).unwrap();
         let ran: Vec<(Vec<String>, bool)> = alchemy
             .calls()
             .iter()
@@ -229,20 +216,17 @@ mod tests {
 
     #[test]
     fn a_program_in_a_folder_of_its_own_runs_there() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let alchemy = alchemy();
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let installation = production(json!({
             "stage": "staging",
             "folder": "workers/control-plane",
         }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        target
-            .apply(&installation, &version, &Given::none())
-            .unwrap();
-        target.report(&installation, &Given::none()).unwrap();
+        target.apply(&installation, &version, &given()).unwrap();
+        target.report(&installation, &given()).unwrap();
         let folder = Path::new(CHECKOUT).join("workers/control-plane");
         for call in alchemy.calls() {
             assert_eq!(call.dir.as_deref(), Some(folder.as_path()));
@@ -252,7 +236,6 @@ mod tests {
 
     #[test]
     fn no_run_reads_the_hosts_own_alchemy_or_cloudflare_settings() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let seen: Rc<RefCell<Vec<(Call, Option<bool>)>>> = Rc::default();
         let kept = seen.clone();
@@ -265,7 +248,7 @@ mod tests {
             Ok(Ran::exited(1, "", NEVER))
         });
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let host = [
             ("ALCHEMY_PROFILE", "the host's"),
             ("ALCHEMY_STAGE", "the host's stage"),
@@ -273,12 +256,12 @@ mod tests {
         ];
         let named = production(json!({
             "stage": "production",
-            "credentials": { "CLOUDFLARE_API_TOKEN": "cf-production" },
+            "credentials": { "CLOUDFLARE_API_TOKEN": "CF_PRODUCTION" },
         }));
         let unnamed = production(json!({ "stage": "production" }));
         under_env(&host, || {
-            let _ = target.current(&named, &Given::none());
-            let _ = target.current(&unnamed, &Given::none());
+            let _ = target.current(&named, &given());
+            let _ = target.current(&unnamed, &given());
         });
         let seen = seen.borrow();
         let [(named, named_empty), (unnamed, unnamed_empty)] = seen.as_slice() else {

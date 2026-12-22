@@ -716,7 +716,10 @@ fn the_target_group_passes_over_the_scripted_fleet_holding_a_marker() {
     let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
     assert_eq!(
         inapplicable,
-        ["applied where no marker is held"],
+        [
+            "applied where no marker is held",
+            "handed the credentials it answered"
+        ],
         "{report}"
     );
 }
