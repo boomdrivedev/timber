@@ -3,26 +3,26 @@
 
 use timber_seams::{Seam, SeamError, Source};
 
-use super::fakes::{github, installation, kind, World, TOKEN, VALUE};
+use super::fakes::{address, github, installation, kind, World, FINGERPRINT, NAME, SIGN_IN, VALUE};
 use super::{code, document, text, SetUp};
 use crate::profiles::setup::MARK_VARIABLE;
 use crate::render;
 
-const STAGING: &str = "acme.shop.control-plane.staging";
-const DOCS: &str = "acme.shop.docs.live";
 const KEYS: [&str; 2] = ["CLOUDFLARE_API", "WORKOS_API_KEY"];
 
 /// `control-plane/staging`, which has all it needs; `control-plane/production`,
-/// with no vault, whose person gives one of its two keys; and `docs/live`,
+/// whose person gives one of its two keys and its sign-in; and `docs/live`,
 /// which a kind runs.
 fn three() -> (World, SetUp) {
+    let (staging, docs) = (address("control-plane-staging"), address("docs-live"));
     let world = World::new()
-        .vault(STAGING, &KEYS)
-        .ready("staging", "control-plane/staging", STAGING)
-        .place("preview", &[(MARK_VARIABLE, "site/preview")], &[])
-        .vault(DOCS, &["DASH0"])
-        .on_host(DOCS)
-        .giving(&[Some(VALUE), None]);
+        .holding(&staging, &KEYS)
+        .ready("control-plane-staging", "control-plane/staging", &staging)
+        .empty(&address("control-plane-production"))
+        .place("site-preview", &[(MARK_VARIABLE, "site/preview")], &[])
+        .holding(&docs, &["DASH0"])
+        .on_host("docs/live", &docs)
+        .giving(&[Some(VALUE), None, Some(SIGN_IN)]);
     let made = world.sets_up(
         vec![
             installation("control-plane/staging", github(), &KEYS),
@@ -35,6 +35,12 @@ fn three() -> (World, SetUp) {
     (world, made)
 }
 
+fn holds_no_value(printed: &str) {
+    for value in [VALUE, SIGN_IN, FINGERPRINT] {
+        assert!(!printed.contains(value), "{printed}");
+    }
+}
+
 fn printed(made: SetUp) -> String {
     let mut out = Vec::new();
     text(&mut out, &Ok(made)).unwrap();
@@ -45,7 +51,7 @@ fn printed(made: SetUp) -> String {
 fn three_installations_as_text() {
     let (_, made) = three();
     let printed = printed(made);
-    assert!(!printed.contains(TOKEN) && !printed.contains(VALUE));
+    holds_no_value(&printed);
     insta::assert_snapshot!(printed);
 }
 
@@ -53,32 +59,97 @@ fn three_installations_as_text() {
 fn three_installations_as_json() {
     let (_, made) = three();
     let document = serde_json::to_string_pretty(&document(&Ok(made))).unwrap();
-    assert!(!document.contains(TOKEN) && !document.contains(VALUE));
+    holds_no_value(&document);
     insta::assert_snapshot!(document);
 }
 
 #[test]
-fn a_refused_put_prints_githubs_words_and_the_account() {
+fn a_refused_put_prints_githubs_words_and_the_sign_in_as_missing() {
     let world = World::new()
-        .vault(STAGING, &KEYS)
+        .holding(&address("site-live"), &["CLOUDFLARE_API"])
+        .giving(&[Some(SIGN_IN)])
         .refusing("write secret", "HTTP 403: no");
-    let printed = printed(world.sets_up(
-        vec![installation("control-plane/staging", github(), &KEYS)],
+    let made = world.sets_up(
+        vec![installation("site/live", github(), &["CLOUDFLARE_API"])],
         "local",
-        false,
-    ));
+        true,
+    );
+    assert_eq!(code(&Ok(made.clone())), render::REFUSED);
+    let printed = printed(made);
+    holds_no_value(&printed);
     for line in [
         "HTTP 403: no",
-        "  the token of the service account acme.shop.control-plane.staging github is in no place: delete the account in 1Password",
+        "the sign-in access_token for site/live is missing",
     ] {
         assert!(printed.lines().any(|l| l == line), "{printed}");
     }
-    assert!(!printed.contains(TOKEN), "{printed}");
 }
 
-/// What a world makes of `site/live`, whose vault holds its key.
+/// `site/live`, for which `vault://a.acme.dev/kv` was kept and the policy
+/// gives `vault://b.acme.dev/kv`, its person giving `gives`.
+fn moved(gives: Option<&'static str>) -> SetUp {
+    let now = "vault://b.acme.dev/kv";
+    World::new()
+        .naming(now, &[NAME])
+        .holding(now, &["CLOUDFLARE_API"])
+        .ready("site-live", "site/live", "vault://a.acme.dev/kv")
+        .giving(&[gives])
+        .sets_up(
+            vec![installation("site/live", github(), &["CLOUDFLARE_API"])],
+            "local",
+            true,
+        )
+}
+
+#[test]
+fn a_changed_address_is_named_with_the_one_before() {
+    let made = moved(Some(SIGN_IN));
+    assert_eq!(code(&Ok(made.clone())), render::OK);
+    let as_json = document(&Ok(made.clone()));
+    assert_eq!(
+        as_json["value"]["installations"][0]["changed"],
+        serde_json::json!({
+            "before": "vault://a.acme.dev/kv",
+            "now": "vault://b.acme.dev/kv",
+            "kept": true,
+        })
+    );
+    let line = "the address kept for site/live is now vault://b.acme.dev/kv, and was vault://a.acme.dev/kv";
+    let printed = printed(made);
+    assert!(printed.lines().any(|l| l == line), "{printed}");
+}
+
+#[test]
+fn a_changed_address_not_kept_says_so_and_exits_1() {
+    let made = moved(None);
+    assert_eq!(code(&Ok(made.clone())), render::REFUSED);
+    let line = "the address kept for site/live is still vault://a.acme.dev/kv, and the policy gives vault://b.acme.dev/kv";
+    let printed = printed(made);
+    assert!(printed.lines().any(|l| l == line), "{printed}");
+}
+
+#[test]
+fn a_place_that_opens_with_no_sign_in_says_so() {
+    let world = World::new()
+        .naming("awssm://eu-west-1", &[])
+        .holding("awssm://eu-west-1", &["DASH0"]);
+    let made = world.sets_up(
+        vec![installation("docs/live", kind(), &["DASH0"])],
+        "local",
+        false,
+    );
+    assert_eq!(code(&Ok(made.clone())), render::OK);
+    let printed = printed(made);
+    let line = "docs/live is run by the kind timber/apply: its place holds 1 of 1 key, it needs no sign-in, and its address is in this host's weir store";
+    assert!(!printed.contains("missing"), "{printed}");
+    assert!(printed.lines().any(|l| l == line), "{printed}");
+}
+
+/// What a world makes of `site/live`, whose place holds its key and which
+/// is ready but for what the world lacks.
 fn exit_of(world: World, drive: &str) -> i32 {
-    let world = world.vault("acme.shop.site.live", &["CLOUDFLARE_API"]);
+    let at = address("site-live");
+    let world = world.holding(&at, &["CLOUDFLARE_API"]);
     code(&Ok(world.sets_up(
         vec![installation("site/live", github(), &["CLOUDFLARE_API"])],
         drive,
@@ -86,8 +157,13 @@ fn exit_of(world: World, drive: &str) -> i32 {
     )))
 }
 
+/// A world whose place on GitHub is `site/live`'s, ready.
+fn ready() -> World {
+    World::new().ready("site-live", "site/live", &address("site-live"))
+}
+
 fn unreadable() -> SeamError {
-    SeamError::unreadable(&Source::new(Seam::Host, "1Password"), "a vault", None)
+    SeamError::unreadable(&Source::new(Seam::Host, "SecretSpec"), "a place", None)
 }
 
 fn absent() -> SeamError {
@@ -96,26 +172,43 @@ fn absent() -> SeamError {
 
 #[test]
 fn nothing_missing_exits_0() {
-    assert_eq!(exit_of(World::new(), "d1"), render::OK);
-    assert_eq!(exit_of(World::new(), "local"), render::OK);
+    assert_eq!(exit_of(ready(), "d1"), render::OK);
+    assert_eq!(exit_of(ready(), "local"), render::OK);
 }
 
 #[test]
-fn a_key_missing_exits_1() {
+fn a_key_or_a_sign_in_missing_exits_1() {
     let (_, made) = three();
     assert_eq!(code(&Ok(made)), render::REFUSED);
+    assert_eq!(exit_of(World::new(), "local"), render::REFUSED);
 }
 
 #[test]
 fn a_refusal_exits_1_and_the_repositorys_drive_counts() {
-    let refusing = World::new().refusing("write place", "no");
-    assert_eq!(exit_of(refusing, "local"), render::REFUSED);
-    let world = World::new();
+    let unmarked = World::new().place("site-live", &[], &[]);
+    assert_eq!(exit_of(unmarked, "local"), render::REFUSED);
+    let world = ready();
     world
         .variables
         .borrow_mut()
         .insert("TIMBER_DRIVE".into(), "d2".into());
     assert_eq!(exit_of(world, "d1"), render::REFUSED);
+}
+
+#[test]
+fn a_refusal_and_a_place_that_cannot_be_read_exit_3() {
+    let world = World::new()
+        .holding(&address("api-live"), &["DASH0"])
+        .place("api-live", &[], &[]);
+    let made = world.sets_up(
+        vec![
+            installation("api/live", github(), &["DASH0"]),
+            installation("site/live", github(), &["DASH0"]),
+        ],
+        "local",
+        false,
+    );
+    assert_eq!(code(&Ok(made)), render::UNREADABLE);
 }
 
 #[test]

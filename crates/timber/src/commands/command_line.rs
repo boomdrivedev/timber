@@ -4837,3 +4837,43 @@ fn init_a_head_not_landed() {
         "the policy was asked of a head not landed"
     );
 }
+
+#[test]
+fn inits_help_says_what_it_does_and_names_no_provider() {
+    use clap::CommandFactory;
+    let mut cli = Cli::command();
+    let init = cli.find_subcommand_mut("init").unwrap();
+    let help = init.render_long_help().to_string();
+    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for named in ["[secrets]", "sign-in", "TIMBER_DRIVE", "--json", "--branch"] {
+        assert!(words.contains(named), "{named} is not in\n{help}");
+    }
+    let lower = words.to_lowercase();
+    for provider in [
+        "1password",
+        "onepassword",
+        "bitwarden",
+        "vault",
+        "aws",
+        "keychain",
+    ] {
+        assert!(!lower.contains(provider), "{provider} is in\n{help}");
+    }
+}
+
+/// `args` asked in a repository whose remote is GitHub's and whose policy
+/// answers that it cannot be read, in its own words: the exit code and
+/// what it printed.
+pub(super) fn over_an_unreadable_policy(args: &[&str]) -> (i32, String) {
+    let host = Host::new();
+    let repo = git2::Repository::open(&host.repo).unwrap();
+    repo.remote_set_url("origin", "https://github.com/Acme/shop.git")
+        .unwrap();
+    let words = "the policy's own words".to_string();
+    host.fakes.policy.fault(
+        PolicyOp::Installations,
+        Fault::Unreadable(words),
+        Times::UntilHealed,
+    );
+    host.run(args)
+}

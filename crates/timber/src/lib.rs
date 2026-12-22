@@ -134,10 +134,11 @@ pub enum Command {
     /// each as a page and as JSON, at the core's address, until idle.
     Serve(commands::serve::ServeArgs),
     /// Set up what each installation's deploy reads its keys by, from the
-    /// policy at the branch's landed head: its vault, each key the vault
-    /// lacks, an account that reads that vault alone, and the account's
-    /// token where the deploy runs. It does only what is missing. `init
-    /// actions` writes `.github/workflows/timber.yml`, one job whose one
+    /// policy at the branch's landed head, whose `[secrets]` says where the
+    /// keys are and what opens them: each key its place lacks, asked for
+    /// hidden, and the place's sign-in and address where the deploy runs,
+    /// on GitHub or this machine. It does only what is missing, and makes
+    /// no place that holds keys. `init actions` writes `.github/workflows/timber.yml`, one job whose one
     /// step is timber's action.
     Init(commands::init::InitArgs),
 }

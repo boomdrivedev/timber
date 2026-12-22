@@ -1,23 +1,26 @@
 //! What `timber init` reaches to set an installation up, each system in a
 //! module of its own behind a trait of the setup's own, which is no seam:
-//! no other command asks for a vault (the-core-names-no-outside-system).
+//! no other command asks for a key (the-core-names-no-outside-system).
 //!
 //! | module | trait | reaches |
 //! |---|---|---|
-//! | [`one_password`] | [`Vaults`] | 1Password's `op`: find and make a vault, make its reader |
 //! | [`secretspec`] | [`Keys`] | SecretSpec's library: which keys are there, store one |
 //! | [`github`] | [`Forge`] | GitHub's `gh`: the repository's places, variables and secrets |
-//! | [`host`] | [`Local`] | weir's store on this host, and SecretSpec's own file |
+//! | [`host`] | [`Local`] | weir's store on this host |
+//! | [`kept`] | `KeptAddresses` | the address kept where an apply runs |
+//!
+//! Where a repository's keys are, and what opens them, is an address and
+//! names that its policy gives, and this code knows no provider by either
+//! (a-repository-names-once-where-its-deploys-keys-are).
 //!
 //! This module makes every name that the setup writes and an apply reads,
-//! so neither writes one twice: the vault's name and its address, the
-//! token's variable, SecretSpec's project and profile, the name in weir's
-//! store, and the mark of a place on GitHub
+//! so neither writes one twice: the variables of a place on GitHub, its
+//! mark, SecretSpec's project and profile, and the names in weir's store
 //! (timbers-setup-changes-only-the-github-environments-it-marked). <!-- boom: allow environment -->
 
 pub mod github;
 pub mod host;
-pub mod one_password;
+pub mod kept;
 pub mod secretspec;
 
 use std::collections::BTreeMap;
@@ -30,13 +33,12 @@ use timber_seams::{
 };
 use zeroize::Zeroizing;
 
-/// The variable that gives 1Password's `op`, and SecretSpec, the token of
-/// a service account: the name of the one secret of a place on GitHub.
-pub const TOKEN_VARIABLE: &str = "OP_SERVICE_ACCOUNT_TOKEN";
-
-/// The variable that gives SecretSpec the vault's address, in a place on
-/// GitHub.
+/// The variable of a place on GitHub, and of a job, that holds the address
+/// the setup kept for its installation.
 pub const ADDRESS_VARIABLE: &str = "SECRETSPEC_PROVIDER";
+
+/// What the name of a sign-in's secret on GitHub begins with.
+const SIGN_IN_PREFIX: &str = "TIMBER_SIGN_IN_";
 
 /// The variable that marks a place on GitHub as the setup's own, whose
 /// value is [`mark`].
@@ -45,20 +47,21 @@ pub const MARK_VARIABLE: &str = "TIMBER_INSTALLATION";
 /// The repository's variable that names its drive to the workflow.
 pub const DRIVE_VARIABLE: &str = "TIMBER_DRIVE";
 
+/// The key of each fingerprint in timber's reports, which each place holds
+/// beside its installation's keys
+/// (each-report-names-a-fingerprint-of-each-credential-it-used).
+pub const FINGERPRINT_KEY: &str = "TIMBER_FINGERPRINT_KEY";
+
 /// SecretSpec's project and profile, under which it files each key.
 pub const PROJECT: &str = "timber";
 pub const PROFILE: &str = "default";
 
-/// The tool whose secret a vault's token is in weir's store.
+/// The tool whose secrets a sign-in and an address are in weir's store.
 pub const TOOL: &str = "timber";
 
-/// What a vault's name holds for the component of an installation of none.
-/// No component's name begins with it, so it is no component's.
-const NO_COMPONENT: &str = "_";
-
-/// How many hex digits of the hash of a vault's name weir's name holds:
-/// the 32 characters weir takes, less `vault-`.
-const WEIR_DIGITS: usize = 26;
+/// How many hexadecimal digits of a hash a name in weir's store holds: the
+/// 32 characters weir takes, less `sign-in-` or `address-`.
+const WEIR_DIGITS: usize = 24;
 
 /// The source of a name the setup refuses.
 fn names_source() -> Source {
@@ -76,109 +79,73 @@ pub fn mark(component: &ComponentName, name: &InstallationName) -> String {
     format!("{component}/{name}")
 }
 
-/// The name of an installation's vault,
-/// `<owner>.<name>.<component>.<installation>`. The owner, the component
-/// and the installation hold no dot, so no two installations make one name.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VaultName(String);
+/// The secret on GitHub that holds the sign-in that the policy names
+/// `name`.
+pub fn sign_in_variable(name: &str) -> String {
+    format!("{SIGN_IN_PREFIX}{}", name.to_ascii_uppercase())
+}
 
-impl VaultName {
-    /// The vault of `component`'s installation `name` in `repository`, the
-    /// repository's owner and name in lowercase, as GitHub compares them;
-    /// refused naming the component or the installation whose name the
-    /// vault's cannot hold, and the form it takes.
-    pub fn of(
-        repository: &RepositoryName,
-        component: Option<&ComponentName>,
-        name: &InstallationName,
-    ) -> SeamResult<VaultName> {
-        part("repository's owner", &repository.owner)?;
-        if !repository
-            .name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-        {
+/// The name in weir's store of the sign-in `name` of the installation
+/// `mark` of `repository`.
+pub fn weir_sign_in(repository: &RepositoryName, mark: &str, name: &str) -> String {
+    weir_name("sign-in", &[&owner_and_name(repository), mark, name])
+}
+
+/// The name in weir's store of the address kept for the installation
+/// `mark` of `repository`.
+pub fn weir_address(repository: &RepositoryName, mark: &str) -> String {
+    weir_name("address", &[&owner_and_name(repository), mark])
+}
+
+/// `<owner>/<name>` in lowercase, as GitHub compares them.
+fn owner_and_name(repository: &RepositoryName) -> String {
+    format!("{}/{}", repository.owner, repository.name).to_lowercase()
+}
+
+/// `word` and the first digits of the hash of `parts`, a zero byte between
+/// two, since they are longer than a name weir takes and hold more than
+/// its letters.
+fn weir_name(word: &str, parts: &[&str]) -> String {
+    let hash = Sha256::digest(parts.join("\0").as_bytes());
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{word}-{}", &hex[..WEIR_DIGITS])
+}
+
+/// Refused where the component's or the installation's name is one that a
+/// place cannot be named by: other than ASCII letters, digits, `-`, `_`
+/// and `.`, beginning with a letter or a digit.
+pub fn check_names(component: &ComponentName, name: &InstallationName) -> SeamResult<()> {
+    for (what, name) in [
+        ("component", component.as_str()),
+        ("installation", name.as_str()),
+    ] {
+        let holds = name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+        if !holds {
             return Err(refused(
                 &names_source(),
                 format!(
-                    "the repository's name {} cannot be part of a vault's name, which holds ASCII letters, digits, -, _ and .",
-                    repository.name
+                    "the {what} {name} cannot be part of its place's name: name it in ASCII letters, digits, -, _ and ., beginning with a letter or a digit"
                 ),
             ));
         }
-        if let Some(component) = component {
-            part("component", component.as_str())?;
-        }
-        part("installation", name.as_str())?;
-        Ok(VaultName(format!(
-            "{}.{}.{}.{name}",
-            repository.owner.to_lowercase(),
-            repository.name.to_lowercase(),
-            component.map_or(NO_COMPONENT, |c| c.as_str()),
-        )))
     }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// The vault's address for a deploy, which SecretSpec reads by a
-    /// service account's token.
-    pub fn deploy_address(&self) -> String {
-        format!("onepassword+token://{}", self.0)
-    }
-
-    /// The vault's address for the operator, which SecretSpec reads and
-    /// writes by their own sign-in.
-    pub fn operator_address(&self) -> String {
-        format!("onepassword://{}", self.0)
-    }
-
-    /// The name under which weir's store keeps the vault's token: `vault-`
-    /// and the first 26 hex digits of the hash of the vault's name, which
-    /// is longer than a name weir takes and holds dots.
-    pub fn weir_name(&self) -> String {
-        let hash = Sha256::digest(self.0.as_bytes());
-        let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-        format!("vault-{}", &hex[..WEIR_DIGITS])
-    }
-
-    /// The service account that reads the vault from `place`, `github` or
-    /// a host's name, by which a person finds one to delete.
-    pub fn account(&self, place: &str) -> String {
-        format!("{} {place}", self.0)
-    }
-}
-
-impl fmt::Display for VaultName {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// Refused where `name`, the `what` of a vault's name, is not ASCII
-/// letters, digits, `-` and `_`, beginning with a letter or a digit.
-fn part(what: &str, name: &str) -> SeamResult<()> {
-    let holds = name.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
-    if holds {
-        return Ok(());
-    }
-    Err(refused(
-        &names_source(),
-        format!(
-            "the {what} {name} cannot be part of its vault's name: name it in ASCII letters, digits, - and _, beginning with a letter or a digit"
-        ),
-    ))
+    Ok(())
 }
 
 /// Refused naming `key` where it is not a key's name, ASCII letters,
-/// digits and `_`, not beginning with a digit: SecretSpec hands a key in a
-/// variable of its name.
+/// digits and `_`, not beginning with a digit, since SecretSpec hands a key
+/// in a variable of its name; or where it is [`FINGERPRINT_KEY`].
 pub fn check_key(key: &CredentialName) -> SeamResult<()> {
     let name = key.as_str();
+    if name == FINGERPRINT_KEY {
+        return Err(refused(
+            &names_source(),
+            format!("the credential {name} is timber's own, the key of the fingerprints in its reports: give the target's another name"),
+        ));
+    }
     let holds = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     if holds {
@@ -187,16 +154,10 @@ pub fn check_key(key: &CredentialName) -> SeamResult<()> {
     Err(refused(
         &names_source(),
         format!(
-            "the credential {name} cannot be a key of a vault: name it in ASCII letters, digits and _, not beginning with a digit, as {}",
+            "the credential {name} cannot name a key: name it in ASCII letters, digits and _, not beginning with a digit, as {}",
             suggested(name)
         ),
     ))
-}
-
-/// The title of the item that SecretSpec keeps `key` in, in a vault of
-/// 1Password.
-pub fn item_title(key: &CredentialName) -> String {
-    format!("secretspec/{PROJECT}/{PROFILE}/{key}")
 }
 
 /// `name` as a key's name: its letters in capitals, and `_` for each
@@ -216,7 +177,7 @@ fn suggested(name: &str) -> String {
     }
 }
 
-/// A vault's token or a key's value, in memory that is wiped when it
+/// A sign-in or a key's value, in memory that is wiped when it
 /// drops, its debug form holding nothing of it
 /// (timber-keeps-no-credential).
 #[derive(Clone, PartialEq, Eq)]
@@ -240,42 +201,24 @@ impl fmt::Debug for Hidden {
     }
 }
 
-/// A vault as its store names it: the id that every run after its finding
-/// takes, so a vault renamed or doubled meanwhile is never another's.
+/// What a place lacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VaultId(pub String);
-
-/// The store that holds the vaults, reached by the operator's own sign-in.
-pub trait Vaults {
-    /// The vault named `vault` exactly; none where the store holds none,
-    /// and refused where it holds two.
-    fn find(&self, vault: &VaultName) -> SeamResult<Option<VaultId>>;
-
-    /// A new vault named `vault`.
-    fn make(&self, vault: &VaultName) -> SeamResult<VaultId>;
-
-    /// Whether `vault` holds an item titled `title`, whatever it holds.
-    fn holds_item(&self, vault: &VaultId, title: &str) -> SeamResult<bool>;
-
-    /// A new service account named `account` that reads the items of
-    /// `vault`, writes none and reaches no other vault; its token, which
-    /// the store shows once.
-    fn make_reader(&self, vault: &VaultId, account: &str) -> SeamResult<Hidden>;
+pub struct Lacks {
+    /// Each of the keys asked for that it does not hold, in their order.
+    pub keys: Vec<CredentialName>,
+    /// Whether it holds no [`FINGERPRINT_KEY`].
+    pub fingerprint_key: bool,
 }
 
-/// A vault's keys, read and written through SecretSpec alone
+/// The keys of an installation's place, read and written through
+/// SecretSpec alone, by the person's own session with the provider
 /// (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec).
 pub trait Keys {
-    /// Which of `keys` the vault at `address` lacks, in their order, read
-    /// for the installation `of`.
-    fn missing(
-        &self,
-        address: &str,
-        of: &str,
-        keys: &[CredentialName],
-    ) -> SeamResult<Vec<CredentialName>>;
+    /// What the place at `address` lacks of `keys` and the fingerprint
+    /// key, read for the installation `of`; nothing is made.
+    fn lacks(&self, address: &str, of: &str, keys: &[CredentialName]) -> SeamResult<Lacks>;
 
-    /// `value` stored under `key` in the vault at `address`, for the
+    /// `value` stored under `key` in the place at `address`, for the
     /// installation `of`.
     fn store(
         &self,
@@ -284,6 +227,10 @@ pub trait Keys {
         key: &CredentialName,
         value: &Hidden,
     ) -> SeamResult<()>;
+
+    /// The fingerprint key made in the place at `address`, for the
+    /// installation `of`; one that is there stays.
+    fn make_fingerprint_key(&self, address: &str, of: &str) -> SeamResult<()>;
 }
 
 /// A place on GitHub: the repository's set of secrets of one name, which a
@@ -302,9 +249,13 @@ impl Place {
         self.variables.get(MARK_VARIABLE).map(String::as_str)
     }
 
-    /// The vault's address it holds.
+    /// The address the setup kept in it; none where it holds none, or an
+    /// empty one.
     pub fn address(&self) -> Option<&str> {
-        self.variables.get(ADDRESS_VARIABLE).map(String::as_str)
+        self.variables
+            .get(ADDRESS_VARIABLE)
+            .map(String::as_str)
+            .filter(|address| !address.is_empty())
     }
 }
 
@@ -375,31 +326,27 @@ pub trait Forge {
     fn remove(&self, place: &Place) -> SeamResult<()>;
 }
 
-/// The host `timber init` runs on: weir's store, and SecretSpec's own file.
+/// The host `timber init` runs on: what weir's store there keeps for each
+/// installation of the one repository, each by its [`mark`].
 pub trait Local {
-    /// The host's name, which its accounts' names end in.
-    fn name(&self) -> SeamResult<String>;
+    /// The address kept for `installation`; none where none is.
+    fn address(&self, installation: &str) -> SeamResult<Option<String>>;
 
-    /// Whether weir's store holds a token of `vault`.
-    fn holds_token(&self, vault: &VaultName) -> SeamResult<bool>;
+    /// `address` kept for `installation`, and read back.
+    fn keep_address(&self, installation: &str, address: &str) -> SeamResult<()>;
 
-    /// `token` kept in weir's store as `vault`'s, and read back.
-    fn keep_token(&self, vault: &VaultName, token: &Hidden) -> SeamResult<()>;
+    /// Whether `installation`'s sign-in `name` is kept.
+    fn holds_sign_in(&self, installation: &str, name: &str) -> SeamResult<bool>;
 
-    /// Whether SecretSpec's file names `vault` at its address.
-    fn names_vault(&self, vault: &VaultName) -> SeamResult<bool>;
-
-    /// Refused naming the file and the line to add where SecretSpec's file
-    /// cannot be written; nothing is written.
-    fn can_name_vault(&self, vault: &VaultName) -> SeamResult<()>;
-
-    /// `vault`'s entry written in SecretSpec's file, every other line kept.
-    fn name_vault(&self, vault: &VaultName) -> SeamResult<()>;
+    /// `value` kept as `installation`'s sign-in `name`, and read back.
+    fn keep_sign_in(&self, installation: &str, name: &str, value: &Hidden) -> SeamResult<()>;
 }
 
 #[cfg(test)]
 mod names {
     use std::path::Path;
+
+    use timber_seams::{ChannelId, ChannelName};
 
     use super::*;
 
@@ -410,15 +357,6 @@ mod names {
         }
     }
 
-    fn vault(owner: &str, name: &str, component: Option<&str>, installation: &str) -> VaultName {
-        VaultName::of(
-            &repository(owner, name),
-            component.map(ComponentName::new).as_ref(),
-            &InstallationName::new(installation),
-        )
-        .unwrap()
-    }
-
     fn said<T: fmt::Debug>(answer: SeamResult<T>) -> String {
         match answer {
             Err(SeamError::Refused(r)) => r.said.expect("the words"),
@@ -427,47 +365,75 @@ mod names {
     }
 
     #[test]
-    fn a_vault_is_named_for_its_repository_its_component_and_its_installation() {
-        let live = vault("Acme", "Shop", Some("site"), "live");
-        assert_eq!(live.as_str(), "acme.shop.site.live");
+    fn a_sign_ins_secret_is_its_name_in_capitals() {
         assert_eq!(
-            live.deploy_address(),
-            "onepassword+token://acme.shop.site.live"
+            sign_in_variable("service_account_token"),
+            "TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN"
         );
-        assert_eq!(live.operator_address(), "onepassword://acme.shop.site.live");
-        assert_eq!(live.account("github"), "acme.shop.site.live github");
+        assert_eq!(sign_in_variable("Token2"), "TIMBER_SIGN_IN_TOKEN2");
     }
 
     #[test]
-    fn an_installation_of_no_component_has_an_underscore_for_it() {
-        assert_eq!(
-            vault("acme", "shop", None, "live").as_str(),
-            "acme.shop._.live"
-        );
+    fn a_mark_is_the_component_and_the_installation() {
         let live = InstallationName::new("live");
         assert_eq!(mark(&ComponentName::new("site"), &live), "site/live");
+        let none = ChannelId::new(None, ChannelName::new("stable")).component_name();
+        assert_eq!(mark(&none, &live), "repository/live");
     }
 
     #[test]
-    fn two_repositories_have_two_vaults() {
-        let shop = vault("acme", "shop", Some("site"), "live");
-        let blog = vault("acme", "blog", Some("site"), "live");
-        assert_eq!(blog.as_str(), "acme.blog.site.live");
-        assert_ne!(shop.weir_name(), blog.weir_name());
+    fn weirs_store_takes_the_name_of_a_sign_in_and_of_an_address() {
+        let shop = repository("Acme", "Shop");
+        for (word, name) in [
+            ("sign-in-", weir_sign_in(&shop, "site/live", "access_token")),
+            ("address-", weir_address(&shop, "site/live")),
+        ] {
+            let digits = name.strip_prefix(word).expect("the word");
+            assert_eq!(digits.len(), 24, "{name}");
+            let taken =
+                weir_attach::SecretName::of(Path::new("/state/timber"), TOOL, &name).unwrap();
+            assert_eq!(taken.name(), name);
+        }
+        let hash = Sha256::digest(b"acme/shop\0site/live\0access_token");
+        let digits: String = hash[..12].iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            weir_sign_in(&shop, "site/live", "access_token"),
+            format!("sign-in-{digits}")
+        );
+        assert_eq!(
+            weir_address(&shop, "site/live"),
+            weir_address(&repository("acme", "shop"), "site/live")
+        );
     }
 
     #[test]
-    fn a_component_with_a_dot_is_refused_by_name() {
-        let refused = said(VaultName::of(
-            &repository("acme", "shop"),
-            Some(&ComponentName::new("cli.v2")),
-            &InstallationName::new("live"),
-        ));
-        assert!(refused.contains("component cli.v2"), "{refused}");
-        for name in ["", "-live", "li ve", "lïve", "a/b"] {
-            let refused = said(VaultName::of(
-                &repository("acme", "shop"),
-                None,
+    fn two_repositories_two_installations_and_two_sign_ins_are_apart() {
+        let (shop, blog) = (repository("acme", "shop"), repository("acme", "blog"));
+        let names = [
+            weir_sign_in(&shop, "site/live", "access_token"),
+            weir_sign_in(&shop, "site/live", "client_id"),
+            weir_sign_in(&shop, "api/live", "access_token"),
+            weir_sign_in(&blog, "site/live", "access_token"),
+        ];
+        let apart: std::collections::BTreeSet<&String> = names.iter().collect();
+        assert_eq!(apart.len(), names.len(), "{names:?}");
+        assert_ne!(
+            weir_address(&shop, "site/live"),
+            weir_address(&blog, "site/live")
+        );
+    }
+
+    #[test]
+    fn a_name_that_no_place_takes_is_refused_by_name() {
+        let live = InstallationName::new("live");
+        for name in ["cli.v2", "a_b-c", "2nd"] {
+            check_names(&ComponentName::new(name), &live).unwrap();
+        }
+        for name in ["", "-live", ".live", "li ve", "lïve", "a/b"] {
+            let refused = said(check_names(&ComponentName::new(name), &live));
+            assert!(refused.contains(&format!("component {name}")), "{refused}");
+            let refused = said(check_names(
+                &ComponentName::new("site"),
                 &InstallationName::new(name),
             ));
             assert!(
@@ -494,24 +460,18 @@ mod names {
     }
 
     #[test]
-    fn weirs_store_takes_the_name_of_a_vaults_token() {
-        let name = vault("acme", "shop", Some("site"), "live").weir_name();
-        let digits = name.strip_prefix("vault-").expect("the prefix");
-        assert_eq!(digits.len(), 26);
+    fn timbers_own_key_is_refused_by_name() {
+        let refused = said(check_key(&CredentialName::new("TIMBER_FINGERPRINT_KEY")));
         assert!(
-            digits
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-            "{name}"
+            refused.contains("TIMBER_FINGERPRINT_KEY is timber's own"),
+            "{refused}"
         );
-        let taken = weir_attach::SecretName::of(Path::new("/state/timber"), TOOL, &name).unwrap();
-        assert_eq!(taken.name(), name);
     }
 
     #[test]
     fn a_secrets_debug_form_holds_nothing_of_it() {
-        let token = Hidden::new(b"ops_eyJ".to_vec());
+        let token = Hidden::new(b"the_token".to_vec());
         assert_eq!(format!("{token:?}"), "Hidden(..)");
-        assert_eq!(token.secret(), b"ops_eyJ");
+        assert_eq!(token.secret(), b"the_token");
     }
 }

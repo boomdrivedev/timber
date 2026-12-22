@@ -572,6 +572,7 @@ mod tests {
             s.ops(),
             [
                 TargetOp::Desired,
+                TargetOp::Credentials,
                 TargetOp::Current,
                 TargetOp::Apply,
                 TargetOp::Report

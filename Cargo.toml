@@ -166,7 +166,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # (an-installations-address-is-declared-in-its-policy).
 url = "2"
 toml_edit = "0.25"
-# The memory of a vault's token and of a key's value, wiped when it drops
+# The memory of a sign-in and of a key's value, wiped when it drops
 # (timber-keeps-no-credential), as weir's secret store takes its bytes.
 zeroize = "1"
 # timber's store for each drive, opened through weir's one way for a tool

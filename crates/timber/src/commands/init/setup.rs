@@ -1,23 +1,29 @@
 //! `timber init`: each installation of the policy at the branch's landed
 //! head set up, doing for each only what is missing
 //! (timbers-setup-makes-each-installations-github-environment): <!-- boom: allow environment -->
-//! its vault, the keys the vault lacks, an account that reads that vault
-//! alone, and the account's token where its deploy runs, a place on GitHub
-//! or weir's store on this host. The core says what each installation
-//! needs, the profiles of [`crate::profiles::setup`] reach each system,
-//! and this module orders the work over them and renders it.
+//! the keys that its place lacks, the place's fingerprint key, and the
+//! place's sign-in and address where its deploy runs, a place on GitHub or
+//! weir's store on this host. Where the keys are, and what opens them, is
+//! the policy's `[secrets]`
+//! (a-repository-names-once-where-its-deploys-keys-are). The core says
+//! what each installation needs, the profiles of
+//! [`crate::profiles::setup`] reach each system, and this module orders
+//! the work over them and renders it.
 //!
-//! The order of one installation is: its names are checked; its place is
-//! read and nothing is written, so one that is not timber's refuses here;
-//! its vault is found or made; its missing keys are asked for; its place is
-//! made ready; and last, where its token does not count as there, the
-//! account is made, the token put and then the vault's address. The
-//! account comes last since its token is shown once and no command deletes
-//! it, and the address follows the token, so an address never stands
-//! beside a token of another vault. A run cut short is finished by the
-//! next. Each installation's failure is its own, and the setup goes on.
+//! First, each place on GitHub that timber marked and no installation
+//! needs is removed, so a name that another installation takes over holds
+//! no sign-in of the old one. Then, for each installation: its names are
+//! checked; where its deploy runs is read and nothing written, so a place
+//! that is not timber's refuses here; its keys are read through SecretSpec,
+//! which is the check that its place can be read; each missing key is
+//! asked for and the fingerprint key made; its place on GitHub is made
+//! ready; each sign-in is asked for and put; and last its address is
+//! written. The address follows the sign-ins, so a sign-in counts as there
+//! only beside the address it was given for, and a run cut short is
+//! finished by the next. Each installation's failure is its own, and the
+//! setup goes on.
 //!
-//! No output holds a key's value or a token (timber-keeps-no-credential,
+//! No output holds a key's value or a sign-in (timber-keeps-no-credential,
 //! no-tool-repeats-a-secret-or-a-private-name).
 
 #[cfg(test)]
@@ -29,7 +35,8 @@ mod order;
 #[cfg(test)]
 mod repository;
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -38,20 +45,19 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use timber_core::{answer_json, setup, History, SetupAsk, SetupInstallation, SetupInstallations};
 use timber_seams::{
-    AppliedBy, Branch, CredentialName, InstallationName, RepositoryName, Revision, Seam, SeamError,
-    SeamResult, Source, Why,
+    AppliedBy, Branch, CredentialName, RepositoryName, Revision, Seam, SeamError, SeamResult,
+    Secrets, Source, Why,
 };
 use weir_resident::store::DriveId;
 
 use crate::profiles::drive_store::drive::open::is_local;
 use crate::profiles::run::in_terminal;
 use crate::profiles::setup::github::{own, unneeded, GitHub};
-use crate::profiles::setup::host::{file, OwnStore, ThisHost};
-use crate::profiles::setup::one_password::OnePassword;
-use crate::profiles::setup::secretspec::{ask_key, Prompt, SecretSpec, Terminal};
+use crate::profiles::setup::host::{OwnStore, ThisHost};
+use crate::profiles::setup::secretspec::{ask_key, ask_sign_in, Prompt, SecretSpec, Terminal};
 use crate::profiles::setup::{
-    check_key, item_title, mark, Forge, Hidden, Holding, Keys, Local, Place, VaultId, VaultName,
-    Vaults, ADDRESS_VARIABLE, DRIVE_VARIABLE, MARK_VARIABLE, TOKEN_VARIABLE,
+    check_key, check_names, mark, sign_in_variable, Forge, Hidden, Holding, Keys, Local, Place,
+    ADDRESS_VARIABLE, DRIVE_VARIABLE, MARK_VARIABLE,
 };
 use crate::{render, Binding};
 
@@ -75,7 +81,6 @@ pub struct SetupArgs {
 /// folder, which is the answer of an installation that needs them; the
 /// prompt is none where no person is there to answer.
 struct Systems<'a> {
-    vaults: &'a dyn Vaults,
     keys: &'a dyn Keys,
     forge: SeamResult<&'a dyn Forge>,
     local: SeamResult<&'a dyn Local>,
@@ -83,62 +88,67 @@ struct Systems<'a> {
 }
 
 /// Whether a thing was there or this run made it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     There,
     Made,
 }
 
-/// An installation's vault: its name, and whether it was there or made.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-struct Vault {
-    name: String,
-    state: State,
-}
-
-/// Where an installation's deploy reads its vault's token.
+/// Where an installation's deploy finds its place's sign-in and address.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Reads {
+enum Runs {
     /// The place of this name on GitHub.
     Github(String),
     /// This host's weir store.
     Host,
 }
 
-/// An installation's token: its place, and whether it was there or put.
+/// The sign-in of an installation's place, where its deploy runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-struct Token {
-    place: Reads,
-    state: State,
+struct SignIn {
+    at: Runs,
+    /// How many names the policy gives it.
+    #[serde(skip)]
+    of: usize,
+    /// Whether the address the policy gives is kept there.
+    #[serde(skip)]
+    kept: bool,
+    /// The names, as the policy gives them, that are not there for the
+    /// address the policy gives.
+    missing: Vec<String>,
 }
 
-/// A service account this run made that no complete place reads by: its
-/// name, and whether its token was put before the run failed.
+/// An address that the policy changed since the setup kept one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-struct Stranded {
-    account: String,
-    token_put: bool,
+struct Changed {
+    /// The one kept before.
+    before: String,
+    /// The one the policy gives.
+    now: String,
+    /// Whether this run kept the new one.
+    kept: bool,
 }
 
 /// One installation as the setup left it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Installed {
-    /// `<component>/<installation>`, or its name where it is of none.
+    /// `<component>/<installation>`.
     installation: String,
     applied_by: Option<AppliedBy>,
-    /// Its vault; none where it needs none, or none was reached.
-    vault: Option<Vault>,
+    /// The address of its place; none where the policy names no store or
+    /// its target no key.
+    address: Option<String>,
     /// The keys its target names; none where its target did not answer.
     keys: Option<Vec<CredentialName>>,
-    /// The keys its vault lacks; none where the vault was not read.
+    /// The keys its place lacks; none where the place was not read.
     missing: Option<Vec<CredentialName>>,
     /// Its place on GitHub, ready; none where it has none or it was not
     /// reached.
     place: Option<(String, State)>,
-    token: Option<Token>,
-    stranded: Option<Stranded>,
+    /// None where it has no place or was not reached.
+    sign_in: Option<SignIn>,
+    changed: Option<Changed>,
     /// Each answer that was not one.
     not: Vec<SeamError>,
 }
@@ -177,8 +187,17 @@ fn refused(source: Source, said: String) -> SeamError {
     SeamError::refused(&source, Why::Said, Some(said))
 }
 
-/// The place of one installation as the setup read it, before anything is
-/// written.
+/// The policy, as a refusal of what it says or lacks names it.
+fn the_policy() -> Source {
+    Source::new(Seam::Policy, "setup")
+}
+
+fn on_github() -> Source {
+    Source::new(Seam::Host, "GitHub")
+}
+
+/// Where one installation's deploy runs, as the setup read it before
+/// anything is written.
 enum Read<'p> {
     GitHub {
         forge: &'p dyn Forge,
@@ -187,34 +206,54 @@ enum Read<'p> {
     },
     Host {
         local: &'p dyn Local,
-        /// What its accounts' names end in.
-        host: String,
-        holds_token: bool,
-        names_vault: bool,
+        /// The address kept there.
+        kept: Option<String>,
+        /// The sign-ins kept there, by the policy's names.
+        holds: Vec<String>,
     },
-    /// Another CI service, whose place for a token is its person's.
+    /// Another CI service, whose place for a sign-in is its person's.
     Other(&'p str),
     /// An installation with no key that GitHub Actions does not run.
     Nothing,
 }
 
+/// An installation's place: its address, and the names of what opens it.
+#[derive(Clone, Copy)]
+struct At<'a> {
+    address: &'a str,
+    sign_in: &'a [String],
+}
+
+/// Where a sign-in and an address are put for one installation, and what
+/// is there.
+struct Puts<'a> {
+    /// The address kept there.
+    kept: Option<&'a str>,
+    /// Whether the sign-in of a name is there.
+    holds: &'a dyn Fn(&str) -> bool,
+    put: &'a dyn Fn(&str, &Hidden) -> SeamResult<()>,
+    keep: &'a dyn Fn(&str) -> SeamResult<()>,
+}
+
+/// What a person was asked for: a key or a sign-in, the address of its
+/// place, and its name.
+type Asked = (&'static str, String, String);
+
 /// The setup of one repository's installations.
 struct Setup<'a> {
     systems: &'a Systems<'a>,
-    repository: &'a SeamResult<RepositoryName>,
-    /// GitHub's places and its default branch, each read once, when first
-    /// needed.
-    places: OnceCell<SeamResult<Vec<Place>>>,
+    secrets: Option<&'a Secrets>,
+    /// GitHub's places, less each one removed.
+    places: SeamResult<Vec<Place>>,
+    /// Its default branch, read once, when first needed.
     branch: OnceCell<SeamResult<String>>,
+    /// Each answer a person gave in this run, none where they cancelled,
+    /// so installations that share a place are asked once. The memory is
+    /// wiped as it drops.
+    answers: RefCell<BTreeMap<Asked, Option<Hidden>>>,
 }
 
 impl Setup<'_> {
-    fn places(&self) -> SeamResult<&[Place]> {
-        let forge = self.systems.forge.clone()?;
-        let read = self.places.get_or_init(|| forge.places());
-        read.as_deref().map_err(SeamError::clone)
-    }
-
     fn default_branch(&self) -> SeamResult<&str> {
         let forge = self.systems.forge.clone()?;
         let read = self.branch.get_or_init(|| forge.default_branch());
@@ -226,12 +265,12 @@ impl Setup<'_> {
         let mut made = Installed {
             installation: mark(&installation.component, &installation.name),
             applied_by: installation.applied_by.clone(),
-            vault: None,
+            address: None,
             keys: None,
             missing: None,
             place: None,
-            token: None,
-            stranded: None,
+            sign_in: None,
+            changed: None,
             not: Vec::new(),
         };
         if let Err(not) = self.steps(installation, &mut made) {
@@ -245,65 +284,73 @@ impl Setup<'_> {
     fn steps(&self, installation: &SetupInstallation, made: &mut Installed) -> SeamResult<()> {
         let keys = installation.credentials.clone()?.keys;
         made.keys = Some(keys.clone());
-        let vault = match keys.as_slice() {
-            [] => None,
-            keys => {
-                keys.iter().try_for_each(check_key)?;
-                Some(VaultName::of(
-                    self.repository.as_ref().map_err(SeamError::clone)?,
-                    Some(&installation.component),
-                    &installation.name,
-                )?)
+        check_names(&installation.component, &installation.name)?;
+        keys.iter().try_for_each(check_key)?;
+        let at = match (keys.as_slice(), &installation.address, self.secrets) {
+            ([], _, _) => None,
+            (_, Some(address), Some(secrets)) => Some(At {
+                address,
+                sign_in: secrets.sign_in(),
+            }),
+            _ => {
+                return Err(refused(
+                    the_policy(),
+                    format!(
+                        "{} names a key, and the policy does not say where its keys are: name in [secrets] the store that holds them, as an address of SecretSpec's, and in sign_in what opens it",
+                        made.installation
+                    ),
+                ))
             }
         };
-        let read = self.read_place(installation, vault.as_ref())?;
-        let vault = match vault {
-            Some(vault) => {
-                let id = self.fill(&vault, &keys, made)?;
-                Some((vault, id))
-            }
-            None => None,
-        };
+        made.address = at.map(|at| at.address.to_string());
+        let read = self.read(installation, at, &made.installation)?;
+        if let Some(at) = at {
+            self.fill(at.address, &keys, made)?;
+        }
         match read {
             Read::GitHub {
                 forge,
                 branch,
                 place,
-            } => self.on_github(forge, branch, place, &installation.name, vault, made),
-            Read::Host {
-                local,
-                host,
-                holds_token,
-                names_vault,
-            } => match vault {
-                Some(vault) => self.on_host(local, &host, holds_token, names_vault, vault, made),
-                None => Ok(()),
-            },
-            Read::Other(service) => {
-                if vault.is_some() {
-                    return Err(refused(
-                        Source::new(Seam::Policy, "setup"),
-                        format!(
-                            "{} runs in {service}, where timber knows no place for its vault's token: make an account that reads the vault alone, and put its token there yourself",
-                            made.installation
-                        ),
-                    ));
-                }
-                Ok(())
+            } => self.on_github(forge, branch, place, &installation.joined, at, made),
+            Read::Host { local, kept, holds } => {
+                let Some(at) = at else { return Ok(()) };
+                let of = made.installation.clone();
+                self.sign_in(
+                    at,
+                    Runs::Host,
+                    &Puts {
+                        kept: kept.as_deref(),
+                        holds: &|name| holds.iter().any(|held| held == name),
+                        put: &|name, value| local.keep_sign_in(&of, name, value),
+                        keep: &|address| local.keep_address(&of, address),
+                    },
+                    made,
+                )
             }
-            Read::Nothing => Ok(()),
+            Read::Other(service) if at.is_some() => Err(refused(
+                the_policy(),
+                format!(
+                    "{} runs in {service}, where timber knows no place for its sign-in: give that service a sign-in that reads its place alone, yourself",
+                    made.installation
+                ),
+            )),
+            Read::Other(_) | Read::Nothing => Ok(()),
         }
     }
 
-    /// The place of `installation`'s deploy, read and never written.
-    fn read_place<'p>(
+    /// Where the deploy of `installation`, whose mark is `of`, runs, read
+    /// and never written.
+    fn read<'p>(
         &'p self,
         installation: &'p SetupInstallation,
-        vault: Option<&VaultName>,
+        at: Option<At<'_>>,
+        of: &str,
     ) -> SeamResult<Read<'p>> {
         if installation.in_github_actions() {
             let forge = self.systems.forge.clone()?;
-            let place = match own(self.places()?, &installation.name)? {
+            let places = self.places.as_deref().map_err(SeamError::clone)?;
+            let place = match own(places, &installation.joined, of)? {
                 Some(place) => Some((place, forge.holding(place)?)),
                 None => None,
             };
@@ -316,89 +363,85 @@ impl Setup<'_> {
         if let Some(AppliedBy::Ci(service)) = &installation.applied_by {
             return Ok(Read::Other(service));
         }
-        let Some(vault) = vault else {
+        let Some(at) = at else {
             return Ok(Read::Nothing);
         };
         let local = self.systems.local.clone()?;
+        let mut holds = Vec::new();
+        for name in at.sign_in {
+            if local.holds_sign_in(of, name)? {
+                holds.push(name.clone());
+            }
+        }
         Ok(Read::Host {
             local,
-            host: local.name()?,
-            holds_token: local.holds_token(vault)?,
-            names_vault: local.names_vault(vault)?,
+            kept: local.address(of)?,
+            holds,
         })
     }
 
-    /// `vault` found or made, each item it holds with no value named to be
-    /// deleted, and each other key it lacks asked for where a person is
-    /// there to answer.
-    fn fill(
+    /// What the person gives for `asked`, asked by `ask` once in a run;
+    /// none where they cancel it, or no person is there.
+    fn given(
         &self,
-        vault: &VaultName,
-        named: &[CredentialName],
-        made: &mut Installed,
-    ) -> SeamResult<VaultId> {
-        let Systems {
-            vaults,
-            keys,
-            prompt,
-            ..
-        } = self.systems;
-        let (id, state) = match vaults.find(vault)? {
-            Some(id) => (id, State::There),
-            None => (vaults.make(vault)?, State::Made),
+        asked: Asked,
+        ask: impl FnOnce(&dyn Prompt) -> SeamResult<Option<Hidden>>,
+    ) -> SeamResult<Option<Hidden>> {
+        let Some(prompt) = self.systems.prompt else {
+            return Ok(None);
         };
-        made.vault = Some(Vault {
-            name: vault.to_string(),
-            state,
-        });
-        let address = vault.operator_address();
-        let of = &made.installation;
-        let missing = keys.missing(&address, of, named)?;
-        made.missing = Some(missing.clone());
-        for key in missing {
-            // Over an item with no value, SecretSpec hands `op` the new
-            // value in an argument, which any process of the host reads.
-            let title = item_title(&key);
-            if vaults.holds_item(&id, &title)? {
-                made.not.push(refused(
-                    Source::new(Seam::Host, "1Password"),
-                    format!(
-                        "the vault {vault} holds the item {title} with no value, over which {key} cannot be stored without an argument that holds it: delete the item, and run timber init again"
-                    ),
-                ));
-                continue;
-            }
-            let Some(prompt) = prompt else {
-                continue;
-            };
-            let Some(value) = ask_key(*prompt, &key, of)? else {
-                continue;
-            };
-            keys.store(&address, of, &key, &value)?;
-            if let Some(missing) = &mut made.missing {
-                missing.retain(|lacks| *lacks != key);
-            }
+        if let Some(given) = self.answers.borrow().get(&asked) {
+            return Ok(given.clone());
         }
-        Ok(id)
+        let given = ask(prompt)?;
+        self.answers.borrow_mut().insert(asked, given.clone());
+        Ok(given)
     }
 
-    /// The installation `name`'s place on GitHub made ready, marked and
-    /// admitting `branch` alone, and `vault`'s token and address put in it
-    /// where they do not both stand there.
+    /// Which of `named` the place at `address` holds, each other one asked
+    /// for where a person is there to answer and stored, and its
+    /// fingerprint key made where it has none.
+    fn fill(
+        &self,
+        address: &str,
+        named: &[CredentialName],
+        made: &mut Installed,
+    ) -> SeamResult<()> {
+        let keys = self.systems.keys;
+        let of = &made.installation;
+        let lacks = keys.lacks(address, of, named)?;
+        let missing = made.missing.insert(lacks.keys.clone());
+        for key in lacks.keys {
+            let asked = ("key", address.to_string(), key.to_string());
+            let Some(value) = self.given(asked, |prompt| ask_key(prompt, &key, of))? else {
+                continue;
+            };
+            keys.store(address, of, &key, &value)?;
+            missing.retain(|lacks| *lacks != key);
+        }
+        if lacks.fingerprint_key {
+            keys.make_fingerprint_key(address, of)?;
+        }
+        Ok(())
+    }
+
+    /// The installation's place on GitHub, named `joined`, made ready,
+    /// marked and admitting `branch` alone, and the sign-in and the address
+    /// of `at` put in it where they are not there.
     fn on_github(
         &self,
         forge: &dyn Forge,
         branch: &str,
         place: Option<(&Place, Holding)>,
-        name: &InstallationName,
-        vault: Option<(VaultName, VaultId)>,
+        joined: &str,
+        at: Option<At<'_>>,
         made: &mut Installed,
     ) -> SeamResult<()> {
         let (place, holding, state) = match place {
             Some((place, holding)) => (place.clone(), holding, State::There),
-            None => (forge.make(name.as_str())?, Holding::default(), State::Made),
+            None => (forge.make(joined)?, Holding::default(), State::Made),
         };
-        if place.mark() != Some(made.installation.as_str()) {
+        if place.mark().is_none() {
             forge.set_place_variable(&place, MARK_VARIABLE, &made.installation)?;
         }
         let admits_the_branch_alone = place.rule.by_pattern
@@ -408,125 +451,102 @@ impl Setup<'_> {
         }
         made.place = Some((place.name.clone(), state));
 
+        // GitHub answers a secret's name in capitals.
+        let holds = |variable: &str| {
+            let held = |secret: &String| secret.eq_ignore_ascii_case(variable);
+            holding.secrets.iter().any(held)
+        };
+        let expected: Vec<String> = at
+            .map_or(&[][..], |at| at.sign_in)
+            .iter()
+            .map(|name| sign_in_variable(name))
+            .collect();
         let others: Vec<&str> = holding
             .secrets
             .iter()
+            .filter(|secret| !expected.iter().any(|e| e.eq_ignore_ascii_case(secret)))
             .map(String::as_str)
-            .filter(|secret| vault.is_none() || *secret != TOKEN_VARIABLE)
             .collect();
         if !others.is_empty() {
             made.not.push(refused(
-                Source::new(Seam::Host, "GitHub"),
+                on_github(),
                 format!(
-                    "{} holds {}, and its one secret is its vault's token: delete each other secret there once nothing reads it",
+                    "{} holds {}, and its secrets are the sign-in that the policy names alone: delete each other secret there once nothing reads it",
                     place.name,
                     others.join(", ")
                 ),
             ));
         }
-        let Some((vault, id)) = vault else {
-            return Ok(());
-        };
-        let address = vault.deploy_address();
-        let there = place.address() == Some(address.as_str())
-            && holding.secrets.iter().any(|s| s == TOKEN_VARIABLE);
-        let state = if there {
-            State::There
-        } else {
-            self.put(
-                &id,
-                vault.account("github"),
-                made,
-                |token| forge.put_secret(&place, TOKEN_VARIABLE, token),
-                || match place.address() {
-                    Some(held) if held == address => Ok(()),
-                    _ => forge.set_place_variable(&place, ADDRESS_VARIABLE, &address),
-                },
-            )?;
-            State::Made
-        };
-        made.token = Some(Token {
-            place: Reads::Github(place.name),
-            state,
-        });
-        Ok(())
+        let Some(at) = at else { return Ok(()) };
+        self.sign_in(
+            at,
+            Runs::Github(place.name.clone()),
+            &Puts {
+                kept: place.address(),
+                holds: &|name| holds(&sign_in_variable(name)),
+                put: &|name, value| forge.put_secret(&place, &sign_in_variable(name), value),
+                keep: &|address| forge.set_place_variable(&place, ADDRESS_VARIABLE, address),
+            },
+            made,
+        )
     }
 
-    /// `vault`'s token kept in this host's weir store and its entry
-    /// written in SecretSpec's file, where they do not both stand there.
-    fn on_host(
+    /// The sign-in of `at` put where its deploy runs, and then its address.
+    /// Where another address is kept there, or none, no sign-in counts as
+    /// there: each is asked for again, and none is put until all are given,
+    /// so an ask cancelled leaves what stands there as it was.
+    fn sign_in(
         &self,
-        local: &dyn Local,
-        host: &str,
-        holds_token: bool,
-        names_vault: bool,
-        (vault, id): (VaultName, VaultId),
+        at: At<'_>,
+        runs: Runs,
+        puts: &Puts<'_>,
         made: &mut Installed,
     ) -> SeamResult<()> {
-        if !names_vault {
-            local.can_name_vault(&vault)?;
-        }
-        let state = if holds_token && names_vault {
-            State::There
-        } else {
-            self.put(
-                &id,
-                vault.account(host),
-                made,
-                |token| local.keep_token(&vault, token),
-                || match names_vault {
-                    true => Ok(()),
-                    false => local.name_vault(&vault),
-                },
-            )?;
-            State::Made
-        };
-        made.token = Some(Token {
-            place: Reads::Host,
-            state,
-        });
-        Ok(())
-    }
-
-    /// A new account, `account`, that reads `vault` alone, its token put
-    /// by `token` and then the vault's address by `address`. Where either
-    /// fails, `made` names the account, which a person deletes.
-    fn put(
-        &self,
-        vault: &VaultId,
-        account: String,
-        made: &mut Installed,
-        token: impl FnOnce(&Hidden) -> SeamResult<()>,
-        address: impl FnOnce() -> SeamResult<()>,
-    ) -> SeamResult<()> {
-        let hidden = self.systems.vaults.make_reader(vault, &account)?;
-        let mut strand = |token_put| {
-            made.stranded = Some(Stranded {
-                account: account.clone(),
-                token_put,
-            })
-        };
-        token(&hidden).inspect_err(|_| strand(false))?;
-        address().inspect_err(|_| strand(true))
-    }
-
-    /// Each marked place that no installation of `installations` needs
-    /// removed; no vault is.
-    fn remove(&self, installations: &[SetupInstallation]) -> SeamResult<Vec<Removed>> {
-        let needed: Vec<(String, InstallationName)> = installations
+        let kept = puts.kept == Some(at.address);
+        let lacks: Vec<&String> = at
+            .sign_in
             .iter()
-            .filter(|i| i.in_github_actions())
-            .map(|i| (mark(&i.component, &i.name), i.name.clone()))
+            .filter(|name| !kept || !(puts.holds)(name))
             .collect();
-        let forge = self.systems.forge.clone()?;
-        Ok(unneeded(self.places()?, &needed)
-            .into_iter()
-            .map(|place| Removed {
-                name: place.name.clone(),
-                mark: place.mark().unwrap_or_default().to_string(),
-                answer: forge.remove(place),
-            })
-            .collect())
+        let there = made.sign_in.insert(SignIn {
+            at: runs,
+            of: at.sign_in.len(),
+            kept,
+            missing: lacks.iter().map(ToString::to_string).collect(),
+        });
+        if let Some(before) = puts.kept.filter(|_| !kept) {
+            made.changed = Some(Changed {
+                before: before.to_string(),
+                now: at.address.to_string(),
+                kept: false,
+            });
+        }
+        let mut given = Vec::new();
+        for name in &lacks {
+            let asked = ("sign-in", at.address.to_string(), name.to_string());
+            let answer = self.given(asked, |prompt| ask_sign_in(prompt, name, at.address))?;
+            given.extend(answer.map(|value| (*name, value)));
+        }
+        if kept {
+            for (name, value) in given {
+                (puts.put)(name, &value)?;
+                there.missing.retain(|lacks| lacks != name);
+            }
+            return Ok(());
+        }
+        if given.len() < lacks.len() {
+            return Ok(());
+        }
+        for (name, value) in &given {
+            (puts.put)(name, value)?;
+        }
+        (puts.keep)(at.address)?;
+        there.missing.clear();
+        there.kept = true;
+        if let Some(changed) = &mut made.changed {
+            changed.kept = true;
+        }
+        Ok(())
     }
 
     /// The repository's `TIMBER_DRIVE` set to `drive` where it holds none;
@@ -543,7 +563,7 @@ impl Setup<'_> {
             }
             Some(held) if held == drive.as_str() => Ok(DriveVariable::There),
             Some(held) => Err(refused(
-                Source::new(Seam::Host, "GitHub"),
+                on_github(),
                 format!(
                     "the repository's {DRIVE_VARIABLE} names the drive {held}, and this setup's drive is {}: name the repository's with --drive {held}, or change the variable",
                     drive.as_str()
@@ -553,49 +573,82 @@ impl Setup<'_> {
     }
 }
 
-/// Every installation of `asked` set up over `systems`, then each marked
-/// place that none needs removed, then the repository's drive named.
-/// `on_github` is whether the repository is GitHub's, whose places are
-/// read for one to remove though no installation runs there.
+/// Each marked place of `places` that no installation of `installations`
+/// needs removed from GitHub, and from `places` where it was; nothing at a
+/// provider is.
+fn remove(
+    forge: &dyn Forge,
+    places: &mut Vec<Place>,
+    installations: &[SetupInstallation],
+) -> Vec<Removed> {
+    let needed: Vec<(String, String)> = installations
+        .iter()
+        .filter(|i| i.in_github_actions())
+        .map(|i| (mark(&i.component, &i.name), i.joined.clone()))
+        .collect();
+    let removed: Vec<Removed> = unneeded(places, &needed)
+        .into_iter()
+        .map(|place| Removed {
+            name: place.name.clone(),
+            mark: place.mark().unwrap_or_default().to_string(),
+            answer: forge.remove(place),
+        })
+        .collect();
+    places.retain(|place| {
+        !removed
+            .iter()
+            .any(|gone| gone.answer.is_ok() && gone.name == place.name)
+    });
+    removed
+}
+
+/// Each marked place that none of `asked`'s installations needs removed,
+/// then each installation set up over `systems`, then the repository's
+/// drive named. `on_github` is whether the repository is GitHub's, whose
+/// places are read for one to remove though no installation runs there.
 fn set_up(
     systems: &Systems<'_>,
-    repository: &SeamResult<RepositoryName>,
     asked: &SetupInstallations,
     drive: &DriveId,
     on_github: bool,
 ) -> SetUp {
-    let setup = Setup {
-        systems,
-        repository,
-        places: OnceCell::new(),
-        branch: OnceCell::new(),
-    };
-    let installations = asked
-        .installations
-        .iter()
-        .map(|installation| setup.install(installation))
-        .collect();
     let runs_there = asked
         .installations
         .iter()
         .any(SetupInstallation::in_github_actions);
+    let mut places = Ok(Vec::new());
+    let mut removed = Ok(Vec::new());
+    if runs_there || on_github {
+        places = systems.forge.clone().and_then(|forge| forge.places());
+        removed = systems.forge.clone().and_then(|forge| {
+            let places = places.as_mut().map_err(|not| not.clone())?;
+            Ok(remove(forge, places, &asked.installations))
+        });
+    }
+    let setup = Setup {
+        systems,
+        secrets: asked.secrets.as_ref(),
+        places,
+        branch: OnceCell::new(),
+        answers: RefCell::default(),
+    };
     SetUp {
         branch: asked.branch.clone(),
         revision: asked.revision.clone(),
         drive: drive.as_str().to_string(),
-        installations,
-        removed: if runs_there || on_github {
-            setup.remove(&asked.installations)
-        } else {
-            Ok(Vec::new())
-        },
+        installations: asked
+            .installations
+            .iter()
+            .map(|installation| setup.install(installation))
+            .collect(),
+        removed,
         drive_variable: runs_there.then(|| setup.name_drive(drive)),
     }
 }
 
 /// `timber init` over `binding` in the repository at `at`: exit 0 where
 /// nothing is missing at its end, and otherwise the worst of its parts,
-/// unreadable over refused, a key missing among them, over absent.
+/// unreadable over refused, a key or a sign-in missing among them, over absent.
 pub fn run(args: &SetupArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let done = ask(args, binding, at);
     let _ = if args.json {
@@ -619,31 +672,19 @@ fn ask(args: &SetupArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
     )?;
     let remote = remote(&history, &branch)?;
     let on_github = remote.as_deref().is_some_and(is_on_github);
-    if asked.installations.is_empty() && !on_github {
-        return Ok(SetUp {
-            branch,
-            revision: asked.revision,
-            drive: binding.drive.as_str().to_string(),
-            installations: Vec::new(),
-            removed: Ok(Vec::new()),
-            drive_variable: None,
-        });
-    }
     let repository = remote
         .as_deref()
         .and_then(RepositoryName::from_remote)
         .ok_or_else(|| {
-            SeamError::absent(
-                &Source::history("local"),
-                format!("owner and name of the repository in the address of {branch}'s remote"),
+            refused(
+                Source::history("local"),
+                format!("the address of {branch}'s remote names no owner and name of the repository, by which its installations' sign-ins are kept"),
             )
         });
-    let vaults = OnePassword::of(|name| std::env::var_os(name))?;
     let github = repository.as_ref().map(GitHub::of);
-    let host = this_host();
+    let host = repository.clone().and_then(this_host);
     Ok(set_up(
         &Systems {
-            vaults: &vaults,
             keys: &SecretSpec,
             forge: github
                 .as_ref()
@@ -655,7 +696,6 @@ fn ask(args: &SetupArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
                 .map_err(SeamError::clone),
             prompt: (!args.json && in_terminal()).then_some(&Terminal as &dyn Prompt),
         },
-        &repository,
         &asked,
         &binding.drive,
         on_github,
@@ -679,10 +719,10 @@ fn is_on_github(url: &str) -> bool {
     host.eq_ignore_ascii_case("github.com")
 }
 
-/// The host this process runs on, by its `XDG_STATE_HOME`,
-/// `XDG_CONFIG_HOME` and `HOME`; absent naming them where neither places a
-/// folder.
-fn this_host() -> SeamResult<ThisHost> {
+/// The host this process runs on, for the installations of `repository`,
+/// by its `XDG_STATE_HOME` and `HOME`; absent naming them where neither
+/// places a folder.
+fn this_host(repository: RepositoryName) -> SeamResult<ThisHost> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
@@ -690,17 +730,14 @@ fn this_host() -> SeamResult<ThisHost> {
         std::env::var_os("XDG_STATE_HOME").as_deref(),
         home.as_deref(),
     );
-    let config = file(
-        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
-        home.as_deref(),
-    );
-    match (state, config) {
-        (Some(state), Some(config)) => Ok(ThisHost::of(Box::new(OwnStore), state, config)),
-        _ => Err(SeamError::absent(
-            &Source::new(Seam::Host, "this host"),
-            "state or configuration folder: neither its XDG variable nor HOME is set",
-        )),
-    }
+    state
+        .map(|state| ThisHost::of(Box::new(OwnStore), state, repository))
+        .ok_or_else(|| {
+            SeamError::absent(
+                &Source::new(Seam::Host, "this host"),
+                "state folder: neither XDG_STATE_HOME nor HOME is set",
+            )
+        })
 }
 
 /// The exit code of `done`: the worst of its parts.
@@ -710,11 +747,12 @@ fn code(done: &SeamResult<SetUp>) -> i32 {
         Err(not) => return render::code(not),
     };
     let installed = made.installations.iter().flat_map(|i| {
-        let missing = i.missing.as_ref().is_some_and(|m| !m.is_empty());
+        let lacks_a_key = i.missing.as_ref().is_some_and(|m| !m.is_empty());
+        let lacks_a_sign_in = i.sign_in.as_ref().is_some_and(|s| !s.missing.is_empty());
         i.not
             .iter()
             .map(render::code)
-            .chain(missing.then_some(render::REFUSED))
+            .chain((lacks_a_key || lacks_a_sign_in).then_some(render::REFUSED))
     });
     let removed = match &made.removed {
         Ok(removed) => removed.iter().map(|r| render::exit(&r.answer)).collect(),
@@ -734,82 +772,59 @@ fn runs(applied_by: Option<&AppliedBy>) -> String {
     }
 }
 
-/// A place of a token as a person reads it.
-fn place_words(place: &Reads) -> String {
-    match place {
-        Reads::Github(name) => format!("the GitHub environment {name}"), // boom: allow environment
-        Reads::Host => "this host's weir store".to_string(),
+/// Where a deploy runs, as a person reads it.
+fn runs_words(runs: &Runs) -> String {
+    match runs {
+        Runs::Github(name) => format!("the GitHub environment {name}"), // boom: allow environment
+        Runs::Host => "this host's weir store".to_string(),
     }
 }
 
-/// One installation on one line: where its deploy runs, its vault, how
-/// many of its keys the vault holds, and where its token is.
+/// One installation on one line: where its deploy runs, how many of its
+/// keys its place holds, and where its sign-in is.
 fn installed_words(made: &Installed) -> String {
-    let keys = made.keys.as_deref();
-    let no_key = keys.is_some_and(<[CredentialName]>::is_empty);
-    let vault = match &made.vault {
-        Some(vault) => {
-            let state = match vault.state {
-                State::There => "there",
-                State::Made => "made",
-            };
-            let of = keys.map_or(0, <[CredentialName]>::len);
-            let keys = if of == 1 { "key" } else { "keys" };
-            let holds = match &made.missing {
-                Some(missing) => format!("holds {} of {of} {keys}", of - missing.len()),
-                None => format!("which of its {of} {keys} it holds was not read"),
-            };
-            format!("its vault {} is {state} and {holds}", vault.name)
+    let of = made.keys.as_ref().map(Vec::len);
+    let word = if of == Some(1) { "key" } else { "keys" };
+    let keys = match (of, &made.missing) {
+        (None, _) => "which keys it needs was not read".to_string(),
+        (Some(0), _) => "its target names no key".to_string(),
+        (Some(of), Some(missing)) => {
+            format!("its place holds {} of {of} {word}", of - missing.len())
         }
-        None if no_key => "its target names no key, so it has no vault".to_string(),
-        None => "no vault was reached".to_string(),
+        (Some(of), None) => format!("which of its {of} {word} its place holds was not read"),
     };
-    let token = match (&made.token, &made.place) {
-        (Some(token), _) => {
-            let state = match token.state {
-                State::There => "is there, in",
-                State::Made => "was put in",
-            };
-            format!(", its token {state} {}", place_words(&token.place))
+    let sign_in = match (&made.sign_in, &made.place) {
+        (Some(sign_in), _) => {
+            let at = runs_words(&sign_in.at);
+            if sign_in.of == 0 {
+                let is = if sign_in.kept { "is" } else { "is not" };
+                format!(", it needs no sign-in, and its address {is} in {at}")
+            } else if sign_in.missing.is_empty() {
+                format!(", and its sign-in is in {at}")
+            } else {
+                format!(", and its sign-in is not all in {at}")
+            }
         }
         (None, Some((name, state))) => {
             let state = match state {
                 State::There => "is there",
                 State::Made => "is made",
             };
-            let place = place_words(&Reads::Github(name.clone()));
-            if no_key {
-                format!(", {place} {state}")
-            } else {
-                format!(", {place} {state} and holds no token of it")
-            }
+            format!(", and {} {state}", runs_words(&Runs::Github(name.clone())))
         }
-        (None, None) if made.vault.is_some() => ", its token is in no place".to_string(),
         (None, None) => String::new(),
     };
     format!(
-        "{} {}: {vault}{token}",
+        "{} {}: {keys}{sign_in}",
         made.installation,
         runs(made.applied_by.as_ref())
     )
 }
 
-fn stranded_words(stranded: &Stranded) -> String {
-    let Stranded { account, token_put } = stranded;
-    if *token_put {
-        format!(
-            "the token of the service account {account} was put without its vault's address, so the next run makes another: delete the account in 1Password"
-        )
-    } else {
-        format!(
-            "the token of the service account {account} is in no place: delete the account in 1Password"
-        )
-    }
-}
-
 /// What the setup did, as a person reads it: a line for each
-/// installation; then each key missing, each answer that was not one with
-/// its source's words, each place removed, and the repository's drive.
+/// installation; then each key and each sign-in missing, each address that
+/// changed, each answer that was not one with its source's words, each
+/// place removed, and the repository's drive.
 fn text(out: &mut dyn Write, done: &SeamResult<SetUp>) -> io::Result<()> {
     let made = match done {
         Ok(made) => made,
@@ -827,8 +842,29 @@ fn text(out: &mut dyn Write, done: &SeamResult<SetUp>) -> io::Result<()> {
         writeln!(out, "{}", installed_words(installed))?;
     }
     for installed in &made.installations {
+        let of = &installed.installation;
         for key in installed.missing.iter().flatten() {
-            writeln!(out, "{key} for {} is missing", installed.installation)?;
+            writeln!(out, "{key} for {of} is missing")?;
+        }
+        for name in installed.sign_in.iter().flat_map(|s| &s.missing) {
+            writeln!(out, "the sign-in {name} for {of} is missing")?;
+        }
+    }
+    for installed in &made.installations {
+        let Some(Changed { before, now, kept }) = &installed.changed else {
+            continue;
+        };
+        let of = &installed.installation;
+        if *kept {
+            writeln!(
+                out,
+                "the address kept for {of} is now {now}, and was {before}"
+            )?;
+        } else {
+            writeln!(
+                out,
+                "the address kept for {of} is still {before}, and the policy gives {now}"
+            )?;
         }
     }
     for installed in &made.installations {
@@ -836,18 +872,15 @@ fn text(out: &mut dyn Write, done: &SeamResult<SetUp>) -> io::Result<()> {
             writeln!(out, "{}:", installed.installation)?;
             render::not(out, "  ", not)?;
         }
-        if let Some(stranded) = &installed.stranded {
-            writeln!(out, "  {}", stranded_words(stranded))?;
-        }
     }
     match &made.removed {
         Ok(removed) => {
             for Removed { name, mark, answer } in removed {
-                let place = place_words(&Reads::Github(name.clone()));
+                let place = runs_words(&Runs::Github(name.clone()));
                 match answer {
                     Ok(()) => writeln!(
                         out,
-                        "{place} is removed: no installation {mark} runs in GitHub Actions"
+                        "{place}, made for {mark}, is removed: no installation needs it"
                     )?,
                     Err(not) => {
                         writeln!(out, "{place}, which no installation needs, is not removed:")?;
@@ -884,7 +917,7 @@ fn nots(nots: &[SeamError]) -> Vec<Value> {
 }
 
 /// What the setup did as one JSON document, in the core's one form, its
-/// value holding no value of a key or a token.
+/// value holding no value of a key or a sign-in.
 fn document(done: &SeamResult<SetUp>) -> Value {
     let made = match done {
         Ok(made) => made,
@@ -897,11 +930,11 @@ fn document(done: &SeamResult<SetUp>) -> Value {
             json!({
                 "installation": i.installation,
                 "runs": i.applied_by,
-                "vault": i.vault,
+                "address": i.address,
                 "keys": i.keys,
                 "missing": i.missing,
-                "token": i.token,
-                "stranded": i.stranded,
+                "sign_in": i.sign_in,
+                "changed": i.changed,
                 "not": nots(&i.not),
             })
         })

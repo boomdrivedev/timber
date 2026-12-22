@@ -14,22 +14,19 @@ expression: document
         "runs": {
           "ci": "github-actions"
         },
-        "vault": {
-          "name": "acme.shop.control-plane.staging",
-          "state": "there"
-        },
+        "address": "vault://kv/control-plane-staging",
         "keys": [
           "CLOUDFLARE_API",
           "WORKOS_API_KEY"
         ],
         "missing": [],
-        "token": {
-          "place": {
-            "github": "staging"
+        "sign_in": {
+          "at": {
+            "github": "control-plane-staging"
           },
-          "state": "there"
+          "missing": []
         },
-        "stranded": null,
+        "changed": null,
         "not": []
       },
       {
@@ -37,10 +34,7 @@ expression: document
         "runs": {
           "ci": "github-actions"
         },
-        "vault": {
-          "name": "acme.shop.control-plane.production",
-          "state": "made"
-        },
+        "address": "vault://kv/control-plane-production",
         "keys": [
           "CLOUDFLARE_API",
           "WORKOS_API_KEY"
@@ -48,13 +42,13 @@ expression: document
         "missing": [
           "WORKOS_API_KEY"
         ],
-        "token": {
-          "place": {
-            "github": "production"
+        "sign_in": {
+          "at": {
+            "github": "control-plane-production"
           },
-          "state": "made"
+          "missing": []
         },
-        "stranded": null,
+        "changed": null,
         "not": []
       },
       {
@@ -62,25 +56,22 @@ expression: document
         "runs": {
           "kind": "timber/apply"
         },
-        "vault": {
-          "name": "acme.shop.docs.live",
-          "state": "there"
-        },
+        "address": "vault://kv/docs-live",
         "keys": [
           "DASH0"
         ],
         "missing": [],
-        "token": {
-          "place": "host",
-          "state": "there"
+        "sign_in": {
+          "at": "host",
+          "missing": []
         },
-        "stranded": null,
+        "changed": null,
         "not": []
       }
     ],
     "removed": [
       {
-        "name": "preview",
+        "name": "site-preview",
         "installation": "site/preview"
       }
     ],

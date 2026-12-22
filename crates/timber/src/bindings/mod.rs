@@ -235,6 +235,8 @@ use timber_seams::{
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
+use crate::profiles::setup::host::{OwnStore, ThisHost};
+use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
@@ -1453,6 +1455,16 @@ pub fn bind_in(
                 named: named.clone(),
             }),
             stores: Box::new(recorded),
+            kept: Box::new(Kept::of(|name| std::env::var_os(name), {
+                let (state, named) = (place.state.clone(), named_repository.clone());
+                move || {
+                    Ok(ThisHost::of(
+                        Box::new(OwnStore),
+                        state.clone(),
+                        named.clone()?,
+                    ))
+                }
+            })),
         },
         store: named,
         signer: signing.map(Signing::signer),

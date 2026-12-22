@@ -1,15 +1,16 @@
 //! The systems the setup reaches, in memory: one [`World`] that is each of
 //! them, holding what a test gives it, and keeping every call it answers
-//! in order, a read as `read …` and a write as `write …`. No call holds a
-//! secret: a test finds each where the world keeps it.
+//! in order, a read as `read …`, a write as `write …` and an ask as
+//! `ask …`. No call holds a secret: a test finds each where the world
+//! keeps it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 use timber_core::{Credentials, SetupInstallation, SetupInstallations};
 use timber_seams::{
-    AppliedBy, Branch, ComponentName, CredentialName, InstallationName, RepositoryName, Revision,
-    Seam, SeamError, SeamResult, Source, Why,
+    AppliedBy, Branch, ComponentName, CredentialName, InstallationName, Revision, Seam, SeamError,
+    SeamResult, Secrets, Source, Why, INSTALLATION_IN_STORE,
 };
 use weir_resident::store::DriveId;
 use zeroize::Zeroizing;
@@ -17,41 +18,76 @@ use zeroize::Zeroizing;
 use super::{set_up, SetUp, Systems};
 use crate::profiles::setup::secretspec::Prompt;
 use crate::profiles::setup::{
-    Forge, Hidden, Holding, Keys, Local, Pattern, Place, Rule, VaultId, VaultName, Vaults,
-    MARK_VARIABLE, TOKEN_VARIABLE,
+    sign_in_variable, Forge, Hidden, Holding, Keys, Lacks, Local, Pattern, Place, Rule,
+    ADDRESS_VARIABLE, FINGERPRINT_KEY, MARK_VARIABLE,
 };
 
-/// The token of every account the world makes, and the value its person
-/// gives, neither of which any answer may hold.
-pub const TOKEN: &str = "ops_the_token";
+/// A key's value and a sign-in, as the person at the terminal gives them,
+/// and the fingerprint key each place is made: no answer may hold one.
 pub const VALUE: &str = "sk_the_value";
+pub const SIGN_IN: &str = "s.the_sign_in";
+pub const FINGERPRINT: &str = "00ff_the_fingerprint_key";
+
+/// The store the policy names unless a test names another, and the name of
+/// its one sign-in.
+pub const STORE: &str = "vault://kv/{installation}";
+pub const NAME: &str = "access_token";
+
+/// The address of the place of `joined` in [`STORE`].
+pub fn address(joined: &str) -> String {
+    STORE.replace(INSTALLATION_IN_STORE, joined)
+}
 
 /// Every system, and the person at the terminal.
-#[derive(Default)]
 pub struct World {
     pub calls: RefCell<Vec<String>>,
     /// The words each call that begins with a key of it is refused with.
     pub refuses: RefCell<BTreeMap<String, String>>,
-    /// Each vault's keys, each with its value, none where its item holds
-    /// none.
-    pub vaults: RefCell<BTreeMap<String, BTreeMap<String, Option<Vec<u8>>>>>,
+    /// What the policy says of where the keys are.
+    pub secrets: RefCell<Option<Secrets>>,
+    /// What each place at a provider holds, by its address: each key's
+    /// value.
+    pub held: RefCell<BTreeMap<String, BTreeMap<String, Vec<u8>>>>,
+    /// How many fingerprint keys were made.
+    pub made: Cell<usize>,
     pub places: RefCell<BTreeMap<String, (Place, Holding)>>,
     /// The value of each secret put on GitHub, by its place and its name.
-    pub secrets: RefCell<BTreeMap<(String, String), Vec<u8>>>,
+    pub put: RefCell<BTreeMap<(String, String), Vec<u8>>>,
     pub variables: RefCell<BTreeMap<String, String>>,
-    /// Each token weir's store keeps, by its vault.
-    pub tokens: RefCell<BTreeMap<String, Vec<u8>>>,
-    /// The vaults SecretSpec's file names.
-    pub named: RefCell<Vec<String>>,
-    /// Whether SecretSpec's file is a link.
-    pub linked: bool,
+    /// What weir's store keeps: each sign-in by its installation and its
+    /// name, and each address by its installation.
+    pub sign_ins: RefCell<BTreeMap<(String, String), Vec<u8>>>,
+    pub addresses: RefCell<BTreeMap<String, String>>,
     /// What the person gives at each ask, in order; none cancels it.
     pub gives: RefCell<Vec<Option<&'static str>>>,
 }
 
 impl World {
+    /// The policy names [`STORE`], opened by [`NAME`], and nothing else is
+    /// anywhere.
     pub fn new() -> World {
-        World::default()
+        World {
+            calls: RefCell::default(),
+            refuses: RefCell::default(),
+            secrets: RefCell::default(),
+            held: RefCell::default(),
+            made: Cell::default(),
+            places: RefCell::default(),
+            put: RefCell::default(),
+            variables: RefCell::default(),
+            sign_ins: RefCell::default(),
+            addresses: RefCell::default(),
+            gives: RefCell::default(),
+        }
+        .naming(STORE, &[NAME])
+    }
+
+    /// The policy names `store`, opened by `sign_in`.
+    pub fn naming(self, store: &str, sign_in: &[&str]) -> World {
+        let names = sign_in.iter().map(ToString::to_string).collect();
+        self.secrets
+            .replace(Some(Secrets::new(store, names).unwrap()));
+        self
     }
 
     fn call(&self, call: String) -> SeamResult<()> {
@@ -80,13 +116,23 @@ impl World {
         self
     }
 
-    /// The vault `name` holds each of `keys`.
-    pub fn vault(self, name: &str, keys: &[&str]) -> World {
+    /// A place stands at `address`, with each of `keys` and a fingerprint
+    /// key.
+    pub fn holding(self, address: &str, keys: &[&str]) -> World {
         let held = keys
             .iter()
-            .map(|key| (key.to_string(), Some(b"a value".to_vec())))
+            .chain([&FINGERPRINT_KEY])
+            .map(|key| (key.to_string(), b"a value".to_vec()))
             .collect();
-        self.vaults.borrow_mut().insert(name.into(), held);
+        self.held.borrow_mut().insert(address.into(), held);
+        self
+    }
+
+    /// A place with nothing in it stands at `address`.
+    pub fn empty(self, address: &str) -> World {
+        self.held
+            .borrow_mut()
+            .insert(address.into(), BTreeMap::new());
         self
     }
 
@@ -115,22 +161,23 @@ impl World {
     }
 
     /// GitHub holds the place `name` as a finished setup leaves it for the
-    /// installation `mark`, whose vault is `vault`.
-    pub fn ready(self, name: &str, mark: &str, vault: &str) -> World {
-        let address = format!("onepassword+token://{vault}");
+    /// installation `mark`, whose place is at `address`.
+    pub fn ready(self, name: &str, mark: &str, address: &str) -> World {
         self.place(
             name,
-            &[(MARK_VARIABLE, mark), ("SECRETSPEC_PROVIDER", &address)],
-            &[TOKEN_VARIABLE],
+            &[(MARK_VARIABLE, mark), (ADDRESS_VARIABLE, address)],
+            &[&sign_in_variable(NAME)],
         )
     }
 
-    /// This host holds `vault`'s token and names it.
-    pub fn on_host(self, vault: &str) -> World {
-        self.tokens
+    /// This host keeps the sign-in of the installation `of` and `address`.
+    pub fn on_host(self, of: &str, address: &str) -> World {
+        self.sign_ins
             .borrow_mut()
-            .insert(vault.into(), TOKEN.as_bytes().to_vec());
-        self.named.borrow_mut().push(vault.into());
+            .insert((of.into(), NAME.into()), SIGN_IN.as_bytes().to_vec());
+        self.addresses
+            .borrow_mut()
+            .insert(of.into(), address.into());
         self
     }
 
@@ -154,30 +201,42 @@ impl World {
             .collect()
     }
 
-    /// `installations` of `Acme/Shop` set up over the world with the drive
-    /// `drive`, a person there to answer where `attended`.
+    /// Every ask so far, in order, and no call kept.
+    pub fn asks(&self) -> Vec<String> {
+        self.take()
+            .iter()
+            .filter_map(|call| call.strip_prefix("ask "))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// `installations` set up over the world with the drive `drive`, a
+    /// person there to answer where `attended`.
     pub fn sets_up(
         &self,
-        installations: Vec<SetupInstallation>,
+        mut installations: Vec<SetupInstallation>,
         drive: &str,
         attended: bool,
     ) -> SetUp {
+        let secrets = self.secrets.borrow().clone();
+        for installation in &mut installations {
+            installation.address = secrets.as_ref().map(|secrets| {
+                secrets
+                    .store()
+                    .replace(INSTALLATION_IN_STORE, &installation.joined)
+            });
+        }
         set_up(
             &Systems {
-                vaults: self,
                 keys: self,
                 forge: Ok(self),
                 local: Ok(self),
                 prompt: attended.then_some(self as &dyn Prompt),
             },
-            &Ok(RepositoryName {
-                owner: "Acme".into(),
-                name: "Shop".into(),
-            }),
             &SetupInstallations {
                 branch: Branch::new("main"),
                 revision: Revision::new("a".repeat(40)),
-                secrets: None,
+                secrets,
                 installations,
             },
             &DriveId::new(drive).unwrap(),
@@ -226,50 +285,25 @@ pub fn kind() -> Option<AppliedBy> {
     Some(AppliedBy::Kind("timber/apply".into()))
 }
 
-impl Vaults for World {
-    fn find(&self, vault: &VaultName) -> SeamResult<Option<VaultId>> {
-        self.call(format!("read vault {vault}"))?;
-        let held = self.vaults.borrow().contains_key(vault.as_str());
-        Ok(held.then(|| VaultId(vault.to_string())))
-    }
-
-    fn make(&self, vault: &VaultName) -> SeamResult<VaultId> {
-        self.call(format!("write vault {vault}"))?;
-        self.vaults
-            .borrow_mut()
-            .insert(vault.to_string(), BTreeMap::new());
-        Ok(VaultId(vault.to_string()))
-    }
-
-    fn holds_item(&self, vault: &VaultId, title: &str) -> SeamResult<bool> {
-        self.call(format!("read item {title}"))?;
-        let key = title.rsplit('/').next().unwrap();
-        Ok(self.vaults.borrow()[&vault.0].contains_key(key))
-    }
-
-    fn make_reader(&self, vault: &VaultId, account: &str) -> SeamResult<Hidden> {
-        self.call(format!("write account {account} of {}", vault.0))?;
-        Ok(Hidden::new(TOKEN.as_bytes().to_vec()))
-    }
-}
-
-/// The vault at the operator's `address`.
-fn vault_at(address: &str) -> &str {
-    address.strip_prefix("onepassword://").expect("an address")
-}
-
 impl Keys for World {
-    fn missing(
-        &self,
-        address: &str,
-        of: &str,
-        keys: &[CredentialName],
-    ) -> SeamResult<Vec<CredentialName>> {
-        self.call(format!("read keys of {of}"))?;
-        let vaults = self.vaults.borrow();
-        let held = &vaults[vault_at(address)];
-        let lacks = |key: &&CredentialName| !matches!(held.get(key.as_str()), Some(Some(_)));
-        Ok(keys.iter().filter(lacks).cloned().collect())
+    fn lacks(&self, address: &str, of: &str, keys: &[CredentialName]) -> SeamResult<Lacks> {
+        self.call(format!("read keys of {of} at {address}"))?;
+        let places = self.held.borrow();
+        let Some(held) = places.get(address) else {
+            return Err(SeamError::unreadable(
+                &Source::new(Seam::Host, "SecretSpec"),
+                format!("the keys of {of} in {address}"),
+                Some("no such vault".into()),
+            ));
+        };
+        Ok(Lacks {
+            keys: keys
+                .iter()
+                .filter(|key| !held.contains_key(key.as_str()))
+                .cloned()
+                .collect(),
+            fingerprint_key: !held.contains_key(FINGERPRINT_KEY),
+        })
     }
 
     fn store(
@@ -280,11 +314,23 @@ impl Keys for World {
         value: &Hidden,
     ) -> SeamResult<()> {
         self.call(format!("write key {key} of {of}"))?;
-        self.vaults
+        self.held
             .borrow_mut()
-            .get_mut(vault_at(address))
+            .get_mut(address)
             .unwrap()
-            .insert(key.to_string(), Some(value.secret().to_vec()));
+            .insert(key.to_string(), value.secret().to_vec());
+        Ok(())
+    }
+
+    fn make_fingerprint_key(&self, address: &str, of: &str) -> SeamResult<()> {
+        self.call(format!("write fingerprint key of {of}"))?;
+        self.made.set(self.made.get() + 1);
+        let key = format!("{FINGERPRINT}{}", self.made.get());
+        self.held
+            .borrow_mut()
+            .get_mut(address)
+            .unwrap()
+            .insert(FINGERPRINT_KEY.into(), key.into_bytes());
         Ok(())
     }
 }
@@ -366,14 +412,11 @@ impl Forge for World {
 
     fn put_secret(&self, place: &Place, name: &str, value: &Hidden) -> SeamResult<()> {
         self.call(format!("write secret {name} of {}", place.name))?;
-        self.places
-            .borrow_mut()
-            .get_mut(&place.name)
-            .unwrap()
-            .1
-            .secrets
-            .push(name.into());
-        self.secrets
+        let mut places = self.places.borrow_mut();
+        let secrets = &mut places.get_mut(&place.name).unwrap().1.secrets;
+        secrets.retain(|held| held != name);
+        secrets.push(name.into());
+        self.put
             .borrow_mut()
             .insert((place.name.clone(), name.into()), value.secret().to_vec());
         Ok(())
@@ -387,47 +430,30 @@ impl Forge for World {
 }
 
 impl Local for World {
-    fn name(&self) -> SeamResult<String> {
-        Ok("deneb".into())
+    fn address(&self, installation: &str) -> SeamResult<Option<String>> {
+        self.call(format!("read address of {installation}"))?;
+        Ok(self.addresses.borrow().get(installation).cloned())
     }
 
-    fn holds_token(&self, vault: &VaultName) -> SeamResult<bool> {
-        self.call(format!("read token of {vault}"))?;
-        Ok(self.tokens.borrow().contains_key(vault.as_str()))
-    }
-
-    fn keep_token(&self, vault: &VaultName, token: &Hidden) -> SeamResult<()> {
-        self.call(format!("write token of {vault}"))?;
-        self.tokens
+    fn keep_address(&self, installation: &str, address: &str) -> SeamResult<()> {
+        self.call(format!("write address of {installation}: {address}"))?;
+        self.addresses
             .borrow_mut()
-            .insert(vault.to_string(), token.secret().to_vec());
+            .insert(installation.into(), address.into());
         Ok(())
     }
 
-    fn names_vault(&self, vault: &VaultName) -> SeamResult<bool> {
-        self.call(format!("read entry of {vault}"))?;
-        Ok(self
-            .named
-            .borrow()
-            .iter()
-            .any(|name| name == vault.as_str()))
+    fn holds_sign_in(&self, installation: &str, name: &str) -> SeamResult<bool> {
+        self.call(format!("read sign-in {name} of {installation}"))?;
+        let of = (installation.to_string(), name.to_string());
+        Ok(self.sign_ins.borrow().contains_key(&of))
     }
 
-    fn can_name_vault(&self, vault: &VaultName) -> SeamResult<()> {
-        self.call(format!("read whether {vault} can be named"))?;
-        if self.linked {
-            return Err(SeamError::refused(
-                &Source::new(Seam::Host, "the world"),
-                Why::Said,
-                Some(format!("the file is a link: add {vault}")),
-            ));
-        }
-        Ok(())
-    }
-
-    fn name_vault(&self, vault: &VaultName) -> SeamResult<()> {
-        self.call(format!("write entry of {vault}"))?;
-        self.named.borrow_mut().push(vault.to_string());
+    fn keep_sign_in(&self, installation: &str, name: &str, value: &Hidden) -> SeamResult<()> {
+        self.call(format!("write sign-in {name} of {installation}"))?;
+        self.sign_ins
+            .borrow_mut()
+            .insert((installation.into(), name.into()), value.secret().to_vec());
         Ok(())
     }
 }

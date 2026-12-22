@@ -4,7 +4,8 @@
 //! channel depends on, and a file holding only a token that may administer
 //! it and write its secrets and variables, which a person makes. The `gh`
 //! is the one the tree pins, `TIMBER_TOOLS_GH_CLI`, never the `gh` on a
-//! person's path, and `op` is the stand-in, so no vault is made
+//! person's path, and the keys are in a file of the test's own scratch
+//! folder, so no provider's service is reached
 //! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 //!
 //! The test clones the repository and refuses one whose default branch
@@ -14,7 +15,8 @@
 //! landing, it commits a policy that declares the installation
 //! `timber-proof-setup`, and pushes nothing. The built binary's `timber
 //! init` then makes the installation's place, and GitHub is read: its
-//! mark, the default branch alone, the one secret and the vault's address.
+//! mark, the default branch alone and the address, and no secret, since
+//! the file opens with no sign-in.
 //! A second run changes none of it; a policy without the installation
 //! removes it; and the place with no mark is as the test made it, until
 //! the test removes it. Whatever the run answered, both are removed at its
@@ -28,12 +30,11 @@
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 use super::github::{cli, GitHub};
-use crate::scratch::op::{StandInOp, TOKEN};
 use crate::scratch::POLICY_FILE;
 
 /// The setting a host names the repository by.
@@ -44,22 +45,31 @@ const PLACES: &str = "environments"; // boom: allow environment
 
 /// The installation the policy declares, and the place with no mark.
 const PROOF: &str = "timber-proof-setup";
+/// The installation's mark, and the name of its place on GitHub.
+const MARK: &str = "repository/timber-proof-setup";
+const PLACE: &str = "repository-timber-proof-setup";
 const UNMARKED: &str = "timber-proof-unmarked";
 
-/// The key the installation's target names.
+/// The key the installation's target names, and its value.
 const KEY: &str = "TIMBER_PROOF_KEY";
+const VALUE: &str = "timber-proof-value";
 
-/// The policy that declares the installation.
-fn policy() -> String {
+/// The policy that declares the installation, whose keys are in a file
+/// under `keys`.
+fn policy(keys: &Path) -> String {
     format!(
-        "[installations.{PROOF}]\n\
+        "[secrets]\n\
+         store = \"dotenv://{}/{{installation}}\"\n\
+         sign_in = []\n\n\
+         [installations.{PROOF}]\n\
          channel = \"stable\"\n\
          runs = {{ ci = \"github-actions\" }}\n\n\
          [installations.{PROOF}.target.nix_cache]\n\
          cachix = \"timber-proof\"\n\
          build = \"packages\"\n\
          list = \"set\"\n\
-         credentials = {{ CACHIX_AUTH_TOKEN = \"{KEY}\" }}\n"
+         credentials = {{ CACHIX_AUTH_TOKEN = \"{KEY}\" }}\n",
+        keys.display()
     )
 }
 
@@ -85,10 +95,9 @@ fn setting() -> (String, PathBuf) {
     })
 }
 
-/// The repository the proof stands on, cloned, and the stand-in `op`.
+/// The repository the proof stands on, cloned.
 struct Proof {
     github: GitHub,
-    op: StandInOp,
 }
 
 impl Proof {
@@ -100,7 +109,7 @@ impl Proof {
         for place in places[PLACES].as_array().into_iter().flatten() {
             let name = place["name"].as_str().expect("a place has a name");
             assert!(
-                name != PROOF && name != UNMARKED,
+                name != PLACE && name != UNMARKED,
                 "{repository} holds {name}: remove it if a run of the proof left it"
             );
             let path = format!("repos/{repository}/{PLACES}/{name}/variables/TIMBER_INSTALLATION");
@@ -111,11 +120,18 @@ impl Proof {
             );
         }
         let bin = github.dir.path().join("bin");
-        let op = StandInOp::new(&bin, github.dir.path().join("op"));
+        fs::create_dir_all(&bin).unwrap();
         symlink(cli(), bin.join("gh")).unwrap();
-        let proof = Proof { github, op };
+        let proof = Proof { github };
+        fs::create_dir_all(proof.keys()).unwrap();
+        fs::write(proof.keys().join(PLACE), "").unwrap();
         proof.write("PUT", &proof.at(UNMARKED, ""));
         proof
+    }
+
+    /// The folder that holds each place's keys, a file for each.
+    fn keys(&self) -> PathBuf {
+        self.github.dir.path().join("keys")
     }
 
     /// The path of `rest` of the place `name`.
@@ -145,24 +161,22 @@ impl Proof {
     }
 
     /// `timber init` for the drive `local`, which names no drive on
-    /// GitHub: its exit and what it printed, which holds no token.
+    /// GitHub: its exit and what it printed, which holds no value of a key.
     fn init(&self) -> (i32, String) {
         let bin = self.github.dir.path().join("bin");
         let path = std::env::var("PATH").unwrap_or_default();
-        let mut env = vec![
+        let env = vec![
             ("PATH", format!("{}:{path}", bin.display())),
             ("GH_TOKEN", self.github.token().to_string()),
             (
                 "GH_CONFIG_DIR",
                 self.github.dir.path().join("gh").display().to_string(),
             ),
-            ("OP_SERVICE_ACCOUNT_TOKEN", String::new()),
         ];
-        env.extend(self.op.env());
         let branch = &self.github.branch;
         let args = ["init", "--drive", "local", "--branch", branch.as_str()];
         let (code, printed) = self.github.timber_with(&args, &env);
-        assert!(!printed.contains(TOKEN), "{printed}");
+        assert!(!printed.contains(VALUE), "{printed}");
         println!("{printed}");
         (code, printed)
     }
@@ -172,7 +186,7 @@ impl Proof {
     /// written where GitHub says.
     fn held(&self) -> [Value; 4] {
         ["", "/deployment-branch-policies", "/variables", "/secrets"]
-            .map(|rest| self.github.json(&self.at(PROOF, rest)))
+            .map(|rest| self.github.json(&self.at(PLACE, rest)))
     }
 }
 
@@ -181,7 +195,7 @@ impl Drop for Proof {
     /// not, and never panicking, since a drop runs while a failed run
     /// unwinds.
     fn drop(&mut self) {
-        for name in [PROOF, UNMARKED] {
+        for name in [PLACE, UNMARKED] {
             let path = self.at(name, "");
             if self.github.read(&path).is_err() {
                 continue;
@@ -211,16 +225,13 @@ fn each<'v>(list: &'v Value, key: &str) -> Vec<&'v str> {
 #[test]
 fn an_installations_place_is_made_left_and_removed() {
     let proof = Proof::new();
-    let vault = format!(
-        "{}._.{PROOF}",
-        proof.github.repository.to_lowercase().replace('/', ".")
-    );
-    proof.land(&policy());
+    let keys = proof.keys().join(PLACE);
+    proof.land(&policy(&proof.keys()));
 
     let (code, printed) = proof.init();
     assert_eq!(code, 1, "{printed}");
     assert!(
-        printed.contains(&format!("{KEY} for {PROOF} is missing")),
+        printed.contains(&format!("{KEY} for {MARK} is missing")),
         "{printed}"
     );
     let held = proof.held();
@@ -238,25 +249,22 @@ fn an_installations_place_is_made_left_and_removed() {
         list.filter(|v| v["name"] == name)
             .find_map(|v| v["value"].as_str())
     };
-    assert_eq!(variable("TIMBER_INSTALLATION"), Some(PROOF));
-    let address = format!("onepassword+token://{vault}");
+    assert_eq!(variable("TIMBER_INSTALLATION"), Some(MARK));
+    let address = format!("dotenv://{}", keys.display());
     assert_eq!(variable("SECRETSPEC_PROVIDER"), Some(address.as_str()));
-    assert_eq!(
-        each(&secrets["secrets"], "name"),
-        ["OP_SERVICE_ACCOUNT_TOKEN"]
-    );
-    assert_eq!(proof.op.accounts().len(), 1);
+    assert!(each(&secrets["secrets"], "name").is_empty(), "{secrets}");
 
-    proof.op.hold(&vault, KEY, "timber-proof");
+    let made = fs::read_to_string(&keys).unwrap();
+    assert!(made.contains("TIMBER_FINGERPRINT_KEY="));
+    fs::write(&keys, format!("{made}\n{KEY}={VALUE}\n")).unwrap();
     let (code, printed) = proof.init();
     assert_eq!(code, 0, "{printed}");
     assert_eq!(proof.held(), held, "the second run changed GitHub");
-    assert_eq!(proof.op.accounts().len(), 1);
 
     proof.land("");
     let (code, printed) = proof.init();
     assert_eq!(code, 0, "{printed}");
-    let gone = proof.github.read(&proof.at(PROOF, ""));
+    let gone = proof.github.read(&proof.at(PLACE, ""));
     assert!(
         gone.as_ref().is_err_and(|why| why.contains("HTTP 404")),
         "{gone:?}"

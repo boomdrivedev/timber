@@ -6,10 +6,11 @@
 //! timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
 use timber_seams::{
-    ChannelId, DeclaredInstallation, InstallationName, Seam, SeamError, SeamResult, Secrets,
-    Source, Why, INSTALLATION_IN_STORE,
+    AppliedBy, ChannelId, DeclaredInstallation, Installation, InstallationName, Revision, Seam,
+    SeamError, SeamResult, Seams, Secrets, Source, Target, Why, INSTALLATION_IN_STORE,
 };
 
+use crate::actions::in_github_actions;
 use crate::BOUND;
 
 /// `<component>-<installation>`, the component the one `channel` is of,
@@ -58,6 +59,59 @@ pub(crate) fn one_of_each_joined_name<'a>(
         Why::Said,
         Some(format!(
             "the {each} join into one name, {shared}, whatever its case, and would share one place for their keys and one on GitHub: name them apart"
+        )),
+    ))
+}
+
+/// Whether the address of `installation`'s place, as the policy at
+/// `revision` gives it, is the one the setup kept where this apply runs,
+/// asked before a credential is read: refused where it is another or none
+/// is kept, since a person was shown the kept one and gave the sign-in for
+/// it alone, and what the policy names now may be another server
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+/// The policy is asked only where `target` names a credential, and the
+/// kept address only where the policy names a store; `applied_by` is what
+/// runs the installation, by which the refusal says where to run the
+/// setup.
+pub(crate) fn checked(
+    seams: &Seams,
+    revision: &Revision,
+    installation: &Installation,
+    target: &dyn Target,
+    applied_by: Option<&AppliedBy>,
+) -> SeamResult<()> {
+    if target.credentials(installation)?.is_empty() {
+        return Ok(());
+    }
+    let Some(secrets) = seams.policy.secrets(revision)? else {
+        return Ok(());
+    };
+    let address = address_of(&secrets, &installation.channel, &installation.name);
+    let kept = seams.kept.address(installation)?;
+    if kept.as_deref() == Some(address.as_str()) {
+        return Ok(());
+    }
+    let of = format!(
+        "{}/{}",
+        installation.channel.component_name(),
+        installation.name
+    );
+    let in_a_job = in_github_actions(applied_by);
+    let kept = match (kept, in_a_job) {
+        (Some(kept), _) => format!("the one kept where it runs is {kept}"),
+        (None, true) => "GitHub keeps none for it".to_string(),
+        (None, false) => "this machine keeps none for it".to_string(),
+    };
+    let run = if in_a_job {
+        "run timber init on a machine that is signed in to GitHub"
+    } else {
+        "run timber init on this machine"
+    };
+    Err(SeamError::refused(
+        &Source::new(Seam::Policy, BOUND),
+        Why::Said,
+        Some(format!(
+            "the policy says that the keys of {of} are at {address}, and {kept}: check that address, and {run}, which keeps it"
         )),
     ))
 }

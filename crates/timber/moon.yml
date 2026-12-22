@@ -225,8 +225,9 @@ tasks:
   # `timber init` against the repository the host names in
   # devenv.local.nix (env.TIMBER_TOOLS_SETUP_GITHUB, as
   # `<owner>/<name>#<token file>`), a repository that no channel depends
-  # on, with the gh the tree pins (TIMBER_TOOLS_GH_CLI) and a stand-in for
-  # 1Password's op, behind the `tools` feature: an installation's place
+  # on, with the gh the tree pins (TIMBER_TOOLS_GH_CLI) and the keys in a
+  # file of the test's own scratch folder, so no provider's service is
+  # reached, behind the `tools` feature: an installation's place
   # made, left as it is by a second run and removed, and one that timber
   # did not mark left. It refuses to run, naming the setting, on a host
   # that names none. Its token is a file a person makes, which administers

@@ -1,45 +1,21 @@
 //! The place of a deploy that a host runs: the host `timber init` runs on.
-//! The vault's token is kept in weir's store, the macOS keychain or a
-//! Linux user's `systemd-creds`, as a secret of the tool `timber` in
-//! timber's state folder
-//! (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec),
-//! and the vault's address is an entry of SecretSpec's own file, under
-//! `[defaults.providers]`, named for the vault. The file holds no token.
-//!
-//! SecretSpec's own save writes its whole file again and drops comments,
-//! so the entry is added to the file's text here, every other byte kept,
-//! by a new file renamed over the old one. A link is never written through
-//! or replaced: on a host that Nix configures, the file is a link into the
-//! Nix store, and the line goes in that configuration.
+//! Each sign-in, and the address that it opens, are kept in weir's store,
+//! the macOS keychain or a Linux user's `systemd-creds`, as secrets of the
+//! tool `timber` in timber's state folder
+//! (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec).
+//! The address is no secret: it is kept there so that what an apply trusts
+//! is no file that a checkout's script can write.
 
-use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use timber_seams::{Seam, SeamError, SeamResult, Source};
-use toml_edit::{DocumentMut, Item, Table};
+use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source};
 use weir_attach::{keep_secret_and_read_back, KeyError, Secret, SecretName, SecretStore};
 
-use super::{refused, Hidden, Local, VaultName, TOOL};
-
-/// SecretSpec's own file, under the user's configuration folder.
-const FILE: &str = "secretspec/config.toml";
-
-/// The tables of the file that hold each provider's entry.
-const TABLES: [&str; 2] = ["defaults", "providers"];
-
-/// The key of an entry that is a table which holds its address.
-const URI: &str = "uri";
-
-fn weirs_store() -> Source {
-    Source::new(Seam::Host, "weir's store")
-}
+use super::{weir_address, weir_sign_in, Hidden, Local, TOOL};
 
 /// This host's own store of secrets, opened at each act, so a run that
-/// keeps no token reaches none.
+/// keeps nothing there reaches none.
 pub struct OwnStore;
 
 impl SecretStore for OwnStore {
@@ -52,185 +28,57 @@ impl SecretStore for OwnStore {
     }
 }
 
-/// Where SecretSpec's own file is: under `xdg_config_home` where it is set
-/// and absolute, else under `.config` of `home`, on Linux and macOS alike.
-pub fn file(xdg_config_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBuf> {
-    let config = match xdg_config_home.map(Path::new) {
-        Some(dir) if dir.is_absolute() => dir.to_path_buf(),
-        _ => home?.join(".config"),
-    };
-    Some(config.join(FILE))
-}
-
-/// The host, by its store of secrets, timber's state folder and
-/// SecretSpec's file.
+/// What a host keeps for one repository's installations, by its store of
+/// secrets and timber's state folder.
 pub struct ThisHost {
     store: Box<dyn SecretStore>,
     state: PathBuf,
-    file: PathBuf,
+    repository: RepositoryName,
 }
 
-/// The line that names `vault` in SecretSpec's file.
-fn line(vault: &VaultName) -> String {
-    format!("\"{vault}\" = \"{}\"", vault.deploy_address())
-}
-
-/// The address that `entry` names: its text, or a table's `uri`.
-fn address(entry: &Item) -> Option<&str> {
-    entry
-        .as_str()
-        .or_else(|| entry.as_table_like()?.get(URI)?.as_str())
-}
-
-/// Whether this process may make a file in `folder`, as the operating
-/// system answers it, making none.
-fn takes_a_file(folder: &Path) -> io::Result<()> {
-    let path = std::ffi::CString::new(folder.as_os_str().as_bytes())?;
-    // SAFETY: the pointer is to a string that ends in NUL and outlives the
-    // call, which only reads it.
-    match unsafe { libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) } {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
-    }
-}
-
-/// Whether `document` names `vault` at its address.
-fn names(document: &DocumentMut, vault: &VaultName) -> bool {
-    let mut item = document.as_item();
-    for name in TABLES.into_iter().chain([vault.as_str()]) {
-        match item.as_table_like().and_then(|table| table.get(name)) {
-            Some(held) => item = held,
-            None => return false,
-        }
-    }
-    address(item) == Some(vault.deploy_address().as_str())
-}
-
-impl ThisHost {
-    /// The host whose secrets `store` keeps, timber's state folder `state`
-    /// and SecretSpec's file at `file`.
-    pub fn of(store: Box<dyn SecretStore>, state: PathBuf, file: PathBuf) -> ThisHost {
-        ThisHost { store, state, file }
-    }
-
-    fn secret_name(&self, vault: &VaultName) -> SeamResult<SecretName> {
-        SecretName::of(&self.state, TOOL, &vault.weir_name()).map_err(unkept(vault))
-    }
-
-    fn unreadable(&self, said: impl ToString) -> SeamError {
-        SeamError::unreadable(
-            &Source::host(&self.file),
-            "SecretSpec's file",
-            Some(said.to_string()),
-        )
-    }
-
-    /// Refused naming the file, why it cannot be written, and the line
-    /// that a person adds.
-    fn unwritable(&self, vault: &VaultName, why: impl std::fmt::Display) -> SeamError {
-        refused(
-            &Source::host(&self.file),
-            format!(
-                "{} {why}: add this line to it under [{}], and run timber init again\n{}",
-                self.file.display(),
-                TABLES.join("."),
-                line(vault)
-            ),
-        )
-    }
-
-    /// The file's text; empty where there is no file.
-    fn text(&self) -> SeamResult<String> {
-        match fs::read_to_string(&self.file) {
-            Ok(text) => Ok(text),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-            Err(e) => Err(self.unreadable(e)),
-        }
-    }
-
-    fn document(&self) -> SeamResult<DocumentMut> {
-        self.text()?.parse().map_err(|e| self.unreadable(e))
-    }
-
-    /// The nearest folder above the file that is there.
-    fn nearest_folder(&self) -> &Path {
-        self.file
-            .ancestors()
-            .skip(1)
-            .find(|folder| folder.exists())
-            .unwrap_or(Path::new("/"))
-    }
-
-    /// The file's text with `vault`'s entry in it.
-    fn with_entry(&self, vault: &VaultName) -> SeamResult<String> {
-        let mut document = self.document()?;
-        let mut table = document.as_table_mut() as &mut dyn toml_edit::TableLike;
-        for name in TABLES {
-            let implicit = || {
-                let mut made = Table::new();
-                made.set_implicit(true);
-                Item::Table(made)
-            };
-            table = table
-                .entry(name)
-                .or_insert_with(implicit)
-                .as_table_like_mut()
-                .ok_or_else(|| self.unreadable(format!("its {name} is no table")))?;
-        }
-        let entry = toml_edit::value(vault.deploy_address());
-        match table.get_mut(vault.as_str()) {
-            Some(held) => {
-                let decor = held.as_value().map(|value| value.decor().clone());
-                *held = entry;
-                if let (Some(decor), Some(value)) = (decor, held.as_value_mut()) {
-                    *value.decor_mut() = decor;
-                }
-            }
-            None => {
-                table.insert(vault.as_str(), entry);
-            }
-        }
-        // A file whose tables are written in a form that takes no entry
-        // here is left to its person.
-        let text = document.to_string();
-        match text.parse() {
-            Ok(read) if names(&read, vault) => Ok(text),
-            _ => Err(self.unwritable(vault, "has a form that timber does not write")),
-        }
-    }
-}
-
-/// Unreadable naming `vault`'s token, in weir's words, which hold nothing
-/// of a secret.
-fn unkept(vault: &VaultName) -> impl Fn(KeyError) -> SeamError + '_ {
+/// Unreadable naming `what`, in weir's words, which hold nothing of a
+/// secret.
+fn unkept(what: &str) -> impl Fn(KeyError) -> SeamError + '_ {
     move |e| {
         SeamError::unreadable(
-            &weirs_store(),
-            format!("the token of {vault}"),
+            &Source::new(Seam::Host, "weir's store"),
+            what,
             Some(e.to_string()),
         )
     }
 }
 
-impl Local for ThisHost {
-    fn name(&self) -> SeamResult<String> {
-        crate::profiles::run::host_name().map_err(|said| {
-            SeamError::unreadable(
-                &Source::new(Seam::Host, "this host"),
-                "the host's name",
-                Some(said),
-            )
-        })
+fn the_address(installation: &str) -> String {
+    format!("the address kept for {installation}")
+}
+
+fn the_sign_in(installation: &str, name: &str) -> String {
+    format!("the sign-in {name} of {installation}")
+}
+
+impl ThisHost {
+    /// The host whose secrets `store` keeps, with timber's state folder
+    /// `state`, for the installations of `repository`.
+    pub fn of(store: Box<dyn SecretStore>, state: PathBuf, repository: RepositoryName) -> ThisHost {
+        ThisHost {
+            store,
+            state,
+            repository,
+        }
     }
 
-    fn holds_token(&self, vault: &VaultName) -> SeamResult<bool> {
-        let name = self.secret_name(vault)?;
-        let kept = self.store.read_secret(&name).map_err(unkept(vault))?;
-        Ok(kept.is_some())
+    /// What the store keeps under `name`, `what` as a person reads it.
+    fn read(&self, name: &str, what: &str) -> SeamResult<Option<Secret>> {
+        SecretName::of(&self.state, TOOL, name)
+            .and_then(|name| self.store.read_secret(&name))
+            .map_err(unkept(what))
     }
 
-    fn keep_token(&self, vault: &VaultName, token: &Hidden) -> SeamResult<()> {
-        let name = self.secret_name(vault)?;
+    /// `value` kept under `name` and read back, `what` as a person reads
+    /// it.
+    fn keep(&self, name: &str, what: &str, value: &[u8]) -> SeamResult<()> {
+        let name = SecretName::of(&self.state, TOOL, name).map_err(unkept(what))?;
+        let secret = Secret::new(value.to_vec()).map_err(unkept(what))?;
         fs::create_dir_all(&self.state).map_err(|e| {
             SeamError::unreadable(
                 &Source::host(&self.state),
@@ -238,89 +86,90 @@ impl Local for ThisHost {
                 Some(e.to_string()),
             )
         })?;
-        let secret = Secret::new(token.secret().to_vec()).map_err(unkept(vault))?;
-        keep_secret_and_read_back(&name, &secret, self.store.as_ref()).map_err(unkept(vault))
+        keep_secret_and_read_back(&name, &secret, self.store.as_ref()).map_err(unkept(what))
     }
+}
 
-    fn names_vault(&self, vault: &VaultName) -> SeamResult<bool> {
-        Ok(names(&self.document()?, vault))
-    }
-
-    fn can_name_vault(&self, vault: &VaultName) -> SeamResult<()> {
-        match fs::symlink_metadata(&self.file) {
-            Ok(held) if held.is_symlink() => {
-                return Err(self.unwritable(vault, "is a link, which timber does not write"))
-            }
-            Ok(held) if held.permissions().readonly() => {
-                return Err(self.unwritable(vault, "cannot be written"))
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(self.unreadable(e)),
-        }
-        self.with_entry(vault)?;
-        // A file is made beside it and renamed over it, so its folder is
-        // what must take one.
-        takes_a_file(self.nearest_folder())
-            .map_err(|e| self.unwritable(vault, format!("cannot be written ({e})")))
-    }
-
-    fn name_vault(&self, vault: &VaultName) -> SeamResult<()> {
-        self.can_name_vault(vault)?;
-        let text = self.with_entry(vault)?;
-        let folder = self.file.parent().unwrap_or(Path::new("/"));
-        let write = || -> io::Result<()> {
-            fs::create_dir_all(folder)?;
-            let mut made = tempfile::NamedTempFile::new_in(folder)?;
-            made.write_all(text.as_bytes())?;
-            let mode = match fs::metadata(&self.file) {
-                Ok(held) => held.permissions(),
-                Err(_) => fs::Permissions::from_mode(0o600),
-            };
-            made.as_file().set_permissions(mode)?;
-            made.persist(&self.file).map_err(|e| e.error)?;
-            Ok(())
+impl Local for ThisHost {
+    fn address(&self, installation: &str) -> SeamResult<Option<String>> {
+        let what = the_address(installation);
+        let Some(kept) = self.read(&weir_address(&self.repository, installation), &what)? else {
+            return Ok(None);
         };
-        write().map_err(|e| self.unwritable(vault, format!("cannot be written ({e})")))
+        String::from_utf8(kept.as_bytes().to_vec())
+            .map(Some)
+            .map_err(|_| {
+                SeamError::unreadable(
+                    &Source::new(Seam::Host, "weir's store"),
+                    what,
+                    Some("it is not text".into()),
+                )
+            })
+    }
+
+    fn keep_address(&self, installation: &str, address: &str) -> SeamResult<()> {
+        self.keep(
+            &weir_address(&self.repository, installation),
+            &the_address(installation),
+            address.as_bytes(),
+        )
+    }
+
+    fn holds_sign_in(&self, installation: &str, name: &str) -> SeamResult<bool> {
+        let kept = self.read(
+            &weir_sign_in(&self.repository, installation, name),
+            &the_sign_in(installation, name),
+        )?;
+        Ok(kept.is_some())
+    }
+
+    fn keep_sign_in(&self, installation: &str, name: &str, value: &Hidden) -> SeamResult<()> {
+        self.keep(
+            &weir_sign_in(&self.repository, installation, name),
+            &the_sign_in(installation, name),
+            value.secret(),
+        )
     }
 }
 
+/// A store of secrets in memory, for the tests of what reads one.
 #[cfg(test)]
-fn live() -> VaultName {
-    use timber_seams::{ComponentName, InstallationName, RepositoryName};
-    VaultName::of(
-        &RepositoryName {
-            owner: "acme".into(),
-            name: "shop".into(),
-        },
-        Some(&ComponentName::new("docs")),
-        &InstallationName::new("live"),
-    )
-    .unwrap()
-}
-
-#[cfg(test)]
-mod token {
+pub(crate) mod in_memory {
+    use std::path::Path;
     use std::sync::{Arc, Mutex};
-
-    use tempfile::TempDir;
 
     use super::*;
 
-    /// A store of secrets in memory, which gives back each secret as
-    /// `gives` makes it.
+    /// A store that gives back each secret as `gives` makes it.
     #[derive(Clone)]
-    struct InMemory {
-        kept: Arc<Mutex<Vec<(SecretName, Secret)>>>,
+    pub(crate) struct InMemory {
+        pub kept: Arc<Mutex<Vec<(SecretName, Secret)>>>,
         gives: fn(&Secret) -> Secret,
     }
 
     impl InMemory {
-        fn giving(gives: fn(&Secret) -> Secret) -> InMemory {
+        pub fn new() -> InMemory {
+            InMemory::giving(Secret::clone)
+        }
+
+        pub fn giving(gives: fn(&Secret) -> Secret) -> InMemory {
             InMemory {
                 kept: Arc::default(),
                 gives,
             }
+        }
+
+        /// The host over this store in the scratch folder `root`, for the
+        /// repository `acme/<name>`.
+        pub fn host(&self, root: &Path, name: &str) -> ThisHost {
+            ThisHost::of(
+                Box::new(self.clone()),
+                root.join("state/timber"),
+                RepositoryName {
+                    owner: "acme".into(),
+                    name: name.into(),
+                },
+            )
         }
     }
 
@@ -338,186 +187,92 @@ mod token {
             Ok(found.map(|(_, secret)| (self.gives)(secret)))
         }
     }
+}
 
-    fn host(store: &InMemory, root: &TempDir) -> ThisHost {
-        ThisHost::of(
-            Box::new(store.clone()),
-            root.path().join("state/timber"),
-            root.path().join("config/secretspec/config.toml"),
-        )
-    }
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::in_memory::InMemory;
+    use super::*;
+
+    const LIVE: &str = "docs/live";
+    const ADDRESS: &str = "vault://kv/docs-live";
 
     #[test]
-    fn a_token_is_kept_as_timbers_and_read_back() {
-        let (store, root) = (InMemory::giving(Secret::clone), TempDir::new().unwrap());
-        let host = host(&store, &root);
-        host.keep_token(&live(), &Hidden::new(b"ops_eyJ".to_vec()))
-            .unwrap();
-        assert_eq!(host.holds_token(&live()), Ok(true));
-        assert!(root.path().join("state/timber").is_dir());
+    fn a_sign_in_and_an_address_are_kept_as_timbers_and_read() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let host = store.host(root.path(), "shop");
+        let sign_in = Hidden::new(b"s.token".to_vec());
+        host.keep_sign_in(LIVE, "access_token", &sign_in).unwrap();
+        host.keep_address(LIVE, ADDRESS).unwrap();
+        assert_eq!(host.holds_sign_in(LIVE, "access_token"), Ok(true));
+        assert_eq!(host.holds_sign_in(LIVE, "client_id"), Ok(false));
+        assert_eq!(host.address(LIVE), Ok(Some(ADDRESS.into())));
+        let state = root.path().join("state/timber");
+        assert!(state.is_dir());
         let kept = store.kept.lock().unwrap();
-        let (name, secret) = &kept[0];
-        assert_eq!(
-            (name.tool(), name.name()),
-            (TOOL, live().weir_name().as_str())
-        );
-        assert_eq!(name.folder(), root.path().join("state/timber"));
-        assert_eq!(secret.as_bytes(), b"ops_eyJ");
+        assert_eq!(kept.len(), 2);
+        for (name, _) in kept.iter() {
+            assert_eq!((name.tool(), name.folder()), (TOOL, state.as_path()));
+        }
+        assert_eq!(kept[0].1.as_bytes(), b"s.token");
     }
 
     #[test]
-    fn a_host_that_holds_none_answers_so() {
-        let (store, root) = (InMemory::giving(Secret::clone), TempDir::new().unwrap());
-        assert_eq!(host(&store, &root).holds_token(&live()), Ok(false));
+    fn a_host_that_keeps_none_answers_so() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let host = store.host(root.path(), "shop");
+        assert_eq!(host.holds_sign_in(LIVE, "access_token"), Ok(false));
+        assert_eq!(host.address(LIVE), Ok(None));
         assert!(!root.path().join("state").exists());
     }
 
     #[test]
-    fn a_store_that_gives_back_another_is_unreadable_and_names_no_token() {
+    fn a_store_that_gives_back_another_is_unreadable_and_names_no_value() {
         let another = |_: &Secret| Secret::new(b"another".to_vec()).unwrap();
         let (store, root) = (InMemory::giving(another), TempDir::new().unwrap());
-        let answer = host(&store, &root).keep_token(&live(), &Hidden::new(b"ops_eyJ".to_vec()));
-        let Err(SeamError::Unreadable(u)) = answer else {
-            panic!("answered {answer:?}, not unreadable")
-        };
-        assert!(u.what.contains("acme.shop.docs.live"), "{}", u.what);
-        assert!(!u.said.expect("weir's words").contains("ops_eyJ"));
-    }
-}
-
-#[cfg(test)]
-mod file {
-    use tempfile::TempDir;
-
-    use super::*;
-
-    const LINE: &str = "\"acme.shop.docs.live\" = \"onepassword+token://acme.shop.docs.live\"";
-
-    /// A host whose file is in `root`, holding `text` where one is given.
-    fn host(root: &TempDir, text: Option<&str>) -> (ThisHost, PathBuf) {
-        let at = root.path().join("config").join(FILE);
-        if let Some(text) = text {
-            fs::create_dir_all(at.parent().unwrap()).unwrap();
-            fs::write(&at, text).unwrap();
-        }
-        let host = ThisHost::of(Box::new(OwnStore), root.path().join("state"), at.clone());
-        (host, at)
-    }
-
-    fn refused_said(answer: SeamResult<()>) -> String {
-        match answer {
-            Err(SeamError::Refused(r)) => r.said.expect("the words"),
-            other => panic!("answered {other:?}, not refused"),
-        }
-    }
-
-    #[test]
-    fn an_entry_is_added_and_every_other_byte_kept() {
-        let root = TempDir::new().unwrap();
-        let before = "# mine\n[defaults]\nprovider = 'employee'  # the given one\n\n[defaults.providers]\n# work\nemployee = \"onepassword://Employee\"\n\n[audit]\nenabled = true\n";
-        let (host, at) = host(&root, Some(before));
-        fs::set_permissions(&at, fs::Permissions::from_mode(0o640)).unwrap();
-        assert_eq!(host.names_vault(&live()), Ok(false));
-        host.name_vault(&live()).unwrap();
-        let after = fs::read_to_string(&at).unwrap();
-        assert_eq!(
-            after,
-            before.replace("Employee\"\n", &format!("Employee\"\n{LINE}\n"))
-        );
-        assert_eq!(host.names_vault(&live()), Ok(true));
-        let mode = fs::metadata(&at).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o640);
-        let beside = fs::read_dir(at.parent().unwrap()).unwrap().count();
-        assert_eq!(beside, 1, "a file of the write's was left");
-    }
-
-    #[test]
-    fn a_host_with_no_file_gets_one_of_that_entry() {
-        let root = TempDir::new().unwrap();
-        let (host, at) = host(&root, None);
-        assert_eq!(host.names_vault(&live()), Ok(false));
-        host.can_name_vault(&live()).unwrap();
-        assert!(!root.path().join("config").exists(), "the check wrote");
-        host.name_vault(&live()).unwrap();
-        assert_eq!(
-            fs::read_to_string(&at).unwrap(),
-            format!("[defaults.providers]\n{LINE}\n")
-        );
-    }
-
-    #[test]
-    fn an_entry_of_another_address_is_set_to_the_vaults() {
-        let root = TempDir::new().unwrap();
-        let (host, at) = host(
-            &root,
-            Some("[defaults.providers]\n\"acme.shop.docs.live\" = \"keyring://\" # old\nb = \"env://\"\n"),
-        );
-        assert_eq!(host.names_vault(&live()), Ok(false));
-        host.name_vault(&live()).unwrap();
-        assert_eq!(
-            fs::read_to_string(&at).unwrap(),
-            format!("[defaults.providers]\n{LINE} # old\nb = \"env://\"\n")
-        );
-        let table = "[defaults.providers.\"acme.shop.docs.live\"]\nuri = \"onepassword+token://acme.shop.docs.live\"\n";
-        fs::write(&at, table).unwrap();
-        assert_eq!(host.names_vault(&live()), Ok(true));
-    }
-
-    #[test]
-    fn a_link_is_refused_with_the_line_and_left() {
-        let root = TempDir::new().unwrap();
-        let (host, at) = host(&root, Some("# made by Nix\n"));
-        let made = root.path().join("nix.toml");
-        fs::rename(&at, &made).unwrap();
-        std::os::unix::fs::symlink(&made, &at).unwrap();
-        for answer in [host.can_name_vault(&live()), host.name_vault(&live())] {
-            let said = refused_said(answer);
-            assert!(said.contains(at.to_str().unwrap()), "{said}");
-            assert!(said.lines().any(|l| l == LINE), "{said}");
-        }
-        assert!(fs::symlink_metadata(&at).unwrap().is_symlink());
-        assert_eq!(fs::read_to_string(&made).unwrap(), "# made by Nix\n");
-        fs::write(&made, format!("[defaults.providers]\n{LINE}\n")).unwrap();
-        assert_eq!(host.names_vault(&live()), Ok(true));
-    }
-
-    #[test]
-    fn a_file_that_cannot_be_written_is_refused_with_the_line() {
-        let root = TempDir::new().unwrap();
-        let (host, at) = host(&root, Some("# mine\n"));
-        fs::set_permissions(&at, fs::Permissions::from_mode(0o444)).unwrap();
-        let said = refused_said(host.name_vault(&live()));
-        assert!(said.lines().any(|l| l == LINE), "{said}");
-        assert_eq!(fs::read_to_string(&at).unwrap(), "# mine\n");
-    }
-
-    #[test]
-    fn a_file_that_is_not_toml_is_unreadable_and_left() {
-        let root = TempDir::new().unwrap();
-        let (host, at) = host(&root, Some("[defaults\n"));
+        let host = store.host(root.path(), "shop");
+        let sign_in = Hidden::new(b"s.token".to_vec());
         for answer in [
-            host.names_vault(&live()).map(drop),
-            host.can_name_vault(&live()),
-            host.name_vault(&live()),
+            host.keep_sign_in(LIVE, "access_token", &sign_in),
+            host.keep_address(LIVE, ADDRESS),
         ] {
             let Err(SeamError::Unreadable(u)) = answer else {
                 panic!("answered {answer:?}, not unreadable")
             };
-            assert_eq!(u.source, Source::host(&at));
+            assert!(u.what.contains(LIVE), "{}", u.what);
+            assert!(!u.said.expect("weir's words").contains("s.token"));
         }
-        assert_eq!(fs::read_to_string(&at).unwrap(), "[defaults\n");
     }
 
     #[test]
-    fn it_lies_in_the_xdg_folder_or_the_homes() {
-        let home = Some(Path::new("/home/a"));
-        let at = |xdg: Option<&str>| super::file(xdg.map(OsStr::new), home).unwrap();
-        assert_eq!(at(Some("/x")), Path::new("/x/secretspec/config.toml"));
-        for unset in [None, Some(""), Some("relative")] {
-            assert_eq!(
-                at(unset),
-                Path::new("/home/a/.config/secretspec/config.toml")
-            );
-        }
+    fn two_repositories_are_apart() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let (shop, blog) = (
+            store.host(root.path(), "shop"),
+            store.host(root.path(), "blog"),
+        );
+        shop.keep_address(LIVE, ADDRESS).unwrap();
+        shop.keep_sign_in(LIVE, "access_token", &Hidden::new(b"s".to_vec()))
+            .unwrap();
+        assert_eq!(blog.address(LIVE), Ok(None));
+        assert_eq!(blog.holds_sign_in(LIVE, "access_token"), Ok(false));
+        blog.keep_address(LIVE, "vault://kv/blog").unwrap();
+        assert_eq!(shop.address(LIVE), Ok(Some(ADDRESS.into())));
+    }
+
+    #[test]
+    fn a_sign_in_that_weirs_store_does_not_take_is_unreadable_in_its_words() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let long = Hidden::new(vec![b'a'; 2049]);
+        let answer = store
+            .host(root.path(), "shop")
+            .keep_sign_in(LIVE, "access_token", &long);
+        let Err(SeamError::Unreadable(u)) = answer else {
+            panic!("answered {answer:?}, not unreadable")
+        };
+        assert!(u.said.expect("weir's words").contains("2048"));
+        assert!(store.kept.lock().unwrap().is_empty());
     }
 }

@@ -1,7 +1,7 @@
 //! The setup's reads and writes of GitHub, through `gh` and the
 //! operator's own sign-in to it. A place is GitHub's `environment`: <!-- boom: allow environment -->
-//! timber's own word for what it holds is the installation, whose name it
-//! has (each-installation-in-github-actions-has-a-github-environment-of-its-own). <!-- boom: allow environment -->
+//! timber's own word for what it holds is the installation, whose component
+//! and name its name joins (each-installation-in-github-actions-has-a-github-environment-of-its-own). <!-- boom: allow environment -->
 //!
 //! Every run names the repository and `github.com`, and sees neither
 //! `GH_REPO` nor `GH_HOST` of the shell, so nothing there moves it. Reads
@@ -18,7 +18,7 @@ use std::ffi::OsStr;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use timber_seams::{InstallationName, RepositoryName, Seam, SeamResult, Source};
+use timber_seams::{RepositoryName, Seam, SeamResult, Source};
 
 use super::{refused, Forge, Hidden, Holding, Pattern, Place, Rule, MARK_VARIABLE};
 use crate::profiles::run::{EnvSet, Ran, Tool};
@@ -427,43 +427,46 @@ impl Forge for GitHub {
     }
 }
 
-/// Whether `place` has the name of the installation `name`, whose case
-/// GitHub ignores.
-pub fn is_named(place: &Place, name: &InstallationName) -> bool {
-    place.name.to_lowercase() == name.as_str().to_lowercase()
+/// Whether `place` has the name `joined`, whose case GitHub ignores.
+fn is_named(place: &Place, joined: &str) -> bool {
+    place.name.to_lowercase() == joined.to_lowercase()
 }
 
-/// The place of `places` that has the installation `name`'s name and the
-/// setup's mark, none where none has the name; refused naming it, as
-/// GitHub holds it, where it has no mark, since a person or another tool
-/// made it (timbers-setup-changes-only-the-github-environments-it-marked). <!-- boom: allow environment -->
-pub fn own<'p>(places: &'p [Place], name: &InstallationName) -> SeamResult<Option<&'p Place>> {
-    match places.iter().find(|place| is_named(place, name)) {
-        Some(place) if place.mark().is_none() => Err(refused(
-            &source(),
-            format!(
-                "GitHub holds {}, which timber's setup did not make: it has no variable {MARK_VARIABLE}. Delete it, or set that variable on it to give it to timber",
-                place.name
-            ),
-        )),
-        found => Ok(found),
-    }
+/// The place of `places` that is the installation `mark`'s own, by its
+/// joined name `joined` and its mark; none where none has the name.
+/// Refused naming it, as GitHub holds it, where it has no mark, since a
+/// person or another tool made it
+/// (timbers-setup-changes-only-the-github-environments-it-marked), <!-- boom: allow environment -->
+/// and where its mark is another installation's, whose sign-in it holds.
+pub fn own<'p>(places: &'p [Place], joined: &str, mark: &str) -> SeamResult<Option<&'p Place>> {
+    let Some(place) = places.iter().find(|place| is_named(place, joined)) else {
+        return Ok(None);
+    };
+    let name = &place.name;
+    let said = match place.mark() {
+        Some(held) if held == mark => return Ok(Some(place)),
+        Some(held) => format!(
+            "GitHub holds {name}, which timber made for {held} and could not remove: delete it, and run timber init again"
+        ),
+        None => format!(
+            "GitHub holds {name}, which timber's setup did not make: it has no variable {MARK_VARIABLE}. Delete it once nothing uses it, and run timber init again"
+        ),
+    };
+    Err(refused(&source(), said))
 }
 
 /// Each marked place of `places` that no installation needs: `needed` has
-/// each installation that `github-actions` runs, by its mark and its name.
-/// One that has the name of such an installation is its own, whatever
-/// installation its mark names, and is marked again, never removed.
-pub fn unneeded<'p>(places: &'p [Place], needed: &[(String, InstallationName)]) -> Vec<&'p Place> {
+/// each installation that `github-actions` runs, by its mark and its
+/// joined name, and a place is needed where both are one installation's.
+pub fn unneeded<'p>(places: &'p [Place], needed: &[(String, String)]) -> Vec<&'p Place> {
+    let is_needed = |place: &Place, held: &str| {
+        needed
+            .iter()
+            .any(|(mark, joined)| mark == held && is_named(place, joined))
+    };
     places
         .iter()
-        .filter(|place| {
-            place.mark().is_some_and(|mark| {
-                !needed
-                    .iter()
-                    .any(|(needs, name)| needs == mark || is_named(place, name))
-            })
-        })
+        .filter(|place| place.mark().is_some_and(|mark| !is_needed(place, mark)))
         .collect()
 }
 
@@ -578,20 +581,20 @@ mod reads {
     }
 
     #[test]
-    fn a_marked_one_answers_its_installation_and_its_vault() {
+    fn a_marked_one_answers_its_installation_and_its_address() {
         let _gh = answering(vec![
             (LIST, listing(vec![json!([{ "name": "live" }])])),
             (
                 LIVE,
                 json!([
                     { "variables": [{ "name": "TIMBER_INSTALLATION", "value": "site/live" }] },
-                    { "variables": [{ "name": "SECRETSPEC_PROVIDER", "value": "onepassword+token://v" }] },
+                    { "variables": [{ "name": "SECRETSPEC_PROVIDER", "value": "vault://kv/site-live" }] },
                 ]),
             ),
         ]);
         let places = shop().places().unwrap();
         assert_eq!(places[0].mark(), Some("site/live"));
-        assert_eq!(places[0].address(), Some("onepassword+token://v"));
+        assert_eq!(places[0].address(), Some("vault://kv/site-live"));
     }
 
     #[test]
@@ -762,7 +765,7 @@ mod writes {
                 .set_place_variable(&live, "TIMBER_INSTALLATION", "site/live")
                 .unwrap();
             github
-                .set_place_variable(&live, "SECRETSPEC_PROVIDER", "onepassword+token://v")
+                .set_place_variable(&live, "SECRETSPEC_PROVIDER", "vault://kv/site-live")
                 .unwrap();
             github.make_variable("TIMBER_DRIVE", "d1").unwrap();
         });
@@ -775,9 +778,7 @@ mod writes {
                 ),
                 (
                     at("POST", "live/variables"),
-                    Some(
-                        json!({ "name": "SECRETSPEC_PROVIDER", "value": "onepassword+token://v" })
-                    )
+                    Some(json!({ "name": "SECRETSPEC_PROVIDER", "value": "vault://kv/site-live" }))
                 ),
                 (
                     vec!["POST".into(), "repos/Acme/shop/actions/variables".into()],
@@ -854,11 +855,11 @@ mod writes {
     }
 
     #[test]
-    fn the_token_is_on_ghs_stdin_and_in_no_argument() {
+    fn the_sign_in_is_on_ghs_stdin_and_in_no_argument() {
         let gh = StandIn::quiet(GH);
-        let token = Hidden::new(b"ops_eyJzaWdu".to_vec());
+        let sign_in = Hidden::new(b"s.the_sign_in".to_vec());
         shop()
-            .put_secret(&place("live", &[]), "OP_SERVICE_ACCOUNT_TOKEN", &token)
+            .put_secret(&place("live", &[]), "TIMBER_SIGN_IN_ACCESS_TOKEN", &sign_in)
             .unwrap();
         let call = gh.calls().remove(0);
         assert_eq!(
@@ -866,18 +867,18 @@ mod writes {
             [
                 "secret",
                 "set",
-                "OP_SERVICE_ACCOUNT_TOKEN",
+                "TIMBER_SIGN_IN_ACCESS_TOKEN",
                 "--env",
                 "live",
                 "--repo",
                 "github.com/Acme/shop"
             ]
         );
-        assert_eq!(call.input.as_deref(), Some(&b"ops_eyJzaWdu"[..]));
+        assert_eq!(call.input.as_deref(), Some(&b"s.the_sign_in"[..]));
         assert!(call
             .env
             .iter()
-            .all(|(_, value)| !value.to_string_lossy().contains("ops_eyJzaWdu")));
+            .all(|(_, value)| !value.to_string_lossy().contains("s.the_sign_in")));
     }
 
     #[test]
@@ -894,10 +895,16 @@ mod marked {
     use super::fixtures::place;
     use super::*;
 
-    fn needed(marks: &[(&str, &str)]) -> Vec<(String, InstallationName)> {
+    /// The place `name` marked as `mark`'s.
+    fn marked(name: &str, mark: &str) -> Place {
+        place(name, &[(MARK_VARIABLE, mark)])
+    }
+
+    /// Each installation of `marks`, `<component>/<installation>`.
+    fn needed(marks: &[&str]) -> Vec<(String, String)> {
         marks
             .iter()
-            .map(|(mark, name)| (mark.to_string(), InstallationName::new(*name)))
+            .map(|mark| (mark.to_string(), mark.replace('/', "-")))
             .collect()
     }
 
@@ -905,13 +912,18 @@ mod marked {
         places.into_iter().map(|p| p.name.as_str()).collect()
     }
 
+    fn refused_said(answer: SeamResult<Option<&Place>>) -> String {
+        match answer {
+            Err(SeamError::Refused(r)) => r.said.expect("the words"),
+            other => panic!("answered {other:?}, not refused"),
+        }
+    }
+
     #[test]
     fn an_unmarked_one_of_the_name_is_refused_as_github_holds_it() {
-        let places = [place("Live", &[])];
-        let Err(SeamError::Refused(r)) = own(&places, &InstallationName::new("live")) else {
-            panic!("an unmarked one was the installation's own")
-        };
-        assert!(r.said.unwrap().contains("GitHub holds Live,"));
+        let places = [place("Site-Live", &[])];
+        let said = refused_said(own(&places, "site-live", "site/live"));
+        assert!(said.contains("GitHub holds Site-Live,"), "{said}");
         assert!(unneeded(&places, &[]).is_empty());
     }
 
@@ -921,33 +933,38 @@ mod marked {
             place("sluice", &[("OTHER", "1")]),
             place("github-pages", &[]),
         ];
-        assert_eq!(own(&places, &InstallationName::new("live")), Ok(None));
-        assert!(unneeded(&places, &needed(&[("site/live", "live")])).is_empty());
+        assert_eq!(own(&places, "site-live", "site/live"), Ok(None));
+        assert!(unneeded(&places, &needed(&["site/live"])).is_empty());
     }
 
     #[test]
     fn one_whose_installation_is_gone_is_unneeded() {
         let places = [
-            place("live", &[(MARK_VARIABLE, "site/live")]),
-            place("preview", &[(MARK_VARIABLE, "site/preview")]),
+            marked("Site-live", "site/live"),
+            marked("site-preview", "site/preview"),
         ];
-        let needed = needed(&[("site/live", "live")]);
-        assert_eq!(names(unneeded(&places, &needed)), ["preview"]);
-        assert_eq!(
-            own(&places, &InstallationName::new("LIVE")),
-            Ok(Some(&places[0]))
-        );
+        let needed = needed(&["site/live"]);
+        assert_eq!(names(unneeded(&places, &needed)), ["site-preview"]);
+        assert_eq!(own(&places, "site-live", "site/live"), Ok(Some(&places[0])));
+    }
+
+    #[test]
+    fn one_whose_name_another_installation_takes_over_is_unneeded() {
+        let places = [marked("a-b-c", "a/b-c")];
+        assert_eq!(names(unneeded(&places, &needed(&["a-b/c"]))), ["a-b-c"]);
+        let said = refused_said(own(&places, "a-b-c", "a-b/c"));
+        assert!(said.contains("a-b-c") && said.contains("a/b-c"), "{said}");
+    }
+
+    #[test]
+    fn one_of_an_older_name_is_unneeded_though_its_mark_is_an_installations() {
+        let places = [marked("live", "site/live")];
+        assert_eq!(names(unneeded(&places, &needed(&["site/live"]))), ["live"]);
     }
 
     #[test]
     fn one_whose_installation_a_kind_now_runs_is_unneeded() {
-        let places = [place("live", &[(MARK_VARIABLE, "site/live")])];
-        assert_eq!(names(unneeded(&places, &[])), ["live"]);
-    }
-
-    #[test]
-    fn one_marked_for_another_of_the_same_name_is_the_new_ones() {
-        let places = [place("live", &[(MARK_VARIABLE, "site/live")])];
-        assert!(unneeded(&places, &needed(&[("api/live", "live")])).is_empty());
+        let places = [marked("site-live", "site/live")];
+        assert_eq!(names(unneeded(&places, &[])), ["site-live"]);
     }
 }
