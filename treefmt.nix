@@ -36,6 +36,12 @@
     "LICENSE-APACHE"
     # Empty markers that keep OpenSpec's directories in the tree.
     "*.gitkeep"
+    # The pool's two workflows, kept as `sluice init actions` writes them:
+    # yamlfmt moves the two comments that open and close the room for the
+    # repository's own steps to another indentation, and sluice then reads
+    # the workflow as one it does not write. actionlint still reads them.
+    ".github/workflows/sluice.yml"
+    ".github/workflows/sluice-pr.yml"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"
