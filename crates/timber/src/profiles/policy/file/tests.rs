@@ -3679,3 +3679,57 @@ fn stated_in_reads_a_symbolic_link_by_its_text() {
         other => panic!("answered {other:?}, not unreadable"),
     }
 }
+
+/// The policy file `text` in a working tree, its parts each answered.
+fn read_in(text: &str) -> InCheckout {
+    let tree = working_tree(&[(POLICY_FILE, text.as_bytes())]);
+    PolicyFile::new("/nowhere").read_in(tree.path()).unwrap()
+}
+
+const PATTERN: &str = "[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n";
+
+#[test]
+fn read_in_answers_the_patterns_and_the_signers_in_the_files_order() {
+    let read = read_in(&format!(
+        "{PATTERN}[signers.zoe]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"verdict\"]\n\n\
+         [signers.amy]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n"
+    ));
+    let patterns = read.patterns.unwrap();
+    assert_eq!(patterns.len(), 1, "{patterns:?}");
+    assert_eq!(patterns[0].branches.prefix(), "bolt");
+    let signers = read.signers.unwrap();
+    let named: Vec<&str> = signers.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(named, ["zoe", "amy"]);
+    assert_eq!(signers[0].kinds, [ClaimKind::Verdict]);
+}
+
+/// The claims of acceptance name signers, so they are unreadable in the
+/// signer's words even where the file requires none, and the file is
+/// refused; the declarations, the installations, the patterns and the
+/// action stand.
+#[test]
+fn read_in_a_signer_that_cannot_be_read_hides_no_other_part() {
+    let read = read_in(&format!(
+        "{PATTERN}[signers.laptop]\nkinds = [\"verdict\"]\n\n\
+         [installations.live]\nchannel = \"stable\"\n"
+    ));
+    let not = read.signers.unwrap_err();
+    assert!(not.to_string().contains("[signers.laptop]"), "{not}");
+    assert_eq!(read.stated.acceptance, Err(not.clone()));
+    assert_eq!(read.stated.channels, [Err(not)]);
+    assert_eq!(read.patterns.unwrap().len(), 1);
+    assert_eq!(read.stated.installations.unwrap().len(), 1);
+    assert_eq!(read.stated.action, Ok(None));
+    read.stated.declarations.unwrap();
+}
+
+#[test]
+fn read_in_a_pattern_that_cannot_be_read_hides_no_signer() {
+    let read = read_in(&format!(
+        "[channels.\"alpha/*\"]\nbranches = \"bolt\"\n\n\
+         [signers.amy]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n"
+    ));
+    let not = read.patterns.unwrap_err();
+    assert!(not.to_string().contains("alpha/*"), "{not}");
+    assert_eq!(read.signers.unwrap().len(), 1);
+}

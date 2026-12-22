@@ -1,0 +1,274 @@
+//! `.config/sluice.toml` as `timber check` reads it: by sluice's own
+//! reader, taken whole at one revision of sluice, so timber keeps no
+//! reading of that file (a-rule-two-tools-apply-has-one-owner). This is
+//! the one file of timber that names sluice's crates, and it turns the
+//! policy into the few parts the rules of a release rest on: main's gate,
+//! each bolt's, and the workflow each pool signs as.
+
+use std::path::Path;
+
+use sluice_core::policy::{Policy, Pool, Rules};
+use sluice_seams::Setting;
+use timber_seams::{Seam, SeamError, SeamResult, Source};
+
+use crate::profiles::policy::file::in_working_tree;
+
+/// Where sluice's policy lies in a repository.
+pub const SLUICE_FILE: &str = sluice_core::policy::POLICY_PATH;
+
+/// The revision of sluice whose reader this is, as Cargo.lock names it. A
+/// refusal names it, since a newer sluice may know a key that this one
+/// refuses.
+pub const SLUICE_REVISION: &str = "9804b334d12d52f03af71b92ecd9860b799c2f42";
+
+/// The branch whose gate each output's task stands in.
+const MAIN: &str = "main";
+
+/// What the pattern of a bolt's `[branches]` table begins with.
+const BOLT: &str = "bolt/";
+
+/// The kind of signer that is a workflow of the repository.
+const GITHUB: &str = "github";
+
+/// The ref a pool's workflow runs at where its signer names none, as
+/// sluice reads it.
+const MAIN_REF: &str = "refs/heads/main";
+
+/// What the rules of a release read of sluice's policy: the gate sluice
+/// gives main, none where no table gives it one, each table whose pattern
+/// begins `bolt/`, in the file's order, and each pool that signs as a
+/// workflow.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Gates {
+    pub main: Option<Gate>,
+    pub bolts: Vec<Gate>,
+    pub pools: Vec<PoolWorkflow>,
+}
+
+/// The gate of one `[branches]` table: its pattern, and the checks it
+/// requires as written, a task by its name or a `#tag`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gate {
+    pub pattern: String,
+    pub require: Vec<String>,
+}
+
+impl Gate {
+    fn of(pattern: &str, rules: &Rules) -> Gate {
+        Gate {
+            pattern: pattern.to_string(),
+            require: rules.require.clone(),
+        }
+    }
+
+    /// The table's header, as the file writes it.
+    pub fn table(&self) -> String {
+        let bare = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+        if !self.pattern.is_empty() && self.pattern.chars().all(bare) {
+            format!("[branches.{}]", self.pattern)
+        } else {
+            format!("[branches.{:?}]", self.pattern)
+        }
+    }
+}
+
+/// The workflow a pool's jobs sign as: its path in the repository and the
+/// ref it runs at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolWorkflow {
+    pub pool: String,
+    pub workflow: String,
+    pub at: String,
+}
+
+/// sluice's policy in the working tree whose root is `checkout`; none
+/// where it holds no `.config/sluice.toml`, a repository with no merge
+/// queue.
+pub fn read_in(checkout: &Path) -> SeamResult<Option<Gates>> {
+    let Some(bytes) = in_working_tree(&source(), checkout, SLUICE_FILE)? else {
+        return Ok(None);
+    };
+    let text = String::from_utf8(bytes).map_err(|e| unreadable(&e.to_string()))?;
+    read(&text).map(Some)
+}
+
+/// `text`, sluice's policy, read by sluice's reader; unreadable naming the
+/// file in sluice's words, with the revision of sluice, where it refuses
+/// the file.
+pub fn read(text: &str) -> SeamResult<Gates> {
+    let said = |e: anyhow::Error| unreadable(&format!("{e:#}"));
+    let policy = Policy::parse(text).map_err(said)?;
+    // sluice's choice of main's table first, which refuses a tie, and then
+    // the pattern of the table it chose.
+    let main = match policy.rules_for(MAIN).map_err(said)? {
+        None => None,
+        Some(rules) => policy
+            .table_for(MAIN)
+            .map_err(said)?
+            .map(|at| Gate::of(&policy.branches[at].0, rules)),
+    };
+    let bolts = policy
+        .branches
+        .iter()
+        .filter(|(pattern, _)| pattern.starts_with(BOLT))
+        .map(|(pattern, rules)| Gate::of(pattern, rules))
+        .collect();
+    let pools = policy
+        .pools
+        .iter()
+        .filter_map(|pool| workflow_of(&policy, pool))
+        .collect();
+    Ok(Gates { main, bolts, pools })
+}
+
+/// The workflow `pool`'s jobs sign as, where its signer is one.
+fn workflow_of(policy: &Policy, pool: &Pool) -> Option<PoolWorkflow> {
+    let (kind, Setting::Tables(tables)) = &policy.signers.get(&pool.signer)?.identity else {
+        return None;
+    };
+    let table = tables.first().filter(|_| kind == GITHUB)?;
+    let text = |key: &str| match table.get(key) {
+        Some(Setting::Text(text)) => Some(text.clone()),
+        _ => None,
+    };
+    Some(PoolWorkflow {
+        pool: pool.name.clone(),
+        workflow: text("workflow")?,
+        at: text("ref").unwrap_or_else(|| MAIN_REF.to_string()),
+    })
+}
+
+fn source() -> Source {
+    Source::new(Seam::Host, "checkout")
+}
+
+fn unreadable(said: &str) -> SeamError {
+    SeamError::unreadable(
+        &source(),
+        SLUICE_FILE,
+        Some(format!(
+            "{}\nread as sluice reads it at {SLUICE_REVISION}, the revision this timber holds",
+            said.trim_end()
+        )),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const POOLED: &str = r##"
+[tests]
+runner = "moon"
+
+[systems]
+linux-x64 = { os = "linux", arch = "x86_64" }
+
+[signers.forge]
+github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
+
+[pools.forge]
+github = { workflow = ".github/workflows/sluice.yml" }
+signer = "forge"
+runners = { linux-x64 = "ubuntu-24.04" }
+
+[branches."bolt/*"]
+required = ["#check-static"]
+
+[branches."teamless/deneb"]
+required = ["#check-static"]
+
+[branches.main]
+required = ["#check-static", "web:dist"]
+"##;
+
+    fn gate(pattern: &str, require: &[&str]) -> Gate {
+        Gate {
+            pattern: pattern.into(),
+            require: require.iter().map(|r| r.to_string()).collect(),
+        }
+    }
+
+    // Requirement: timber check reads sluice's policy as sluice reads it
+
+    #[test]
+    fn the_gates_of_main_and_of_the_bolts_and_the_pools_workflow_are_read() {
+        let gates = read(POOLED).unwrap();
+        assert_eq!(
+            gates,
+            Gates {
+                main: Some(gate("main", &["#check-static", "web:dist"])),
+                bolts: vec![gate("bolt/*", &["#check-static"])],
+                pools: vec![PoolWorkflow {
+                    pool: "forge".into(),
+                    workflow: ".github/workflows/sluice.yml".into(),
+                    at: "refs/heads/main".into(),
+                }],
+            }
+        );
+        assert_eq!(gates.main.unwrap().table(), "[branches.main]");
+        assert_eq!(gates.bolts[0].table(), "[branches.\"bolt/*\"]");
+    }
+
+    #[test]
+    fn a_pool_whose_signer_names_no_ref_signs_at_main() {
+        let gates = read(&POOLED.replace(", ref = \"refs/heads/main\"", "")).unwrap();
+        assert_eq!(gates.pools[0].at, "refs/heads/main");
+    }
+
+    #[test]
+    fn the_gate_of_main_is_the_one_sluice_gives_it() {
+        let gates = read("[branches.\"*\"]\nrequired = [\"web:dist\"]\n").unwrap();
+        assert_eq!(gates.main, Some(gate("*", &["web:dist"])));
+        assert_eq!(gates.bolts, []);
+    }
+
+    #[test]
+    fn a_policy_with_no_table_for_main_gives_main_no_gate() {
+        let gates = read("[branches.\"bolt/*\"]\nrequired = [\"web:dist\"]\n").unwrap();
+        assert_eq!(gates.main, None);
+        assert_eq!(gates.bolts, [gate("bolt/*", &["web:dist"])]);
+        assert_eq!(gates.pools, []);
+    }
+
+    #[test]
+    fn a_key_the_reader_does_not_know_is_unreadable_in_sluices_words() {
+        let Err(SeamError::Unreadable(u)) = read(&format!("{POOLED}\n[mystery]\nkey = 1\n")) else {
+            panic!("a table sluice does not know is not unreadable")
+        };
+        assert_eq!(u.what, SLUICE_FILE);
+        let said = u.said.unwrap();
+        for named in ["mystery", "sluice", SLUICE_REVISION] {
+            assert!(said.contains(named), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_checkout_with_no_policy_of_sluices_reads_as_none() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert_eq!(read_in(dir.path()), Ok(None));
+        std::fs::create_dir(dir.path().join(".config")).unwrap();
+        std::fs::write(dir.path().join(SLUICE_FILE), POOLED).unwrap();
+        assert_eq!(read_in(dir.path()), read(POOLED).map(Some));
+    }
+
+    /// Cargo.lock holds each crate of sluice's at the revision a refusal
+    /// names, and no other.
+    #[test]
+    fn the_revision_named_is_the_one_the_build_takes() {
+        let lock: toml::Table = toml::from_str(include_str!("../../../../../Cargo.lock")).unwrap();
+        let mut held = Vec::new();
+        for package in lock["package"].as_array().unwrap() {
+            let name = package["name"].as_str().unwrap();
+            if name.starts_with("sluice-") {
+                let source = package["source"].as_str().unwrap();
+                assert!(
+                    source.ends_with(&format!("#{SLUICE_REVISION}")),
+                    "{name}: {source}"
+                );
+                held.push(name);
+            }
+        }
+        assert_eq!(held, ["sluice-core", "sluice-seams", "sluice-setup"]);
+    }
+}

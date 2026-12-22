@@ -16,6 +16,10 @@
 //! is absent, since a check that a gate requires fails what it cannot
 //! judge (a-gate-check-fails-what-it-cannot-read).
 
+// The rules that read it are judged in a later commit.
+#[allow(dead_code)]
+mod gates;
+
 use std::io::{self, Write};
 use std::path::Path;
 
