@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 317,
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "head": "c46fbbefe2c1f8f7bacaeda109909516f9d5214b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T22:56:26Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 38,
+  "state": "landed",
+  "tested": {
+    "combination": "a4fbd6136857e788b55bbf583f9e1ba53ddb5d8d",
+    "on": "0ac62cd9f8298828fc04afcf9bd9d88b662e2b93",
+    "submissions": [
+      317
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ac63423cb878cc2a40a6b502288c015f40aee3a8",
+  "under_test_ms": 741000,
+  "span": "00-362ba91b7d8e2c313c208114b943caa3-b81ff07bc27816ec-01"
+}

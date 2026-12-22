@@ -1,0 +1,46 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 212,
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "head": "77c9c2a480bde9af9a8dbd781823754d876e276c",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T12:19:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 19,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/core/verify.rs",
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-core/src/apply.rs",
+      "crates/timber-core/src/check.rs",
+      "crates/timber-core/src/follow.rs",
+      "crates/timber-core/src/promotion.rs",
+      "crates/timber-core/tests/core/check.rs",
+      "crates/timber/src/profiles/drive_store/drive/open.rs",
+      "crates/timber/src/profiles/target/adapter/alchemy.rs",
+      "crates/timber/src/profiles/target/adapter/mod.rs",
+      "crates/timber/src/profiles/target/adapter/tests.rs",
+      "crates/timber/src/profiles/target/github_release/mod.rs",
+      "crates/timber/src/profiles/target/github_release/tests.rs",
+      "crates/timber/src/profiles/target/mod.rs",
+      "crates/timber/src/profiles/target/nix_cache/mod.rs",
+      "crates/timber/src/profiles/target/nix_cache/tests.rs",
+      "crates/timber/tests/end_to_end/live/cachix.rs",
+      "crates/timber/tests/end_to_end/live/github_release.rs",
+      "crates/timber/tests/end_to_end/nix_cache.rs"
+    ],
+    "with": []
+  },
+  "span": "00-270326917daa3865bd7ff3734d86b5ae-3dd53f51c783b0fa-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-18T12:19:42Z"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 129,
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "head": "6abe53ff3a8c750a0ccfb9bc729df31cbecfd1bf",
+  "from": {
+    "agent": "fix/timber-publishes-to-the-registry-sign-in-names--registry-decision-stays-in-its-design",
+    "worktree": "fix/timber-publishes-to-the-registry-sign-in-names--registry-decision-stays-in-its-design",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-publishes-to-the-registry-sign-in-names--registry-decision-stays-in-its-design",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T18:58:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "73e1e5a194e241abdbf0f4236209c44c125ed510",
+    "on": "753b8e0006e63596269e6b0d2593835ea49fe37b",
+    "submissions": [
+      129
+    ]
+  },
+  "result": "passed",
+  "landed_as": "94471d9ecaa78d1be77e2f3cd84a22c1dd4c2fa0",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 143000,
+  "span": "00-d868f23d66d5fd51314020f3713e4925-de447e35ded58744-01"
+}

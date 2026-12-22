@@ -1,0 +1,41 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 185,
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "head": "dea86775b66bbac7b174b6995e0af840fd888a5c",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-18T04:28:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 12,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/core/verify.rs",
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-core/src/apply.rs",
+      "crates/timber-core/src/check.rs",
+      "crates/timber-core/src/follow.rs",
+      "crates/timber-core/src/promotion.rs",
+      "crates/timber-core/tests/core/check.rs",
+      "crates/timber/src/profiles/target/adapter/alchemy.rs",
+      "crates/timber/src/profiles/target/adapter/mod.rs",
+      "crates/timber/src/profiles/target/adapter/tests.rs",
+      "crates/timber/src/profiles/target/github_release/mod.rs",
+      "crates/timber/src/profiles/target/github_release/tests.rs",
+      "crates/timber/src/profiles/target/mod.rs",
+      "crates/timber/tests/end_to_end/live/github_release.rs"
+    ],
+    "with": []
+  },
+  "span": "00-f4d0dc0f8d78ab5da6b2ad49d3cab682-b2d473b83005a0b7-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-18T04:28:35Z"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 142,
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "head": "627d655daa63f58127ac5f47469b809e339b3bf1",
+  "from": {
+    "agent": "fix/timber-publishes-to-the-registry-sign-in-names-1",
+    "worktree": "fix/timber-publishes-to-the-registry-sign-in-names-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-publishes-to-the-registry-sign-in-names-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T19:56:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2a1332d03a71cf84a576e59d91462a360f2cdfb7",
+    "on": "94471d9ecaa78d1be77e2f3cd84a22c1dd4c2fa0",
+    "submissions": [
+      142
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e52fef50d17e6ae21c48ca5302f073c16a5a3424",
+  "drive": "local",
+  "under_test_ms": 275000,
+  "span": "00-b1c284e2c0b87f6dfc95823638b87f63-8b03f7e79048ffd5-01"
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 162,
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "head": "e83b47087bd2f9b63f7f303e2da843fd1ff402dd",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T21:55:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 7,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/core/verify.rs",
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-core/src/apply.rs",
+      "crates/timber-core/src/check.rs",
+      "crates/timber-core/src/follow.rs",
+      "crates/timber-core/src/promotion.rs",
+      "crates/timber-core/tests/core/check.rs"
+    ],
+    "with": []
+  },
+  "span": "00-855939318e137598594d5ef8a3fe1c90-a768e7dc728d5d72-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T21:55:36Z"
+  }
+}

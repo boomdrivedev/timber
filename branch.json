@@ -1,0 +1,34 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "log": "sluice/log@1",
+  "base": "ac63423cb878cc2a40a6b502288c015f40aee3a8",
+  "verified": true,
+  "covered_by": {
+    "at": "ac63423cb878cc2a40a6b502288c015f40aee3a8",
+    "result": "passed",
+    "ran": 7,
+    "replayed": 46
+  },
+  "window": 2,
+  "next_place": 102,
+  "next_candidate": 20,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ac63423cb878cc2a40a6b502288c015f40aee3a8",
+  "made_from": "main",
+  "kept": "2026-12-22T23:09:16Z",
+  "pool_starts": {
+    "forge": [
+      5,
+      3,
+      3,
+      6,
+      4,
+      4
+    ]
+  }
+}

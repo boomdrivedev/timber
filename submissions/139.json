@@ -1,0 +1,35 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 139,
+  "branch": "bolt/timber-publishes-to-the-registry-sign-in-names",
+  "head": "b728271d73fa69ce967b25beec2374575e4c31e7",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-17T19:27:55Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-core/src/apply.rs",
+      "crates/timber/src/bindings/mod.rs",
+      "crates/timber/src/profiles/target/adapter/mod.rs",
+      "crates/timber/src/profiles/target/dash0/mod.rs",
+      "crates/timber/src/profiles/target/github_release/mod.rs",
+      "crates/timber/src/profiles/target/nix_cache/mod.rs",
+      "crates/timber/src/profiles/target/nix_fleet/push/mod.rs",
+      "openspec/specs/github-release-target/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-3b036b7480c4b072add89b247b030fa4-7e362861c5d7109b-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-17T19:28:16Z"
+  }
+}
