@@ -3160,6 +3160,157 @@ fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
     assert_eq!(printed["value"]["to"]["version"], "0.2.0");
 }
 
+// Requirement: Promote names each check that a version lacks; the refusal
+// gives the command that asks for the missing checks
+
+/// `check` required of a version itself, from `forge`.
+fn check_required(check: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Check,
+        check: Some(Check::new(check)),
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: vec![NamedSigner {
+            id: SignerId::new("forge"),
+            verified_by: "forge's key".into(),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![Check::new(check)],
+            root: None,
+        }],
+        asked_of: AskedOf::Version,
+    }
+}
+
+/// `check`'s result at the host's head itself, recorded there by `forge`;
+/// its envelope's digest.
+fn check_recorded(host: &Host, check: &str, outcome: Outcome) -> Digest {
+    let id = SignerId::new("forge");
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&id);
+    let build = BuildId::new(format!("{check} on x86_64-linux"));
+    let claim = Claim {
+        subject: Digest::of(build.as_str().as_bytes()),
+        kind: ClaimKind::Verdict,
+        revision: host.head.clone(),
+        build: Some(build.clone()),
+        body: json!({ "check": check, "outcome": outcome }),
+    };
+    let envelope = theirs.sign(&claim, &id).unwrap();
+    let digest = envelope.digest();
+    host.fakes.landing.check(
+        &host.head,
+        Verdict {
+            check: Check::new(check),
+            build,
+            outcome,
+            signer: id,
+            envelope,
+            found: format!("the fake landing's record of {check}"),
+        },
+    );
+    digest
+}
+
+/// The host's head published as 0.1.0 of `component`, or of the one
+/// component of a repository that declares none, and its manual `stable`
+/// requiring each of `checks` from `forge`.
+fn stable_requiring(component: Option<&str>, checks: &[&str]) -> Host {
+    let host = Host::new();
+    if let Some(name) = component {
+        let mut declared = policy_declared();
+        declared.components[0].name = ComponentName::new(name);
+        let packed = std::mem::take(&mut declared.projections).into_values();
+        declared.projections = packed.map(|p| (ComponentName::new(name), p)).collect();
+        host.fakes.policy.declares(declared);
+    }
+    in_mains_job(&host);
+    published_head(&host);
+    let Required::Channel {
+        promoted_by,
+        approvers,
+        ..
+    } = by_the_host(None)
+    else {
+        unreachable!("a channel's policy")
+    };
+    host.fakes.policy.require(
+        Audience::Channel(ChannelId::new(
+            component.map(ComponentName::new),
+            ChannelName::new("stable"),
+        )),
+        Required::Channel {
+            claims: checks.iter().map(|check| check_required(check)).collect(),
+            bound_to: None,
+            promoted_by,
+            approvers,
+        },
+    );
+    host
+}
+
+/// A move of `stable` to a version that lacks one check and failed another
+/// is refused in text and in JSON naming each, and the command that asks
+/// for the missing one, by the version alone where the repository declares
+/// no component; one whose checks not met all failed names no command; and
+/// each exits 1.
+#[test]
+fn promote_names_each_check_missing_and_the_command() {
+    let checks = ["#check-tools", "#check-e2e", "#check-perf"];
+    for (component, command) in [
+        (Some("cli"), "`timber test cli@0.1.0 --for stable`"),
+        (None, "`timber test 0.1.0 --for stable`"),
+    ] {
+        let host = stable_requiring(component, &checks);
+        check_recorded(&host, "#check-tools", Outcome::Pass);
+        check_recorded(&host, "#check-perf", Outcome::Fail);
+        let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable"]);
+        assert_eq!(code, 1, "{printed}");
+        for named in [
+            "check #check-e2e missing (counted from forge)",
+            "check #check-perf failed by forge",
+            command,
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert!(!printed.contains("#check-tools"), "{printed}");
+
+        let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable", "--json"]);
+        assert_eq!(code, 1, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            printed["refused"]["why"]["checks_wanting"]["checks"],
+            json!([
+                { "check": "#check-e2e", "signers": ["forge"], "standing": "missing" },
+                { "check": "#check-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
+            ]),
+            "{printed}"
+        );
+        let stable = ChannelId::new(
+            component.map(ComponentName::new),
+            ChannelName::new("stable"),
+        );
+        assert!(
+            promotions(&host.fakes, &stable).is_empty(),
+            "stable moved: {printed}"
+        );
+    }
+
+    let host = stable_requiring(None, &["#check-perf"]);
+    check_recorded(&host, "#check-perf", Outcome::Fail);
+    let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("check #check-perf failed by forge"),
+        "{printed}"
+    );
+    assert!(!printed.contains("timber test"), "{printed}");
+    assert!(
+        printed.contains("a later version starts with no check passed"),
+        "{printed}"
+    );
+}
+
 #[test]
 fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
     let host = Host::new();
