@@ -933,6 +933,9 @@ fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireI
                     .into(),
             )
         }
+        ClaimKind::Check => {
+            return Err("a channel requires a check, which the event names no kind for".into())
+        }
     };
     Ok(v3::DeclaredChannelsItemRequireItem {
         kind,

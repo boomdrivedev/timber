@@ -119,8 +119,9 @@ pub(crate) fn read() -> impl Strategy<Value = Read> {
     ]
 }
 
-/// Every kind of claim. A kind added to [`ClaimKind`] fails to build the
-/// match below until it is listed here too.
+/// Every kind of claim, `check` left out, since no claim is of it. A kind
+/// added to [`ClaimKind`] fails to build the match below until it is
+/// listed here too, or left out by name.
 pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
     let every = [
         ClaimKind::Provenance,
@@ -151,7 +152,8 @@ pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
             | ClaimKind::Report
             | ClaimKind::Link
             | ClaimKind::PolicyChange
-            | ClaimKind::Fetch => {}
+            | ClaimKind::Fetch
+            | ClaimKind::Check => {}
         }
     }
     prop::sample::select(every.to_vec())
@@ -269,8 +271,29 @@ pub(crate) fn test_result() -> impl Strategy<Value = TestResult> {
 
 /// A required claim in a shape the policy profile answers: a suite on a
 /// test alone, an installation on a test or a report alone, and a soak
-/// time on a report naming an installation alone.
+/// time on a report naming an installation alone; or a required check.
 pub(crate) fn required_claim() -> impl Strategy<Value = RequiredClaim> {
+    prop_oneof![4 => claimed(), 1 => required_check()]
+}
+
+/// A required check: it names its check, is asked of the version, and
+/// names no suite, installation or soak time.
+pub(crate) fn required_check() -> impl Strategy<Value = RequiredClaim> {
+    (check(), prop::collection::vec(named_signer(), 0..2)).prop_map(|(check, signers)| {
+        RequiredClaim {
+            kind: ClaimKind::Check,
+            check: Some(check),
+            installation: None,
+            suite: None,
+            soak_time: None,
+            signers,
+            asked_of: AskedOf::Version,
+        }
+    })
+}
+
+/// A required claim of a kind a claim is of.
+fn claimed() -> impl Strategy<Value = RequiredClaim> {
     let asked_of = prop_oneof![Just(AskedOf::Every), Just(AskedOf::Built)];
     (
         kind(),

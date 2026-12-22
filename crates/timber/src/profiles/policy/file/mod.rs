@@ -2699,6 +2699,7 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::Review
         | ClaimKind::Rebuild
         | ClaimKind::Carried => AskedOf::Built,
+        ClaimKind::Check => AskedOf::Version,
     }
 }
 
