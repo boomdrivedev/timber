@@ -1,0 +1,18 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-runs-on-github-use-sluices-own-action",
+  "log": "sluice/log@1",
+  "base": "f4d6ee5ed71fd57f2a43f0cfbba1d5ecccb304a3",
+  "verified": false,
+  "window": 2,
+  "next_place": 5,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "f4d6ee5ed71fd57f2a43f0cfbba1d5ecccb304a3",
+  "made_from": "main",
+  "kept": "2026-12-22T21:30:48Z"
+}

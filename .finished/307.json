@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 307,
+  "branch": "bolt/timbers-runs-on-github-use-sluices-own-action",
+  "head": "eb500d440bfd94e78f404b1e48d92a5f7f0aacc9",
+  "from": {
+    "agent": "chore/timbers-runs-are-signed-by-sluices-own-action",
+    "worktree": "chore/timbers-runs-are-signed-by-sluices-own-action",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timbers-runs-are-signed-by-sluices-own-action",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T21:17:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "4d71384efe4c9c6c1b77a0f9cee2933c358b3aae",
+    "on": "f6535d52a0385b08ade0085dd99a3d0e61febd73",
+    "submissions": [
+      307
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f4d6ee5ed71fd57f2a43f0cfbba1d5ecccb304a3",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 760000,
+  "span": "00-3547aa3895e761a2b1e6a444a45ad3d8-0235075b85088f61-01"
+}
