@@ -49,7 +49,7 @@ run only on the pool.
 - **Parts pass against real registries**: the test
   `a_file_over_64_mib_is_put_in_parts_to_each_registry` puts the blob to a
   zot and to a reference distribution. It is in the tools layer, so it was
-  read here and not run. Task 1.3 is ticked on a run of it.
+  read here and not run. Task 1.3, which is ticked, names a run of it as its check.
 
 ### host-bindings
 
@@ -65,8 +65,8 @@ run only on the pool.
   for each other verb: met. The nine tests of `registry::helper::tests::`
   hold each scenario.
 - **The helper ships beside timber**: read in `Cargo.toml`, `dist.sh` and
-  `flake.nix`. The flake was not built here. Task 3.4 is ticked on a build
-  of it.
+  `flake.nix`. The flake was not built here. Task 3.4, which is ticked,
+  names a build of it as its check.
 
 ### releases
 
