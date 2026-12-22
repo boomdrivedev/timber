@@ -1,0 +1,16 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-init-makes-each-installations-vault-and-environment",
+  "log": "sluice/log@1",
+  "base": null,
+  "verified": false,
+  "window": 0,
+  "next_place": 1,
+  "next_candidate": 1,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "landed": "2653a68cc2bde91c7999b5f82c042f8e6f01b071",
+  "made_from": "main"
+}
