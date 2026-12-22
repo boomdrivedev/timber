@@ -10,7 +10,7 @@
 //! that component's index at that version is one publish, the same a
 //! publish of it records. Where that index names notes, its commits are
 //! those the version rule derives the version from again at the tag's
-//! revision, under the policy there
+//! revision, under the declarations its publish read
 //! (the-version-is-derived-from-history-after-the-landing,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). Its link is
 //! the first envelope the store holds beside that index, in the store's

@@ -3,18 +3,32 @@
 //! branch has not landed
 //! (publish-refuses-a-revision-that-has-not-landed,
 //! the-policy-is-read-from-a-landed-revision), and how the landing read
-//! it.
+//! it. A landed revision's landing may name the revision whose gate
+//! judged it, its judging revision, which the branch need not have
+//! landed: [`Judging`] is what a read there takes, and only a [`Landed`]
+//! makes one, so the repository is read at a revision the branch landed
+//! or one that a landed revision names, and at no other.
 
 use timber_seams::{
     Audience, Branch, DeclaredChannel, IsLanded, Landing, Policy, PolicyChannels, Read, Required,
     Revision, Seam, SeamError, SeamResult, Source, Why, BOUND,
 };
 
-/// A revision `branch` has landed. Only the landing seam's yes makes one.
+/// A revision the repository may be read at, on its branch: one the
+/// branch landed ([`Landed`]), or the one whose gate judged such a landing
+/// ([`Judging`]).
+pub trait At {
+    fn branch(&self) -> &Branch;
+    fn revision(&self) -> &Revision;
+}
+
+/// A revision `branch` has landed, with the judging revision its landing
+/// names. Only the landing seam's yes makes one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Landed {
     branch: Branch,
     revision: Revision,
+    judging: Option<Revision>,
     read: Read,
 }
 
@@ -36,10 +50,13 @@ impl Landed {
         let source = Source::new(Seam::Landing, BOUND);
         match landing.landed(branch, revision)? {
             IsLanded {
-                landed: true, read, ..
+                landed: true,
+                judging,
+                read,
             } => Ok(Landed {
                 branch: branch.clone(),
                 revision: revision.clone(),
+                judging,
                 read,
             }),
             IsLanded {
@@ -83,32 +100,84 @@ impl Landed {
     pub fn read(&self) -> &Read {
         &self.read
     }
+
+    /// The revision whose gate judged this landing, as its landing names
+    /// it, or this revision itself where its landing names none
+    /// (the-policy-is-read-from-a-landed-revision).
+    pub fn judging(&self) -> Judging {
+        Judging {
+            branch: self.branch.clone(),
+            landed: self.revision.clone(),
+            named: self.judging.clone(),
+        }
+    }
 }
 
-/// What `audience` requires at the landed revision, as the policy seam
+impl At for Landed {
+    fn branch(&self) -> &Branch {
+        &self.branch
+    }
+
+    fn revision(&self) -> &Revision {
+        &self.revision
+    }
+}
+
+/// The judging revision of a landed revision: the one whose gate judged
+/// its landing, whose declarations and layout policy the landing is
+/// published under (the-policy-is-read-from-a-landed-revision). Only
+/// [`Landed::judging`] makes one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Judging {
+    branch: Branch,
+    landed: Revision,
+    named: Option<Revision>,
+}
+
+impl Judging {
+    /// The landed revision whose judging revision this is.
+    pub fn landed(&self) -> &Revision {
+        &self.landed
+    }
+
+    /// Whether the landing named the judging revision; where it named
+    /// none, the judging revision is the landed one.
+    pub fn named(&self) -> bool {
+        self.named.is_some()
+    }
+}
+
+impl At for Judging {
+    fn branch(&self) -> &Branch {
+        &self.branch
+    }
+
+    fn revision(&self) -> &Revision {
+        self.named.as_ref().unwrap_or(&self.landed)
+    }
+}
+
+/// What `audience` requires at `at`, a landed revision or the judging
+/// revision of one, as the policy seam
 /// answers it (the-policy-is-read-from-a-landed-revision).
-pub fn policy_at(
-    policy: &dyn Policy,
-    landed: &Landed,
-    audience: &Audience,
-) -> SeamResult<Required> {
-    policy.policy_for(&landed.revision, audience)
+pub fn policy_at(policy: &dyn Policy, at: &dyn At, audience: &Audience) -> SeamResult<Required> {
+    policy.policy_for(at.revision(), audience)
 }
 
-/// The whole channels answer at the landed revision, the channels in
+/// The whole channels answer at `at`, the channels in
 /// force and the givens held off apart from them, as the policy seam
 /// answers it (the-policy-is-read-from-a-landed-revision,
 /// a-channel-is-its-component-and-its-name).
-pub fn policy_channels_at(policy: &dyn Policy, landed: &Landed) -> SeamResult<PolicyChannels> {
-    policy.channels(&landed.revision)
+pub fn policy_channels_at(policy: &dyn Policy, at: &dyn At) -> SeamResult<PolicyChannels> {
+    policy.channels(at.revision())
 }
 
-/// The channels in force at the landed revision, as the policy seam
+/// The channels in force at `at`, as the policy seam
 /// answers them; never a given held off
 /// (the-policy-is-read-from-a-landed-revision,
 /// a-channel-is-its-component-and-its-name).
-pub fn channels_at(policy: &dyn Policy, landed: &Landed) -> SeamResult<Vec<DeclaredChannel>> {
-    policy_channels_at(policy, landed).map(|channels| channels.in_force)
+pub fn channels_at(policy: &dyn Policy, at: &dyn At) -> SeamResult<Vec<DeclaredChannel>> {
+    policy_channels_at(policy, at).map(|channels| channels.in_force)
 }
 
 #[cfg(test)]
@@ -142,5 +211,33 @@ mod tests {
         assert_eq!(whole.held.len(), 1);
         assert_eq!(whole.held[0].channel.channel, canary);
         assert_eq!(channels_at(&policy, &landed), Ok(vec![]));
+    }
+
+    /// The judging revision of `7b0e3d9` landed on `main`, its landing
+    /// naming `judging`.
+    fn judged(judging: Option<&str>) -> Judging {
+        let landing = FakeLanding::new();
+        let (main, landed) = (Branch::new("main"), Revision::new("7b0e3d9"));
+        match judging {
+            Some(judging) => landing.land_judged(&main, &landed, &Revision::new(judging)),
+            None => landing.land(&main, &landed),
+        }
+        let judging = Landed::check(&landing, &main, &landed).unwrap().judging();
+        assert_eq!((judging.branch(), judging.landed()), (&main, &landed));
+        judging
+    }
+
+    #[test]
+    fn a_landed_revision_is_judged_at_the_revision_its_landing_names() {
+        let judging = judged(Some("4f2a9c1"));
+        assert_eq!(judging.revision(), &Revision::new("4f2a9c1"));
+        assert!(judging.named());
+    }
+
+    #[test]
+    fn a_landing_that_names_none_is_judged_at_its_own_revision() {
+        let judging = judged(None);
+        assert_eq!(judging.revision(), &Revision::new("7b0e3d9"));
+        assert!(!judging.named());
     }
 }
