@@ -14,7 +14,7 @@ follows each landing, and timber's GitHub release follows `beta`.
 
 `.config/timber.toml` SHALL declare `timber`, prefix `v`, whose outputs
 `timber-<system>.tar.gz` `cli:dist-<system>` makes, and `site`, prefix
-`site-v`, whose output `site.tar.gz` `site:release` makes, each packed as
+`site-v`, whose output `timber-site.tar.gz` `site:release` makes, each packed as
 `file`, each component's paths holding its tasks' inputs, and
 `breaking_always_bump_major = false`. `root:release` SHALL fail where a
 task is missing or reads outside its component's paths.
@@ -27,7 +27,7 @@ task is missing or reads outside its component's paths.
 #### Scenario: timber reads its own policy
 
 - **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
-- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow]`
+- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow]`
 
 #### Scenario: A task that moon lacks
 
@@ -46,8 +46,8 @@ task is missing or reads outside its component's paths.
 
 #### Scenario: A site output another task makes
 
-- **WHEN** `[build.outputs."site.tar.gz"]` names `task = "site:build"`
-- **THEN** `root:release` fails, naming `site.tar.gz`, `site:build` and `site:release`
+- **WHEN** `[build.outputs."timber-site.tar.gz"]` names `task = "site:build"`
+- **THEN** `root:release` fails, naming `timber-site.tar.gz`, `site:build` and `site:release`
 
 ### Requirement: Each archive is built on its own system
 

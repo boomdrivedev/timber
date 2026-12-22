@@ -60,10 +60,10 @@ projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar
 # both. Its tags are site-v<version>.
 [[component]]
 name = "site"
-outputs = ["site.tar.gz"]
+outputs = ["timber-site.tar.gz"]
 paths = ["site/**", ".moon/**", ".prototools"]
 prefix = "site-v"
-projections = { "site.tar.gz" = "file" }
+projections = { "timber-site.tar.gz" = "file" }
 
 # The family's bump, which each component's policy names: a feature bumps
 # the minor version, and a breaking change bumps the minor and never the
@@ -92,7 +92,7 @@ task = "cli:dist-aarch64-darwin"
 # The site's archive, which main's gate builds on the pool's linux-x64 as
 # the archives are, so the publish takes its cache entry: timber's policy
 # names no component setup a publish could build it under.
-[build.outputs."site.tar.gz"]
+[build.outputs."timber-site.tar.gz"]
 task = "site:release"
 
 # timber's Actions pool: the workflow identity of
@@ -188,4 +188,5 @@ setup = "proto"
 
 [installations.site.live.target.cloudflare_workers]
 folder = "site"
+archive = "timber-site.tar.gz"
 credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }

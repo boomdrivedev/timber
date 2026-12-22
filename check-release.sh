@@ -157,7 +157,7 @@ fi
 outputs='timber timber-x86_64-linux.tar.gz cli:dist-x86_64-linux linux-x64
 timber timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64
 timber timber-aarch64-darwin.tar.gz cli:dist-aarch64-darwin pool-macos-arm64
-site site.tar.gz site:release linux-x64'
+site timber-site.tar.gz site:release linux-x64'
 
 # The components: timber, prefix v, and its site, prefix site-v
 # (a-site-is-a-component-that-timber-publishes-and-applies).
