@@ -922,17 +922,18 @@ A `[roots.<name>]` table that names `trusted_root` SHALL name one
 trusted root by it, the path of a file in the repository, relative to
 its top, in Sigstore's trusted root form. The profile SHALL read that
 file at the revision it reads the policy file at, never from a checkout
-(143, `the-policy-is-read-from-a-landed-revision`).
+(143, `the-policy-is-read-from-a-landed-revision`). No signer SHALL be
+listed under such a root.
 
 #### Scenario: The account's root named
 
 - **WHEN** the file at a revision holds `[roots.acme]` with `trusted_root = ".config/timber/roots/acme.json"`, and that revision holds the file
-- **THEN** each member listed under `acme` is handed with that file's root, as the revision holds it
+- **THEN** the policy reads, and what a signature of it is over names `acme` with that file's digest, as the revision holds it
 
 #### Scenario: A root changed in the checkout alone
 
 - **WHEN** the checkout's `.config/timber/roots/acme.json` differs from the one the landed revision holds
-- **THEN** each member listed under `acme` is handed with the landed revision's root
+- **THEN** what a signature of the policy is over names the digest of the landed revision's file
 
 ### Requirement: A root table that cannot be read is unreadable
 
@@ -963,25 +964,6 @@ read one (58, 59).
 
 - **WHEN** `[roots.local]` names both `trusted_root` and `domain`
 - **THEN** the policy is unreadable naming `[roots.local]`, saying a root names one of the two
-
-### Requirement: A member is listed under a root
-
-A `[signers.<name>]` table MAY list a member by `passkey`, the member id
-the root's authority certifies, then `@`, then the name of a
-`[roots]` table, and the profile SHALL hand that signer with the root
-the table names (143). A `passkey` value with no `@`, or naming a root
-no `[roots]` table holds, SHALL make the policy unreadable naming the
-signer's table.
-
-#### Scenario: A member listed
-
-- **WHEN** `[signers.chuck]` names `passkey = "mbr_7Q2@acme"` and `kinds = ["promotion"]`, and `[roots.acme]` names a root
-- **THEN** the policy names a signer `chuck`, verified by `mbr_7Q2@acme` under `acme`'s root, who may claim a promotion
-
-#### Scenario: A member under a root no table names
-
-- **WHEN** `[signers.chuck]` names `passkey = "mbr_7Q2@other"`, and the file holds no `[roots.other]`
-- **THEN** the policy is unreadable naming `[signers.chuck]` and `other`
 
 ### Requirement: The installations' words are read
 
@@ -1352,8 +1334,8 @@ a checkout.
 
 #### Scenario: A file with one root
 
-- **WHEN** the file at a revision names `[roots.acme] trusted_root = ".config/timber/roots/acme.json"` and lists `chuck` with `passkey = "mbr_7Q2@acme"` and `kinds = ["promotion"]`
-- **THEN** the answer names the digest of the file's bytes, `acme` with its path and the digest of that root file's bytes, and `chuck` among the members
+- **WHEN** the file at a revision names `[roots.acme] trusted_root = ".config/timber/roots/acme.json"` and `[roots.home] domain = "sha256:4c1f…"`, and lists `chuck` with `key = "sha256:7c2f…@home"` and `kinds = ["promotion"]`
+- **THEN** the answer names the digest of the file's bytes, which hold the pinned domain, `acme` alone among the roots with its path and the digest of that root file's bytes, and `chuck` among the members
 
 #### Scenario: A checkout's edit is not read
 
@@ -2117,18 +2099,6 @@ the domains it pins
 - **WHEN** the checkout's `.config/timber.toml` pins another digest under `[roots.local]` than the landed revision does
 - **THEN** the policy pins the landed revision's digest
 
-### Requirement: A member is never listed under a pinned domain
-
-A `passkey` value that names a root whose table pins a trust domain
-SHALL make the policy unreadable naming the signer's table and the
-root, saying that a member listed by `passkey` is certified under a
-trusted root's file (143).
-
-#### Scenario: A member under a domain
-
-- **WHEN** `[signers.chuck]` names `passkey = "mbr_7Q2@local"`, and `[roots.local]` names `domain = "sha256:9be0…"`
-- **THEN** the policy is unreadable naming `[signers.chuck]` and `local`
-
 ### Requirement: A signer names every machine of a pinned domain
 
 A `[signers.<name>]` table MAY name `machines`, the name of a `[roots]`
@@ -2195,3 +2165,49 @@ report alone and no `require` names a report (C.10).
 
 - **WHEN** `[signers.machines]` names `machines = "local"` and `kinds = ["report"]`, and `[acceptance]` writes `require = [{ kind = "provenance", signers = ["machines"] }]`
 - **THEN** the policy is unreadable naming `[acceptance]` and `machines`
+
+### Requirement: A person is listed by their principal's id under a pinned domain
+
+A `[signers.<name>]` table MAY list a person by `key`, the id of their
+principal, `sha256:` and 64 lowercase hexadecimal digits, then `@`, then
+the name of a `[roots]` table that pins a trust domain. The profile SHALL
+hand that signer with the root's name and the domain it pins
+(`a-policy-pins-its-trust-domain-by-its-first-entry`).
+
+#### Scenario: A person listed
+
+- **WHEN** `[signers.chuck]` names `key = "sha256:7c2f…@acme"` and `kinds = ["promotion"]`, and `[roots.acme]` names `domain = "sha256:4c1f…"`
+- **THEN** the policy names a signer `chuck`, the principal `sha256:7c2f…` of the domain `sha256:4c1f…` under the root `acme`, who may claim a promotion
+
+### Requirement: A person's listing outside its form is unreadable
+
+A `key` with no `@`, whose id is of no digest's form, or that names a
+root that no `[roots]` table holds or one that pins no trust domain, SHALL
+make the policy unreadable, naming the file, the revision, the signer's
+table and what is wrong with it (58).
+
+#### Scenario: A root no table names
+
+- **WHEN** `[signers.chuck]` names `key = "sha256:7c2f…@other"`, and the file holds no `[roots.other]`
+- **THEN** the policy is unreadable naming `[signers.chuck]` and `other`
+
+#### Scenario: A root of a trusted root's file
+
+- **WHEN** `[signers.chuck]` names `key = "sha256:7c2f…@acme"`, and `[roots.acme]` names a `trusted_root` file
+- **THEN** the policy is unreadable naming `[signers.chuck]` and `acme`, saying the root pins no trust domain
+
+#### Scenario: An id of no digest's form
+
+- **WHEN** `[signers.chuck]` names `key = "mbr_7Q2@acme"`
+- **THEN** the policy is unreadable naming `[signers.chuck]`, saying a person is listed by their principal's id
+
+### Requirement: `passkey` is no key of a signer's table
+
+A `[signers.<name>]` table that names `passkey` SHALL make the policy
+unreadable, naming the table, and saying that a person is listed by `key`
+as `<principal id>@<root>`.
+
+#### Scenario: A listing of before
+
+- **WHEN** `[signers.chuck]` names `passkey = "mbr_7Q2@acme"`
+- **THEN** the policy is unreadable naming `[signers.chuck]` and `passkey`, and saying how a person is listed

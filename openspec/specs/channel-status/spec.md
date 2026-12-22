@@ -45,10 +45,10 @@ index, or that it is empty (31, 101).
 Beside a channel's version, status SHALL show every promotion of its
 chain, newest first, each with the version and index it moved to and
 from (none for the first), its claim's digest and its predecessor's,
-who asked, or for a person's move that names no one the member its
-signature names, the policy revision it was judged under with the claims
-that satisfied it, and when (33, 105). Status SHALL reach no signer to
-show it.
+who asked, or for a person's move that names no one the fingerprint of
+the key that its signature carries, the policy revision it was judged
+under with the claims that satisfied it, and when (33, 105). Status
+SHALL reach no signer and no ledger to show it.
 
 #### Scenario: A move and a move back
 
@@ -57,8 +57,8 @@ show it.
 
 #### Scenario: A member's move
 
-- **WHEN** the head of `stable`'s chain is a person's move whose body names no one who asked, and whose signature names the member `mbr_7Q2`
-- **THEN** status shows that promotion asked by `mbr_7Q2`, and no signer profile is asked to verify anything
+- **WHEN** the head of `stable`'s chain is a person's move whose body names no one who asked, and whose signature carries the key `SHA256:q1Zr…`
+- **THEN** status shows that promotion signed with `SHA256:q1Zr…`, and neither a signer profile nor the keys' seam is asked anything
 
 ### Requirement: Every reader gets one answer as of when it read
 
