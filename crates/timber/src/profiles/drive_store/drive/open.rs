@@ -59,6 +59,12 @@ const HOST_CALLS_WORD: &str = "boomdrive";
 /// The scheme of the header of each call the host signs to the cloud.
 const HOST_CALLS_SCHEME: &str = "BoomdriveHost";
 
+/// The labels of each call that the host signs to the cloud.
+pub fn call_labels() -> CallLabels {
+    CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
+        .expect("the host's calls' labels are labels")
+}
+
 /// The source a drive that is no drive's id is refused as.
 fn drive_source() -> Source {
     Source::new(Seam::Host, "drive")
@@ -252,9 +258,7 @@ impl Accounts {
     /// host's key read as [`Accounts::attached`] reads it.
     fn through(&self, host_toml: PathBuf, host: &Arc<HostCredentials>) -> Attached {
         let keys = self.given.clone().unwrap_or_else(|| host.clone());
-        let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
-            .expect("the host's calls' labels are labels");
-        let tokens = AttachedTokens::new(&host_toml, keys, labels);
+        let tokens = AttachedTokens::new(&host_toml, keys, call_labels());
         Attached {
             host_toml,
             tokens: Arc::new(tokens),

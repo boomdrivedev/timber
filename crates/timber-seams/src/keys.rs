@@ -41,7 +41,7 @@ impl fmt::Display for Place {
 pub enum Holder {
     /// The key was registered for the principal whose id is `principal`,
     /// at the ledger's entry `registered`, and revoked at `revoked`, none
-    /// where it stands.
+    /// where the ledger as read holds no revocation of it.
     Held {
         principal: Digest,
         registered: u64,

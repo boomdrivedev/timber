@@ -1,0 +1,237 @@
+//! A test's account's ledger, built event by event as the kit's fake cloud
+//! writes it, each key event signed in `timber-key` by keys made in
+//! software, and the host's copy of it, opened as timber opens one and
+//! synced with that fake cloud on 127.0.0.1, which reaches no other
+//! network (weir-residents-kit-makes-a-unit-test-the-easy-test).
+
+use std::collections::BTreeMap;
+
+use serde_json::{json, Value};
+use tempfile::TempDir;
+use timber_fakes::{SoftKey, SoftType};
+use timber_seams::keys::Place;
+use weir_attach::HeadWords;
+use weir_ledger::Words;
+use weir_resident::kit::cloud::{CLIENT, DOMAIN, HOST, SESSION};
+use weir_resident::kit::Cloud;
+use weir_resident::tasks::Tasks;
+
+use super::account::{store_id, Copy};
+use crate::profiles::domain::open::leaf;
+use crate::profiles::drive_store::drive::open::call_labels;
+
+/// The account whose ledger a test writes.
+pub(crate) const ACCOUNT: &str = "acct-1";
+
+/// The drive of the acts of a test.
+pub(crate) const DRIVE: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+/// The members of the account, by their ids.
+pub(crate) const CHUCK: &str = "mbr-00000000-0000-4000-9000-000000000001";
+pub(crate) const DANA: &str = "mbr-00000000-0000-4000-9000-000000000002";
+
+/// [`CHUCK`]'s key.
+pub(crate) fn member() -> SoftKey {
+    SoftKey::new(SoftType::EcdsaSk, 1)
+}
+
+/// [`DANA`]'s key.
+pub(crate) fn dana() -> SoftKey {
+    SoftKey::new(SoftType::EcdsaSk, 2)
+}
+
+/// The event `number` of timber's store in [`DRIVE`].
+pub(crate) fn act(number: u64) -> Place {
+    Place {
+        store: "timber".into(),
+        drive: DRIVE.into(),
+        host: HOST.into(),
+        number,
+    }
+}
+
+/// The words of the fake cloud's heads and of timber's calls.
+pub(crate) fn words() -> Words {
+    Words::new(HeadWords::new(DOMAIN, "example").unwrap(), call_labels())
+}
+
+/// A runtime of the test's own, on the real clock.
+pub(crate) fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// A ledger's events, each `(name, args)` in order, and the digest of each
+/// member's last key event.
+#[derive(Debug, Default)]
+pub(crate) struct Log {
+    events: Vec<(&'static str, Value)>,
+    last: BTreeMap<String, String>,
+}
+
+impl Log {
+    pub(crate) fn new() -> Log {
+        Log::default()
+    }
+
+    /// Appends the event `name` with `args`, and gives its entry.
+    pub(crate) fn push(&mut self, name: &'static str, args: Value) -> u64 {
+        self.events.push((name, args));
+        self.events.len() as u64
+    }
+
+    fn push_key(&mut self, of: &str, name: &'static str, args: Value) -> u64 {
+        let entry = self.push(name, args);
+        self.last.insert(of.to_string(), self.digest(entry));
+        entry
+    }
+
+    /// The digest of the entry `entry`, as the fake cloud writes it.
+    pub(crate) fn digest(&self, entry: u64) -> String {
+        let (name, args) = &self.events[usize::try_from(entry - 1).unwrap()];
+        leaf(&timber_verify::export::Event {
+            number: entry,
+            parent: entry - 1,
+            name: (*name).to_string(),
+            args: args.clone(),
+            client: CLIENT.to_string(),
+            session: SESSION.to_string(),
+        })
+    }
+
+    /// The domain's digest, that of the first entry.
+    pub(crate) fn domain(&self) -> String {
+        self.digest(1)
+    }
+
+    /// The events from the entry `from` on.
+    pub(crate) fn from(&self, from: u64) -> Vec<(&'static str, Value)> {
+        self.events[usize::try_from(from - 1).unwrap()..].to_vec()
+    }
+
+    /// Appends the first key of the member `of`, which the cloud registers
+    /// at their sign-in, and gives its entry.
+    pub(crate) fn first_key(&mut self, of: &str, key: &SoftKey) -> u64 {
+        self.push_key(
+            of,
+            "v1.FirstKeyRegistered",
+            json!({
+                "member": of,
+                "credential": "credential-1",
+                "key": key.line(),
+                "signedIn": "2026-12-14T08:00:00Z",
+                "at": "2026-12-14T09:00:00Z",
+            }),
+        )
+    }
+
+    /// Appends the revocation of the member `of`'s `key` by themself,
+    /// signed by `signer`, and gives its entry.
+    pub(crate) fn revoke(&mut self, of: &str, key: &SoftKey, signer: &SoftKey) -> u64 {
+        let previous = self.last[of].clone();
+        let line = key.line();
+        let act: String = [
+            "timber-key/1",
+            "revoked",
+            &self.domain(),
+            of,
+            line.as_str(),
+            &previous,
+            of,
+        ]
+        .map(|line| format!("{line}\n"))
+        .concat();
+        let args = json!({
+            "member": of,
+            "key": line,
+            "by": of,
+            "previous": previous,
+            "signature": signer.sign("timber-key", act.as_bytes()).unwrap(),
+            "at": "2026-12-14T11:00:00Z",
+        });
+        self.push_key(of, "v1.MemberKeyRevoked", args)
+    }
+
+    /// Appends a head of timber's store in [`DRIVE`] at `size`, and gives
+    /// its entry.
+    pub(crate) fn head(&mut self, size: u64) -> u64 {
+        self.head_of(DRIVE, HOST, size)
+    }
+
+    /// Appends a head of timber's store in `drive`, written by `host`, at
+    /// `size`, and gives its entry.
+    pub(crate) fn head_of(&mut self, drive: &str, host: &str, size: u64) -> u64 {
+        let root = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        self.push(
+            "v1.HeadWritten",
+            json!({
+                "store": "timber",
+                "drive": drive,
+                "host": host,
+                "size": size,
+                "root": root,
+                "checkpoint": format!("example.dev/Timber/timber_{drive}\n{size}\n{root}\n\nno key signed it\n"),
+                "at": "2026-12-14T12:00:00Z",
+            }),
+        )
+    }
+}
+
+/// The fake cloud, which holds a ledger, and the host's copy of it in a
+/// state folder of its own.
+pub(crate) struct Scene {
+    state: TempDir,
+    pub(crate) cloud: Cloud,
+    tasks: Tasks,
+    pub(crate) copy: Copy,
+}
+
+impl Scene {
+    /// The scene whose cloud wrote every event of `log`, and whose copy
+    /// has taken no head.
+    pub(crate) async fn over(log: &Log) -> Scene {
+        let state = TempDir::new().unwrap();
+        let cloud = Cloud::serve().await;
+        let tasks = Tasks::new();
+        let copy = Copy::open(
+            state.path(),
+            ACCOUNT,
+            cloud.attached(state.path(), ACCOUNT),
+            words(),
+            tasks.tracker(),
+            tasks.token().child_token(),
+        )
+        .await
+        .unwrap();
+        let scene = Scene {
+            state,
+            cloud,
+            tasks,
+            copy,
+        };
+        scene.write(&log.from(1));
+        scene
+    }
+
+    /// The copy's store's id.
+    pub(crate) fn id(&self) -> String {
+        store_id(ACCOUNT)
+    }
+
+    /// Writes each of `events` as the cloud's own.
+    pub(crate) fn write(&self, events: &[(&'static str, Value)]) {
+        for (name, args) in events {
+            self.cloud.write(name, args.clone());
+        }
+    }
+
+    /// Shuts the copy and ends the scene.
+    pub(crate) async fn end(self) {
+        self.copy.shut().await;
+        self.tasks.tracker().close();
+        drop(self.state);
+    }
+}

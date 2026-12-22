@@ -93,7 +93,9 @@ For an account, the profile maps weir's answers one to one: `holder` to
 `Ledger::holder` at the head and `Ledger::id` of the principal,
 `standing` to `Ledger::counts`. With no place, `standing` answers from
 `holder`. An answer that weir marks stale is unreadable, but for
-`ForGood` and `Revoked`, which rest on entries before the stop. For
+`ForGood` and `Revoked`, and for a key that `holder` finds, which rest on
+entries before the stop: a key registered is never registered for
+another, so its principal stands. For
 `ledger_local`, `KeyEvent` gains a store's head as `v1.HeadWritten`
 writes it, and `timber_core::domain` answers both from its fold, by the
 same rule as weir's `Counted`.

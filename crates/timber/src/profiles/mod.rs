@@ -8,6 +8,7 @@
 pub mod build;
 pub mod domain;
 pub mod drive_store;
+pub mod keys;
 pub mod landing;
 #[cfg(test)]
 pub(crate) mod loopback;
