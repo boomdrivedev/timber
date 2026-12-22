@@ -2757,6 +2757,24 @@ fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<(Root,
         .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
 }
 
+/// Each root the policy file `text` names, by its name, with the path of
+/// its file as [`root`] reads it; none where the file or a root's table
+/// breaks its form, which [`AtRevision::new`] answers in its own words.
+pub(crate) fn roots_named(text: &[u8]) -> Option<BTreeMap<String, String>> {
+    let file: toml::Table = toml::from_str(std::str::from_utf8(text).ok()?).ok()?;
+    let Some(roots) = file.get("roots") else {
+        return Some(BTreeMap::new());
+    };
+    roots
+        .as_table()?
+        .iter()
+        .map(|(name, table)| {
+            let path = inside(table.get(TRUSTED_ROOT)?.as_str()?)?;
+            Some((name.clone(), path))
+        })
+        .collect()
+}
+
 /// `written`, a path in the repository from its top, as git names it,
 /// `None` where it is empty, absolute or leaves the repository.
 fn inside(written: &str) -> Option<String> {

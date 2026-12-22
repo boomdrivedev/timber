@@ -23,6 +23,7 @@ pub mod crypto;
 #[rustfmt::skip]
 pub mod events;
 pub mod export;
+pub mod followed;
 pub mod index;
 pub mod landed;
 pub mod module;

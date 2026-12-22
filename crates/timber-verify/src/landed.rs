@@ -6,11 +6,14 @@
 //! it.
 
 use timber_seams::{
-    Audience, Branch, DeclaredChannel, IsLanded, Landing, Policy, PolicyChannels, Read, Required,
-    Revision, Seam, SeamError, SeamResult, Source, Why, BOUND,
+    Audience, Branch, ChannelName, Component, ComponentName, Declarations, DeclaredChannel,
+    IsLanded, Landing, Policy, PolicyChannels, Read, Required, Revision, Seam, SeamError,
+    SeamResult, Source, Why, BOUND,
 };
 
-/// A revision `branch` has landed. Only the landing seam's yes makes one.
+/// A revision `branch` has landed. Only a yes makes one: the landing
+/// seam's, or, where a check has no repository, the governed branch's own
+/// workflow's in a policy record that counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Landed {
     branch: Branch,
@@ -66,6 +69,18 @@ impl Landed {
         }
     }
 
+    /// `revision` as landed on `branch`, as a policy record that counted
+    /// says it: signed by the timber workflow in a run on `branch`, which
+    /// records a policy only once it landed
+    /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
+    pub(crate) fn recorded(branch: &Branch, revision: &Revision) -> Landed {
+        Landed {
+            branch: branch.clone(),
+            revision: revision.clone(),
+            read: Read::Source,
+        }
+    }
+
     pub fn branch(&self) -> &Branch {
         &self.branch
     }
@@ -107,10 +122,61 @@ pub fn channels_at(policy: &dyn Policy, landed: &Landed) -> SeamResult<Vec<Decla
     policy_channels_at(policy, landed).map(|channels| channels.in_force)
 }
 
+/// The channel named `name` of `component` as the policy lists it at
+/// `landed`; absent naming both where it lists none
+/// (a-channel-is-its-component-and-its-name).
+pub fn listed(
+    policy: &dyn Policy,
+    landed: &Landed,
+    name: &ChannelName,
+    component: &ComponentName,
+) -> SeamResult<DeclaredChannel> {
+    channels_at(policy, landed)?
+        .into_iter()
+        .find(|c| c.channel.name == *name && c.channel.component_name() == *component)
+        .ok_or_else(|| {
+            SeamError::absent(
+                &Source::new(Seam::Policy, BOUND),
+                format!("channel {name} of {component} at {}", landed.revision()),
+            )
+        })
+}
+
+/// The component `named`, or the only one `declared` holds at `head`;
+/// absent from `source` naming it where none is so named, and refused
+/// [`Why::WhichComponent`] where several are declared and none named
+/// (a-version-belongs-to-a-declared-component).
+pub fn chosen<'d>(
+    source: &Source,
+    declared: &'d Declarations,
+    named: Option<&ComponentName>,
+    head: &Revision,
+) -> SeamResult<&'d Component> {
+    match named {
+        Some(name) => declared
+            .components
+            .iter()
+            .find(|c| c.name == *name)
+            .ok_or_else(|| {
+                SeamError::absent(source, format!("component {name} in the policy at {head}"))
+            }),
+        None => match declared.components.as_slice() {
+            [one] => Ok(one),
+            several => Err(SeamError::refused(
+                source,
+                Why::WhichComponent {
+                    declared: several.iter().map(|c| c.name.clone()).collect(),
+                },
+                None,
+            )),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use timber_fakes::{FakeLanding, FakePolicy};
-    use timber_seams::{ChannelId, ChannelName, DeclaredChannel, PromotionPolicy};
+    use timber_seams::{ChannelId, PromotionPolicy};
 
     use super::*;
 

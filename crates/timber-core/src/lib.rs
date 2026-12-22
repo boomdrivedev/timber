@@ -124,7 +124,7 @@ pub use timber_verify::export;
 // The one judgment of a move and what it stands on are timber-verify's
 // too, which a follower's check runs over signed records; the core names
 // each where it always has.
-pub use timber_verify::landed::{self, *};
+pub use timber_verify::landed::{self, channels_at, policy_at, policy_channels_at, Landed};
 pub use timber_verify::provenance::{self, *};
 pub use timber_verify::reports::*;
 pub use timber_verify::soak::{self, Soak, Soaking};

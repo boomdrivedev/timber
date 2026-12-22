@@ -14,14 +14,14 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     Artifact, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations, Digest,
-    Held, Manifest, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, Version, Why,
+    Held, Manifest, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, Version,
 };
 
 use crate::promotion::listed;
 use crate::stored;
 use crate::{
-    answer_json, declared, merged, policy_at, tell, History, Landed, Provenance, Told, BOUND,
-    LOCAL, NOTES,
+    answer_json, declared, landed, merged, policy_at, tell, History, Landed, Provenance, Told,
+    BOUND, LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -228,35 +228,12 @@ fn notes_at(read: &dyn Store, digest: &Digest) -> SeamResult<VerifiedNotes> {
     })
 }
 
-/// The component `named`, or the only one `declared` holds at `head`;
-/// absent naming it where none is so named, and refused
-/// [`Why::WhichComponent`] where several are declared and none named
-/// (a-version-belongs-to-a-declared-component).
+/// The component `named`, or the only one `declared` holds at `head`, as
+/// [`landed::chosen`] finds it.
 pub(crate) fn chosen<'d>(
     declared: &'d Declarations,
     named: Option<&ComponentName>,
     head: &Revision,
 ) -> SeamResult<&'d Component> {
-    match named {
-        Some(name) => declared
-            .components
-            .iter()
-            .find(|c| c.name == *name)
-            .ok_or_else(|| {
-                SeamError::absent(
-                    &local(),
-                    format!("component {name} in the policy at {head}"),
-                )
-            }),
-        None => match declared.components.as_slice() {
-            [one] => Ok(one),
-            several => Err(SeamError::refused(
-                &local(),
-                Why::WhichComponent {
-                    declared: several.iter().map(|c| c.name.clone()).collect(),
-                },
-                None,
-            )),
-        },
-    }
+    landed::chosen(&local(), declared, named, head)
 }

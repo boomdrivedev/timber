@@ -43,8 +43,8 @@ use crate::counted::{self, Counted, Waits};
 use crate::stored;
 use crate::After;
 use crate::{
-    answer_json, channels_at, chosen, declared, follow, policy_at, recorded, Followed, History,
-    Landed, Refusing, BOUND,
+    answer_json, chosen, declared, follow, policy_at, recorded, Followed, History, Landed,
+    Refusing, BOUND,
 };
 
 /// Where a promotion moves its channel: to a version of its component,
@@ -210,23 +210,14 @@ fn drive_store_source() -> Source {
 }
 
 /// The channel named `name` of `component` as the policy lists it at
-/// `landed`; absent naming both where it lists none
-/// (a-channel-is-its-component-and-its-name).
+/// `landed` ([`landed::listed`](crate::landed::listed)).
 pub(crate) fn listed(
     seams: &Seams,
     landed: &Landed,
     name: &ChannelName,
     component: &ComponentName,
 ) -> SeamResult<DeclaredChannel> {
-    channels_at(seams.policy.as_ref(), landed)?
-        .into_iter()
-        .find(|c| c.channel.name == *name && c.channel.component_name() == *component)
-        .ok_or_else(|| {
-            SeamError::absent(
-                &Source::new(Seam::Policy, BOUND),
-                format!("channel {name} of {component} at {}", landed.revision()),
-            )
-        })
+    crate::landed::listed(seams.policy.as_ref(), landed, name, component)
 }
 
 /// The claims of `channel`'s chain as the drive store holds them now, none
