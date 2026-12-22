@@ -76,7 +76,13 @@ impl LandingRig for SluiceRig {
     /// One submission landed, and each signer's results recorded in one
     /// run record of the combination that landed it.
     fn landed(&self, verdicts: &[Recorded]) -> Revision {
-        let landed = self.recorder.land(1, true);
+        self.landed_on(&self.branch(), verdicts)
+    }
+
+    /// One submission landed on `branch` as on `main`, its log and its
+    /// head on the remote.
+    fn landed_on(&self, branch: &Branch, verdicts: &[Recorded]) -> Revision {
+        let landed = self.recorder.land_on(branch.as_str(), 1, true);
         let mut signers: Vec<&str> = verdicts.iter().map(|v| v.signer.as_str()).collect();
         signers.sort_unstable();
         signers.dedup();
@@ -90,6 +96,14 @@ impl LandingRig for SluiceRig {
                 .record(signer, &landed.combination, SYSTEM, &results);
         }
         Revision::new(&landed.commits[0])
+    }
+
+    /// The remote's `branch` deleted, as a bolt's branch is once it
+    /// lands, and the repository's; sluice's log of it left.
+    fn delete(&self, branch: &Branch) {
+        let repo = &self.scratch.repo;
+        repo.git(&["push", "-q", "origin", &format!(":refs/heads/{branch}")]);
+        repo.git(&["branch", "-q", "-D", branch.as_str()]);
     }
 
     /// A commit no landing made.

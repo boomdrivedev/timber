@@ -18,10 +18,14 @@
 //! fetched and carrying git's words; where the copy holds nothing an
 //! operation needs, the remote's failure is its answer
 //! (absent-refused-and-unreadable-are-three-answers). With no remote
-//! bound, the host's own records are the landing.
+//! bound, the host's own records are the landing. Newest widens the
+//! listing to the remote's branches, and answers each branch whose log
+//! and head the remote holds at the revision its last landing done moved
+//! it to.
 
 mod dsse;
 mod log;
+mod newest;
 mod records;
 
 /// sluice's run records as its signers wrote them, each in one of its two
@@ -57,13 +61,13 @@ mod fixtures {
 mod followed;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, Envelope, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source,
-    Verdict, Verdicts,
+    Branch, Envelope, IsLanded, Landing, Newest, Read, Revision, Seam, SeamError, SeamResult,
+    Source, Verdict, Verdicts,
 };
 
 use super::copy::Refs;
@@ -75,6 +79,9 @@ const SLUICE: &str = "refs/sluice/";
 /// Where sluice keeps each branch's log.
 const STATE: &str = "refs/sluice/state/";
 
+/// Where the repository keeps its branches.
+const HEADS: &str = "refs/heads/";
+
 /// The refs of sluice's that the landing reads: each branch's log and
 /// each signer's run records.
 fn read_by_the_landing(name: &str) -> bool {
@@ -84,11 +91,14 @@ fn read_by_the_landing(name: &str) -> bool {
 /// The opening read of an operation: the listing of sluice's refs the
 /// landing reads, each by the object it names, and how it was read. As
 /// last fetched, `failed` is the remote's answer, the answer of an
-/// operation that needs what the copy does not hold.
+/// operation that needs what the copy does not hold. `heads` is each
+/// branch the remote's listing holds, where the operation asked for
+/// them and the remote answered.
 struct Opened {
     listed: BTreeMap<String, String>,
     read: Read,
     failed: Option<SeamError>,
+    heads: Option<BTreeSet<Branch>>,
 }
 
 impl Opened {
@@ -175,28 +185,52 @@ impl Sluice {
     /// the fetch does not answer, the listing as the copy holds it, and
     /// nothing fetched.
     fn open(&self, branch: Option<&Branch>) -> SeamResult<Opened> {
+        self.opened(branch, false)
+    }
+
+    /// [`Sluice::open`]'s read, the listing widened to the remote's
+    /// branches where `heads`, each answered in [`Opened::heads`] and
+    /// none fetched or kept in the copy.
+    fn opened(&self, branch: Option<&Branch>, heads: bool) -> SeamResult<Opened> {
         let Some(remote) = &self.remote else {
             self.common()?;
             return Ok(Opened {
                 listed: BTreeMap::new(),
                 read: Read::Source,
                 failed: None,
+                heads: None,
             });
         };
-        let ran = match self.git(&["ls-remote", remote, &format!("{SLUICE}*")], &[0]) {
+        let mut patterns = vec![format!("{SLUICE}*")];
+        if heads {
+            patterns.push(format!("{HEADS}*"));
+        }
+        let mut args = vec!["ls-remote", remote.as_str()];
+        args.extend(patterns.iter().map(String::as_str));
+        let ran = match self.git(&args, &[0]) {
             Ok(ran) => ran,
             Err(failed) => return self.as_fetched(failed),
         };
-        let listed: BTreeMap<String, String> = String::from_utf8_lossy(&ran.stdout)
+        let stdout = String::from_utf8_lossy(&ran.stdout);
+        let lines: Vec<(&str, &str)> = stdout
             .lines()
             .filter_map(|line| line.split_once('\t'))
+            .collect();
+        let listed: BTreeMap<String, String> = lines
+            .iter()
             .filter(|(_, name)| read_by_the_landing(name))
             .map(|(object, name)| (name.to_string(), object.to_string()))
             .collect();
+        let heads = heads.then(|| {
+            lines
+                .iter()
+                .filter_map(|(_, name)| name.strip_prefix(HEADS).map(Branch::new))
+                .collect()
+        });
         let mut fetched: Vec<String> = listed.keys().cloned().collect();
         if let Some(branch) = branch {
             if listed.contains_key(&format!("{STATE}{branch}")) {
-                fetched.push(format!("refs/heads/{branch}"));
+                fetched.push(format!("{HEADS}{branch}"));
             }
         }
         if !fetched.is_empty() {
@@ -210,6 +244,7 @@ impl Sluice {
             listed,
             read: Read::Source,
             failed: None,
+            heads,
         })
     }
 
@@ -238,6 +273,7 @@ impl Sluice {
             listed,
             read: Read::Kept { at, said },
             failed: Some(failed),
+            heads: None,
         })
     }
 
@@ -322,6 +358,20 @@ impl Landing for Sluice {
         let verdicts = self.verdicts_over(&opened, revision)?;
         Ok(Verdicts {
             verdicts,
+            read: opened.read,
+        })
+    }
+
+    /// Each branch whose log sluice keeps and whose head the remote
+    /// holds, at the revision the last landing done in its log moved it
+    /// to, by name; with no remote bound, the host's own logs and the
+    /// repository's branches; from the copy, each branch whose log the
+    /// copy holds, since it keeps no heads.
+    fn newest(&self) -> SeamResult<Newest> {
+        let opened = self.opened(None, true)?;
+        let landings = self.newest_over(&opened)?;
+        Ok(Newest {
+            landings,
             read: opened.read,
         })
     }

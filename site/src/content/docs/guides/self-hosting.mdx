@@ -1726,9 +1726,14 @@ root `timber`:
 ```
 
 The first prune removes every entry pushed before cache entries said
-when they were pushed. A landing whose entries are removed before it is
-published is refused naming the output, and the next landing's run
-fills the cache again (54, 135).
+when they were pushed, but each that a branch's newest landing names.
+An entry that a passing verdict of a branch's newest landing names, on
+main or on a bolt, is kept however old, so a bolt held longer than
+`keep_days` still publishes from its entries when it lands; once the
+branch lands again or is deleted, the entries no newest landing names
+go at their time. A landing whose entries are gone otherwise is refused
+naming the output, and the next landing's run fills the cache again
+(54, 135, 145).
 
 ## A team
 

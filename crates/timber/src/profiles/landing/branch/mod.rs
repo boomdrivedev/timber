@@ -10,7 +10,10 @@
 //! branch and verdicts-of from the repository, each saying when the
 //! remote was last fetched and carrying git's words; a branch the copy
 //! does not hold is unreadable with those words, never not landed
-//! (absent-refused-and-unreadable-are-three-answers). With no remote
+//! (absent-refused-and-unreadable-are-three-answers). Newest answers
+//! each branch at its head, since its history holds every revision it
+//! landed; where the remote does not answer, each branch the copy holds,
+//! as last fetched. With no remote
 //! bound, the repository's own branches are the landing, and a
 //! repository that cannot be read answers every operation unreadable
 //! with git's words.
@@ -20,7 +23,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source, Verdicts,
+    Branch, IsLanded, Landing, Newest, NewestLanding, Read, Revision, Seam, SeamError, SeamResult,
+    Source, Verdicts,
 };
 
 use super::copy::Refs;
@@ -188,6 +192,31 @@ impl PlainBranch {
         self.no_verdicts(revision, Read::Kept { at, said })
     }
 
+    /// Each branch the copy holds at the head it was last fetched at,
+    /// for `failed`, the remote's answer, at the oldest of the copy's
+    /// times, by which every branch answered was fetched; `failed` itself
+    /// where the copy holds no branch.
+    fn newest_as_fetched(&self, failed: SeamError) -> SeamResult<Newest> {
+        let Some(said) = Self::said(&failed) else {
+            return Err(failed);
+        };
+        let copy = self.copy();
+        let held = copy.held(HEADS)?;
+        let mut oldest: Option<u64> = None;
+        for name in held.keys() {
+            if let Some(at) = copy.when(name)? {
+                oldest = Some(oldest.map_or(at, |o| o.min(at)));
+            }
+        }
+        let Some(at) = oldest else {
+            return Err(failed);
+        };
+        Ok(Newest {
+            landings: heads(held),
+            read: Read::Kept { at, said },
+        })
+    }
+
     /// No landing records verdicts on a plain branch, so every revision
     /// the repository holds has an empty set, neither absent nor
     /// unreadable; one it does not hold is absent.
@@ -203,6 +232,20 @@ impl PlainBranch {
             )),
         }
     }
+}
+
+/// Each branch of `listed`, a listing of refs under [`HEADS`] by the
+/// commit each names, at that commit, by name.
+fn heads(listed: BTreeMap<String, String>) -> Vec<NewestLanding> {
+    listed
+        .into_iter()
+        .filter_map(|(name, commit)| {
+            Some(NewestLanding {
+                branch: Branch::new(name.strip_prefix(HEADS)?),
+                revision: Revision::new(commit),
+            })
+        })
+        .collect()
 }
 
 impl Landing for PlainBranch {
@@ -261,5 +304,32 @@ impl Landing for PlainBranch {
             }
         }
         self.no_verdicts(revision, Read::Source)
+    }
+
+    /// Each branch at its head, by name: the remote's listing where one is
+    /// bound, nothing fetched, and the copy as last fetched where it does
+    /// not answer; the repository's own branches otherwise.
+    fn newest(&self) -> SeamResult<Newest> {
+        let listed = match &self.remote {
+            None => {
+                let ran = self.git(
+                    &["for-each-ref", "--format=%(objectname) %(refname)", HEADS],
+                    &[0],
+                )?;
+                String::from_utf8_lossy(&ran.stdout)
+                    .lines()
+                    .filter_map(|line| line.split_once(' '))
+                    .map(|(object, name)| (name.to_string(), object.to_string()))
+                    .collect()
+            }
+            Some(remote) => match self.listed(remote) {
+                Ok(listed) => listed,
+                Err(failed) => return self.newest_as_fetched(failed),
+            },
+        };
+        Ok(Newest {
+            landings: heads(listed),
+            read: Read::Source,
+        })
     }
 }

@@ -1,0 +1,598 @@
+//! The carry after a move of the store, over the fakes: a publish reads
+//! the store the drive's newest publish record names, and where it is
+//! another than the one it binds, puts into the bound store each cache
+//! entry a passing verdict of a branch's newest landing names, read from
+//! the store left, before any component is derived
+//! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store,
+//! a-change-of-registry-takes-effect-at-the-next-publish). One test for
+//! each scenario of the publishing delta.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use serde_json::json;
+use timber_core::moved::moved;
+use timber_core::{cache_name, publish, Moved, MovedEntry, Publish as Answer, Published};
+use timber_fakes::{DriveStoreOp, FakeSigner, FakeStore, FakeStores, Fault, StoreOp, Times};
+use timber_seams::{
+    Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
+    Manifest, Name, Outcome, Publish, Pushed, Put, Record, Revision, Seam, SeamError, SeamResult,
+    Signer, SignerId, Source, Store, Stores, Verdict, Version, Why,
+};
+
+use crate::world::{build_of, store, World, LANDING};
+
+/// The store the newest record names in these tests, which the store
+/// left is.
+const FIRST: &str = "first";
+
+/// The bolt whose newest landing names an entry.
+const BOLT: &str = "bolt/x";
+
+fn first() -> Source {
+    Source::new(Seam::Store, FIRST)
+}
+
+/// A publish of `lib` recorded in the drive store, naming `store` as
+/// where it was offered, as a publish before the move recorded it.
+fn recorded_in(world: &World, store: &Source) {
+    let publish = Publish {
+        component: ComponentName::new("lib"),
+        version: Version::new("0.1.0"),
+        tag: "lib-v0.1.0".into(),
+        revision: world.start.clone(),
+        branch: world.main.clone(),
+        index: Digest::of(b"lib 0.1.0's index"),
+        store: store.clone(),
+        notes: None,
+        link: None,
+    };
+    world
+        .fakes
+        .drive_store
+        .record(&Record::Publish(publish))
+        .unwrap();
+}
+
+/// The cache entry of `build` held in `store`; its digest.
+fn held_in(store: &FakeStore, build: &BuildId) -> Digest {
+    let bytes = format!("the archive of {build}");
+    let digest = store.put_bytes(bytes.as_bytes()).unwrap().digest;
+    store.name(&cache_name(build), &digest, None).unwrap();
+    digest
+}
+
+/// A passing verdict of `check` on `build` at `revision`, signed as the
+/// landing signs, recorded for it.
+fn passed(world: &World, revision: &Revision, check: &str, build: &BuildId) -> Verdict {
+    let id = SignerId::new(LANDING);
+    let theirs = FakeSigner::new();
+    theirs.hold(&id);
+    let claim = Claim {
+        subject: Digest::of(build.as_str().as_bytes()),
+        kind: ClaimKind::Verdict,
+        revision: revision.clone(),
+        build: Some(build.clone()),
+        body: json!({ "check": check, "outcome": Outcome::Pass }),
+    };
+    let verdict = Verdict {
+        check: Check::new(check),
+        build: build.clone(),
+        outcome: Outcome::Pass,
+        signer: id.clone(),
+        envelope: theirs.sign(&claim, &id).unwrap(),
+        found: format!("the fake landing's record of {check} on {build}"),
+    };
+    world.fakes.landing.verdict(revision, verdict.clone());
+    verdict
+}
+
+/// `bolt/x` landed at a revision of its own, a passing verdict of its
+/// newest landing naming `build`.
+fn bolt_names(world: &World, build: &BuildId) {
+    let revision = Revision::new("b0172a0b0172a0");
+    world.fakes.landing.land(&Branch::new(BOLT), &revision);
+    passed(world, &revision, "site:make", build);
+}
+
+/// The world moved from [`FIRST`] to its bound store: the newest record
+/// names `first`, the head's passing verdicts name `lib`'s two outputs,
+/// and `first` holds both entries and the bound store neither; the store
+/// left, and the two build identities.
+fn moved_world(world: &World) -> (FakeStore, BuildId, BuildId) {
+    recorded_in(world, &first());
+    let left = world.fakes.stores.add(FIRST);
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
+    let (pack, docs) = (
+        build_of("lib-pack", &world.head),
+        build_of("lib-docs", &world.head),
+    );
+    held_in(&left, &pack);
+    held_in(&left, &docs);
+    (left, pack, docs)
+}
+
+fn publish_of(world: &World) -> Answer {
+    world.publish(&world.ask_for("lib")).unwrap()
+}
+
+fn lib(answer: &Answer) -> &SeamResult<Published> {
+    &answer.components[0].1
+}
+
+/// The drive store holds no publish of the drive: nothing is carried,
+/// the answer says nothing of a move, and its JSON holds no `moved`.
+#[test]
+fn a_first_publish_carries_nothing() {
+    let world = World::new();
+    let left = world.fakes.stores.add(FIRST);
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
+    world.pushed(&["lib-pack", "lib-docs"]);
+
+    let answer = publish_of(&world);
+
+    assert_eq!(answer.moved, None);
+    assert!(serde_json::to_value(&answer)
+        .unwrap()
+        .get("moved")
+        .is_none());
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    assert!(left.calls().is_empty(), "a store but the bound was asked");
+    assert!(world
+        .fakes
+        .drive_store
+        .calls()
+        .iter()
+        .any(|c| c.op == DriveStoreOp::Published));
+}
+
+/// The newest record names the store the publish binds: no store but it
+/// is opened, and the answer says nothing of a move.
+#[test]
+fn the_same_store_opens_no_other() {
+    let world = World::new();
+    recorded_in(&world, &store());
+    let left = world.fakes.stores.add(FIRST);
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
+    world.pushed(&["lib-pack", "lib-docs"]);
+
+    let answer = publish_of(&world);
+
+    assert_eq!(answer.moved, None);
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    assert!(left.calls().is_empty(), "{FIRST} was asked");
+}
+
+/// The newest record names `first`, the publish binds another store, and
+/// passing verdicts of the newest landings of `main` and `bolt/x` name
+/// entries `first` holds and the bound store does not: the bound store
+/// holds each at `first`'s digest before any artifact is put, and the
+/// version is offered from them.
+#[test]
+fn a_move_carries_each_entry_a_newest_landing_names() {
+    let world = World::new();
+    let (left, pack, docs) = moved_world(&world);
+    let bolts = BuildId::new("site@b0172a0");
+    let bolt_digest = held_in(&left, &bolts);
+    bolt_names(&world, &bolts);
+
+    let answer = publish_of(&world);
+
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    let bound = &world.fakes.store;
+    for build in [&pack, &docs, &bolts] {
+        assert_eq!(
+            bound.resolve(&cache_name(build)),
+            left.resolve(&cache_name(build)),
+            "{build} is not in the bound store at {FIRST}'s digest"
+        );
+    }
+    assert_eq!(bound.resolve(&cache_name(&bolts)), Ok(bolt_digest));
+    let ops: Vec<(StoreOp, serde_json::Value)> =
+        bound.calls().into_iter().map(|c| (c.op, c.given)).collect();
+    let last_carried = ops
+        .iter()
+        .rposition(|(op, given)| {
+            *op == StoreOp::Name
+                && given["name"]
+                    .as_str()
+                    .is_some_and(|n| n.starts_with("cache/"))
+        })
+        .expect("no cache entry was named");
+    let first_artifact = ops
+        .iter()
+        .position(|(op, _)| *op == StoreOp::PutArtifact)
+        .expect("no artifact was put");
+    assert!(
+        last_carried < first_artifact,
+        "an artifact was put before the carry ended: {ops:?}"
+    );
+}
+
+/// The first publish after a move is of `main`, and a passing verdict of
+/// `bolt/x`'s newest landing names an entry only `first` holds: the
+/// bound store holds it, and `bolt/x`'s later landing on `main`, its
+/// verdict taken again, publishes from it.
+#[test]
+fn a_bolts_entries_are_carried_at_mains_publish() {
+    let world = World::new();
+    let (left, _, _) = moved_world(&world);
+    let bolts = BuildId::new("lib-pack@b0172a0");
+    held_in(&left, &bolts);
+    bolt_names(&world, &bolts);
+
+    let answer = publish_of(&world);
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(
+        world.fakes.store.resolve(&cache_name(&bolts)),
+        left.resolve(&cache_name(&bolts))
+    );
+
+    let next = world.next("feat: the bolt lands");
+    passed(&world, &next, "lib-pack:make", &bolts);
+    let docs = build_of("lib-docs", &next);
+    passed(&world, &next, "lib-docs:make", &docs);
+    held_in(&world.fakes.store, &docs);
+    let since = left.calls().len();
+    let later = world
+        .publish(&timber_core::Ask {
+            revision: next,
+            ..world.ask_for("lib")
+        })
+        .unwrap();
+
+    assert_eq!(later.moved, None, "the move was read again");
+    assert!(
+        matches!(lib(&later), Ok(Published::Version { .. })),
+        "{later:?}"
+    );
+    assert_eq!(left.calls().len(), since, "{FIRST} was asked again");
+}
+
+/// The newest record names `first`, the publish binds another, and the
+/// landing records no verdicts: `first` is not opened, and the answer
+/// names the move with no entry.
+#[test]
+fn nothing_named_opens_nothing() {
+    let world = World::new();
+    recorded_in(&world, &first());
+    let left = world.fakes.stores.add(FIRST);
+
+    let answer = publish_of(&world);
+
+    assert_eq!(
+        answer.moved,
+        Some(Moved {
+            from: first(),
+            to: store(),
+            entries: vec![],
+        })
+    );
+    assert!(left.calls().is_empty(), "{FIRST} was asked");
+}
+
+/// A carry puts every named entry, and a later carry reads the same move:
+/// each entry is answered held already, and the store left is not read.
+#[test]
+fn a_carry_again_reads_nothing_of_the_store_left() {
+    let world = World::new();
+    let (left, pack, docs) = moved_world(&world);
+    let seams = world.fakes.seams();
+    let carried = moved(&seams, &store()).unwrap().unwrap();
+    assert!(
+        carried
+            .entries
+            .iter()
+            .all(|(_, e)| matches!(e, MovedEntry::Carried { .. })),
+        "{carried:?}"
+    );
+    let since = left.calls().len();
+
+    let again = moved(&seams, &store()).unwrap().unwrap();
+
+    let digest = |build: &BuildId| left.resolve(&cache_name(build)).unwrap();
+    let mut want = vec![
+        (
+            docs.clone(),
+            MovedEntry::HeldAlready {
+                digest: digest(&docs),
+            },
+        ),
+        (
+            pack.clone(),
+            MovedEntry::HeldAlready {
+                digest: digest(&pack),
+            },
+        ),
+    ];
+    want.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(again.entries, want);
+    assert_eq!(left.calls().len(), since + 2, "{FIRST} was read again");
+}
+
+/// A named entry is in neither store: it is answered not held, the carry
+/// goes on, and the version whose output it is refuses naming the output
+/// and its build identity.
+#[test]
+fn an_entry_neither_store_holds_is_not_held() {
+    let world = World::new();
+    let (left, pack, docs) = moved_world(&world);
+    left.forget(&cache_name(&pack));
+
+    let answer = publish_of(&world);
+
+    let moved = answer.moved.clone().expect("no move was read");
+    assert!(
+        moved.entries.contains(&(pack.clone(), MovedEntry::NotHeld)),
+        "{moved:?}"
+    );
+    assert!(
+        moved
+            .entries
+            .iter()
+            .any(|(b, e)| *b == docs && matches!(e, MovedEntry::Carried { .. })),
+        "{moved:?}"
+    );
+    match lib(&answer) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::NotInStore {
+                output: timber_seams::OutputName::new("lib-pack"),
+                build: pack,
+            }
+        ),
+        other => panic!("lib answered {other:?}"),
+    }
+}
+
+/// The store the newest record names answers unreadable, and a named
+/// entry is not in the bound store: the publish answers unreadable in
+/// that store's words, no tag is claimed, the drive store records no
+/// publish and no refusal, since an answer unreadable records none, and
+/// its newest publish still names the store left.
+#[test]
+fn a_store_left_that_cannot_be_read_refuses_the_publish_recorded() {
+    let world = World::new();
+    let (left, _, _) = moved_world(&world);
+    left.fault(
+        StoreOp::Resolve,
+        Fault::Unreadable("first does not answer".into()),
+        Times::Once,
+    );
+    let tags = world.repo.tags(Some("lib-v*"));
+
+    let answer = world.publish(&world.ask_for("lib"));
+
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u))
+            if u.said.as_deref() == Some("first does not answer")),
+        "{answer:?}"
+    );
+    assert_eq!(world.repo.tags(Some("lib-v*")), tags, "a tag was claimed");
+    let newest = world.fakes.drive_store.published(None).unwrap();
+    assert_eq!(newest.last().map(|p| &p.store), Some(&first()));
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
+}
+
+/// The bound store refuses the bytes of a named entry the store left
+/// holds: the publish is refused in the bound store's words, no tag is
+/// claimed, the drive store records the refusal, and its newest publish
+/// still names the store left.
+#[test]
+fn a_carry_the_bound_store_refuses_refuses_the_publish_recorded() {
+    let world = World::new();
+    moved_world(&world);
+    let tags = world.repo.tags(Some("lib-v*"));
+    world.fakes.store.fault(
+        StoreOp::PutBytes,
+        Fault::Refused("the bound store takes no bytes".into()),
+        Times::Once,
+    );
+
+    let answer = world.publish(&world.ask_for("lib"));
+    assert!(matches!(&answer, Err(SeamError::Refused(_))), "{answer:?}");
+    assert_eq!(world.repo.tags(Some("lib-v*")), tags, "a tag was claimed");
+    let refusals = world.fakes.drive_store.refusals_recorded();
+    assert_eq!(
+        refusals.len(),
+        1,
+        "the refusal was not recorded once: {refusals:?}"
+    );
+    assert!(
+        refusals[0].words.contains("the bound store takes no bytes"),
+        "{refusals:?}"
+    );
+    let newest = world.fakes.drive_store.published(None).unwrap();
+    assert_eq!(newest.last().map(|p| &p.store), Some(&first()));
+}
+
+/// A store that answers as its fake does, but answers reading `failing`
+/// unreadable while it is set.
+#[derive(Clone)]
+struct Failing {
+    inner: FakeStore,
+    failing: Rc<RefCell<Option<Digest>>>,
+}
+
+impl Store for Failing {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
+        self.inner.put_bytes(bytes)
+    }
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
+        self.inner.put_artifact(manifest)
+    }
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
+        self.inner.attach(subject, attestation)
+    }
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
+        self.inner.claims_of(digest)
+    }
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
+        self.inner.name(name, to, expected)
+    }
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
+        self.inner.resolve(name)
+    }
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
+        if self.failing.borrow().as_ref() == Some(digest) {
+            return Err(SeamError::unreadable(
+                &first(),
+                format!("the blob {digest}"),
+                Some("first dropped the connection".into()),
+            ));
+        }
+        self.inner.read(digest)
+    }
+    fn versions(
+        &self,
+        ecosystem: &timber_seams::Ecosystem,
+        name: &timber_seams::EcosystemName,
+    ) -> SeamResult<Vec<Version>> {
+        self.inner.versions(ecosystem, name)
+    }
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
+        self.inner.cache_entries()
+    }
+    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
+        self.inner.remove_cache_entry(build, at)
+    }
+}
+
+/// The world's opener, opening `left` for its cache in place of the
+/// fake it holds as [`FIRST`].
+struct Opening {
+    stores: FakeStores,
+    left: Failing,
+}
+
+impl Stores for Opening {
+    fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.stores.open(store)
+    }
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        if store.profile == FIRST {
+            return Ok(Box::new(self.left.clone()));
+        }
+        self.stores.cache_of(store)
+    }
+}
+
+/// A carry ends unreadable after it carried one of two entries; the store
+/// left then answers, and the next publish runs: the first entry is held
+/// already, the second carried, and the version published.
+#[test]
+fn the_publish_after_a_refused_carry_carries_the_rest() {
+    let world = World::new();
+    let (left, pack, docs) = moved_world(&world);
+    let mut builds = [docs.clone(), pack.clone()];
+    builds.sort();
+    let [one, two] = builds;
+    let failing = Rc::new(RefCell::new(Some(left.resolve(&cache_name(&two)).unwrap())));
+    let mut seams = world.fakes.seams();
+    seams.stores = Box::new(Opening {
+        stores: world.fakes.stores.clone(),
+        left: Failing {
+            inner: left.clone(),
+            failing: failing.clone(),
+        },
+    });
+    let history = world.history();
+
+    let answer = publish(&seams, &history, &world.ask_for("lib"));
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    assert_eq!(
+        world.fakes.store.resolve(&cache_name(&one)),
+        left.resolve(&cache_name(&one)),
+        "the first entry was not carried before the second failed"
+    );
+
+    failing.borrow_mut().take();
+    let answer = publish(&seams, &history, &world.ask_for("lib")).unwrap();
+
+    let digest = |build: &BuildId| left.resolve(&cache_name(build)).unwrap();
+    assert_eq!(
+        answer.moved.as_ref().map(|m| m.entries.clone()),
+        Some(vec![
+            (
+                one.clone(),
+                MovedEntry::HeldAlready {
+                    digest: digest(&one)
+                }
+            ),
+            (
+                two.clone(),
+                MovedEntry::Carried {
+                    digest: digest(&two)
+                }
+            ),
+        ])
+    );
+    assert!(
+        matches!(lib(&answer), Ok(Published::Version { .. })),
+        "{answer:?}"
+    );
+}
+
+/// A publish carries one entry and finds another held already: its answer
+/// names `first` and the bound store, the first entry carried at its
+/// digest and the second held already at its digest, and its JSON
+/// carries the move as `moved`.
+#[test]
+fn a_publish_answers_the_entries_it_carried() {
+    let world = World::new();
+    let (left, pack, docs) = moved_world(&world);
+    let held = held_in(&world.fakes.store, &docs);
+
+    let answer = publish_of(&world);
+
+    let carried = left.resolve(&cache_name(&pack)).unwrap();
+    let moved = answer.moved.clone().expect("no move was read");
+    assert_eq!((&moved.from, &moved.to), (&first(), &store()));
+    let mut want = vec![
+        (
+            docs.clone(),
+            MovedEntry::HeldAlready {
+                digest: held.clone(),
+            },
+        ),
+        (
+            pack.clone(),
+            MovedEntry::Carried {
+                digest: carried.clone(),
+            },
+        ),
+    ];
+    want.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(moved.entries, want);
+    assert_eq!(moved.counts(), (1, 1));
+    let json = serde_json::to_value(&answer).unwrap();
+    let entries = json["moved"]["entries"].as_array().unwrap();
+    assert!(
+        entries.contains(&json!({
+            "build": pack, "entry": "carried", "digest": carried
+        })),
+        "{json}"
+    );
+    assert!(
+        entries.contains(&json!({
+            "build": docs, "entry": "held_already", "digest": held
+        })),
+        "{json}"
+    );
+    assert_eq!(json["moved"]["from"], json!(first()));
+}

@@ -119,6 +119,25 @@ pub(crate) fn read() -> impl Strategy<Value = Read> {
     ]
 }
 
+/// Each branch's newest landing, by name and once each, as the landing
+/// answers it.
+pub(crate) fn newest() -> impl Strategy<Value = Newest> {
+    (
+        prop::collection::btree_map(word(), revision(), 0..4),
+        read(),
+    )
+        .prop_map(|(landings, read)| Newest {
+            landings: landings
+                .into_iter()
+                .map(|(branch, revision)| NewestLanding {
+                    branch: Branch::new(branch),
+                    revision,
+                })
+                .collect(),
+            read,
+        })
+}
+
 /// Every kind of claim. A kind added to [`ClaimKind`] fails to build the
 /// match below until it is listed here too.
 pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {

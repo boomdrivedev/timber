@@ -1,14 +1,14 @@
-//! The fake landing: the revisions each branch landed and the verdicts
-//! recorded for each, as a test scripts them, and what it held when it
-//! last answered, which it answers as last fetched once made
-//! unreachable.
+//! The fake landing: the revisions each branch landed, in the order a
+//! test lands them, and the verdicts recorded for each, as a test scripts
+//! them, and what it held when it last answered, which it answers as last
+//! fetched once made unreachable.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    Branch, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source, Verdict,
-    Verdicts,
+    Branch, IsLanded, Landing, Newest, NewestLanding, Read, Revision, Seam, SeamError, SeamResult,
+    Source, Verdict, Verdicts,
 };
 
 use crate::{Fake, NOW};
@@ -18,12 +18,14 @@ use crate::{Fake, NOW};
 pub enum LandingOp {
     Landed,
     VerdictsOf,
+    Newest,
 }
 
-/// What each branch landed and the verdicts recorded for each revision.
+/// What each branch landed, in the order landed, and the verdicts
+/// recorded for each revision.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Held {
-    landed: BTreeMap<Branch, BTreeSet<Revision>>,
+    landed: BTreeMap<Branch, Vec<Revision>>,
     verdicts: BTreeMap<Revision, Vec<Verdict>>,
 }
 
@@ -36,6 +38,19 @@ impl Held {
 
     fn verdicts(&self, revision: &Revision) -> Vec<Verdict> {
         self.verdicts.get(revision).cloned().unwrap_or_default()
+    }
+
+    /// Each branch held, by name, at the revision landed there last.
+    fn newest(&self) -> Vec<NewestLanding> {
+        self.landed
+            .iter()
+            .filter_map(|(branch, landed)| {
+                landed.last().map(|revision| NewestLanding {
+                    branch: branch.clone(),
+                    revision: revision.clone(),
+                })
+            })
+            .collect()
     }
 }
 
@@ -91,14 +106,22 @@ impl FakeLanding {
         Fake::with(Seam::Landing, LandingState::default())
     }
 
-    /// `branch` has landed `revision`.
+    /// `branch` has landed `revision`, after the revisions landed there
+    /// before.
     pub fn land(&self, branch: &Branch, revision: &Revision) {
         self.state()
             .held
             .landed
             .entry(branch.clone())
             .or_default()
-            .insert(revision.clone());
+            .push(revision.clone());
+    }
+
+    /// `branch` deleted from the repository: the landing forgets what it
+    /// landed there, so newest no longer answers it and nothing is landed
+    /// on it.
+    pub fn delete(&self, branch: &Branch) {
+        self.state().held.landed.remove(branch);
     }
 
     /// `verdict` recorded for `revision`, after those recorded before.
@@ -137,5 +160,70 @@ impl Landing for FakeLanding {
             let (verdicts, read) = s.read(source, what, |h| h.verdicts(revision))?;
             Ok(Verdicts { verdicts, read })
         })
+    }
+
+    fn newest(&self) -> SeamResult<Newest> {
+        let what = "each branch's newest landing".to_string();
+        self.ask(LandingOp::Newest, json!({}), what.clone(), |s, source| {
+            let (landings, read) = s.read(source, what, Held::newest)?;
+            Ok(Newest { landings, read })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A test lands `r1` and then `r2` on `main` and `r3` on `bolt/x`,
+    /// then deletes `bolt/x`: newest answers `main` at `r2` alone, read
+    /// from the landing itself, and the call names newest; once
+    /// unreachable, it answers the same from its copy, as last fetched.
+    #[test]
+    fn the_fake_landing_answers_each_branchs_newest_landing() {
+        let landing = FakeLanding::new();
+        let (main, bolt) = (Branch::new("main"), Branch::new("bolt/x"));
+        let (r1, r2, r3) = (
+            Revision::new("r1"),
+            Revision::new("r2"),
+            Revision::new("r3"),
+        );
+        assert_eq!(
+            landing.newest().unwrap(),
+            Newest {
+                landings: vec![],
+                read: Read::Source
+            }
+        );
+        landing.land(&main, &r1);
+        landing.land(&main, &r2);
+        landing.land(&bolt, &r3);
+        landing.delete(&bolt);
+        let only_main = vec![NewestLanding {
+            branch: main.clone(),
+            revision: r2.clone(),
+        }];
+        assert_eq!(
+            landing.newest().unwrap(),
+            Newest {
+                landings: only_main.clone(),
+                read: Read::Source
+            }
+        );
+        assert!(landing.landed(&main, &r1).unwrap().landed);
+        assert!(!landing.landed(&bolt, &r3).unwrap().landed);
+        assert_eq!(landing.calls()[0].op, LandingOp::Newest);
+        assert_eq!(landing.calls()[0].given, json!({}));
+        landing.unreachable("no route to host");
+        assert_eq!(
+            landing.newest().unwrap(),
+            Newest {
+                landings: only_main,
+                read: Read::Kept {
+                    at: NOW,
+                    said: "no route to host".into()
+                }
+            }
+        );
     }
 }
