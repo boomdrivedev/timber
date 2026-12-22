@@ -971,6 +971,14 @@ require = [
   naming no `check`, or naming a suite, an installation or a soak time,
   is unreadable naming the table and the key.
 
+timber's store for a drive holds no policy with such an entry yet, so a
+`timber publish` of a landing whose policy names one says that the store
+refused the policy, naming the channel and the check, and exits 1. Each
+version is still published, and a move, a deploy and `timber status`
+read the entry from the landed policy and judge it. The store takes the
+entry with the unit
+`timber-keeps-in-its-store-each-signed-run-that-it-counts`.
+
 `timber status` shows, under the line of each channel that requires
 checks, how each one stands, `passed` or `failed` by its signer, or
 `missing`:
