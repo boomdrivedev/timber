@@ -6,6 +6,10 @@
 #                 run no test and build nothing, the flake's evaluation
 #                 against no store among them: the one tag every branch
 #                 of every boomdrive kit requires (the user, 2026-12-03)
+#   check-timber  `timber check` over timber's own policy, cli:policy
+#                 alone, whose one tag it is: the check that timber's
+#                 Boomdrive plugin asks of each gate
+#                 (a-plugin-gives-policies-that-require-its-own-checks)
 # And every branch's gate requires the binary tier, main's and each
 # bolt's alike, so a bolt's merge builds the same files as a merge into
 # main (a-bolts-merge-builds-the-same-files-as-a-merge-into-main):
@@ -52,6 +56,7 @@ projects:
   conformance: 'crates/timber-conformance'
   cli: 'crates/timber'
   site: 'site'
+  plugin-boomdrive: 'plugins/boomdrive'
   plugin-claude-code: 'plugins/claude-code'
   plugin-herdr: 'plugins/herdr'
   nix: 'nix'
