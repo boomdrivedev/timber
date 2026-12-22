@@ -28,7 +28,7 @@ use weir_attach::HeadWords;
 use weir_ledger::{Act, Answer, At, Counted, Ledger, Stop, Words};
 use weir_resident::health::SyncHealth;
 use weir_resident::ledger_head::{HeadError, HeadTake};
-use weir_resident::store::{OpenStore, LEDGER};
+use weir_resident::store::{OpenError, OpenStore, LEDGER};
 use weir_resident::sync::{Attached, Backend};
 
 use crate::profiles::drive_store::drive::open::{build, call_labels, folders, LOCAL};
@@ -64,19 +64,28 @@ fn unreadable(id: &str, said: impl Into<String>) -> SeamError {
     SeamError::unreadable(&source(id), format!("the ledger {id}"), Some(said.into()))
 }
 
+/// The copy of `account`'s ledger not opened, with why: unreadable naming
+/// the store.
+pub fn unopened(account: &str, error: &OpenError) -> SeamError {
+    unreadable(&store_id(account), error.to_string())
+}
+
 /// The host's open copy of one account's ledger.
 pub struct Copy {
     store: OpenStore,
     words: Words,
     within: Duration,
+    /// Held through each take and its read, so two commands' takes run one
+    /// after the other.
+    taking: tokio::sync::Mutex<()>,
 }
 
 impl Copy {
     /// Opens the copy of `account`'s ledger in timber's state folder
     /// `state`, synced through `attached`, its heads and its hosts'
-    /// statements under `words`: unreadable naming the store where it does
-    /// not open. Its end runs on `tasks`, when `stop` is cancelled or the
-    /// copy is shut.
+    /// statements under `words`. Its end runs on `tasks`, when `stop` is
+    /// cancelled or the copy is shut. Another process holding it is
+    /// [`OpenError::Held`].
     pub async fn open(
         state: &Path,
         account: &str,
@@ -84,16 +93,15 @@ impl Copy {
         words: Words,
         tasks: &TaskTracker,
         stop: CancellationToken,
-    ) -> SeamResult<Copy> {
+    ) -> Result<Copy, OpenError> {
         let mut opening = weir_ledger::opening(&folders(state), account, build());
         opening.attached = Some(attached);
-        let store = weir_resident::store::open(opening, tasks, stop)
-            .await
-            .map_err(|error| unreadable(&store_id(account), error.to_string()))?;
+        let store = weir_resident::store::open(opening, tasks, stop).await?;
         Ok(Copy {
             store,
             words,
             within: WITHIN,
+            taking: tokio::sync::Mutex::default(),
         })
     }
 
@@ -117,6 +125,7 @@ impl Copy {
     /// refuses the copy, in its words, which name the entry and its event
     /// (a-gate-check-fails-what-it-cannot-read).
     pub async fn read(&self) -> SeamResult<Read> {
+        let _one = self.taking.lock().await;
         let id = self.store.id();
         let taken = self
             .store

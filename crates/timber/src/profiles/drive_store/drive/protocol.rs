@@ -1,12 +1,14 @@
 //! What a command and the serving process say over `drive-store.sock`, the
 //! socket the serving process leads timber's stores on: JSON lines, the
 //! serving process's `hello` with the protocol's version first, then each
-//! ask of one drive's store for one repository and its answer, one line
-//! each (residents-speak-json-lines-over-a-unix-socket,
+//! ask, of one drive's store for one repository or of the ledgers that the
+//! process keeps, and its answer, one line each (residents-speak-json-lines-over-a-unix-socket,
 //! timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use timber_seams::domain::KeyLine;
+use timber_seams::keys::Place;
 use timber_seams::{
     ChannelId, ComponentName, Digest, Envelope, InstallationName, Record, RepositoryName,
     SeamResult,
@@ -33,8 +35,11 @@ pub const SOCKET: &str = "drive-store.sock";
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 /// Version 7 names the drive store's seam `drive_store` in each answer's
 /// source, which a command or a serving process of version 6 cannot read,
-/// and is spoken on `drive-store.sock`.
-pub const PROTOCOL: u32 = 7;
+/// and is spoken on `drive-store.sock`. Version 8 takes the ask `place` of
+/// a drive's store and the asks `holder` and `standing` of a ledger, which
+/// a serving process of version 7 cannot read
+/// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+pub const PROTOCOL: u32 = 8;
 
 /// The serving process's first line: timber's name and the protocol's
 /// version.
@@ -97,6 +102,59 @@ pub struct Asked {
     pub ask: Ask,
 }
 
+/// One of the keys' operations, over the ledger of the domain it names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum AskKeys {
+    Holder {
+        domain: Digest,
+        key: KeyLine,
+    },
+    Standing {
+        domain: Digest,
+        key: KeyLine,
+        principal: Digest,
+        place: Option<Place>,
+    },
+}
+
+impl AskKeys {
+    /// The digest of the domain asked.
+    pub fn domain(&self) -> &Digest {
+        match self {
+            AskKeys::Holder { domain, .. } | AskKeys::Standing { domain, .. } => domain,
+        }
+    }
+}
+
+/// One line an asker of the keys writes: the command's drive, whose
+/// account's ledger is looked in first, and the operation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedKeys {
+    pub drive: String,
+    pub keys: AskKeys,
+}
+
+/// One line that the serving process reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    Store(Asked),
+    Keys(AskedKeys),
+}
+
+impl Line {
+    /// The line `line`: an ask of the keys where it holds `keys`, else an
+    /// ask of a drive's store.
+    pub fn read(line: &str) -> Result<Line, serde_json::Error> {
+        let value: Value = serde_json::from_str(line)?;
+        if value.get("keys").is_some() {
+            serde_json::from_value(value).map(Line::Keys)
+        } else {
+            serde_json::from_value(value).map(Line::Store)
+        }
+    }
+}
+
 /// One line the serving process answers: what the operation answered, in
 /// its machine-readable form, or why not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,12 +198,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_7() {
+    fn the_hello_names_protocol_8() {
         assert_eq!(
             serde_json::to_value(Hello::ours()).unwrap(),
-            serde_json::json!({ "hello": "timber", "protocol": 7 })
+            serde_json::json!({ "hello": "timber", "protocol": 8 })
         );
-        for before in [1, 2, 3, 4, 5, 6] {
+        for before in [1, 2, 3, 4, 5, 6, 7] {
             let hello: Hello = serde_json::from_value(
                 serde_json::json!({ "hello": "timber", "protocol": before }),
             )

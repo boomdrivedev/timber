@@ -4,7 +4,10 @@
 //! synced with that fake cloud on 127.0.0.1, which reaches no other
 //! network (weir-residents-kit-makes-a-unit-test-the-easy-test).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -14,11 +17,13 @@ use weir_attach::HeadWords;
 use weir_ledger::Words;
 use weir_resident::kit::cloud::{CLIENT, DOMAIN, HOST, SESSION};
 use weir_resident::kit::Cloud;
+use weir_resident::sync::Tokens;
 use weir_resident::tasks::Tasks;
 
 use super::account::{store_id, Copy};
+use crate::commands::serve::drive_store::Leading;
 use crate::profiles::domain::open::leaf;
-use crate::profiles::drive_store::drive::open::call_labels;
+use crate::profiles::drive_store::drive::open::{call_labels, Accounts, STORE};
 
 /// The account whose ledger a test writes.
 pub(crate) const ACCOUNT: &str = "acct-1";
@@ -223,9 +228,7 @@ impl Scene {
 
     /// Writes each of `events` as the cloud's own.
     pub(crate) fn write(&self, events: &[(&'static str, Value)]) {
-        for (name, args) in events {
-            self.cloud.write(name, args.clone());
-        }
+        write_to(&self.cloud, events);
     }
 
     /// Shuts the copy and ends the scene.
@@ -233,5 +236,82 @@ impl Scene {
         self.copy.shut().await;
         self.tasks.tracker().close();
         drop(self.state);
+    }
+}
+
+/// A host with a state folder and an accounts folder of its own, whose
+/// clouds and serving process a test stands in, each cloud on a runtime of
+/// the host's.
+pub(crate) struct Host {
+    pub(crate) state: TempDir,
+    runtime: tokio::runtime::Runtime,
+    tokens: RefCell<Option<Arc<dyn Tokens>>>,
+}
+
+impl Host {
+    /// A host that no account attaches.
+    pub(crate) fn new() -> Host {
+        Host {
+            state: TempDir::new().unwrap(),
+            runtime: runtime(),
+            tokens: RefCell::new(None),
+        }
+    }
+
+    /// The host's accounts folder.
+    pub(crate) fn accounts(&self) -> PathBuf {
+        self.state.path().join("accounts")
+    }
+
+    /// Attaches the host to `account`, whose `host.toml` names each drive
+    /// of `drives`, at a cloud that wrote every event of `log`.
+    pub(crate) fn attach(&self, account: &str, drives: &[&str], log: &Log) -> Cloud {
+        let folder = self.accounts().join(account);
+        std::fs::create_dir_all(&folder).unwrap();
+        let cloud = self.runtime.block_on(Cloud::serve());
+        let attached = cloud.attached(&folder, account);
+        let mut attachment = weir_attach::read_attachment(&attached.host_toml)
+            .unwrap()
+            .expect("the host is attached");
+        attachment
+            .drives
+            .extend(drives.iter().map(|drive| weir_attach::Drive {
+                id: (*drive).to_string(),
+                name: None,
+                stores: vec![STORE.to_string()],
+            }));
+        weir_attach::write_attachment(&attached.host_toml, &attachment).unwrap();
+        *self.tokens.borrow_mut() = Some(attached.tokens);
+        write_to(&cloud, &log.from(1));
+        cloud
+    }
+
+    /// The host's serving process, its stores synced with the clouds.
+    pub(crate) fn leading(&self) -> Arc<Leading> {
+        let accounts = match &*self.tokens.borrow() {
+            Some(tokens) => Accounts::with_tokens(&self.accounts(), tokens.clone()),
+            None => Accounts::at(&self.accounts()),
+        };
+        Arc::new(
+            Leading::new(self.state.path(), Some(accounts))
+                .unwrap()
+                .under(words()),
+        )
+    }
+
+    /// Whether the state folder holds a copy of `account`'s ledger.
+    pub(crate) fn holds_copy(&self, account: &str) -> bool {
+        self.state
+            .path()
+            .join("stores")
+            .join(store_id(account))
+            .exists()
+    }
+}
+
+/// Writes each of `events` as `cloud`'s own.
+pub(crate) fn write_to(cloud: &Cloud, events: &[(&'static str, Value)]) {
+    for (name, args) in events {
+        cloud.write(name, args.clone());
     }
 }

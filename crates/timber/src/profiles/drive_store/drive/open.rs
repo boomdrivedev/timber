@@ -24,7 +24,7 @@ use weir_bounded::Halt;
 use weir_resident::check::Spoken;
 use weir_resident::children::Children;
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore, Opening, STORES};
-use weir_resident::sync::{Attached, AttachedTokens};
+use weir_resident::sync::{Attached, AttachedTokens, Tokens};
 use weir_resident::tasks::Tasks;
 
 use super::events::{self, v1, v2, v3};
@@ -194,7 +194,27 @@ impl KeyStore for HostCredentials {
 #[derive(Clone)]
 pub struct Accounts {
     folder: PathBuf,
-    given: Option<Arc<dyn KeyStore + Send + Sync>>,
+    given: Option<Given>,
+}
+
+/// What a test gives in place of the host's own: the store of the host's
+/// key, or the source of the sync tokens that the key would ask for.
+#[derive(Clone)]
+enum Given {
+    Keys(Arc<dyn KeyStore + Send + Sync>),
+    Tokens(Arc<dyn Tokens>),
+}
+
+/// The accounts that attach the host, in the order a ledger is looked for
+/// in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Attaching {
+    /// Each account's id and its `host.toml`, the one that names the
+    /// command's drive first and the others in the order of their
+    /// folders' ids.
+    pub accounts: Vec<(String, PathBuf)>,
+    /// Each `host.toml` that does not read, with why.
+    pub unread: Vec<String>,
 }
 
 impl Accounts {
@@ -212,7 +232,16 @@ impl Accounts {
     pub fn with_keys(folder: &Path, keys: Arc<dyn KeyStore + Send + Sync>) -> Accounts {
         Accounts {
             folder: folder.to_path_buf(),
-            given: Some(keys),
+            given: Some(Given::Keys(keys)),
+        }
+    }
+
+    /// The accounts of the folder `folder`, whose stores sync with the
+    /// tokens of `tokens`: a test's own, which asks no cloud for one.
+    pub fn with_tokens(folder: &Path, tokens: Arc<dyn Tokens>) -> Accounts {
+        Accounts {
+            folder: folder.to_path_buf(),
+            given: Some(Given::Tokens(tokens)),
         }
     }
 
@@ -230,8 +259,18 @@ impl Accounts {
         if is_local(drive) {
             return None;
         }
+        self.host_tomls().into_iter().find(|path| {
+            matches!(weir_attach::read_attachment(path), Ok(Some(attachment))
+                if attachment.syncs(STORE, drive.as_str()))
+        })
+    }
+
+    /// The path of each account's `host.toml`, in the order of the
+    /// accounts' folders' ids.
+    fn host_tomls(&self) -> Vec<PathBuf> {
         let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
-            .ok()?
+            .into_iter()
+            .flatten()
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|path| path.is_dir())
             .collect();
@@ -239,10 +278,35 @@ impl Accounts {
         folders
             .into_iter()
             .map(|folder| folder.join(HOST_TOML))
-            .find(|path| {
-                matches!(weir_attach::read_attachment(path), Ok(Some(attachment))
-                    if attachment.syncs(STORE, drive.as_str()))
-            })
+            .collect()
+    }
+
+    /// The accounts whose `host.toml` attaches the host, that of `drive`
+    /// first, whatever stores each lists: each has a ledger.
+    pub fn attaching(&self, drive: &DriveId) -> Attaching {
+        let mut attaching = Attaching::default();
+        let first = self.naming(drive);
+        for path in self.host_tomls() {
+            match weir_attach::read_attachment(&path) {
+                Ok(Some(attachment)) if first.as_ref() == Some(&path) => {
+                    attaching.accounts.insert(0, (attachment.account_id, path));
+                }
+                Ok(Some(attachment)) => {
+                    attaching.accounts.push((attachment.account_id, path));
+                }
+                Ok(None) => {}
+                Err(error) => attaching.unread.push(error.to_string()),
+            }
+        }
+        attaching
+    }
+
+    /// The id that the account whose `host.toml` names `drive` gives this
+    /// host: none where none names it.
+    pub fn host_of(&self, drive: &DriveId) -> Option<String> {
+        weir_attach::read_attachment(&self.naming(drive)?)
+            .ok()?
+            .map(|attachment| attachment.host_id)
     }
 
     /// What attaches `drive`'s store to its object, where a `host.toml`
@@ -256,8 +320,17 @@ impl Accounts {
 
     /// What attaches a store through the `host.toml` at `host_toml`, the
     /// host's key read as [`Accounts::attached`] reads it.
-    fn through(&self, host_toml: PathBuf, host: &Arc<HostCredentials>) -> Attached {
-        let keys = self.given.clone().unwrap_or_else(|| host.clone());
+    pub fn through(&self, host_toml: PathBuf, host: &Arc<HostCredentials>) -> Attached {
+        let keys: Arc<dyn KeyStore + Send + Sync> = match &self.given {
+            Some(Given::Tokens(tokens)) => {
+                return Attached {
+                    host_toml,
+                    tokens: tokens.clone(),
+                }
+            }
+            Some(Given::Keys(keys)) => keys.clone(),
+            None => host.clone(),
+        };
         let tokens = AttachedTokens::new(&host_toml, keys, call_labels());
         Attached {
             host_toml,
