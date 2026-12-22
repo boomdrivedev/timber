@@ -364,8 +364,8 @@ pub enum After {
         reports: Vec<(InstallationName, SeamResult<Newest>)>,
     },
     /// The version judged wants a requirement that may yet hold: named,
-    /// with the version and for a soak the time it ran; nothing was
-    /// signed, appended or recorded (57).
+    /// with the version, for a soak the time it ran, and for checks each
+    /// one not met; nothing was signed, appended or recorded (57).
     Waits(timber_seams::Waits),
 }
 

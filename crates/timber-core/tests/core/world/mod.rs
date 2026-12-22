@@ -14,12 +14,12 @@ use timber_core::{
 };
 use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component, ComponentName,
-    Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta, Layout,
-    Manifest, MemberId, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Pinned, Projection, Put, Range, Rendered, Report, Request, Requirement, Response, Revision,
-    Root, Seam, SeamResult, Seams, Signature, Signer, SignerId, Source, Store, Upstream, Verdict,
-    Version,
+    Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
+    ComponentName, Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta,
+    Layout, Manifest, MemberId, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt,
+    Packed, Pin, Pinned, Projection, Put, Range, Rendered, Report, Request, RequiredClaim,
+    Requirement, Response, Revision, Root, Seam, SeamResult, Seams, Signature, Signer, SignerId,
+    Source, Store, Upstream, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -858,5 +858,31 @@ impl timber_seams::DriveStore for NoNotes {
 
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.0.read()
+    }
+}
+
+/// Two checks a channel requires of a version, and the build pool whose
+/// signed results count for them.
+pub const TOOLS: &str = "#check-tools";
+pub const E2E: &str = "#check-e2e";
+pub const FORGE: &str = "forge";
+
+/// `check` required of the version itself, from [`FORGE`], which may claim
+/// a verdict of it.
+pub fn required_check(check: &str) -> RequiredClaim {
+    RequiredClaim {
+        kind: ClaimKind::Check,
+        check: Some(Check::new(check)),
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: vec![NamedSigner {
+            id: SignerId::new(FORGE),
+            verified_by: format!("{FORGE}'s key"),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![Check::new(check)],
+            root: None,
+        }],
+        asked_of: AskedOf::Version,
     }
 }

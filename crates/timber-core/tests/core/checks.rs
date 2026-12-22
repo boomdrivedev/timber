@@ -3,7 +3,7 @@
 //! fake signer, and judged by the one module every move, each apply and
 //! status ask.
 
-use crate::world::verdict_at;
+use crate::world::{verdict_at, E2E, FORGE, TOOLS};
 use proptest::prelude::*;
 use timber_core::checks;
 use timber_fakes::{Fakes, LandingOp, NOW};
@@ -12,9 +12,6 @@ use timber_seams::{
     RequiredClaim, Revision, Seam, SeamError, SignerId, Standing, Verdict,
 };
 
-const TOOLS: &str = "#check-tools";
-const E2E: &str = "#check-e2e";
-const FORGE: &str = "forge";
 const BOX: &str = "box";
 
 fn revision() -> Revision {

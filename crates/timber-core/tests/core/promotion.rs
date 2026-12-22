@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::world;
-use crate::world::{build_of, version_of, World};
+use crate::world::{build_of, required_check, version_of, World, E2E, FORGE, TOOLS};
 use proptest::prelude::*;
 use proptest::test_runner::Config;
 use serde_json::json;
@@ -2400,10 +2400,6 @@ fn an_accounts_drive_with_no_chain_and_an_unbound_store_walks_nothing() {
 // Requirement: Promote names each check that a version lacks; a move
 // names the results it counted
 
-const TOOLS: &str = "#check-tools";
-const E2E: &str = "#check-e2e";
-const FORGE: &str = "forge";
-
 /// `stable` requiring each of `checks` from `forge`, and nothing else.
 fn stable_requires_checks(world: &World, checks: &[&str]) {
     let Required::Channel {
@@ -2415,27 +2411,10 @@ fn stable_requires_checks(world: &World, checks: &[&str]) {
     else {
         unreachable!("stable's policy is a channel's")
     };
-    let claims = checks
-        .iter()
-        .map(|check| RequiredClaim {
-            check: Some(timber_seams::Check::new(*check)),
-            asked_of: AskedOf::Version,
-            ..wanted(
-                ClaimKind::Check,
-                vec![NamedSigner {
-                    checks: checks
-                        .iter()
-                        .map(|c| timber_seams::Check::new(*c))
-                        .collect(),
-                    ..named(FORGE, &[ClaimKind::Verdict])
-                }],
-            )
-        })
-        .collect();
     world.fakes.policy.require(
         Audience::Channel(stable()),
         Required::Channel {
-            claims,
+            claims: checks.iter().map(|c| required_check(c)).collect(),
             bound_to,
             promoted_by,
             approvers,

@@ -704,26 +704,31 @@ pub(crate) struct Wants {
 }
 
 impl Wants {
-    /// The claim wanted asks something of an installation: a test naming
-    /// the installation it ran on, or a soak, which may yet hold as the
-    /// installation runs the version
-    /// (stable-moves-once-every-requirement-of-its-policy-holds).
-    pub(crate) fn of_installation(&self) -> bool {
-        let Lacks::Claim { wanting, .. } = &self.lacks else {
-            return false;
-        };
-        wanting.soak_time.is_some()
-            || (wanting.kind == ClaimKind::Test && wanting.installation.is_some())
+    /// What is wanted comes after the publish by its nature, so a move on
+    /// a publish or on reports waits for it: a check of the version, which
+    /// runs at its revision once it is asked for; or a claim asking
+    /// something of an installation, a test naming the installation it ran
+    /// on or a soak, which may yet hold as the installation runs the
+    /// version (stable-moves-once-every-requirement-of-its-policy-holds).
+    fn comes_later(&self) -> bool {
+        match &self.lacks {
+            Lacks::Checks { .. } => true,
+            Lacks::Claim { wanting, .. } => {
+                wanting.soak_time.is_some()
+                    || (wanting.kind == ClaimKind::Test && wanting.installation.is_some())
+            }
+        }
     }
 
     /// The channel's answer: waiting where `every` wanting claim waits, as
-    /// on the move on requirements, or where the claim asks something of an
-    /// installation, naming the version, the claim and, for a soak, the
-    /// time it ran; refused naming the claim otherwise, as every check
-    /// refuses a version wanting one ([`check::refused`]). A wait signs,
-    /// appends and records nothing (57).
+    /// on the move on requirements, or where what is wanted comes later
+    /// ([`Wants::comes_later`]), naming the version, the first requirement
+    /// wanted and, for a soak, the time it ran, or each check not met;
+    /// refused naming the claim otherwise, as every check refuses a version
+    /// wanting one ([`check::refused`]). A wait signs, appends and records
+    /// nothing (57).
     pub(crate) fn answered(self, channel: &ChannelId, every: bool) -> SeamResult<After> {
-        if !every && !self.of_installation() {
+        if !every && !self.comes_later() {
             return Err(self.lacks.refused(channel));
         }
         let (wanting, ran, checks) = match self.lacks {

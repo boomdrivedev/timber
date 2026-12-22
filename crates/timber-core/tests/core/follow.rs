@@ -4,7 +4,7 @@
 //! promoted between them.
 
 use crate::world;
-use crate::world::{version_of, World};
+use crate::world::{required_check, version_of, World, E2E, TOOLS};
 use serde_json::{json, Value};
 use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{Newest, PromoteAsk, Promoted, Published, Reported, To};
@@ -750,6 +750,43 @@ fn eu_wanting_the_smoke_check_on_us_waits_on_reports_naming_the_version_and_the_
     assert!(chain_of(&world, &of("eu")).is_empty());
 }
 
+/// `eu`, after `us` and requiring the checks `#check-tools` and
+/// `#check-e2e`, waits on `us`'s report naming the version and the one
+/// check not recorded at its revision, since it may yet pass; nothing is
+/// signed, appended or recorded.
+#[test]
+fn eu_waits_on_its_checks_on_reports() {
+    let Two { world, first, .. } = two();
+    declares(&world, "us");
+    let checks = [TOOLS, E2E].map(required_check);
+    after(
+        &world,
+        "eu",
+        &["us"],
+        bound(checks.to_vec(), &[gate()], &[]),
+    );
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "us", ("0.1.0", &first), AT + HOUR);
+    world.checked(
+        &world.start,
+        TOOLS,
+        timber_seams::Outcome::Pass,
+        world::FORGE,
+    );
+    let before = counts(&world);
+    let Ok(After::Waits(waits)) = only(followed(&world, AT + HOUR), "eu") else {
+        panic!("eu did not wait")
+    };
+    assert_eq!(waits.version, Version::new("0.1.0"));
+    assert_eq!(
+        waits.to_string(),
+        format!("waits for 0.1.0 ({first}): check #check-e2e missing (counted from forge)")
+    );
+    assert_eq!(written_since(&world, before), (0, 0));
+    assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+    assert!(chain_of(&world, &of("eu")).is_empty());
+}
+
 // Requirement: Follow prints one line for each channel its answer names
 
 #[test]
@@ -800,7 +837,7 @@ fn a_move_on_reports_judges_the_index_they_name_and_resolves_no_name() {
 /// that follows each publish moved by the host's signer as one of its
 /// promoters, naming `ci` and the publish.
 mod on_publish {
-    use crate::world::{build_of, version_of, World, HOST, LANDING};
+    use crate::world::{build_of, required_check, version_of, World, E2E, HOST, LANDING, TOOLS};
     use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
     use timber_fakes::{DriveStoreOp, Fault, PolicyOp, Recording, SignerOp, StoreOp, Times};
     use timber_seams::{
@@ -1477,6 +1514,35 @@ mod on_publish {
                     ran: None,
                     checks: vec![],
                 }))
+            )
+        );
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+        assert!(chain_of(&world, &stable).is_empty());
+    }
+
+    /// `beta` moves, and an auto `stable` bound to it, requiring two checks
+    /// that no one recorded at the version's revision, waits naming the
+    /// version and both, with no refusal recorded and no promotion
+    /// appended.
+    #[test]
+    fn stable_waits_on_its_checks_as_beta_moves_on_a_publish() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        let stable = of("lib", "stable");
+        let checks = [TOOLS, E2E].map(required_check);
+        bound_to(&world, &stable, "beta", true, checks.to_vec());
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(answer[0].0, beta());
+        assert!(moved(&answer[0].1), "{answer:?}");
+        let (channel, Ok(After::Waits(waits))) = &answer[1] else {
+            panic!("stable did not wait: {answer:?}")
+        };
+        assert_eq!(*channel, stable);
+        assert_eq!(waits.version, Version::new("0.2.0"));
+        assert_eq!(
+            waits.to_string(),
+            format!(
+                "waits for 0.2.0 ({index}): check #check-tools missing (counted from forge), check #check-e2e missing (counted from forge)"
             )
         );
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());

@@ -4,7 +4,9 @@
 //! second signer's rebuild, `stable` promoted to the second, and the
 //! report the deployer signs once it converged.
 
-use crate::world::{acme, build_of, chuck, version_of, World, CHUCK, MEMBER};
+use crate::world::{
+    acme, build_of, chuck, required_check, version_of, World, CHUCK, FORGE, MEMBER, TOOLS,
+};
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
 use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp, Times};
@@ -1475,29 +1477,12 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
 
 // Requirement: A move that was made keeps the results it names
 
-const TOOLS: &str = "#check-tools";
-const FORGE: &str = "forge";
-
-/// `check` required of the version from `forge`, which may claim its
-/// verdict.
-fn checked_by_forge(check: &str) -> RequiredClaim {
-    let forge = NamedSigner {
-        checks: vec![timber_seams::Check::new(check)],
-        ..named(FORGE, &[ClaimKind::Verdict])
-    };
-    RequiredClaim {
-        check: Some(timber_seams::Check::new(check)),
-        asked_of: AskedOf::Version,
-        ..wanted(ClaimKind::Check, vec![forge])
-    }
-}
-
 /// `stable`'s policy requiring each of `checks` from `forge`.
 fn stable_requires(world: &World, checks: &[&str]) {
     world.fakes.policy.require(
         Audience::Channel(stable()),
         Required::Channel {
-            claims: checks.iter().map(|c| checked_by_forge(c)).collect(),
+            claims: checks.iter().map(|c| required_check(c)).collect(),
             bound_to: None,
             promoted_by: vec![gate(), builder()],
             approvers: Approvers::NoneNamed(vec![chuck()]),

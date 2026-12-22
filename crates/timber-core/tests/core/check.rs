@@ -2,7 +2,10 @@
 //! in the test, judged against the claims each version requires and then
 //! a channel's own, at the branch's landed head.
 
-use crate::world::{build_of, chuck, verdict_at, version_of, World, CHUCK, HOST, LANDING, MEMBER};
+use crate::world::{
+    build_of, chuck, required_check, verdict_at, version_of, World, CHUCK, E2E, FORGE, HOST,
+    LANDING, MEMBER, TOOLS,
+};
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
@@ -2315,23 +2318,6 @@ fn the_policys_move_on_requirements_fits_an_auto_channel_bound_to_another() {
 }
 
 // Requirement: A required check is asked of the version once
-
-const TOOLS: &str = "#check-tools";
-const E2E: &str = "#check-e2e";
-const FORGE: &str = "forge";
-
-/// `check` required of the version from `forge`, which may claim a
-/// verdict of either check.
-fn required_check(check: &str) -> RequiredClaim {
-    RequiredClaim {
-        check: Some(Check::new(check)),
-        ..wanted(
-            ClaimKind::Check,
-            named(FORGE, &[ClaimKind::Verdict], &[TOOLS, E2E]),
-            AskedOf::Version,
-        )
-    }
-}
 
 /// A version of two built artifacts and its notes meets the one check
 /// required with one result, which is counted once and before the claims
