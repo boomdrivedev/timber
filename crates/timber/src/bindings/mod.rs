@@ -234,6 +234,8 @@ use timber_seams::{
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
+use crate::profiles::keys::HostKeys;
+use crate::profiles::signer::person_key::PersonKey;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
@@ -970,40 +972,6 @@ impl For {
     }
 }
 
-/// The keys of no ledger: every domain unreadable naming it, as one the
-/// host holds no ledger of.
-struct NoLedgers;
-
-impl NoLedgers {
-    fn unreadable(domain: &Digest) -> SeamError {
-        SeamError::unreadable(
-            &Source::new(Seam::Domain, "unbound"),
-            format!("the ledger of the domain {domain}"),
-            Some("this host binds the keys of no ledger".into()),
-        )
-    }
-}
-
-impl timber_seams::keys::LedgerKeys for NoLedgers {
-    fn holder(
-        &self,
-        domain: &Digest,
-        _: &timber_seams::domain::KeyLine,
-    ) -> SeamResult<timber_seams::keys::Holder> {
-        Err(NoLedgers::unreadable(domain))
-    }
-
-    fn standing(
-        &self,
-        domain: &Digest,
-        _: &timber_seams::domain::KeyLine,
-        _: &Digest,
-        _: Option<&timber_seams::keys::Place>,
-    ) -> SeamResult<timber_seams::keys::Standing> {
-        Err(NoLedgers::unreadable(domain))
-    }
-}
-
 /// The drive store of prune or init, which ask none: every operation
 /// absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
@@ -1318,6 +1286,23 @@ pub fn bind_in(
         place.job.clone(),
         place.start.clone(),
     );
+    // The host's trust domain's ledger, `ledger_local` of the state folder,
+    // and the keys of it and of each account's ledger that the serving
+    // process holds, each opened at its first read and never here, so a
+    // command that reads no key opens no ledger and starts no process
+    // (each-account-has-one-ledger-of-its-keys-and-its-stores-heads). The
+    // reads go with the store, so an act after a wait on a person reads
+    // them again.
+    let ledger = profiles::domain::LocalLedger::at(&place.state);
+    let keys = HostKeys::new(
+        &place.state,
+        drive,
+        ledger.clone(),
+        place.accounts.as_deref(),
+        place.job.is_some(),
+        place.start.clone(),
+    );
+    let client = client.letting_go(keys.let_go());
     // A job's writing command holds its store and reads it from its
     // source before it acts on anything, so a store it cannot reach ends
     // the command before it pushes, tags or moves anything; its runner
@@ -1465,6 +1450,16 @@ pub fn bind_in(
     } else {
         Box::new(NoAdapters(command))
     };
+    // A person's key is told on every host, by the keys of its ledgers,
+    // after every other profile and signing nothing
+    // (a-person-signs-each-act-with-the-key-itself).
+    let mut signers = match command {
+        For::Status | For::Policy | For::Prune | For::Init => {
+            profiles::signer::unreaching(&instance)
+        }
+        _ => profiles::signer::bind(signing, &instance),
+    };
+    signers.push(Box::new(PersonKey::new(Box::new(keys.clone()))));
     Ok(Binding {
         drive: drive.clone(),
         seams: Seams {
@@ -1473,17 +1468,9 @@ pub fn bind_in(
             landing,
             policy: profiles::policy::bind(repository),
             drive_store,
-            // The host's trust domain's ledger, `ledger_local` of the
-            // state folder, opened at its first read and never here, so a
-            // command that reads no machine's key opens no ledger.
-            domain: Box::new(profiles::domain::LocalLedger::at(&place.state)),
-            keys: Box::new(NoLedgers),
-            signers: match command {
-                For::Status | For::Policy | For::Prune | For::Init => {
-                    profiles::signer::unreaching(&instance)
-                }
-                _ => profiles::signer::bind(signing, &instance),
-            },
+            domain: Box::new(ledger),
+            keys: Box::new(keys),
+            signers,
             projections,
             targets,
             adapters,

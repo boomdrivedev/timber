@@ -158,14 +158,15 @@ fn a_key_service_host_is_bound_for_publish_signing_as_the_arn() {
     };
     // Asked as another identity, each answers absent, reaching nothing,
     // and names itself: the KMS key first, then the verify-only host key,
-    // and the verify-only workflow identity.
-    let [first, second, third] = binding.seams.signers.as_slice() else {
+    // the verify-only workflow identity and a person's key.
+    let [first, second, third, last] = binding.seams.signers.as_slice() else {
         panic!("{} signers are bound", binding.seams.signers.len())
     };
     for (signer, source) in [
         (first, Kms::source()),
         (second, HostKey::source()),
         (third, workflow::Workflow::source()),
+        (last, person_key::PersonKey::source()),
     ] {
         match signer.sign(&claim, &SignerId::new("laptop")) {
             Err(SeamError::Absent(a)) => {
@@ -315,7 +316,7 @@ fn a_host_naming_no_signer_publishes_with_the_given_key_in_the_data_directory_as
     for command in [For::Publish, For::Follow] {
         let binding = binding_of(dir.path(), &file, Some(&data), dir.path(), command).unwrap();
         assert_eq!(binding.signer, Some(laptop.clone()), "{command:?}");
-        assert_eq!(binding.seams.signers.len(), 3);
+        assert_eq!(binding.seams.signers.len(), 4);
     }
     let signing = given(&data).unwrap();
     assert_eq!(
@@ -373,7 +374,7 @@ fn a_host_naming_no_signer_binds_both_verify_only_for_every_other_command() {
     ] {
         let binding = binding_of(dir.path(), &file, Some(&data), dir.path(), command).unwrap();
         assert_eq!(binding.signer, None, "{command:?}");
-        assert_eq!(binding.seams.signers.len(), 3);
+        assert_eq!(binding.seams.signers.len(), 4);
     }
     assert_eq!(
         plan(None),

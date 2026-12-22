@@ -307,7 +307,8 @@ fn workflow_read(file: &Path, table: &toml::Table) -> SeamResult<Signing> {
 /// follow or an apply has none, signing as its signer, then every other
 /// profile verify-only, the host key, the key service and the workflow
 /// identity in that order, so a claim any of them made is told on any
-/// host (80, 92); with no signing, every profile verify-only, the host key
+/// host (80, 92), the binding adding the profile of a person's key, which
+/// signs nothing, after them; with no signing, every profile verify-only, the host key
 /// first.
 /// Nothing is read or reached.
 pub fn plan(signing: Option<&Signing>) -> Vec<Bound> {

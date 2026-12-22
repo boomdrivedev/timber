@@ -1,10 +1,9 @@
 # passkey-signer Specification
 
 ## Purpose
-The signer seam (B.4) bound to a member's passkey: a claim a member
-signed on their own device with a short-lived key, certified to their
-member id on a passkey assertion, told apart offline under the root a
-policy names (142, 143).
+The signer seam (B.4) bound to a person's own key: a claim that a person
+signed with their own key, a passkey, a security key or a plain key, told
+by the key that the ledger of a pinned domain holds for them (143).
 
 ## Requirements
 
