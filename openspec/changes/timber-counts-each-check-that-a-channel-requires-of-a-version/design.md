@@ -52,6 +52,13 @@ signers are those the policy lets claim a verdict of that check, told by
 `asked_of` answers it for the kind. `AskedOf::asks` is false of it for
 every artifact, so the loop over artifacts skips it with no special case.
 
+The entry names a task by its project and its name, as a verdict's check
+does, and timber compares it with a result's check exactly. A signed
+result names tasks and never a tag, and a CI job or a follower has no
+runner to ask which tasks a tag held at that revision. So a name that
+starts with `#` is refused as the file is read, naming the table and the
+name: read as a check, it would be missing for ever.
+
 Alternative: a `verdict` entry with a key saying that it is of the
 version. A timber that does not know the key would have to refuse it, and
 a reader could not tell the two apart by kind. The accepted claim gives
@@ -158,7 +165,10 @@ policy requires no check.
 
 Before it compares a policy with the newest one held, timber's store for
 a drive refuses one that requires a check with `Why::CheckNotKept`, which
-names the channel, the component, the check and the unit that lifts it.
+names the channel, the component and the check. Its words say plainly
+that timber's store cannot keep a required check yet, and to take the
+entry out until a timber that can. They name no unit and no plan of ours,
+and neither does the site, since a reader of either can look up none.
 Writing the event without the entry would show a gate that asks less than
 it does. The publish hands the answer on as its policy part, as it does
 any other, so the versions are published, the exit is 1, and no refusal
@@ -177,11 +187,6 @@ rule that already covers a test on an installation and a soak.
 
 ## Risks / Trade-offs
 
-- [sluice's records today name tasks, such as `cli:dist-x86_64-linux`, and
-  the policy's examples name tags, such as `#check-tools`. timber compares
-  the two exactly.] → A check named by its tag reads as missing, never as
-  passed, until sluice signs a result under that name. That is sluice's
-  unit, and no policy names a check before it.
 - [An apply reads its move's results from the landing, so a host whose
   copy holds none and whose remote is gone answers unreadable.] → It
   hands the target nothing and says why. The unit that keeps each result

@@ -11,8 +11,8 @@ made unreachable, as it answers its other operations.
 
 #### Scenario: Results beside verdicts
 
-- **WHEN** a test records a verdict of `lint` for a revision and a result of `#check-tools` at it
-- **THEN** verdicts-of answers `lint` alone, checks-at `#check-tools` alone, and the calls name each operation once
+- **WHEN** a test records a verdict of `lint` for a revision and a result of `cli:test-tools` at it
+- **THEN** verdicts-of answers `lint` alone, checks-at `cli:test-tools` alone, and the calls name each operation once
 
 #### Scenario: Made unreachable
 

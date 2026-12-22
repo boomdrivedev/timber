@@ -7,16 +7,17 @@ slow check that ran after the publish: an artifact's provenance carries
 the verdicts of its landing alone, so a pass made later stands nowhere
 that a move reads. `stable` can wait for heavy testing without any merge
 waiting for it only once a move counts such a pass
-(`timber-asks-for-the-checks-that-a-channel-requires-of-a-version@be1b45b9d4e4`,
+(`timber-asks-for-the-checks-that-a-channel-requires-of-a-version@5ad909e50477`,
 `stable-moves-once-every-requirement-of-its-policy-holds@a0f046358c24`,
 `mains-ci-job-runs-timber-follow-after-its-publish@c23f6d08b408`).
 
 ## What Changes
 
 - A channel's `require`, and that of an installation that makes a
-  channel, takes an entry of the kind `check`: the check's name and the
-  signers that count for it. It is asked of the version once and of no
-  file of it.
+  channel, takes an entry of the kind `check`: the task that the check is,
+  such as `cli:test-tools`, and the signers that count for it. It is asked
+  of the version once and of no file of it. An entry that names a tag is
+  refused as the file is read.
 - A version meets a required check once such a signer passed it at the
   version's own revision, before or after the publish, and none of them
   failed it there.
@@ -36,10 +37,10 @@ waiting for it only once a move counts such a pass
 - `timber status` shows each required check of the newest version that a
   channel can take, as passed, failed or missing, in its text and its
   JSON.
-- A publish of a policy that names a check answers that policy refused,
-  and says that timber's store takes one with the unit
-  `timber-keeps-in-its-store-each-signed-run-that-it-counts`. Its
-  versions are published as before.
+- A publish of a policy that names a check answers that policy refused.
+  It names the channel, its component and the check, says that timber's
+  store cannot keep a required check yet, and says to take the entry out
+  until a timber that can. Its versions are published as before.
 
 Out of scope, each with the change that it waits on:
 

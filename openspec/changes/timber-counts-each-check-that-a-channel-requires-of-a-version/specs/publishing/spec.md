@@ -12,5 +12,5 @@ exit 1 where every component was published.
 
 #### Scenario: stable requiring a check
 
-- **WHEN** the drive store refuses a policy whose `stable` requires `#check-tools`, and a revision is published as `0.2.0` of `lib`
-- **THEN** `0.2.0` is published and recorded, the publish's policy answers refused naming `stable`, `#check-tools` and the reason, no refusal is recorded, and the command exits 1
+- **WHEN** the drive store refuses a policy whose `stable` requires `cli:test-tools`, and a revision is published as `0.2.0` of `lib`
+- **THEN** `0.2.0` is published and recorded, the publish's policy answers refused naming `stable`, `lib` and `cli:test-tools` and saying to take the entry out until a timber that can keep it, no refusal is recorded, and the command exits 1

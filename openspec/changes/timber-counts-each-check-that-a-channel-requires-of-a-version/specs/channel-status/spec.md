@@ -12,8 +12,8 @@ A channel that requires no check SHALL carry no such part.
 
 #### Scenario: One of each
 
-- **WHEN** `stable` requires `#check-tools`, `#check-e2e` and `#check-perf` from `forge`, and at the revision of the newest version of `beta` `forge` passed the first, failed the third and recorded nothing of the second
-- **THEN** status answers `stable` with that version, `#check-tools` passed by `forge`, `#check-e2e` missing and `#check-perf` failed by `forge`
+- **WHEN** `stable` requires `cli:test-tools`, `cli:test-e2e` and `cli:test-perf` from `forge`, and at the revision of the newest version of `beta` `forge` passed the first, failed the third and recorded nothing of the second
+- **THEN** status answers `stable` with that version, `cli:test-tools` passed by `forge`, `cli:test-e2e` missing and `cli:test-perf` failed by `forge`
 
 #### Scenario: beta requires none
 
@@ -54,7 +54,7 @@ fetched and the landing's words (58, 59).
 
 #### Scenario: The landing as last fetched
 
-- **WHEN** the landing answers a pass of `#check-tools` as last fetched
+- **WHEN** the landing answers a pass of `cli:test-tools` as last fetched
 - **THEN** `stable` shows it passed, with the time of the fetch and the landing's words
 
 ### Requirement: A channel's checks print under its line
@@ -66,5 +66,5 @@ and no `checks` for a channel that requires none (57).
 
 #### Scenario: As text and as JSON
 
-- **WHEN** `timber status` is asked as text and with `--json`, and `stable` requires `#check-tools`, passed by `forge`, and `#check-e2e`, missing, of `0.42.0`
-- **THEN** the text prints under `stable`'s line `0.42.0`, `#check-tools` passed by `forge` and `#check-e2e` missing, the JSON's `checks` carries the same, and `beta` prints and carries none
+- **WHEN** `timber status` is asked as text and with `--json`, and `stable` requires `cli:test-tools`, passed by `forge`, and `cli:test-e2e`, missing, of `0.42.0`
+- **THEN** the text prints under `stable`'s line `0.42.0`, `cli:test-tools` passed by `forge` and `cli:test-e2e` missing, the JSON's `checks` carries the same, and `beta` prints and carries none

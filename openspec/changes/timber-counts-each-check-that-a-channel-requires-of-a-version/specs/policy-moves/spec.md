@@ -34,13 +34,13 @@ before.
 
 #### Scenario: stable waits on its checks on a publish
 
-- **WHEN** `stable` is auto, bound to `beta` and requires `#check-tools` and `#check-e2e`, and `timber follow 1.4.3` moves `beta` to a version at whose revision neither is recorded
+- **WHEN** `stable` is auto, bound to `beta` and requires `cli:test-tools` and `cli:test-e2e`, and `timber follow 1.4.3` moves `beta` to a version at whose revision neither is recorded
 - **THEN** `stable`'s answer waits naming `1.4.3` and both checks missing, `timber follow` exits 0, and no refusal is recorded
 
 #### Scenario: A canary waits on a check on reports
 
-- **WHEN** `eu` comes after `us` and requires the check `#check-e2e`, `us` last reported `0.4.0`, at whose revision `#check-e2e` is not recorded, and `timber follow` runs
-- **THEN** `eu`'s answer waits naming `0.4.0` and `#check-e2e` missing, and no refusal is recorded
+- **WHEN** `eu` comes after `us` and requires the check `cli:test-e2e`, `us` last reported `0.4.0`, at whose revision `cli:test-e2e` is not recorded, and `timber follow` runs
+- **THEN** `eu`'s answer waits naming `0.4.0` and `cli:test-e2e` missing, and no refusal is recorded
 
 ## ADDED Requirements
 
@@ -55,12 +55,12 @@ meets every check
 
 #### Scenario: The newest version lacks one
 
-- **WHEN** `stable` is at `1.4.0` and requires `#check-tools` and `#check-e2e`, `beta` held `1.4.1`, `1.4.2` and `1.4.3`, the first two meet both checks, and `1.4.3` meets `#check-tools` alone
+- **WHEN** `stable` is at `1.4.0` and requires `cli:test-tools` and `cli:test-e2e`, `beta` held `1.4.1`, `1.4.2` and `1.4.3`, the first two meet both checks, and `1.4.3` meets `cli:test-tools` alone
 - **THEN** `timber follow` moves `stable` to `1.4.2`
 
 #### Scenario: A version that failed is passed over
 
-- **WHEN** `#check-e2e` failed at `1.4.2`'s revision, `1.4.1` meets both checks, and `1.4.3` has no result
+- **WHEN** `cli:test-e2e` failed at `1.4.2`'s revision, `1.4.1` meets both checks, and `1.4.3` has no result
 - **THEN** `timber follow` moves `stable` to `1.4.1`
 
 #### Scenario: The cause of the move
@@ -76,5 +76,5 @@ SHALL carry them in its JSON.
 
 #### Scenario: One missing and one failed
 
-- **WHEN** `stable` waits for `1.4.3`, `#check-tools` missing and `#check-e2e` failed by `forge`
-- **THEN** its line names `1.4.3`, `#check-tools` missing and `#check-e2e` failed by `forge`, and its JSON names both with the same standing
+- **WHEN** `stable` waits for `1.4.3`, `cli:test-tools` missing and `cli:test-e2e` failed by `forge`
+- **THEN** its line names `1.4.3`, `cli:test-tools` missing and `cli:test-e2e` failed by `forge`, and its JSON names both with the same standing

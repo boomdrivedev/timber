@@ -13,7 +13,7 @@ statement names another combination SHALL be left out.
 
 #### Scenario: A check run after the landing
 
-- **WHEN** `main` landed a revision on a combination whose record holds `cli:test`, and `forge` then recorded a run of the revision holding a pass of `#check-tools`
+- **WHEN** `main` landed a revision on a combination whose record holds `cli:test`, and `forge` then recorded a run of the revision holding a pass of `cli:test-tools`
 - **THEN** checks-at answers that pass alone, by `forge`, carrying its record's envelope, and verdicts-of answers `cli:test` alone
 
 #### Scenario: A record under the revision that names another
@@ -34,7 +34,7 @@ such pass, as verdicts-of does.
 
 #### Scenario: A replayed check
 
-- **WHEN** `forge`'s record of a revision holds `#check-tools` replayed, and `box` recorded the pass that ran on that key and system for another combination
+- **WHEN** `forge`'s record of a revision holds `cli:test-tools` replayed, and `box` recorded the pass that ran on that key and system for another combination
 - **THEN** checks-at answers `box`'s pass with `box`'s envelope, and not the replay
 
 ### Requirement: The results at a revision are read as every record is

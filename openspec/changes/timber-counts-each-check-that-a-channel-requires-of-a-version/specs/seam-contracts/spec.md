@@ -24,7 +24,7 @@ and write one so asked as it wrote it before (57).
 
 #### Scenario: A required check written and read back
 
-- **WHEN** a required check of `#check-tools` from `forge` is written in its machine-readable form and read back
+- **WHEN** a required check of `cli:test-tools` from `forge` is written in its machine-readable form and read back
 - **THEN** it is the same value, of the kind `check`, naming that it is asked of the version
 
 ## ADDED Requirements
@@ -46,8 +46,8 @@ of verdicts-of.
 
 #### Scenario: A merge's verdict and a later result
 
-- **WHEN** the merge that landed a revision recorded a pass of `lint` at another combination, and a pass of `#check-tools` was then recorded at the revision
-- **THEN** verdicts-of answers the pass of `lint` alone, and checks-at the pass of `#check-tools` alone
+- **WHEN** the merge that landed a revision recorded a pass of `lint` at another combination, and a pass of `cli:test-tools` was then recorded at the revision
+- **THEN** verdicts-of answers the pass of `lint` alone, and checks-at the pass of `cli:test-tools` alone
 
 ### Requirement: Check is a kind a channel requires and no claim is of
 
@@ -72,7 +72,7 @@ machine-readable form SHALL read back the same (57, 58).
 
 #### Scenario: A refusal read back
 
-- **WHEN** a refusal naming `#check-e2e` missing and `#check-perf` failed by `forge` is written in its machine-readable form and read back
+- **WHEN** a refusal naming `cli:test-e2e` missing and `cli:test-perf` failed by `forge` is written in its machine-readable form and read back
 - **THEN** it is the same refusal, naming both checks in that order
 
 ### Requirement: A wait for checks names each one not met
@@ -84,7 +84,7 @@ written as before (57).
 
 #### Scenario: A wait read back
 
-- **WHEN** an answer that `stable` waits for `1.4.3` naming `#check-tools` missing and `#check-e2e` missing is written in its machine-readable form and read back
+- **WHEN** an answer that `stable` waits for `1.4.3` naming `cli:test-tools` missing and `cli:test-e2e` missing is written in its machine-readable form and read back
 - **THEN** it is the same answer, naming both checks
 
 #### Scenario: A soak's wait

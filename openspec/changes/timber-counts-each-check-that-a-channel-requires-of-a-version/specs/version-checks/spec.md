@@ -19,28 +19,28 @@ claim a verdict of that check
 
 #### Scenario: A pass made after the publish
 
-- **WHEN** `stable` requires the check `#check-tools` from `forge`, `lib` `0.2.0` was published at its revision, and `forge` then recorded a pass of `#check-tools` at that revision
+- **WHEN** `stable` requires the check `cli:test-tools` from `forge`, `lib` `0.2.0` was published at its revision, and `forge` then recorded a pass of `cli:test-tools` at that revision
 - **THEN** `0.2.0` meets the check
 
 #### Scenario: A pass at another revision
 
-- **WHEN** `forge` passed `#check-tools` at the revision of `0.1.0` alone
+- **WHEN** `forge` passed `cli:test-tools` at the revision of `0.1.0` alone
 - **THEN** `0.2.0` does not meet the check, which is missing
 
 #### Scenario: A pass by a signer not named for the check
 
-- **WHEN** `stable` requires `#check-tools` from `forge`, and `box`, which the policy lets claim a verdict of `#check-tools`, passed it at the version's revision
+- **WHEN** `stable` requires `cli:test-tools` from `forge`, and `box`, which the policy lets claim a verdict of `cli:test-tools`, passed it at the version's revision
 - **THEN** the check is missing
 
 #### Scenario: A signer that may claim no verdict of the check
 
-- **WHEN** `forge` is named for `#check-tools`, its `checks` list `#check-e2e` alone, and it passed `#check-tools` at the version's revision
+- **WHEN** `forge` is named for `cli:test-tools`, its `checks` list `cli:test-e2e` alone, and it passed `cli:test-tools` at the version's revision
 - **THEN** the check is missing
 
 #### Scenario: A pass of another check
 
-- **WHEN** `forge` passed `#check-e2e` alone at the version's revision
-- **THEN** `#check-tools` is missing
+- **WHEN** `forge` passed `cli:test-e2e` alone at the version's revision
+- **THEN** `cli:test-tools` is missing
 
 ### Requirement: A failure at the revision leaves a required check unmet
 
@@ -52,17 +52,17 @@ SHALL change nothing.
 
 #### Scenario: A pass and a failure
 
-- **WHEN** `forge` passed `#check-tools` at the version's revision and failed it there, in either order
+- **WHEN** `forge` passed `cli:test-tools` at the version's revision and failed it there, in either order
 - **THEN** the check is failed by `forge`, and the version does not meet it
 
 #### Scenario: A failure on another system
 
-- **WHEN** `forge` passed `#check-tools` at the version's revision on one system and failed it there on another
+- **WHEN** `forge` passed `cli:test-tools` at the version's revision on one system and failed it there on another
 - **THEN** the check is failed by `forge`
 
 #### Scenario: A stranger's failure
 
-- **WHEN** `forge` passed `#check-tools` at the version's revision, and `box`, not named for it, failed it there
+- **WHEN** `forge` passed `cli:test-tools` at the version's revision, and `box`, not named for it, failed it there
 - **THEN** the version meets the check
 
 ### Requirement: An expired signer's pass meets no required check
@@ -74,8 +74,8 @@ expired, unless the channel's move counted that pass
 
 #### Scenario: The one pass is by an expired signer
 
-- **WHEN** `forge`'s identity has expired, and its pass is the only result of `#check-tools` at the version's revision
-- **THEN** a move of `stable` to the version is refused naming `#check-tools` missing and that `forge` expired
+- **WHEN** `forge`'s identity has expired, and its pass is the only result of `cli:test-tools` at the version's revision
+- **THEN** a move of `stable` to the version is refused naming `cli:test-tools` missing and that `forge` expired
 
 ### Requirement: A required check is asked of the version once
 
@@ -91,8 +91,8 @@ the index, and no verdict carried in a provenance, SHALL meet it.
 
 #### Scenario: A verdict carried in the provenance
 
-- **WHEN** each artifact's provenance carries `forge`'s passing verdict of `#check-tools` for its build, and no result is recorded at the version's revision
-- **THEN** `#check-tools` is missing
+- **WHEN** each artifact's provenance carries `forge`'s passing verdict of `cli:test-tools` for its build, and no result is recorded at the version's revision
+- **THEN** `cli:test-tools` is missing
 
 ### Requirement: Each move and each deploy judge a required check by one code
 
@@ -105,7 +105,7 @@ show what that code answers
 #### Scenario: Four askers of one version
 
 - **WHEN** the one check `stable` requires is missing for `0.2.0`, and a person asks for the move, a signed move is recorded, the policy's move judges it, and an installation on a `stable` that already holds `0.2.0` is applied with the policy changed to require the check
-- **THEN** each answers `#check-tools` missing for `0.2.0`, and none signs, appends or hands a target anything
+- **THEN** each answers `cli:test-tools` missing for `0.2.0`, and none signs, appends or hands a target anything
 
 ### Requirement: A move names the results it counted
 
@@ -116,8 +116,8 @@ claims found on the artifacts.
 
 #### Scenario: Two checks
 
-- **WHEN** a member's move of `stable` to a version that meets `#check-tools` and `#check-e2e` is recorded
-- **THEN** its promotion names the digest of each of the two signed results, `#check-tools`'s first
+- **WHEN** a member's move of `stable` to a version that meets `cli:test-tools` and `cli:test-e2e` is recorded
+- **THEN** its promotion names the digest of each of the two signed results, `cli:test-tools`'s first
 
 #### Scenario: One record holding both
 
@@ -133,13 +133,13 @@ nothing of that move.
 
 #### Scenario: A failure recorded after the move
 
-- **WHEN** `stable` moved to `0.2.0` naming `forge`'s pass of `#check-tools`, and `forge` then recorded a failure of it at the same revision
+- **WHEN** `stable` moved to `0.2.0` naming `forge`'s pass of `cli:test-tools`, and `forge` then recorded a failure of it at the same revision
 - **THEN** an apply of an installation on `stable` counts `0.2.0` and hands it to the target
 
 #### Scenario: A check required after the move
 
-- **WHEN** `stable` holds `0.2.0`, the landed policy comes to require `#check-e2e`, and no result of it is recorded at the revision
-- **THEN** the apply is refused naming `#check-e2e` missing, as for any claim a landed policy comes to require
+- **WHEN** `stable` holds `0.2.0`, the landed policy comes to require `cli:test-e2e`, and no result of it is recorded at the revision
+- **THEN** the apply is refused naming `cli:test-e2e` missing, as for any claim a landed policy comes to require
 
 ### Requirement: Results that cannot be read are never a missing check
 
@@ -152,7 +152,7 @@ may lack a result (58, 59).
 
 #### Scenario: A remote that does not answer the policy's move
 
-- **WHEN** the landing answers a pass of `#check-tools` as last fetched, and `timber follow` judges the version for `stable`
+- **WHEN** the landing answers a pass of `cli:test-tools` as last fetched, and `timber follow` judges the version for `stable`
 - **THEN** `stable`'s answer is unreadable naming the landing with its words, and nothing is signed, appended or recorded
 
 #### Scenario: A deploy from the copy
@@ -182,8 +182,8 @@ check.
 
 #### Scenario: One missing and one failed
 
-- **WHEN** `timber promote 0.42.0 stable --component cli` is asked, `stable` requires `#check-tools`, `#check-e2e` and `#check-perf` from `forge`, and at the version's revision the first passed, the second is not recorded and the third failed
-- **THEN** it exits 1, its words name `#check-e2e` missing and `#check-perf` failed by `forge` and do not name `#check-tools` as wanting, its JSON carries the same two, and the channel does not move
+- **WHEN** `timber promote 0.42.0 stable --component cli` is asked, `stable` requires `cli:test-tools`, `cli:test-e2e` and `cli:test-perf` from `forge`, and at the version's revision the first passed, the second is not recorded and the third failed
+- **THEN** it exits 1, its words name `cli:test-e2e` missing and `cli:test-perf` failed by `forge` and do not name `cli:test-tools` as wanting, its JSON carries the same two, and the channel does not move
 
 #### Scenario: An artifact claim lacking too
 
@@ -201,7 +201,7 @@ no check passed.
 
 #### Scenario: A declared component
 
-- **WHEN** a move of `stable` to `cli` `0.42.0` is refused with `#check-tools` missing
+- **WHEN** a move of `stable` to `cli` `0.42.0` is refused with `cli:test-tools` missing
 - **THEN** its words give `timber test cli@0.42.0 --for stable`
 
 #### Scenario: A repository that declares no component
