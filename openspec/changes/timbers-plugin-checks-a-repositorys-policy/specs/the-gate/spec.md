@@ -25,16 +25,6 @@ the policy and with what the program is built from, which is its pin
 - **WHEN** a page under `site/` changes, and nothing else
 - **THEN** `cli:policy` replays from moon's cache
 
-### Requirement: root:release fails a gate that does not require timber's check
-
-`root:release` SHALL fail, naming the branch, where `main` or `bolt/*` of
-`.config/sluice.toml` does not require `#check-timber`.
-
-#### Scenario: A bolt's gate without it
-
-- **WHEN** `root:release` reads a tree whose `[branches."bolt/*"]` requires no `#check-timber`
-- **THEN** it fails, naming `bolt/*` and `#check-timber`
-
 ## MODIFIED Requirements
 
 ### Requirement: Each task that builds a binary builds it in its own folder

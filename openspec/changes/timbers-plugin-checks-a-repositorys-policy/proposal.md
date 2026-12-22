@@ -51,7 +51,7 @@ would refuse.
   (the command, the policy file's reader, the binding of timber's own
   targets over nothing).
 - Checks: `crates/timber/moon.yml`, `.moon/workspace.yml`,
-  `.config/sluice.toml`, `check-release.sh`, `plugins/boomdrive/`.
+  `.config/sluice.toml`, `plugins/boomdrive/`.
 - Words: `CLAUDE.md`, `site/`, `plugins/claude-code/`.
 - No dependency, no stored record and no event changes.
 - Out of scope: the family's release rules, such as the claim that a

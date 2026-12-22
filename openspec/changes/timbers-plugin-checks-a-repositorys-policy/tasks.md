@@ -27,8 +27,7 @@ design.md's. The family's release rules are left to
 ## 4. timber's own gate
 
 - [ ] 4.1 In one commit, add the task `policy` to `crates/timber/moon.yml` as design 7 gives it, `CARGO_TARGET_DIR` `$workspaceRoot/target/policy`, the one tag `check-timber` and a comment that says why the tree is its pin; require `#check-timber` in `[branches."bolt/*"]` and `[branches.main]` of `.config/sluice.toml`, place it on `["hosts"]` in `[place]`, and say so in that file's comments. Check: `devenv shell -- moon run cli:policy root:targets`, the second of which holds that no other task builds the binary in that folder.
-- [ ] 4.2 In `check-release.sh`, fail a branch, `main` or `bolt/*`, that requires no `#check-timber`, naming both, and say so in its header; add the case to `check-release-cases.sh`. Check: `devenv shell -- moon run root:release-cases`.
-- [ ] 4.3 Name the tag `check-timber` in the comment of `.moon/workspace.yml` that lists the tags, and in `CLAUDE.md`'s paragraph on the gate and its table of layers. Check: `devenv shell -- moon run root:format`.
+- [ ] 4.2 Name the tag `check-timber` in the comment of `.moon/workspace.yml` that lists the tags, and in `CLAUDE.md`'s paragraph on the gate and its table of layers. Check: `devenv shell -- moon run root:format`.
 
 ## 5. The plugins
 
