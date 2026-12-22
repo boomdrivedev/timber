@@ -74,10 +74,10 @@ reads an event of an account's ledger but through `weir_ledger`.
 
 ## 8. The site
 
-- [ ] 8.1 In `site/src/content/docs/guides/integrations/signers.mdx`, write how a person is listed, what they sign, the envelope, signing at the machine with `ssh-keygen` and the `jq` line that builds the envelope, when an act counts for good and what waits, in the place of the certificate and the bundle; run the guide's commands once as written against a scratch repository. Check: `devenv shell -- moon run site:build`.
-- [ ] 8.2 Do the same in `guides/self-hosting.mdx`: the signer's table, roots, the person's move, the change of approvers, and that a CI job cannot apply a person's move while the cloud gives it no ledger. Check: `devenv shell -- moon run site:build`.
-- [ ] 8.3 Correct each statement of a member's passkey certificate or bundle in `overview.mdx`, `how-it-works.mdx`, `roadmap.mdx`, the other guides, `site/src/components/landing/` and `README.md`. Check: `devenv shell -- moon run site:build`.
-- [ ] 8.4 Format the pages and the sources that this change touches. Check: `devenv shell -- treefmt --fail-on-change README.md site/src crates nix/git-crates.nix`.
+- [x] 8.1 In `site/src/content/docs/guides/integrations/signers.mdx`, write how a person is listed, what they sign, the envelope, signing at the machine with `ssh-keygen` and the `jq` line that builds the envelope, when an act counts for good and what waits, in the place of the certificate and the bundle; run the guide's commands once as written against a scratch repository. Check: `devenv shell -- moon run site:build`.
+- [x] 8.2 Do the same in `guides/self-hosting.mdx`: the signer's table, roots, the person's move, the change of approvers, and that a CI job cannot apply a person's move while the cloud gives it no ledger. Check: `devenv shell -- moon run site:build`.
+- [x] 8.3 Correct each statement of a member's passkey certificate or bundle in `overview.mdx`, `how-it-works.mdx`, `roadmap.mdx`, the other guides, `site/src/components/landing/` and `README.md`. Check: `devenv shell -- moon run site:build`.
+- [x] 8.4 Format the pages and the sources that this change touches. Check: `devenv shell -- treefmt --fail-on-change README.md site/src crates nix/git-crates.nix`.
 
 ## Workflow follow-up
 
