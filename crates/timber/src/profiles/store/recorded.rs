@@ -275,8 +275,15 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_recorded_registry_at_the_hosted_host_signs_in_as_the_job() {
+    /// A registry a record names at the hosted host and the binding's own
+    /// store there, each opened by `open`, read `name` with the job's
+    /// identity token, asked once for each of `repositories`, and send no
+    /// password the Docker configuration holds for that host.
+    fn signs_in_as_the_job(
+        open: impl Fn(&Recorded, &Source) -> SeamResult<Box<dyn Store>>,
+        name: &str,
+        repositories: &[&str],
+    ) {
         let (cloud, asked) = realm();
         let stub = asking(cloud);
         let endpoint = token_endpoint();
@@ -295,13 +302,18 @@ mod tests {
             named(&format!("registry {}", stub.repository("r1"))),
             named(BOUND),
         ] {
-            let store = opener.open(&store).unwrap();
-            let read = under_docker_config(login.path(), || store.resolve(&Name::new("v0.1.0")));
+            let store = open(&opener, &store).unwrap();
+            let read = under_docker_config(login.path(), || store.resolve(&Name::new(name)));
             assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
         }
 
         let realmed = asked.lock().unwrap().clone();
-        assert_eq!(realmed.len(), 2, "{realmed:#?}");
+        let scopes: Vec<_> = realmed.iter().map(|ask| ask.field("scope")).collect();
+        let each: Vec<_> = repositories
+            .iter()
+            .map(|r| Some(format!("repository:{r}:pull")))
+            .collect();
+        assert_eq!(scopes, [each.clone(), each].concat(), "{realmed:#?}");
         for (n, ask) in realmed.iter().enumerate() {
             assert_eq!(ask.method, "POST", "{ask:?}");
             assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
@@ -309,7 +321,7 @@ mod tests {
         }
         assert_eq!(
             audiences(&endpoint),
-            vec![format!("http://127.0.0.1:{cloud}"); 2]
+            vec![format!("http://127.0.0.1:{cloud}"); realmed.len()]
         );
         let sent = stub.asked();
         assert!(
@@ -318,6 +330,24 @@ mod tests {
                 .as_deref()
                 .is_some_and(|g| g.starts_with("Basic "))),
             "a password was sent: {sent:#?}"
+        );
+    }
+
+    #[test]
+    fn a_recorded_registry_at_the_hosted_host_signs_in_as_the_job() {
+        signs_in_as_the_job(
+            |opener, store| opener.open(store),
+            "v0.1.0",
+            &["r1/acme/site"],
+        );
+    }
+
+    #[test]
+    fn a_recorded_registry_opened_for_its_cache_at_the_hosted_host_signs_in_as_the_job() {
+        signs_in_as_the_job(
+            |opener, store| opener.cache_of(store),
+            "cache/b7e1",
+            &["r1/acme/site", "r1/acme/site/cache/moon"],
         );
     }
 
