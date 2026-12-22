@@ -69,13 +69,19 @@ race and leaks to each program timber runs. So `read` runs timber's own
 executable again, as `timber __read-credentials`, through `Tool::fed`.
 
 - Standard input: one JSON object of the store, as an alias or an
-  address, the component, the installation and the names.
+  address, whether a job asks, the component, the installation and the names.
 - Variables: timber's own, less `SECRETSPEC_PROVIDER`,
   `SECRETSPEC_PROFILE`, `SECRETSPEC_SCOPE`, `SECRETSPEC_REASON`,
   `OP_CONNECT_*` and `OP_SESSION_*`, 1Password's other ways to sign in,
   and each variable of decision 4's table, then the store's one variable
   set. Where the store is `env`, a variable that is a credential's own
   name stays, since the store is those variables.
+- SecretSpec's own file: SecretSpec's library reads it whenever it is
+  made, and has no way to be told not to. In a job, the reader makes it
+  with `HOME` and `XDG_CONFIG_HOME` at an empty folder and
+  `XDG_STATE_HOME` at the job's own, so the audit log stays in its place.
+  It sets the job's own back before it reads, so a store's tool sees
+  them. The reader has one thread then, so the change is no race.
 - Standard output: one JSON object, each name's value in base64 with its
   fingerprint, or what could not be read, where SecretSpec looked, as its
   credential-free address, and its words.

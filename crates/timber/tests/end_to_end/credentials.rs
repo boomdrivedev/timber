@@ -46,7 +46,8 @@ const TOKEN_VARIABLE: &str = "OP_SERVICE_ACCOUNT_TOKEN";
 /// its credential and holding its value: each ask kept in `ASKED` after
 /// the token it came with, items listed and got one by one or by their ids
 /// on its input, as SecretSpec asks, and every write refused.
-const OP: &str = r#"printf '%s %s\n' "$OP_SERVICE_ACCOUNT_TOKEN" "$*" >> 'ASKED'
+const OP: &str = r#"env > 'ASKED.variables'
+printf '%s %s\n' "$OP_SERVICE_ACCOUNT_TOKEN" "$*" >> 'ASKED'
 case "$1 $2" in
 'vault list') echo '[]' ;;
 'item list')
@@ -447,6 +448,35 @@ fn a_job_reads_its_own_variables() {
     }
 }
 
+/// In a job, SecretSpec's own file is not read, at its place or at the
+/// older one that SecretSpec moves it from on macOS: a malformed file at
+/// each stops no read and stays as it was, and SecretSpec's audit log is
+/// kept where the job keeps it.
+#[test]
+fn a_job_never_opens_secretspecs_own_file() {
+    let world = World::new();
+    let malformed = "[defaults\n";
+    let job = [
+        ("GITHUB_ACTIONS", "true"),
+        ("SECRETSPEC_PROVIDER", "env://"),
+        (NAME, VALUE),
+    ];
+    let own = "config/secretspec/config.toml";
+    let older = "home/Library/Application Support/secretspec/config.toml";
+    for file in [older, own] {
+        world.write(file, malformed);
+        world.applies("live", &job);
+        assert_eq!(world.read(file), malformed, "{file} was moved");
+        fs::remove_file(world.at.join(file)).unwrap();
+        assert!(
+            !world.at.join(own).exists(),
+            "SecretSpec's own file was made"
+        );
+    }
+    let log = world.read("state/secretspec/audit.log");
+    assert!(log.contains(NAME), "the audit log names no {NAME}: {log}");
+}
+
 /// In a job whose store is a 1Password vault: `op` alone sees the store's
 /// token, which neither the target's tool nor git does. A vault that lacks
 /// the key and whose token takes no write, a job with no token, and one
@@ -481,6 +511,11 @@ fn a_jobs_vault_is_opened_by_a_token_that_op_alone_sees() {
         "op was asked without its token"
     );
     assert!(!asks.contains("item create"), "{asks}");
+    let seen = world.read("op.asked.variables");
+    for (name, folder) in [("HOME", "home"), ("XDG_CONFIG_HOME", "config")] {
+        let own = format!("{name}={}", world.at.join(folder).display());
+        assert!(seen.lines().any(|line| line == own), "op saw no {own}");
+    }
     for (program, file) in [("deploy.sh", "live.variables"), ("git", "git.variables")] {
         let seen = world.read(file);
         assert!(!seen.is_empty(), "{program} was not run");

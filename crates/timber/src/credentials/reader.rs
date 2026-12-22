@@ -19,6 +19,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
+use std::path::PathBuf;
 
 use ::secretspec::{
     CallerContext, Generation, NamedResolution, Provider, SecretBytes, SecretSpecError, Secrets,
@@ -47,11 +48,13 @@ const PROFILE: &str = "default";
 const NULL: &str = "null";
 
 /// What the reader is asked: the store SecretSpec is told and its address,
-/// the installation it reads for, and the names, in the order read.
+/// whether a CI job asks, where SecretSpec's own file is not read, the
+/// installation it reads for, and the names, in the order read.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Request {
     pub store: String,
     pub address: String,
+    pub in_job: bool,
     pub component: String,
     pub installation: String,
     pub names: Vec<CredentialName>,
@@ -92,19 +95,62 @@ trait Reads {
     fn key(&self) -> Got;
 }
 
-/// SecretSpec over the declaration of one request.
-struct Declared<'a> {
-    request: &'a Request,
+/// SecretSpec over the declaration of one request: the installation's
+/// store, and the store that a key is made in for the one run, where the
+/// installation's is the run's own variables and they hold no key.
+struct Declared {
     secrets: Secrets,
+    made_for_the_run: Option<Secrets>,
 }
 
-impl<'a> Declared<'a> {
-    fn new(request: &'a Request) -> Result<Declared<'a>, SecretSpecError> {
-        Ok(Declared {
-            request,
-            secrets: secrets(request, &request.store)?,
-        })
+impl Declared {
+    /// Both made here, before anything is read, since making one in a job
+    /// changes this process's variables for that moment.
+    fn new(request: &Request) -> Result<Declared, SecretSpecError> {
+        let unkeyed = scheme(&request.address) == ENV
+            && std::env::var_os(FINGERPRINT_KEY).is_none_or(|key| key.is_empty());
+        let both = || -> Result<Declared, SecretSpecError> {
+            Ok(Declared {
+                secrets: secrets(request, &request.store)?,
+                made_for_the_run: unkeyed.then(|| secrets(request, NULL)).transpose()?,
+            })
+        };
+        match request.in_job {
+            true => without_its_own_file(both)?,
+            false => both(),
+        }
     }
+}
+
+/// What `make` answers with SecretSpec's own file out of its reach, as it
+/// is in a job: SecretSpec reads that file whenever it is made, from under
+/// `XDG_CONFIG_HOME` or `HOME`, so both name an empty folder meanwhile,
+/// and `XDG_STATE_HOME` the folder it would have been, where the audit log
+/// stays. Each is as it was after, so a store's tool sees the job's own.
+/// The reader has no thread but this one yet, so no other reads them.
+fn without_its_own_file<T>(make: impl FnOnce() -> T) -> std::io::Result<T> {
+    const PLACES: [&str; 3] = ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"];
+    let empty = tempfile::Builder::new()
+        .prefix("timber-secretspec-")
+        .tempdir()?;
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+        .or_else(|| Some(std::env::home_dir()?.join(".local/state")));
+    let own = PLACES.map(|name| (name, std::env::var_os(name)));
+    std::env::set_var("HOME", empty.path());
+    std::env::set_var("XDG_CONFIG_HOME", empty.path());
+    if let Some(state) = state {
+        std::env::set_var("XDG_STATE_HOME", state);
+    }
+    let made = make();
+    for (name, value) in own {
+        match value {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+    }
+    Ok(made)
 }
 
 /// SecretSpec's reader of `request`'s names and the key in `store`, with
@@ -145,7 +191,7 @@ fn got(resolution: NamedResolution<SecretBytes>) -> Option<Zeroizing<Vec<u8>>> {
     }
 }
 
-impl Reads for Declared<'_> {
+impl Reads for Declared {
     fn credential(&self, name: &str) -> Got {
         self.secrets.resolve_named_bytes_read_only(name).map(got)
     }
@@ -154,14 +200,11 @@ impl Reads for Declared<'_> {
     /// there; and, where the store is the run's own variables, which keep
     /// nothing after it, the one they hold, or one made for the run.
     fn key(&self) -> Got {
-        if scheme(&self.request.address) == ENV
-            && std::env::var_os(FINGERPRINT_KEY).is_none_or(|key| key.is_empty())
-        {
-            return secrets(self.request, NULL)?
-                .resolve_named_bytes(FINGERPRINT_KEY)
-                .map(got);
-        }
-        self.secrets.resolve_named_bytes(FINGERPRINT_KEY).map(got)
+        self.made_for_the_run
+            .as_ref()
+            .unwrap_or(&self.secrets)
+            .resolve_named_bytes(FINGERPRINT_KEY)
+            .map(got)
     }
 }
 
@@ -228,8 +271,10 @@ fn place(address: &str) -> String {
 
 /// The answer to `request`.
 fn answer(request: &Request) -> Answer {
+    // Made first, while this process has one thread.
+    let declared = Declared::new(request);
     let place = place(&request.address);
-    match Declared::new(request) {
+    match declared {
         Ok(declared) => read(&request.names, &place, &declared),
         Err(e) => Answer::Unread(Unread {
             name: request

@@ -52,6 +52,12 @@ store or keychain.
 - [x] 7.1 In `site/src/content/docs/guides/integrations/targets.mdx`, rewrite how a credential reaches a target and each target's own section: the SecretSpec name, the installation's store, the file in memory, the unreadable answer and the report's fingerprint. Check: `moon run site:build` passes, and `grep -c '\[credentials\]' site/src/content/docs/guides/integrations/targets.mdx` prints 0.
 - [x] 7.2 In `site/src/content/docs/guides/self-hosting.mdx`, write how an operator names a store on a host in SecretSpec's file with its token in weir's store, what a job's settings hold, which variable each store's token takes, and that `[credentials]` is refused with what to do. Update the workflow's text there. Check: `moon run site:build` passes, and `grep -c 'TIMBER_CREDENTIALS' site/src/content/docs/guides/self-hosting.mdx` prints 0.
 
+## 8. What verification found
+
+- [x] 8.1 In `crates/timber-conformance/src/core/apply.rs`, have `Watched::credentials` ask the target it wraps, and read the apply's call after the `credentials` and `current` calls. Check: `moon run conformance:test-files -- the_core_applies_over_the_fakes` passes.
+- [x] 8.2 In `profiles/target/dash0/cli.rs`, drop the credential's own name and `TIMBER_*` from each run of the CLI, the dry run among them, beside `DASH0_*`. Test it with the credential `OBSERVABILITY_TOKEN` and `TIMBER_FINGERPRINT_KEY` in timber's variables. Check: `moon run cli:test-files -- --lib target::dash0::` passes.
+- [x] 8.3 In `credentials/reader.rs`, keep SecretSpec's own file, and its older place on macOS, from a job's read, as design decision 2 says. Test in `tests/end_to_end/credentials.rs` that a job reads `env://` with a malformed file at each place, leaves both as they were and still writes the audit log, and that `op` sees the job's own `HOME` and `XDG_CONFIG_HOME`. Check: `moon run cli:test-files -- --features tools --test end_to_end credentials::` passes.
+
 ## Workflow follow-up
 
 - The planner: `boomdrivedev/timber-action` drops its `credentials` input,

@@ -153,6 +153,7 @@ impl Credentials for SecretSpec {
         let request = Request {
             store: found.store.clone(),
             address: found.address.clone(),
+            in_job: matches!(self.place, Place::Job),
             component: installation.channel.component_name().to_string(),
             installation: installation.name.to_string(),
             names: names.to_vec(),
@@ -331,6 +332,7 @@ mod tests {
             json!({
                 "store": "site-live",
                 "address": "onepassword://boomdrive-site-live",
+                "in_job": false,
                 "component": "site",
                 "installation": "live",
                 "names": ["CLOUDFLARE_SITES"],
