@@ -2735,6 +2735,86 @@ fn status_says_the_landing_was_read_as_last_fetched_and_shows_every_channel() {
     );
 }
 
+/// `stable` requires two checks of the version `beta` holds: its line is
+/// followed by the version and each check's standing, `beta`'s by none,
+/// and the JSON carries the same; read as last fetched, they are printed
+/// with when and the landing's words; and the exit is 0 each time.
+#[test]
+fn status_prints_each_required_check_and_carries_it_in_its_json() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
+    published_head(&host);
+    let (code, printed) = host.run(&["follow", "0.1.0"]);
+    assert_eq!(code, 0, "{printed}");
+    host.fakes.policy.require(
+        Audience::Channel(ChannelId::new(None, ChannelName::new("stable"))),
+        Required::Channel {
+            claims: ["#check-tools", "#check-e2e"].map(check_required).to_vec(),
+            bound_to: Some(ChannelName::new("beta")),
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+            promoted_by: vec![host_signer()],
+        },
+    );
+    let pass = check_recorded(&host, "#check-tools", Outcome::Pass);
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let stable = lines
+        .iter()
+        .position(|l| l.starts_with("  stable  empty"))
+        .unwrap_or_else(|| panic!("no line of stable: {printed}"));
+    assert_eq!(
+        lines[stable + 1..stable + 4],
+        [
+            format!("            checks required of 0.1.0 at {}:", host.head).as_str(),
+            "              check #check-tools passed by forge",
+            "              check #check-e2e missing (counted from forge)",
+        ],
+        "{printed}"
+    );
+    assert_eq!(
+        printed.matches("checks required of").count(),
+        1,
+        "{printed}"
+    );
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let channels = &json["value"]["channels"]["value"]["channels"];
+    assert_eq!(channels[0]["channel"]["name"], "beta", "{json}");
+    assert!(channels[0].get("checks").is_none(), "{json}");
+    assert_eq!(
+        channels[1]["checks"],
+        json!({ "answer": "ok", "value": {
+            "version": "0.1.0",
+            "revision": host.head,
+            "landing": "source",
+            "checks": [
+                { "check": "#check-tools", "signers": ["forge"], "standing": "passed", "by": "forge", "envelope": pass },
+                { "check": "#check-e2e", "signers": ["forge"], "standing": "missing" },
+            ],
+        }}),
+        "{json}"
+    );
+
+    host.fakes.landing.unreachable(UNREACHABLE);
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let fetched = format!(
+        "checks required of 0.1.0 at {}, as last fetched {}:\n{UNREACHABLE}",
+        host.head,
+        crate::render::utc(timber_fakes::NOW)
+    );
+    assert!(printed.contains(&fetched), "{printed}");
+    assert!(
+        printed.contains("check #check-tools passed by forge"),
+        "{printed}"
+    );
+}
+
 #[test]
 fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words() {
     let host = Host::new();
