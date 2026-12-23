@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 368,
+  "branch": "bolt/timber-counts-each-report-for-its-signers-installations",
+  "head": "4779b3a8f1b4793b9deca1e70464882b55b40034",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T17:53:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "eed141598c7fb0ac463c561a1b30f0920924f395",
+    "on": "a08736b0d66a4db94197ce2e3abe850797c4c671",
+    "submissions": [
+      368
+    ]
+  },
+  "withdrawn": {
+    "by": "operator",
+    "at": "2026-12-23T18:24:45Z"
+  },
+  "under_test_ms": 1838000,
+  "span": "00-629aa3a6bb5f98e7c7eb0106efed507a-f544835ed9282392-01"
+}

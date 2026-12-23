@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 348,
+  "branch": "bolt/timber-counts-each-report-for-its-signers-installations",
+  "head": "20f65680d92ad38ec58ddbe3d7b0f23d2268eeb8",
+  "from": {
+    "agent": "change/a-report-signer-counts-only-for-the-installations-it-lists",
+    "worktree": "change/a-report-signer-counts-only-for-the-installations-it-lists",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-report-signer-counts-only-for-the-installations-it-lists",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T06:30:12Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "1913bf9ab3666fe08b1f58fec8330445f65488aa",
+    "on": "1b17818bdf4ecb64155191ac42466bc828c9b4a2",
+    "submissions": [
+      348
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d490f4d2de2838bfcf830d6ec277b0e363696139",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 783000,
+  "span": "00-1badf9794316cd833834a44d841b8762-7d2c36aae3643b2b-01"
+}

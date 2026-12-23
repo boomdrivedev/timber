@@ -1,0 +1,50 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 353,
+  "branch": "bolt/timber-counts-each-report-for-its-signers-installations",
+  "head": "7ba4aaf181cd3371f08fe28a16f9d20b1d1d9360",
+  "from": {
+    "agent": "fix/timber-counts-each-report-for-its-signers-installations-1",
+    "worktree": "fix/timber-counts-each-report-for-its-signers-installations-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-counts-each-report-for-its-signers-installations-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T07:50:02Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "7a22846596a7b3756ab391673e177208f62b5683",
+    "on": "d490f4d2de2838bfcf830d6ec277b0e363696139",
+    "submissions": [
+      353
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:schema-generated",
+      "hash": "e13e6d939a5b0e8439c9ae3dd057739965beeed938408780554cd34451cdb978",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-counts-each-report-for-its-signers-installations/c2-macos-arm64/cli:schema-generated.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-counts-each-report-for-its-signers-installations/c2-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-23T08:03:14Z"
+  },
+  "drive": "local",
+  "under_test_ms": 186000,
+  "span": "00-fa3e47add31a03c1b7fc2bcbe9c8f6f5-e440ea97ea5d391b-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-23T07:52:39Z"
+  }
+}
