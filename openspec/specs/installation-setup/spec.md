@@ -54,23 +54,24 @@ with a key SHALL be refused naming `[secrets]`, its `store` and its
 - **WHEN** `site/live` names the credential `CLOUDFLARE_SITES`, and the policy holds no `[secrets]`
 - **THEN** `site/live` is refused naming `[secrets]`, and GitHub holds nothing new for it
 
-### Requirement: A name that a place or a key cannot take is refused
+### Requirement: A name that a place cannot take is refused, and one that no key takes is unreadable
 
 A component's or an installation's name SHALL be ASCII letters, digits,
-`-`, `_` and `.`, beginning with a letter or a digit. A key's name SHALL be
-ASCII letters, digits and `_`, not beginning with a digit, and not
-`TIMBER_FINGERPRINT_KEY`, which is timber's own. An installation with
-another SHALL be refused naming it, with nothing made for it.
+`-`, `_` and `.`, beginning with a letter or a digit. An installation with
+another SHALL be refused naming it. Where its target names a credential by
+no SecretSpec name, or by timber's own, the target's answer SHALL be the
+installation's, unreadable, with the name's text in no words, since it may
+be the credential. Nothing SHALL be made for either.
 
 #### Scenario: A key with a hyphen
 
 - **WHEN** an installation's target names the credential `cloudflare-sites`
-- **THEN** the installation is refused naming `cloudflare-sites` and the form a key's name takes, and nothing is asked for
+- **THEN** the installation is unreadable naming it and the form a name takes, holds no `cloudflare-sites`, and nothing is asked for
 
 #### Scenario: timber's own key
 
 - **WHEN** an installation's target names the credential `TIMBER_FINGERPRINT_KEY`
-- **THEN** the installation is refused naming it
+- **THEN** the installation is unreadable, saying that the name is timber's own
 
 ### Requirement: The setup checks that it can read each place
 

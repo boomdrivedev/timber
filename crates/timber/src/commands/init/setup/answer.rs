@@ -217,7 +217,7 @@ fn the_worst_of_the_parts_is_the_exit() {
     made.installations[1].missing = Some(vec![]);
     made.installations[0].not = vec![absent()];
     assert_eq!(code(&Ok(made.clone())), render::ABSENT);
-    made.installations[2].missing = Some(vec![timber_seams::CredentialName::new("DASH0")]);
+    made.installations[2].missing = Some(vec![timber_seams::CredentialName::of("DASH0").unwrap()]);
     assert_eq!(code(&Ok(made.clone())), render::REFUSED);
     made.removed = Err(unreadable());
     assert_eq!(code(&Ok(made)), render::UNREADABLE);

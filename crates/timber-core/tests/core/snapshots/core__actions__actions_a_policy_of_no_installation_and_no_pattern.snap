@@ -7,13 +7,14 @@ expression: text
 # a push of main or of a branch that a channel pattern names, the
 # deletion of such a branch, and the cloud's dispatch each run this one
 # job, whose one step is timber's action
-# (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads
-# each credential from the secret TIMBER_CREDENTIALS that GitHub gives
-# the dispatch's installation, as `timber init actions` names them, and
-# `timber init actions --force` writes this file again. The variable
-# SECRETSPEC_PROVIDER is the address of the installation's keys that
-# `timber init` checked and kept: an apply whose policy names another
-# is refused.
+# (every-merge-and-each-deploy-runs-one-timber-workflow). The job
+# names the store of the credentials of the dispatch's installation, and
+# the token that opens it, as GitHub gives them to that installation
+# (timber-gets-each-credential-through-secretspec); `timber init actions`
+# names what each store holds, and with --force writes this file again.
+# The variable SECRETSPEC_PROVIDER is the address of the installation's
+# keys that `timber init` checked and kept: an apply whose policy names
+# another is refused.
 name: timber
 on:
   push:
@@ -33,8 +34,6 @@ jobs:
     environment:
       name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}
       deployment: false
-    env:
-      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}
     concurrency:
       group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}
       cancel-in-progress: false
@@ -43,8 +42,10 @@ jobs:
       deployments: write
       id-token: write
       packages: write
+    env:
+      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}
+      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
     steps:
       - uses: boomdrivedev/timber-action@v1
         with:
           drive: ${{ vars.TIMBER_DRIVE }}
-          credentials: ${{ secrets.TIMBER_CREDENTIALS }}

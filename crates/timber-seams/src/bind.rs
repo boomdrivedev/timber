@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Adapters, Build, DriveStore, Ecosystem, KeptAddresses, Landing, Policy, Projection,
-    RepositoryName, Seam, SeamError, SeamResult, Signer, Source, Store, Stores, Target,
+    Adapters, Build, Credentials, DriveStore, Ecosystem, KeptAddresses, Landing, Policy,
+    Projection, RepositoryName, Seam, SeamError, SeamResult, Signer, Source, Store, Stores, Target,
     TargetProfile,
 };
 
@@ -17,8 +17,9 @@ use crate::{
 /// is bound as, which an installation's target names
 /// (the-host-binds-its-seams-in-one-file); and one maker of targets from
 /// the repository's definitions
-/// (timber-meets-each-system-through-an-adapter). How the host's bindings
-/// file fills it is a profile's.
+/// (timber-meets-each-system-through-an-adapter), and one reader of an
+/// installation's credentials. How the host's bindings file fills it is a
+/// profile's.
 pub struct Seams {
     pub store: Box<dyn Store>,
     pub build: Box<dyn Build>,
@@ -32,6 +33,10 @@ pub struct Seams {
     /// definitions, which the core asks where an installation's target
     /// carries one (timber-meets-each-system-through-an-adapter).
     pub adapters: Box<dyn Adapters>,
+    /// The binding's one reader of an installation's credentials, which
+    /// the core asks once for an apply, before the target's tool starts
+    /// (timber-gets-each-credential-through-secretspec).
+    pub credentials: Box<dyn Credentials>,
     /// The root the one store written is bound for, and the store and
     /// drive store of a root the repository left, which are that store's and
     /// that drive store's over another repository of it

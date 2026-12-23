@@ -1,8 +1,8 @@
 //! The installation's `dash0` table, read at every operation of the
 //! target: `api`, the address of Dash0's API, `https://` alone, since the
 //! token goes there; `dataset`, the dataset's identifier; `credential`,
-//! the name of the host's credential its `[credentials]` gives the path
-//! of; and `dashboards`, the component's outputs whose files are
+//! the SecretSpec name of the installation's credential that holds it;
+//! and `dashboards`, the component's outputs whose files are
 //! dashboard files. All four are required, and no other key is read, so
 //! no token, path or profile sits in the table
 //! (timber-keeps-no-credential). A key found wanting is named with the
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{Installation, OutputName, SeamError, SeamResult, Source};
+use timber_seams::{CredentialName, Installation, OutputName, SeamError, SeamResult, Source};
 
 use super::PROFILE;
 
@@ -23,7 +23,7 @@ pub(super) const API: &str = "api";
 /// The key naming the dataset.
 pub(super) const DATASET: &str = "dataset";
 
-/// The key naming the host's credential.
+/// The key giving the credential's SecretSpec name.
 pub(super) const CREDENTIAL: &str = "credential";
 
 /// The key naming the outputs whose files are dashboard files.
@@ -37,7 +37,7 @@ const HTTPS: &str = "https://";
 pub(super) struct Table {
     pub api: String,
     pub dataset: String,
-    pub credential: String,
+    pub credential: CredentialName,
     pub dashboards: Vec<OutputName>,
 }
 
@@ -88,7 +88,7 @@ impl Table {
                 key,
                 format!(
                     "the table names {key}, which the {PROFILE} target does not read: the token \
-                     is the host's, named by {CREDENTIAL} in the host's [credentials]"
+                     is in the installation's store, under the SecretSpec name {CREDENTIAL} gives"
                 ),
             ));
         }
@@ -111,9 +111,10 @@ impl Table {
         let dataset = text(DATASET, "dataset's identifier", dataset_problem)?;
         let credential = text(
             CREDENTIAL,
-            "name of a credential the host's [credentials] gives",
-            credential_problem,
+            "SecretSpec name of a credential in the installation's store",
+            |name| CredentialName::of(name).err().map(String::from),
         )?;
+        let credential = CredentialName::of(credential).expect("its form was just read");
         let what = "list of the component's outputs whose files are dashboard files";
         let dashboards = match settings.get(DASHBOARDS) {
             None => {
@@ -162,15 +163,6 @@ fn dataset_problem(dataset: &str) -> Option<String> {
         return Some("it begins with `-`".into());
     }
     whitespace(dataset)
-}
-
-/// What keeps `credential` from being a credential's name: nothing, or
-/// whitespace.
-fn credential_problem(credential: &str) -> Option<String> {
-    if credential.is_empty() {
-        return Some("it is empty".into());
-    }
-    whitespace(credential)
 }
 
 fn whitespace(text: &str) -> Option<String> {
@@ -233,7 +225,7 @@ mod tests {
         json!({
             "api": ADDRESS,
             "dataset": "deneb",
-            "credential": "dash0-dashboards",
+            "credential": "DASH0_DASHBOARDS",
             "dashboards": ["dashboards"],
         })
     }
@@ -256,7 +248,7 @@ mod tests {
             Ok(Table {
                 api: ADDRESS.into(),
                 dataset: "deneb".into(),
-                credential: "dash0-dashboards".into(),
+                credential: CredentialName::of("DASH0_DASHBOARDS").unwrap(),
                 dashboards: vec![OutputName::new("overview"), OutputName::new("sluice")],
             })
         );

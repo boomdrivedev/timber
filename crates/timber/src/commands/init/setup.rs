@@ -56,7 +56,7 @@ use crate::profiles::setup::github::{own, unneeded, GitHub};
 use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::secretspec::{ask_key, ask_sign_in, Prompt, SecretSpec, Terminal};
 use crate::profiles::setup::{
-    check_key, check_names, mark, sign_in_variable, Forge, Hidden, Holding, Keys, Local, Place,
+    check_names, mark, sign_in_variable, Forge, Hidden, Holding, Keys, Local, Place,
     ADDRESS_VARIABLE, DRIVE_VARIABLE, MARK_VARIABLE,
 };
 use crate::{render, Binding};
@@ -285,7 +285,6 @@ impl Setup<'_> {
         let keys = installation.credentials.clone()?.keys;
         made.keys = Some(keys.clone());
         check_names(&installation.component, &installation.name)?;
-        keys.iter().try_for_each(check_key)?;
         let at = match (keys.as_slice(), &installation.address, self.secrets) {
             ([], _, _) => None,
             (_, Some(address), Some(secrets)) => Some(At {

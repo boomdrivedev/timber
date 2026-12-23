@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use timber_core::{Credentials, SetupInstallation, SetupInstallations};
 use timber_seams::{
     AppliedBy, Branch, ComponentName, CredentialName, InstallationName, Revision, Seam, SeamError,
-    SeamResult, Secrets, Source, Why, INSTALLATION_IN_STORE,
+    SeamResult, Secrets, Source, Why, FINGERPRINT_KEY, INSTALLATION_IN_STORE,
 };
 use weir_resident::store::DriveId;
 use zeroize::Zeroizing;
@@ -19,7 +19,7 @@ use super::{set_up, SetUp, Systems};
 use crate::profiles::setup::secretspec::Prompt;
 use crate::profiles::setup::{
     sign_in_variable, Forge, Hidden, Holding, Keys, Lacks, Local, Pattern, Place, Rule,
-    ADDRESS_VARIABLE, FINGERPRINT_KEY, MARK_VARIABLE,
+    ADDRESS_VARIABLE, MARK_VARIABLE,
 };
 
 /// A key's value and a sign-in, as the person at the terminal gives them,
@@ -264,7 +264,10 @@ pub fn installation(of: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> S
         applied_by,
         address: None,
         credentials: Ok(Credentials {
-            keys: keys.iter().map(|key| CredentialName::new(*key)).collect(),
+            keys: keys
+                .iter()
+                .map(|key| CredentialName::of(*key).unwrap())
+                .collect(),
             job_token: vec![],
         }),
     }

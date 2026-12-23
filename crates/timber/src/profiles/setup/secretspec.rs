@@ -16,10 +16,10 @@ use secretspec::{
     Generation, NamedResolution, ResolutionStatus, Secret, SecretBytes, SecretSpecError, Secrets,
     Spec,
 };
-use timber_seams::{CredentialName, Seam, SeamError, SeamResult, Source};
+use timber_seams::{CredentialName, Seam, SeamError, SeamResult, Source, FINGERPRINT_KEY};
 use zeroize::Zeroizing;
 
-use super::{Hidden, Keys, Lacks, FINGERPRINT_KEY, PROFILE, PROJECT};
+use super::{Hidden, Keys, Lacks, PROFILE, PROJECT};
 
 fn source() -> Source {
     Source::new(Seam::Host, "SecretSpec")
@@ -196,7 +196,7 @@ mod tests {
     fn names(names: &[&str]) -> Vec<CredentialName> {
         names
             .iter()
-            .map(|name| CredentialName::new(*name))
+            .map(|name| CredentialName::of(*name).unwrap())
             .collect()
     }
 
@@ -377,7 +377,7 @@ mod ask {
     }
 
     fn key() -> CredentialName {
-        CredentialName::new("WORKOS_API_KEY")
+        CredentialName::of("WORKOS_API_KEY").unwrap()
     }
 
     #[test]

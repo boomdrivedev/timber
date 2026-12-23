@@ -2,8 +2,9 @@
 //! fakes from the policy at the branch's landed head: its triggers from
 //! the channel patterns, its dispatch, its job and its one step; and,
 //! beside it, each installation applied in CI with the credentials its
-//! target names, which the one secret of its set holds
-//! (every-merge-and-each-deploy-runs-one-timber-workflow).
+//! target names, which its own store holds
+//! (every-merge-and-each-deploy-runs-one-timber-workflow,
+//! timber-gets-each-credential-through-secretspec).
 
 use serde_json::{json, Value};
 use timber_core::{actions, ActionsAsk, ActionsWorkflow, WorkflowInstallation};
@@ -19,8 +20,17 @@ use crate::world::World;
 /// The Nix cache target's profile, as an installation's table names it.
 const NIX_CACHE: &str = "nix_cache";
 
-/// The step's line that passes every credential.
-const CREDENTIALS: &str = "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}";
+/// The job's lines that name the store of the dispatch's installation and
+/// the token that opens it.
+const STORE: [&str; 2] = [
+    "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
+    "      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}",
+];
+
+/// The job's variables in `text`.
+fn variables(text: &str) -> Vec<&str> {
+    under(text, "    env:", "      ")
+}
 
 /// The description of each snapshot of the whole text: the version whose
 /// group the text holds.
@@ -135,7 +145,7 @@ fn naming(world: &mut World, profile: &str, name: &str, names: &[&str]) -> FakeT
 }
 
 /// `flake`'s `cache-darwin`, run by `github-actions`, whose Nix cache
-/// table names `cachix-boomdrive` in its `credentials`, in a policy
+/// table names `CACHIX_BOOMDRIVE` in its `credentials`, in a policy
 /// declaring `flake` alone.
 fn cache_darwin() -> World {
     let mut world = world_of(&["flake"]);
@@ -143,13 +153,13 @@ fn cache_darwin() -> World {
         "cachix": "boomdrive",
         "build": "packages",
         "list": "set-aarch64-darwin",
-        "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
+        "credentials": { "CACHIX_AUTH_TOKEN": "CACHIX_BOOMDRIVE" },
     });
     world.fakes.policy.declares_at(
         &world.head,
         installation(Some("flake"), "cache-darwin", NIX_CACHE, settings, in_ci()),
     );
-    naming(&mut world, NIX_CACHE, "cache-darwin", &["cachix-boomdrive"]);
+    naming(&mut world, NIX_CACHE, "cache-darwin", &["CACHIX_BOOMDRIVE"]);
     world
 }
 
@@ -200,7 +210,6 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
         "  timber:",
         "      - uses: boomdrivedev/timber-action@v1",
         "          drive: ${{ vars.TIMBER_DRIVE }}",
-        CREDENTIALS,
     ] {
         assert!(holds_line(text, line), "{line} is not in\n{text}");
     }
@@ -213,7 +222,9 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
             "      packages: write",
         ]
     );
+    assert_eq!(variables(text), STORE);
     assert!(!text.contains("registry"), "{text}");
+    assert!(!text.contains("credentials:"), "{text}");
     insta::with_settings!({description => GROUP}, {
         insta::assert_snapshot!(text);
     });
@@ -233,7 +244,6 @@ fn actions_no_step_but_timbers_action() {
             "      - uses: boomdrivedev/timber-action@v1",
             "        with:",
             "          drive: ${{ vars.TIMBER_DRIVE }}",
-            CREDENTIALS,
         ],
         "{text}"
     );
@@ -268,7 +278,6 @@ fn actions_a_fix_builds_commit() {
             format!("      - uses: boomdrivedev/timber-action@{FIX_BUILD}").as_str(),
             "        with:",
             "          drive: ${{ vars.TIMBER_DRIVE }}",
-            CREDENTIALS,
         ],
         "{text}"
     );
@@ -424,11 +433,7 @@ fn actions_the_jobs_secrets_set() {
 #[test]
 fn actions_the_jobs_variable() {
     let text = text(&world_of(&["flake"]));
-    assert_eq!(
-        under(&text, "    env:", "      "),
-        ["      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}"],
-        "{text}"
-    );
+    assert_eq!(variables(&text)[0], STORE[0], "{text}");
 }
 
 // Requirement: Each branch publishes and each installation applies one
@@ -446,7 +451,8 @@ fn actions_the_jobs_concurrency() {
     );
 }
 
-// Requirement: The step reads every credential from one secret
+// Requirement: The job names the store's address and token, and a GitHub
+// release's token
 
 #[test]
 fn actions_one_installations_credential() {
@@ -457,14 +463,14 @@ fn actions_one_installations_credential() {
         [WorkflowInstallation {
             component: Some(ComponentName::new("flake")),
             name: InstallationName::new("cache-darwin"),
-            credentials: vec![CredentialName::new("cachix-boomdrive")],
+            credentials: vec![CredentialName::of("CACHIX_BOOMDRIVE").unwrap()],
             job_token: vec![],
         }]
     );
     let text = &workflow.text;
-    assert!(holds_line(text, CREDENTIALS), "{text}");
+    assert_eq!(variables(text), STORE);
     assert!(
-        !text.contains("cachix-boomdrive") && !text.contains("cache-darwin"),
+        !text.contains("CACHIX_BOOMDRIVE") && !text.contains("cache-darwin"),
         "{text}"
     );
     insta::with_settings!({description => GROUP}, {
@@ -476,10 +482,10 @@ fn actions_one_installations_credential() {
 fn actions_two_installations_each_its_credentials() {
     let world = world_of(&["site", "api"]);
     let adapter = FakeTarget::new();
-    adapter.credentials(&InstallationName::new("live"), ["cf-production"]);
+    adapter.credentials(&InstallationName::new("live"), ["CF_PRODUCTION"]);
     adapter.credentials(
         &InstallationName::new("preview"),
-        ["cf-production", "aws-staging"],
+        ["CF_PRODUCTION", "AWS_STAGING"],
     );
     world
         .fakes
@@ -490,7 +496,7 @@ fn actions_two_installations_each_its_credentials() {
         through_an_adapter(
             "site",
             "live",
-            json!({ "CLOUDFLARE_API_TOKEN": "cf-production" }),
+            json!({ "CLOUDFLARE_API_TOKEN": "CF_PRODUCTION" }),
         ),
     );
     world.fakes.policy.declares_at(
@@ -499,8 +505,8 @@ fn actions_two_installations_each_its_credentials() {
             "api",
             "preview",
             json!({
-                "CLOUDFLARE_API_TOKEN": "cf-production",
-                "AWS_SHARED_CREDENTIALS_FILE": "aws-staging",
+                "CLOUDFLARE_API_TOKEN": "CF_PRODUCTION",
+                "AWS_SHARED_CREDENTIALS_FILE": "AWS_STAGING",
             }),
         ),
     );
@@ -513,15 +519,15 @@ fn actions_two_installations_each_its_credentials() {
                 component: Some(ComponentName::new("api")),
                 name: InstallationName::new("preview"),
                 credentials: vec![
-                    CredentialName::new("aws-staging"),
-                    CredentialName::new("cf-production"),
+                    CredentialName::of("AWS_STAGING").unwrap(),
+                    CredentialName::of("CF_PRODUCTION").unwrap(),
                 ],
                 job_token: vec![],
             },
             WorkflowInstallation {
                 component: Some(ComponentName::new("site")),
                 name: InstallationName::new("live"),
-                credentials: vec![CredentialName::new("cf-production")],
+                credentials: vec![CredentialName::of("CF_PRODUCTION").unwrap()],
                 job_token: vec![],
             },
         ]
@@ -531,20 +537,25 @@ fn actions_two_installations_each_its_credentials() {
 #[test]
 fn actions_an_installation_a_host_applies() {
     let mut world = world_of(&["dashboards"]);
-    let target = naming(&mut world, "dash0", "deneb", &["dash0-dashboards"]);
+    let target = naming(&mut world, "dash0", "deneb", &["DASH0_DASHBOARDS"]);
     world.fakes.policy.declares_at(
         &world.head,
         installation(
             Some("dashboards"),
             "deneb",
             "dash0",
-            json!({ "credential": "dash0-dashboards" }),
+            json!({ "credential": "DASH0_DASHBOARDS" }),
             Some(AppliedBy::Kind("timber/apply".into())),
         ),
     );
     let workflow = asked(&world).unwrap();
     assert!(workflow.installations.is_empty());
-    assert!(holds_line(&workflow.text, CREDENTIALS), "{}", workflow.text);
+    assert_eq!(variables(&workflow.text), STORE);
+    assert!(
+        !workflow.text.contains("DASH0_DASHBOARDS"),
+        "{}",
+        workflow.text
+    );
     assert!(target.calls().is_empty(), "the target was asked");
 }
 
@@ -553,15 +564,15 @@ fn actions_an_installation_a_host_applies() {
 const GITHUB_RELEASE: &str = "github_release";
 
 /// `timber`'s `github`, run by `github-actions`, whose GitHub release
-/// names `timber-releases`, in a policy declaring `timber` alone.
+/// names `TIMBER_RELEASES`, in a policy declaring `timber` alone.
 fn github_release() -> World {
     let mut world = world_of(&["timber"]);
-    let settings = json!({ "credential": "timber-releases", "assets": [] });
+    let settings = json!({ "credential": "TIMBER_RELEASES", "assets": [] });
     world.fakes.policy.declares_at(
         &world.head,
         installation(Some("timber"), "github", GITHUB_RELEASE, settings, in_ci()),
     );
-    naming(&mut world, GITHUB_RELEASE, "github", &["timber-releases"]);
+    naming(&mut world, GITHUB_RELEASE, "github", &["TIMBER_RELEASES"]);
     world
 }
 
@@ -574,19 +585,19 @@ fn actions_a_github_releases_credential() {
             component: Some(ComponentName::new("timber")),
             name: InstallationName::new("github"),
             credentials: vec![],
-            job_token: vec![CredentialName::new("timber-releases")],
+            job_token: vec![CredentialName::of("TIMBER_RELEASES").unwrap()],
         }]
     );
     let text = &workflow.text;
     assert_eq!(
-        under(text, "          credentials: |", "            "),
+        variables(text),
         [
-            "            ${{ secrets.TIMBER_CREDENTIALS }}",
-            "            timber-releases=${{ github.token }}",
+            STORE[0],
+            STORE[1],
+            "      TIMBER_RELEASES: ${{ github.token }}",
         ],
         "{text}"
     );
-    assert!(!holds_line(text, CREDENTIALS), "{text}");
     assert!(
         holds_line(text, "      contents: write"),
         "the job is granted no contents: write\n{text}"
@@ -607,7 +618,7 @@ fn actions_a_github_releases_credential() {
 fn actions_a_github_releases_credential_changes_the_file() {
     let released = text(&github_release());
     let cached = text(&cache_darwin());
-    assert!(holds_line(&cached, CREDENTIALS), "{cached}");
+    assert_eq!(variables(&cached), STORE);
     assert_ne!(released, cached);
     assert_eq!(released, text(&github_release()));
 }
@@ -618,7 +629,7 @@ fn actions_a_github_releases_credential_changes_the_file() {
 fn actions_two_installations_of_one_name() {
     for (component, name) in [("a-b", "c"), ("A-b", "C")] {
         let mut world = world_of(&["a", component]);
-        let target = naming(&mut world, "cloudflare", name, &["cf-production"]);
+        let target = naming(&mut world, "cloudflare", name, &["CF_PRODUCTION"]);
         for (component, name) in [("a", "b-c"), (component, name)] {
             world.fakes.policy.declares_at(
                 &world.head,
@@ -640,7 +651,7 @@ fn actions_two_installations_of_one_name() {
 #[test]
 fn actions_one_name_in_two_components() {
     let mut world = world_of(&["site", "api"]);
-    naming(&mut world, "cloudflare", "live", &["cf-production"]);
+    naming(&mut world, "cloudflare", "live", &["CF_PRODUCTION"]);
     for component in ["site", "api"] {
         world.fakes.policy.declares_at(
             &world.head,
@@ -661,7 +672,7 @@ fn actions_two_heads_of_one_policy() {
         "cachix": "boomdrive",
         "build": "packages",
         "list": "set-x86_64-linux",
-        "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
+        "credentials": { "CACHIX_AUTH_TOKEN": "CACHIX_BOOMDRIVE" },
     });
     world.fakes.policy.declares_at(
         &later,
