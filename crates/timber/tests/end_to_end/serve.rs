@@ -6,8 +6,11 @@
 //! drive's store the process leads; the lock that keeps it one, the
 //! built binary's `timber serve` ending where it finds the lock held, and
 //! two askers that find none at once served by one process; its
-//! idle ending, which lets the lock go; and its stay while a layout is
-//! served, ending once the layout is removed. Each route's answer is a
+//! idle ending, which lets the lock go; its stay while a layout is
+//! served, ending once the layout is removed; and another tool's question
+//! about a drive's versions, answered on its socket as `timber status`
+//! answers in the checkout, and once an event that the question waits for
+//! is recorded by a command. Each route's answer is a
 //! unit of the lib, `src/commands/serve/serving_process.rs`, and the
 //! asker's reading of each answer at the address another,
 //! `src/commands/serve/host.rs`; the base a served layout is handed is
@@ -15,21 +18,25 @@
 //! the binary, so it is in the binary tier.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::scratch::{Scratch, POLICY_FILE};
+use crate::keyless::StandIn;
+use crate::scratch::{git_command, Scratch, POLICY_FILE};
 use git2::{IndexAddOption, Repository, RepositoryInitOptions, Signature};
-use serde_json::Value;
+use serde_json::{json, Value};
 use tempfile::TempDir;
+use timber::commands::serve::drive_store::Leading;
 use timber::commands::serve::host::{checkout_of, find_or_start, name, Host, SERVING};
 use timber::commands::serve::{serve_on, serve_with, Binder, Served};
 use timber::commands::status::page;
+use timber::profiles::drive_store::drive::open;
 use timber::Binding;
 use timber_core::{
     artifact_name, place, sync_checkout, CheckoutAsk, History, Layouts, RepositoryName,
@@ -584,4 +591,197 @@ fn a_process_stays_while_a_layout_is_served_and_ends_once_it_is_removed() {
     assert_eq!(ends(server), Ok(Served::Idle));
     let lock = fs::File::open(consumer.host.state.join(SERVING)).unwrap();
     lock.try_lock().expect("the lock was let go");
+}
+
+// Requirement: Another tool on the host asks for a drive's versions
+
+/// The identity main's CI job signs as, by its workflow identity.
+const JOB: &str = "main";
+
+/// A repository that a host's commands publish from the drive `local`,
+/// every file of theirs in the scratch directory.
+struct Publishing {
+    scratch: Scratch,
+    stand_in: StandIn,
+    host: Host,
+}
+
+impl Publishing {
+    fn new() -> Publishing {
+        let scratch = Scratch::new();
+        scratch.named("acme/app");
+        let repo = &scratch.repo;
+        repo.git(&["config", "branch.main.remote", "origin"]);
+        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
+        repo.write(
+            POLICY_FILE,
+            &format!(
+                "[signers.{JOB}]\nworkflow = \"{}\"\n\
+                 kinds = [\"provenance\", \"promotion\"]\n\n\
+                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{JOB}\"] }}]\n",
+                StandIn::identity_on("refs/heads/main")
+            ),
+        );
+        let stand_in = StandIn::start();
+        let host = host_in(&scratch.path());
+        fs::create_dir_all(host.config.parent().unwrap()).unwrap();
+        fs::write(
+            &host.config,
+            format!(
+                "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
+                 [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
+                 [signing]\nsigner = \"{JOB}\"\nworkflow = \"github-actions\"\n\n\
+                 [sigstore]\nroot = \"{}\"\nsigning = \"{}\"\n",
+                stand_in.root.display(),
+                stand_in.signing.display()
+            ),
+        )
+        .unwrap();
+        Publishing {
+            scratch,
+            stand_in,
+            host,
+        }
+    }
+
+    /// The value the built binary answers `args` with in the repository.
+    fn timber(&self, args: &[&str]) -> Value {
+        let dir = self.scratch.path();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_timber"));
+        for (name, _) in std::env::vars_os() {
+            let text = name.to_string_lossy();
+            if text.starts_with("SLUICE_") || text.starts_with("MOON_") {
+                command.env_remove(&name);
+            }
+        }
+        for (name, value) in git_command().get_envs() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        let out = command
+            .args(args)
+            .arg("--json")
+            .current_dir(&self.scratch.repo.path)
+            .envs(self.stand_in.settings())
+            .env("HOME", dir.join("home"))
+            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .env("XDG_DATA_HOME", dir.join("data"))
+            .env("XDG_STATE_HOME", dir.join("state"))
+            .output()
+            .expect("the binary runs");
+        let said = String::from_utf8_lossy(&out.stderr);
+        let answer: Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("timber {args:?} printed no JSON document ({e}): {said}"));
+        assert_eq!(answer["answer"], "ok", "timber {args:?}: {answer}");
+        answer["value"].clone()
+    }
+
+    /// A commit of `message` landed and published: its version.
+    fn publishes(&self, message: &str) -> String {
+        let repo = &self.scratch.repo;
+        repo.write("app.txt", message);
+        let landed = repo.commit(message);
+        repo.push();
+        self.stand_in.run_on("refs/heads/main", &landed);
+        let published = self.timber(&["publish", &landed]);
+        let version = &published["components"][0]["value"]["version"];
+        version.as_str().expect("a version").to_string()
+    }
+
+    /// The number of the last event of the drive's store, which no process
+    /// leads: read by a lead of this test's own, ended before it returns.
+    fn last_event(&self) -> u64 {
+        let leading = Leading::new(&self.host.state, None).unwrap();
+        let held = |event: &u64| leading.wait(&open::local(), *event, Instant::now()).is_ok();
+        (1..).take_while(held).last().expect("the store has events")
+    }
+}
+
+/// The answer on the next line of `lines`.
+fn answered(lines: &mut BufReader<UnixStream>) -> Value {
+    let mut line = String::new();
+    lines.read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap_or_else(|e| panic!("no answer ({e}): {line:?}"))
+}
+
+#[test]
+fn another_tool_asks_a_drives_versions_on_the_socket() {
+    let publishing = Publishing::new();
+    let version = publishing.publishes("feat: the first thing");
+    publishing.timber(&["follow", &version]);
+    let event = publishing.last_event();
+    serving(&publishing.host, Duration::from_secs(60));
+    let status = publishing.timber(&["status"]);
+    // The checkout named to the host, as `timber status --page` names it,
+    // which would ask at the host's one address.
+    let app = RepositoryName {
+        owner: "acme".into(),
+        name: "app".into(),
+    };
+    let checkout = &publishing.scratch.repo.path;
+    name(&publishing.host, &app, checkout, &open::local()).unwrap();
+
+    let mut asker = UnixStream::connect(publishing.host.state.join("drive-store.sock")).unwrap();
+    let mut lines = BufReader::new(asker.try_clone().unwrap());
+    let hello = answered(&mut lines);
+    assert_eq!(hello, json!({ "hello": "timber", "protocol": 8 }));
+
+    let question = |event: u64| json!({ "question": "versions", "drive": "local", "event": event });
+    writeln!(asker, "{}", question(event)).unwrap();
+    let answer = answered(&mut lines);
+    assert_eq!(answer["answer"], "ok", "{answer}");
+    assert_eq!(answer["value"]["drive"], "local", "{answer}");
+    let entry = &answer["value"]["repositories"][0];
+    assert_eq!(
+        entry["repository"],
+        json!({ "owner": "acme", "name": "app" })
+    );
+    let beta = &status["channels"]["value"]["channels"][0];
+    assert_eq!(beta["channel"]["name"], "beta", "{status}");
+    let moved = &beta["at"]["value"]["head"];
+    assert_eq!(moved["to"]["version"], json!(version), "{status}");
+    assert_eq!(
+        entry["channels"],
+        json!([{
+            "component": moved["component"],
+            "channel": "beta",
+            "head": { "answer": "ok", "value": {
+                "version": moved["to"]["version"],
+                "index": moved["to"]["index"],
+                "moved_at": moved["at"],
+            } },
+        }]),
+        "{answer}"
+    );
+    let shown = &status["published"]["value"]["components"][0]["versions"][0];
+    let notes = shown["notes"]["value"].as_str().expect("status's notes");
+    assert!(notes.contains("The first thing"), "{notes}");
+    assert_eq!(
+        entry["versions"],
+        json!([{
+            "component": shown["component"],
+            "version": shown["version"],
+            "index": shown["index"],
+            "tag": shown["tag"],
+            "moves": [{ "channel": "beta", "moved_at": moved["at"] }],
+            "notes": shown["notes"],
+            "runs": shown["runs"],
+        }]),
+        "{answer}"
+    );
+
+    // The event after the last is not there, so the question waits, and the
+    // publish of a second version, by a command, answers it.
+    writeln!(asker, "{}", question(event + 1)).unwrap();
+    asker.set_nonblocking(true).unwrap();
+    let early = lines.fill_buf().map(<[u8]>::to_vec);
+    assert_eq!(early.unwrap_err().kind(), ErrorKind::WouldBlock);
+    asker.set_nonblocking(false).unwrap();
+    let second = publishing.publishes("feat: the second thing");
+    let answer = answered(&mut lines);
+    assert_eq!(answer["answer"], "ok", "{answer}");
+    let versions = &answer["value"]["repositories"][0]["versions"];
+    assert_eq!(versions[1]["version"], json!(second), "{answer}");
 }

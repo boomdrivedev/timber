@@ -293,6 +293,11 @@ than one line here:
 | `notes` | the version's notes, as `timber status` gives them; `absent` where the version has none, and `unreadable` with the reason where they cannot be had |
 | `runs` | each installation that runs the version, when it converged, and when that was reported |
 
+The heads come from the store alone. The notes and `runs` also need a
+checkout of the repository on this computer, which `timber status --page`,
+run in the checkout, names to the serving process. Without one, each of
+them is `unreadable` and says so.
+
 Each moment is in seconds since the Unix epoch, but `converged_at`, which
 is the time as the installation's target says it.
 
