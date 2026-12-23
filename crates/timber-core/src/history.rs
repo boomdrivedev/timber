@@ -250,7 +250,10 @@ impl History {
                 .find_commit(oid.map_err(unreadable)?)
                 .map_err(unreadable)?;
             let tree = commit.tree().map_err(unreadable)?;
-            let parents: Vec<git2::Commit<'_>> = commit.parents().collect::<Vec<_>>();
+            let parents: Vec<git2::Commit<'_>> = (0..commit.parent_count())
+                .map(|n| commit.parent(n))
+                .collect::<Result<_, _>>()
+                .map_err(unreadable)?;
             let mut own = match parents.first() {
                 Some(first) => {
                     let first = first.tree().map_err(unreadable)?;
@@ -471,6 +474,27 @@ impl History {
             }
             line.push(Revision::new(commit.id().to_string()));
             at = commit.parents().next();
+        }
+        Ok(line)
+    }
+
+    /// The revisions before the landed one on its branch's own line,
+    /// following each merge's first parent, nearest first, read from the
+    /// local history alone
+    /// (each-version-carries-the-path-of-what-caused-it).
+    pub fn line_before(&self, landed: &Landed) -> SeamResult<Vec<Revision>> {
+        let unreadable = |e: git2::Error| {
+            SeamError::unreadable(
+                &local(),
+                format!("the first-parent line before {}", landed.revision()),
+                words(&e),
+            )
+        };
+        let mut at = self.commit(landed.revision())?;
+        let mut line = Vec::new();
+        while at.parent_count() > 0 {
+            at = at.parent(0).map_err(unreadable)?;
+            line.push(Revision::new(at.id().to_string()));
         }
         Ok(line)
     }

@@ -340,7 +340,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
 /// drive store or of the bound store is the component's.
 fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> SeamResult<Published> {
     if let Some(tag) = &last {
-        if !published(seams, component, tag)? {
+        if published(seams, component, tag)?.is_none() {
             return Err(SeamError::refused(
                 &bound(Seam::Store),
                 Why::Unpublished {
@@ -357,22 +357,31 @@ fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> Sea
     })
 }
 
-/// Whether the version of `component` claimed as `tag` is published: by its
-/// record in the drive store, else by a name the bound store holds.
-fn published(seams: &Seams, component: &ComponentName, tag: &Tag) -> SeamResult<bool> {
+/// The index of the version of `component` claimed as `tag`, where it is
+/// published: its record's in the drive store, with no registry read, else
+/// the one that a name of the bound store is at; none where neither shows
+/// it.
+pub(crate) fn published(
+    seams: &Seams,
+    component: &ComponentName,
+    tag: &Tag,
+) -> SeamResult<Option<Digest>> {
     let recorded = stored::records(seams, component)?
-        .iter()
-        .any(|p| p.tag == tag.name && p.revision == tag.revision);
-    if recorded {
-        return Ok(true);
+        .into_iter()
+        .rev()
+        .find(|p| p.tag == tag.name && p.revision == tag.revision);
+    if let Some(record) = recorded {
+        return Ok(Some(record.index));
     }
-    let held = |name| match seams.store.resolve(&name) {
-        Ok(_) => Ok(true),
-        Err(SeamError::Absent(_)) => Ok(false),
-        Err(not) => Err(not),
-    };
     let bare = version_name(&ComponentName::new(REPOSITORY), &tag.name);
-    Ok(held(version_name(component, &tag.name))? || held(bare)?)
+    for name in [version_name(component, &tag.name), bare] {
+        match seams.store.resolve(&name) {
+            Ok(index) => return Ok(Some(index)),
+            Err(SeamError::Absent(_)) => {}
+            Err(not) => return Err(not),
+        }
+    }
+    Ok(None)
 }
 
 /// The policy the landed revision declares, its channels and its

@@ -460,19 +460,24 @@ impl World {
     /// there.
     pub fn next_touching(&self, subject: &str, paths: &[&str]) -> Revision {
         let revision = self.repo.touch(subject, paths);
-        self.fakes.landing.land(&self.main, &revision);
+        self.landed(&revision);
+        revision
+    }
+
+    /// `revision` landed on `main`, every output built and passing there.
+    pub fn landed(&self, revision: &Revision) {
+        self.fakes.landing.land(&self.main, revision);
         for o in ["lib-pack", "lib-docs", "site"] {
             self.fakes.build.made(
-                &revision,
+                revision,
                 &OutputName::new(o),
                 Report {
-                    build: build_of(o, &revision),
+                    build: build_of(o, revision),
                     outcome: Outcome::Pass,
                     files: vec![format!("dist/{o}.tar")],
                 },
             );
         }
-        revision
     }
 
     pub fn ask(&self) -> Ask {
