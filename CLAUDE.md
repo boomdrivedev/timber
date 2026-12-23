@@ -96,7 +96,7 @@ tag, are run by hand, through `sluice exec` too.
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `sluice exec main -- moon run ':#check-static'` | the gate |
 | `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `sluice exec main -- moon run ':#check-fast'` | the gate, about two minutes |
-| `check-timber` | `timber check`, built from the tree, over timber's own `.config/timber.toml`: `sluice exec main -- moon run cli:policy` | by hand; it refuses `timber.yml`'s credentials today |
+| `check-timber` | `timber check --strict-workflows`, built from the tree, over timber's own `.config/timber.toml` and every workflow: `sluice exec main -- moon run cli:policy` | by hand; it refuses `timber.yml`'s credentials today |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `sluice exec main -- moon run ':#check-tools'` | by hand |
 | `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | every gate, on the pool |
 | `check-flake` | the flake's `default` package built, and its binary held to the commit: `sluice exec main -- moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |

@@ -23,7 +23,7 @@ claims it rests on are accepted, and what is decided here is design.md's.
 
 ## 4. timber's own check
 
-- [ ] 4.1 Run `cli:policy` with `--strict-workflows` in `crates/timber/moon.yml`, and say so in its comment and in the `check-timber` row of `CLAUDE.md` (design D5). Check: `sluice exec main -- moon run cli:policy`, which must fail, as it does today, with one refusal alone, `.github/workflows/timber.yml: jobs.timber.env`.
+- [x] 4.1 Run `cli:policy` with `--strict-workflows` in `crates/timber/moon.yml`, and say so in its comment and in the `check-timber` row of `CLAUDE.md` (design D5). Check: `sluice exec main -- moon run cli:policy`, which must fail, as it does today, with one refusal alone, `.github/workflows/timber.yml: jobs.timber.env`.
 
 ## Workflow follow-up
 
