@@ -621,10 +621,12 @@ impl PolicyRig for FakePolicyRig {
         installation: &Declares,
         action: &ActionCommit,
     ) {
-        self.policy.declares_workflow(WorkflowPolicy {
-            patterns: vec![pattern.clone()],
-            installations: vec![installation.answered()],
-            action: Some(action.clone()),
+        self.policy.in_checkout(|checkout| {
+            *checkout = WorkflowPolicy {
+                patterns: vec![pattern.clone()],
+                installations: vec![installation.answered()],
+                action: Some(action.clone()),
+            }
         });
     }
 

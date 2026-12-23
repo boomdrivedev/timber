@@ -360,11 +360,12 @@ impl FakePolicy {
         self.state().action = Some(action.clone());
     }
 
-    /// The checkout's policy declares `workflow` for timber's workflow,
-    /// over what a test set before; no revision declares any of it
+    /// What the checkout's policy declares for timber's workflow, changed
+    /// by `change` from what a test set before, nothing at first; no
+    /// revision declares any of it
     /// (the-policy-is-read-from-a-landed-revision).
-    pub fn declares_workflow(&self, workflow: WorkflowPolicy) {
-        self.state().workflow = workflow;
+    pub fn in_checkout(&self, change: impl FnOnce(&mut WorkflowPolicy)) {
+        change(&mut self.state().workflow);
     }
 }
 
@@ -695,7 +696,7 @@ mod tests {
             )),
             ..WorkflowPolicy::default()
         };
-        policy.declares_workflow(set.clone());
+        policy.in_checkout(|checkout| *checkout = set.clone());
         assert_eq!(policy.workflow(), Ok(set));
         let calls = policy.calls();
         assert_eq!(calls.len(), 1, "{calls:?}");
