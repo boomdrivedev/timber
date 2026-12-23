@@ -63,6 +63,7 @@ use timber_seams::{
 use crate::cache::{cache_name, fill};
 use crate::carry::{self, Rooted};
 use crate::notes::{self, Rendered};
+use crate::stored;
 use crate::{
     answer_json, claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at,
     recorded, touched, Carried, Derived, History, Landed, Provenance, Refusing, Tag, Versioned,
@@ -322,25 +323,24 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
 }
 
 /// `component` answered unchanged since `last`, the tag whose revision
-/// the landing leaves its paths as, once the store holds that tag's
-/// version, under its name or, as a publish before version names carried
-/// their component named it, under the bare tag. A tag whose version the
-/// store does not hold, its publish stopped after its claim, refuses the
+/// the landing leaves its paths as, once that tag's version is published.
+/// A publish record of the tag's name and revision in the drive store
+/// shows it, being a publish's last write, and no registry is read,
+/// whichever the record names
+/// (a-published-version-stays-where-it-was-published). Where the drive
+/// store holds no such record, the bound store shows it by holding the
+/// version under its name or, as a publish before version names carried
+/// their component named it, under the bare tag. A tag whose version
+/// neither shows, its publish stopped after its claim, refuses the
 /// component [`Why::Unpublished`] naming the tag and its revision: the
 /// name is never claimed again at another revision, and never passed
 /// over in silence
-/// (a-components-paths-hold-every-file-its-release-is-built-from,
+/// (a-stopped-publish-is-finished-by-its-own-run-or-passed-by-the-next-version,
 /// a-gate-check-fails-what-it-cannot-read). Any other answer of the
-/// store is the component's.
+/// drive store or of the bound store is the component's.
 fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> SeamResult<Published> {
     if let Some(tag) = &last {
-        let held = |name| match seams.store.resolve(&name) {
-            Ok(_) => Ok(true),
-            Err(SeamError::Absent(_)) => Ok(false),
-            Err(not) => Err(not),
-        };
-        let bare = version_name(&ComponentName::new(REPOSITORY), &tag.name);
-        if !held(version_name(component, &tag.name))? && !held(bare)? {
+        if !published(seams, component, tag)? {
             return Err(SeamError::refused(
                 &bound(Seam::Store),
                 Why::Unpublished {
@@ -355,6 +355,24 @@ fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> Sea
         component: component.clone(),
         last: last.map(|t| t.name),
     })
+}
+
+/// Whether the version of `component` claimed as `tag` is published: by its
+/// record in the drive store, else by a name the bound store holds.
+fn published(seams: &Seams, component: &ComponentName, tag: &Tag) -> SeamResult<bool> {
+    let recorded = stored::records(seams, component)?
+        .iter()
+        .any(|p| p.tag == tag.name && p.revision == tag.revision);
+    if recorded {
+        return Ok(true);
+    }
+    let held = |name| match seams.store.resolve(&name) {
+        Ok(_) => Ok(true),
+        Err(SeamError::Absent(_)) => Ok(false),
+        Err(not) => Err(not),
+    };
+    let bare = version_name(&ComponentName::new(REPOSITORY), &tag.name);
+    Ok(held(version_name(component, &tag.name))? || held(bare)?)
 }
 
 /// The policy the landed revision declares, its channels and its

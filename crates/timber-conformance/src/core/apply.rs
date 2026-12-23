@@ -22,7 +22,7 @@ use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{Call, FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
-    ComponentName, CredentialName, DeclaredInstallation, Digest, Head, Installation,
+    ComponentName, CredentialName, DeclaredInstallation, Digest, Given, Head, Installation,
     InstallationName, MemberId, NamedSigner, Required, RequiredClaim, Running, Seam, SeamError,
     SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
@@ -258,21 +258,26 @@ impl Target for Watched {
         self.inner.desired(installation, head)
     }
 
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
-        self.inner.current(installation)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
     }
 
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
         self.at.set(Some(self.store.calls().len()));
-        self.inner.apply(installation, version)
+        self.inner.apply(installation, version, given)
     }
 
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        self.inner.report(installation)
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.inner.report(installation, given)
     }
 
-    fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
-        Ok(vec![])
+    fn credentials(&self, installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Target::credentials(&self.inner, installation)
     }
 }
 

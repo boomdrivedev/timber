@@ -5,11 +5,8 @@
 //! every installation that names it, each handed its own settings as the
 //! policy answers them. Every profile reads a version's files through
 //! [`file_artifact`], the clan push profile a closure's form through
-//! [`nix_closure`], and the targets whose tool takes a token only in a
-//! variable, every adapter whose definition hands its credentials by
-//! value, timber's own `github_release` and `nix_cache` among them, read
-//! that token at use through [`token`], which they share, so none calls
-//! another (each-seam-is-reached-through-one-interface).
+//! [`nix_closure`], so none calls another
+//! (each-seam-is-reached-through-one-interface).
 //!
 //! Each target is an adapter by the name an installation's `target` table
 //! names (timber-meets-each-system-through-an-adapter): the two profiles
@@ -27,7 +24,6 @@ pub mod file_artifact;
 pub mod github_release;
 pub mod nix_closure;
 pub mod nix_fleet;
-pub mod token;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -38,7 +34,6 @@ use timber_seams::{
     TargetProfile,
 };
 
-use crate::bindings::Credentials;
 use adapter::definition::Definition;
 use adapter::Adapter;
 use dash0::Dash0;
@@ -84,13 +79,12 @@ pub(crate) fn one_store<S: Store + Clone + 'static>(store: S) -> Reaching {
 /// and its files in the store the version's record names, through what
 /// `reaching` binds for it, since a store is not shared
 /// (a-published-version-stays-where-it-was-published): the Dash0 target, which names its markers for
-/// `repository`, the checkout's repository, and hands Dash0's CLI the
-/// path of the token `credentials`, the host's, names; and the clan push
+/// `repository`, the checkout's repository; and the clan push
 /// profile, which runs the fleet's own tools against `checkout`, the
 /// checkout's path, and keeps its markers under `repository`. A profile
 /// whose repository is unread answers why at every operation that needs
-/// it; `credentials` are as the bindings file's `[credentials]` names
-/// them, and the binding opens none (timber-keeps-no-credential).
+/// it. No profile is bound with a credential: each operation is handed
+/// those the core read (timber-keeps-no-credential).
 ///
 /// Beside them, each definition timber ships, `alchemy`,
 /// `cloudflare_workers`, `github_release` and `nix_cache`, read through
@@ -104,10 +98,9 @@ pub fn bound(
     reaching: &dyn Fn() -> SeamResult<Reaching>,
     checkout: &Path,
     repository: SeamResult<RepositoryName>,
-    credentials: &Credentials,
     adapters: &[Definition],
 ) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
-    let mut bound = code(reaching, checkout, repository.clone(), credentials)?;
+    let mut bound = code(reaching, checkout, repository.clone())?;
     for definition in shipped()?.iter().chain(adapters) {
         bound.insert(
             TargetProfile::new(definition.name.as_str()),
@@ -116,7 +109,6 @@ pub fn bound(
                 checkout,
                 repository.clone(),
                 reaching()?,
-                credentials,
             )),
         );
     }
@@ -169,16 +161,11 @@ fn code(
     reaching: &dyn Fn() -> SeamResult<Reaching>,
     checkout: &Path,
     repository: SeamResult<RepositoryName>,
-    credentials: &Credentials,
 ) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
     Ok(BTreeMap::from([
         (
             TargetProfile::new(dash0::PROFILE),
-            Box::new(Dash0::new(
-                reaching()?.stores,
-                repository.clone(),
-                credentials,
-            )) as Box<dyn Target>,
+            Box::new(Dash0::new(reaching()?.stores, repository.clone())) as Box<dyn Target>,
         ),
         (
             TargetProfile::new(push::PROFILE),
@@ -189,13 +176,12 @@ fn code(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
     use serde_json::json;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, CredentialName, Digest, IndexMeta, Installation,
-        InstallationName, Manifest, Verified, Version,
+        ChannelId, ChannelName, ComponentName, CredentialName, Digest, Given, IndexMeta,
+        Installation, InstallationName, Manifest, Verified, Version,
     };
 
     use super::*;
@@ -212,13 +198,6 @@ mod tests {
         })
     }
 
-    fn credentials() -> Credentials {
-        Credentials {
-            file: PathBuf::from("/home/a/.config/timber/config.toml"),
-            paths: BTreeMap::new(),
-        }
-    }
-
     /// The host's `[adapters.<name>]` of `text`, as its bindings file
     /// writes it.
     fn hosts(name: &str, text: &str) -> Definition {
@@ -232,14 +211,7 @@ mod tests {
 
     /// Every target bound on a host whose bindings file defines `host`.
     fn bound_with(host: Definition) -> BTreeMap<TargetProfile, Box<dyn Target>> {
-        bound(
-            &store,
-            Path::new("/work/checkout"),
-            repository(),
-            &credentials(),
-            &[host],
-        )
-        .unwrap()
+        bound(&store, Path::new("/work/checkout"), repository(), &[host]).unwrap()
     }
 
     /// The installation `cache` of `web`, its table `settings`.
@@ -273,16 +245,9 @@ mod tests {
     #[test]
     fn timbers_own_github_release_is_its_definition() {
         let head = || Ok(Digest::of(b"head"));
-        let table = json!({ "credential": "flume-releases", "assets": [] });
+        let table = json!({ "credential": "FLUME_RELEASES", "assets": [] });
         let bound_here = |adapters: &[Definition]| {
-            bound(
-                &store,
-                Path::new("/work/checkout"),
-                repository(),
-                &credentials(),
-                adapters,
-            )
-            .unwrap()
+            bound(&store, Path::new("/work/checkout"), repository(), adapters).unwrap()
         };
         let own = bound_here(&[]);
         let target = &own[&TargetProfile::new(github_release::PROFILE)];
@@ -292,7 +257,7 @@ mod tests {
         );
         assert_eq!(
             target.credentials(&github(table.clone())),
-            Ok(vec![CredentialName::new("flume-releases")])
+            Ok(vec![CredentialName::of("FLUME_RELEASES").unwrap()])
         );
         let mut foreign = table.clone();
         foreign["token"] = json!("a token");
@@ -352,7 +317,9 @@ mod tests {
                 "nix_cache"
             ]
         );
-        match bound[&TargetProfile::new("dash0")].current(&cache(json!({ "dataset": "web" }))) {
+        match bound[&TargetProfile::new("dash0")]
+            .current(&cache(json!({ "dataset": "web" })), &Given::none())
+        {
             Err(SeamError::Unreadable(u)) => assert_eq!(
                 u.said.as_deref(),
                 Some(
@@ -380,7 +347,6 @@ mod tests {
             &opening,
             Path::new("/work/checkout"),
             repository(),
-            &credentials(),
             &[hosts(
                 "nix_cache",
                 "apply = [[\"attic\", \"push\", \"{{cache}}\"]]\n[settings]\ncache = {}\n",
@@ -398,7 +364,11 @@ mod tests {
             Source::new(Seam::Store, timber_fakes::PROFILE),
         );
         target
-            .apply(&cache(json!({ "cache": "fleet" })), &verified)
+            .apply(
+                &cache(json!({ "cache": "fleet" })),
+                &verified,
+                &Given::none(),
+            )
             .unwrap();
         let pushed: Vec<Vec<String>> = attic.calls().iter().map(|c| c.args_text()).collect();
         assert_eq!(pushed, [vec!["push", "fleet"]]);

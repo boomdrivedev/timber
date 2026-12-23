@@ -30,9 +30,6 @@
 //! [trust.ci]
 //! ssh = "ssh-ed25519 AAAA… ci@box"
 //!
-//! [credentials]
-//! dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
-//!
 //! [adapters.fly]
 //! credentials = "value"
 //! apply = [["flyctl", "deploy", "--app", "{{app}}"]]
@@ -65,21 +62,16 @@
 //! signers `[trust]` names, so a host consumes what it published itself;
 //! a consumer reads through them every claim its policy file names no
 //! signer for, and every claim where it has no policy file, what each may
-//! claim being the reader's to say. `[credentials]` names each credential
-//! a target's own tool reads, by the name an installation's target table
-//! gives it, as the path of a file holding only that credential: the file
-//! never holds a credential, and the binding never opens the file a path
-//! names, handing the path to the target, which hands it to its tool, or,
-//! where its tool takes a credential only in a variable, reads it at the
-//! moment of use for that operation's runs alone
-//! (a-github-release-target-runs-gh-with-a-token-read-at-use). A path is
-//! absolute or begins `~/`, expanded against the home directory. This
+//! claim being the reader's to say. The file names no credential: an apply
+//! gets each through SecretSpec from the installation's own store, so a
+//! `[credentials]` table is unreadable, naming it and none of its text
+//! (timber-gets-each-credential-through-secretspec,
+//! timber-keeps-no-credential). This
 //! module reads each table generically and names no tool or service
 //! (the-core-names-no-outside-system): the key of each seam's table is
 //! matched to its profile by the `bind` function of that seam's profile
-//! family, `[signing]` is read whole by the signer profiles' family, and
-//! `[credentials]` is handed whole to the target profiles' family, under
-//! `profiles/`.
+//! family, and `[signing]` is read whole by the signer profiles' family,
+//! under `profiles/`.
 //!
 //! `[adapters.<name>]` defines each adapter of the host's, a definition in
 //! the form timber's own take, read by the one reader of definitions with
@@ -226,12 +218,13 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Adapters, Branch, BuildId, Chain, ChannelId, Digest, DriveStore, Ecosystem, EcosystemName,
-    Envelope, Held, IsLanded, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision,
-    RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Stores, Target,
-    TargetProfile, Upstream, Verdicts, Version, Why,
+    Adapters, Branch, BuildId, Chain, ChannelId, CredentialName, Digest, DriveStore, Ecosystem,
+    EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing, Manifest, Name,
+    NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, Stores, Target, TargetProfile, Upstream, Verdicts, Version, Why,
 };
 
+use crate::credentials::secretspec::SecretSpec;
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
@@ -269,9 +262,8 @@ pub fn data(xdg_data_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBu
 
 /// What the bindings file names: the store's table and the landing's,
 /// where it holds them, the host's signer, the
-/// other signers it trusts, each with no claim of its own to make, and
-/// the credentials a target's tool reads, the host's definitions of
-/// adapters, and the upstream of each ecosystem the pull-through cache
+/// other signers it trusts, each with no claim of its own to make, the
+/// host's definitions of adapters, and the upstream of each ecosystem the pull-through cache
 /// serves, none for an ecosystem the file names no `[cache.<ecosystem>]`
 /// for (timber-reads-public-packages-through-a-pull-through-cache).
 #[derive(Clone, Debug, PartialEq)]
@@ -282,13 +274,12 @@ pub struct Bindings {
     pub signing: Option<Signing>,
     pub sigstore: Option<Sigstore>,
     pub trust: Vec<NamedSigner>,
-    pub credentials: Credentials,
     pub adapters: Vec<Definition>,
     pub upstreams: BTreeMap<Ecosystem, Upstream>,
 }
 
 /// The tables the file binds and defines, as its refusals name them.
-const TABLES: &str = "[store], [landing], [signing], [sigstore], [trust], [credentials] and \
+const TABLES: &str = "[store], [landing], [signing], [sigstore], [trust] and \
                       [cache.<ecosystem>], and defines [adapters]";
 
 /// The ecosystems the pull-through cache serves, each with the form its
@@ -345,31 +336,6 @@ fn upstream_of(ecosystem: &str, table: &toml::Value) -> Result<Upstream, String>
         return Err(format!("{at} upstream {upstream} is not {form}"));
     }
     Ok(Upstream::new(upstream.as_str()))
-}
-
-/// The credentials the bindings file's `[credentials]` names
-/// (the-host-binds-its-seams-in-one-file): each credential's name, as an
-/// installation's target table gives it, and the path of the file that
-/// holds only it, `~/` expanded; none where the file holds no
-/// `[credentials]`. `file` is the bindings file's path, which a target
-/// names where a table names a credential the file does not. No credential
-/// is here, and the binding opens no file a path names: a target reaches
-/// it at use, its own tool reading it, or, where that tool takes a
-/// credential only in a variable, the target reading it for that
-/// operation's runs alone (timber-keeps-no-credential;
-/// a-github-release-target-runs-gh-with-a-token-read-at-use).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Credentials {
-    pub file: PathBuf,
-    pub paths: BTreeMap<String, PathBuf>,
-}
-
-impl Credentials {
-    /// The path of the file holding the credential `name`, where the
-    /// bindings file names it.
-    pub fn path(&self, name: &str) -> Option<&Path> {
-        self.paths.get(name).map(PathBuf::as_path)
-    }
 }
 
 /// A seam's table: the one key naming its profile, and that key's value,
@@ -519,10 +485,6 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
         signing: None,
         sigstore: None,
         trust: Vec::new(),
-        credentials: Credentials {
-            file: file.to_path_buf(),
-            paths: BTreeMap::new(),
-        },
         adapters: Vec::new(),
         upstreams: BTreeMap::new(),
     };
@@ -573,10 +535,15 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 }
             }
             "credentials" => {
-                for (name, value) in table {
-                    let path = credential(file, home, name, value)?;
-                    bindings.credentials.paths.insert(name.clone(), path);
-                }
+                return Err(unreadable(
+                    file,
+                    Some(&at),
+                    format!(
+                        "{at} binds nothing: an apply gets each credential through SecretSpec \
+                         from the installation's own store, by the SecretSpec name its target \
+                         gives; keep each there and remove {at}"
+                    ),
+                ))
             }
             "adapters" => {
                 for (name, value) in table {
@@ -706,42 +673,6 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
     })
 }
 
-/// `[credentials] <name>`: the path of the file holding the credential
-/// `name`, absolute or beginning `~/` and expanded against `home` as the
-/// file's other paths are; unreadable naming the file and the key where
-/// it is no string or a path of neither form, its value in no words,
-/// since a value of another form may be the credential itself
-/// (timber-keeps-no-credential). The file at the path is never opened.
-fn credential(
-    file: &Path,
-    home: Option<&Path>,
-    name: &str,
-    value: &toml::Value,
-) -> SeamResult<PathBuf> {
-    let at = format!("[credentials] {name}");
-    let text = value.as_str().ok_or_else(|| {
-        unreadable(
-            file,
-            Some(&at),
-            format!(
-                "{at} is not a path in a string; [credentials] names the path of the file \
-                 holding each credential, never the credential"
-            ),
-        )
-    })?;
-    if !(Path::new(text).is_absolute() || text.starts_with("~/")) {
-        return Err(unreadable(
-            file,
-            Some(&at),
-            format!(
-                "{at} is no path absolute or beginning ~/; [credentials] names the path of \
-                 the file holding each credential, never the credential"
-            ),
-        ));
-    }
-    path_of(file, home, &at, text)
-}
-
 /// The command a binding is made for: publish, push or a push before a
 /// landing, which make the layout the first time; verify, sync or
 /// rebuild, which never make or write one; promote, which asks a person's
@@ -857,20 +788,9 @@ pub(crate) fn targets_over_nothing(
             "repository's name, which timber check does not read",
         ))
     };
-    let credentials = Credentials::default();
-    let bound = profiles::target::bound(
-        &NoStores::reaching,
-        checkout,
-        repository(),
-        &credentials,
-        &[],
-    )?;
-    let made = profiles::target::adapter::Made::new(
-        Box::new(NoStores::reaching),
-        checkout,
-        repository(),
-        &credentials,
-    );
+    let bound = profiles::target::bound(&NoStores::reaching, checkout, repository(), &[])?;
+    let made =
+        profiles::target::adapter::Made::new(Box::new(NoStores::reaching), checkout, repository());
     Ok((bound, made))
 }
 
@@ -959,6 +879,21 @@ impl Adapters for NoAdapters {
             &Source::new(Seam::Target, "unbound"),
             format!("[adapters.{name}]"),
             Some(format!("timber {} binds no adapter", self.0.word())),
+        ))
+    }
+}
+
+/// The reader of credentials of every command but apply, which reads
+/// none: each read answered unreadable, saying so
+/// (timber-gets-each-credential-through-secretspec).
+struct NoCredentials(For);
+
+impl timber_seams::Credentials for NoCredentials {
+    fn read(&self, installation: &Installation, _: &[CredentialName]) -> SeamResult<Given> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::Host, "unbound"),
+            format!("the credentials of installation {}", installation.name),
+            Some(format!("timber {} reads no credential", self.0.word())),
         ))
     }
 }
@@ -1090,13 +1025,13 @@ impl DriveStore for NoDriveStore {
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); init
 /// binds its signers as status does, no store and no drive store, each
 /// absent naming the binding, and every target profile and the adapters'
-/// maker over a store never opened, handed `[credentials]` as paths and
-/// opening none (timber-keeps-no-credential); every
+/// maker over a store never opened, reading no credential
+/// (timber-keeps-no-credential); every
 /// other command binds every signer profile verify-only. A sync trusts the host's own
 /// signer, the one `[signing]` names, before the signers `[trust]` names, what
 /// verifies it read before the store is bound. An apply binds every target
 /// profile built beside the store, each through a store binding of its own, and
-/// each handed the credentials `[credentials]` names. Every table is read,
+/// the one reader of credentials, over SecretSpec. Every table is read,
 /// and nothing is made: a publish or a push makes the
 /// layout at its store's first operation, so path with `~/` expanded, so the
 /// record names a directory a reader finds whoever's home it was written under.
@@ -1375,14 +1310,12 @@ pub fn bind_in(
     } else if command == For::Init {
         // Init asks each target the credentials its installation names,
         // which it reads from its own settings alone: every target is
-        // bound as apply binds it, over a store never opened, and
-        // `[credentials]` is handed on as paths, no file opened
-        // (timber-keeps-no-credential).
+        // bound as apply binds it, over a store never opened, and no
+        // credential is read (timber-keeps-no-credential).
         let targets = profiles::target::bound(
             &NoStores::reaching,
             repository,
             named_repository.clone(),
-            &bindings.credentials,
             &bindings.adapters,
         )?;
         let drive_store: Box<dyn DriveStore> = Box::new(NoDriveStore(For::Init));
@@ -1405,7 +1338,6 @@ pub fn bind_in(
             &reaching,
             repository,
             named_repository.clone(),
-            &bindings.credentials,
             &bindings.adapters,
         )?;
         (bound, drive_store()?, BTreeMap::new(), targets)
@@ -1450,7 +1382,6 @@ pub fn bind_in(
             }),
             repository,
             named_repository.clone(),
-            &bindings.credentials,
         ))
     } else if command == For::Init {
         // Init asks a target made from a definition its credentials alone,
@@ -1459,7 +1390,6 @@ pub fn bind_in(
             Box::new(NoStores::reaching),
             repository,
             named_repository.clone(),
-            &bindings.credentials,
         ))
     } else {
         Box::new(NoAdapters(command))
@@ -1481,6 +1411,10 @@ pub fn bind_in(
             projections,
             targets,
             adapters,
+            credentials: match command {
+                For::Apply => Box::new(SecretSpec::bound(place.job.is_some(), file, home)),
+                _ => Box::new(NoCredentials(command)),
+            },
             roots: Box::new(HostRoots {
                 store: bound_store.clone(),
                 repository: named_repository.clone(),

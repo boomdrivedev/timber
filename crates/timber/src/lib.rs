@@ -28,7 +28,8 @@
 //! `apply` is bound to the landing, the policy and the drive store, signing
 //! its report as the host's signer, with the store opened and never made
 //! and every target profile built beside it, and a binding it cannot make
-//! is its answer. `timber check` is bound to nothing: it reads the
+//! is its answer; it alone reads credentials, through [`credentials`].
+//! `timber check` is bound to nothing: it reads the
 //! checkout's policy before a merge, and refuses what an apply of it would
 //! (a-plugins-check-is-a-program-that-its-project-pins-and-runs). `timber
 //! serve` is the host's one serving process,
@@ -49,6 +50,7 @@ use timber_seams::{
 pub mod bindings;
 mod clock;
 pub mod commands;
+pub mod credentials;
 pub mod profiles;
 pub mod render;
 

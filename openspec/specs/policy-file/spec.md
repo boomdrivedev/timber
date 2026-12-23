@@ -566,7 +566,7 @@ unreadable naming the table and `target`.
 
 #### Scenario: An adapter's settings and credentials carried as written
 
-- **WHEN** `[installations.control-plane.production.target.alchemy]` names `stage = "production"` and `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`
+- **WHEN** `[installations.control-plane.production.target.alchemy]` names `stage = "production"` and `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** the installation's target is `alchemy`, with `stage` and `credentials` as written
 
 ### Requirement: A line under a made channel naming approvers is unreadable

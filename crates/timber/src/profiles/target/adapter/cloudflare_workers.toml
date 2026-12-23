@@ -10,9 +10,18 @@
 # Wrangler settings, and the token is handed by value in the variable the
 # installation names (timber-keeps-no-credential).
 #
-# It names no read: wrangler keeps the index as the deployed version's
-# message, which it answers only by the version's id, a second call that
-# a read's runs cannot make from the first's answer.
+# wrangler moves the traffic to a version before it attaches the site's
+# routes and custom domains, so the version's message says that it was
+# deployed, never that the deploy finished. The apply's last run, begun
+# only once the deploy ended well, marks it finished: it deploys the
+# version that takes all of the traffic once more, by its id, with the
+# message `converged <index>`, and only where that version's own message
+# is the index. The read answers the index and the time of a latest
+# deployment that holds the mark, and refuses any other, so an unfinished
+# deploy, or a change made in Cloudflare's dashboard, is deployed again.
+# A read may be asked where nothing is installed, so it installs from the
+# lockfile first, with no install script run. Each script is one run of
+# bun, which asks the site's own wrangler and prints its words unchanged.
 
 [adapters.cloudflare_workers]
 at_revision = true
@@ -50,8 +59,104 @@ apply = [
     "--message",
     "{{index}}",
   ],
+  [
+    "bun",
+    "-e",
+    '''
+const index = process.argv.at(-1);
+
+function refuse(words) {
+  console.error(`cloudflare_workers: ${words}`);
+  process.exit(2);
+}
+
+function wrangler(...args) {
+  const ran = Bun.spawnSync([process.execPath, "x", "--bun", "wrangler", ...args], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  if (ran.exitCode !== 0) process.exit(ran.exitCode || 1);
+  return ran.stdout.toString();
+}
+
+function asked(...args) {
+  const printed = wrangler(...args);
+  try {
+    return JSON.parse(printed);
+  } catch {
+    refuse(`wrangler ${args.join(" ")} printed no JSON document: ${printed.trim()}`);
+  }
+}
+
+const versions = asked("deployments", "status", "--json")?.versions ?? [];
+if (versions.length !== 1 || versions[0].percentage !== 100) {
+  const split = versions.map((v) => `${v.version_id} at ${v.percentage}%`).join(", ");
+  refuse(`no one version takes all of the traffic after the deploy: ${split || "none is named"}`);
+}
+const id = versions[0].version_id;
+const message = asked("versions", "view", id, "--json")?.annotations?.["workers/message"];
+if (message !== index) {
+  refuse(`version ${id} takes the traffic after the deploy, and its message is ${message ?? "none"}, not ${index}`);
+}
+console.log(wrangler("versions", "deploy", `${id}@100%`, "--message", `converged ${index}`, "--yes"));
+''',
+    "{{index}}",
+  ],
 ]
 
 [adapters.cloudflare_workers.settings]
 folder = { default = "." }
 archive = { default = "{{component}}.tar.gz" }
+
+[adapters.cloudflare_workers.read]
+run = [
+  [
+    "bun",
+    "install",
+    "--frozen-lockfile",
+    "--ignore-scripts",
+  ],
+  [
+    "bun",
+    "-e",
+    '''
+function refuse(words) {
+  console.error(`cloudflare_workers: ${words}`);
+  process.exit(2);
+}
+
+const args = ["deployments", "status", "--json"];
+const ran = Bun.spawnSync([process.execPath, "x", "--bun", "wrangler", ...args], {
+  stdin: "ignore",
+  stdout: "pipe",
+  stderr: "inherit",
+});
+if (ran.exitCode !== 0) process.exit(ran.exitCode || 1);
+const printed = ran.stdout.toString();
+let latest;
+try {
+  latest = JSON.parse(printed);
+} catch {
+  refuse(`wrangler ${args.join(" ")} printed no JSON document: ${printed.trim()}`);
+}
+
+const versions = latest?.versions ?? [];
+if (versions.length !== 1 || versions[0].percentage !== 100) {
+  const split = versions.map((v) => `${v.version_id} at ${v.percentage}%`).join(", ");
+  refuse(`no one version takes all of the traffic of the latest deployment: ${split || "none is named"}`);
+}
+const message = latest.annotations?.["workers/message"];
+if (!message) {
+  refuse("the latest deployment has no message, so nothing says that a deploy of timber's finished");
+}
+const index = /^converged (sha256:[0-9a-f]{64})$/.exec(message)?.[1];
+if (!index) {
+  refuse(`the latest deployment's message is ${JSON.stringify(message)}, not converged <index>, so nothing says that a deploy of timber's finished`);
+}
+console.log(JSON.stringify({ index, at: latest.created_on }));
+''',
+  ],
+]
+index = "/index"
+at = "/at"
