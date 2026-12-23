@@ -869,6 +869,7 @@ mod tests {
                 name: name.into(),
                 bytes: b"{}".to_vec(),
             }),
+            installations: None,
         }
     }
 

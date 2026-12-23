@@ -177,8 +177,10 @@ impl FakePolicy {
     /// bound to the channel `required` binds it to and coming after them,
     /// and its
     /// policy `required` with, after its own claims, a report of each
-    /// installation by `reporters`, in the order named
-    /// (an-environment-that-waits-converges-only-by-a-promotion). A
+    /// installation by those of `reporters` that may claim one of it, in
+    /// the order named
+    /// (an-environment-that-waits-converges-only-by-a-promotion,
+    /// a-report-signer-that-names-installations-counts-only-for-them). A
     /// binding is answered as scripted, never checked, and a channel
     /// `required` binds to none is listed as its policy says, coming
     /// after none. As the policy file's profile lets claim a report the
@@ -228,14 +230,20 @@ impl FakePolicy {
         mut required: Required,
     ) {
         if let Required::Channel { claims, .. } = &mut required {
-            claims.extend(installations.iter().map(|installation| RequiredClaim {
-                kind: ClaimKind::Report,
-                check: None,
-                installation: Some(installation.clone()),
-                suite: None,
-                soak_time: soak_time.clone(),
-                signers: reporters.to_vec(),
-                asked_of: AskedOf::Every,
+            claims.extend(installations.iter().map(|installation| {
+                RequiredClaim {
+                    kind: ClaimKind::Report,
+                    check: None,
+                    installation: Some(installation.clone()),
+                    suite: None,
+                    soak_time: soak_time.clone(),
+                    signers: reporters
+                        .iter()
+                        .filter(|r| r.may_report(&channel.component_name(), installation))
+                        .cloned()
+                        .collect(),
+                    asked_of: AskedOf::Every,
+                }
             }));
         }
         let mut state = self.state();
@@ -581,6 +589,7 @@ mod tests {
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: None,
+            installations: None,
         }
     }
 

@@ -1281,6 +1281,7 @@ mod tests {
             kinds,
             checks: vec![],
             root: None,
+            installations: None,
         };
         let ci = signer("ci", vec![ClaimKind::Fetch]);
         let laptop = signer("laptop", vec![ClaimKind::Provenance]);
