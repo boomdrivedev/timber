@@ -27,6 +27,54 @@ The first line adds the repository's marketplace, named `timber`; the
 second installs the plugin from it. Choose the user scope to have it in
 every session.
 
+## The skills
+
+The plugin holds two skills, which a session loads by itself when its
+work needs them. Each states timber's rules whole, each beside the name
+of the claim it rests on, so they hold in a session that reads nothing
+else.
+
+`using-timber` loads in a repository whose HEAD holds
+`.config/timber.toml`, when the work names a version, a tag, a release
+pin, a channel such as beta or stable, a promotion, a deploy, an
+installation, a fix build or an Action's `v<major>`, and before any
+`timber` command. From it a session learns:
+
+- what timber does, and that it reads where things stand from
+  `timber status --json`, `timber policy` and `timber verify`, deriving
+  no version, component or channel of its own;
+- that a version comes only from the path from a landing: the merge
+  queue lands the change, and timber's publish names the version and
+  tags the landed commit, so no commit writes a version, in a file or a
+  tag;
+- that a fix build is named by its commit's full hash in the policy's
+  `[workflow] action`, and only while a release is stuck;
+- that the timber workflow's follow moves beta, and that stable, and
+  every channel that waits on a person, moves only by that person's
+  signed yes;
+- that an installation deploys only through `timber apply` and its
+  adapter, so a check meant for the deploy runs in the gate's static
+  layer or as a claim the channel requires, never in a script of the
+  repository's own;
+- that only `timber publish` publishes, and which acts are a person's:
+  a promotion, publishing a fix build, and moving an Action's `v<major>`.
+
+`setting-up-timber` loads when a session sets timber up, writes, changes
+or explains `.config/timber.toml` or `.github/workflows/timber.yml`, or
+meets a job's publish refused naming its registry or its drive. From it
+a session learns each table of the policy; that a repository pins timber
+and runs `timber check` from a task of its own, tagged `check-timber`
+alone, whose inputs name the policy, the roots' files and the pin, and
+that the task and each gate's entry `#check-timber` land in one change;
+that `--strict-workflows` is for a repository that runs every publish,
+deploy, site build and check through its tools' own actions, and that one
+with workflows of its own leaves it out
+([the check of the policy](/guides/self-hosting/#the-check-of-the-policy));
+that the host's
+`~/.config/timber/config.toml` is the operator's; that the policy lands
+before `timber init actions` writes the workflow whole; and that a job
+learns its registry when it signs in.
+
 ## Set up a repository
 
 In a repository sluice already lands, ask:
@@ -42,9 +90,8 @@ declares and proposes a `.config/timber.toml` to match:
 - what the repository publishes: each workspace member the ecosystem
   itself marks public, each moon task whose outputs are a package, image,
   template or site bundle, and the projection each takes;
-- the version rule, git-cliff over conventional commits unless the
-  repository has another;
-- the store, the one the owner names, an OCI registry or a layout on disk;
+- the version rule, git-cliff over Conventional Commits, under
+  `[version]`;
 - the signers, and what each may claim: the host's key for verdicts and
   provenance, a fleet's key where one builds, a reviewer's identity where
   the policy wants an approval;
@@ -53,9 +100,16 @@ declares and proposes a `.config/timber.toml` to match:
 - the channels and the installations that follow each, and whether each
   moves on its own or waits.
 
-It shows the file, asks what to change, and ends by publishing the branch's
-last landing through timber and reading the answer back, so the setup is
-proved by one real publish before the session ends.
+It shows the file and asks what to change. The policy lands first,
+through the merge queue. Then Claude writes `.github/workflows/timber.yml`
+with `timber init actions`, which writes it whole from the policy at the
+landed head, and edits no line of it: a change of the workflow is a
+change of the policy, landed and written again. It reads the policy back
+with `timber policy`.
+
+No line of the workflow names the registry. A job learns its registry
+from timber's cloud when it signs in, from the account's own setting, so
+no workflow line, step input or variable names it.
 
 ## What your agents do with it
 
@@ -82,9 +136,18 @@ In a repository with a `.config/timber.toml`, Claude:
 - asks `timber status --json` before it reasons about what is released
   or running where, and `timber verify <ref> --policy <audience>
   --json` before it tells a person a version is good.
-- never promotes. A promotion is an approver's act, asked from the herdr
-  pane or the command line and signed by a member with their passkey on
-  their own device, or the policy's move main's CI job makes.
+- names a version only by the path from a landing. Asked to bump a
+  version or move a release pin, it lands the change as Conventional
+  Commits through the merge queue, and timber's publish names the
+  version and tags the landed commit. No commit it makes writes a
+  version, in a file or a tag.
+- moves no channel, no tag and no Action's `v<major>`. A promotion is an
+  approver's act, asked from the herdr pane or the command line and
+  signed by a member with their passkey on their own device, or the
+  policy's move main's CI job makes. An Action's `v<major>` moves only
+  by the apply of its GitHub release installation.
+- deploys an installation only through `timber apply` and the
+  installation's adapter, and runs no deploy tool by hand.
 
 ## What a session sees
 

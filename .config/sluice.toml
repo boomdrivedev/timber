@@ -32,11 +32,16 @@ setup = "proto"
 [place]
 "#check-static" = ["hosts"]
 "#check-fast" = ["hosts"]
+"#check-timber" = ["hosts"]
 "#check-tools" = ["hosts"]
 "cli:dist-*" = ["forge"]
 "site:release" = ["forge"]
 "nix:*" = ["hosts"]
 
+# No gate requires #check-timber until timber.yml is as `timber init actions`
+# writes it: `timber check` refuses the credentials it hands to the action's
+# input. Until then, by hand: `sluice exec main -- moon run cli:policy`.
+#
 # Each output's task too, so a bolt's version carries the files a version of
 # main does.
 [branches."bolt/*"]

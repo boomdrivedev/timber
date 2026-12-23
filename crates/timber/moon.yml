@@ -29,6 +29,23 @@ tasks:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # timber's own policy, workflows and gates, by the `timber check` of the
+  # tree, since the policy may use a key that no released timber reads yet. No
+  # gate requires it yet (.config/sluice.toml).
+  policy:
+    command: 'cargo run --quiet --locked -p timber -- check --strict-workflows'
+    inputs:
+      - '/.config/timber.toml'
+      - '/.config/sluice.toml'
+      - '/.github/workflows/**/*'
+      - '@group(sources)'
+      - 'project://^?group=sources'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/rust-toolchain.toml'
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/policy'}
+    tags: [check-timber]
+    options: {runFromWorkspaceRoot: true}
   # Added to what .moon/tasks/rust.yml gives: the drive profile's test reads
   # the published schema set the shell pins, and the policy file profile's
   # reads timber's own policy.
