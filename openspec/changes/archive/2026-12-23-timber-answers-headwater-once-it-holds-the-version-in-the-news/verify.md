@@ -17,7 +17,7 @@ the branch with the bolt at df11c0f64.
 | lint | `core:lint`, `cli:lint` and `conformance:lint` passed |
 | typecheck | `core:typecheck`, `cli:typecheck` and `conformance:typecheck` passed |
 | tests | `core:test`, `cli:test` and `conformance:test` passed, none failed or ignored |
-| the generated schema | `cli:schema-generated` is not among the 18, since the branch changes none of its inputs; run by itself through `sluice exec main`, it passed |
+| the generated schema | `cli:schema-generated` is not among the 18, since the branch changes none of its inputs; run by itself through `sluice exec main` with moon's `--force`, so that it compiled this code and replayed no earlier pass, it passed. At #362 it had failed to compile, on two functions of one name, `published` |
 | end to end | the `serve` tests of the binary tier, the one file of it that the change touches, compiled and run through `sluice exec main`: 6 passed, none failed or ignored, `another_tool_asks_a_drives_versions_on_the_socket` among them |
 
 Not run here: `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`,
