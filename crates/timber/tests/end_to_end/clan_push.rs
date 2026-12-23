@@ -22,7 +22,7 @@ use timber::profiles::target::nix_closure;
 use timber::profiles::target::nix_fleet::push::ClanPush;
 use timber_fakes::FakeStore;
 use timber_seams::{
-    Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
+    Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName, Given,
     IndexMeta, Installation, InstallationName, Manifest, RepositoryName, Revision, Running,
     SeamError, Store, Target, Verified, Version,
 };
@@ -213,7 +213,7 @@ fn unreadable<T: std::fmt::Debug>(answer: Result<T, SeamError>) -> (String, Stri
 fn the_machine_switched_from_the_revisions_worktree_holds_its_marker_whole_and_current_reads_it() {
     let fleet = Fleet::new();
     let version = fleet.version();
-    assert_eq!(fleet.target.apply(&srv(), &version), Ok(()));
+    assert_eq!(fleet.target.apply(&srv(), &version, &Given::none()), Ok(()));
 
     // The marker is written whole, with the machine's time, and no
     // temporary file is left beside it.
@@ -240,9 +240,12 @@ fn the_machine_switched_from_the_revisions_worktree_holds_its_marker_whole_and_c
     assert_eq!(scratch::git(&worktree, &["rev-parse", "HEAD"]), repo.head());
 
     // current and report read back what the mark wrote.
-    assert_eq!(fleet.target.current(&srv()), Ok(version.index().clone()));
     assert_eq!(
-        fleet.target.report(&srv()),
+        fleet.target.current(&srv(), &Given::none()),
+        Ok(version.index().clone())
+    );
+    assert_eq!(
+        fleet.target.report(&srv(), &Given::none()),
         Ok(Running {
             digest: version.index().clone(),
             converged_at: at,
@@ -250,7 +253,7 @@ fn the_machine_switched_from_the_revisions_worktree_holds_its_marker_whole_and_c
     );
 
     // A second apply reuses the worktree.
-    assert_eq!(fleet.target.apply(&srv(), &version), Ok(()));
+    assert_eq!(fleet.target.apply(&srv(), &version, &Given::none()), Ok(()));
     assert_eq!(fleet.updates(), [worktree.clone(), worktree.clone()]);
     let worktrees = repo.git(&["worktree", "list", "--porcelain"]);
     assert_eq!(worktrees.matches("worktree ").count(), 2, "{worktrees}");
@@ -258,14 +261,14 @@ fn the_machine_switched_from_the_revisions_worktree_holds_its_marker_whole_and_c
     // A machine whose current system cannot be read answers in its
     // shell's words.
     fs::remove_file(fleet.machine.join("current")).unwrap();
-    let (_, said) = unreadable(fleet.target.current(&srv()));
+    let (_, said) = unreadable(fleet.target.current(&srv(), &Given::none()));
     assert!(said.contains("current"), "{said}");
 
     // A marker the machine cannot write is said, with the switch made.
     let state = fleet.machine.join("state");
     fs::remove_dir_all(state.join("timber")).unwrap();
     fs::write(state.join("timber"), "a file, not a directory").unwrap();
-    let (what, said) = unreadable(fleet.target.apply(&srv(), &version));
+    let (what, said) = unreadable(fleet.target.apply(&srv(), &version, &Given::none()));
     assert_eq!(
         what,
         "the marker ${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/afterthought/swancloud/\
