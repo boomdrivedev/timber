@@ -146,6 +146,18 @@ pub fn status(
     history: &History,
     ask: &StatusAsk,
 ) -> SeamResult<Status> {
+    versions_held(drive_store, ask, |entry, noted| {
+        notes_of(history, entry, noted)
+    })
+}
+
+/// The versions `ask` names, as [`status`] orders and answers them, the
+/// notes of each whose publish names any as `notes_of` gives them.
+pub(crate) fn versions_held(
+    drive_store: &dyn DriveStore,
+    ask: &StatusAsk,
+    notes_of: impl Fn(&Publish, &Noted) -> SeamResult<String>,
+) -> SeamResult<Status> {
     let mut entries: Vec<Publish> = drive_store
         .published(ask.component.as_ref())?
         .into_iter()
@@ -172,10 +184,7 @@ pub fn status(
     let mut components: Vec<Versions> = Vec::new();
     for entry in entries {
         let shown = Shown {
-            notes: entry
-                .notes
-                .as_ref()
-                .map(|noted| notes_of(history, &entry, noted)),
+            notes: entry.notes.as_ref().map(|noted| notes_of(&entry, noted)),
             runs: None,
             entry,
         };
@@ -561,7 +570,7 @@ fn tagged(
 /// them; an absent answer on the way is unreadable naming the notes,
 /// with what was absent
 /// (absent-refused-and-unreadable-are-three-answers).
-fn never_absent(what: &str, not: SeamError) -> SeamError {
+pub(crate) fn never_absent(what: &str, not: SeamError) -> SeamError {
     match not {
         SeamError::Absent(a) => {
             let source = a.source.clone();
@@ -589,8 +598,7 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
             (Ok(channels), installations)
         }
     };
-    let mut published = status(seams.drive_store.as_ref(), history, &record_ask(ask));
-    where_each_runs(&mut published, &installations);
+    let published = published_beside(seams.drive_store.as_ref(), history, ask, &installations);
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
@@ -599,6 +607,37 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
         installations,
         published,
     }
+}
+
+/// The versions part of [`overview`] alone: the versions the drive store
+/// holds the publishes of, each with its notes and with each installation
+/// that runs it, or with the landing's or the policy's answer in place of
+/// that list where the installations cannot be read
+/// (a-follow-carries-where-the-publisher-runs-each-version). A version's
+/// notes come from here for every reader.
+pub fn published_versions(
+    seams: &Seams,
+    history: &History,
+    ask: &OverviewAsk,
+) -> SeamResult<Status> {
+    let installations = heads(seams, history, ask).and_then(|heads| {
+        let mut changelog = Changelog::new(seams, history, &heads.landed);
+        installations(seams, ask, &heads, &mut changelog)
+    });
+    published_beside(seams.drive_store.as_ref(), history, ask, &installations)
+}
+
+/// The versions `ask` names, each with what runs it as `installations`
+/// answers it.
+fn published_beside(
+    drive_store: &dyn DriveStore,
+    history: &History,
+    ask: &OverviewAsk,
+    installations: &SeamResult<Installations>,
+) -> SeamResult<Status> {
+    let mut published = status(drive_store, history, &record_ask(ask));
+    where_each_runs(&mut published, installations);
+    published
 }
 
 /// Each version of `published`, where it is answered, given the
@@ -653,8 +692,7 @@ pub fn overview_kept(
     ask: &OverviewAsk,
 ) -> Overview {
     let installations = Err(not.clone());
-    let mut published = status(drive_store, history, &record_ask(ask));
-    where_each_runs(&mut published, &installations);
+    let published = published_beside(drive_store, history, ask, &installations);
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,

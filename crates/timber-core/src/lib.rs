@@ -90,6 +90,7 @@ pub mod status;
 pub mod stored;
 pub mod verify;
 pub mod version;
+pub mod versions;
 
 pub use actions::*;
 pub use after::*;

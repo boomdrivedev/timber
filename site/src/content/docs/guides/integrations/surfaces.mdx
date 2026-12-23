@@ -198,6 +198,123 @@ and prints the repository's own page's address; the root is one link
 away. A repository no checkout on the host has named answers absent,
 saying so.
 
+## For another tool on the host
+
+A tool that moves a pin wants to know what a drive's channels hold the
+moment one of them moves. It asks the host's one serving process, on the
+Unix socket `drive-store.sock` in timber's state folder,
+`$XDG_STATE_HOME/timber` or `~/.local/state/timber`. The process speaks
+one JSON object on each line. Its first line, before anything is asked,
+names the protocol:
+
+```json
+{"hello":"timber","protocol":8}
+```
+
+The question is answered from protocol 8 on, so a tool asks it where
+`protocol` is 8 or later. It names a drive:
+
+```json
+{"question":"versions","drive":"d1"}
+```
+
+It can also name one repository of the drive, and the number of an event
+of the drive's timber store that the tool heard of:
+
+```json
+{"question":"versions","drive":"d1","repository":{"owner":"acme","name":"app"},"event":42}
+```
+
+With `event`, timber answers once this computer's copy of the store holds
+that event, so the answer has the move that the event tells of. It waits
+for the event for a while, and then says that this computer does not hold
+it yet. A connection stays open for the next question, and each question
+is answered with one line, in the order asked. The whole answer, on more
+than one line here:
+
+```json
+{
+  "answer": "ok",
+  "value": {
+    "drive": "d1",
+    "repositories": [
+      {
+        "repository": { "owner": "acme", "name": "app" },
+        "read": "source",
+        "channels": [
+          {
+            "component": "lib",
+            "channel": "next",
+            "head": {
+              "answer": "ok",
+              "value": {
+                "version": "0.2.0",
+                "index": "sha256:7c1e…",
+                "moved_at": 1767225602
+              }
+            }
+          }
+        ],
+        "versions": [
+          {
+            "component": "lib",
+            "version": "0.2.0",
+            "index": "sha256:7c1e…",
+            "tag": "lib-v0.2.0",
+            "moves": [{ "channel": "next", "moved_at": 1767225602 }],
+            "notes": { "answer": "ok", "value": "## [0.2.0] - 2026-01-01\n…" },
+            "runs": {
+              "answer": "ok",
+              "value": [
+                {
+                  "installation": "site",
+                  "converged_at": "2026-01-01T00:01:40Z",
+                  "at": 1767225700
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+| field | what it says |
+|---|---|
+| `repositories` | each repository that the drive's store records a publish or a move of, by name, or the one that the question names |
+| `read` | how the store was read: `"source"`, or `{"kept":{"at":…,"said":"…"}}` where the store is cut off from the cloud, with the moment it was last read from there and why |
+| `channels` | each channel that has moved, with its component; one that nothing has moved yet is not in the list |
+| `head` | the version the channel is at, its index, and `moved_at`, when it moved there |
+| `versions` | each version, by component and then in version order |
+| `tag` | the version's tag, left out where the store holds no publish of the version |
+| `moves` | each move that brought a channel to the version, oldest first, so a version that a channel has left still says that the channel held it |
+| `notes` | the version's notes, as `timber status` gives them; `absent` where the version has none, and `unreadable` with the reason where they cannot be had |
+| `runs` | each installation that runs the version, when it converged, and when that was reported |
+
+The heads come from the store alone. The notes and `runs` also need a
+checkout of the repository on this computer, which `timber status --page`,
+run in the checkout, names to the serving process. Without one, each of
+them is `unreadable` and says so.
+
+Each moment is in seconds since the Unix epoch, but `converged_at`, which
+is the time as the installation's target says it.
+
+The answer, and each `head`, `notes` and `runs` in it, is in the one
+answer form: `ok` with its `value`, or `absent`, `refused` or
+`unreadable`, each with the source's words under its own name. One inside
+that is not `ok` leaves the rest of the answer as it is. Where the whole
+answer is not `ok`, take the drive, or the repository, as not read, and
+ask again later: an event that this computer does not hold yet is
+answered so, naming the event, the store and the last event that it
+holds.
+
+An answer holds the repositories of the drive that the question names and
+nothing of another drive, also where one repository is in both. Asking
+records nothing and starts nothing: where nothing answers on the socket,
+no serving process runs, and the tool tries again later.
+
 ## The herdr pane
 
 The herdr plugin, `plugins/herdr`, opens a pane as a split beside the

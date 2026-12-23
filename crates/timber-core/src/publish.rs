@@ -396,7 +396,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
 /// drive store or of the bound store is the component's.
 fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> SeamResult<Published> {
     if let Some(tag) = &last {
-        if published(seams, component, tag)?.is_none() {
+        if published_index(seams, component, tag)?.is_none() {
             return Err(SeamError::refused(
                 &bound(Seam::Store),
                 Why::Unpublished {
@@ -417,7 +417,7 @@ fn unchanged(seams: &Seams, component: &ComponentName, last: Option<Tag>) -> Sea
 /// published: its record's in the drive store, with no registry read, else
 /// the one that a name of the bound store is at; none where neither shows
 /// it.
-pub(crate) fn published(
+pub(crate) fn published_index(
     seams: &Seams,
     component: &ComponentName,
     tag: &Tag,

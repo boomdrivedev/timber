@@ -17,7 +17,7 @@ use timber_seams::{
     SeamResult, Seams, Source, Store, Stores, Takes, Version, Why,
 };
 
-use crate::publish::published;
+use crate::publish::published_index;
 use crate::{History, Landed, Tag};
 
 /// A component's last version: the tag that claimed it and its index.
@@ -47,7 +47,7 @@ pub fn last_version(
     tags.sort_by(|one, two| two.version.cmp(&one.version));
     for revision in history.line_before(landed)? {
         for tag in tags.iter().filter(|tag| tag.revision == revision) {
-            if let Some(index) = published(seams, &component.name, tag)? {
+            if let Some(index) = published_index(seams, &component.name, tag)? {
                 let tag = tag.clone();
                 return Ok(Some(Last { tag, index }));
             }
