@@ -53,9 +53,8 @@ says.
 The process SHALL hold the host's one lock, `timber/serve.lock` beside
 the file of repositories, for as long as it runs. A `timber serve` that
 finds the lock held SHALL exit 0 saying the host's process answers at
-the address, one that a service manager started only after it asked for
-the lock for 30 seconds. No asker SHALL start a second (114, as sluice
-129).
+the address; one started with `--managed` SHALL first ask for the lock
+for 30 seconds. No asker SHALL start a second (114, as sluice 129).
 
 #### Scenario: The lock held while the process runs
 
@@ -64,12 +63,12 @@ the lock for 30 seconds. No asker SHALL start a second (114, as sluice
 
 #### Scenario: The lock let go while a service manager's process asks for it
 
-- **WHEN** a process that a command started holds the lock, `timber serve --managed` runs, and the first ends idle within 30 seconds
+- **WHEN** a process that `timber serve --managed` may not have end holds the lock, and it ends within 30 seconds of that start
 - **THEN** the second takes the lock and answers, and no third was started
 
 #### Scenario: The lock held past the wait
 
-- **WHEN** a process holds the lock for longer than 30 seconds after `timber serve --managed` runs
+- **WHEN** a process started with `--managed` holds the lock for longer than 30 seconds after a second `timber serve --managed` runs
 - **THEN** the second exits 0 naming the address that the first answers at, and binds nothing
 
 ### Requirement: The process ends when idle and no layout is served
@@ -99,6 +98,77 @@ tell a person to start one.
 
 ## ADDED Requirements
 
+### Requirement: Only an ask of a store or a request starts the idle time again
+
+A connection on `drive-store.sock`, its `hello` and an ask to take over
+SHALL NOT start the process's idle time again. An ask of a store SHALL,
+as it begins and as it is answered, and a request at the address SHALL.
+The process SHALL NOT end for being idle while an ask or a request is in
+progress.
+
+#### Scenario: A service manager's start that is refused again and again
+
+- **WHEN** `timber serve --managed` of 0.50.0 runs every 30 seconds beside a process of 0.51.0 that a command started, and nothing else asks that process for ten minutes
+- **THEN** the process of 0.51.0 ends idle
+
+### Requirement: A service manager's process takes the place of a command's
+
+`timber serve --managed` that finds the lock held SHALL ask the process
+that holds it, one time, to end, where no service manager started that
+process and it is not newer. Where another process then holds the lock,
+it SHALL ask that one too, within its 30 seconds. Once it holds the lock
+it SHALL serve, and SHALL lead at once each store in which a process
+that it had end had an event that waits to sync
+(`the-service-manager-starts-each-resident`).
+
+#### Scenario: A command's process that serves a layout
+
+- **WHEN** a process of 0.51.0 that a command started serves a layout, and `timber serve --managed` of 0.51.0 runs
+- **THEN** within seconds the first ends, and the second holds the lock and answers a request for that layout
+
+#### Scenario: A command starts one in the gap
+
+- **WHEN** a process started with `--managed` has ended, a command that never spoke to it records a publish for a synced drive and so starts a process, and the service manager then starts its next one
+- **THEN** the service manager's process holds the lock, and reads the publish
+
+#### Scenario: A new holder
+
+- **WHEN** the process that it asked ends, and another that a command started takes the lock first
+- **THEN** it asks that one once too, and then holds the lock
+
+#### Scenario: An event that waits
+
+- **WHEN** the process that it has end holds an event of `timber_d1` that waits to sync
+- **THEN** it leads `timber_d1` with no command asking for `d1`, and sends the event
+
+### Requirement: A service manager's start leaves some processes alone
+
+`timber serve --managed` SHALL ask nothing of a process that a service
+manager started or that is newer, and a build with no version SHALL ask
+nothing of any. The process SHALL refuse such an ask where a service
+manager started it, where the asker is older or has no version, and
+where the asker is not newer and says of itself no `--managed`.
+
+#### Scenario: A newer process that a command started
+
+- **WHEN** a process of 0.51.0 that a command started holds the lock past the wait, and `timber serve --managed` of 0.50.0 runs
+- **THEN** the second exits 0 naming the address, and the first was asked nothing and runs on
+
+#### Scenario: A process that a service manager started
+
+- **WHEN** a process started with `--managed` is asked to end by a `timber serve --managed` of the same version
+- **THEN** it refuses, and runs on
+
+#### Scenario: A command of the same version
+
+- **WHEN** a command of 0.51.0 asks a process of 0.51.0 to end, and says of itself no `--managed`
+- **THEN** the process refuses, whoever started it, and runs on
+
+#### Scenario: An older protocol
+
+- **WHEN** a process of protocol 8 holds the lock, and `timber serve --managed` runs
+- **THEN** it does not connect to that process, and exits 0 at its limit saying that an older timber runs and how it ends
+
 ### Requirement: A process that a service manager started stays up
 
 `timber serve --managed` SHALL be the process that the host's service
@@ -121,9 +191,9 @@ SHALL serve as a process started without the flag does.
 The first line of the process on `drive-store.sock` SHALL name timber,
 the number of the socket's protocol, 9 or later, the version of timber
 that runs, empty where its installer wrote none, and whether a service
-manager started it. The form of these four, and of the ask to take over,
-SHALL stay in each later protocol, so a timber of any later protocol
-reads them.
+manager started it. The form of these four, of the ask to take over and
+of the line that says that the process ends SHALL stay in each later
+protocol, so a timber of any later protocol reads them.
 
 #### Scenario: A service manager's process
 
@@ -184,8 +254,8 @@ A command whose version is not newer than the process's, or that has
 none, SHALL use the process as it is and SHALL ask it nothing that ends
 it. Where the two speak different protocols, the command SHALL be
 unreadable, naming both and saying which timber to run. The process
-SHALL refuse an ask to end from a timber of no version, or of one not
-newer than its own and than the newest that has run.
+SHALL refuse a command's ask to end where the command has no version, or
+one not newer than its own and than the newest that has run.
 
 #### Scenario: An older command
 
@@ -213,7 +283,8 @@ Where the hello said that a service manager started the process, the
 command that had it end SHALL wait for the next process to answer, up to
 30 seconds from its ask, and SHALL start none. Where none answers by
 then, it SHALL be unreadable, saying that the service manager started no
-new one and what to look at.
+new one and what to look at. Where a newer version than the old
+process's has run, it SHALL name both and say to update the service.
 
 #### Scenario: The service manager starts the new one
 
@@ -225,16 +296,21 @@ new one and what to look at.
 - **WHEN** a command has such a process end and none answers in 30 seconds
 - **THEN** the command is unreadable saying so, naming `serve.log`, and started none
 
+#### Scenario: The service manager's timber is older than one that has run
+
+- **WHEN** a command has such a process of 0.50.0 end, 0.51.0 has run since that process started, and none answers in 30 seconds
+- **THEN** the command is unreadable naming 0.50.0 and 0.51.0, and says to update the service
+
 #### Scenario: The service manager starts the old one again
 
 - **WHEN** a command of 0.51.0 has such a process of 0.50.0 end, and a process of 0.50.0 answers next
-- **THEN** the command asks it no second time to end, uses it as it is where the protocols agree, and says on standard error that the service manager still starts 0.50.0
+- **THEN** the command asks it no second time to end, uses it as it is where the protocols agree, and says on standard error that the service manager still starts 0.50.0, which is older than 0.51.0, and to update the service
 
 ### Requirement: A command starts its own process where no service manager does
 
 Where the hello said that no service manager started the process, the
 command that had it end SHALL start its own once the first has let the
-lock go. A read SHALL do so too, since it ended a process that ran. The
+lock go, unless another process answers first. A read SHALL do so too, since it ended a process that ran. The
 new process SHALL lead each store in which the old one had an event that
 waits to sync.
 
@@ -247,6 +323,11 @@ waits to sync.
 
 - **WHEN** the old process holds an event of `timber_d1` that waits to sync, and a newer command that asks for the drive `d2` has it end
 - **THEN** the new process leads `timber_d1` and sends the event
+
+#### Scenario: A service manager's process answers first
+
+- **WHEN** a newer command has a process that a command started end, and a process started with `--managed` that asked for the lock meanwhile takes it
+- **THEN** the command is answered by that process, and started none
 
 ### Requirement: A process that knows no ask to end is named to the person
 
@@ -272,8 +353,8 @@ process. timber SHALL signal no process.
 
 Before it ends, the process SHALL write one line to `serve.log` in
 timber's state folder, however it was started, naming the moment and
-why: idle for its limit, the version that takes over, the signal, or the
-error in its words. The start after a run that wrote none SHALL write
+why: idle for its limit, the version that takes over, the service
+manager's process that asked, the signal, or the error in its words. The start after a run that wrote none SHALL write
 that the last run ended with no line (`a-resident-writes-why-it-ends`).
 
 #### Scenario: Idle
@@ -285,6 +366,11 @@ that the last run ended with no line (`a-resident-writes-why-it-ends`).
 
 - **WHEN** a command of 0.51.0 has the process end
 - **THEN** the last line of the old process names 0.51.0 as what takes over
+
+#### Scenario: A service manager's process takes its place
+
+- **WHEN** `timber serve --managed` of 0.51.0 has a command's process end
+- **THEN** the last line of that process names 0.51.0 and the process id of the one that asked
 
 #### Scenario: A signal
 
@@ -303,11 +389,13 @@ that the last run ended with no line (`a-resident-writes-why-it-ends`).
 
 ### Requirement: An end finishes the asks in progress
 
-A process that ends for a newer timber or a signal SHALL take no new
-connection, SHALL answer each ask that it has begun, for up to ten
-seconds, and SHALL then close each connection. An ask that waits for a
-store another command holds SHALL be answered unreadable at once. The
-process SHALL let its lock go only after its stores are shut.
+A process that ends SHALL take no new connection, SHALL answer each ask
+that it has begun, for up to ten seconds, and SHALL then close each
+connection. On each with no ask in progress it SHALL first say that it
+ends, and an ask with that line in place of its answer SHALL NOT be
+recorded. An ask that waits for a store another command holds SHALL be
+given up at once, with that line. The process SHALL let its lock go only
+after its stores are shut.
 
 #### Scenario: A record in progress at a hand-over
 
@@ -317,7 +405,12 @@ process SHALL let its lock go only after its stores are shut.
 #### Scenario: An ask that waits for a held store
 
 - **WHEN** an ask waits for a store that a command holds alone, and SIGTERM comes
-- **THEN** the ask is answered unreadable, and the process ends within ten seconds
+- **THEN** the process says that it ends in place of an answer, records nothing of the ask, and ends within ten seconds
+
+#### Scenario: An ask still in progress after ten seconds
+
+- **WHEN** an ask that has begun has no answer ten seconds after the process is asked to end
+- **THEN** its connection is closed with no line that says that the process ends
 
 ### Requirement: An older timber than the newest that has run starts no process
 

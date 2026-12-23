@@ -43,12 +43,13 @@ serving process.
 
 ### Requirement: A command whose connection closed takes a way again
 
-Before each ask, a command that finds its connection to the serving
-process closed SHALL take a way to the store again, as its first act
-did. Where the process had said that a service manager started it, the
-command SHALL wait up to 30 seconds for the next one and SHALL start
-none. An ask that was sent and not answered SHALL be unreadable, and
-SHALL NOT be sent again.
+A command whose serving process has ended SHALL take a way to the store
+again, as its first act did, and SHALL send again an ask that the
+process did not take: one whose line it could not write, or that the
+process answered by saying that it ends. Where a service manager started
+that process, the command SHALL wait up to 30 seconds for the next one
+and SHALL start none. Any other ask with no answer SHALL be unreadable,
+and SHALL NOT be sent again.
 
 #### Scenario: A hand-over between two acts
 
@@ -59,3 +60,13 @@ SHALL NOT be sent again.
 
 - **WHEN** in the same case the process was started with `--managed`, and the next answers three seconds after the command's ask
 - **THEN** the command waits, is answered by it, and started none
+
+#### Scenario: An ask that crosses with the end
+
+- **WHEN** a command writes the record of a publish as the process ends, and the process says that it ends in place of an answer
+- **THEN** the command sends the record to the next process, and the store holds the publish one time
+
+#### Scenario: A killed process
+
+- **WHEN** the process is killed after a command has written the record of a publish and before the answer
+- **THEN** the command is unreadable naming the process, and sends the record to no other
