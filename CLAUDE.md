@@ -84,7 +84,7 @@ live check's tag, are run by hand.
 | layer | what | about |
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `moon run ':#check-static'` | the gate |
-| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | the gate, about two minutes |
+| `check-fast` | format, lint, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | the gate, about two minutes |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | by hand |
 | `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | every gate, on the pool |
 | `check-flake` | the flake's `default` package built, and its binary held to the commit: `moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
@@ -113,10 +113,10 @@ step's `registry` line is the one written by hand.
 (`claude.code.mcpServers`), devenv's hosted `mcp.devenv.sh` among them,
 each approved by name, so a session in a trusted folder starts them
 unasked. devenv writes `.mcp.json` and `.claude/settings.json` on
-entering the shell, and as a place's readiness sources it, and git
-ignores both (`timbers-shell-declares-and-approves-its-mcp-servers`): a
+entering the shell, and as a place's readiness sources it, and the tree
+tracks both (`timbers-shell-declares-and-approves-its-mcp-servers`): a
 Claude Code setting of the repository's goes into devenv's options, never
-into those files. OpenSpec's skills and
+into those files by hand. OpenSpec's skills and
 commands under `.claude/` are tracked as the pinned OpenSpec writes them
 (`openspec init --tools claude --profile custom`), and written again
 when its pin moves.

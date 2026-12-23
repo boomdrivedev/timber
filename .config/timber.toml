@@ -1,31 +1,7 @@
-# timber's policy for timber, read by timber at a landed revision: timber
-# and its site as components, timber's archives, the two Linux ones and
-# the macOS one, and the site's archive, what accepts a version, the
-# site's Worker, and the GitHub release that follows beta
-# (openspec/changes/timbers-github-release-follows-its-stable, design.md,
-# decisions 7 and 8, and timbers-github-release-follows-beta, design.md,
-# decision 1), in the form of sluice's .config/timber.toml at
-# 88ee04c17. No file of the tree carries timber's version: timber's
-# publish names each and tags the commit main landed
-# (`no-file-of-a-tree-carries-a-version`,
-# `a-versions-tag-names-the-commit-that-main-landed`). check-release.sh,
-# root:release, holds this file to cli's tasks and to timber's sluice
-# policy, and the policy file profile's test timbers_own_policy_reads
-# holds the tree's timber to it.
+# root:release checks this file against cli's and the site's tasks and
+# .config/sluice.toml.
 
-# timber: one version for its three archives, each `timber` alone for one
-# system, the two Linux ones and the macOS one, packed in the `file`
-# ecosystem as their own bytes, so an installer writes the version beside
-# them (`every-family-tool-has-a-command-line-for-each-system-and-a-site@1c08e84c50cd`).
-# They are the names and the form of the assets of every release up to
-# v0.19.0, which timber-action and the site's self-hosting guide
-# download. Its paths are the inputs of the tasks that build the
-# archives: the crates, the schema, the toolchain, the plugins and the
-# flake, which the Boomdrive set takes at a version's tag
-# (`plugins-come-from-the-tools-flake`). So each
-# landing that changes what a version of timber is made from moves its
-# version, and no other landing makes one. The prefix `v` carries on from
-# timber's releases before timber's publish named them.
+# The paths are the inputs of the archives' tasks.
 [[component]]
 name = "timber"
 outputs = [
@@ -51,13 +27,7 @@ paths = [
 prefix = "v"
 projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar.gz" = "file", "timber-aarch64-darwin.tar.gz" = "file" }
 
-# The site, https://timber.dev: one archive of the pages site:build
-# writes, packed in the `file` ecosystem as its own bytes
-# (a-site-is-a-component-that-timber-publishes-and-applies@745e48ce99fd).
-# Its paths are the inputs of site:release: the site's files and the bun
-# .prototools pins. So a landing that changes the site makes a site
-# version and no version of timber, and one that moves .prototools makes
-# both. Its tags are site-v<version>.
+# The paths are site:release's inputs.
 [[component]]
 name = "site"
 outputs = ["timber-site.tar.gz"]
@@ -65,21 +35,12 @@ paths = ["site/**", ".moon/**", ".prototools"]
 prefix = "site-v"
 projections = { "timber-site.tar.gz" = "file" }
 
-# The family's bump, which each component's policy names: a feature bumps
-# the minor version, and a breaking change bumps the minor and never the
-# major while the major is 0, so no commit makes timber 1.0.0
-# (`a-breaking-change-bumps-the-minor-version-while-the-major-is-0`).
-# timber's rule takes this bump whatever the table says, and refuses a
-# key that would bump otherwise.
+# While timber's major version is 0, a breaking change bumps the minor
+# version.
 [version]
 features_always_bump_minor = true
 breaking_always_bump_major = false
 
-# The moon task that makes each archive, which main's gate requires on the
-# archive's own system on timber's pool (.config/sluice.toml), so that each
-# landing's verdicts name its build, and a publish takes the cache entry
-# the pool pushed and builds nothing
-# (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`).
 [build.outputs."timber-x86_64-linux.tar.gz"]
 task = "cli:dist-x86_64-linux"
 
@@ -89,16 +50,10 @@ task = "cli:dist-aarch64-linux"
 [build.outputs."timber-aarch64-darwin.tar.gz"]
 task = "cli:dist-aarch64-darwin"
 
-# The site's archive, which main's gate builds on the pool's linux-x64 as
-# the archives are, so the publish takes its cache entry: timber's policy
-# names no component setup a publish could build it under.
 [build.outputs."timber-site.tar.gz"]
 task = "site:release"
 
-# timber's Actions pool: the workflow identity of
-# .github/workflows/sluice.yml on main, as .config/sluice.toml's
-# [signers.forge] names it, claiming the verdicts of the archives' tasks
-# alone.
+# The pool's workflow, as .config/sluice.toml's [signers.forge] names it.
 [signers.forge]
 workflow = "https://github.com/boomdrivedev/timber/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
@@ -109,24 +64,10 @@ checks = [
   "site:release",
 ]
 
-# main's timber job, the workflow identity of .github/workflows/timber.yml
-# on main, which publishes each landing and follows it, and applies each
-# installation the cloud dispatches
-# (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`,
-# `timber-signs-in-a-ci-job-by-its-workflow-identity`): the provenance of
-# each version and the promotion of beta. It claims no verdict, so no job
-# of it judges a build.
 [signers.main]
 workflow = "https://github.com/boomdrivedev/timber/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
-# A version is accepted only with main's provenance of every artifact and
-# the pool's verdict of each archive's task, the site's among them: each
-# archive was built, on its own system, by the build the landing's
-# verdicts name. main's counted
-# provenance tells each archive's output, so each is asked its own task's
-# verdict alone, and tells the notes rendered, so they are asked none
-# (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
 [acceptance]
 require = [
   { kind = "provenance", signers = [
