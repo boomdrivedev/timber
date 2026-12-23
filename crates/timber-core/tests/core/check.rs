@@ -8,7 +8,7 @@ use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::provenance::{Carried, Provenance};
 use timber_core::{Landed, Published};
-use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp};
+use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp, TargetOp};
 use timber_seams::{
     Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask, Cause,
     ChannelId, ChannelName, Check, Claim, ClaimKind, Component, ComponentName, DeclaredChannel,
@@ -2417,6 +2417,12 @@ fn beta_moved_naming(
         .target(&timber_seams::TargetProfile::new("fake"))
 }
 
+/// Whether the target was asked anything but the credentials its settings
+/// name, by which the reading of the policy judges those settings.
+fn asked(target: &timber_fakes::FakeTarget) -> bool {
+    target.calls().iter().any(|c| c.op != TargetOp::Credentials)
+}
+
 /// An apply of `edge`, which follows `beta`.
 fn edge_applied(world: &World) -> SeamResult<timber_core::Applied> {
     timber_core::apply(
@@ -2445,7 +2451,7 @@ fn a_move_whose_claim_names_another_revision_is_refused_naming_both() {
             revision: world.head.clone(),
         })
     );
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert!(!asked(&target), "the target was asked");
 }
 
 #[test]
@@ -2464,7 +2470,7 @@ fn a_move_whose_claim_names_its_versions_revision_goes_on_to_the_versions_claims
         ),
         "{refused:?}"
     );
-    assert!(target.calls().is_empty(), "the target was asked");
+    assert!(!asked(&target), "the target was asked");
 }
 
 /// A person's signed move is recorded only where its claim names the

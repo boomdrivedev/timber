@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{apply, publish, ApplyAsk};
-use timber_fakes::{FakeStore, OneStore};
+use timber_fakes::{FakeStore, OneStore, TargetOp};
 use timber_seams::{
     Asker, Branch, BuildId, Cause, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
     DriveStore, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, InstallationName, Manifest,
@@ -378,7 +378,9 @@ impl Publisher {
     }
 
     /// What an apply of `edge` answers, the last move its channel's head,
-    /// and whether the target was asked anything.
+    /// and whether the target was asked anything but the credentials its
+    /// settings name, by which the reading of the policy judges those
+    /// settings.
     fn applied(&self) -> (SeamResult<()>, bool) {
         self.world.fakes.signer.hold(&SignerId::new(HOST));
         let applied = apply(
@@ -393,7 +395,8 @@ impl Publisher {
             },
         );
         let target = &self.world.fakes.targets[&TargetProfile::new("fake")];
-        (applied.map(|_| ()), !target.calls().is_empty())
+        let asked = target.calls().iter().any(|c| c.op != TargetOp::Credentials);
+        (applied.map(|_| ()), asked)
     }
 }
 
