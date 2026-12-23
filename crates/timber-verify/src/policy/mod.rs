@@ -54,9 +54,10 @@
 //! kinds = ["verdict", "rebuild"]
 //! checks = ["cli:test"]
 //!
-//! [signers.deployer]
+//! [signers.deployer]              # its reports count for these alone
 //! ssh = "ssh-ed25519 DDDD… deployer@box"
 //! kinds = ["report"]
+//! installations = ["web.staging", "web.prod"]
 //!
 //! [signers.qa]                    # the key staging's suites run under
 //! ssh = "ssh-ed25519 QQQQ… qa@staging"
@@ -129,15 +130,27 @@
 //! address = "https://eu.acme.example"
 //! ```
 //!
-//! A signer's table names exactly one key besides `kinds` and `checks`,
-//! whose text is what its signer profile verifies it by, handed on whole so
+//! A signer's table names exactly one key besides `kinds`, `checks` and
+//! `installations`, whose text is what its signer profile verifies it by, handed on whole so
 //! each signer profile reads its own
 //! (a-claim-counts-only-through-a-signer-the-policy-names). `passkey` lists
 //! a member as `<member id>@<root>`, the member id the root's authority
 //! certifies and the name of a `[roots]` table, and the signer is handed
 //! with that root's name and bytes, so the profile that verifies a member
 //! reads no file; one with no `@`, or naming a root no table holds, is
-//! unreadable naming the signer's table (143). No signer
+//! unreadable naming the signer's table (143). `installations`, on a
+//! signer whose `kinds` hold `report`, lists the installations its reports
+//! count for, each one the file declares, written `<name>` where the file
+//! declares no component and `<component>.<name>` where it declares some
+//! (a-report-signer-that-names-installations-counts-only-for-them). It
+//! narrows the signer's reports alone, its other kinds keeping their
+//! reach, and a signer that names none counts for every installation. A
+//! list that is no list of text, that is empty, that is on a signer that
+//! may not report, or that holds an entry the file declares no
+//! installation by makes the file unreadable in every answer, naming the
+//! signer's table, `installations` and the entry. A file whose signers
+//! name no list has its installations read by the channels and the
+//! installations alone. No signer
 //! claims an acceptance and no `require` names one: timber signs none, and
 //! each check of a move works out from a version's claims whether it
 //! carries what `[acceptance]` requires, so `acceptance` written in a
@@ -192,7 +205,9 @@
 //! component, whichever channel it follows, and is never required by an
 //! auto channel bound to no other, which takes each publish at once; either
 //! makes the channels and the channel's policy unreadable naming the
-//! table.
+//! table. A soak names only signers that count for its installation: one
+//! naming a signer whose `installations` lack it makes the channel's
+//! policy unreadable naming the table, the signer and the installation.
 //!
 //! The given channels are a fragment in this same form, `givens.toml`
 //! beside this module, laid beneath the repository's file as one table in
@@ -296,8 +311,8 @@
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
 //! an `after` makes then requires a report of each installation it comes
 //! after, in `after`'s order, a soak for its installation's `soak_time`
-//! where it names one, by every signer `[signers]` lets claim a report, and
-//! by no signer where it lets none, so no version is judged to carry one
+//! where it names one, by every signer `[signers]` lets claim a report of
+//! that installation, and by no signer where it lets none, so no version is judged to carry one
 //! and the channel never moves
 //! (a-claim-counts-only-through-a-signer-the-policy-names). The channels
 //! answer names that soak time on the channel, so it moves on its
@@ -434,6 +449,23 @@ const CHANNEL_KEYS: [&str; 10] = [
     "on",
     "followers_see",
     "branches",
+];
+
+/// The keys that mark a table as an installation's own, the words
+/// [`InstallationTable`] reads, by which [`installation_tables`] tells an
+/// installation's table from a component's.
+const INSTALLATION_KEYS: [&str; 11] = [
+    "channel",
+    "policy",
+    "after",
+    "target",
+    "runs",
+    "setup",
+    "address",
+    "agents",
+    "approvers",
+    "require",
+    "soak_time",
 ];
 
 /// The fragment's channels' tables, by name, each as written there, and
@@ -610,11 +642,12 @@ impl Entry {
 
 /// Where a `require` is written: an audience's table, `[acceptance]`,
 /// `[layout]` or `[upstream]`, whose claims are judged before any
-/// installation runs a version, or a channel's.
+/// installation runs a version, or that of a channel of a component,
+/// whose installations its soaks name.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Within {
+enum Within<'a> {
     Audience,
-    Channel,
+    Channel(&'a ComponentName),
 }
 
 /// The table in force, the repository's file as written with the
@@ -754,8 +787,9 @@ pub struct AtRevision {
 
 impl AtRevision {
     /// `text`, the file `revision`'s tree holds, `None` where it holds
-    /// none, parsed whole, its signers read and each root it names read
-    /// from the same tree through `blob`; unreadable with the parser's
+    /// none, parsed whole, its signers read, each list of installations
+    /// one names judged against those the file declares, and each root it
+    /// names read from the same tree through `blob`; unreadable with the parser's
     /// words where it cannot be, so a file one operation cannot read no
     /// other reads either.
     pub fn new(
@@ -797,6 +831,7 @@ impl AtRevision {
         }
         written.sort_by_key(|(at, _)| *at);
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
+        reporters_installations(&file, &written).map_err(unreadable)?;
         let signers = by_name(&written);
         at.read = Some(Read {
             file,
@@ -1048,6 +1083,78 @@ fn tables<T: serde::de::DeserializeOwned>(
         ));
     }
     Ok(found)
+}
+
+/// The installations' tables `file` writes, as [`tables`] finds them, each
+/// with its component, its name and its table's name.
+fn installation_tables(
+    file: &File,
+    components: &[ComponentName],
+) -> Result<Vec<(Option<ComponentName>, String, String, InstallationTable)>, String> {
+    tables(
+        &file.installations,
+        "installations",
+        "installation",
+        &INSTALLATION_KEYS,
+        components,
+    )
+}
+
+/// Each list of installations a signer of `signers` names is in its form:
+/// on a signer that may claim a report, not empty, and each entry an
+/// installation `file` declares, written `<name>` where it declares no
+/// component and `<component>.<name>` where it declares some
+/// (a-report-signer-that-names-installations-counts-only-for-them);
+/// otherwise the words that make the file unreadable, naming the signer's
+/// table, `installations` and the entry. The installations' tables are
+/// read only where a signer names a list, and one that breaks its form, or
+/// the table of before, is the words.
+fn reporters_installations(file: &File, signers: &[NamedSigner]) -> Result<(), String> {
+    let lists: Vec<(&NamedSigner, &Vec<String>)> = signers
+        .iter()
+        .filter_map(|s| Some((s, s.installations.as_ref()?)))
+        .collect();
+    if lists.is_empty() {
+        return Ok(());
+    }
+    for (signer, list) in &lists {
+        let at = format!("[signers.{}] installations", signer.id);
+        if !signer.kinds.contains(&ClaimKind::Report) {
+            return Err(format!(
+                "{at} is on a signer whose kinds lack report, and the list narrows reports alone: name report among its kinds, or leave installations out"
+            ));
+        }
+        if list.is_empty() {
+            return Err(format!(
+                "{at} is empty, and it would let the signer report nothing: name an installation, or leave the key out for every installation"
+            ));
+        }
+    }
+    let components = components(file);
+    if let Some(words) = before(file, &components) {
+        return Err(words);
+    }
+    let declared: BTreeSet<String> = installation_tables(file, &components)?
+        .into_iter()
+        .map(|(component, name, ..)| match component {
+            None => name,
+            Some(component) => format!("{component}.{name}"),
+        })
+        .collect();
+    let form = if components.is_empty() {
+        "<name>, and the file declares no component"
+    } else {
+        "<component>.<name>, and the file declares components"
+    };
+    for (signer, list) in lists {
+        if let Some(entry) = list.iter().find(|entry| !declared.contains(*entry)) {
+            return Err(format!(
+                "[signers.{}] installations names {entry}, which is no installation {POLICY_FILE} declares: an entry is written {form}",
+                signer.id
+            ));
+        }
+    }
+    Ok(())
 }
 
 impl Givens {
@@ -1437,25 +1544,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // installations, and the channels their words make
     // (an-environment-that-waits-converges-only-by-a-promotion).
     let adapters = adapters_of(&table.file.adapters)?;
-    let installations: Vec<(Option<ComponentName>, String, String, InstallationTable)> = tables(
-        &table.file.installations,
-        "installations",
-        "installation",
-        &[
-            "channel",
-            "policy",
-            "after",
-            "target",
-            "runs",
-            "setup",
-            "address",
-            "agents",
-            "approvers",
-            "require",
-            "soak_time",
-        ],
-        &components,
-    )?;
+    let installations = installation_tables(table.file, &components)?;
     let mut follows: Vec<(String, Option<ComponentName>, ChannelName)> = Vec::new();
     let mut made: BTreeMap<ChannelId, Made> = BTreeMap::new();
     let mut declared: Vec<DeclaredInstallation> = Vec::new();
@@ -2413,11 +2502,13 @@ fn after(
 /// audience's table, judged before any installation runs a version; names
 /// `check` on a kind but a verdict, a suite on a kind but a test or of no
 /// characters, an installation on a kind but a test or a report, or a
-/// soak time on a kind but a report; or is a report naming no soak time,
-/// or no installation, or a soak time outside its form.
+/// soak time on a kind but a report; is a report naming no soak time,
+/// or no installation, or a soak time outside its form; or is a soak naming
+/// a signer whose list of installations lacks the soak's
+/// (a-report-signer-that-names-installations-counts-only-for-them).
 fn claims_of(
     table: &str,
-    within: Within,
+    within: Within<'_>,
     entries: &[Entry],
     signers: &BTreeMap<String, NamedSigner>,
     asked: fn(ClaimKind) -> AskedOf,
@@ -2527,6 +2618,16 @@ fn claims_of(
                     "{table} requires a claim of the signer {id}, which [signers] does not name"
                 )
             })?;
+            if let (Within::Channel(component), ClaimKind::Report, Some(installation), Some(list)) =
+                (within, kind, &entry.installation, &held.installations)
+            {
+                if !held.may_report(component, installation) {
+                    return Err(format!(
+                        "{table} requires a soak of {installation} by {id}, whose reports count for {} alone: name {installation} in [signers.{id}] installations, or name a signer that counts for it",
+                        list.join(", ")
+                    ));
+                }
+            }
             named.push(held.clone());
         }
         claims.push(RequiredClaim {
@@ -2635,13 +2736,13 @@ fn may_claim<'a>(
     found
 }
 
-/// The policy for the channel `resolved`: for one given or made, its
+/// The policy for the channel `resolved` of `component`: for one given or made, its
 /// installation's claims where it is made, then its line's, promoted by
 /// every signer but a member that may claim a promotion, and for one an
 /// `after` makes, then a report of each installation it comes after, a
 /// soak for the soak time its installation names where it names one, in
-/// `after`'s order, by every signer that may claim a report, none where
-/// none may (a-claim-counts-only-through-a-signer-the-policy-names,
+/// `after`'s order, by every signer that may claim a report of that
+/// installation, none where none may (a-claim-counts-only-through-a-signer-the-policy-names,
 /// a-canary-waits-for-the-first-installations-smoke-check-and-soak); for one
 /// declared by hand, its table's claims, promoted by the signers but
 /// members they name that may claim a promotion; and for any, the
@@ -2650,6 +2751,7 @@ fn may_claim<'a>(
 /// promotion (a-channel-move-is-signed-by-whoever-makes-it,
 /// only-the-gate-accepts-or-promotes).
 fn channel_policy(
+    component: &ComponentName,
     resolved: &Resolved,
     signers: &BTreeMap<String, NamedSigner>,
 ) -> Result<Required, String> {
@@ -2657,7 +2759,7 @@ fn channel_policy(
     for (table, entries) in &resolved.require {
         claims.extend(claims_of(
             table,
-            Within::Channel,
+            Within::Channel(component),
             entries,
             signers,
             asked_of,
@@ -2668,22 +2770,21 @@ fn channel_policy(
             let promoters = may_claim(no_members(signers.values()), ClaimKind::Promotion);
             let mut all = claims;
             if !resolved.moves.after.is_empty() {
-                let reporters = may_claim(signers.values(), ClaimKind::Report);
-                all.extend(
-                    resolved
-                        .moves
-                        .after
-                        .iter()
-                        .map(|installation| RequiredClaim {
-                            kind: ClaimKind::Report,
-                            check: None,
-                            installation: Some(installation.clone()),
-                            suite: None,
-                            soak_time: resolved.moves.soak_time.clone(),
-                            signers: reporters.clone(),
-                            asked_of: asked_of(ClaimKind::Report),
-                        }),
-                );
+                all.extend(resolved.moves.after.iter().map(|installation| {
+                    RequiredClaim {
+                        kind: ClaimKind::Report,
+                        check: None,
+                        installation: Some(installation.clone()),
+                        suite: None,
+                        soak_time: resolved.moves.soak_time.clone(),
+                        signers: signers
+                            .values()
+                            .filter(|s| s.may_report(component, installation))
+                            .cloned()
+                            .collect(),
+                        asked_of: asked_of(ClaimKind::Report),
+                    }
+                }));
             }
             (all, promoters)
         }
@@ -2852,7 +2953,7 @@ impl AtRevision {
             };
             let resolved = resolve(&in_force(file, &self.givens)).map_err(unreadable)?;
             let entry = resolved.channels.get(channel).ok_or_else(absent)?;
-            return channel_policy(entry, signers).map_err(unreadable);
+            return channel_policy(&channel.component_name(), entry, signers).map_err(unreadable);
         }
         let Some(Read {
             file,

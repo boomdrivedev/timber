@@ -227,6 +227,7 @@ fn the_modules_files_are_read_as_written() {
             kinds: vec![],
             checks: vec![],
             root: None,
+            installations: None,
         }]
     );
 
@@ -791,6 +792,7 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         kinds: Vec::new(),
         checks: Vec::new(),
         root: None,
+        installations: None,
     };
     let host_key = binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet));
     assert!(
@@ -863,6 +865,7 @@ fn a_signer_trusted_is_named_with_its_key_and_no_claim_of_its_own() {
         kinds: vec![],
         checks: vec![],
         root: None,
+        installations: None,
     };
     assert_eq!(host.read().unwrap().trust, std::slice::from_ref(&gate));
     let binding = host.bind(host.dir.path(), For::Sync).unwrap();
@@ -1967,6 +1970,7 @@ fn a_ci_jobs_sync_trusts_main_only_through_trust_and_asks_no_token() {
             kinds: vec![],
             checks: vec![],
             root: None,
+            installations: None,
         }]
     );
     let status = host.bind(host.dir.path(), For::Status).unwrap();

@@ -126,6 +126,7 @@ fn listing(workflow: &str) -> [NamedSigner; 1] {
         kinds: vec![ClaimKind::PolicyLanding],
         checks: vec![],
         root: None,
+        installations: None,
     }]
 }
 

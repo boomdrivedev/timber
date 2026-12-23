@@ -303,6 +303,7 @@ fn listed_as(id: &str, public: &Path) -> NamedSigner {
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -517,6 +518,7 @@ fn listing(id: &str, key: &PrivateKey, before: Option<&str>) -> NamedSigner {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Verdict],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -591,6 +593,7 @@ fn listed_x(verified_by: &str) -> NamedSigner {
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 

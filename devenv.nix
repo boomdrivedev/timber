@@ -7,8 +7,8 @@
 }:
 
 let
-  # proto's own release build: nixpkgs trails it by minor versions or more.
-  # Linux takes the static musl build, so no loader needs patching.
+  # nixpkgs trails proto by minor versions or more, so this takes its release
+  # build: the static musl one on Linux, which needs no patched loader.
   proto =
     let
       version = "0.63.1";
@@ -43,16 +43,11 @@ let
       '';
     };
 
-  # sluice's own release build, for the tools layer's tests of the sluice
-  # landing (crates/timber/tests/end_to_end/landing_sluice.rs): the version timber
-  # reads the records of, and the release the hosts run, so the shell's
-  # sluice reads the host's ~/.config/sluice/config.toml, which the host
-  # writes for its own sluice. Its builds are Nix's: on Linux the loader
-  # and libgcc_s, on macOS libiconv, are store paths of the machine that
-  # built them, set here to this tree's, as flume's devenv.nix does. Bump
-  # the version and the three checksums from the release's assets. On a
-  # system sluice releases nothing for, sluice is not in the shell, and
-  # those tests fail at their first step naming it.
+  # The sluice that the tools layer's tests run, null where sluice releases no
+  # build. To bump: the version, and the three checksums from the release's
+  # assets. The release's store paths, the loader and libgcc_s on Linux and
+  # libiconv on macOS, are of the machine that built it, so they are set to
+  # this tree's.
   sluice =
     let
       version = "0.93.2";
@@ -90,11 +85,9 @@ let
     else
       null;
 
-  # zot's own release build, for the tools layer's tests of the registry
-  # store (crates/timber/tests/end_to_end/registry_store.rs): nixpkgs holds no zot at
-  # devenv.lock's pin. The minimal build is the distribution specification
-  # with the referrers API and none of zot's extensions. Linux takes the
-  # build's dynamic loader from nixpkgs.
+  # The registry that the tools layer's tests start, which nixpkgs does not
+  # hold. The minimal build has the referrers API and none of zot's
+  # extensions.
   zot =
     let
       version = "2.1.22";
@@ -130,19 +123,11 @@ let
       '';
     };
 
-  # bun's own release build, for the site (site/moon.yml): nixpkgs holds
-  # 1.4.2 at devenv.lock's pin. Where `bun run` finds no node on PATH it
-  # stands one of its own in, a link to itself in a directory under
-  # /private/tmp (/tmp on Linux); from 1.4.4 that directory is the running
-  # user's own (bun-node-<uid>-<sha>), where 1.4.2's was one for every user
-  # of the host and refused to the users who did not make it, as to a gate
-  # that runs as a user of its own
-  # (timbers-shell-carries-buns-own-release-build). The checksums are the
-  # release's SHASUMS256.txt, signed by bun's release key
-  # (F3DCC08A8572C0749B3E18888EAB4D40A7B22B59); x64 takes the baseline
-  # build, which asks for no AVX2. Linux takes the build's dynamic loader
-  # from nixpkgs. Bump the version here and in .prototools together:
-  # site:toolchain fails while they differ.
+  # 1.4.4 or later: its `bun run` makes a node stand-in for each user, where
+  # nixpkgs' 1.4.2 shares one that only the user who made it can run. The
+  # checksums are the release's SHASUMS256.txt's, and x64 takes the baseline
+  # build, which asks for no AVX2. To bump: the version here and in
+  # .prototools, which site:toolchain compares, and the checksums.
   bun =
     let
       version = "1.4.4";
@@ -184,13 +169,9 @@ let
       '';
     };
 
-  # Claude Code, run by the plugin's project (plugin-claude-code:validate) and
-  # by root:marketplace, both through plugins/claude.sh: the release the
-  # hosts run, deneb's, so the plugin is checked against the engine its
-  # users run, every host against one engine, and never the user's own
-  # `claude`, which may be a wrapper adding options of its own. Bump the
-  # version and the four checksums from the release's manifest.zst.json, as
-  # sluice's devenv.nix does.
+  # What plugins/claude.sh runs, never the user's own `claude`, which may be a
+  # wrapper that adds options. To bump: the version, and the four checksums
+  # from the release's manifest.zst.json.
   claudeVersion = "2.1.327";
   claudeAssets = {
     aarch64-darwin = {
@@ -236,18 +217,10 @@ let
     '';
   };
 
-  # OpenSpec, which writes this repository's changes and the Claude Code
-  # skills and commands the tree tracks under .claude/
-  # (timbers-shell-declares-and-approves-its-mcp-servers): the release
-  # flume, sluice and boomdrive pin, built as nixpkgs builds its older one.
-  # Bump the version, then each hash from the mismatch the build reports,
-  # then write the skills and commands again with it: `openspec init
-  # --tools claude --profile custom`, with the user's OpenSpec
-  # configuration naming the family's ten workflows, propose, explore, new,
-  # continue, apply, ff, sync, archive, bulk-archive and verify.
-  # root:toolchain fails while openspec is not this release; the release
-  # the skills name is their writers' to keep
-  # (timbers-writers-keep-what-a-page-says).
+  # To bump: the version, each hash from the mismatch the build reports, then
+  # .claude/'s skills and commands, by `openspec init --tools claude --profile
+  # custom` with the ten workflows propose, explore, new, continue, apply, ff,
+  # sync, archive, bulk-archive and verify.
   openspecVersion = "1.14.3";
   openspec = pkgs.openspec.overrideAttrs (
     finalAttrs: _: {
@@ -267,28 +240,17 @@ let
     }
   );
 
-  # Dash0's CLI at the release the Dash0 target's proof by hand
-  # (crates/timber/tests/end_to_end/live/dash0.rs, `check-dash0`) runs, from Dash0's own
-  # flake at its tag (devenv.yaml). The proof runs it by
-  # TIMBER_TOOLS_DASH0_CLI, since on deneb the `dash0` on a person's path is
-  # swancloud's wrapper, which hands its read-only token. timber itself runs
-  # the `dash0` on PATH, which where a host runs `timber apply` in a
-  # dashboards repository's shell is that repository's own pin.
   dash0 = inputs.dash0-cli.packages.${pkgs.stdenv.hostPlatform.system}.dash0;
 
-  # devenv's own script that makes the files it declares, Claude Code's
-  # among them, run from the repository's root.
+  # devenv's own script that makes the files it declares.
   writeFiles = ''
     cd ${lib.escapeShellArg config.devenv.root} || exit
     ${config.tasks."devenv:files".exec}
   '';
 
-  # The application toolchain .prototools pins, on PATH. proto's home is
-  # this repository's, in the git common dir so every worktree shares it,
-  # and only this repository's pins are read (no global .prototools).
-  # proto puts bun's folder of global installs, ~/.bun/bin, beside the
-  # pinned bun; a user's own global install there, such as another moon,
-  # would stand before the pins, so the shell leaves that folder off PATH.
+  # In the git common dir, so every worktree shares one proto home. proto's
+  # bun puts ~/.bun/bin on PATH, whose global packages would shadow the pinned
+  # tools, so it is dropped again.
   protoHome = ''
     PROTO_HOME="$(${lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir)/proto"
     export PROTO_HOME
@@ -300,15 +262,9 @@ let
     export PATH
   '';
 
-  # The flake's checks' tools
-  # (timbers-flake-gives-a-module-for-the-bindings-file): the nix
-  # nix:typecheck and nix:test evaluate with, and the statix nix:lint
-  # runs. nixpkgs' builds, pinned by devenv.lock and asserted to be these
-  # versions, so every host that runs the gate runs the same
-  # (tools-at-their-pinned-versions). treefmt.nix's nixfmt and deadnix are
-  # from the same nixpkgs. The nix is reached by its path,
-  # TIMBER_FLAKE_NIX, and is not on PATH: the tools layer's Nix cache and
-  # fleet tests run the host's own nix, which devenv runs on.
+  # nixpkgs' builds are asserted to be the versions named here, so a lock that
+  # moves one fails to evaluate. This nix is not on PATH: the tools layer's
+  # tests run the host's own.
   flakeNix =
     assert pkgs.nix.version == "2.34.8";
     pkgs.nix;
@@ -316,13 +272,6 @@ let
     assert pkgs.statix.version == "0.5.8-unstable-2026-07-17";
     pkgs.statix;
 
-  # The linters the root's lint tasks run, each in a task of its own and
-  # none inside treefmt (one-task-per-check): shellcheck over the shell
-  # scripts, actionlint over the workflows, and Biome over the
-  # TypeScript, JavaScript, CSS and JSON by biome.json, the Biome
-  # treefmt.nix formats with. nixpkgs' builds, pinned by devenv.lock and
-  # asserted to be these versions, so every host that runs the gate runs
-  # the same (tools-at-their-pinned-versions).
   shellcheck =
     assert pkgs.shellcheck.version == "0.11.0";
     pkgs.shellcheck;
@@ -332,42 +281,18 @@ let
   biome =
     assert pkgs.biome.version == "2.5.13";
     pkgs.biome;
-  # cargo-deny, which root:lint-cargo-deny runs over the licence of each
-  # crate that the workspace's build resolves, by deny.toml
-  # (a-tools-dependencies-leave-its-license-free;
-  # the-gates-use-cargo-deny-ast-grep-and-gitleaks). cargo finds a
-  # subcommand in CARGO_HOME's bin before PATH, so root:toolchain reads
-  # this pin and holds `cargo deny` to it too.
-  cargoDenyVersion = "0.20.2";
   cargoDeny =
-    assert pkgs.cargo-deny.version == cargoDenyVersion;
+    assert pkgs.cargo-deny.version == "0.20.2";
     pkgs.cargo-deny;
 
-  # wasm-opt, which builds timber-verify as a WebAssembly module for size
-  # (crates/timber-verify/build-wasm.sh; booms-webassembly-judge-is-built-for-size):
-  # binaryen of the flake's nixpkgs, as flake.lock locks it, the build the
-  # flake's timber-verify-wasm runs, so verify:module and the flake's
-  # package run one wasm-opt. nixpkgs names no binaryen by its release, and
-  # this shell's nixpkgs gives another. Asserted to be this release, which
-  # root:toolchain and nix:test read (tools-at-their-pinned-versions).
+  # wasm-opt from the flake's nixpkgs, so verify:module and the flake's
+  # timber-verify-wasm run one build.
   flakePkgs =
     (import ./nix/inputs.nix { }).inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
   binaryen =
     assert flakePkgs.binaryen.version == "132";
     flakePkgs.binaryen;
 
-  # The lint gate.
-  lint = pkgs.writeShellApplication {
-    name = "lint";
-    runtimeInputs = [ pkgs.git ];
-    text = ''
-      cd "$(git rev-parse --show-toplevel)"
-      ${activate}
-      cargo clippy --workspace --all-targets --all-features -- -D warnings
-    '';
-  };
-
-  # treefmt's rustfmt: the pinned toolchain's.
   rustfmt = pkgs.writeShellApplication {
     name = "rustfmt";
     text = ''
@@ -376,188 +301,71 @@ let
     '';
   };
 
-  # The git hook every worktree shares: prek's own shim, keeping its header
-  # so prek takes it for its own. prek reads the config at the top of the
-  # worktree a commit is in; a worktree no devenv shell has run in has no
-  # link to it, as a place crew takes another unit's work into has not, and
-  # there the shim hands prek the config it was built with. Its header's
-  # last line holds the mark an install from an earlier devenv.nix looks
-  # for, so a worktree still on one leaves this hook be.
-  prekShim =
-    type:
-    pkgs.writeScript "prek-${type}" ''
-      #!/bin/sh
-      # File generated by prek: https://github.com/j178/prek
-      # ID: 182c10f181da4464a3eec51b83331688
-      # timber's devenv.nix: a worktree with no .pre-commit-config.yaml of its own reads the one this hook was built with.
-      # An earlier install's mark: a worktree with no .pre-commit-config.yaml of its own reads main's
-
-      HERE="$(cd "$(dirname "$0")" && pwd)"
-      PREK="${lib.getExe config.git-hooks.package}"
-
-      # Check if the full path to prek is executable, otherwise fallback to PATH
-      if [ ! -x "$PREK" ]; then
-          PREK="prek"
-      fi
-
-      if [ -e .pre-commit-config.yaml ]; then
-          exec "$PREK" hook-impl --hook-dir "$HERE" --script-version 4 --hook-type=${type} -- "$@"
-      fi
-      exec "$PREK" hook-impl --hook-dir "$HERE" --script-version 4 --config ${config.git-hooks.configFile} --hook-type=${type} -- "$@"
-    '';
-
-  # The hooks are prekShim's, not devenv's: devenv 2.4 writes the installing
-  # worktree's absolute config path into the hook, which every worktree
-  # shares (cachix/devenv#3270), and prek's own install has no fallback.
-  # Each hook is a link to its shim and a root of the store's collector, so
-  # the prek and the config it names outlive every worktree that built
-  # them. nix-store makes no root over a file that exists, so the hook goes
-  # first. Installed into the repository it runs in: by `devenv shell`
-  # into this one, and by check-hooks.sh into a scratch one.
-  installHooks = pkgs.writeShellApplication {
-    name = "install-hooks";
-    runtimeInputs = [
-      pkgs.git
-      pkgs.nix
-    ];
-    text = ''
-      hooks="$(git rev-parse --path-format=absolute --git-path hooks)"
-    ''
-    +
-      lib.concatMapStrings
-        (type: ''
-          if [ "$(readlink "$hooks/${type}" || true)" != ${prekShim type} ]; then
-            rm -f "$hooks/${type}"
-            nix-store --add-root "$hooks/${type}" --realise ${prekShim type} >/dev/null
-          fi
-        '')
-        [
-          "pre-commit"
-          "commit-msg"
-        ];
-  };
 in
 {
-  # The system tools are this file's, pinned by devenv.lock; the application
-  # tools (moon, Rust, and the zig and cargo-zigbuild that build the
-  # archives) are .prototools', installed by the timber:proto:install task
-  # on entering the shell and activated by enterShell. The shell gives no C
-  # compiler of its own for the archives: zig links them on a host and on a
-  # pool alike (the-linux-archives-build-with-zig-from-the-trees-pins).
-  # Every cargo and moon command in this repository runs inside `devenv
-  # shell`.
+  # The system tools are this file's. The application tools are .prototools',
+  # which timber:proto:install installs.
   packages = [
     pkgs.git
     pkgs.jq
-    # The herdr plugin's tests run its scripts under dash, Debian's /bin/sh,
-    # and its pane asks the serving process with curl.
+    # The herdr plugin's: its tests run under dash too.
     pkgs.dash
     pkgs.curl
     pkgs.git-cliff
     proto
-    # bindgen's libclang and C headers from nixpkgs, on each system: the
-    # hook sets LIBCLANG_PATH and BINDGEN_EXTRA_CLANG_ARGS. LiveStore's
-    # crates, at the revision weir's workspace names, turn on rusqlite's
-    # `session` feature, which turns on libsqlite3-sys's
-    # `buildtime_bindgen`, so bindgen runs at each build of the cli crate
-    # and no bundled bindings stand in for it. Without the hook, bindgen
-    # finds the host's libclang: on Linux one that needs the host's
-    # libstdc++, which the shell's loader does not find, and on macOS
-    # Xcode's, which the tree does not pin (tools-at-their-pinned-versions).
-    # flume's shell takes it so too
-    # (flumes-crates-take-bindgens-libclang-from-nixpkgs-through-one-list);
-    # the package takes it on Linux alone, as sluice's does (flake.nix;
-    # timbers-shell-takes-bindgens-libclang-from-nixpkgs-on-each-system).
+    # libsqlite3-sys runs bindgen at each build of the cli crate, since
+    # LiveStore turns on rusqlite's `session`. Without this it finds the
+    # host's libclang.
     pkgs.rustPlatform.bindgenHook
-    # The site (site/): bun builds it, and Playwright drives the headless
-    # Chromium its screenshots are taken in (site/scripts/shots.mjs).
     bun
     pkgs.playwright-test
-    # check-compile-server.sh reads the host's sluice settings, TOML.
+    # check-compile-server.sh's.
     pkgs.taplo
-    # The tools layer: ssh-keygen signs the run records its tests stage as
-    # sluice's signers sign them.
+    # From here to dash0, what the tests of end_to_end run.
     pkgs.openssh
-    # The tools layer's registries: the registry store's tests start zot
-    # and the reference distribution, a registry with no referrers API, and
-    # reach ECR through its credential helper.
     zot
     pkgs.distribution
     pkgs.amazon-ecr-credential-helper
-    # The tools layer's npm: the npm projection's pack scenarios
-    # (crates/timber/tests/end_to_end/npm_projection.rs) and npm install against a
-    # served layout (crates/timber/tests/end_to_end/npm_served.rs) run the npm this
-    # Node.js carries. check-compile-server-cases.sh makes its sockets with
-    # this node.
+    # npm, and check-compile-server-cases.sh's sockets.
     pkgs.nodejs
-    # The tools layer's Nix binary cache: the Nix cache target's proof
-    # (crates/timber/tests/end_to_end/nix_cache.rs) starts atticd, mints its tokens
-    # with atticadm and pushes with attic. Nix is the host's own, which
-    # devenv runs on.
     pkgs.attic-client
     pkgs.attic-server
-    # The Dash0 target's proof by hand (crates/timber/tests/end_to_end/live/dash0.rs).
     dash0
-    # The Claude Code plugin's checks (plugins/claude.sh).
     claude
-    # The changes and specs, and the skills and commands it writes under
-    # .claude/; root:toolchain holds it to its pin.
     openspec
-    # The flake's lint (nix/moon.yml).
     statix
-    # The root's lint tasks (moon.yml).
     shellcheck
     actionlint
     biome
     cargoDeny
-    # The bindings of timber-verify as a WebAssembly module
-    # (crates/timber-verify/test-wasm.sh): the release of the crate
-    # wasm-bindgen that crates/timber-verify/Cargo.toml pins with
-    # `=0.2.127`, which root:toolchain holds to the version Cargo.lock locks.
+    # The release of the crate that crates/timber-verify/Cargo.toml pins: the
+    # CLI reads only a module that its own release built.
     pkgs.wasm-bindgen-cli_0_2_127
-    # wasm-opt, which builds that module for size, the flake's binaryen.
     binaryen
   ]
   ++ lib.optional (sluice != null) sluice;
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
-  # The folder of the published schema sets at the commit devenv.yaml pins,
-  # read only in the Nix store: timber's store's schema is stores/timber of
-  # it (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
-  # cli:schema-generated and the drive store's unit tests read it, and name
-  # this file and devenv.lock, which pin it, among their inputs, never the
-  # variable: moon counts a task whose input is a variable that is set as
-  # affected by every change
-  # (a-test-tasks-key-changes-only-with-what-its-tests-read).
+  # A task that reads it names this file and devenv.lock as inputs, never the
+  # variable: moon counts a task whose input is a set variable as affected by
+  # every change.
   env.TIMBER_PUBLISHED_SCHEMAS = "${inputs.schemas}";
 
-  # The flake's checks (nix/check.sh): the pinned nix by its path, and the
-  # flake's inputs as flake.lock locks them (nix/inputs.nix), fetched by
-  # this shell outside the gate's sandbox and given to nix:typecheck and
-  # nix:test by their store paths, which they read with no network and no
-  # nix daemon, so every host evaluates the flake against the inputs the
-  # lock pins (tools-at-their-pinned-versions,
-  # no-gate-check-needs-a-persons-sign-in;
-  # timbers-flake-gives-a-module-for-the-bindings-file).
+  # Fetched by the shell, outside the gate's sandbox, which has no network.
   env.TIMBER_FLAKE_NIX = "${flakeNix}/bin/nix";
   env.TIMBER_FLAKE_INPUTS = builtins.toJSON (import ./nix/inputs.nix { }).paths;
-  # And each git source of Cargo.lock at the revision it names, by its
-  # tree's store path, fetched by sluice's nix/git-trees.nix from the
-  # flake's input sluice, so nix:typecheck runs sluice's check of each git
-  # crate's hash in nix/git-crates.nix against its tree
-  # (a-tools-flake-takes-each-git-dependency-from-its-lock).
+  # The tree of each git source of Cargo.lock, for sluice's check of the
+  # hashes in nix/git-crates.nix.
   env.TIMBER_GIT_TREES = builtins.toJSON (
     import "${(import ./nix/inputs.nix { }).inputs.sluice}/nix/git-trees.nix" {
       lock = builtins.fromTOML (builtins.readFile ./Cargo.lock);
     }
   );
 
-  # The tools layer's tests run the pinned sluice, ssh-keygen, registries and
-  # attic by these paths: in a moon task, moon's Rust toolchain puts cargo's
-  # own bin first on PATH, where a sluice or an attic built from source may
-  # be. Empty where sluice releases nothing for the system, and the tests say
-  # so.
+  # The tests run these by path: in a task, moon puts cargo's own bin first on
+  # PATH, where a sluice or an attic built from source may be, and a person's
+  # `dash0` or `gh` may be a wrapper.
   env.TIMBER_TOOLS_SLUICE = lib.optionalString (sluice != null) "${sluice}/bin/sluice";
   env.TIMBER_TOOLS_SSH_KEYGEN = "${pkgs.openssh}/bin/ssh-keygen";
   env.TIMBER_TOOLS_ZOT = "${zot}/bin/zot";
@@ -565,94 +373,41 @@ in
   env.TIMBER_TOOLS_ATTIC = "${pkgs.attic-client}/bin/attic";
   env.TIMBER_TOOLS_ATTICD = "${pkgs.attic-server}/bin/atticd";
   env.TIMBER_TOOLS_ATTICADM = "${pkgs.attic-server}/bin/atticadm";
-  # The Dash0 target's proof by hand runs this CLI, never the `dash0` on a
-  # person's path, which on deneb is swancloud's wrapper.
   env.TIMBER_TOOLS_DASH0_CLI = "${dash0}/bin/dash0";
-  # The GitHub release target's proof by hand (crates/timber/tests/
-  # github_release.rs, `check-github-release`) runs nixpkgs' gh at
-  # devenv.lock's pin by this path, never the `gh` on a person's path, so
-  # the gh proved is the tree's; it is not on the shell's PATH. timber
-  # itself runs the `gh` on PATH, the repository's own where a host runs
-  # `timber apply` in its shell (tools-at-their-pinned-versions).
   env.TIMBER_TOOLS_GH_CLI = "${pkgs.gh}/bin/gh";
-  # The Nix cache target's proof against Cachix by hand (crates/timber/
-  # tests/end_to_end/live/cachix.rs, `check-cachix`) runs nixpkgs' cachix at devenv.lock's
-  # pin by this path, never the `cachix` on a person's path, so the cachix
-  # proved is the tree's; it is added to none of the shell's packages.
-  # timber itself runs the `cachix` on PATH, the repository's own where a
-  # host runs `timber apply` in its shell
-  # (tools-at-their-pinned-versions).
   env.TIMBER_TOOLS_CACHIX_CLI = "${pkgs.cachix}/bin/cachix";
 
-  # Claude Code's project files
-  # (timbers-shell-declares-and-approves-its-mcp-servers): .mcp.json from
-  # the servers below and .claude/settings.json, each a copy devenv writes
-  # afresh at every shell and readiness, and git ignores. Neither is a link
-  # into the store: Claude Code watches a project's settings by the file's
-  # real path, so a link had every session watching the store and reading
-  # all of it again whenever a build added or removed a path. Those reads
-  # froze deneb on 2026-11-11 and again on 2026-12-21, when every program
-  # launch stalled behind them. A Claude Code setting of the
-  # repository's goes here, never into those files. devenv's hosted server
-  # searches packages and devenv's options and starts no process on the
-  # host; it is named because a list of the repository's own replaces
-  # devenv's default. Every server named is approved by name in the
-  # settings, so a session in a trusted folder, a place among them, starts
-  # them and asks nothing.
+  # Naming a server replaces devenv's default list, so devenv's own is named.
   claude.code = {
     enable = true;
     mcpServers."mcp.devenv.sh" = {
       type = "http";
       url = "https://mcp.devenv.sh";
     };
-    # devenv's own hook, on wherever git-hooks are, runs prek after every
-    # edit. An agent here runs each tool through `devenv shell --`, so prek
-    # is not on its session's PATH and the hook would fail at each edit;
-    # the pre-commit hook runs treefmt and clippy on what is staged.
-    hooks.git-hooks-run.enable = false;
   };
+  # Copies, never links: Claude Code watches a settings file by its real path,
+  # and a link has it watch the whole store.
   files.${config.claude.code.settingsPath} = {
     json.enabledMcpjsonServers = lib.attrNames config.claude.code.mcpServers;
     copyMode = "copy";
   };
   files.".mcp.json".copyMode = "copy";
 
-  # moon's task archives (.moon/cache/outputs) are a link into the git common
-  # dir, so every worktree shares them; the rest of .moon/cache records the
-  # checkout's absolute paths and stays its own. moon's home is the
-  # repository's too, so no moon of the user's runs in a task. In a sluice
-  # run, which sources this before every command, cargo builds and the tests
-  # run on the cores sluice handed the run (SLUICE_JOBS, sluice 0.37.0); a
-  # session's own shell has no SLUICE_JOBS, and cargo takes every core.
-  #
-  # rustc compiles through a compile server and cache that the host
-  # declares, and this shell sets nothing of its own for them. sluice gives
-  # a run the variables of the server in the host's sluice settings (sluice
-  # 0.43.0), and gives none to a run that holds a check the policy marks
-  # cold. A session's own shell gets its variables from the host's login:
-  # on a host that the Boomdrive set configures, the places' server, which
-  # only reads the compiler cache (the-set-keeps-the-hosts-check-caches),
-  # and on another host, what the host exports into every shell. Where the
-  # host declares no server, rustc runs unwrapped
-  # (timber-carries-no-compilation-cache-between-hosts;
-  # check-compile-server.sh).
-  #
-  # devenv's files, Claude Code's above, are made here as well as by
-  # devenv's own task: a place's readiness is sluice's equip, which sources
-  # this script from `devenv print-dev-env` and runs no task, and the agent
-  # started after it reads them as it starts
-  # (timbers-shell-declares-and-approves-its-mcp-servers). Their words go to
-  # no output a caller reads the environment from, and a working copy where
-  # they cannot be written still gets its shell.
   enterShell = ''
+    # A place's readiness sources this script and runs no devenv task, so
+    # devenv's files are written here too, silently, since the caller reads the
+    # environment from the output.
     if ! (${writeFiles}) >/dev/null; then
       echo "devenv.nix: Claude Code's files were not written in ${config.devenv.root}" >&2
     fi
+    # A sluice run keeps to its share of the host's cores.
     if [ -n "''${SLUICE_JOBS:-}" ]; then
       CARGO_BUILD_JOBS="$SLUICE_JOBS"
       RUST_TEST_THREADS="$SLUICE_JOBS"
       export CARGO_BUILD_JOBS RUST_TEST_THREADS
     fi
+    # moon's task archives are shared by every worktree; the rest of .moon/cache
+    # records the checkout's absolute paths and stays its own.
     if _moon_root="$(git rev-parse --show-toplevel 2>/dev/null)" &&
       _moon_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
       _moon_cache="$_moon_root/.moon/cache"
@@ -662,6 +417,8 @@ in
         rm -rf "$_moon_cache/outputs"
         ln -s "$_moon_common/moon-outputs" "$_moon_cache/outputs"
       fi
+      # moon puts $MOON_HOME/bin on every task's PATH: this repository's, so no
+      # moon of the user's runs in a task.
       MOON_HOME="$_moon_common/moon-home"
       export MOON_HOME
     fi
@@ -675,17 +432,10 @@ in
     ''}
   '';
 
-  # The tool versions .prototools lists, installed before enterShell
-  # activates them and before treefmt formats with their rustfmt. Rust is
-  # rustup's first, with the profile and components rust-toolchain.toml
-  # names, as flume's and boomdrive's are. proto makes the toolchain's
-  # directory before its Rust plugin asks `rustup toolchain list`, and
-  # rustup, run in the tree, takes that empty directory for the file's
-  # toolchain and adds only the file's components to it: a rustfmt with no
-  # librustc_driver beside it, and no rustc or cargo. The plugin then finds
-  # the toolchain listed and installs nothing. A task, not part of
-  # enterShell, so a script that only sources the shell's environment never
-  # installs.
+  # rustup installs Rust first, with rust-toolchain.toml's components: proto's
+  # own install leaves them out, and takes the empty directory it made for an
+  # installed toolchain. A task, not enterShell, so a check run that sources
+  # enterShell installs nothing.
   tasks."timber:proto:install" = {
     exec = ''
       cd "$(${lib.getExe pkgs.git} rev-parse --show-toplevel)"
@@ -702,37 +452,12 @@ in
   treefmt.enable = true;
   treefmt.config = {
     imports = [ ./treefmt.nix ];
-    # The tree is found from where treefmt runs, by this file, rather than
-    # devenv's evaluated root written into the wrapper: with that, a
-    # wrapper evaluated elsewhere checks the other tree.
+    # Found from where treefmt runs: devenv's default writes this checkout's
+    # path into the wrapper, which would then check this tree from any other.
     projectRootFile = "devenv.nix";
     programs.rustfmt.package = rustfmt;
   };
 
-  # The floor under every commit, installed into the common hooks directory
-  # on `devenv shell`. convco refuses a message that is not a conventional
-  # commit (.versionrc), since timber's publish names versions from them.
-  git-hooks.hooks = {
-    convco = {
-      enable = true;
-      settings.configPath = ".versionrc";
-    };
-    treefmt.enable = true;
-    clippy-gate = {
-      enable = true;
-      name = "clippy (-D warnings)";
-      entry = "${lint}/bin/lint";
-      files = "\\.rs$|Cargo\\.(toml|lock)$";
-      pass_filenames = false;
-    };
-  };
-
-  scripts.lint = {
-    description = "The lint gate: cargo clippy -D warnings";
-    exec = ''exec ${lint}/bin/lint "$@"'';
-  };
-  # The notes since the newest tag, under cliff.toml: timber's publish
-  # names the version, so the preview names none.
   scripts.release-preview = {
     description = "The notes since the newest tag, which timber's publish names the version of: git cliff --unreleased";
     exec = ''
@@ -742,15 +467,6 @@ in
     '';
   };
 
-  # The commit hooks every worktree shares (installHooks), on entering the
-  # shell and by hand.
-  tasks."devenv:git-hooks:install".exec = lib.mkForce "${installHooks}/bin/install-hooks";
-  scripts.install-hooks = {
-    description = "The commit hooks, into the repository it runs in";
-    exec = ''exec ${installHooks}/bin/install-hooks "$@"'';
-  };
-
-  # `devenv shell -- site-dev`: the site at http://localhost:4321/.
   scripts.site-dev = {
     description = "The site, served with live reload: astro dev";
     exec = ''
