@@ -1,0 +1,133 @@
+--- stderr ---
+    Blocking waiting for file lock on build directory
+    Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-says-what-caused-each-version+2F8/crates/timber-verify)
+    Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-says-what-caused-each-version+2F8/crates/timber-core)
+error[E0603]: function `published` is private
+    --> crates/timber-core/tests/core/status.rs:1863:30
+     |
+1863 |     let alone = timber_core::published(&world.fakes.seams(), &world.history(), &ask(&world));
+     |                              ^^^^^^^^^ private function
+     |
+note: the function `published` is defined here
+    --> crates/timber-core/src/lib.rs:111:9
+     |
+ 111 | pub use publish::*;
+     |         ^^^^^^^
+
+error[E0603]: function `published` is private
+    --> crates/timber-core/tests/core/status.rs:1890:30
+     |
+1890 |     let alone = timber_core::published(&world.fakes.seams(), &world.history(), &ask(&world));
+     |                              ^^^^^^^^^ private function
+     |
+note: the function `published` is defined here
+    --> crates/timber-core/src/lib.rs:111:9
+     |
+ 111 | pub use publish::*;
+     |         ^^^^^^^
+
+error: `published` is ambiguous
+    --> crates/timber-core/tests/core/status.rs:1863:30
+     |
+1863 |     let alone = timber_core::published(&world.fakes.seams(), &world.history(), &ask(&world));
+     |                              ^^^^^^^^^ ambiguous name
+     |
+     = note: ambiguous because of multiple glob imports of a name in the same module
+note: `published` could refer to the function defined here
+    --> crates/timber-core/src/lib.rs:111:9
+     |
+ 111 | pub use publish::*;
+     |         ^^^^^^^
+     = help: consider updating this dependency to resolve this error
+     = help: if updating the dependency does not resolve the problem report the problem to the author of the relevant crate
+note: `published` could also refer to the function defined here
+    --> crates/timber-core/src/lib.rs:120:9
+     |
+ 120 | pub use status::*;
+     |         ^^^^^^
+     = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+     = note: for more information, see issue #114095 <https://github.com/rust-lang/rust/issues/114095>
+     = note: `#[deny(ambiguous_glob_imports)]` (part of `#[deny(future_incompatible)]`) on by default
+
+error: `published` is ambiguous
+    --> crates/timber-core/tests/core/status.rs:1890:30
+     |
+1890 |     let alone = timber_core::published(&world.fakes.seams(), &world.history(), &ask(&world));
+     |                              ^^^^^^^^^ ambiguous name
+     |
+     = note: ambiguous because of multiple glob imports of a name in the same module
+note: `published` could refer to the function defined here
+    --> crates/timber-core/src/lib.rs:111:9
+     |
+ 111 | pub use publish::*;
+     |         ^^^^^^^
+     = help: consider updating this dependency to resolve this error
+     = help: if updating the dependency does not resolve the problem report the problem to the author of the relevant crate
+note: `published` could also refer to the function defined here
+    --> crates/timber-core/src/lib.rs:120:9
+     |
+ 120 | pub use status::*;
+     |         ^^^^^^
+     = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+     = note: for more information, see issue #114095 <https://github.com/rust-lang/rust/issues/114095>
+
+error[E0308]: arguments to this function are incorrect
+    --> crates/timber-core/tests/core/status.rs:1863:17
+     |
+1863 |     let alone = timber_core::published(&world.fakes.seams(), &world.history(), &ask(&world));
+     |                 ^^^^^^^^^^^^^^^^^^^^^^                       ----------------  ------------ expected `&Tag`, found `&OverviewAsk`
+     |                                                              |
+     |                                                              expected `&ComponentName`, found `&History`
+     |
+     = note: expected reference `&ComponentName`
+                found reference `&timber_core::History`
+     = note: expected reference `&timber_core::Tag`
+                found reference `&OverviewAsk`
+note: function defined here
+    --> crates/timber-core/src/publish.rs:420:15
+     |
+ 420 | pub(crate) fn published(
+     |               ^^^^^^^^^
+
+error[E0308]: mismatched types
+    --> crates/timber-core/tests/core/status.rs:1864:23
+     |
+1864 |     assert_eq!(alone, whole.published);
+     |                       ^^^^^^^^^^^^^^^ expected `Result<Option<Digest>, SeamError>`, found `Result<Status, SeamError>`
+     |
+     = note: expected enum `Result<Option<timber_seams::Digest>, _>`
+                found enum `Result<timber_core::Status, _>`
+
+error[E0609]: no field `components` on type `Option<timber_seams::Digest>`
+    --> crates/timber-core/tests/core/status.rs:1873:32
+     |
+1873 |     let shown = alone.unwrap().components.remove(0).versions;
+     |                                ^^^^^^^^^^ unknown field
+
+error[E0308]: arguments to this function are incorrect
+    --> crates/timber-core/tests/core/status.rs:1890:17
+     |
+1890 |     let alone = timber_core::published(&world.fakes.seams(), &world.history(), &ask(&world));
+     |                 ^^^^^^^^^^^^^^^^^^^^^^                       ----------------  ------------ expected `&Tag`, found `&OverviewAsk`
+     |                                                              |
+     |                                                              expected `&ComponentName`, found `&History`
+     |
+     = note: expected reference `&ComponentName`
+                found reference `&timber_core::History`
+     = note: expected reference `&timber_core::Tag`
+                found reference `&OverviewAsk`
+note: function defined here
+    --> crates/timber-core/src/publish.rs:420:15
+     |
+ 420 | pub(crate) fn published(
+     |               ^^^^^^^^^
+
+error[E0609]: no field `components` on type `Option<timber_seams::Digest>`
+    --> crates/timber-core/tests/core/status.rs:1891:32
+     |
+1891 |     let shown = alone.unwrap().components.remove(0).versions.remove(0);
+     |                                ^^^^^^^^^^ unknown field
+
+Some errors have detailed explanations: E0308, E0603, E0609.
+For more information about an error, try `rustc --explain E0308`.
+error: could not compile `timber-core` (test "core") due to 11 previous errors
