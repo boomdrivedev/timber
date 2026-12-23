@@ -2,30 +2,29 @@
 
 The verify stage's report on the branch
 `change/timber-answers-headwater-once-it-holds-the-version-in-the-news` at
-21f3a686c, which holds `bolt/timber-says-what-caused-each-version` at
-df11c0f64. The checks pass, OpenSpec's checks pass, and the work meets
-every requirement.
+5f033afd3, which holds `bolt/timber-says-what-caused-each-version` at
+b6e70d68c, the bolt's head in this repository. The checks pass, OpenSpec's
+checks pass, and the work meets every requirement.
 
 ## The repository's checks
 
 `sluice exec bolt/timber-says-what-caused-each-version`, run once at
-21f3a686c with no command after it: passed, 18 tasks, exit 0. They compared
-the branch with the bolt at df11c0f64.
+5f033afd3 with no command after it: passed, 18 tasks, 8 of them replayed
+from recorded passes, exit 0. They compared the branch with the bolt at
+b6e70d68c.
 
 | what | outcome |
 |---|---|
-| lint | `core:lint`, `cli:lint` and `conformance:lint` passed |
-| typecheck | `core:typecheck`, `cli:typecheck` and `conformance:typecheck` passed |
-| tests | `core:test`, `cli:test` and `conformance:test` passed, none failed or ignored |
-| the generated schema | `cli:schema-generated` is not among the 18, since the branch changes none of its inputs; run by itself through `sluice exec main` with moon's `--force`, so that it compiled this code and replayed no earlier pass, it passed. At #362 it had failed to compile, on two functions of one name, `published` |
-| end to end | the `serve` tests of the binary tier, the one file of it that the change touches, compiled and run through `sluice exec main`: 6 passed, none failed or ignored, `another_tool_asks_a_drives_versions_on_the_socket` among them |
+| lint | `core:lint`, `cli:lint`, `conformance:lint` and `root:lint-biome` passed |
+| typecheck | `core:typecheck`, `cli:typecheck`, `conformance:typecheck` and `nix:typecheck` passed |
+| tests | `core:test`, `cli:test`, `conformance:test` and `site:test` passed; in the Rust tests, none failed or ignored |
+| the rest | `conformance:coverage`, `site:build`, `root:format`, `root:commits` and `root:changes` passed |
 
 Not run here: `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`,
-`cli:dist-aarch64-darwin` and `site:release`, which run only in the pool,
-and the other tests of the binary tier.
-
-The bolt is now at 0e5659cb0, past df11c0f64. A trial merge of the two has
-no conflict. The merged tree was not built or tested here.
+`cli:dist-aarch64-darwin` and `site:release`, which run only in the pool;
+`cli:schema-generated`, which was not among the tasks; and the binary
+tier, `another_tool_asks_a_drives_versions_on_the_socket` among it, which
+is run by hand. That test was read, not run, at this head.
 
 ## Published formats
 
@@ -38,7 +37,7 @@ protocol goes from 7 to 8.
 
 ## OpenSpec
 
-- `openspec instructions apply --change … --json`: 16 of 16 tasks done.
+- `openspec instructions apply --change … --json`: 17 of 17 tasks done.
 - `openspec validate … --strict`: the change is valid.
 
 ## Requirements
@@ -68,4 +67,7 @@ answer are, as task 4.5 asks, and `site:build` passed with their links.
 
 ## Findings
 
-None that keeps the change from its archive.
+None that keeps the change from its archive. One comment is imprecise: the
+header of `crates/timber-core/src/versions.rs` links `crate::published` as
+what gives an entry its versions. That is the module of the host's record;
+the function is `published_versions`, as task 5.2 named it.
