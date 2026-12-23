@@ -130,9 +130,10 @@ pub struct Applied {
 /// digest the target reported it runs and the time the target says it
 /// converged, and `at`, the moment of the apply that made it, in seconds
 /// since the Unix epoch, by which an installation's newest report is
-/// ordered. `credentials` names the fingerprint of each credential the
-/// apply used, by its name, and is left out where the apply used none, so
-/// a report with none is as one made before it
+/// ordered. `credentials` names the fingerprint of each key the apply
+/// used, by its name, never the job's own token, which has none, and is
+/// left out where the apply used no key, so a report with none is as one
+/// made before it
 /// (each-report-names-a-fingerprint-of-each-credential-it-used).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reported {
@@ -486,26 +487,29 @@ fn applying(
         ));
     }
 
-    // 6: the credentials the target names for the installation. Where one
-    // is a key, the address of the installation's place is first held to
-    // the one kept where this runs
-    // (a-repository-names-once-where-its-deploys-keys-are); then each is
-    // read once from the installation's own store, before the target's tool
-    // starts; where one is not read, nothing after is asked
-    // (timber-gets-each-credential-through-secretspec,
-    // an-apply-that-cannot-read-its-credential-changes-nothing).
+    // 6: the credentials the target names for the installation, each read
+    // once, before the target's tool starts; where one is not read, nothing
+    // after is asked
+    // (an-apply-that-cannot-read-its-credential-changes-nothing). A GitHub
+    // release's in a job is the job's own token
+    // (a-github-release-target-runs-gh-with-a-token-read-at-use). Any other
+    // is a key, read from the installation's own place once its address is
+    // held to the one kept where this runs
+    // (a-repository-names-once-where-its-deploys-keys-are,
+    // timber-gets-each-credential-through-secretspec).
     let names = target.credentials(&installation)?;
-    if !names.is_empty() && !takes_the_job_token(&table, applied_by.as_ref()) {
-        place::checked(
+    let given = if names.is_empty() {
+        Given::none()
+    } else if takes_the_job_token(&table, applied_by.as_ref()) {
+        seams.credentials.job_token(&installation, &names)?
+    } else {
+        let place = place::checked(
             seams,
             at_head.revision(),
             &installation,
             applied_by.as_ref(),
         )?;
-    }
-    let given = match names.as_slice() {
-        [] => Given::none(),
-        names => seams.credentials.read(&installation, names)?,
+        seams.credentials.read(&installation, &place, &names)?
     };
 
     let current = target.current(&installation, &given);
@@ -577,7 +581,7 @@ struct Converged<'a> {
     /// The store the index's record names, its report attached there.
     store: &'a dyn Store,
     already: bool,
-    /// The fingerprint of each credential the apply handed its target.
+    /// The fingerprint of each key the apply handed its target.
     credentials: BTreeMap<CredentialName, Fingerprint>,
 }
 

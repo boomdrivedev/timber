@@ -16,6 +16,26 @@ use serde::{Deserialize, Serialize};
 /// What stands in a store for one installation's component and name.
 pub const INSTALLATION_IN_STORE: &str = "{installation}";
 
+/// What the variable of each sign-in begins with.
+pub const SIGN_IN_PREFIX: &str = "TIMBER_SIGN_IN_";
+
+/// The variable that holds the sign-in that the policy names `name`: the
+/// secret of an installation's place on GitHub, the variable of a job that
+/// GitHub fills from it, and the one in which the process that reads the
+/// keys finds it.
+pub fn sign_in_variable(name: &str) -> String {
+    format!("{SIGN_IN_PREFIX}{}", name.to_ascii_uppercase())
+}
+
+/// One installation's place, as an apply opens it: `address`, the store
+/// with the installation's name in it, and `sign_in`, the names of what
+/// opens it, in the policy's order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub address: String,
+    pub sign_in: Vec<String>,
+}
+
 /// Where a repository's keys are: `store`, the address SecretSpec reads
 /// and writes, as written, with [`INSTALLATION_IN_STORE`] in it where each
 /// installation has a place of its own; and `sign_in`, the names of what
@@ -152,6 +172,7 @@ impl std::error::Error for BadSecrets {}
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use serde_json::json;
 
     use super::*;
@@ -240,5 +261,26 @@ mod tests {
             of("awssm://eu-west-1", &["token", "TOKEN"]),
             Err(BadSecrets::Twice("TOKEN".into()))
         );
+    }
+
+    #[test]
+    fn a_sign_ins_variable_is_its_name_in_capitals() {
+        assert_eq!(
+            sign_in_variable("service_account_token"),
+            "TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN"
+        );
+        assert_eq!(sign_in_variable("Token2"), "TIMBER_SIGN_IN_TOKEN2");
+    }
+
+    proptest! {
+        #[test]
+        fn each_accepted_name_gives_a_variables_name(name in "[A-Za-z][A-Za-z0-9_]{0,40}") {
+            prop_assert!(of("awssm://eu-west-1", &[&name]).is_ok());
+            let variable = sign_in_variable(&name);
+            prop_assert!(variable.starts_with(SIGN_IN_PREFIX));
+            prop_assert!(variable
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'));
+        }
     }
 }

@@ -12,7 +12,7 @@ use timber_fakes::FakeTarget;
 use timber_seams::{
     ActionCommit, AgentRules, AppliedBy, BranchPattern, ChannelId, ChannelName, ChannelPattern,
     Component, ComponentName, CredentialName, Declarations, DeclaredInstallation, InstallationName,
-    Revision, Seam, SeamError, SeamResult, TargetProfile, TargetTable, Why,
+    Revision, Seam, SeamError, SeamResult, Secrets, TargetProfile, TargetTable, Why,
 };
 
 use crate::world::World;
@@ -20,12 +20,10 @@ use crate::world::World;
 /// The Nix cache target's profile, as an installation's table names it.
 const NIX_CACHE: &str = "nix_cache";
 
-/// The job's lines that name the store of the dispatch's installation and
-/// the token that opens it.
-const STORE: [&str; 2] = [
-    "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
-    "      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}",
-];
+/// The job's line that gives the address of the dispatch's installation's
+/// place, the job's one variable where the policy names no sign-in and no
+/// GitHub release.
+const ADDRESS: [&str; 1] = ["      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}"];
 
 /// The job's variables in `text`.
 fn variables(text: &str) -> Vec<&str> {
@@ -222,7 +220,7 @@ fn actions_a_policy_of_no_installation_and_no_pattern() {
             "      packages: write",
         ]
     );
-    assert_eq!(variables(text), STORE);
+    assert_eq!(variables(text), ADDRESS);
     assert!(!text.contains("registry"), "{text}");
     assert!(!text.contains("credentials:"), "{text}");
     insta::with_settings!({description => GROUP}, {
@@ -433,7 +431,7 @@ fn actions_the_jobs_secrets_set() {
 #[test]
 fn actions_the_jobs_variable() {
     let text = text(&world_of(&["flake"]));
-    assert_eq!(variables(&text)[0], STORE[0], "{text}");
+    assert_eq!(variables(&text)[0], ADDRESS[0], "{text}");
 }
 
 // Requirement: Each branch publishes and each installation applies one
@@ -451,8 +449,58 @@ fn actions_the_jobs_concurrency() {
     );
 }
 
-// Requirement: The job names the store's address and token, and a GitHub
-// release's token
+// Requirement: The job is handed each sign-in that the policy names
+
+/// `world`'s policy names a store opened by `sign_in`.
+fn opened_by(world: &World, sign_in: &[&str]) {
+    let sign_in = sign_in.iter().map(ToString::to_string).collect();
+    let secrets = Secrets::new("vault://kv/{installation}", sign_in).unwrap();
+    world.fakes.policy.names_secrets(secrets);
+}
+
+#[test]
+fn actions_two_sign_ins_in_the_policys_order() {
+    let world = cache_darwin();
+    opened_by(&world, &["role_id", "secret_id"]);
+    let text = text(&world);
+    assert_eq!(
+        variables(&text),
+        [
+            ADDRESS[0],
+            "      TIMBER_SIGN_IN_ROLE_ID: ${{ secrets.TIMBER_SIGN_IN_ROLE_ID }}",
+            "      TIMBER_SIGN_IN_SECRET_ID: ${{ secrets.TIMBER_SIGN_IN_SECRET_ID }}",
+        ]
+    );
+    assert!(!text.contains("OP_SERVICE_ACCOUNT_TOKEN"), "{text}");
+    assert!(!text.contains("vault"), "{text}");
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(text);
+    });
+
+    let world = cache_darwin();
+    opened_by(&world, &["secret_id", "role_id"]);
+    let other = self::text(&world);
+    assert!(
+        variables(&other)[1].contains("TIMBER_SIGN_IN_SECRET_ID"),
+        "{other}"
+    );
+}
+
+#[test]
+fn actions_an_empty_sign_in_and_no_secrets_name_none() {
+    let world = cache_darwin();
+    let none = text(&world);
+    opened_by(&world, &[]);
+    let empty = text(&world);
+    for text in [&none, &empty] {
+        assert_eq!(variables(text), ADDRESS);
+        assert!(!text.contains("TIMBER_SIGN_IN_"), "{text}");
+    }
+    assert_eq!(none, empty);
+}
+
+// Requirement: The job sets each GitHub release's credential to its own
+// token
 
 #[test]
 fn actions_one_installations_credential() {
@@ -468,7 +516,7 @@ fn actions_one_installations_credential() {
         }]
     );
     let text = &workflow.text;
-    assert_eq!(variables(text), STORE);
+    assert_eq!(variables(text), ADDRESS);
     assert!(
         !text.contains("CACHIX_BOOMDRIVE") && !text.contains("cache-darwin"),
         "{text}"
@@ -550,7 +598,7 @@ fn actions_an_installation_a_host_applies() {
     );
     let workflow = asked(&world).unwrap();
     assert!(workflow.installations.is_empty());
-    assert_eq!(variables(&workflow.text), STORE);
+    assert_eq!(variables(&workflow.text), ADDRESS);
     assert!(
         !workflow.text.contains("DASH0_DASHBOARDS"),
         "{}",
@@ -578,7 +626,9 @@ fn github_release() -> World {
 
 #[test]
 fn actions_a_github_releases_credential() {
-    let workflow = asked(&github_release()).unwrap();
+    let world = github_release();
+    opened_by(&world, &["access_token"]);
+    let workflow = asked(&world).unwrap();
     assert_eq!(
         workflow.installations,
         [WorkflowInstallation {
@@ -592,8 +642,8 @@ fn actions_a_github_releases_credential() {
     assert_eq!(
         variables(text),
         [
-            STORE[0],
-            STORE[1],
+            ADDRESS[0],
+            "      TIMBER_SIGN_IN_ACCESS_TOKEN: ${{ secrets.TIMBER_SIGN_IN_ACCESS_TOKEN }}",
             "      TIMBER_RELEASES: ${{ github.token }}",
         ],
         "{text}"
@@ -618,7 +668,7 @@ fn actions_a_github_releases_credential() {
 fn actions_a_github_releases_credential_changes_the_file() {
     let released = text(&github_release());
     let cached = text(&cache_darwin());
-    assert_eq!(variables(&cached), STORE);
+    assert_eq!(variables(&cached), ADDRESS);
     assert_ne!(released, cached);
     assert_eq!(released, text(&github_release()));
 }

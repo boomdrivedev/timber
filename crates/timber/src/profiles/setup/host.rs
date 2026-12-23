@@ -116,11 +116,15 @@ impl Local for ThisHost {
     }
 
     fn holds_sign_in(&self, installation: &str, name: &str) -> SeamResult<bool> {
+        Ok(self.sign_in(installation, name)?.is_some())
+    }
+
+    fn sign_in(&self, installation: &str, name: &str) -> SeamResult<Option<Hidden>> {
         let kept = self.read(
             &weir_sign_in(&self.repository, installation, name),
             &the_sign_in(installation, name),
         )?;
-        Ok(kept.is_some())
+        Ok(kept.map(|kept| Hidden::new(kept.as_bytes().to_vec())))
     }
 
     fn keep_sign_in(&self, installation: &str, name: &str, value: &Hidden) -> SeamResult<()> {
@@ -187,13 +191,44 @@ pub(crate) mod in_memory {
             Ok(found.map(|(_, secret)| (self.gives)(secret)))
         }
     }
+
+    /// A store that cannot be read, in the words [`Locked::words`].
+    pub(crate) struct Locked;
+
+    impl Locked {
+        pub fn words() -> String {
+            KeyError::SecretLength(0).to_string()
+        }
+
+        /// The host over this store, for the repository `acme/shop`.
+        pub fn host() -> ThisHost {
+            ThisHost::of(
+                Box::new(Locked),
+                "/state/timber".into(),
+                RepositoryName {
+                    owner: "acme".into(),
+                    name: "shop".into(),
+                },
+            )
+        }
+    }
+
+    impl SecretStore for Locked {
+        fn keep_secret(&self, _: &SecretName, _: &Secret) -> Result<(), KeyError> {
+            unreachable!("an apply keeps nothing")
+        }
+
+        fn read_secret(&self, _: &SecretName) -> Result<Option<Secret>, KeyError> {
+            Err(KeyError::SecretLength(0))
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use tempfile::TempDir;
 
-    use super::in_memory::InMemory;
+    use super::in_memory::{InMemory, Locked};
     use super::*;
 
     const LIVE: &str = "docs/live";
@@ -274,5 +309,30 @@ mod tests {
         };
         assert!(u.said.expect("weir's words").contains("2048"));
         assert!(store.kept.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_sign_in_that_was_kept_is_read_back_and_another_is_none() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let (shop, blog) = (
+            store.host(root.path(), "shop"),
+            store.host(root.path(), "blog"),
+        );
+        let kept = Hidden::new(b"s.token\n".to_vec());
+        shop.keep_sign_in(LIVE, "access_token", &kept).unwrap();
+        assert_eq!(shop.sign_in(LIVE, "access_token"), Ok(Some(kept)));
+        assert_eq!(shop.sign_in(LIVE, "client_id"), Ok(None));
+        assert_eq!(shop.sign_in("docs/preview", "access_token"), Ok(None));
+        assert_eq!(blog.sign_in(LIVE, "access_token"), Ok(None));
+    }
+
+    #[test]
+    fn a_sign_in_in_a_store_that_cannot_be_read_is_unreadable_in_its_words() {
+        let answer = Locked::host().sign_in(LIVE, "access_token");
+        let Err(SeamError::Unreadable(u)) = answer else {
+            panic!("answered {answer:?}, not unreadable")
+        };
+        assert_eq!(u.what, "the sign-in access_token of docs/live");
+        assert_eq!(u.said, Some(Locked::words()));
     }
 }

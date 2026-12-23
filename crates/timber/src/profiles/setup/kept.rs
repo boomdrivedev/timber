@@ -15,6 +15,13 @@ use super::{mark, Local, ADDRESS_VARIABLE};
 /// The variable GitHub sets to `true` in each job of its Actions.
 const IN_A_JOB: &str = "GITHUB_ACTIONS";
 
+/// Whether the process whose variables `variable` answers is a GitHub
+/// Actions job: where a deploy's address and its sign-ins come from its
+/// variables, and not from weir's store.
+pub fn in_a_job(variable: &dyn Fn(&str) -> Option<OsString>) -> bool {
+    variable(IN_A_JOB).is_some_and(|set| set == "true")
+}
+
 /// The kept addresses, over a process's variables and this host's store,
 /// neither read until an address is asked for.
 pub struct Kept {
@@ -38,7 +45,7 @@ impl Kept {
 
 impl KeptAddresses for Kept {
     fn address(&self, installation: &Installation) -> SeamResult<Option<String>> {
-        if (self.variable)(IN_A_JOB).is_some_and(|set| set == "true") {
+        if in_a_job(&*self.variable) {
             return (self.variable)(ADDRESS_VARIABLE)
                 .filter(|address| !address.is_empty())
                 .map(OsString::into_string)
@@ -62,9 +69,8 @@ mod tests {
 
     use tempfile::TempDir;
     use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName};
-    use weir_attach::{KeyError, Secret, SecretName, SecretStore};
 
-    use super::super::host::in_memory::InMemory;
+    use super::super::host::in_memory::{InMemory, Locked};
     use super::*;
 
     const ADDRESS: &str = "vault://kv/docs-live";
@@ -146,32 +152,13 @@ mod tests {
 
     #[test]
     fn a_store_that_cannot_be_read_is_unreadable_in_its_words() {
-        struct Locked;
-        impl SecretStore for Locked {
-            fn keep_secret(&self, _: &SecretName, _: &Secret) -> Result<(), KeyError> {
-                unreachable!("an apply keeps nothing")
-            }
-            fn read_secret(&self, _: &SecretName) -> Result<Option<Secret>, KeyError> {
-                Err(KeyError::SecretLength(0))
-            }
-        }
-        let words = KeyError::SecretLength(0).to_string();
-        let kept = Kept::of(variables(&[]), || {
-            Ok(ThisHost::of(
-                Box::new(Locked),
-                "/state/timber".into(),
-                timber_seams::RepositoryName {
-                    owner: "acme".into(),
-                    name: "shop".into(),
-                },
-            ))
-        });
+        let kept = Kept::of(variables(&[]), || Ok(Locked::host()));
         let answer = kept.address(&live());
         let Err(SeamError::Unreadable(u)) = answer else {
             panic!("answered {answer:?}, not unreadable")
         };
         assert_eq!(u.source.seam, Seam::Host);
         assert!(u.what.contains("docs/live"), "{}", u.what);
-        assert_eq!(u.said, Some(words));
+        assert_eq!(u.said, Some(Locked::words()));
     }
 }

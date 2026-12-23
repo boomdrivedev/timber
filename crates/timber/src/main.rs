@@ -22,13 +22,13 @@ use timber::{credentials, run, Cli};
 /// has one thread and has run no program: the helper that holds a
 /// credential's file in memory for another timber, where this process is
 /// one; the read of an apply's credentials, where it is that one; and, in
-/// a job, the installation's store token taken out of this process's
-/// variables (timber-keeps-no-credential).
+/// a job, each sign-in of the installation's place taken out of this
+/// process's variables (timber-keeps-no-credential).
 fn main() {
     if let Some(code) = file_lease::maybe_run_helper().or_else(credentials::reader::maybe_read) {
         std::process::exit(code);
     }
-    credentials::job::take_token();
+    credentials::job::take_sign_ins();
     let cli = Cli::parse();
     let at = std::env::current_dir().expect("a working directory");
     let binding = cli.command.binding(&at);

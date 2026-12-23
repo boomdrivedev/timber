@@ -12,8 +12,8 @@ use timber_seams::{
     channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
     Given, Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName,
-    Report, Required, RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer,
-    SignerId, Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
+    Report, Required, RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Secrets,
+    Signer, SignerId, Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -1488,11 +1488,10 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
 /// apply runs, after desired answered the head and before current.
 mod place {
     use timber_fakes::{Fake, KeptOp, PolicyOp};
-    use timber_seams::{AppliedBy, Secrets};
+    use timber_seams::{AppliedBy, Place};
 
     use super::*;
 
-    const STORE: &str = "vault://b.acme.dev/{installation}";
     const ADDRESS: &str = "vault://b.acme.dev/lib-cache";
     const OLD: &str = "vault://a.acme.dev/lib-cache";
 
@@ -1518,11 +1517,11 @@ mod place {
         it
     }
 
-    /// [`with_no_store`], and a policy that names [`STORE`].
+    /// [`with_no_store`], and a policy that names [`STORE`], which no setup
+    /// kept.
     fn on(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
         let it = with_no_store(profile, applied_by, keys);
-        let secrets = Secrets::new(STORE, vec!["access_token".into()]).unwrap();
-        it.world.fakes.policy.names_secrets(secrets);
+        names_store(&it.world);
         it
     }
 
@@ -1574,7 +1573,13 @@ mod place {
             let calls = it.world.fakes.kept.calls();
             assert_eq!(calls.len(), 1);
             assert_eq!(calls[0].given, json!({ "installation": "lib/cache" }));
-            assert_eq!(it.world.fakes.credentials.reads().len(), 1);
+            let reads = it.world.fakes.credentials.reads();
+            assert_eq!(reads.len(), 1);
+            let place = Place {
+                address: ADDRESS.into(),
+                sign_in: vec!["access_token".into()],
+            };
+            assert_eq!(reads[0].place, Some(place));
         }
     }
 
@@ -1631,11 +1636,33 @@ mod place {
         assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
     }
 
+    // Requirement: A GitHub release's credential in a job is the job's own
+    // token
+
     #[test]
-    fn a_release_in_a_job_takes_the_jobs_own_token() {
-        let it = on("github_release", by_github(), &["GITHUB_TOKEN"]);
-        assert!(applied(&it.world).unwrap().applied);
+    fn a_release_in_a_job_takes_the_jobs_own_token_and_reports_no_credential() {
+        let it = with_no_store("github_release", by_github(), &["GITHUB_TOKEN"]);
+        let applied = applied(&it.world).unwrap();
+        assert!(applied.applied && applied.report.is_ok(), "{applied:?}");
+        assert_eq!(asked(&it.world.fakes.policy, PolicyOp::Secrets), 0);
         assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+        let reads = it.world.fakes.credentials.reads();
+        assert_eq!(reads.len(), 1, "{reads:?}");
+        assert_eq!(reads[0].place, None);
+        let body = &signed(&it.world)[0]["body"];
+        assert!(body.get("credentials").is_none(), "{body}");
+    }
+
+    #[test]
+    fn a_job_that_holds_no_token_applies_nothing() {
+        let it = with_no_store("github_release", by_github(), &["GITHUB_TOKEN"]);
+        it.target.credentials(&cache(), ["ANOTHER"]);
+        let Err(SeamError::Unreadable(u)) = applied(&it.world) else {
+            panic!("it was not unreadable")
+        };
+        assert!(u.what.contains("ANOTHER"), "{u:?}");
+        assert_eq!(ops(&it.target), [TargetOp::Desired, TargetOp::Credentials]);
+        assert!(signed(&it.world).is_empty());
     }
 
     #[test]
@@ -1644,12 +1671,35 @@ mod place {
         assert!(said(stopped(&it)).contains("this machine keeps none"));
     }
 
+    // Requirement: An apply that reads a key needs `[secrets]`
+
     #[test]
-    fn a_policy_that_names_no_store_leaves_nothing_to_check() {
-        let it = with_no_store("fake", by_a_kind(), &["CACHIX"]);
-        assert!(applied(&it.world).unwrap().applied);
-        assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+    fn a_policy_that_names_no_store_is_refused_naming_the_table_and_the_setup() {
+        for applied_by in [by_a_kind(), by_github(), None] {
+            let it = with_no_store("fake", applied_by, &["CACHIX"]);
+            let said = said(stopped(&it));
+            for named in ["lib/cache", "[secrets]", "store", "sign_in", "timber init"] {
+                assert!(said.contains(named), "{said} does not name {named}");
+            }
+            assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+        }
     }
+
+    #[test]
+    fn a_policy_that_names_no_store_applies_a_target_of_no_credential() {
+        let it = with_no_store("fake", by_a_kind(), &[]);
+        assert!(applied(&it.world).unwrap().applied);
+        assert!(it.world.fakes.credentials.reads().is_empty());
+    }
+}
+
+/// The policy's store in the tests of an apply that reads a key.
+const STORE: &str = "vault://b.acme.dev/{installation}";
+
+/// `world`'s policy names [`STORE`], opened by one sign-in.
+fn names_store(world: &World) {
+    let secrets = Secrets::new(STORE, vec!["access_token".into()]).unwrap();
+    world.fakes.policy.names_secrets(secrets);
 }
 
 // Requirement: Apply reads every credential before the target's tool starts
@@ -1662,6 +1712,17 @@ fn credential(name: &str) -> (String, String) {
             .as_str()
             .replace("sha256:", "hmac-sha256:"),
     )
+}
+
+/// [`credentialed`], in a policy that names a store whose address the setup
+/// kept for `cache`.
+fn keyed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
+    names_store(world);
+    world
+        .fakes
+        .kept
+        .keep("lib/cache", "vault://b.acme.dev/lib-cache");
+    credentialed(world, target, names, held);
 }
 
 /// `target` names `names` for `cache`, and `world`'s store holds each of
@@ -1679,7 +1740,7 @@ fn credentialed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str
 fn apply_credentials_the_second_of_two_unreadable_asks_the_target_nothing_after() {
     let Applying { world, target, .. } = applying();
     let names = ["AWS_STAGING", "CF_PRODUCTION"];
-    credentialed(&world, &target, &names, &["AWS_STAGING"]);
+    keyed(&world, &target, &names, &["AWS_STAGING"]);
     let answer = applied(&world);
     let Err(SeamError::Unreadable(u)) = &answer else {
         panic!("answered {answer:?}, not unreadable")
@@ -1694,7 +1755,7 @@ fn apply_credentials_the_second_of_two_unreadable_asks_the_target_nothing_after(
 #[test]
 fn apply_credentials_are_not_read_for_a_head_that_does_not_count() {
     let Applying { world, target, .. } = applying();
-    credentialed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
+    keyed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
     world
         .fakes
         .policy
@@ -1722,7 +1783,7 @@ fn apply_credentials_of_a_target_that_names_none_read_no_store() {
 fn apply_credentials_are_read_once_and_handed_to_every_operation() {
     let Applying { world, target, .. } = applying();
     let names = ["AWS_STAGING", "CF_PRODUCTION"];
-    credentialed(&world, &target, &names, &names);
+    keyed(&world, &target, &names, &names);
     assert!(applied(&world).unwrap().applied);
     let reads = world.fakes.credentials.reads();
     assert_eq!(reads.len(), 1, "{reads:?}");
@@ -1750,7 +1811,7 @@ fn report_credentials_names_the_fingerprint_and_no_value() {
         second,
         ..
     } = applying();
-    credentialed(
+    keyed(
         &world,
         &target,
         &["CLOUDFLARE_SITES"],
@@ -1789,7 +1850,7 @@ fn report_credentials_absent_from_a_report_of_before_leave_it_counted() {
     let Applying { world, target, .. } = applying();
     let before = applied(&world).unwrap().report.unwrap();
     assert_eq!(signed(&world).len(), 1);
-    credentialed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
+    keyed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
     let again = applied(&world).unwrap();
     assert!(!again.applied, "{again:?}");
     assert_eq!(
