@@ -41,7 +41,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use timber_core::History;
 use timber_seams::{
-    NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source,
+    NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source, TreeMerge,
 };
 
 pub mod bindings;
@@ -50,6 +50,7 @@ pub mod commands;
 pub mod credentials;
 pub mod profiles;
 pub mod render;
+mod visibility;
 
 #[cfg(test)]
 mod wrong;
@@ -224,13 +225,17 @@ pub struct Binding {
     /// the git command, as [`bindings::bind`] binds it
     /// (timber-keeps-no-credential).
     pub shared: Arc<dyn SharedHistory>,
+    /// How a history merges two of its revisions: with the git command,
+    /// as [`bindings::bind`] binds it
+    /// (each-version-carries-the-path-of-what-caused-it).
+    pub merges: Arc<dyn TreeMerge>,
 }
 
 impl Binding {
-    /// The history of the repository at `at`, its remotes reached as this
-    /// binding reaches them.
+    /// The history of the repository at `at`, its remotes reached and its
+    /// revisions merged as this binding does.
     pub fn history(&self, at: &Path) -> SeamResult<History> {
-        History::reaching(at, self.shared.clone())
+        History::reaching(at, self.shared.clone(), self.merges.clone())
     }
 }
 

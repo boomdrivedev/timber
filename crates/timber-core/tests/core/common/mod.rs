@@ -14,8 +14,8 @@ use git2::{IndexAddOption, Oid, Repository, RepositoryInitOptions, Signature};
 
 use tempfile::TempDir;
 use timber_core::{History, Landed};
-use timber_fakes::{FakeLanding, FakeSharedHistory};
-use timber_seams::{Branch, Revision};
+use timber_fakes::{FakeLanding, FakeSharedHistory, FakeTreeMerge};
+use timber_seams::{Branch, Revision, TreeMerge};
 
 /// A directory holding the repositories of one test.
 pub struct Fixture {
@@ -203,6 +203,70 @@ impl Repo {
         Revision::new(made.to_string())
     }
 
+    /// The id of `onto`'s tree with each of `files` written over it.
+    fn written(&self, onto: Oid, files: &[(&str, &str)]) -> String {
+        let repo = self.open();
+        let mut index = git2::Index::new().unwrap();
+        index.read_tree(&repo.find_tree(onto).unwrap()).unwrap();
+        for (file, contents) in files {
+            let id = repo.blob(contents.as_bytes()).unwrap();
+            let zero = git2::IndexTime::new(0, 0);
+            let entry = git2::IndexEntry {
+                ctime: zero,
+                mtime: zero,
+                dev: 0,
+                ino: 0,
+                mode: 0o100644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id,
+                flags: 0,
+                flags_extended: 0,
+                path: file.as_bytes().to_vec(),
+            };
+            index.add(&entry).unwrap();
+        }
+        index.write_tree_to(&repo).unwrap().to_string()
+    }
+
+    /// The id of HEAD's tree with each of `files` written over it, held
+    /// and committed nowhere, so a message can name it.
+    pub fn tree_with(&self, files: &[(&str, &str)]) -> String {
+        let head = self.open().head().unwrap().peel_to_tree().unwrap().id();
+        self.written(head, files)
+    }
+
+    /// The id of the tree git merges HEAD and `other` to, with each of
+    /// `files` written over it.
+    pub fn tree_merging(&self, other: &Revision, files: &[(&str, &str)]) -> String {
+        let merged = FakeTreeMerge::default()
+            .merged(&self.path, &self.head(), other)
+            .unwrap();
+        self.written(Oid::from_str(&merged.tree).unwrap(), files)
+    }
+
+    /// `tree` committed with `message` on HEAD, and on `other` after it
+    /// where one is given, and checked out, as `git commit-tree` and a
+    /// move of the branch do; its revision.
+    pub fn commit_tree(&self, message: &str, tree: &str, other: Option<&Revision>) -> Revision {
+        let repo = self.open();
+        let tree = repo.find_tree(Oid::from_str(tree).unwrap()).unwrap();
+        let mut parents = vec![repo.head().unwrap().peel_to_commit().unwrap()];
+        parents.extend(other.map(|other| {
+            repo.find_commit(Oid::from_str(other.as_str()).unwrap())
+                .unwrap()
+        }));
+        let parents: Vec<&git2::Commit> = parents.iter().collect();
+        let sig = author();
+        let made = repo
+            .commit(Some("HEAD"), &sig, &sig, &cleaned(message), &tree, &parents)
+            .unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        Revision::new(made.to_string())
+    }
+
     /// A commit with `message` changing one file under each of `paths`.
     pub fn touch(&self, message: &str, paths: &[&str]) -> Revision {
         let files: Vec<(String, String)> = paths
@@ -269,10 +333,15 @@ impl Repo {
         timber_seams::utc(seconds)[..10].to_string()
     }
 
-    /// The repository's history, its shared history reached in the
-    /// test's own process.
+    /// The repository's history, its shared history reached and its
+    /// merges made in the test's own process.
     pub fn history(&self) -> History {
-        History::reaching(&self.path, std::sync::Arc::new(FakeSharedHistory)).unwrap()
+        History::reaching(
+            &self.path,
+            std::sync::Arc::new(FakeSharedHistory),
+            std::sync::Arc::new(FakeTreeMerge::default()),
+        )
+        .unwrap()
     }
 
     /// The branch `name` checked out, its tree written over the working

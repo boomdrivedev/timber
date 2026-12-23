@@ -156,7 +156,12 @@ impl World {
     }
 
     fn history(&self) -> History {
-        History::reaching(&self.repo, std::sync::Arc::new(FakeSharedHistory)).unwrap()
+        History::reaching(
+            &self.repo,
+            std::sync::Arc::new(FakeSharedHistory),
+            std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
+        )
+        .unwrap()
     }
 
     /// A commit with `message` writing each file, by the fixed author;
@@ -184,6 +189,7 @@ impl World {
             trust: vec![],
             upstreams: Default::default(),
             shared: std::sync::Arc::new(FakeSharedHistory),
+            merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
     }
 
