@@ -64,6 +64,30 @@ fn quoted(text: &str) -> String {
     toml::Value::from(text).to_string()
 }
 
+/// `value`, settings the suite declares, as TOML writes it. A number is
+/// read by its value: a dependency turns on serde_json's
+/// `arbitrary_precision`, under which a number serializes into TOML as a
+/// table of serde_json's own.
+fn toml_of(value: &serde_json::Value) -> toml::Value {
+    use serde_json::Value;
+    match value {
+        Value::Null => panic!("TOML writes no null"),
+        Value::Bool(value) => (*value).into(),
+        Value::Number(number) => match number.as_i64() {
+            Some(whole) => whole.into(),
+            None => number.as_f64().expect("a number TOML holds").into(),
+        },
+        Value::String(text) => text.as_str().into(),
+        Value::Array(items) => toml::Value::Array(items.iter().map(toml_of).collect()),
+        Value::Object(fields) => toml::Value::Table(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), toml_of(value)))
+                .collect(),
+        ),
+    }
+}
+
 fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
     let items: Vec<String> = items.into_iter().map(quoted).collect();
     format!("[{}]", items.join(", "))
@@ -282,8 +306,7 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
             }
         }
         if let Some(target) = &installation.target {
-            let settings = toml::Value::try_from(&target.settings)
-                .expect("the settings the suite declares are TOML's");
+            let settings = toml_of(&target.settings);
             text.push_str(&format!("target.{} = {settings}\n", target.profile));
         }
         if let Some(applied_by) = &installation.applied_by {
