@@ -818,6 +818,7 @@ fn srv_behind(world: &World) -> Revision {
         runs: runs.clone(),
         converged_at: "2026-11-05T09:00:00Z".into(),
         at: MOMENT,
+        credentials: Default::default(),
     };
     let signer = FakeSigner::new();
     signer.hold(&deployer);

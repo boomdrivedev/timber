@@ -1552,6 +1552,7 @@ fn reported_converged(
         runs: index.clone(),
         converged_at: converged_at.into(),
         at,
+        credentials: Default::default(),
     };
     let envelope = attach_claim(
         world,
@@ -1593,6 +1594,7 @@ fn a_report_of_before_counts_in_status() {
         runs: index.clone(),
         converged_at: "2026-10-31T09:00:00Z".into(),
         at: AT,
+        credentials: Default::default(),
     };
     let mut body = serde_json::to_value(&report).unwrap();
     let srv = body

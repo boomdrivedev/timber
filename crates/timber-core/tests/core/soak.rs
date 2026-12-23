@@ -86,6 +86,7 @@ fn reported_as(fakes: &Fakes, version: &str, at: u64, converged_at: String, by: 
         runs: index(version),
         converged_at,
         at,
+        credentials: Default::default(),
     };
     let signer = FakeSigner::new();
     let id = SignerId::new(by);

@@ -324,6 +324,7 @@ pub(crate) fn report(
         runs: index.clone(),
         converged_at: "2025-12-31T00:00:00Z".into(),
         at,
+        credentials: Default::default(),
     };
     // The revision the index names, as an apply's report names it.
     let revision = if version == "0.1.0" {
@@ -2225,6 +2226,7 @@ mod on_requirements {
             runs: version.index.clone(),
             converged_at: timber_seams::utc(converged),
             at: converged - 300,
+            credentials: Default::default(),
         };
         let envelope = deployer
             .sign(

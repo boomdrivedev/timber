@@ -2768,7 +2768,7 @@ fn timbers_own_policy_reads() {
             serde_json::json!({
                 "folder": "site",
                 "archive": "timber-site.tar.gz",
-                "credentials": { "CLOUDFLARE_API_TOKEN": "cloudflare-sites" },
+                "credentials": { "CLOUDFLARE_API_TOKEN": "CLOUDFLARE_SITES" },
             }),
         )),
     );
@@ -2782,7 +2782,7 @@ fn timbers_own_policy_reads() {
         &[],
         Some((
             "github_release",
-            serde_json::json!({ "credential": "timber-releases", "assets": archives }),
+            serde_json::json!({ "credential": "TIMBER_RELEASES", "assets": archives }),
         )),
     );
     github.applied_by = Some(AppliedBy::Ci("github-actions".into()));

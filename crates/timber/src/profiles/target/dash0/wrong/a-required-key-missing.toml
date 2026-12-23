@@ -1,4 +1,4 @@
 # No dataset.
 api = "https://api.us-east-1.aws.dash0.com"
-credential = "dash0-dashboards"
+credential = "DASH0_DASHBOARDS"
 dashboards = ["dashboards"]
