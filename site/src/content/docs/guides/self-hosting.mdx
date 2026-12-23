@@ -65,14 +65,16 @@ The operator's bindings for a host are one file,
 `~/.config/timber/config.toml`, or under `$XDG_CONFIG_HOME` where it
 is set, beside sluice's own `config.toml` and in the same form, readable
 with any file reader (118). A host needs none: the file is for pointing
-a host at a registry or a key service. It names the store, the landing,
-the signer and the credentials a target's tool reads, and nothing the
-repository binds (92). It names no store of
+a host at a registry or a key service. It names the store, the landing
+and the signer, and nothing the repository binds (92). It names no store of
 timber's own records: those are timber's store for the command's drive
 (see [timber's store](/guides/integrations/ledgers/)), and a
 `[ledger]` table, which once named a git ref or the store's claims, is
 gone and is unreadable, naming it. It names no gate either: a `[gate]`
-table is unreadable, naming it, since no gate accepts a version:
+table is unreadable, naming it, since no gate accepts a version. And it
+names no credential: a `[credentials]` table is unreadable, naming
+SecretSpec, through which an apply gets each one from
+[its installation's own store](#each-installations-credentials):
 
 ```toml
 [store]
@@ -95,9 +97,6 @@ key = "~/.config/timber/signing"
 # [sigstore]                      # another Sigstore instance, C.9; with none, the public-good one
 # root = "~/.config/timber/sigstore/trusted_root.json"
 # signing = "~/.config/timber/sigstore/signing_config.json"
-
-[credentials]                     # each a file holding only that credential, 118
-dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
 
 [cache.npm]                       # the pull-through cache's npm upstream: an npm registry
 upstream = "https://registry.npmjs.org"
@@ -135,8 +134,6 @@ to the given ones (118):
   signing as the host's short name, which that public half fixes (C.8;
   see [signers](/guides/integrations/signers/)). Every other
   command signs nothing, `timber promote` among them.
-- **The credentials**: none, so an installation whose target names a
-  credential is unreadable, naming it and the file.
 - **The upstreams**: none. An ecosystem the file names no
   `[cache.<ecosystem>]` for is fetched from nowhere: sync and the
   serving process read a public package of it from the registry where
@@ -253,22 +250,85 @@ the repository's own refs. An empty file is no file.
   `timber promote --signed`. No ref under
   `refs/timber/ledger/`, which held a chain before the store did, is
   read or written.
-- `[credentials]` names each credential a target's own tool reads, by
-  the name an installation's target table gives it, as the path of a file
-  holding only that credential, absolute or beginning `~/` (118). The
-  file never holds a credential, and the binding never opens the file a
-  path names: it hands the path to the target, which hands it to its
-  tool, as the [Dash0 target](/guides/integrations/targets/#dash0s-dashboards)
-  hands Dash0's CLI its token, or, where its tool takes a credential
-  only in a variable, reads it when it runs and hands it to that tool's
-  runs alone, as the [GitHub release target](/guides/integrations/targets/#a-github-release)
-  hands `gh` its token (64). A value that is no string, or a path
-  of neither form, is unreadable naming the file and `[credentials]
-  <name>`, never the value, and binds nothing in its place.
+- `[credentials]` binds nothing, and a file that holds one is unreadable,
+  saying so, for every command, since a file that seemed to work would
+  apply with no credential. Keep each credential in the store of the
+  installation that uses it, under the SecretSpec name its target gives,
+  as [each installation's credentials](#each-installations-credentials)
+  says, and remove the table and the files it named.
 - The build and the projections are the repository's to bind, not the
   host's: moon is the build, and the policy file names each output's task
   and the projection that packs it. A `[build]` or `[projections]` table
   is refused, naming it.
+
+### Each installation's credentials
+
+An installation's target names each credential it takes by a SecretSpec
+name, such as `CLOUDFLARE_SITES`, and `timber apply` reads it through
+[SecretSpec](https://secretspec.dev), which timber carries, from the one
+store of that installation: a vault, or whatever else SecretSpec reads.
+No other installation's store is read, and no default provider stands in
+for one that is not named.
+
+**On a host**, the store is an entry of SecretSpec's own file,
+`~/.config/secretspec/config.toml`, or under `$XDG_CONFIG_HOME` where it
+is set, named `<component>-<installation>`; the component of a
+repository that declares none is `repository`:
+
+```toml
+[defaults.providers]
+site-live = "onepassword+token://boomdrive-site-live"
+dashboards-production = "dotenv:///home/alice/.config/timber/dashboards-production.env"
+```
+
+A store that a token opens is read with that token alone, never with a
+person's own sign-in or a token in the shell's variables. timber reads
+the token from weir's store, this machine's keychain or, on Linux, its
+encrypted credentials. timber has no command yet that keeps a token
+there, so until it has one, name a store on a host that no token opens,
+such as a `dotenv://` file that you alone may read, or one that signs in
+as the machine does.
+
+**In a GitHub Actions job**, the store is the one the job's variable
+`SECRETSPEC_PROVIDER` names, and its token is in the store's own
+variable. The workflow `timber init actions` writes sets both from
+GitHub's settings of the installation, for 1Password. SecretSpec's own
+file is not read there.
+
+| store | its token's variable |
+|---|---|
+| `onepassword://`, `onepassword+token://` | `OP_SERVICE_ACCOUNT_TOKEN` |
+| `bws://` | `BWS_ACCESS_TOKEN` |
+| `bw://` | `BW_SESSION` |
+| `doppler://` | `DOPPLER_TOKEN` |
+| `infisical://` | `INFISICAL_TOKEN` |
+| `vault://` | `VAULT_TOKEN` |
+| `openbao://` | `BAO_TOKEN` |
+| `cloudflare://` | `CLOUDFLARE_API_TOKEN` |
+| `scaleway://` | `SCW_SECRET_KEY` |
+| `kdbx://` | `SECRETSPEC_KDBX_PASSWORD` |
+| `age://` | `AGE_IDENTITY` |
+| `fly://` | `FLY_ACCESS_TOKEN` |
+| `dashlane://` | `DASHLANE_SERVICE_DEVICE_KEYS` |
+| `keeper://` | `KSM_CONFIG` {/* boom: allow keeper */} |
+
+A store of another kind, such as `dotenv://`, `env://` or `awssm://`,
+takes no token from timber: it signs in as the machine does, or needs no
+sign-in. `keyring://` is not in timber.
+
+SecretSpec addresses each credential by the project `timber`, the
+profile `default` and its name. In 1Password that is an item titled
+`secretspec/timber/default/<NAME>`, its value in the field `value`; in a
+`dotenv://` file, a line `<NAME>=<value>`. Beside them the store holds
+`TIMBER_FINGERPRINT_KEY`, the key of the fingerprints in timber's
+reports. SecretSpec makes it at the first apply where the store takes a
+write. A vault whose token only reads needs it put there first, as 64
+random hexadecimal digits.
+
+An apply that finds no store, no token, no credential or no key is
+unreadable, naming which one and where timber looked, and changes
+nothing. SecretSpec's audit log keeps each read, with the reason
+`timber apply <component>/<installation>` and no value.
 
 ### A registry's repositories
 
@@ -458,7 +518,6 @@ services.timber = {
     signing.kms = "arn:aws:kms:us-east-1:123456789012:key/<key id>";
     # or, for main's CI job: signing = { signer = "main"; workflow = "github-actions"; };
     # and, for another Sigstore instance, sigstore.root and sigstore.signing.
-    credentials.dash0 = "/run/secrets/dash0-token";
   };
 };
 ```
@@ -467,24 +526,25 @@ services.timber = {
   named as the file names it, `store.layout`, `landing.branch.remote`,
   `signing.key`, `signing.workflow`, `sigstore.root`, `trust.<signer>.ssh`,
   and the module renders the file
-  from them. The module declares no `ledger` and no `gate`: a `ledger`
-  set fails evaluation, naming it, since each chain is kept in timber's
-  store for the drive, and a `gate` set fails naming it, since main's CI
-  job runs `timber follow`. A
+  from them. The module declares no `ledger`, `gate` or `credentials`: a
+  `ledger` set fails evaluation, naming it, since each chain is kept in
+  timber's store for the drive; a `gate` set fails naming it, since
+  main's CI job runs `timber follow`; and a `credentials` set fails
+  naming it, since each credential comes through SecretSpec from its
+  installation's own store. A
   table or key left unset is left out of the file, so the given binding
   holds, as above (118). A table set empty, `landing.branch = { }`, is
   written, since it binds its profile. A key the module does not
   declare is written as given, for timber to judge at its read: the
   module holds none of timber's rules, which refuse a table naming two
   profiles, or `kms` beside `signer`, as for a hand-written file.
-- **A key and a credential are named by their paths.** The file is in
-  the Nix store, which every user reads, so `signing.key` and each
-  credential name a file on the host, absolute or under `~/`, put there
-  by hand or by the host's handling of secrets and readable by the user
-  who runs timber alone. One under the store directory, one that is no
-  path, such as a key's or a token's own text, or one given as a Nix
-  path fails evaluation, naming the option. The module reads and copies
-  neither (64).
+- **A key is named by its path.** The file is in the Nix store, which
+  every user reads, so `signing.key` names a file on the host, absolute
+  or under `~/`, put there by hand or by the host's handling of secrets
+  and readable by the user who runs timber alone. One under the store
+  directory, one that is no path, such as a key's own text, or one given
+  as a Nix path fails evaluation, naming the option. The module reads
+  and copies none (64).
 - **The file is linked for the user who runs timber.** The activation
   links `~/.config/timber/config.toml` to the rendered file: on
   nix-darwin for the system's primary user, and on NixOS for
@@ -1499,21 +1559,22 @@ policy at `main`'s landed head, so the repository lands its policy
 first, then runs the command in its checkout and commits the file it
 writes; `--branch` names another governed branch. The file is one job
 whose one step is timber's action, and no other step. The same policy
-writes the same bytes, naming no revision, host, drive, installation or
-credential. For a policy declaring the one component `flake`, the
+writes the same bytes, naming no revision, host, drive or installation,
+and no credential but a GitHub release's. For a policy declaring the one component `flake`, the
 channel pattern `alpha/*` moved by each `bolt/*`, and the installation
 `cache-darwin` applied by `ci = "github-actions"`, whose Nix cache table
-names `credentials = { CACHIX_AUTH_TOKEN = "cachix-boomdrive" }`:
+names `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`:
 
 export const timberWorkflow = [
   "# Written by `timber init actions` from the policy at main's landed head:",
   "# a push of main or of a branch that a channel pattern names, the",
   "# deletion of such a branch, and the cloud's dispatch each run this one",
   "# job, whose one step is timber's action",
-  "# (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads",
-  "# each credential from the secret TIMBER_CREDENTIALS that GitHub gives",
-  "# the dispatch's installation, as `timber init actions` names them, and",
-  "# `timber init actions --force` writes this file again.",
+  "# (every-merge-and-each-deploy-runs-one-timber-workflow). The job",
+  "# names the store of the credentials of the dispatch's installation, and",
+  "# the token that opens it, as GitHub gives them to that installation",
+  "# (timber-gets-each-credential-through-secretspec); `timber init actions`",
+  "# names what each store holds, and with --force writes this file again.",
   "name: timber",
   "on:",
   "  push:",
@@ -1546,11 +1607,13 @@ export const timberWorkflow = [
   "      deployments: write",
   "      id-token: write",
   "      packages: write",
+  "    env:",
+  "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
+  "      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}",
   "    steps:",
   "      - uses: boomdrivedev/timber-action@v1",
   "        with:",
   "          drive: ${{ vars.TIMBER_DRIVE }}",
-  "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}",
 ].join('\n');
 
 <Code code={timberWorkflow} lang="yaml" title=".github/workflows/timber.yml" />
@@ -1596,8 +1659,10 @@ which ends cancelled.
 the step hands the action. The step names no registry: the job learns
 its registry when it signs in.
 
-**Each installation's credentials.** The step reads every credential
-from the one secret `TIMBER_CREDENTIALS`, and the file names none.
+**Each installation's store.** The job holds no credential of an
+installation's. It names the store that holds them and the token that
+opens it, and the apply reads each one from there (see
+[each installation's credentials](#each-installations-credentials)).
 `timber init actions` names each installation applied by
 `ci = "github-actions"`, with each credential its target's table names,
 and prints no value:
@@ -1605,30 +1670,39 @@ and prints no value:
 ```console
 $ timber init actions
 wrote .github/workflows/timber.yml: from the policy at main's landed head, 3f2a9c1…
-  cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive
+  cache-darwin: its store, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE
 ```
 
-For each installation it names, timber's setup makes a GitHub {/* boom: allow environment */}
-environment of the installation's name, and copies each credential the {/* boom: allow environment */}
-command names for it into that set's one secret, `TIMBER_CREDENTIALS`,
-a line `<name>=<value>` each. The step takes that secret as its one
-`credentials` input, and the file holds no line for any one credential
-but a GitHub release's. A `github_release` target releases in the
-repository's own GitHub, which the job's own token reaches with its
-`contents: write`, so its credential is no secret: the step gives it as
-a line `<name>=${{ github.token }}` after the secret's, and the command
-says so:
+For each installation it names, GitHub's settings of the repository hold
+an environment of the installation's name, with two settings: {/* boom: allow environment */}
+
+- the variable `SECRETSPEC_PROVIDER`, the store's address, such as
+  `onepassword+token://boomdrive-flake-cache-darwin`;
+- the secret `OP_SERVICE_ACCOUNT_TOKEN`, a token that reads that one
+  vault, which holds `CACHIX_BOOMDRIVE` and `TIMBER_FINGERPRINT_KEY`.
+
+timber takes the token out of the job's variables before it runs any
+program, so only SecretSpec's read sees it. The workflow passes
+1Password's token alone; a store of another kind that a token opens
+needs a line of its own, which `timber init actions` does not write.
+
+A `github_release` target releases in the repository's own GitHub, which
+the job's own token reaches with its `contents: write`, so it needs no
+vault. The job sets the credential the table names to that token, a line
+`<NAME>: ${{ github.token }}` after the store's two, and the
+installation's one setting is `SECRETSPEC_PROVIDER` `env://`, the job's
+own variables. The command says so:
 
 ```console
-  github: its TIMBER_CREDENTIALS holds no line, and timber-releases is the job's own token
+  github: TIMBER_RELEASES is the job's own token, and its SECRETSPEC_PROVIDER is env://
 ```
 
-Keep no repository's or organization's secret named
-`TIMBER_CREDENTIALS`: a push's job, which names no installation, would
-read it. An installation whose secret is not set, or lacks a line for a
-credential, has no value for that credential when its apply runs. GitHub keeps one set of secrets of a name in a repository, so
-two installations applied in CI of one name, of two components, are
-refused, naming each, and the file is not written.
+Keep no variable `SECRETSPEC_PROVIDER` and no secret
+`OP_SERVICE_ACCOUNT_TOKEN` of the whole repository or organization: an
+installation with no setting of its own would read that store in place
+of answering that it has none. GitHub keeps one set of secrets of a name
+in a repository, so two installations applied in CI of one name, of two
+components, are refused, naming each, and the file is not written.
 
 **Running it again.** A second run leaves a file as timber writes it and
 says so. A file that differs is left, naming its first line that

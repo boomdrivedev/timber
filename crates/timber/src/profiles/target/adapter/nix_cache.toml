@@ -77,7 +77,7 @@ if [ -n "$cachix" ]; then
       ;;
   esac
   if [ -z "$token" ]; then
-    refuse "cachix is $cachix, and $named maps no CACHIX_AUTH_TOKEN in credentials: Cachix needs the host's credential holding a token that may push to the cache"
+    refuse "cachix is $cachix, and $named maps no CACHIX_AUTH_TOKEN in credentials: Cachix needs the installation's credential holding a token that may push to the cache"
   fi
 fi
 case $build in

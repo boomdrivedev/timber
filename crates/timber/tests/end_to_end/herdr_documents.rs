@@ -453,6 +453,7 @@ fn reported(
         runs: to.index.clone(),
         converged_at: "2026-10-26T07:34:00Z".into(),
         at: REPORTED,
+        credentials: Default::default(),
     };
     let deployer = SignerId::new("deployer");
     let envelope = HostKey::new(deployer.clone(), key)

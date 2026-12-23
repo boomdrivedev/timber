@@ -12,19 +12,20 @@
 //! each-bolt-moves-an-alpha-channel-of-its-own): the step names that
 //! commit by its full hash while timber's release is stuck, and `v1`
 //! where the policy names none
-//! (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The step reads every
-//! credential from the one secret `TIMBER_CREDENTIALS` that GitHub gives
-//! the dispatch's installation, so the file names no credential, no
-//! installation and no value; it names no registry, since a job learns
+//! (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The job's
+//! variables name the store of the dispatch's installation and the token
+//! that opens it, as GitHub gives them to that installation, and each
+//! credential of a GitHub release as the job's own token, so the file
+//! names no other credential, no installation and no value; it names no registry, since a job learns
 //! its registry when it signs in
 //! (timber-binds-the-registry-of-the-checkouts-drive), and no revision,
 //! host, drive or timber version, so the same policy writes the same
 //! bytes.
 //!
 //! The answer names, beside the text, each installation applied in CI
-//! with the credentials its target names, each a line `<name>=<value>` of
-//! that installation's `TIMBER_CREDENTIALS`: asked of its target, which
-//! reads its own settings and opens no credential
+//! with the credentials its target names, which that installation's own
+//! store holds (timber-gets-each-credential-through-secretspec): asked of
+//! its target, which reads its own settings and no credential
 //! (timber-keeps-no-credential). It asks the landing, the policy and the
 //! targets, and writes nothing: the command writes the file the answer
 //! carries, and every surface renders this one answer
@@ -68,11 +69,9 @@ pub struct ActionsAsk {
 
 /// One installation whose apply runs in `github-actions`, of its
 /// component where it is one's, and the credentials its target names,
-/// each once in order by name: in `credentials`, each a line
-/// `<name>=<value>` of the secret `TIMBER_CREDENTIALS` in the GitHub set
-/// of secrets named for it; in `job_token`, each that the step gives as
-/// the job's own token, a `github_release` target's; none where it names
-/// no target.
+/// each once in order by name: in `credentials`, each that its own store
+/// holds; in `job_token`, each that the job gives as its own token, a
+/// `github_release` target's; none where it names no target.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkflowInstallation {
     pub component: Option<ComponentName>,
@@ -86,7 +85,7 @@ pub struct WorkflowInstallation {
 /// once in order by prefix; the commit of timber's action the policy
 /// names, none where it names none; each installation applied in CI, by
 /// component and then name, with the credentials its
-/// `TIMBER_CREDENTIALS` holds a line for; and `text`, the file's bytes,
+/// store holds; and `text`, the file's bytes,
 /// made from the branch, the patterns, the commit and the credentials
 /// that are the job's token alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,11 +285,11 @@ fn branch_entry(branch: &Branch) -> String {
 /// workflow; and the one job, its condition on a deletion where a pattern
 /// is declared, its machine, the set of secrets named for the dispatch's
 /// installation with no deployment of its own, its concurrency, its four
-/// permissions, and its one step, timber's action, at the commit `action`
-/// names where it names one and at `v1` otherwise, reading the drive
-/// from the repository's variable and every credential from the one
-/// secret, and each of `job_token` from the job's own token, a line
-/// after the secret's. Where `action` names a commit, and where
+/// permissions, its variables, the store of the dispatch's installation
+/// and its token, then each of `job_token` as the job's own token; and its
+/// one step, timber's action, at the commit `action` names where it names
+/// one and at `v1` otherwise, reading the drive from the repository's
+/// variable. Where `action` names a commit, and where
 /// `job_token` names a credential, the header says so.
 fn text(
     branch: &Branch,
@@ -308,10 +307,11 @@ fn text(
     ));
     line("# deletion of such a branch, and the cloud's dispatch each run this one");
     line("# job, whose one step is timber's action");
-    line("# (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads");
-    line("# each credential from the secret TIMBER_CREDENTIALS that GitHub gives");
-    line("# the dispatch's installation, as `timber init actions` names them, and");
-    line("# `timber init actions --force` writes this file again.");
+    line("# (every-merge-and-each-deploy-runs-one-timber-workflow). The job");
+    line("# names the store of the credentials of the dispatch's installation, and");
+    line("# the token that opens it, as GitHub gives them to that installation");
+    line("# (timber-gets-each-credential-through-secretspec); `timber init actions`");
+    line("# names what each store holds, and with --force writes this file again.");
     if action.is_some() {
         line("# timber's release is stuck, so the step names timber's action at the");
         line("# commit the policy's [workflow] action names, by its full hash, in");
@@ -379,6 +379,12 @@ fn text(
     line("      deployments: write");
     line("      id-token: write");
     line("      packages: write");
+    line("    env:");
+    line("      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}");
+    line("      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}");
+    for name in job_token {
+        line(&format!("      {name}: ${{{{ github.token }}}}"));
+    }
     line("    steps:");
     match action {
         Some(commit) => line(&format!("      - uses: {ACTION_REPOSITORY}@{commit}")),
@@ -386,15 +392,6 @@ fn text(
     }
     line("        with:");
     line("          drive: ${{ vars.TIMBER_DRIVE }}");
-    if job_token.is_empty() {
-        line("          credentials: ${{ secrets.TIMBER_CREDENTIALS }}");
-    } else {
-        line("          credentials: |");
-        line("            ${{ secrets.TIMBER_CREDENTIALS }}");
-        for name in job_token {
-            line(&format!("            {name}=${{{{ github.token }}}}"));
-        }
-    }
     let mut text = lines.join("\n");
     text.push('\n');
     text

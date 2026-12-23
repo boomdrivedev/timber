@@ -84,7 +84,6 @@ jobs:
       - uses: boomdrivedev/timber-action@v1
         with:
           drive: ${{ vars.TIMBER_DRIVE }}
-          credentials: ${{ secrets.TIMBER_CREDENTIALS }}
 ";
 
     fn read_text(had: &str) -> Reading {
@@ -130,7 +129,7 @@ jobs:
         assert_eq!(
             differs(read_text(&had)),
             Differs {
-                line: 12,
+                line: 11,
                 had: Some("      - run: echo after".into()),
                 wants: None,
             }
@@ -139,19 +138,19 @@ jobs:
 
     #[test]
     fn reading_a_file_shorter_than_timbers() {
-        let last = "          credentials: ${{ secrets.TIMBER_CREDENTIALS }}";
+        let last = "          drive: ${{ vars.TIMBER_DRIVE }}";
         let had = WRITTEN.replace(&format!("{last}\n"), "");
         let at = differs(read_text(&had));
         assert_eq!(
             at,
             Differs {
-                line: 11,
+                line: 10,
                 had: None,
                 wants: Some(last.into()),
             }
         );
         assert!(
-            at.to_string().starts_with("line 11 holds nothing, where"),
+            at.to_string().starts_with("line 10 holds nothing, where"),
             "{at}"
         );
     }

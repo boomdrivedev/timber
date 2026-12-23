@@ -13,10 +13,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde::Deserialize;
-use timber_seams::{SeamError, SeamResult, Source};
+use timber_seams::{CredentialName, SeamError, SeamResult, Source};
 
 use super::cli::{At, Backend, Document};
 use super::marker::{Held, Marker, Record};
+use crate::credentials::file;
 
 /// When Dash0 says each marker it writes was last written.
 pub(super) const CLOCK: &str = "2026-11-14T10:00:00Z";
@@ -66,6 +67,7 @@ struct State {
     fails: BTreeMap<&'static str, (usize, String)>,
     unreachable: BTreeMap<String, String>,
     asked: Vec<Asked>,
+    tokens: Vec<Option<Vec<u8>>>,
 }
 
 /// The scripted Dash0; a clone shares its state.
@@ -132,6 +134,12 @@ impl Scripted {
         self.state.borrow().asked.clone()
     }
 
+    /// What the token's file held at each operation that reaches Dash0,
+    /// in order; none where no file was there.
+    pub fn tokens(&self) -> Vec<Option<Vec<u8>>> {
+        self.state.borrow().tokens.clone()
+    }
+
     /// The names of every operation asked, in order.
     pub fn ran(&self) -> Vec<&'static str> {
         self.state.borrow().asked.iter().map(Asked::name).collect()
@@ -143,6 +151,9 @@ impl Scripted {
         let name = asked.name();
         let mut state = self.state.borrow_mut();
         state.asked.push(asked);
+        if let Some(at) = at {
+            state.tokens.push(file::stand_in::held(at.token));
+        }
         let what = format!("dash0 {name}");
         if let Some(words) = at.and_then(|at| state.unreachable.get(at.dataset)) {
             return Err(SeamError::unreadable(
@@ -174,7 +185,11 @@ fn documents(file: &[u8]) -> Vec<StandIn> {
 }
 
 impl Backend for Scripted {
-    fn validate(&self, files: &[Vec<u8>]) -> SeamResult<Vec<Document>> {
+    fn validate(
+        &self,
+        _credential: &CredentialName,
+        files: &[Vec<u8>],
+    ) -> SeamResult<Vec<Document>> {
         self.ask(Asked::Validate(files.len()), None)?;
         let mut read = Vec::new();
         for (file, bytes) in files.iter().enumerate() {

@@ -168,7 +168,7 @@ in progress cancelled.
 
 `.config/timber.toml` SHALL declare the installation `github` of
 `timber`: it follows `beta`, GitHub Actions applies it, and its target
-is `github_release`, with the credential `timber-releases` and the three
+is `github_release`, with the credential `TIMBER_RELEASES` and the three
 archives as its assets. So each version that `beta` takes has its
 GitHub release: the tag of the landed commit, with the archives that
 main's gate built. `stable` SHALL stay as timber gives it.
@@ -176,7 +176,7 @@ main's gate built. `stable` SHALL stay as timber gives it.
 #### Scenario: The installation
 
 - **WHEN** `root:release` reads `.config/timber.toml`
-- **THEN** `github` names `channel = "beta"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "timber-releases"` and each output as an asset
+- **THEN** `github` names `channel = "beta"`, `runs = { ci = "github-actions" }`, and `target.github_release` with `credential = "TIMBER_RELEASES"` and each output as an asset
 
 #### Scenario: A release that follows beta
 

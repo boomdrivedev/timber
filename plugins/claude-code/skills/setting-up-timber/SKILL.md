@@ -152,7 +152,7 @@ address = "https://staging.acme.example"
 
 [installations.api.staging.target.cloudflare_workers]
 folder = "site"
-credentials = { CLOUDFLARE_API_TOKEN = "cf-staging" }
+credentials = { CLOUDFLARE_API_TOKEN = "CF_STAGING" }
 ```
 
 **`[adapters.<name>]`.** The repository's own definition of an adapter:
@@ -287,10 +287,14 @@ run the workflow on a push of each `release/*` branch, declare a channel
 pattern whose `branches` is `release/*`, as in part 3.
 
 `timber init actions` also names each credential that each
-installation's secret `TIMBER_CREDENTIALS` holds, and prints no value.
-The step names the drive from the variable `TIMBER_DRIVE` and the
-credentials from the secret `TIMBER_CREDENTIALS`. Their values are the
-operator's.
+installation's store holds, and prints no value. An apply reads each
+through SecretSpec, by its name of letters, digits and underscores
+(`timber-gets-each-credential-through-secretspec`). The job names that
+store from the variable `SECRETSPEC_PROVIDER` and the token that opens
+it from the secret `OP_SERVICE_ACCOUNT_TOKEN`, as GitHub gives them to
+the installation, and the drive from the variable `TIMBER_DRIVE`. A
+`github_release` target's credential is the job's own token. The stores
+and their values are the operator's.
 
 ## 7. The registry
 
