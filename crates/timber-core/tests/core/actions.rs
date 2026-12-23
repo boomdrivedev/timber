@@ -7,7 +7,9 @@
 //! timber-gets-each-credential-through-secretspec).
 
 use serde_json::{json, Value};
-use timber_core::{actions, ActionsAsk, ActionsWorkflow, WorkflowInstallation};
+use timber_core::{
+    actions, written_from, ActionsAsk, ActionsWorkflow, Targets, WorkflowInstallation,
+};
 use timber_fakes::FakeTarget;
 use timber_seams::{
     ActionCommit, AgentRules, AppliedBy, BranchPattern, ChannelId, ChannelName, ChannelPattern,
@@ -716,4 +718,51 @@ fn actions_a_target_profile_not_bound() {
         }
         other => panic!("answered {other:?}, not absent"),
     }
+}
+
+// Requirement: timber.yml is the workflow that timber init actions writes
+
+/// The function that a check of a checkout calls gives, of the parts that
+/// the policy seam answers, what the command's answer holds, byte for byte:
+/// a pattern, a commit of timber's action, a release's job token and a
+/// target's credentials each among them.
+#[test]
+fn written_from_the_policys_parts_is_what_actions_writes() {
+    let commit = ActionCommit::new("80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b");
+    let mut world = cache_darwin();
+    let release = installation(
+        Some("flake"),
+        "github",
+        "github_release",
+        json!({}),
+        in_ci(),
+    );
+    world.fakes.policy.declares_at(&world.head, release);
+    naming(&mut world, "github_release", "github", &["FLAKE_RELEASES"]);
+    world
+        .fakes
+        .policy
+        .pattern(pattern(Some("flake"), "alpha/*", "bolt/*"));
+    world.fakes.policy.names_action(&commit);
+
+    let answered = asked(&world).unwrap();
+    let seams = world.fakes.seams();
+    let written = written_from(
+        &world.main,
+        seams.policy.channels(&world.head).unwrap().patterns,
+        seams.policy.installations(&world.head).unwrap(),
+        Targets::bound_in(&seams),
+        Some(&commit),
+    )
+    .unwrap();
+    for held in [
+        "'bolt/**'",
+        commit.as_str(),
+        "FLAKE_RELEASES: ${{ github.token }}",
+    ] {
+        assert!(written.text.contains(held), "{}", written.text);
+    }
+    assert_eq!(written.text, answered.text);
+    assert_eq!(written.branches, answered.branches);
+    assert_eq!(written.installations, answered.installations);
 }

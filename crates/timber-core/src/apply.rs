@@ -9,7 +9,10 @@
 //! every-act-resolves-a-name-to-a-digest-first,
 //! a-channels-head-is-read-from-its-chain).
 //!
-//! The installation, its channel and its target are learned through the
+//! The whole policy is read first, as `timber check` reads it
+//! ([`crate::reading`]), so a policy with a part it cannot read stops
+//! every apply of it, in the words the check gives. The installation, its
+//! channel and its target are learned through the
 //! policy seam alone, at the governed branch's landed head
 //! (the-policy-is-read-from-a-landed-revision); the channel's head
 //! through the drive store alone, read from its chain and never from the
@@ -58,7 +61,7 @@ use timber_seams::{
     Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, CredentialName,
     Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport,
     Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, Target, TargetTable, Verified, Version, Why,
+    SignerId, Source, Store, Verified, Version, Why,
 };
 
 use crate::check::{self, promotion_of, Chained, Subject};
@@ -66,8 +69,9 @@ use crate::counted::{self, Waits};
 use crate::promotion::{held, listed};
 use crate::stored;
 use crate::{
-    acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
-    History, Landed, Promotion, Refusing, Reported, BOUND, LOCAL,
+    acted_reports, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
+    AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Reported, Stated, Targets,
+    BOUND, LOCAL,
 };
 
 /// What an apply is asked: the installation of that name in the one
@@ -191,55 +195,12 @@ struct Head {
     before: Option<Promotion>,
 }
 
-/// An installation's target as an apply finds it: made by the binding's
-/// maker from the repository's definition of the table's adapter where
-/// the policy carries one, or bound by the adapter's name.
-pub(crate) enum FoundTarget<'a> {
-    Made(Box<dyn Target>),
-    Bound(&'a dyn Target),
-}
-
-impl FoundTarget<'_> {
-    pub(crate) fn target(&self) -> &dyn Target {
-        match self {
-            FoundTarget::Made(made) => made.as_ref(),
-            FoundTarget::Bound(bound) => *bound,
-        }
-    }
-}
-
-/// The target of an installation whose target table is `table`: the one
-/// the binding's maker makes from the repository's definition of the
-/// table's adapter where the policy carries one, what stops the maker the
-/// answer (timber-meets-each-system-through-an-adapter), and otherwise
-/// the one bound by the adapter's name, absent naming the profile where
-/// none is (the-host-binds-its-seams-in-one-file).
-pub(crate) fn target_of<'a>(seams: &'a Seams, table: &TargetTable) -> SeamResult<FoundTarget<'a>> {
-    match &table.definition {
-        Some(definition) => seams
-            .adapters
-            .defined(&table.profile, definition)
-            .map(FoundTarget::Made),
-        None => seams
-            .target(&table.profile)
-            .map(FoundTarget::Bound)
-            .ok_or_else(|| {
-                SeamError::absent(
-                    &Source::new(Seam::Target, BOUND),
-                    format!("target profile {}", table.profile),
-                )
-            }),
-    }
-}
-
 /// The installation `ask` names converged on its channel's head, in this
-/// order: the installation found among those the policy declares at the
-/// branch's landed head, with its target table and its target: the one
-/// the binding's maker makes from the repository's definition of the
-/// table's adapter where the policy carries one, what stops the maker the
-/// answer (timber-meets-each-system-through-an-adapter), and otherwise
-/// the one bound by the adapter's name
-/// (the-host-binds-its-seams-in-one-file); the chain's head
+/// order: the whole policy at the branch's landed head read as `timber
+/// check` reads it ([`reading`]), the first part it refuses the answer in
+/// the same words, another installation's among them; the installation
+/// found among those it declares, with the target the reading found for
+/// it; the chain's head
 /// (a-channels-head-is-read-from-its-chain); the head's move checked as
 /// every move is, before the target is asked anything: its signer one the
 /// channel's policy names for its kind, its move from where the claim
@@ -257,7 +218,9 @@ pub(crate) fn target_of<'a>(seams: &'a Seams, table: &TargetTable) -> SeamResult
 /// verified version handed to the target, its report read after, and the
 /// report claim made of it, the drive store opened again for it. A refusal at any step before
 /// the report is the answer, nothing after it is asked, and the target
-/// is asked nothing before the chain's head is read; what stops the
+/// is asked nothing of what it runs before the chain's head is read, but
+/// the credentials its settings name, which the reading asks and which
+/// opens none; what stops the
 /// report claim is its part of the answer, the convergence answered as
 /// made (absent-refused-and-unreadable-are-three-answers).
 ///
@@ -278,6 +241,19 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
     recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
+/// The first of what the reading `refused` of the policy at `head`, as an
+/// apply answers it: the reading's own words of a part the policy lacks
+/// name no revision, so `head` is named beside them.
+fn first_of(refused: Vec<SeamError>, head: &Revision) -> SeamError {
+    match refused.into_iter().next() {
+        Some(SeamError::Absent(a)) if a.source == policy() => {
+            SeamError::absent(&a.source, format!("{} at {head}", a.what))
+        }
+        Some(not) => not,
+        None => unreachable!("a reading that refuses a policy names what it refused"),
+    }
+}
+
 /// The apply `ask` names, unrecorded, `refusing` naming what it learned.
 fn applying(
     seams: &Seams,
@@ -286,25 +262,41 @@ fn applying(
     refusing: &mut Refusing,
 ) -> SeamResult<Applied> {
     // 1: the branch's head, landed
-    // (the-policy-is-read-from-a-landed-revision), and the component it
-    // declares (a-version-belongs-to-a-declared-component).
+    // (the-policy-is-read-from-a-landed-revision).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
-    let component = chosen(&declared, ask.component.as_ref(), &head)?;
-    refusing.component = Some(component.name.clone());
 
-    // 2: the installation of that name in that component, its target
-    // table, and its target: made from the repository's definition of the
-    // table's adapter where the policy carries one
-    // (timber-meets-each-system-through-an-adapter), else the one bound
-    // by that name (the-host-binds-its-seams-in-one-file,
-    // a-channel-is-its-component-and-its-name).
-    let declared_installation = seams
-        .policy
-        .installations(at_head.revision())?
+    // 2: the whole policy at that head read as `timber check` reads it,
+    // its first refusal the answer, before the installation is looked for
+    // or anything else is asked. A target is asked the credentials its
+    // settings name, which opens none, and nothing of what it runs.
+    let read = reading(
+        Stated::at(seams.policy.as_ref(), at_head.revision()),
+        Targets::bound_in(seams),
+        Some(AskedFor {
+            component: ask.component.as_ref(),
+            installation: &ask.installation,
+        }),
+    )
+    .map_err(|refused| first_of(refused, &head))?;
+
+    // The component asked for, one it declares
+    // (a-version-belongs-to-a-declared-component), and the installation of
+    // that name in it with its target, as the reading found them, so the
+    // policy and the maker are asked once
+    // (a-channel-is-its-component-and-its-name).
+    let component = chosen(&read.declarations, ask.component.as_ref(), &head)?;
+    refusing.component = Some(component.name.clone());
+    let ReadInstallation {
+        declared: declared_installation,
+        target: found,
+    } = read
+        .installations
         .into_iter()
-        .find(|e| e.name == ask.installation && e.channel.component_name() == component.name)
+        .find(|e| {
+            e.declared.name == ask.installation
+                && e.declared.channel.component_name() == component.name
+        })
         .ok_or_else(|| {
             SeamError::absent(
                 &policy(),
@@ -314,16 +306,9 @@ fn applying(
                 ),
             )
         })?;
-    let table = declared_installation.target.ok_or_else(|| {
-        SeamError::absent(
-            &policy(),
-            format!(
-                "target of installation {} of {} at {head}",
-                ask.installation, component.name
-            ),
-        )
-    })?;
-    let found = target_of(seams, &table)?;
+    let (Some(table), Some(found)) = (declared_installation.target, found) else {
+        unreachable!("the reading answers the installation asked for with its target or refuses it")
+    };
     let target = found.target();
     let installation = Installation {
         name: declared_installation.name,

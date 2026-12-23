@@ -1,7 +1,9 @@
 //! The policy seam bound to the policy file: `.config/timber.toml` read
 //! with git from the tree of the revision asked, never from a checkout
 //! (the-policy-is-read-from-a-landed-revision), and each root file that it
-//! names from the same tree. This profile is git's half alone: the reading
+//! names from the same tree. `timber check` alone reads a checkout's,
+//! through [`PolicyFile::read_in`], which governs nothing and is no
+//! operation of the seam. This profile is git's half alone: the reading
 //! of the file's text, its words and its answers, is timber-verify's
 //! [`policy`](timber_verify::policy), which the check of a followed
 //! channel's moves reads the same file through with no checkout
@@ -16,11 +18,13 @@
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use timber_core::reading::{followed, Stated};
 use timber_seams::{
-    ActionCommit, Audience, Declarations, DeclaredInstallation, Keeping, Policy, PolicyChannels,
-    Required, Revision, SeamError, SeamResult, SignedOver, Source,
+    ActionCommit, Audience, ChannelPattern, Declarations, DeclaredInstallation, Keeping,
+    NamedSigner, Policy, PolicyChannels, Required, Revision, SeamError, SeamResult, SignedOver,
+    Source,
 };
 pub use timber_verify::policy::POLICY_FILE;
 use timber_verify::policy::{source, AtRevision, Givens, GIVENS};
@@ -132,6 +136,54 @@ impl PolicyFile {
         })
     }
 
+    /// What the policy file in the working tree whose root is `checkout`
+    /// states, committed or not: [`InCheckout::stated`] of
+    /// [`PolicyFile::read_in`], for a reader that judges what an apply
+    /// reads and nothing beside it.
+    pub fn stated_in(&self, checkout: &Path) -> SeamResult<Stated> {
+        Ok(self.read_in(checkout)?.stated)
+    }
+
+    /// The policy file in the working tree whose root is `checkout`,
+    /// committed or not, for `timber check`, which governs nothing: a
+    /// publish, a move and an apply read the policy at a landed revision
+    /// (the-policy-is-read-from-a-landed-revision). It is read once, and
+    /// each part answered from that one reading, so a part that cannot be
+    /// read hides no other. The file, and each root it names, is read as
+    /// git would hold it ([`in_working_tree`]), and judged as
+    /// [`PolicyFile::at`] judges a revision's, so the two say the same
+    /// words of the same tree, and these name no revision. No git runs.
+    /// Absent naming the file where the working tree holds none, and
+    /// unreadable naming it where it cannot be read.
+    pub fn read_in(&self, checkout: &Path) -> SeamResult<InCheckout> {
+        let blob = |path: &str| in_working_tree(self.source(), checkout, path);
+        let Some(text) = blob(POLICY_FILE)? else {
+            return Err(SeamError::absent(
+                self.source(),
+                format!("{POLICY_FILE} in the working tree"),
+            ));
+        };
+        let givens = self.givens()?.clone();
+        let (read, signers) = AtRevision::parted(None, givens, Some(text), &blob)?;
+        let required =
+            |audience: Audience| signers.clone().and_then(|_| read.policy_for(&audience));
+        let installations = read.installations();
+        Ok(InCheckout {
+            patterns: read.channels().map(|channels| channels.patterns),
+            stated: Stated {
+                declarations: read.declarations(),
+                acceptance: required(Audience::Acceptance),
+                channels: followed(&installations)
+                    .into_iter()
+                    .map(|channel| required(Audience::Channel(channel)))
+                    .collect(),
+                action: read.workflow_action(),
+                installations,
+            },
+            signers,
+        })
+    }
+
     /// The first policy reached from `revision`: the revisions git lists
     /// on its first-parent line that change the policy file, oldest first,
     /// `revision` among them, each read in turn until one lets a member
@@ -160,6 +212,56 @@ impl PolicyFile {
             .collect::<Vec<_>>();
         Ok(first_of(&line, &|at| self.at(at)))
     }
+}
+
+/// What the policy file of a checkout says, each part the answer the
+/// policy seam gives of it or why there is none
+/// ([`PolicyFile::read_in`]): what an apply reads, the channel patterns,
+/// and the signers in the file's order. Where a signer cannot be read, the
+/// claims that acceptance and each channel followed require are unreadable
+/// in the signer's words, since they name signers, and each other part is
+/// answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InCheckout {
+    pub stated: Stated,
+    pub patterns: SeamResult<Vec<ChannelPattern>>,
+    pub signers: SeamResult<Vec<NamedSigner>>,
+}
+
+/// The file at `path` in the working tree `checkout`, as git would hold
+/// it: a symbolic link's text for one, and `None` where there is no file,
+/// or where a folder on the way to it is a symbolic link, which git holds
+/// as a file; unreadable naming `path`, of `source`, where it cannot be
+/// read.
+pub(crate) fn in_working_tree(
+    source: &Source,
+    checkout: &Path,
+    path: &str,
+) -> SeamResult<Option<Vec<u8>>> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let read = || -> std::io::Result<Option<Vec<u8>>> {
+        let mut at = checkout.to_path_buf();
+        let mut parts = Path::new(path).components().peekable();
+        while let Some(part) = parts.next() {
+            at.push(part);
+            let kind = std::fs::symlink_metadata(&at)?.file_type();
+            if parts.peek().is_some() {
+                if !kind.is_dir() {
+                    return Ok(None);
+                }
+            } else if kind.is_symlink() {
+                let link = std::fs::read_link(&at)?;
+                return Ok(Some(link.as_os_str().as_encoded_bytes().to_vec()));
+            } else if kind.is_file() {
+                return std::fs::read(&at).map(Some);
+            }
+        }
+        Ok(None)
+    };
+    read().or_else(|e| match e.kind() {
+        NotFound | NotADirectory => Ok(None),
+        _ => Err(SeamError::unreadable(source, path, Some(e.to_string()))),
+    })
 }
 
 /// The first of `line`, oldest first, whose policy lets a member claim a

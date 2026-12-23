@@ -832,6 +832,21 @@ impl History {
             .map_err(absent)
     }
 
+    /// The root of the working tree that holds the folder `at`, absolute,
+    /// found by the git library with no history opened; absent where the
+    /// repository there is bare, and unreadable naming `at` with git's
+    /// words where there is none.
+    pub fn working_tree_of(at: &Path) -> SeamResult<PathBuf> {
+        let git = Repository::discover(at).map_err(|e| {
+            let what = format!("the repository that holds {}", at.display());
+            SeamError::unreadable(&local(), what, words(&e))
+        })?;
+        let dir = git.workdir().ok_or_else(|| {
+            SeamError::absent(&local(), format!("working tree at {}", at.display()))
+        })?;
+        Ok(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()))
+    }
+
     /// The root of the working tree this history was opened at, absolute;
     /// none for a bare repository.
     pub fn workdir(&self) -> Option<PathBuf> {

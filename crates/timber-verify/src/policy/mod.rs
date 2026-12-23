@@ -774,12 +774,13 @@ pub fn source() -> Source {
     Source::new(Seam::Policy, "policy file")
 }
 
-/// The policy file as one revision's tree holds it, parsed whole with its
+/// The policy file as one revision's tree holds it, or, with no revision,
+/// as a working tree does ([`AtRevision::parted`]), parsed whole with its
 /// signers read, and the fragment beneath it: what each operation of the
 /// seam answers from.
 pub struct AtRevision {
     source: Source,
-    revision: Revision,
+    revision: Option<Revision>,
     givens: Givens,
     policy: Digest,
     read: Option<Read>,
@@ -798,6 +799,21 @@ impl AtRevision {
         text: Option<Vec<u8>>,
         blob: Blob,
     ) -> SeamResult<AtRevision> {
+        let (at, signers) = AtRevision::parted(Some(revision), givens, text, blob)?;
+        signers.map(|_| at)
+    }
+
+    /// `text` parsed whole, and apart from it its signers in the file's
+    /// order, each root it names read through `blob`, or why they cannot
+    /// be read: the file is then held with none, and the caller answers
+    /// what rests on a signer. With no `revision` the text is a working
+    /// tree's, which governs nothing, and its answers name none.
+    pub fn parted(
+        revision: Option<Revision>,
+        givens: Givens,
+        text: Option<Vec<u8>>,
+        blob: Blob,
+    ) -> SeamResult<(AtRevision, SeamResult<Vec<NamedSigner>>)> {
         let mut at = AtRevision {
             source: source(),
             revision,
@@ -806,13 +822,28 @@ impl AtRevision {
             read: None,
         };
         let Some(bytes) = text else {
-            return Ok(at);
+            return Ok((at, Ok(vec![])));
         };
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
         let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.before = top.remove(TABLE_OF_BEFORE);
+        let signed = at.signers_of(&file, blob);
+        let (written, roots) = signed.clone().unwrap_or_default();
+        at.read = Some(Read {
+            file,
+            signers: by_name(&written),
+            written,
+            roots,
+        });
+        Ok((at, signed.map(|(written, _)| written)))
+    }
+
+    /// The signers `file` names, in its order, and each root it names, its
+    /// file read through `blob`.
+    fn signers_of(&self, file: &File, blob: Blob) -> SeamResult<(Vec<NamedSigner>, Vec<RootFile>)> {
+        let unreadable = |said: String| self.unreadable(said);
         let mut roots = BTreeMap::new();
         let mut files = Vec::new();
         for (name, table) in &file.roots {
@@ -831,15 +862,8 @@ impl AtRevision {
         }
         written.sort_by_key(|(at, _)| *at);
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
-        reporters_installations(&file, &written).map_err(unreadable)?;
-        let signers = by_name(&written);
-        at.read = Some(Read {
-            file,
-            signers,
-            written,
-            roots: files,
-        });
-        Ok(at)
+        reporters_installations(file, &written).map_err(unreadable)?;
+        Ok((written, files))
     }
 
     /// What a member's signature over the policy at this revision is
@@ -880,13 +904,14 @@ impl AtRevision {
         }
     }
 
-    /// Unreadable naming the file and the revision, with `said`.
+    /// Unreadable naming the file, and the revision where it is read at
+    /// one, with `said`.
     fn unreadable(&self, said: String) -> SeamError {
-        SeamError::unreadable(
-            &self.source,
-            format!("{POLICY_FILE} at {}", self.revision),
-            Some(said),
-        )
+        let what = match &self.revision {
+            Some(revision) => format!("{POLICY_FILE} at {revision}"),
+            None => POLICY_FILE.to_string(),
+        };
+        SeamError::unreadable(&self.source, what, Some(said))
     }
 }
 
@@ -3150,7 +3175,7 @@ impl AtRevision {
     /// This policy where `revision` is its own, and absent naming the
     /// revision otherwise.
     fn held(&self, revision: &Revision) -> SeamResult<&AtRevision> {
-        if *revision == self.revision {
+        if self.revision.as_ref() == Some(revision) {
             return Ok(self);
         }
         Err(SeamError::absent(
