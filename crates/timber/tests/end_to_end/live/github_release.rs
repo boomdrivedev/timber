@@ -413,6 +413,8 @@ impl Proof {
             store: Source::new(Seam::Store, timber_fakes::PROFILE),
             tree: clone.display().to_string(),
             at: timber_fakes::NOW,
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Public),
         };
         let mut answered = publish(&seams, &history, &ask)
             .expect("the publish answered")

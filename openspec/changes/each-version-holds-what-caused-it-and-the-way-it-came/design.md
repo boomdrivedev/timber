@@ -84,8 +84,10 @@ It is pushed without force. A push refused is followed by one more read,
 and the mark found there is the one used.
 
 The random digits are made by the command and handed in as
-`Ask.fresh_mark`, as `at` is, so the core stays free of chance and tests
-name their marks. The publish makes the mark after it claims the name and
+`Ask.fresh_mark`, as `at` is, so the core stays free of chance. A publish
+can make the first mark of several components, so each one's mark is the
+first 32 digits of the SHA-256 of those digits and its name. The digits
+handed in are written nowhere, so a mark still says no name. The publish makes the mark after it claims the name and
 before the index is put, only where no index is held for the name.
 
 Not taken: reading the mark from the last version's index. Two first
@@ -242,7 +244,9 @@ For a version with no index held: claim the name, render the notes, pack
 and offer, then the mark, the last version, the changes, the takes, the
 index. `Published::Version` gains `causes`, `takes` (each with its reason
 where it was not read), `own`, and `unsaid`, the reason where the index
-names no causes. For a held index only `causes` is given, from the index.
+names no causes, beside `unmerged`, each merge that git could not make
+again, with its answer. For a held index `causes` and `own` are given,
+both from the index.
 
 The order of causes in code is one pure function,
 `cause::combine(own, takes, mark, visibility)`, which holds the rules of

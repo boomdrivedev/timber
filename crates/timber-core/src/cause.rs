@@ -217,7 +217,7 @@ impl fmt::Display for Unsaid {
                     "whether anyone can read the repository is not known: {not}"
                 )
             }
-            Unsaid::TooMany => f.write_str("it has more causes than an index names"),
+            Unsaid::TooMany => f.write_str("its causes are too many to name"),
         }
     }
 }

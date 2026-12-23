@@ -50,6 +50,7 @@ pub mod commands;
 pub mod credentials;
 pub mod profiles;
 pub mod render;
+mod visibility;
 
 #[cfg(test)]
 mod wrong;

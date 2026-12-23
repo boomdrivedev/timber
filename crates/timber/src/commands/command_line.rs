@@ -266,6 +266,8 @@ fn publish_through_the_command_line_prints_the_cores_answer_value_for_value() {
             store: store(),
             tree: history.workdir().unwrap().display().to_string(),
             at: crate::commands::now(),
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Private),
         },
     );
     assert_eq!(printed, answer_json(&core));
@@ -3030,6 +3032,8 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 store: store(),
                 tree: history.workdir().unwrap().display().to_string(),
                 at: crate::commands::now(),
+                fresh_mark: timber_seams::Mark::of([7; 16]),
+                visibility: Ok(timber_core::Visibility::Private),
             },
         )
         .unwrap();
