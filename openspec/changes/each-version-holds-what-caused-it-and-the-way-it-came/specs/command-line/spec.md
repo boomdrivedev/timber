@@ -7,7 +7,7 @@
 Beneath each version's line, `timber publish` SHALL print whether the
 version holds a change of its own, and each version it took by its
 repository and name. With `--json` it SHALL give the causes as the index
-names them. Each version taken that could not be read, and a remote that
+names them. Each version taken that was not read, and a remote that
 did not say whether the repository is public, SHALL be printed with why
 and with what follows for the version.
 

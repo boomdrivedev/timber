@@ -17,7 +17,7 @@ there, take only the digest the commit names, and write nothing.
 #### Scenario: A name that moved
 
 - **WHEN** the store holds `lint:lint-v0.2.0` at a digest other than `D`
-- **THEN** the version is answered unreadable naming both digests
+- **THEN** the version is answered refused, naming both digests
 
 ### Requirement: A version's previous index is read where the version was
 

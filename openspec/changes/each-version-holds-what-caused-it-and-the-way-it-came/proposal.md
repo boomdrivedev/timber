@@ -36,7 +36,7 @@ where a change began. Nothing in a version says so today.
   asks the repository's remote, with no credential, whether anyone may
   read it. A public version leaves each private mark out.
 - **`timber publish` says what was new.** Its answer names each cause and
-  each version taken that could not be read, with why.
+  each version taken that was not read, with why.
 - **The four cases that break this in silence each have a test:** a
   commit that changes more than the version it takes, a merge made by
   sluice, a merge the script makes after a conflict, and several versions

@@ -174,7 +174,10 @@ a change with no one noticing.
 `open` does for the checkout's. The core opens `registry <root>`, resolves
 the store name, which is what makes the registry profile keep the
 repository that the digest was reached in, and holds it to the digest
-named. It then follows `previous` until an index's version is `after`.
+named. A name at another digest is refused with `Why::NameAt`, naming
+both: the store answered, so nothing was unreadable
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+It then follows `previous` until an index's version is `after`.
 `oci::named` gives an index's `previous` too, so each step is asked of
 the repository that the last one was read in.
 

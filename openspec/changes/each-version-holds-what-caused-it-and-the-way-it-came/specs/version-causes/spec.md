@@ -264,11 +264,11 @@ and take the causes of each.
 
 ### Requirement: A version taken that says no cause counts as another change
 
-Where an index on the way from the version taken to the one the pin left
-cannot be read, names no cause, or is the last with no version the pin
-left found, or the way is longer than 100 versions, the bump SHALL count
-as another change and the publish SHALL go on. Causes read from it SHALL
-be left out.
+Where the version taken is refused, or an index on the way from it to the
+one the pin left cannot be read, names no cause, or is the last with no
+version the pin left found, or the way is longer than 100 versions, the
+bump SHALL count as another change and the publish SHALL go on. Causes
+read from it SHALL be left out.
 
 #### Scenario: A version published before causes
 
