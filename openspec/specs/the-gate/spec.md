@@ -264,11 +264,10 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 
 ### Requirement: timber check reads timber's own checkout in a task of its own
 
-`cli:policy` SHALL run `timber check`, built from the tree, over timber's
-own checkout. It SHALL carry the tag `check-timber` and no other, and no
-other task SHALL carry that tag. Its key SHALL change with the policy,
-`.config/sluice.toml`, each workflow and what the program is built from,
-which is its pin
+`cli:policy` SHALL run `timber check --strict-workflows`, built from the
+tree, over timber's own checkout. It SHALL be the one task with the tag
+`check-timber`, its only tag. Its key SHALL change with the policy,
+`.config/sluice.toml`, each workflow and the program's sources, its pin
 (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`). No gate
 SHALL require it while `timber.yml` hands its credentials through the
 action's input, which `timber check` refuses.
@@ -297,3 +296,8 @@ action's input, which `timber check` refuses.
 
 - **WHEN** a page under `site/` changes, and nothing else
 - **THEN** `cli:policy` replays from moon's cache
+
+#### Scenario: A workflow that runs a check
+
+- **WHEN** a workflow `ci.yml` of timber's runs `cargo test`, and `cli:policy` runs
+- **THEN** one of its refusals names `.github/workflows/ci.yml` and `cargo test`
