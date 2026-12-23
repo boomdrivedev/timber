@@ -17,12 +17,14 @@
 # fails evaluation naming it: each chain is kept in timber's store for the
 # drive, which the file does not bind. A `gate` fails evaluation naming it:
 # no gate accepts a version, and main's CI job runs `timber follow` as a
-# step of its own after its publish. A signing key
-# and a credential are named by their paths outside the store, since the
-# file is in the store, which every user reads: one in the store, one that
-# is no path, or a Nix path value, fails evaluation saying so, and the
-# module reads and copies neither (timber-keeps-no-credential;
-# a-targets-credential-is-a-file-the-host-names). boomdrivedev/sluice's
+# step of its own after its publish. A `credentials` fails evaluation
+# naming it: each credential comes through SecretSpec from its
+# installation's own store
+# (timber-gets-each-credential-through-secretspec). A signing key is named
+# by its path outside the store, since the file is in the store, which
+# every user reads: one in the store, one that is no path, or a Nix path
+# value, fails evaluation saying so, and the module reads and copies none
+# (timber-keeps-no-credential). boomdrivedev/sluice's
 # nix/modules/options.nix at 7ce112b4, for timber's file.
 { packages }:
 {
@@ -114,13 +116,6 @@ let
     outside "services.timber.settings.signing.key"
       "put the key in a file on the host, readable by the user who runs timber alone, by hand or by the host's handling of secrets, and name its path (118, C.8)"
       key;
-  credentialsOutside = lib.concatLists (
-    lib.mapAttrsToList (
-      name:
-      outside "services.timber.settings.credentials.${name}" "put the credential in a file on the host, readable by the user who runs timber alone, by hand or by the host's handling of secrets, and name its path (118)"
-    ) (if cfg.settings.credentials == null then { } else cfg.settings.credentials)
-  );
-
   remote = unset types.str "The remote the landing reads, by its name in the checkout. Where unset, the repository's own refs.";
 
   # `ledger`, which the file does not bind: each chain is kept in timber's
@@ -136,6 +131,14 @@ let
   gateSet = lib.optional (cfg.settings ? gate) {
     assertion = false;
     message = "services.timber.settings.gate binds nothing: no gate accepts a version, and main's CI job runs `timber follow` as a step of its own after its publish; remove it";
+  };
+
+  # `credentials`, which the file does not bind: an apply reads each one
+  # from the installation's own store
+  # (timber-gets-each-credential-through-secretspec).
+  credentialsSet = lib.optional (cfg.settings ? credentials) {
+    assertion = false;
+    message = "services.timber.settings.credentials binds nothing: an apply gets each credential through SecretSpec from the installation's own store, by the SecretSpec name its target gives; keep each there and remove it";
   };
 in
 {
@@ -187,10 +190,9 @@ in
             "`[sigstore]`: the Sigstore instance the workflow identity signs through and verifies under, `root` and `signing` both. Where unset, Sigstore's public-good instance as the pinned Sigstore crates carry it, whose log is public (118, C.9).";
         trust = unset (types.attrsOf (types.attrsOf types.str)) "`[trust.<signer>]`: each signer the host trusts, by its name, a table of the one key its profile verifies it by, such as `ssh`, a public key and never a credential (118, C.10). Where unset, the host trusts its own signer alone.";
         adapters = unset (types.attrsOf toml) "`[adapters.<name>]`: the host's `[adapters]`, each adapter it defines by its name, a definition in the form timber's own take: the settings its installations give, how their credentials reach its programs, the host's variables it drops and those it sets, the runs of its apply and its read of what runs. timber reads each with the one reader of definitions, and the host's stands over timber's own of its name; the file names no installation's target, which is the repository's to name. Where unset, the host defines no adapter.";
-        credentials = unset (types.attrsOf onHost) "`[credentials]`: each credential by its name, as an installation's target table names it, the path of a file on the host that holds that credential alone, absolute or under `~/`, outside the Nix store, which every user reads. timber hands the path to the target's own tool, which alone reads it; the module reads and copies no credential (118; record 0033). Where unset, the host names no credential.";
       };
       default = { };
-      description = "The host's bindings, `~/.config/timber/config.toml`, each table and key named as the file names it, rendered at evaluation. A table or key left unset is left out of the file, so the given binding holds (118); a table set empty, such as `landing.branch = { }`, is written, since it binds its profile; a key the module does not declare is written as given, for timber to judge. The file is in the Nix store, which every user reads: a signing key and a credential are named by their paths on the host, never held here.";
+      description = "The host's bindings, `~/.config/timber/config.toml`, each table and key named as the file names it, rendered at evaluation. A table or key left unset is left out of the file, so the given binding holds (118); a table set empty, such as `landing.branch = { }`, is written, since it binds its profile; a key the module does not declare is written as given, for timber to judge. The file is in the Nix store, which every user reads: a signing key is named by its path on the host, never held here.";
     };
 
     text = mkOption {
@@ -203,6 +205,6 @@ in
 
   config = lib.mkMerge [
     { services.timber.text = render (prune cfg.settings); }
-    (lib.mkIf cfg.enable { assertions = keyOutside ++ credentialsOutside ++ ledgerSet ++ gateSet; })
+    (lib.mkIf cfg.enable { assertions = keyOutside ++ ledgerSet ++ gateSet ++ credentialsSet; })
   ];
 }

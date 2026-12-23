@@ -1021,6 +1021,7 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
         runs: index.clone(),
         converged_at: "2026-11-05T09:00:00Z".into(),
         at: 1_793_000_000,
+        credentials: Default::default(),
     };
     let envelope = host
         .fakes
@@ -2108,6 +2109,7 @@ fn reported_on(
         runs: index.clone(),
         converged_at: converged_at.into(),
         at,
+        credentials: Default::default(),
     };
     let envelope = host
         .fakes
@@ -4742,11 +4744,11 @@ fn in_ci(name: &str, profile: &str, settings: Value) -> DeclaredInstallation {
 }
 
 /// `host`, whose policy declares `cache-darwin`, run by `github-actions`,
-/// its Nix cache target naming the credential `cachix-boomdrive` in its
+/// its Nix cache target naming the credential `CACHIX_BOOMDRIVE` in its
 /// `credentials`, for `CACHIX_AUTH_TOKEN`.
 fn with_cache_darwin(host: &mut Host) {
     let target = host.fakes.target(&TargetProfile::new("nix_cache"));
-    target.credentials(&InstallationName::new("cache-darwin"), ["cachix-boomdrive"]);
+    target.credentials(&InstallationName::new("cache-darwin"), ["CACHIX_BOOMDRIVE"]);
     host.fakes.policy.declares_at(
         &host.head,
         in_ci(
@@ -4756,7 +4758,7 @@ fn with_cache_darwin(host: &mut Host) {
                 "cachix": "boomdrive",
                 "build": "packages",
                 "list": "set-aarch64-darwin",
-                "credentials": { "CACHIX_AUTH_TOKEN": "cachix-boomdrive" },
+                "credentials": { "CACHIX_AUTH_TOKEN": "CACHIX_BOOMDRIVE" },
             }),
         ),
     );
@@ -4820,7 +4822,7 @@ fn init_actions_a_checkouts_policy_is_not_read() {
     assert!(!written.contains("bolt"), "{written}");
 }
 
-// Requirement: Init actions names what each installation's secret holds
+// Requirement: Init actions names what each installation's store holds
 
 #[test]
 fn init_actions_the_caches_credential_named() {
@@ -4831,13 +4833,12 @@ fn init_actions_the_caches_credential_named() {
     let lines: Vec<&str> = printed.lines().collect();
     assert_eq!(
         lines[1..],
-        ["  cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive"],
+        ["  cache-darwin: its store, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE"],
         "{printed}"
     );
-    assert!(!printed.contains("cachix-boomdrive="), "{printed}");
     let written = fs::read_to_string(workflow(&host)).unwrap();
     assert!(
-        !written.contains("cachix-boomdrive") && !written.contains("cache-darwin"),
+        !written.contains("CACHIX_BOOMDRIVE") && !written.contains("cache-darwin"),
         "{written}"
     );
 }
@@ -4971,7 +4972,7 @@ fn init_actions_a_target_that_cannot_read_its_settings() {
         in_ci(
             "github",
             "github_release",
-            json!({ "credential": "gh-release", "assets": [], "token": "ghp_abc" }),
+            json!({ "credential": "GH_RELEASE", "assets": [], "token": "ghp_abc" }),
         ),
     );
     let (code, printed) = host.run(&["init", "actions"]);
@@ -5016,7 +5017,7 @@ fn init_actions_a_written_file_as_json() {
         json!([{
             "component": null,
             "name": "cache-darwin",
-            "credentials": ["cachix-boomdrive"],
+            "credentials": ["CACHIX_BOOMDRIVE"],
             "job_token": [],
         }]),
         "{printed}"

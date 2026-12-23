@@ -158,12 +158,12 @@ require = [
 # decision 1). stable stays as timber gives it, bound to beta and moved by
 # a person's promotion, until a later change gives it its policy
 # (`beta-takes-each-landing-and-stable-waits-where-others-take-it`).
-# The credential is the operator's, by its name in the applying host's
-# bindings (`a-github-release-target-runs-gh-with-a-token-read-at-use`).
+# The credential TIMBER_RELEASES is the job's own token, the last line of
+# the input credentials that timber.yml gives timber's action.
 [installations.timber.github]
 channel = "beta"
 runs = { ci = "github-actions" }
-target.github_release = { credential = "timber-releases", assets = [
+target.github_release = { credential = "TIMBER_RELEASES", assets = [
   "timber-x86_64-linux.tar.gz",
   "timber-aarch64-linux.tar.gz",
   "timber-aarch64-darwin.tar.gz",
@@ -175,7 +175,7 @@ target.github_release = { credential = "timber-releases", assets = [
 # setup through timber's own cloudflare_workers, from site/, whose
 # wrangler.jsonc names the Worker and its custom domain
 # (boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949).
-# The credential cloudflare-sites is a token that deploys Workers in that
+# The credential CLOUDFLARE_SITES is a token that deploys Workers in that
 # account alone, the operator's, a line of the TIMBER_CREDENTIALS that
 # the job reads for this installation.
 [installations.site.live]
@@ -186,4 +186,4 @@ setup = "proto"
 [installations.site.live.target.cloudflare_workers]
 folder = "site"
 archive = "timber-site.tar.gz"
-credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }
+credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }
