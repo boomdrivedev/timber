@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 336,
+  "branch": "bolt/timber-reads-each-credential-through-secretspec",
+  "head": "2892d5ab4c10d53f6eedff5615a2be5b19eccc3b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T00:46:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 5,
+  "state": "landed",
+  "tested": {
+    "combination": "bc86c0eb247ba5758e15831d8d47f49dbda4d3d3",
+    "on": "da8a9668b4ea7f1dca001d393448a6ba90e1c89b",
+    "submissions": [
+      336
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6291eb8bf4e5d7cd795811c655cd5c18dcce5950",
+  "under_test_ms": 3721000,
+  "span": "00-f4f8f6754c16096173c297310ce13cff-f8e618d1b23eb26f-01"
+}

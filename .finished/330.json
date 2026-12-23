@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 330,
+  "branch": "bolt/timber-reads-each-credential-through-secretspec",
+  "head": "5a42eb9ac6a087f109c267c8951525eaa0fd2aa6",
+  "from": {
+    "agent": "chore/timber-publishes-as-today-until-its-keys-are-set-up",
+    "worktree": "chore/timber-publishes-as-today-until-its-keys-are-set-up",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timber-publishes-as-today-until-its-keys-are-set-up",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T00:33:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "e23aac604f6310c61bcde1a1e6855e87c652c63f",
+    "on": "65206a0f254048593bcb5b673f4df0852e80cd38",
+    "submissions": [
+      330
+    ]
+  },
+  "result": "passed",
+  "landed_as": "da8a9668b4ea7f1dca001d393448a6ba90e1c89b",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1442000,
+  "span": "00-ce239948491ccca7e0f50e7ed3ed97ff-dd9293526c1ee93c-01"
+}

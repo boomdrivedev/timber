@@ -1,0 +1,37 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 300,
+  "branch": "bolt/timber-reads-each-credential-through-secretspec",
+  "head": "71da06020bfe696b1dbf5ac8c3b24a3ab994abd2",
+  "from": {
+    "agent": "chore/timber-publishes-as-today-until-its-keys-are-set-up",
+    "worktree": "chore/timber-publishes-as-today-until-its-keys-are-set-up",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timber-publishes-as-today-until-its-keys-are-set-up",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T13:53:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "9f12658a422c7a10481cb0d7e62287f9ffb45c1c",
+    "on": "65206a0f254048593bcb5b673f4df0852e80cd38",
+    "submissions": [
+      300
+    ]
+  },
+  "result": "failed",
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-23T00:33:09Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 657000,
+  "runs_with_no_outcome": 14,
+  "span": "00-15a211a0ba3e05ee7eaaabae030cb7e1-071ef2dd90682419-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-22T14:04:50Z"
+  }
+}

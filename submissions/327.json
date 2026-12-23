@@ -1,0 +1,32 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 327,
+  "branch": "bolt/timber-reads-each-credential-through-secretspec",
+  "head": "a957b9ad76e24b84373dad233247ebae43035f44",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T00:14:49Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 4,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      ".config/timber.toml",
+      "crates/timber/src/profiles/policy/file/tests.rs",
+      "crates/timber/src/profiles/target/adapter/cloudflare_workers.rs",
+      "crates/timber/tests/end_to_end/main.rs",
+      "openspec/specs/site/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-4c8a8aac116802a56b9019d5b6738b79-b4dc6167b2ffd906-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T00:16:17Z"
+  }
+}
