@@ -17,8 +17,11 @@ See proposal.md for why. What shapes the approach:
   reader, which finds a command only where a command starts. This
   computer's clone of sluice holds the commit:
   `git -C ~/.local/share/boomdrive/repositories/boomdrivedev/sluice/sluice.git show 77af8fe46:crates/sluice/src/profiles/github/steps.rs`.
-  It has not landed, and sluice drops it. timber becomes its one owner
-  (`a-rule-two-tools-apply-has-one-owner`).
+  moon's own words are `Moon::starts` in
+  `crates/sluice/src/profiles/moon.rs` at the same commit, and the reasons
+  are decision D4 of that change's design. None of it has landed. It leaves
+  sluice in the piece `sluices-release-rules-refuse-only-what-a-change-breaks`,
+  so timber is its one owner (`a-rule-two-tools-apply-has-one-owner`).
 - `check/gates.rs` is the one file that names sluice's crates. The policy
   it reads has `[tests]` as `Policy::tests`.
 - `cli:policy` answers one refusal today, `timber.yml`'s credentials.
@@ -92,7 +95,9 @@ and the ruling says that the reading is not written a second time.
 
 ### D3. The list of what runs a check
 
-It stands in `workflows.rs` beside the others, and is sluice's D4 whole:
+It stands in `workflows.rs` beside the others. It is `COMMANDS` and
+`ACTIONS` of `steps.rs` moved as they are, with the words of `Moon::starts`
+as one more row:
 
 | Kind | What it names |
 |---|---|
@@ -137,14 +142,14 @@ with the one refusal of `timber.yml`'s credentials, and no gate requires it.
 
 ## Risks / Trade-offs
 
-- [A family repository leaves the flag out and nobody notices] → timber's
-  skill and guide say what it is for, and each repository of the family
-  writes its task with the flag from the start.
+- [A repository that wants the rules leaves the flag out, and nothing
+  tells it] → timber's skill and guide say what the flag is for and who
+  wants it, beside the task that they show.
 - [The stricter reader misses a publish behind a wrapper that it does not
   know, such as `doppler run npm publish`] → One table holds the wrappers,
   and `--` starts a command after any of them.
-- [sluice lands its copy before it drops it] → Both would then refuse a
-  step until sluice's change lands. Nothing here waits on it.
+- [This lands before sluice's piece does] → sluice's copy stands on its own
+  unlanded bolt until then. Nothing here waits on it.
 
 ## Migration Plan
 

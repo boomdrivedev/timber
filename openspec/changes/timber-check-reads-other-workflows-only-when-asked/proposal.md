@@ -2,10 +2,9 @@
 
 ## Why
 
-`timber check` holds a repository's other workflows to three habits of
-the Boomdrive family, and asks nobody first. A repository outside the
-family that tests or deploys in a workflow of its own would fail a check
-that it took up for its policy. The rules on other workflows hold only
+`timber check` holds a repository's other workflows to rules that the
+repository never asked for. One that tests or deploys in a workflow of its
+own would fail a check that it took up for its policy. The rules on other workflows hold only
 where the repository asks for them
 (`each-family-rule-of-a-release-is-a-refusal-of-the-tool-that-owns-it@a39698f075c2`).
 No published timber has the check yet, so this is the time to change it.
@@ -24,8 +23,8 @@ No published timber has the check yet, so this is the time to change it.
   refuse nothing. `timber.yml` is still held to what `timber init actions`
   writes.
 - The list of commands that run a check, and the reading of a shell
-  script, move here from sluice's unlanded change. timber keeps one reading
-  of a script for all its lists.
+  script, are written already in sluice's unlanded change, and move here as
+  they are. timber keeps one reading of a script for all its lists.
 - timber's own task `cli:policy` runs the check with the flag.
 - `setting-up-timber` and the self-hosting guide say what the flag is for.
 
@@ -34,10 +33,11 @@ for the flag may fail on the new rule.
 
 Out of scope, each a later change of its own:
 
-- the removal of the same rule and list from sluice, which is sluice's
-  change on its bolt `sluice-reads-its-own-settings-in-each-tree`;
-- the flag in the tasks of the family's other repositories, each of which
-  waits on a version of timber that has it;
+- the removal of the same code from sluice, which is the piece
+  `sluices-release-rules-refuse-only-what-a-change-breaks` on sluice's own
+  bolt;
+- the flag in the task of any other repository, which waits on a version
+  of timber that has it;
 - a gate of timber's own that requires `#check-timber`, which waits on a
   `timber.yml` that hands its credentials as `timber init actions` writes.
 
