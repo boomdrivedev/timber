@@ -10,11 +10,6 @@ dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'develop
 # its tasks at once in one checkout.
 
 tasks:
-  typecheck:
-    command: 'cargo check -p timber --all-targets --all-features'
-    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p timber --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
