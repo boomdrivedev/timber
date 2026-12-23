@@ -15,8 +15,7 @@ dashboard in the dataset, which current and report read.
 
 The profile's table SHALL hold four required keys (C.10, C.12): `api`,
 `https://` followed by a host; `dataset`, non-empty with no whitespace,
-no `/` and no leading `-`; `credential`, a non-empty name with no
-whitespace; and `dashboards`, a non-empty list of the component's output
+no `/` and no leading `-`; `credential`, a SecretSpec name; and `dashboards`, a non-empty list of the component's output
 names, each once. A missing key or one of another form SHALL make every
 operation unreadable naming the installation and the key, with nothing
 run.
@@ -42,26 +41,6 @@ profile SHALL be read from the table (45, rule core.21).
 
 - **WHEN** the table names its four keys and `token = "auth_abc"`
 - **THEN** apply is unreadable naming `token` and the four keys, its words hold no `auth_abc`, and the CLI is not run
-
-### Requirement: The credential is the host's, handed by its path
-
-The table's `credential` SHALL name a credential of the host's
-`[credentials]` (118). current, apply and report SHALL hand the CLI the
-path it names as `--auth-token-file`, and timber SHALL never open, copy
-or pass the credential's contents (64, rule core.21). A credential the
-host's file does not name SHALL make them unreadable, naming the
-credential and the bindings file, with nothing run. desired SHALL read
-no credential.
-
-#### Scenario: A credential the host does not name
-
-- **WHEN** the table names `credential = "dash0-dashboards"` and the bindings file's `[credentials]` names no `dash0-dashboards`
-- **THEN** apply is unreadable naming `dash0-dashboards` and the bindings file's path, and the CLI is not run
-
-#### Scenario: The token goes by its path
-
-- **WHEN** `[credentials]` maps `dash0-dashboards` to a file, and apply runs
-- **THEN** every run that reaches Dash0's API is handed `--auth-token-file` with that path, and no argument or variable of any run holds the file's contents
 
 ### Requirement: Every run of the CLI takes its settings as flags
 
@@ -332,7 +311,7 @@ SHALL run it, since its token is a file a person makes (rule core.38).
 ### Requirement: The Dash0 target is a target profile an installation names by `dash0`
 
 The Dash0 target SHALL implement the target seam for one dataset of
-Dash0, pushed to from the host that holds its credential (B.7, C.12).
+Dash0, pushed to with the installation's credential (B.7, C.12).
 It SHALL be bound under the profile name `dash0`, among every target
 profile the binding holds. It SHALL be reached through the target seam
 alone, and SHALL name Dash0 and its CLI only under `profiles/target/`
@@ -340,7 +319,7 @@ alone, and SHALL name Dash0 and its CLI only under `profiles/target/`
 
 #### Scenario: An installation names the Dash0 target
 
-- **WHEN** the installation `deneb` writes `target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "dash0-dashboards", dashboards = ["dashboards"] }`
+- **WHEN** the installation `deneb` writes `target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }`
 - **THEN** apply reaches the Dash0 target with `deneb`'s settings
 
 ### Requirement: A marker written under the key of before reads as made
@@ -360,3 +339,22 @@ apply that writes the marker SHALL write its record naming
 
 - **WHEN** `1.4.0` is applied to `deneb` over that marker
 - **THEN** the marker's record names `deneb` under `installation`, and `overview` and `sluice` as the marker of before did, less any the version does not hold
+
+### Requirement: The credential is the installation's, handed by a file in memory
+
+The table's `credential` SHALL name a credential of the installation's
+store (`installation-credentials`). current, apply and report SHALL hand
+the CLI, as `--auth-token-file`, the path of a file in memory that holds
+the token alone and is gone when the operation ends. No argument or
+variable of a run SHALL hold the token (64, rule core.21). desired SHALL
+be handed none.
+
+#### Scenario: The store lacks the token
+
+- **WHEN** the table names `credential = "DASH0_DASHBOARDS"` and the installation's store holds none
+- **THEN** apply is unreadable naming `DASH0_DASHBOARDS` and the store, and the CLI is not run
+
+#### Scenario: The token goes by a file in memory
+
+- **WHEN** the store holds `DASH0_DASHBOARDS`, and apply runs
+- **THEN** every run that reaches Dash0's API is handed `--auth-token-file` with that file's path, no argument or variable of any run holds the token, and no file is at the path once apply answers

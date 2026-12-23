@@ -8,8 +8,8 @@
 //! own among it, is left naming its first line that differs, and
 //! `--force` writes timber's file in its place. Where it writes the file
 //! or leaves it as timber writes it, it names each installation applied
-//! in CI with each credential its secret `TIMBER_CREDENTIALS` holds a line
-//! for, and no value. It is bound to the landing, the policy and the
+//! in CI with each credential its own store holds
+//! (timber-gets-each-credential-through-secretspec), and no value. It is bound to the landing, the policy and the
 //! targets alone, opens no store and no credential, signs nothing, and
 //! writes nothing but the workflow (timber-keeps-no-credential).
 
@@ -56,7 +56,7 @@ pub struct ActionsArgs {
 /// The workflow as the command left it: its path under the checkout's
 /// root, whether it was written or left as timber writes it, the policy's
 /// branch and revision it is made from, and each installation applied in
-/// CI with the credentials its `TIMBER_CREDENTIALS` holds a line for.
+/// CI with the credentials its own store holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Initialized {
     pub path: String,
@@ -167,10 +167,10 @@ fn left_words(differs: &Differs) -> String {
     )
 }
 
-/// What one installation's `TIMBER_CREDENTIALS` holds, as a person reads
-/// it: `<name>` or `<name> of <component>`, and each credential it holds a
-/// line `<name>=<value>` for, or none; then each credential that is the
-/// job's own token, where it names one.
+/// What one installation's store holds, as a person reads it: `<name>` or
+/// `<name> of <component>`, and each credential its store holds, or none;
+/// and each credential that is the job's own token, which SecretSpec reads
+/// from the job's variables, so the installation names that store.
 fn installation_words(installation: &WorkflowInstallation) -> String {
     let named = match &installation.component {
         Some(component) => format!("{} of {component}", installation.name),
@@ -179,34 +179,33 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
     let listed = |names: &[timber_seams::CredentialName]| -> String {
         let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
         match names.as_slice() {
-            [] => String::new(),
-            [one] => (*one).to_string(),
-            [first @ .., last] => format!("each of {} and {last}", first.join(", ")),
+            [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+            names => names.concat(),
         }
     };
-    let holds = match (
-        installation.credentials.is_empty(),
-        installation.job_token.is_empty(),
+    let says = match (
+        installation.credentials.as_slice(),
+        installation.job_token.as_slice(),
     ) {
-        (true, true) => "holds no line: its target names no credential".to_string(),
-        (true, false) => "holds no line".to_string(),
-        (false, _) => format!("holds a line for {}", listed(&installation.credentials)),
+        ([], []) => "its target names no credential".to_string(),
+        ([], token) => {
+            let is = if token.len() == 1 { "is" } else { "are each" };
+            format!(
+                "{} {is} the job's own token, and its SECRETSPEC_PROVIDER is env://",
+                listed(token)
+            )
+        }
+        (held, _) => format!(
+            "its store, which its SECRETSPEC_PROVIDER names, holds {}",
+            listed(held)
+        ),
     };
-    if installation.job_token.is_empty() {
-        format!("{named}: its TIMBER_CREDENTIALS {holds}")
-    } else {
-        let token = &installation.job_token;
-        let verb = if token.len() == 1 { "is" } else { "are" };
-        format!(
-            "{named}: its TIMBER_CREDENTIALS {holds}, and {} {verb} the job's own token",
-            listed(token)
-        )
-    }
+    format!("{named}: {says}")
 }
 
 /// What the command did, as a person reads it: the file written or left
 /// as timber writes it, the policy's revision, and each installation
-/// applied in CI with the credentials its secret holds a line for; a file
+/// applied in CI with the credentials its store holds; a file
 /// left because it differs, naming its line; or the answer that was not
 /// one, with the source's own words.
 fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {

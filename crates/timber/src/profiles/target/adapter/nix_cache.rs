@@ -14,7 +14,7 @@
 //! No run reads the host's own Cachix settings, nor a git variable that
 //! points at another repository: `drop` removes every `CACHIX_*` and each
 //! of the git repository's variables. Cachix's token is handed by value
-//! in `CACHIX_AUTH_TOKEN`, read from the file the host's credentials name;
+//! in `CACHIX_AUTH_TOKEN`, the installation's credential;
 //! the script takes it into a variable of its own, unsets it before any
 //! run of Nix, and hands it back to `cachix`'s one command alone, whose
 //! `--config` names a file absent from the operation's own folder. attic
@@ -37,45 +37,29 @@ mod tests {
     use std::rc::Rc;
 
     use serde_json::{json, Value};
-    use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, CredentialName, Installation, InstallationName,
-        RepositoryName, SeamError, SeamResult, Target,
+        ChannelId, ChannelName, ComponentName, CredentialName, Given, Installation,
+        InstallationName, RepositoryName, SeamError, SeamResult, Target,
     };
 
     use super::super::definition::{Handed, Typed};
     use super::super::tests::{git_at, publish, refused};
     use super::super::Adapter;
     use super::*;
-    use crate::bindings::Credentials;
+    use crate::credentials::file::stand_in::given as handing;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::shipped;
 
     const CHECKOUT: &str = "/work/flake";
-    const BINDINGS: &str = "/home/a/.config/timber/config.toml";
     const TOKEN: &str = "cachix-token-5e6f7a";
-    const CREDENTIAL: &str = "cachix-boomdrive";
+    const CREDENTIAL: &str = "CACHIX_BOOMDRIVE";
 
-    /// The host's credentials, each of `named` a name and the path of
-    /// its file.
-    fn host(named: &[(&str, &Path)]) -> Credentials {
-        Credentials {
-            file: PathBuf::from(BINDINGS),
-            paths: named
-                .iter()
-                .map(|(name, path)| (name.to_string(), path.to_path_buf()))
-                .collect(),
-        }
-    }
-
-    /// The host's credentials, `cachix-boomdrive` a file in `dir` holding
-    /// the token and a newline.
-    fn token_in(dir: &Path) -> Credentials {
-        let file = dir.join(CREDENTIAL);
-        fs::write(&file, format!("{TOKEN}\n")).unwrap();
-        host(&[(CREDENTIAL, &file)])
+    /// What the core hands each operation: `CACHIX_BOOMDRIVE`, the token
+    /// and a newline.
+    fn given() -> Given {
+        handing(&[(CREDENTIAL, &format!("{TOKEN}\n"))])
     }
 
     /// The installation `cache-darwin` of `flake`, its table `table`.
@@ -108,7 +92,7 @@ mod tests {
     }
 
     /// The target over timber's own definition, through `store`.
-    fn target(store: &FakeStore, credentials: &Credentials) -> Adapter {
+    fn target(store: &FakeStore) -> Adapter {
         let definition = shipped()
             .unwrap()
             .into_iter()
@@ -122,7 +106,6 @@ mod tests {
                 name: "flake".into(),
             }),
             crate::profiles::target::one_store(store.clone()),
-            credentials,
         )
     }
 
@@ -216,7 +199,6 @@ mod tests {
     /// attic cache bound by the same name is handed its own.
     #[test]
     fn an_apply_runs_sh_once_in_the_checkout_with_the_settings_as_its_arguments() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let scratch: Rc<RefCell<Vec<(PathBuf, bool)>>> = Rc::default();
         let kept = scratch.clone();
@@ -227,10 +209,10 @@ mod tests {
             Ok(Ran::exited(0, "", ""))
         });
         let _git = git_at("r2", "");
-        let target = target(&store, &token_in(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("set-aarch64-darwin", "")], &[]);
-        target.apply(&on_cachix(), &version).unwrap();
-        target.apply(&on_attic(), &version).unwrap();
+        target.apply(&on_cachix(), &version, &given()).unwrap();
+        target.apply(&on_attic(), &version, &given()).unwrap();
 
         let calls = sh.calls();
         let [cachix, attic] = calls.as_slice() else {
@@ -263,23 +245,22 @@ mod tests {
 
     // Requirement: The token reaches cachix alone
 
-    /// The run sees the token the credential's file holds in
-    /// `CACHIX_AUTH_TOKEN`, over the host's own, and none of the host's
+    /// The run sees the token the installation's credential holds
+    /// in `CACHIX_AUTH_TOKEN`, over the host's own, and none of the host's
     /// other `CACHIX_*` nor of its git variables; no argument holds it.
     #[test]
     fn the_run_sees_the_token_and_none_of_the_hosts_cachix_or_git_variables() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let sh = StandIn::quiet("sh");
         let _git = git_at("r2", "");
-        let target = target(&store, &token_in(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("set-aarch64-darwin", "")], &[]);
         let hosts = [
             ("CACHIX_AUTH_TOKEN", "the host's token"),
             ("CACHIX_SIGNING_KEY", "the host's signing key"),
             ("GIT_DIR", "/elsewhere/.git"),
         ];
-        under_env(&hosts, || target.apply(&on_cachix(), &version)).unwrap();
+        under_env(&hosts, || target.apply(&on_cachix(), &version, &given())).unwrap();
         let call = sh.calls().remove(0);
         assert_eq!(call.var("CACHIX_AUTH_TOKEN"), Some(OsStr::new(TOKEN)));
         assert_eq!(call.var("CACHIX_SIGNING_KEY"), None);
@@ -300,7 +281,7 @@ mod tests {
         let store = FakeStore::new();
         let sh = StandIn::quiet("sh");
         let git = git_at("r2", "");
-        let target = target(&store, &host(&[]));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
         for (key, value) in [
             ("token", json!("a token")),
@@ -309,7 +290,7 @@ mod tests {
         ] {
             let mut installation = on_attic();
             installation.settings[key] = value;
-            let (what, said) = unread(target.apply(&installation, &version));
+            let (what, said) = unread(target.apply(&installation, &version, &given()));
             assert_eq!(
                 what,
                 format!("setting {key} of installation cache-darwin of flake")
@@ -331,9 +312,9 @@ mod tests {
         let store = FakeStore::new();
         let sh = StandIn::quiet("sh");
         let _git = git_at("r3", "");
-        let target = target(&store, &host(&[]));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
-        let said = refused(target.apply(&on_attic(), &version));
+        let said = refused(target.apply(&on_attic(), &version, &given()));
         assert!(
             said.starts_with("the checkout /work/flake is at r3, and version 1.2.0 is of r2"),
             "{said}"
@@ -346,9 +327,9 @@ mod tests {
         let store = FakeStore::new();
         let sh = StandIn::quiet("sh");
         let git = git_at("r2", "");
-        let target = target(&store, &host(&[]));
+        let target = target(&store);
         let version = publish(&store, None, &[("swancloud-srv", "")], &[]);
-        let said = refused(target.apply(&on_attic(), &version));
+        let said = refused(target.apply(&on_attic(), &version, &given()));
         assert_eq!(
             said,
             format!(
@@ -360,67 +341,27 @@ mod tests {
         assert!(sh.calls().is_empty() && git.calls().is_empty());
     }
 
-    // Requirement: The Cachix token is the host's, read at the moment of use
-
-    /// A credential the host names not, a file that cannot be read, and
-    /// one of whitespace alone are each unreadable naming the credential,
-    /// and no program is run.
-    #[test]
-    fn a_cachix_credential_the_host_cannot_give_runs_nothing() {
-        let dir = TempDir::new().unwrap();
-        let store = FakeStore::new();
-        let sh = StandIn::quiet("sh");
-        let git = git_at("r2", "");
-        let version = publish(&store, Some("r2"), &[("set-aarch64-darwin", "")], &[]);
-        let named = format!("credential {CREDENTIAL} of installation cache-darwin of flake");
-
-        let (what, said) = unread(target(&store, &host(&[])).apply(&on_cachix(), &version));
-        assert_eq!(what, named);
-        assert!(
-            said.contains(BINDINGS) && said.contains(CREDENTIAL),
-            "{said}"
-        );
-
-        let gone = dir.path().join("gone");
-        let (what, said) =
-            unread(target(&store, &host(&[(CREDENTIAL, &gone)])).apply(&on_cachix(), &version));
-        assert_eq!(
-            what,
-            format!("credential {CREDENTIAL} at {}", gone.display())
-        );
-        assert_eq!(said, "No such file or directory (os error 2)");
-
-        let blank = dir.path().join("blank");
-        fs::write(&blank, "\n").unwrap();
-        let (what, said) =
-            unread(target(&store, &host(&[(CREDENTIAL, &blank)])).apply(&on_cachix(), &version));
-        assert_eq!(what, named);
-        assert!(said.contains("holds no token"), "{said}");
-
-        assert!(sh.calls().is_empty() && git.calls().is_empty());
-    }
-
     // Requirement: current and report are unread, since a cache keeps no marker
 
     /// current and report answer unread, saying the adapter reads
-    /// nothing of what runs, open no credential, the host naming none,
-    /// and run no program.
+    /// nothing of what runs, and hand the token to no program, since none
+    /// is run.
     #[test]
     fn current_and_report_are_unread_and_read_no_credential() {
         let store = FakeStore::new();
         let sh = StandIn::quiet("sh");
         let git = git_at("r2", "");
-        let target = target(&store, &host(&[]));
+        let target = target(&store);
         let words = "the nix_cache adapter reads nothing of what runs, so it holds no marker of \
                      what it applied";
         for installation in [on_cachix(), on_attic()] {
             let what = "what installation cache-darwin of flake runs";
             assert_eq!(
-                unread(target.current(&installation)),
+                unread(target.current(&installation, &given())),
                 (what.to_string(), words.to_string())
             );
             assert_eq!(
-                unread(target.report(&installation)),
+                unread(target.report(&installation, &given())),
                 (what.to_string(), words.to_string())
             );
         }
@@ -431,15 +372,15 @@ mod tests {
 
     /// An attic cache names no credential, and a Cachix cache the one its
     /// `credentials` maps `CACHIX_AUTH_TOKEN` to, read from the table
-    /// alone: the host names none, and no file is opened.
+    /// alone.
     #[test]
     fn the_credentials_asked_are_the_tables() {
         let store = FakeStore::new();
-        let target = target(&store, &host(&[]));
+        let target = target(&store);
         assert_eq!(target.credentials(&on_attic()), Ok(vec![]));
         assert_eq!(
             target.credentials(&on_cachix()),
-            Ok(vec![CredentialName::new(CREDENTIAL)])
+            Ok(vec![CredentialName::of(CREDENTIAL).unwrap()])
         );
     }
 }

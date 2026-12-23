@@ -47,7 +47,7 @@ tasks:
     tags: [check-fast]
   # The site's archive, the output timber-site.tar.gz of timber's component
   # `site`: the pages the build wrote, the files at the archive's root.
-  # Main's gate and each bolt's build it on the pool, whose run job pushes
+  # Main's gate and each bolt's build it on the pool, whose checks job pushes
   # its cache entry, so timber's publish takes it and builds nothing
   # (a-publish-with-verdicts-asks-the-build-seam-for-nothing). Its inputs
   # are the component's paths: the site's files and .prototools.

@@ -26,7 +26,7 @@
 #   `each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
 #   and main requires nix:build on macos-arm64, which the pool has no
 #   runner for, so deneb builds the flake;
-# - the pool's run job pushes each build's cache entry as the
+# - the pool's checks job pushes each build's cache entry as the
 #   repository's own step, by `boomdrivedev/timber-action/push` at any
 #   ref, whose input `checkout` is the output `checkout` of the job's step
 #   of `boomdrivedev/sluice-action`, so it runs `timber push --left` in
@@ -55,11 +55,12 @@
 #   and each other step is refused by its name; which timber the action
 #   runs, and how, the check reads nothing of;
 # - the installation `github` of timber is applied by GitHub Actions, to
-#   a GitHub release with the credential `timber-releases` whose assets
+#   a GitHub release with the credential `TIMBER_RELEASES` whose assets
 #   are the archives, and follows beta, the channel the releases spec
 #   names (openspec/changes/timbers-github-release-follows-beta,
 #   design.md, decision 1, which departs from
-#   `timbers-own-github-release-follows-its-stable@839a27c286cc`).
+#   `timbers-own-github-release-follows-its-stable@839a27c286cc`), and
+#   `live` of site deploys with the credential `CLOUDFLARE_SITES`.
 #
 # The TOML files are read by the nix devenv.nix pins, TIMBER_FLAKE_NIX,
 # offline and read-only against a dummy store, as nix/check.sh reads the
@@ -278,14 +279,16 @@ github='.installations.timber.github'
   fail "installations.timber.github: follows $(of "$timber" "$github.channel // \"no channel\""), where it follows beta"
 [ "$(of "$timber" "$github.runs.ci // \"\"")" = github-actions ] ||
   fail "installations.timber.github: is applied by $(of "$timber" "$github.runs.ci // \"nothing\""), where GitHub Actions applies it"
-[ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = timber-releases ] ||
-  fail "installations.timber.github: its GitHub release names no credential timber-releases"
+[ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = TIMBER_RELEASES ] ||
+  fail "installations.timber.github: its GitHub release names no credential TIMBER_RELEASES"
 printf '%s\n' "$outputs" | while read -r component output task system; do
   [ "$component" = timber ] || continue
   [ "$(of "$timber" "$github.target.github_release.assets // [] | index(\$v) != null" "$output")" = true ] ||
     echo "release: installations.timber.github: its GitHub release holds no $output"
 done >"$scratch/installation"
 said "$scratch/installation"
+[ "$(of "$timber" '.installations.site.live.target.cloudflare_workers.credentials.CLOUDFLARE_API_TOKEN // ""')" = CLOUDFLARE_SITES ] ||
+  fail "installations.site.live: its deploy names no credential CLOUDFLARE_SITES"
 
 # The lines of the job $2 of the workflow $1, from `  <job>:` to the next
 # job.
@@ -345,27 +348,27 @@ steps() {
   '
 }
 
-# The pool's run job: after sluice's action, the repository's own step
+# The pool's checks job: after sluice's action, the repository's own step
 # pushes each build's cache entry by timber's action, from the checkout
 # sluice's action names, the one the checks ran in.
-run=$(steps "$(job "$pool" run)")
-sluice_step=$(printf '%s\n' "$run" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
+checks=$(steps "$(job "$pool" checks)")
+sluice_step=$(printf '%s\n' "$checks" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
 sluice_id=$(printf '%s\n' "$sluice_step" | awk -F '\t' '{ print $3 }')
-push=$(printf '%s\n' "$run" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
+push=$(printf '%s\n' "$checks" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
 checkout=$(printf '%s\n' "$push" | awk -F '\t' '{ print $4 }')
 if [ -z "$sluice_step" ]; then
-  fail "sluice.yml: the run job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
+  fail "sluice.yml: the checks job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
 elif [ -z "$sluice_id" ]; then
-  fail "sluice.yml: the run job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
+  fail "sluice.yml: the checks job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
 fi
 want="\${{ steps.${sluice_id:-<the sluice step>}.outputs.checkout }}"
 if [ -z "$push" ]; then
-  fail "sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+  fail "sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
 elif [ -z "$checkout" ]; then
-  fail "sluice.yml: the run job's push names no checkout, where it takes the sluice step's $want"
+  fail "sluice.yml: the checks job's push names no checkout, where it takes the sluice step's $want"
 elif [ -n "$sluice_id" ] &&
   [ "$(printf '%s' "$checkout" | tr -d ' ')" != "$(printf '%s' "$want" | tr -d ' ')" ]; then
-  fail "sluice.yml: the run job's push takes the checkout $checkout, where it takes the sluice step's $want"
+  fail "sluice.yml: the checks job's push takes the checkout $checkout, where it takes the sluice step's $want"
 fi
 
 # timber.yml: its one job, timber, on a push of main and the cloud's
