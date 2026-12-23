@@ -1,13 +1,16 @@
 //! `timber init actions` as the built binary, over a scratch repository
-//! whose landing is its own `main`, under a sealed home: the policy file
-//! at the landed head declares a channel pattern and an installation run
-//! by `github-actions` whose GitHub release target names its credential.
+//! with no commit, whose landing is its own `main`, under a sealed home:
+//! the policy file, in the working tree alone, declares a channel pattern
+//! and an installation run by `github-actions` whose GitHub release target names its credential.
 //! The workflow written is one the shell's actionlint passes, naming the
 //! store of the dispatch's installation and its token, and giving the
 //! GitHub release's credential as the job's own token, which the command
-//! says; a second run leaves its bytes; and once the policy lands a second pattern, a run leaves the
-//! file naming its line and `--force` writes it again
-//! (every-merge-and-each-deploy-runs-one-timber-workflow). The program
+//! says; a second run leaves its bytes; and once both files are committed
+//! in one commit and the working tree's policy alone names a second
+//! pattern, a run leaves the file naming its line and `--force` writes it
+//! again, while `timber policy` names no channel that is not landed
+//! (every-merge-and-each-deploy-runs-one-timber-workflow,
+//! the-policy-is-read-from-a-landed-revision). The program
 //! writes no line of its own into the file.
 
 use std::fs;
@@ -21,7 +24,7 @@ use crate::scratch::{git, on_path, HOME_ENV, MAIN, POLICY_FILE};
 /// Where timber writes the workflow, under the checkout's root.
 const WORKFLOW: &str = ".github/workflows/timber.yml";
 
-/// The policy at the first landed head: the pattern `alpha/*` moved by
+/// The policy a new repository writes: the pattern `alpha/*` moved by
 /// each `bolt/*`, and `github`, applied by `github-actions`, its release's
 /// token the credential `GH_RELEASE`.
 const POLICY: &str = "\
@@ -38,9 +41,9 @@ credential = \"GH_RELEASE\"
 assets = []
 ";
 
-/// A repository on `main` whose policy is landed, and a host's file naming
-/// its own branches as the landing, each under a scratch directory of the
-/// test's own.
+/// A repository on `main` with no commit, whose policy is in its working
+/// tree alone, and a host's file naming its own branches as the landing,
+/// each under a scratch directory of the test's own.
 struct Host {
     root: TempDir,
     repo: PathBuf,
@@ -53,18 +56,26 @@ impl Host {
         fs::create_dir_all(repo.join(".config")).unwrap();
         git(&repo, &["init", "-q", "-b", MAIN]);
         let host = Host { root, repo };
-        host.land(POLICY, "chore: the policy");
+        host.write(POLICY);
         let file = host.root.path().join("config/timber/config.toml");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "[landing]\nbranch = {}\n").unwrap();
         host
     }
 
-    /// `policy` committed on `main`, which lands it.
-    fn land(&self, policy: &str, message: &str) {
+    /// `policy` written in the working tree, committed nowhere.
+    fn write(&self, policy: &str) {
         fs::write(self.repo.join(POLICY_FILE), policy).unwrap();
-        git(&self.repo, &["add", "--", POLICY_FILE]);
-        git(&self.repo, &["commit", "-q", "-m", message]);
+    }
+
+    /// The policy and the workflow committed on `main` in one commit,
+    /// which lands both.
+    fn land_both(&self) {
+        git(&self.repo, &["add", "--", POLICY_FILE, WORKFLOW]);
+        git(
+            &self.repo,
+            &["commit", "-q", "-m", "chore: timber's policy and workflow"],
+        );
     }
 
     /// The built binary run in the repository, its home and its
@@ -127,7 +138,7 @@ fn init_actions_writes_and_keeps_the_workflow() {
     assert_eq!(code, 0, "{printed}");
     assert!(
         printed.starts_with(&format!(
-            "wrote {WORKFLOW}: from the policy at main's landed head"
+            "wrote {WORKFLOW}: from the policy in this checkout\n"
         )),
         "{printed}"
     );
@@ -139,6 +150,10 @@ fn init_actions_writes_and_keeps_the_workflow() {
         "{printed}"
     );
     let first = fs::read_to_string(host.workflow()).unwrap();
+    assert!(
+        first.starts_with("# Written by `timber init actions` from the policy beside it:\n"),
+        "{first}"
+    );
     for line in [
         "    branches: [main, 'bolt/**']",
         "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
@@ -159,13 +174,19 @@ fn init_actions_writes_and_keeps_the_workflow() {
 
     let (code, printed) = ran(&host.timber(&["init", "actions"]));
     assert_eq!(code, 0, "{printed}");
-    assert!(printed.contains("is as timber writes it"), "{printed}");
+    assert!(
+        printed.starts_with(&format!(
+            "{WORKFLOW} is as timber writes it, left as it is: from the policy in this checkout\n"
+        )),
+        "{printed}"
+    );
     assert_eq!(fs::read_to_string(host.workflow()).unwrap(), first);
 
-    host.land(
-        &format!("{POLICY}\n[channels.\"lts/*\"]\nbranches = \"release/*\"\n"),
-        "chore: an lts channel for each release branch",
-    );
+    host.land_both();
+    host.write(&format!(
+        "{POLICY}\n[channels.\"lts/*\"]\nbranches = \"release/*\"\n\n\
+         [channels.nightly]\nrequire = []\npolicy = \"manual\"\n"
+    ));
     let line = first
         .lines()
         .position(|l| l == "    branches: [main, 'bolt/**']")
@@ -195,4 +216,39 @@ fn init_actions_writes_and_keeps_the_workflow() {
         "{rewritten}"
     );
     actionlint_passes(&host.workflow());
+
+    let (code, printed) = ran(&host.timber(&["policy"]));
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        printed.contains("stable"),
+        "timber policy names no landed channel: {printed}"
+    );
+    assert!(
+        !printed.contains("nightly") && !printed.contains("lts"),
+        "timber policy names a channel the working tree alone declares: {printed}"
+    );
+}
+
+/// The working tree's policy file is not well formed: the command exits 3
+/// naming the file and the checkout, with the parser's words, and writes
+/// nothing, though the policy at the landed head reads well.
+#[test]
+fn init_actions_a_policy_file_not_well_formed_writes_nothing() {
+    let host = Host::new();
+    git(&host.repo, &["add", "--", POLICY_FILE]);
+    git(
+        &host.repo,
+        &["commit", "-q", "-m", "chore: timber's policy"],
+    );
+    let text = "[channels\n";
+    host.write(text);
+    let (code, printed) = ran(&host.timber(&["init", "actions"]));
+    assert_eq!(code, 3, "{printed}");
+    assert!(
+        printed.contains(&format!("{POLICY_FILE} in the checkout")),
+        "{printed}"
+    );
+    let parser = toml::from_str::<toml::Table>(text).unwrap_err();
+    assert!(printed.contains(parser.message()), "{printed}");
+    assert!(!host.repo.join(".github").exists());
 }

@@ -2203,23 +2203,30 @@ naming none (57).
 - **WHEN** an installations answer whose installations carry no `setup` is read
 - **THEN** each installation reads as naming no setup, and writes back with no `setup`
 
-### Requirement: The policy answers the commit of timber's action it names
+### Requirement: The policy answers what it declares for timber's workflow
 
-The policy SHALL answer, for a landed revision, the commit of
-`boomdrivedev/timber-action` that its policy names for
-`.github/workflows/timber.yml` while timber's release is stuck, and none,
-never absent, where it names none or the revision holds no policy
-(`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
+The policy SHALL answer, for the checkout and not for a revision, what
+it declares for `.github/workflows/timber.yml`: its channel patterns, its
+installations, and the commit of `boomdrivedev/timber-action` that it
+names while timber's release is stuck, none where it names none. The
+answer SHALL carry no signer, claim or gate
+(`the-policy-is-read-from-a-landed-revision`,
+`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
 
 #### Scenario: A commit named
 
-- **WHEN** the policy at the head names timber's action's commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
-- **THEN** the answer is that commit
+- **WHEN** the checkout's policy names timber's action's commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
+- **THEN** the answer carries that commit
 
 #### Scenario: No commit named
 
-- **WHEN** the policy at the head names no commit of timber's action
-- **THEN** the answer is none
+- **WHEN** the checkout's policy names no commit of timber's action
+- **THEN** the answer carries none
+
+#### Scenario: A checkout with no policy
+
+- **WHEN** the checkout holds no policy, and the workflow's policy is asked
+- **THEN** the answer carries no pattern, no installation and no commit, and is not absent
 
 ### Requirement: A target is handed the credentials it answered
 

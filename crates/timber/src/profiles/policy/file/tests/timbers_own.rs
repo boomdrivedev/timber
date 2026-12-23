@@ -80,8 +80,8 @@ impl Policy for TimbersOwn {
         self.repo.policy().first_counted(&self.at)
     }
 
-    fn workflow_action(&self, _: &Revision) -> SeamResult<Option<ActionCommit>> {
-        self.repo.policy().workflow_action(&self.at)
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        self.repo.policy().workflow()
     }
 }
 

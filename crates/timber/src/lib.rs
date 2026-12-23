@@ -135,8 +135,9 @@ pub enum Command {
     /// each as a page and as JSON, at the core's address, until idle.
     Serve(commands::serve::ServeArgs),
     /// Write what a repository runs timber by: `init actions` writes
-    /// `.github/workflows/timber.yml` from the policy at the branch's
-    /// landed head, one job whose one step is timber's action.
+    /// `.github/workflows/timber.yml` from the policy in this checkout,
+    /// one job whose one step is timber's action, run on the pushes of
+    /// the branch that `--branch` names.
     Init(commands::init::InitArgs),
 }
 
