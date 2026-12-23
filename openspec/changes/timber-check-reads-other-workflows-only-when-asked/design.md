@@ -84,8 +84,9 @@ an address in any word, over `commands`.
 
 The reader that moves splits at `;`, `&&`, `||`, `|` and parentheses. The
 one that goes also ended a command at a backtick and at a lone `&`, so
-`split` gains both, a `&` beside a `>` left alone, as in `2>&1`. Each
-case that `workflows.rs` tests today must still pass.
+`split` gains both, a `&` beside a `>` left alone, as in `2>&1`. The one
+that goes read `npm publish>log` as a publish too, so `split` begins a word
+at a redirection. Each case that `workflows.rs` tests today must still pass.
 
 What changes for the older list: `echo npm publish` is no longer refused,
 since it runs nothing, and `sh -c "npm publish"` now is.

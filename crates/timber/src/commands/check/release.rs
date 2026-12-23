@@ -430,6 +430,7 @@ mod tests {
                 workflow: ".github/workflows/sluice.yml".into(),
                 at: MAIN_REF.into(),
             }],
+            command: None,
         }
     }
 

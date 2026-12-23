@@ -31,6 +31,7 @@
 
 mod gates;
 mod release;
+mod scripts;
 mod workflows;
 
 use std::io::{self, Write};
@@ -219,6 +220,7 @@ fn check(at: &Path) -> Checked {
 /// file beside its policy that cannot be read. A rule that rests on a part
 /// of `policy` that was refused is passed over, since that refusal stands.
 fn rules(root: &Path, policy: Option<&InCheckout>, targets: Targets<'_>, refused: &mut Refusals) {
+    let gates = gates::read_in(root);
     if let Some(files) = refused.or(workflows::WORKFLOWS, workflows::read_in(root)) {
         for file in &files {
             refused.or(&file.path, file.holds.clone());
@@ -226,11 +228,11 @@ fn rules(root: &Path, policy: Option<&InCheckout>, targets: Targets<'_>, refused
         if let Some(policy) = policy {
             timber_yml(&files, policy, targets, refused);
         }
-        refused.broken(workflows::steps(&files));
+        let command = gates.as_ref().ok().and_then(|gates| gates.as_ref());
+        let command = command.and_then(|gates| gates.command.as_deref());
+        refused.broken(workflows::steps(&files, command));
     }
-    let gates = refused
-        .or(gates::SLUICE_FILE, gates::read_in(root))
-        .flatten();
+    let gates = refused.or(gates::SLUICE_FILE, gates).flatten();
     let claims: Option<&[RequiredClaim]> = policy.and_then(|p| match &p.stated.acceptance {
         Ok(required) => Some(required.claims()),
         Err(SeamError::Absent(_)) => Some(&[]),
