@@ -1047,11 +1047,11 @@ impl Parsed {
 
     /// `[workflow] action`: the commit of timber's action that
     /// `.github/workflows/timber.yml` names while timber's release is
-    /// stuck; none where the file names no `[workflow]` or the revision
-    /// holds no file; unreadable naming the file, the revision and
+    /// stuck; none where the file names no `[workflow]` or there is no
+    /// file; unreadable naming the file, where it was read and
     /// `[workflow]` where the table breaks its form
     /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
-    fn workflow_action(&self) -> SeamResult<Option<ActionCommit>> {
+    fn action(&self) -> SeamResult<Option<ActionCommit>> {
         match self.read.as_ref().and_then(|r| r.file.workflow.as_ref()) {
             Some(workflow) => action_of(workflow)
                 .map(Some)
@@ -1072,7 +1072,7 @@ impl Parsed {
         Ok(WorkflowPolicy {
             patterns,
             installations,
-            action: self.workflow_action()?,
+            action: self.action()?,
         })
     }
 
@@ -3229,10 +3229,6 @@ impl Policy for PolicyFile {
 
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
         PolicyFile::first_counted(self, revision)
-    }
-
-    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
-        self.at(revision)?.workflow_action()
     }
 
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {

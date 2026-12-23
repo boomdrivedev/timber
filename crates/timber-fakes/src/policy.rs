@@ -36,10 +36,10 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
-    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
-    InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime, WorkflowPolicy,
+    given_upstream, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind, ComponentName,
+    Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping,
+    NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, SignedOver, SoakTime, WorkflowPolicy,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -59,7 +59,6 @@ pub enum PolicyOp {
     Declarations,
     SignedOver,
     FirstCounted,
-    WorkflowAction,
     Workflow,
 }
 
@@ -73,9 +72,8 @@ pub enum PolicyOp {
 /// then name, the days cache entries are kept, at every revision and at
 /// one, the declarations, at every revision and at one, what a signature
 /// at each revision is about, the first policy, from every revision
-/// and from one, and the commit of timber's action the policy names for
-/// its workflow at every revision; and what the checkout, no revision,
-/// declares for that workflow.
+/// and from one, and what the checkout, no revision, declares for
+/// timber's workflow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
     every: BTreeMap<Audience, Required>,
@@ -98,7 +96,6 @@ pub struct PolicyState {
     first_from: BTreeMap<Revision, Option<Revision>>,
     signers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
-    action: Option<ActionCommit>,
     workflow: WorkflowPolicy,
 }
 
@@ -353,13 +350,6 @@ impl FakePolicy {
         self.state().first_from.insert(from.clone(), first);
     }
 
-    /// The policy names `action` as timber's action's commit for its
-    /// workflow at every revision
-    /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
-    pub fn names_action(&self, action: &ActionCommit) {
-        self.state().action = Some(action.clone());
-    }
-
     /// What the checkout's policy declares for timber's workflow, changed
     /// by `change` from what a test set before, nothing at first; no
     /// revision declares any of it
@@ -565,16 +555,6 @@ impl Policy for FakePolicy {
         )
     }
 
-    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
-        let given = json!({ "revision": revision });
-        self.ask(
-            PolicyOp::WorkflowAction,
-            given,
-            format!("the commit of timber's action at {revision}"),
-            |s, _| Ok(s.action.clone()),
-        )
-    }
-
     /// What the test set for the checkout, and none of what it set at a
     /// revision; no pattern, no installation and no commit where it set
     /// none.
@@ -592,7 +572,7 @@ impl Policy for FakePolicy {
 mod tests {
     use super::*;
     use crate::{Fault, Times};
-    use timber_seams::{AgentRules, ChannelName, Digest, RootFile, SignerId};
+    use timber_seams::{ActionCommit, AgentRules, ChannelName, Digest, RootFile, SignerId};
 
     fn chuck() -> NamedSigner {
         NamedSigner {

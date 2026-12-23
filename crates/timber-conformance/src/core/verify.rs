@@ -11,9 +11,9 @@ use serde_json::json;
 use timber_core::{verify, Published, Told, Verified};
 use timber_fakes::{FakeLanding, FakePolicy, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    ActionCommit, AskedOf, Audience, Check, Claim, ClaimKind, DeclaredInstallation, Envelope, Held,
-    Manifest, NamedSigner, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision,
-    Seam, SeamError, SeamResult, SignerId, Store, Verdict,
+    AskedOf, Audience, Check, Claim, ClaimKind, DeclaredInstallation, Envelope, Held, Manifest,
+    NamedSigner, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, SignerId, Store, Verdict,
 };
 
 use crate::core::publish::{one, passing_with, tasks_passed, version_of, VERSION};
@@ -365,10 +365,6 @@ impl Policy for Watched {
 
     fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
         self.inner.first_counted(revision)
-    }
-
-    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
-        self.inner.workflow_action(revision)
     }
 
     fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {

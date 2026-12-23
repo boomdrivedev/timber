@@ -173,10 +173,6 @@ impl Policy for Judged<'_> {
         Ok(first_of(&self.repo.line(revision), &|at| self.at(at)))
     }
 
-    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
-        self.at(revision)?.workflow_action()
-    }
-
     /// The text written and not committed, read as the profile reads the
     /// working tree's.
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
@@ -2549,28 +2545,27 @@ fn the_keeping_time_is_the_files_or_else_the_givens() {
 /// `timber-07afabc`.
 const FIX_BUILD: &str = "fabbb83656819180dfba44bc2a50f23e4aa0e7ed";
 
-/// `[workflow] action` is the commit the file names by its full hash,
-/// and none where the file names no `[workflow]`
+/// `[workflow] action` is the commit the checkout's file names by its
+/// full hash, and none where the file names no `[workflow]`
 /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
 #[test]
-fn the_workflows_action_is_the_commit_the_file_names() {
-    let repo = Repo::new();
-    let named = repo.at(&format!("[workflow]\naction = \"{FIX_BUILD}\"\n"));
+fn the_workflows_policy_action_is_the_commit_the_file_names() {
+    let named = format!("[workflow]\naction = \"{FIX_BUILD}\"\n");
+    let (_dir, policy) = checkout(&[(POLICY_FILE, named.as_bytes())]);
     assert_eq!(
-        repo.policy().workflow_action(&named),
-        Ok(Some(ActionCommit::new(FIX_BUILD)))
+        policy.workflow().unwrap().action,
+        Some(ActionCommit::new(FIX_BUILD))
     );
-    let none = repo.at("outputs = []\n");
-    assert_eq!(repo.policy().workflow_action(&none), Ok(None));
+    let (_dir, policy) = checkout(&[(POLICY_FILE, b"outputs = []\n")]);
+    assert_eq!(policy.workflow().unwrap().action, None);
 }
 
 /// A `[workflow]` outside its form is unreadable naming the file, the
-/// revision, `[workflow]` and what breaks it: a short hash, a hash in
+/// checkout, `[workflow]` and what breaks it: a short hash, a hash in
 /// capitals, a key besides `action`, no `action`, and a table that is
 /// none.
 #[test]
-fn a_workflow_table_outside_its_form_is_unreadable() {
-    let repo = Repo::new();
+fn the_workflows_policy_action_outside_its_form_is_unreadable() {
     let upper = FIX_BUILD.to_uppercase();
     for (text, named) in [
         ("[workflow]\naction = \"ac1f566\"\n".to_string(), "ac1f566"),
@@ -2588,17 +2583,10 @@ fn a_workflow_table_outside_its_form_is_unreadable() {
             "it is a table that names action",
         ),
     ] {
-        let at = repo.at(&text);
-        match repo.policy().workflow_action(&at) {
-            Err(SeamError::Unreadable(u)) => {
-                let said = u.said.clone().unwrap_or_default();
-                assert!(u.what.contains(POLICY_FILE), "{text}: {u:?}");
-                assert!(u.what.contains(at.as_str()), "{text}: {u:?}");
-                assert!(said.contains("[workflow]"), "{text}: {said}");
-                assert!(said.contains(named), "{text}: {said}");
-            }
-            other => panic!("{text}: {other:?}"),
-        }
+        let (what, said) = unreadable_checkout(&[(POLICY_FILE, text.as_bytes())]);
+        assert_eq!(what, format!("{POLICY_FILE} in the checkout"), "{text}");
+        assert!(said.contains("[workflow]"), "{text}: {said}");
+        assert!(said.contains(named), "{text}: {said}");
     }
 }
 
@@ -2822,11 +2810,6 @@ fn timbers_own_policy_reads() {
     assert_eq!(
         (&github_at.name, &github_at.target, &github_at.applied_by),
         (&github.name, &github.target, &github.applied_by)
-    );
-    assert_eq!(
-        policy.workflow_action(&at),
-        Ok(None),
-        "timber's [workflow] action"
     );
 }
 
