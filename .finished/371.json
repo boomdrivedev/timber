@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 371,
+  "branch": "bolt/timber-reads-a-run-that-names-its-files",
+  "head": "4779b3a8f1b4793b9deca1e70464882b55b40034",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T17:53:35Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "15a3e980621ff5ebea6228f5072476dd31bbd525",
+    "on": "a1d7274c4f8a38a060ac578a81da5cb2413fe25d",
+    "submissions": [
+      371
+    ]
+  },
+  "withdrawn": {
+    "by": "operator",
+    "at": "2026-12-23T18:27:22Z"
+  },
+  "under_test_ms": 1955000,
+  "span": "00-b3ce364c70180930636bccef0261a0c5-9619a4263d1c81e6-01"
+}
