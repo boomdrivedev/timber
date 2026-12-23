@@ -9,7 +9,9 @@
 #   check-timber  `timber check` over timber's own policy, cli:policy
 #                 alone, whose one tag it is: the check that timber's
 #                 Boomdrive plugin asks of each gate
-#                 (a-plugin-gives-policies-that-require-its-own-checks)
+#                 (a-plugin-gives-policies-that-require-its-own-checks);
+#                 no gate of timber's own requires it yet, as
+#                 .config/sluice.toml says
 # And every branch's gate requires the binary tier, main's and each
 # bolt's alike, so a bolt's merge builds the same files as a merge into
 # main (a-bolts-merge-builds-the-same-files-as-a-merge-into-main):

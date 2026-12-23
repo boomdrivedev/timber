@@ -239,10 +239,9 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 ### Requirement: Every gate requires the static and fast layers and the archives
 
 timber's `.config/sluice.toml` SHALL require of `bolt/*` and of `main`
-`#check-static`, `#check-fast`, `#check-timber` and each output's task,
-and of `main`
-`nix:build` too. No gate SHALL require `#check-tools` or a
-live check's tag, which agents and people run by hand
+`#check-static`, `#check-fast` and each output's task, and of `main`
+`nix:build` too. No gate SHALL require `#check-timber`, `#check-tools` or
+a live check's tag, which agents and people run by hand
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 The tasks tagged `check-static` SHALL be the tree's format, lint and
 typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
@@ -251,7 +250,7 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static`, `#check-fast`, `#check-timber`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `#check-timber`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `site:release` and `nix:build` and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `site:release` and `nix:build` and nothing else
 
 #### Scenario: The static checks
 
@@ -263,14 +262,21 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 - **WHEN** `nix:typecheck` runs
 - **THEN** it evaluates the flake's packages and modules offline and read-only against a dummy store, and builds nothing
 
-### Requirement: timber's own policy passes timber check in a task of its own
+### Requirement: timber check reads timber's own checkout in a task of its own
 
 `cli:policy` SHALL run `timber check`, built from the tree, over timber's
 own checkout. It SHALL carry the tag `check-timber` and no other, and no
 other task SHALL carry that tag. Its key SHALL change with the policy,
 `.config/sluice.toml`, each workflow and what the program is built from,
 which is its pin
-(`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
+(`a-plugins-check-is-a-program-that-its-project-pins-and-runs`). No gate
+SHALL require it while `timber.yml` hands its credentials through the
+action's input, which `timber check` refuses.
+
+#### Scenario: The credentials of timber.yml
+
+- **WHEN** `cli:policy` runs while `timber.yml` gives timber's action the input `credentials`
+- **THEN** it fails with one refusal, naming `.github/workflows/timber.yml` and `jobs.timber.env`, and no gate required it
 
 #### Scenario: The task
 
