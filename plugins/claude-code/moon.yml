@@ -1,28 +1,19 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# The Claude Code plugin: its manifest, its hook in shell, and its
-# skills, which teach an agent timber's rules and its setup.
 language: 'bash'
 layer: 'application'
 
 tasks:
-  # The guard on scratch repositories.
   hooks:
     command: 'bash tests/hooks.sh'
     inputs: ['scripts/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
-  # Each skill at its path, using-timber and setting-up-timber, listed
-  # and never read (no-task-reads-markdown, one-task-per-check).
+  # Each skill is at its path. No skill is read.
   skills:
     command: 'bash tests/skills.sh'
     inputs: ['skills/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
-  # The manifest, its hooks and its skills, by the pinned Claude Code's
-  # strict validation, which fails a warning as an error, over a copy
-  # whose manifest names the version a package writes, since the tree's
-  # names none (../validate.sh; no-file-of-a-tree-carries-a-version).
-  # The copy holds the plugin's whole folder, which Claude Code
-  # validates, so its inputs are every file of the folder.
+  # Claude Code validates the plugin's whole folder, so all of it is input.
   validate:
     command: '../validate.sh .'
     inputs: ['**/*', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']

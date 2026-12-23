@@ -320,7 +320,10 @@ pub(crate) fn chosen<'d>(
 /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). For a report, the
 /// installation it reports of `on`. It counts only when its maker may claim
 /// its kind, and for a verdict its check
-/// (a-claim-counts-only-through-a-signer-the-policy-names), and an
+/// (a-claim-counts-only-through-a-signer-the-policy-names), and for a
+/// report the installation and component its body names, where its maker
+/// names installations
+/// (a-report-signer-that-names-installations-counts-only-for-them); an
 /// acceptance never counts, timber signing none
 /// (timber-signs-under-the-public-catalogue-of-claim-kinds); an expired
 /// maker is reported beside and still counts
@@ -377,6 +380,15 @@ pub(crate) fn tell_run(
             Err(not) => return Err(not),
         }
     }
+    // What a report reports of `on`, none where its body is no report's of
+    // it; a maker that names installations counts for no such body.
+    let reported = match kind {
+        Some(ClaimKind::Report) => Claim::from_envelope(envelope)
+            .as_ref()
+            .and_then(Reported::of)
+            .filter(|r| r.index == *on),
+        _ => None,
+    };
     let counts = kind != Some(ClaimKind::Acceptance)
         && made.as_ref().is_some_and(|m| {
             signers.iter().any(|s| {
@@ -384,25 +396,22 @@ pub(crate) fn tell_run(
                     && kind.is_some_and(|k| s.kinds.contains(&k))
                     && (kind != Some(ClaimKind::Verdict)
                         || check.as_ref().is_some_and(|c| s.checks.contains(c)))
+                    && (kind != Some(ClaimKind::Report)
+                        || s.installations.is_none()
+                        || reported
+                            .as_ref()
+                            .is_some_and(|r| s.may_report(&r.component, &r.installation)))
             })
         });
-    // A report names the installation it reports, as a verdict its
-    // check; one whose body is no report's of `on` names none.
-    let installation = match kind {
-        Some(ClaimKind::Report) => Claim::from_envelope(envelope)
-            .as_ref()
-            .and_then(Reported::of)
-            .filter(|r| r.index == *on)
-            .map(|r| r.installation),
-        _ => None,
-    };
     Ok((
         Told {
             on: on.clone(),
             envelope: envelope.digest(),
             kind,
             check,
-            installation,
+            // A report names the installation it reports, as a verdict its
+            // check.
+            installation: reported.map(|r| r.installation),
             expired: made.as_ref().is_some_and(|m| m.expired),
             made_by: made.as_ref().map(|m| m.signer.clone()),
             counts,

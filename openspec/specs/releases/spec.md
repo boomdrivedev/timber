@@ -253,11 +253,6 @@ archives
 - **WHEN** the zig that `dist.sh` runs answers a release other than the one `.prototools` pins
 - **THEN** it exits non-zero, naming both releases, and builds nothing
 
-#### Scenario: The shell's tools
-
-- **WHEN** `moon run root:toolchain` runs in the devenv shell
-- **THEN** it names zig and cargo-zigbuild at their `.prototools` pins, and fails naming the tool where either is another release
-
 ### Requirement: timber.yml's job is one step of timber's action
 
 The job's one step SHALL be `boomdrivedev/timber-action` with the inputs

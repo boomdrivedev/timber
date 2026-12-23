@@ -115,7 +115,8 @@ pub trait PolicyRig: Rig {
     fn upstream_given(&self) -> (Revision, Vec<NamedSigner>);
 
     /// A landed revision at which the repository, declaring no component,
-    /// lets `reporters` alone claim a report, and declares the
+    /// lets `reporters` alone claim a report, each of the installations it
+    /// names where it names some, and declares the
     /// installation `first` following `stable` and `second` coming after
     /// it and naming `soak_time`, so `second`'s channel requires a soak of
     /// `first` (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
@@ -329,6 +330,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             run: a_canarys_soak,
         },
         Scenario {
+            name: "a canary's soak by the signers that count",
+            plays: None,
+            cites: &[9, 116],
+            run: a_canarys_soak_by_the_signers_that_count,
+        },
+        Scenario {
             name: "each installation's rules for agents' acts",
             plays: None,
             cites: &[136],
@@ -440,6 +447,42 @@ fn a_canarys_soak(rig: &dyn PolicyRig) {
     );
 }
 
+/// The policy for `eu`, made by an `after` of `us` that names a soak time
+/// of `1h`, requires the soak of `us` by the report signers that name `us`
+/// and those that name no installation, each answered with its list as
+/// written, and not by one that names `eu` alone
+/// (a-report-signer-that-names-installations-counts-only-for-them).
+fn a_canarys_soak_by_the_signers_that_count(rig: &dyn PolicyRig) {
+    let (us, eu) = (InstallationName::new("us"), InstallationName::new("eu"));
+    let hour = SoakTime::parse("1h").expect("a soak time");
+    let any = named("any", &[ClaimKind::Report], &[]);
+    let naming = |id: &str, installation: &InstallationName| NamedSigner {
+        installations: Some(vec![installation.to_string()]),
+        ..named(id, &[ClaimKind::Report], &[])
+    };
+    let (job, mac) = (naming("job", &us), naming("mac", &eu));
+    let at = rig.soaking(&us, &eu, &hour, &[any.clone(), job.clone(), mac]);
+    let channel = ChannelId::new(None, ChannelName::new("eu"));
+    let read = ok(
+        rig.policy().policy_for(&at, &Audience::Channel(channel)),
+        "policy-for eu",
+    );
+    assert_eq!(
+        read.claims(),
+        [RequiredClaim {
+            kind: ClaimKind::Report,
+            check: None,
+            installation: Some(us),
+            suite: None,
+            soak_time: Some(hour),
+            signers: vec![any, job],
+            asked_of: AskedOf::Every,
+        }]
+        .as_slice(),
+        "eu's policy requires other than a soak of us for 1h by the signers that count for us"
+    );
+}
+
 /// `id` named for `kinds`, and for a verdict the `checks`, by the names
 /// the landing gives them
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
@@ -450,6 +493,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
