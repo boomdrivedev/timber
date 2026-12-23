@@ -10,7 +10,9 @@
 //! a-versions-notes-are-rendered-by-the-version-rules-tool); and the
 //! record of the roots the repository published under, `refs/timber/root`
 //! beside the tags, read and written as the tags are claimed
-//! (every-record-is-readable-with-no-timber-process-running).
+//! (every-record-is-readable-with-no-timber-process-running); and each
+//! component's mark, a ref of its own beside them
+//! (each-version-carries-the-path-of-what-caused-it).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,7 +24,8 @@ use glob::Pattern;
 use regex::Regex;
 use semver::Version;
 use timber_seams::{
-    Branch, PushedRef, RepositoryName, Revision, SeamError, SeamResult, SharedHistory, Source, Why,
+    Branch, ComponentName, Mark, PushedRef, RepositoryName, Revision, SeamError, SeamResult,
+    SharedHistory, Source, Why,
 };
 
 use crate::{GitCommand, Landed};
@@ -688,9 +691,7 @@ impl History {
         Ok(roots)
     }
 
-    /// The commit naming `root` on `parent`, its tree the one file
-    /// [`ROOT_FILE`], written by timber at the landed revision's time,
-    /// so no index or working tree is touched and the clock is not read.
+    /// The commit naming `root` on `parent`.
     fn root_commit(
         &self,
         landed: &Landed,
@@ -698,11 +699,25 @@ impl History {
         parent: Option<Oid>,
     ) -> SeamResult<Oid> {
         let what = format!("the record of roots, naming {root}");
-        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
-        let text = format!("{root}\n");
+        self.record_commit(landed, ROOT_FILE, &format!("{root}\n"), parent, &what)
+    }
+
+    /// A record's commit on `parent`, its tree the one file `file` holding
+    /// `text` and its message the same, written by timber at the landed
+    /// revision's time, so no index or working tree is touched and the
+    /// clock is not read; unreadable naming `what` with git's words.
+    fn record_commit(
+        &self,
+        landed: &Landed,
+        file: &str,
+        text: &str,
+        parent: Option<Oid>,
+        what: &str,
+    ) -> SeamResult<Oid> {
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what, words(&e));
         let blob = self.git.blob(text.as_bytes()).map_err(unreadable)?;
         let mut tree = self.git.treebuilder(None).map_err(unreadable)?;
-        tree.insert(ROOT_FILE, blob, 0o100644).map_err(unreadable)?;
+        tree.insert(file, blob, 0o100644).map_err(unreadable)?;
         let tree = self
             .git
             .find_tree(tree.write().map_err(unreadable)?)
@@ -716,16 +731,129 @@ impl History {
             .map_err(unreadable)?;
         let parents: Vec<&git2::Commit<'_>> = parent.iter().collect();
         self.git
-            .commit(None, &timber, &timber, &text, &tree, &parents)
+            .commit(None, &timber, &timber, text, &tree, &parents)
             .map_err(unreadable)
     }
 
     /// The record's next commit pushed to `remote` without force, as the
     /// shared history is reached (timber-keeps-no-credential).
     fn push_root(&self, remote: &str, commit: Oid) -> SeamResult<PushedRef> {
-        let what = format!("{remote}, pushing {ROOT_REF}");
+        self.push_record(remote, commit, ROOT_REF)
+    }
+
+    /// A record's commit pushed to `remote` as `to`, without force.
+    fn push_record(&self, remote: &str, commit: Oid, to: &str) -> SeamResult<PushedRef> {
+        let what = format!("{remote}, pushing {to}");
         self.shared
-            .push(&self.path, remote, &commit.to_string(), ROOT_REF, &what)
+            .push(&self.path, remote, &commit.to_string(), to, &what)
+    }
+}
+
+/// What every ref of the record of marks begins with, one ref for each
+/// component, beside the version tags in the shared history
+/// (each-version-carries-the-path-of-what-caused-it).
+const MARK_REFS: &str = "refs/timber/mark/";
+
+/// The one file of a mark's commit, holding the mark.
+const MARK_FILE: &str = "mark";
+
+/// The ref `component`'s mark is recorded at: each byte of its name but
+/// an ASCII letter, a digit and `-` written `_` and two hex digits, so any
+/// name makes a ref and no two names make one.
+pub fn mark_ref(component: &ComponentName) -> String {
+    let mut name = String::from(MARK_REFS);
+    for byte in component.as_str().bytes() {
+        if byte.is_ascii_alphanumeric() || byte == b'-' {
+            name.push(char::from(byte));
+        } else {
+            name.push_str(&format!("_{byte:02x}"));
+        }
+    }
+    name
+}
+
+impl History {
+    /// `component`'s mark, as the history every publisher shares records
+    /// it, or `fresh` recorded there now where it records none
+    /// (each-version-carries-the-path-of-what-caused-it). It is read from
+    /// the remote the landed branch names, and from the repository's own
+    /// ref where it names none, and is recorded without force. A record
+    /// refused is read once more: the mark another publish recorded first
+    /// is the component's, and where there is still none the answer is
+    /// refused with git's words.
+    pub fn mark(
+        &self,
+        landed: &Landed,
+        component: &ComponentName,
+        fresh: &Mark,
+    ) -> SeamResult<Mark> {
+        let name = mark_ref(component);
+        let remote = self.remote(landed.branch())?;
+        if let Some(mark) = self.recorded_mark(remote.as_deref(), &name, component)? {
+            return Ok(mark);
+        }
+        let what = format!("the mark of {component}");
+        let commit = self.record_commit(landed, MARK_FILE, &format!("{fresh}\n"), None, &what)?;
+        let (at, said) = match &remote {
+            Some(remote) => match self.push_record(remote, commit, &name)? {
+                PushedRef::Held => return Ok(fresh.clone()),
+                PushedRef::Rejected(said) => (Source::history(remote), said),
+            },
+            None => match self.git.reference(&name, commit, false, &what) {
+                Ok(_) => return Ok(fresh.clone()),
+                Err(e) => (local(), e.message().to_string()),
+            },
+        };
+        self.recorded_mark(remote.as_deref(), &name, component)?
+            .ok_or_else(|| SeamError::refused(&at, Why::Said, Some(said)))
+    }
+
+    /// The mark the ref `name` records, of `remote` or, where there is
+    /// none, of the repository itself; none where nothing holds the ref,
+    /// and unreadable where what holds it holds no mark.
+    fn recorded_mark(
+        &self,
+        remote: Option<&str>,
+        name: &str,
+        component: &ComponentName,
+    ) -> SeamResult<Option<Mark>> {
+        let what = format!("the mark of {component}");
+        let at = remote.map_or_else(local, Source::history);
+        let unreadable = |e: git2::Error| SeamError::unreadable(&at, what.clone(), words(&e));
+        let held = match remote {
+            Some(remote) => {
+                let listed = self.shared.list(&self.path, remote, name, &what)?;
+                let Some((_, oid)) = listed.into_iter().find(|(listed, _)| listed == name) else {
+                    return Ok(None);
+                };
+                self.shared.fetch(&self.path, remote, name, &what)?;
+                Oid::from_str(&oid).map_err(unreadable)?
+            }
+            None => match self.git.refname_to_id(name) {
+                Ok(oid) => oid,
+                Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+                Err(e) => return Err(unreadable(e)),
+            },
+        };
+        let tree = self
+            .git
+            .find_commit(held)
+            .and_then(|commit| commit.tree())
+            .map_err(unreadable)?;
+        let text = tree
+            .get_name(MARK_FILE)
+            .and_then(|entry| entry.to_object(&self.git).ok())
+            .and_then(|object| object.into_blob().ok())
+            .and_then(|blob| String::from_utf8(blob.content().to_vec()).ok());
+        match text.as_deref().map(|text| Mark::parse(text.trim_end())) {
+            Some(Ok(mark)) => Ok(Some(mark)),
+            Some(Err(bad)) => Err(SeamError::unreadable(&at, what, Some(bad.to_string()))),
+            None => Err(SeamError::unreadable(
+                &at,
+                what,
+                Some(format!("{held} holds no {MARK_FILE}")),
+            )),
+        }
     }
 }
 

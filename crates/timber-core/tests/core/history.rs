@@ -11,11 +11,13 @@ use std::fs;
 use std::path::Path;
 
 use crate::common::{landed, Fixture, Repo};
+use proptest::prelude::*;
 use semver::Version;
-use timber_core::{paths_hold, History, ROOT_REF};
+use timber_core::{mark_ref, paths_hold, History, ROOT_REF};
 use timber_fakes::FakeSharedHistory;
 use timber_seams::{
-    Branch, PushedRef, RepositoryName, Revision, Seam, SeamError, SeamResult, SharedHistory, Why,
+    Branch, ComponentName, Mark, PushedRef, RepositoryName, Revision, Seam, SeamError, SeamResult,
+    SharedHistory, Why,
 };
 
 #[test]
@@ -309,12 +311,21 @@ fn written_elsewhere(repo: &Repo, named: &str, parent: Option<&str>) -> String {
     commit
 }
 
-/// A hook in `shared` that, at the first push it is handed, moves the
-/// record's ref to `refs/b/root` before the push's own update, as another
-/// host's write landing first would.
-#[derive(Default)]
+/// A hook in `shared` that, at the first push of the ref `of`, moves it
+/// to `refs/b/root` before the push's own update, as another host's write
+/// landing first would.
 struct Racing {
+    of: String,
     raced: std::sync::atomic::AtomicBool,
+}
+
+impl Racing {
+    fn over(of: &str) -> std::sync::Arc<Racing> {
+        std::sync::Arc::new(Racing {
+            of: of.into(),
+            raced: Default::default(),
+        })
+    }
 }
 
 impl SharedHistory for Racing {
@@ -328,8 +339,7 @@ impl SharedHistory for Racing {
         FakeSharedHistory.list(at, remote, pattern, what)
     }
 
-    /// The first push of the record's ref finds another publisher's
-    /// record, `refs/b/root`, there before it.
+    /// The first push of the ref finds another publisher's record, `refs/b/root`, there before it.
     fn push(
         &self,
         at: &Path,
@@ -338,12 +348,12 @@ impl SharedHistory for Racing {
         to: &str,
         what: &str,
     ) -> SeamResult<PushedRef> {
-        if to == ROOT_REF && !self.raced.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        if to == self.of && !self.raced.swap(true, std::sync::atomic::Ordering::SeqCst) {
             let ours = git2::Repository::open(at).unwrap();
             let url = ours.find_remote(remote).unwrap().url().unwrap().to_string();
             let theirs = git2::Repository::open(url).unwrap();
             let raced = theirs.refname_to_id("refs/b/root").unwrap();
-            theirs.reference(ROOT_REF, raced, true, "raced").unwrap();
+            theirs.reference(&self.of, raced, true, "raced").unwrap();
         }
         FakeSharedHistory.push(at, remote, from, to, what)
     }
@@ -381,7 +391,7 @@ fn the_root_record_read_again_after_a_push_refused_is_done_where_it_names_the_ro
     let fixture = Fixture::new();
     let (shared, clone, rev) = shared_clone(&fixture);
     let theirs = written_elsewhere(&clone, "acme/site", None);
-    let history = History::reaching(&clone.path, std::sync::Arc::new(Racing::default())).unwrap();
+    let history = History::reaching(&clone.path, Racing::over(ROOT_REF)).unwrap();
     history
         .record_root(&landed(&rev), &root("acme", "site"))
         .unwrap();
@@ -397,7 +407,7 @@ fn the_root_record_refused_where_another_root_was_written_first_names_gits_words
     let fixture = Fixture::new();
     let (shared, clone, rev) = shared_clone(&fixture);
     let theirs = written_elsewhere(&clone, "acme/web", None);
-    let history = History::reaching(&clone.path, std::sync::Arc::new(Racing::default())).unwrap();
+    let history = History::reaching(&clone.path, Racing::over(ROOT_REF)).unwrap();
     let Err(SeamError::Refused(r)) = history.record_root(&landed(&rev), &root("acme", "site"))
     else {
         panic!("a root written over another's was recorded")
@@ -551,5 +561,111 @@ fn the_line_after_a_revision_is_the_first_parent_line_that_reaches_it() {
             Err(SeamError::Absent(a)) => assert!(a.what.contains(missing.as_str()), "{}", a.what),
             other => panic!("a revision the history lacks answered {other:?}"),
         }
+    }
+}
+
+fn lib() -> ComponentName {
+    ComponentName::new("lib")
+}
+
+fn mark(byte: u8) -> Mark {
+    Mark::of([byte; 16])
+}
+
+/// The first mark offered is the component's for good, whichever clone
+/// offers another; a second component's is its own, and a repository with
+/// no remote records it in itself
+/// (each-version-carries-the-path-of-what-caused-it).
+#[test]
+fn a_mark_is_recorded_once_and_read_by_another_clone() {
+    let fixture = Fixture::new();
+    let (shared, clone, rev) = shared_clone(&fixture);
+    let at = landed(&rev);
+    assert_eq!(clone.history().mark(&at, &lib(), &mark(1)), Ok(mark(1)));
+    let recorded = shared.rev_parse(&mark_ref(&lib()));
+    assert_eq!(shared.blob(&format!("{recorded}:mark")), mark(1).as_str());
+
+    let other = fixture.clone_of(&shared, "other");
+    assert_eq!(other.history().mark(&at, &lib(), &mark(2)), Ok(mark(1)));
+    assert_eq!(shared.rev_parse(&mark_ref(&lib())), recorded);
+    let web = ComponentName::new("web");
+    assert_eq!(other.history().mark(&at, &web, &mark(3)), Ok(mark(3)));
+
+    let alone = fixture.repo("alone");
+    let rev = alone.touch("feat: one", &["a"]);
+    for offered in [mark(4), mark(5)] {
+        let held = alone.history().mark(&landed(&rev), &lib(), &offered);
+        assert_eq!(held, Ok(mark(4)));
+    }
+}
+
+#[test]
+fn a_mark_another_publish_recorded_first_is_the_one_used() {
+    let fixture = Fixture::new();
+    let (shared, clone, rev) = shared_clone(&fixture);
+    let name = mark_ref(&lib());
+    let other = fixture.clone_of(&shared, "other");
+    other
+        .history()
+        .mark(&landed(&rev), &lib(), &mark(1))
+        .unwrap();
+    let theirs = shared.rev_parse(&name);
+    shared.update_ref("refs/b/root", &theirs);
+    shared.delete_ref(&name);
+
+    let history = History::reaching(&clone.path, Racing::over(&name)).unwrap();
+    let used = history.mark(&landed(&rev), &lib(), &mark(2));
+    assert_eq!(used, Ok(mark(1)));
+    assert_eq!(shared.rev_parse(&name), theirs);
+}
+
+/// A shared history that takes no push, in words of its own.
+struct TakesNone;
+
+impl SharedHistory for TakesNone {
+    fn list(
+        &self,
+        at: &Path,
+        remote: &str,
+        pattern: &str,
+        what: &str,
+    ) -> SeamResult<Vec<(String, String)>> {
+        FakeSharedHistory.list(at, remote, pattern, what)
+    }
+
+    fn push(&self, _: &Path, _: &str, _: &str, _: &str, _: &str) -> SeamResult<PushedRef> {
+        Ok(PushedRef::Rejected("this ref may not be made".into()))
+    }
+
+    fn fetch(&self, at: &Path, remote: &str, name: &str, what: &str) -> SeamResult<()> {
+        FakeSharedHistory.fetch(at, remote, name, what)
+    }
+}
+
+#[test]
+fn a_refused_mark_answers_the_remotes_words() {
+    let fixture = Fixture::new();
+    let (_, clone, rev) = shared_clone(&fixture);
+    let history = History::reaching(&clone.path, std::sync::Arc::new(TakesNone)).unwrap();
+    let Err(SeamError::Refused(r)) = history.mark(&landed(&rev), &lib(), &mark(1)) else {
+        panic!("a mark the remote refused was used")
+    };
+    assert_eq!(r.source.profile, "git, origin");
+    assert_eq!(r.said.as_deref(), Some("this ref may not be made"));
+}
+
+proptest! {
+    /// Any component's name makes a ref git takes, and two names never
+    /// make one (each-version-carries-the-path-of-what-caused-it).
+    #[test]
+    fn two_component_names_never_share_a_ref(
+        one in "([a-zA-Z0-9_/. -]|\\PC){1,8}",
+        other in "([a-zA-Z0-9_/. -]|\\PC){1,8}",
+    ) {
+        let name = |text: &str| mark_ref(&ComponentName::new(text));
+        prop_assert!(git2::Reference::is_valid_name(&name(&one)), "{}", name(&one));
+        prop_assert_eq!(name(&one) == name(&other), one == other);
+        // A name that writes another's escape is still its own.
+        prop_assert_ne!(name("a_2eb"), name("a.b"));
     }
 }
