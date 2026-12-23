@@ -108,6 +108,7 @@ impl Host {
             trust: Vec::new(),
             upstreams: Default::default(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
+            merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
     }
 

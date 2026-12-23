@@ -25,7 +25,7 @@ use regex::Regex;
 use semver::Version;
 use timber_seams::{
     Branch, ComponentName, Mark, PushedRef, RepositoryName, Revision, SeamError, SeamResult,
-    SharedHistory, Source, Why,
+    SharedHistory, Source, TreeMerge, Why,
 };
 
 use crate::{GitCommand, Landed};
@@ -34,13 +34,14 @@ use crate::{GitCommand, Landed};
 /// repository's own, not a remote's.
 pub const LOCAL: &str = "local";
 
-/// A repository's history, opened at one path, and the shared history
-/// its remotes are reached as.
+/// A repository's history, opened at one path, the shared history its
+/// remotes are reached as, and the way its revisions are merged.
 pub struct History {
     path: PathBuf,
     git: Repository,
     cliff: git_cliff_core::repo::Repository,
     shared: Arc<dyn SharedHistory>,
+    merges: Arc<dyn TreeMerge>,
 }
 
 /// A commit: its revision and its message as written.
@@ -48,6 +49,17 @@ pub struct History {
 pub struct Commit {
     pub revision: Revision,
     pub message: String,
+}
+
+/// A commit that changed a component's files: the commit, the id of its
+/// tree, the files it changed of its own, and git's answer where the
+/// commit merges parents git could not merge.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub commit: Commit,
+    pub tree: String,
+    pub paths: BTreeSet<String>,
+    pub unmerged: Option<SeamError>,
 }
 
 /// A tag carrying a component's prefix: its name, the semantic version
@@ -96,12 +108,16 @@ impl History {
     /// command; unreadable naming the path with git's words when it is
     /// none.
     pub fn open(path: impl AsRef<Path>) -> SeamResult<History> {
-        History::reaching(path, Arc::new(GitCommand))
+        History::reaching(path, Arc::new(GitCommand), Arc::new(GitCommand))
     }
 
     /// The repository at `path`, as [`History::open`] opens it, its
-    /// remotes reached as `shared`.
-    pub fn reaching(path: impl AsRef<Path>, shared: Arc<dyn SharedHistory>) -> SeamResult<History> {
+    /// remotes reached as `shared` and its revisions merged as `merges`.
+    pub fn reaching(
+        path: impl AsRef<Path>,
+        shared: Arc<dyn SharedHistory>,
+        merges: Arc<dyn TreeMerge>,
+    ) -> SeamResult<History> {
         let path = path.as_ref().to_path_buf();
         let what = format!("the repository at {}", path.display());
         let git = Repository::open(&path)
@@ -113,6 +129,7 @@ impl History {
             git,
             cliff,
             shared,
+            merges,
         })
     }
 
@@ -196,6 +213,105 @@ impl History {
                 revision: Revision::new(c.id().to_string()),
                 message: String::from_utf8_lossy(c.message_bytes()).into_owned(),
             })
+            .collect())
+    }
+
+    /// Each commit the landed revision reaches and `last` does not that
+    /// changed a file `paths` hold, oldest first, with those files
+    /// (each-version-carries-the-path-of-what-caused-it). A commit's own
+    /// changes are the files that differ from its parent's. A merge's are
+    /// those that are as no parent holds them and not as git merges the
+    /// parents either, each path git could not merge among them, so a
+    /// landing that adds nothing of its own is not answered. git is asked
+    /// to merge only where such a file may be, and never more than two
+    /// parents. A merge git cannot make counts each file no parent holds,
+    /// and keeps git's answer.
+    pub fn changes_since(
+        &self,
+        landed: &Landed,
+        last: &Revision,
+        paths: &[String],
+    ) -> SeamResult<Vec<Change>> {
+        let holds = paths_hold(paths)?;
+        let to = self.commit(landed.revision())?.id();
+        let from = self.commit(last)?.id();
+        let what = format!("what each commit from {last} to {to} changed");
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
+        let mut walk = self.git.revwalk().map_err(unreadable)?;
+        walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::REVERSE)
+            .map_err(unreadable)?;
+        walk.push(to).map_err(unreadable)?;
+        walk.hide(from).map_err(unreadable)?;
+
+        let mut changes = Vec::new();
+        for oid in walk {
+            let commit = self
+                .git
+                .find_commit(oid.map_err(unreadable)?)
+                .map_err(unreadable)?;
+            let tree = commit.tree().map_err(unreadable)?;
+            let parents: Vec<git2::Commit<'_>> = commit.parents().collect::<Vec<_>>();
+            let mut own = match parents.first() {
+                Some(first) => {
+                    let first = first.tree().map_err(unreadable)?;
+                    self.differing(Some(&first), &tree)
+                }
+                None => self.differing(None, &tree),
+            }
+            .map_err(unreadable)?;
+            own.retain(|path| holds(path));
+            for parent in parents.iter().skip(1) {
+                if own.is_empty() {
+                    break;
+                }
+                let theirs = parent
+                    .tree()
+                    .and_then(|parent| self.differing(Some(&parent), &tree))
+                    .map_err(unreadable)?;
+                own.retain(|path| theirs.contains(path));
+            }
+            let mut unmerged = None;
+            if let ([first, second], false) = (&parents[..], own.is_empty()) {
+                let id = |commit: &git2::Commit<'_>| Revision::new(commit.id().to_string());
+                match self.merges.merged(&self.path, &id(first), &id(second)) {
+                    Ok(merged) => {
+                        let theirs = Oid::from_str(&merged.tree)
+                            .and_then(|oid| self.git.find_tree(oid))
+                            .and_then(|merged| self.differing(Some(&merged), &tree))
+                            .map_err(unreadable)?;
+                        own.retain(|p| theirs.contains(p) || merged.conflicts.contains(p));
+                    }
+                    Err(not) => unmerged = Some(not),
+                }
+            }
+            if !own.is_empty() {
+                changes.push(Change {
+                    commit: Commit {
+                        revision: Revision::new(commit.id().to_string()),
+                        message: String::from_utf8_lossy(commit.message_bytes()).into_owned(),
+                    },
+                    tree: tree.id().to_string(),
+                    paths: own,
+                    unmerged,
+                });
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Each path whose file or mode differs between two trees, every path
+    /// of `after` where `before` is none.
+    fn differing(
+        &self,
+        before: Option<&git2::Tree<'_>>,
+        after: &git2::Tree<'_>,
+    ) -> Result<BTreeSet<String>, git2::Error> {
+        let diff = self.git.diff_tree_to_tree(before, Some(after), None)?;
+        Ok(diff
+            .deltas()
+            .flat_map(|delta| [delta.old_file().path(), delta.new_file().path()])
+            .flatten()
+            .map(|path| path.to_string_lossy().into_owned())
             .collect())
     }
 

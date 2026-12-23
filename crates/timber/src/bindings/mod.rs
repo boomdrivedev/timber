@@ -1406,6 +1406,7 @@ pub fn bind_in(
             _ => BTreeMap::new(),
         },
         shared: std::sync::Arc::new(timber_core::GitCommand),
+        merges: std::sync::Arc::new(timber_core::GitCommand),
     })
 }
 

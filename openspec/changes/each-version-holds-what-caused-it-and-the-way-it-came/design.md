@@ -153,7 +153,15 @@ merge another change, said in the answer.
 Where neither a bump nor another change is found, the version counts as
 its own cause: an index never holds an empty list that means "nothing".
 
-Not taken: libgit2's merge. It finds renames in another way than
+The merge is asked through a trait of its own in `timber-seams`, beside
+`SharedHistory` and no seam, for the same reason: timber takes git as
+given. `GitCommand` implements both. The core's tests start no process
+(`logic-is-tested-as-units-and-few-tests-run-the-binary`), so they merge
+through a fake, which one walk in the conformance suite holds to git. The
+fake refuses a merge that holds a rename. A landing with a rename is
+tested in `end_to_end`, where git runs.
+
+Not taken: libgit2's merge in timber itself. It finds renames in another way than
 `git merge-tree`, and a landing that it merges otherwise would count as
 a change with no one noticing.
 

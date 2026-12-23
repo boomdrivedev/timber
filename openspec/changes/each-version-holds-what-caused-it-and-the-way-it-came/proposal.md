@@ -75,11 +75,12 @@ Out of scope, each waiting on another change:
 ## Impact
 
 - `crates/timber-seams`: `artifact.rs` (the index's new fields), a new
-  `cause.rs` (marks, causes and the trailers), `store.rs` (an opener for
-  a named repository).
+  `cause.rs` (marks, causes and the trailers), a new `merge.rs` (git's
+  merge of two parents), `store.rs` (an opener for a named repository).
 - `crates/timber-core`: `history.rs` (the record of marks, a commit's own
   changes, the version line), a new `cause.rs`, `publish.rs`.
-- `crates/timber-fakes`: the opener for a named repository.
+- `crates/timber-fakes`: the opener for a named repository, and a merge in
+  process, which `crates/timber-conformance` holds to git's.
 - `crates/timber`: `profiles/store/oci.rs`, `profiles/store/registry`,
   `profiles/store/recorded.rs`, `commands/publish.rs`, and a new reader of
   whether the remote is open to anyone.
