@@ -1,6 +1,8 @@
 //! The policy seam bound to the policy file: `.config/timber.toml` read
 //! with git from the tree of the revision asked, never from a checkout
-//! (the-policy-is-read-from-a-landed-revision). It reads its own tables;
+//! (the-policy-is-read-from-a-landed-revision). `timber check` alone reads
+//! a checkout's, through [`PolicyFile::read_in`], which governs nothing
+//! and is no operation of the seam. It reads its own tables;
 //! the repository's declarations, `outputs`, `[version]`, `[projections]`,
 //! each `[[component]]` and each `[build.outputs.<output>]`'s `task`, which
 //! it alone reads and answers the core
@@ -377,6 +379,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
+use timber_core::reading::{followed, Stated};
 use timber_seams::{
     given_upstream, AccessRefusal, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
     AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
@@ -876,11 +879,60 @@ impl PolicyFile {
         let text = self.blob(&commit, POLICY_FILE)?;
         AtRevision::new(
             self.source().clone(),
-            revision.clone(),
+            Some(revision.clone()),
             givens,
             text,
             &|path| self.blob(&commit, path),
         )
+    }
+
+    /// What the policy file in the working tree whose root is `checkout`
+    /// states, committed or not: [`InCheckout::stated`] of
+    /// [`PolicyFile::read_in`], for a reader that judges what an apply
+    /// reads and nothing beside it.
+    pub fn stated_in(&self, checkout: &Path) -> SeamResult<Stated> {
+        Ok(self.read_in(checkout)?.stated)
+    }
+
+    /// The policy file in the working tree whose root is `checkout`,
+    /// committed or not, for `timber check`, which governs nothing: a
+    /// publish, a move and an apply read the policy at a landed revision
+    /// (the-policy-is-read-from-a-landed-revision). It is read once, and
+    /// each part answered from that one reading, so a part that cannot be
+    /// read hides no other. The file, and each root it names, is read as
+    /// git would hold it ([`in_working_tree`]), and judged as
+    /// [`PolicyFile::at`] judges a revision's, so the two say the same
+    /// words of the same tree, and these name no revision. No git runs.
+    /// Absent naming the file where the working tree holds none, and
+    /// unreadable naming it where it cannot be read.
+    pub fn read_in(&self, checkout: &Path) -> SeamResult<InCheckout> {
+        let blob = |path: &str| in_working_tree(self.source(), checkout, path);
+        let Some(text) = blob(POLICY_FILE)? else {
+            return Err(SeamError::absent(
+                self.source(),
+                format!("{POLICY_FILE} in the working tree"),
+            ));
+        };
+        let givens = self.givens()?.clone();
+        let (read, signers) =
+            AtRevision::parted(self.source().clone(), None, givens, Some(text), &blob)?;
+        let required =
+            |audience: Audience| signers.clone().and_then(|_| read.policy_for(&audience));
+        let installations = read.installations();
+        Ok(InCheckout {
+            patterns: read.channels().map(|channels| channels.patterns),
+            stated: Stated {
+                declarations: read.declarations(),
+                acceptance: required(Audience::Acceptance),
+                channels: followed(&installations)
+                    .into_iter()
+                    .map(|channel| required(Audience::Channel(channel)))
+                    .collect(),
+                action: read.workflow_action(),
+                installations,
+            },
+            signers,
+        })
     }
 
     /// The first policy reached from `revision`: the revisions git lists
@@ -913,6 +965,56 @@ impl PolicyFile {
     }
 }
 
+/// What the policy file of a checkout says, each part the answer the
+/// policy seam gives of it or why there is none
+/// ([`PolicyFile::read_in`]): what an apply reads, the channel patterns,
+/// and the signers in the file's order. Where a signer cannot be read, the
+/// claims that acceptance and each channel followed require are unreadable
+/// in the signer's words, since they name signers, and each other part is
+/// answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InCheckout {
+    pub stated: Stated,
+    pub patterns: SeamResult<Vec<ChannelPattern>>,
+    pub signers: SeamResult<Vec<NamedSigner>>,
+}
+
+/// The file at `path` in the working tree `checkout`, as git would hold
+/// it: a symbolic link's text for one, and `None` where there is no file,
+/// or where a folder on the way to it is a symbolic link, which git holds
+/// as a file; unreadable naming `path`, of `source`, where it cannot be
+/// read.
+pub(crate) fn in_working_tree(
+    source: &Source,
+    checkout: &Path,
+    path: &str,
+) -> SeamResult<Option<Vec<u8>>> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let read = || -> std::io::Result<Option<Vec<u8>>> {
+        let mut at = checkout.to_path_buf();
+        let mut parts = Path::new(path).components().peekable();
+        while let Some(part) = parts.next() {
+            at.push(part);
+            let kind = std::fs::symlink_metadata(&at)?.file_type();
+            if parts.peek().is_some() {
+                if !kind.is_dir() {
+                    return Ok(None);
+                }
+            } else if kind.is_symlink() {
+                let link = std::fs::read_link(&at)?;
+                return Ok(Some(link.as_os_str().as_encoded_bytes().to_vec()));
+            } else if kind.is_file() {
+                return std::fs::read(&at).map(Some);
+            }
+        }
+        Ok(None)
+    };
+    read().or_else(|e| match e.kind() {
+        NotFound | NotADirectory => Ok(None),
+        _ => Err(SeamError::unreadable(source, path, Some(e.to_string()))),
+    })
+}
+
 /// The first of `line`, oldest first, whose policy lets a member claim a
 /// promotion, as `at` reads it; none where none does. A revision whose
 /// policy cannot be read lets none.
@@ -925,12 +1027,13 @@ fn first_of(
         .cloned()
 }
 
-/// The policy file as one revision's tree holds it, parsed whole with its
-/// signers read, and the fragment beneath it: what each operation of the
-/// seam answers from.
+/// The policy file as one revision's tree holds it, or, with no revision,
+/// as a working tree does ([`PolicyFile::read_in`]), parsed whole with
+/// its signers read, and the fragment beneath it: what each operation of
+/// the seam answers from.
 struct AtRevision {
     source: Source,
-    revision: Revision,
+    revision: Option<Revision>,
     givens: Givens,
     policy: Digest,
     read: Option<Read>,
@@ -945,11 +1048,26 @@ impl AtRevision {
     /// other reads either.
     fn new(
         source: Source,
-        revision: Revision,
+        revision: Option<Revision>,
         givens: Givens,
         text: Option<Vec<u8>>,
         blob: Blob,
     ) -> SeamResult<AtRevision> {
+        let (at, signers) = AtRevision::parted(source, revision, givens, text, blob)?;
+        signers.map(|_| at)
+    }
+
+    /// `text` parsed whole, and apart from it its signers in the file's
+    /// order, each root it names read through `blob`, or why they cannot
+    /// be read: the file is then held with none, and the caller answers
+    /// what rests on a signer.
+    fn parted(
+        source: Source,
+        revision: Option<Revision>,
+        givens: Givens,
+        text: Option<Vec<u8>>,
+        blob: Blob,
+    ) -> SeamResult<(AtRevision, SeamResult<Vec<NamedSigner>>)> {
         let mut at = AtRevision {
             source,
             revision,
@@ -958,13 +1076,28 @@ impl AtRevision {
             read: None,
         };
         let Some(bytes) = text else {
-            return Ok(at);
+            return Ok((at, Ok(vec![])));
         };
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
         let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.before = top.remove(TABLE_OF_BEFORE);
+        let signed = at.signers_of(&file, blob);
+        let (written, roots) = signed.clone().unwrap_or_default();
+        at.read = Some(Read {
+            file,
+            signers: by_name(&written),
+            written,
+            roots,
+        });
+        Ok((at, signed.map(|(written, _)| written)))
+    }
+
+    /// The signers `file` names, in its order, and each root it names, its
+    /// file read through `blob`.
+    fn signers_of(&self, file: &File, blob: Blob) -> SeamResult<(Vec<NamedSigner>, Vec<RootFile>)> {
+        let unreadable = |said: String| self.unreadable(said);
         let mut roots = BTreeMap::new();
         let mut files = Vec::new();
         for (name, table) in &file.roots {
@@ -984,15 +1117,8 @@ impl AtRevision {
         }
         written.sort_by_key(|(at, _)| *at);
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
-        reporters_installations(&file, &written).map_err(unreadable)?;
-        let signers = by_name(&written);
-        at.read = Some(Read {
-            file,
-            signers,
-            written,
-            roots: files,
-        });
-        Ok(at)
+        reporters_installations(file, &written).map_err(unreadable)?;
+        Ok((written, files))
     }
 
     /// What a member's signature over the policy at this revision is
@@ -1033,13 +1159,14 @@ impl AtRevision {
         }
     }
 
-    /// Unreadable naming the file and the revision, with `said`.
+    /// Unreadable naming the file, and the revision where it is read at
+    /// one, with `said`.
     fn unreadable(&self, said: String) -> SeamError {
-        SeamError::unreadable(
-            &self.source,
-            format!("{POLICY_FILE} at {}", self.revision),
-            Some(said),
-        )
+        let what = match &self.revision {
+            Some(revision) => format!("{POLICY_FILE} at {revision}"),
+            None => POLICY_FILE.to_string(),
+        };
+        SeamError::unreadable(&self.source, what, Some(said))
     }
 }
 
