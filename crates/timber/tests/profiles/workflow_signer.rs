@@ -289,6 +289,7 @@ fn listed(id: &str, identity: &str) -> timber_seams::NamedSigner {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
