@@ -28,10 +28,9 @@ are each the newest accepted version. The first one's source
 `c19b22806ce5`. Its brake on bumps still bounds a circle that no path
 stops, so nothing here changes by it.
 
-main holds a fix this branch's base lacks: `published`, in `publish.rs`,
-tells a published tag by the drive's store first and the bound store
-second. D6 needs the same answer. Where the base holds that function when
-this is built, D6 calls it. Otherwise D6 adds it in that form.
+`published`, in `publish.rs`, tells whether a tag's version is published:
+by the drive store's record of the tag's name and revision, else by a name
+the bound store holds. D6 needs the same answer and the index with it.
 
 ## Goals / Non-Goals
 
@@ -184,8 +183,10 @@ branch's prerelease can be that tag once the branch is merged, and main's
 version would then cover almost nothing. So this walks the first parents
 from the landed revision's own first parent, and takes the first commit
 that carries a tag of the component's prefix whose version is published.
-The drive's store gives the index of a recorded publish, and the bound
-store's name gives it otherwise. The commits of D4 and `previous` both
+`published` is changed to answer the version's index, or none: a recorded
+publish's from the drive's store, with no registry read, and otherwise the
+one the bound store's name is at. The check of an unchanged component and
+this read then share one rule. The commits of D4 and `previous` both
 come from that one tag, so the chain of `previous` covers every change
 once and has no gap. Where one commit carries several such tags, the
 highest is taken.
