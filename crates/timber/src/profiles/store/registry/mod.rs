@@ -3966,6 +3966,85 @@ mod tests {
         );
     }
 
+    /// A version of `lib` with one artifact, after the version whose
+    /// index is `previous`, put into `store` under its name and its
+    /// artifact's: its index.
+    fn after(store: &Registry, version: &str, previous: Option<&Digest>) -> Digest {
+        let meta = ArtifactMeta::new(
+            Ecosystem::new("eco"),
+            EcosystemName::new("lib"),
+            Version::new(version),
+        )
+        .unwrap();
+        let artifact = Manifest::Artifact {
+            meta: meta.clone(),
+            layers: vec![store.put_bytes(version.as_bytes()).unwrap().digest],
+        };
+        let digest = store.put_artifact(&artifact).unwrap().digest;
+        let index = IndexMeta::new(
+            ComponentName::new("lib"),
+            Version::new(version),
+            vec![Artifact { digest, meta }],
+        )
+        .unwrap()
+        .caused(timber_seams::Caused {
+            previous: previous.cloned(),
+            ..Default::default()
+        });
+        let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+        store
+            .name(&named("eco", "lib", version), &index, None)
+            .unwrap();
+        let name = Name::new(format!("lib:lib-v{version}"));
+        store.name(&name, &index, None).unwrap();
+        index
+    }
+
+    #[test]
+    fn a_previous_index_is_asked_of_the_repository_the_index_was_read_in() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let publisher = store(&stub);
+        let first = after(&publisher, "0.1.0", None);
+        let second = after(&publisher, "0.2.0", Some(&first));
+
+        let reader = store(&stub);
+        assert_eq!(
+            reader.resolve(&Name::new("lib:lib-v0.2.0")),
+            Ok(second.clone())
+        );
+        let before = stub.asked().len();
+        for index in [&second, &first] {
+            assert!(matches!(
+                reader.read(index),
+                Ok(Held::Manifest(Manifest::Index(_)))
+            ));
+        }
+        let paths: Vec<String> = stub.asked()[before..]
+            .iter()
+            .filter(|asked| asked.path.contains("/manifests/"))
+            .map(|asked| asked.path.clone())
+            .collect();
+        let at = |index: &Digest| format!("/v2/acme/store/acme/site/lib/manifests/{index}");
+        assert_eq!(paths, [at(&second), at(&first)]);
+    }
+
+    /// An artifact's name holds its own version's index in the artifact's
+    /// repository, and none of the versions before it.
+    #[test]
+    fn a_name_copies_no_index_before_the_one_it_names() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let publisher = store(&stub);
+        let before = IndexMeta::new(ComponentName::new("lib"), Version::new("0.1.0"), vec![]);
+        let before = publisher
+            .put_artifact(&Manifest::Index(before.unwrap()))
+            .unwrap()
+            .digest;
+        let index = after(&publisher, "0.2.0", Some(&before));
+        let held = stub.held("acme/store/artifact/eco/lib").unwrap().manifests;
+        assert!(held.contains_key(&index), "{held:?}");
+        assert!(!held.contains_key(&before), "{held:?}");
+    }
+
     #[test]
     fn a_digest_no_name_reached_is_read_from_the_repositorys_own_then_its_cache() {
         let stub = Stub::start(Behaviour::default(), &[]);

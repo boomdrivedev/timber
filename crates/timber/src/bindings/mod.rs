@@ -773,6 +773,10 @@ impl Stores for NoStores {
     fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
         Ok(NoStores::unopened())
     }
+
+    fn open_for(&self, _: &Source, _: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        Ok(NoStores::unopened())
+    }
 }
 
 impl Store for Unopened {
