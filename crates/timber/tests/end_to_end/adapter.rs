@@ -4,14 +4,15 @@
 //! file defining `[adapters.scripted]`, whose apply runs `sh deploy.sh`
 //! and whose read runs `sh read.sh`, two scripts the repository holds, and
 //! an installation `production` following `beta` through `scripted`, with
-//! a state file of the test's own and a credential the host's bindings
-//! file names, handed by its path. The host is a stand-in GitHub Actions
+//! a state file of the test's own and a credential of the installation's
+//! store, a `dotenv://` file that SecretSpec's own file names, handed by
+//! the path of a file in memory. The host is a stand-in GitHub Actions
 //! job of main's workflow, signing by its workflow identity through a
 //! stand-in Sigstore instance. One `timber publish` offers the version and
 //! moves nothing, `timber follow`, the policy's move, moves `beta` to it,
 //! and `timber apply production` runs `deploy.sh`, which writes the version's
 //! `TIMBER_INDEX`, `TIMBER_AT` and the credential's path to the state
-//! file, and reads it back through `read.sh`; a second apply finds the
+//! file and the bytes it read at that path beside it, and reads it back through `read.sh`; a second apply finds the
 //! installation running that version and runs no `deploy.sh`. The scripts
 //! are shell programs that only a shell proves, so this runs in the binary
 //! tier (logic-is-tested-as-units-and-few-tests-run-the-binary). The
@@ -54,11 +55,15 @@ use serde_json::Value;
 /// `production`'s report.
 const MAIN: &str = "main";
 
+/// The credential each installation's store holds.
+const CREDENTIAL: &str = "a-credential-of-the-test";
+
 /// The definition's apply: given `--yes`, as in a job, it asks nothing;
 /// given none, it shows its plan and asks on its terminal, refusing where
 /// its stdin or stdout is none, and goes on only on `y`. Then the version,
 /// its moment and the credential's path written to the state file it is
-/// handed, and each run counted beside it, with how it was answered.
+/// handed, and beside it the bytes at that path, and each run counted,
+/// with how it was answered.
 const DEPLOY: &str = "way=\"$2\"\n\
                       if [ \"$way\" != --yes ]; then\n\
                       [ -t 0 ] && [ -t 1 ] || { echo 'no terminal to ask on' >&2; exit 2; }\n\
@@ -69,6 +74,7 @@ const DEPLOY: &str = "way=\"$2\"\n\
                       way=asked\n\
                       fi\n\
                       printf '%s\\n%s\\n%s\\n' \"$TIMBER_INDEX\" \"$TIMBER_AT\" \"$DEPLOY_CREDENTIAL\" > \"$1\"\n\
+                      cat \"$DEPLOY_CREDENTIAL\" > \"$1.credential\"\n\
                       echo \"deployed $way\" >> \"$1.runs\"\n";
 
 /// The definition's read: the state file's index and moment as the
@@ -83,9 +89,9 @@ const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
 /// main's workflow identity among the given `beta`'s promoters, the
 /// adapter and the installation; a home and a configuration binding a
 /// layout, the branch, the workflow identity through the stand-in
-/// instance and the credential, and a state directory of its own, which
-/// holds the drive's store; and the state file and the credential's file,
-/// in the test's own folder.
+/// instance, SecretSpec's own file naming each installation's store, and a
+/// state directory of its own, which holds the drive's store; and the
+/// state file and the stores, in the test's own folder.
 struct Host {
     scratch: Scratch,
     stand_in: StandIn,
@@ -93,7 +99,6 @@ struct Host {
     config: PathBuf,
     drive: PathBuf,
     state: PathBuf,
-    credential: PathBuf,
 }
 
 impl Host {
@@ -110,8 +115,15 @@ impl Host {
         let config = scratch.path().join("config");
         let drive = scratch.path().join("state");
         let state = scratch.path().join("production.state");
-        let credential = scratch.path().join("deploy-credential");
-        fs::write(&credential, "a credential the script never reads\n").unwrap();
+        let mut stores = String::from("[defaults.providers]\n");
+        for installation in ["production", "staging"] {
+            let store = scratch.path().join(format!("{installation}.env"));
+            fs::write(&store, format!("DEPLOY={CREDENTIAL}\n")).unwrap();
+            let entry = format!("repository-{installation}");
+            stores.push_str(&format!("{entry} = \"dotenv://{}\"\n", store.display()));
+        }
+        fs::create_dir_all(config.join("secretspec")).unwrap();
+        fs::write(config.join("secretspec/config.toml"), stores).unwrap();
         let stand_in = StandIn::start();
 
         moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
@@ -134,10 +146,10 @@ impl Host {
                  index = \"/timber/index\"\nat = \"/timber/at\"\n\n\
                  [installations.production]\nchannel = \"beta\"\n\n\
                  [installations.production.target.scripted]\nstate = \"{}\"\n\
-                 credentials = {{ DEPLOY_CREDENTIAL = \"deploy\" }}\n\n\
+                 credentials = {{ DEPLOY_CREDENTIAL = \"DEPLOY\" }}\n\n\
                  [installations.staging]\nchannel = \"beta\"\n\n\
                  [installations.staging.target.scripted]\nstate = \"{}\"\n\
-                 credentials = {{ DEPLOY_CREDENTIAL = \"deploy\" }}\n",
+                 credentials = {{ DEPLOY_CREDENTIAL = \"DEPLOY\" }}\n",
                 state.display(),
                 state.with_file_name("staging.state").display()
             ),
@@ -151,11 +163,9 @@ impl Host {
                 "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
                  [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
                  [signing]\nsigner = \"{MAIN}\"\nworkflow = \"github-actions\"\n\n\
-                 [sigstore]\nroot = \"{}\"\nsigning = \"{}\"\n\n\
-                 [credentials]\ndeploy = \"{}\"\n",
+                 [sigstore]\nroot = \"{}\"\nsigning = \"{}\"\n",
                 stand_in.root.display(),
-                stand_in.signing.display(),
-                credential.display()
+                stand_in.signing.display()
             ),
         )
         .unwrap();
@@ -166,7 +176,6 @@ impl Host {
             config,
             drive,
             state,
-            credential,
         }
     }
 
@@ -179,7 +188,10 @@ impl Host {
         let mut command = Command::new(env!("CARGO_BIN_EXE_timber"));
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy().to_string();
-            if name.starts_with("SLUICE_") || name.starts_with("MOON_") {
+            if ["SLUICE_", "MOON_", "GITHUB_", "SECRETSPEC_"]
+                .iter()
+                .any(|start| name.starts_with(start))
+            {
                 command.env_remove(&name);
             }
         }
@@ -417,7 +429,13 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     };
     assert_eq!(*handed, index);
     assert_eq!(value["running"]["value"]["converged_at"], *at, "{applied}");
-    assert_eq!(*credential, host.credential.to_str().unwrap());
+    let handed = host.state.with_extension("state.credential");
+    assert_eq!(fs::read_to_string(handed).unwrap(), CREDENTIAL);
+    assert!(
+        !std::path::Path::new(credential).exists(),
+        "the credential's file is there after the apply: {credential}"
+    );
+    assert!(!applied.to_string().contains(CREDENTIAL), "{applied}");
     assert_eq!(host.runs(&host.state), ["--yes"], "a job's apply asked");
 
     let (code, again) = host.timber(&["apply", "production", "--json"]);

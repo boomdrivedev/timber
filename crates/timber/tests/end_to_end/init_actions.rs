@@ -3,10 +3,9 @@
 //! at the landed head declares a channel pattern and an installation run
 //! by `github-actions` whose GitHub release target names its credential.
 //! The workflow written is one the shell's actionlint passes, naming the
-//! one secret its step reads each credential from and giving the GitHub
-//! release's credential as the job's own token, which the command says;
-//! a second run leaves its
-//! bytes; and once the policy lands a second pattern, a run leaves the
+//! store of the dispatch's installation and its token, and giving the
+//! GitHub release's credential as the job's own token, which the command
+//! says; a second run leaves its bytes; and once the policy lands a second pattern, a run leaves the
 //! file naming its line and `--force` writes it again
 //! (every-merge-and-each-deploy-runs-one-timber-workflow). The program
 //! writes no line of its own into the file.
@@ -24,7 +23,7 @@ const WORKFLOW: &str = ".github/workflows/timber.yml";
 
 /// The policy at the first landed head: the pattern `alpha/*` moved by
 /// each `bolt/*`, and `github`, applied by `github-actions`, its release's
-/// token the host's credential `gh-release`.
+/// token the credential `GH_RELEASE`.
 const POLICY: &str = "\
 [channels.\"alpha/*\"]
 branches = \"bolt/*\"
@@ -35,7 +34,7 @@ channel = \"stable\"
 runs = { ci = \"github-actions\" }
 
 [installations.github.target.github_release]
-credential = \"gh-release\"
+credential = \"GH_RELEASE\"
 assets = []
 ";
 
@@ -136,15 +135,15 @@ fn init_actions_writes_and_keeps_the_workflow() {
         printed
             .lines()
             .any(|l| l
-                == "  github: its TIMBER_CREDENTIALS holds no line, and gh-release is the job's own token"),
+                == "  github: GH_RELEASE is the job's own token, and its SECRETSPEC_PROVIDER is env://"),
         "{printed}"
     );
     let first = fs::read_to_string(host.workflow()).unwrap();
     for line in [
         "    branches: [main, 'bolt/**']",
-        "          credentials: |",
-        "            ${{ secrets.TIMBER_CREDENTIALS }}",
-        "            gh-release=${{ github.token }}",
+        "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
+        "      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}",
+        "      GH_RELEASE: ${{ github.token }}",
     ] {
         assert!(
             first.lines().any(|l| l == line),
@@ -152,7 +151,7 @@ fn init_actions_writes_and_keeps_the_workflow() {
         );
     }
     assert_eq!(
-        first.matches("gh-release").count(),
+        first.matches("GH_RELEASE").count(),
         1,
         "the GitHub release's credential is named once, as the job's token\n{first}"
     );

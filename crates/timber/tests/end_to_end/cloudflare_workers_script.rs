@@ -19,23 +19,23 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber::bindings::Credentials;
 use timber::profiles::store::layout::Layout;
 use timber::profiles::target::adapter::{cloudflare_workers, Adapter};
 use timber::profiles::target::{shipped, Reaching};
 use timber_seams::{
-    ChannelId, ChannelName, ComponentName, Digest, Installation, InstallationName, RepositoryName,
-    Running, Seam, SeamError, SeamResult, Source, Target, Verified,
+    ChannelId, ChannelName, ComponentName, Digest, Given, Installation, InstallationName,
+    RepositoryName, Running, Seam, SeamError, SeamResult, Source, Target, Verified,
 };
 
+use crate::handed;
 use crate::nix_cache::publish_in;
 use crate::scratch::{self, on_path, Repo};
 
-/// The component the version is of, its archive, and the host's
+/// The component the version is of, its archive, and the installation's
 /// credential holding the token.
 const COMPONENT: &str = "site";
 const ARCHIVE: &str = "site.tar.gz";
-const CREDENTIAL: &str = "cloudflare-sites";
+const CREDENTIAL: &str = "CLOUDFLARE_SITES";
 const TOKEN: &str = "cf-token-1a2b3c";
 
 /// The stand-in wrangler. The world's folder, `at`, holds `worker.json`,
@@ -98,7 +98,7 @@ if (args[0] === "deploy") {
 "#;
 
 /// A test's own world: a scratch repository holding the site at one
-/// commit, the stand-in's folder, and the host's credentials.
+/// commit, and the stand-in's folder.
 struct World {
     _dir: TempDir,
     at: PathBuf,
@@ -168,12 +168,6 @@ impl World {
         let revision = checkout.commit("feat: a site");
         assert!(!checkout.path.join("site/node_modules").exists());
 
-        let secret = at.join(CREDENTIAL);
-        fs::write(&secret, format!("{TOKEN}\n")).unwrap();
-        let credentials = Credentials {
-            file: PathBuf::from("/home/a/.config/timber/config.toml"),
-            paths: [(CREDENTIAL.to_string(), secret)].into(),
-        };
         let store = Layout::create(at.join("layout")).expect("a layout made");
         let definition = shipped()
             .unwrap()
@@ -192,7 +186,6 @@ impl World {
                 drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
                 store: Box::new(store.clone()),
             },
-            &credentials,
         );
         World {
             _dir: dir,
@@ -246,12 +239,17 @@ impl World {
         }
     }
 
+    /// What the core hands each operation: the installation's credential.
+    fn given(&self) -> Given {
+        handed::given(CREDENTIAL, format!("{TOKEN}\n"))
+    }
+
     fn apply(&self, version: &Verified) -> SeamResult<()> {
-        self.target.apply(&self.live(), version)
+        self.target.apply(&self.live(), version, &self.given())
     }
 
     fn current(&self) -> SeamResult<Digest> {
-        self.target.current(&self.live())
+        self.target.current(&self.live(), &self.given())
     }
 
     /// The Worker as the stand-in keeps it.
@@ -320,7 +318,7 @@ fn a_finished_deploy_is_marked_and_read_back() {
         ]
     );
     assert_eq!(
-        world.target.report(&world.live()),
+        world.target.report(&world.live(), &world.given()),
         Ok(Running {
             digest: version.index().clone(),
             converged_at: "2026-12-22T21:01:00.123456Z".into(),
@@ -433,7 +431,10 @@ fn a_latest_deployment_that_is_no_mark_is_unread_saying_which() {
         world.latest(annotations, versions.clone());
         let said = unread(world.current());
         assert!(said.contains(says), "{said}");
-        assert_eq!(unread(world.target.report(&world.live())), said);
+        assert_eq!(
+            unread(world.target.report(&world.live(), &world.given())),
+            said
+        );
     }
     world.latest(converged, whole);
     assert_eq!(world.current(), Ok(version.index().clone()));

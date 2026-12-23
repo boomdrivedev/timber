@@ -20,11 +20,18 @@ aws-smithy-http-client.workspace = true
 base64.workspace = true
 clap.workspace = true
 docker_credential.workspace = true
+# The file in memory that a credential handed by its path lies in.
+file-lease.workspace = true
 flate2.workspace = true
 glob.workspace = true
+hmac.workspace = true
 libc.workspace = true
 nodejs-semver.workspace = true
 p256.workspace = true
+# Every store of SecretSpec's but its keychain's, which each credential of
+# an apply is read through
+# (timber-gets-each-credential-through-secretspec).
+secretspec.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
@@ -66,6 +73,7 @@ tokio-util.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
+zeroize.workspace = true
 livestore.workspace = true
 livestore-schema.workspace = true
 livestore-sync.workspace = true

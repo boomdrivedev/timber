@@ -1976,6 +1976,7 @@ fn staging_reported_of(world: &World, version: &str, index: &Digest, converged: 
             .unwrap()
             .to_string(),
         at: converged - 300,
+        credentials: Default::default(),
     };
     let theirs = FakeSigner::new();
     theirs.hold(&SignerId::new("deployer"));

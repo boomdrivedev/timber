@@ -507,51 +507,6 @@ file names none.
 - **WHEN** the same file is read for `timber publish`
 - **THEN** publish answers absent naming `[signing]`, and nothing is read or written
 
-### Requirement: The file names the credentials a target's tool reads
-
-The file SHALL name each credential a target needs in `[credentials]`
-(118): each key a credential's name, as an installation's target table
-gives it, and each value the path of a file holding only that
-credential, absolute or beginning with `~/`, expanded as the file's
-other paths are. The file SHALL never hold a credential, and the binding
-SHALL open no file a path names: a target reaches it at use (45, 64,
-rule core.21; record 0043). A file with no `[credentials]` SHALL name
-none.
-
-#### Scenario: A credential named by its path
-
-- **WHEN** the file names `[credentials] dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"`, and `timber apply` runs
-- **THEN** the targets are handed `dash0-dashboards` with that path expanded against the home directory, and the binding does not open the file at that path
-
-#### Scenario: No credentials table
-
-- **WHEN** the file names no `[credentials]`, and `timber publish` runs
-- **THEN** it is bound as before, and the targets are handed no credential
-
-### Requirement: A broken credentials table binds nothing
-
-A `[credentials]` value that is not a string, or a path neither
-absolute nor beginning with `~/`, SHALL make every command bound by the
-file unreadable, naming the file and the key, and SHALL bind nothing in
-its place (rule core.53).
-
-#### Scenario: A credential in place of its path
-
-- **WHEN** the file names `[credentials] dash0-dashboards = "auth_abc"`
-- **THEN** every command bound by the file answers unreadable naming the file and `[credentials] dash0-dashboards`, and nothing is read or written
-
-### Requirement: The binding hands the targets the host's credentials
-
-The binding SHALL hand every target profile the credentials
-`[credentials]` names and the bindings file's path. The bindings module
-SHALL read the table generically and name no tool or service (rule
-core.1).
-
-#### Scenario: An apply's targets
-
-- **WHEN** the file names `[credentials] dash0-dashboards`, and `timber apply` binds its targets
-- **THEN** the target family is handed that credential's path and the bindings file's path
-
 ### Requirement: `[signing]` names a host key, a key service's key or a workflow identity
 
 `[signing]` SHALL name either the host's signer and the path of its key
@@ -1229,3 +1184,22 @@ any other variable, SHALL change no binding.
 
 - **WHEN** a job of the drive `d1` sets `TIMBER_REGISTRY` to `localhost:5000/other`, and its trade answer names `localhost:5000/acme/shop`
 - **THEN** publish writes under `localhost:5000/acme/shop`, and nothing under `localhost:5000/other`
+
+### Requirement: A `[credentials]` table is unreadable
+
+A file that holds `[credentials]` SHALL make every command bound by the
+file unreadable, naming the file and `[credentials]` and saying that
+each credential comes through SecretSpec from the installation's own
+store, and SHALL bind nothing (rule core.53). No name or value of the
+table SHALL be in its words, and no file it names SHALL be opened
+(`timber-keeps-no-credential@9f1fbdd83602`).
+
+#### Scenario: A file of before
+
+- **WHEN** the file names `[credentials] dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"`
+- **THEN** every command bound by the file answers unreadable naming the file, `[credentials]` and SecretSpec, and nothing is read or written
+
+#### Scenario: A credential's text in the table
+
+- **WHEN** the file names `[credentials] dash0 = "auth_abc"`
+- **THEN** the answer's words hold no `auth_abc`

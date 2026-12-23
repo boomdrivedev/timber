@@ -4,10 +4,13 @@
 //! (timbers-records-are-events-of-its-store-for-each-drive,
 //! nothing-acts-on-a-chain-read-as-last-read).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    utc, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, HeldReport, HeldReports,
-    InstallationName, Read, Revision, Seam, SeamError, SeamResult, Source, Version, BOUND,
+    utc, ChannelName, Claim, ClaimKind, ComponentName, CredentialName, Digest, Envelope,
+    Fingerprint, HeldReport, HeldReports, InstallationName, Read, Revision, Seam, SeamError,
+    SeamResult, Source, Version, BOUND,
 };
 
 use crate::checking::Chains;
@@ -18,7 +21,10 @@ use crate::checking::Chains;
 /// digest the target reported it runs and the time the target says it
 /// converged, and `at`, the moment of the apply that made it, in seconds
 /// since the Unix epoch, by which an installation's newest report is
-/// ordered.
+/// ordered. `credentials` names the fingerprint of each credential the
+/// apply used, by its name, and is left out where the apply used none, so
+/// a report with none is as one made before it
+/// (each-report-names-a-fingerprint-of-each-credential-it-used).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reported {
     #[serde(alias = "environment")] // boom: allow environment
@@ -30,6 +36,8 @@ pub struct Reported {
     pub runs: Digest,
     pub converged_at: String,
     pub at: u64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub credentials: BTreeMap<CredentialName, Fingerprint>,
 }
 
 impl Reported {

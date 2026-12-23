@@ -22,6 +22,11 @@
 //! target is handed the installation with its own settings as the policy
 //! answered them, and reads them itself (timber-keeps-no-credential,
 //! the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy).
+//! Each credential the target names is read once, through the binding's
+//! reader, before the target's tool starts, and a credential that is not
+//! read stops the apply there
+//! (timber-gets-each-credential-through-secretspec,
+//! an-apply-that-cannot-read-its-credential-changes-nothing).
 //!
 //! Apply moves no name and appends nothing
 //! (a-name-moves-only-from-the-digest-it-is-expected-at,
@@ -46,12 +51,14 @@
 //! again as usual for the report after
 //! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
+use std::collections::BTreeMap;
+
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, Digest,
-    Envelope, Held, Installation, InstallationName, InstallationReport, Manifest, MemberId, Moved,
-    Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target,
-    TargetTable, Verified, Version, Why,
+    Act, Asker, Audience, Branch, ChannelId, ChannelName, Component, ComponentName, CredentialName,
+    Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationName, InstallationReport,
+    Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, Target, TargetTable, Verified, Version, Why,
 };
 
 use crate::check::{self, promotion_of, Chained, Subject};
@@ -423,10 +430,22 @@ fn applying(
             None,
         ));
     }
-    let current = target.current(&installation);
+
+    // 6: each credential the target names for the installation, read once
+    // from the installation's own store, before the target's tool starts;
+    // where one is not read, nothing after is asked
+    // (timber-gets-each-credential-through-secretspec,
+    // an-apply-that-cannot-read-its-credential-changes-nothing).
+    let names = target.credentials(&installation)?;
+    let given = match names.as_slice() {
+        [] => Given::none(),
+        names => seams.credentials.read(&installation, names)?,
+    };
+
+    let current = target.current(&installation, &given);
     let already = current.as_ref() == Ok(&index);
 
-    // 6: the version the move checked handed to the target, where it
+    // 7: the version the move checked handed to the target, where it
     // runs it not already, the drive store let go first, since the
     // target's apply may wait on a person; its next act opens it again
     // (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
@@ -438,13 +457,13 @@ fn applying(
             judged_in,
         );
         seams.drive_store.let_go();
-        target.apply(&installation, &verified)?;
+        target.apply(&installation, &verified, &given)?;
     }
 
-    // 7: what the target reports the installation runs after, and the
+    // 8: what the target reports the installation runs after, and the
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
-    let running = target.report(&installation);
+    let running = target.report(&installation, &given);
     let report = reported(
         seams,
         &Converged {
@@ -457,6 +476,7 @@ fn applying(
             index: &index,
             store: stored.store(),
             already,
+            credentials: given.fingerprints(),
         },
         &running,
         ask,
@@ -491,6 +511,8 @@ struct Converged<'a> {
     /// The store the index's record names, its report attached there.
     store: &'a dyn Store,
     already: bool,
+    /// The fingerprint of each credential the apply handed its target.
+    credentials: BTreeMap<CredentialName, Fingerprint>,
 }
 
 /// The report claim of an apply, signed as `ask`'s identity by the host's
@@ -582,6 +604,7 @@ fn reported(
         runs: running.digest.clone(),
         converged_at: running.converged_at.clone(),
         at: ask.at,
+        credentials: c.credentials.clone(),
     }
     .claim(revision);
     let signer = seams

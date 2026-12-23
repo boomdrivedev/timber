@@ -6,7 +6,9 @@
 //! as the real one does (a-fake-is-proved-by-its-seams-suite-alone).
 
 use serde_json::Value;
-use timber_seams::{Adapters, Digest, Installation, Seam, SeamError, TargetProfile, Verified};
+use timber_seams::{
+    Adapters, Digest, Given, Installation, Seam, SeamError, TargetProfile, Verified,
+};
 
 use crate::{ok, Rig, Scenario};
 
@@ -67,15 +69,21 @@ fn a_definition_the_maker_reads(rig: &dyn AdaptersRig) {
         "the target made answered another digest than the head handed"
     );
     ok(
-        target.apply(&installation, &rig.verified(&head)),
+        target.apply(&installation, &rig.verified(&head), &Given::none()),
         "apply of the target made",
     );
     assert_eq!(
-        ok(target.current(&installation), "current of the target made"),
+        ok(
+            target.current(&installation, &Given::none()),
+            "current of the target made"
+        ),
         head,
         "the target made runs another digest than it applied"
     );
-    let running = ok(target.report(&installation), "report of the target made");
+    let running = ok(
+        target.report(&installation, &Given::none()),
+        "report of the target made",
+    );
     assert_eq!(running.digest, head, "the report names another digest");
     assert!(
         !running.converged_at.is_empty(),
