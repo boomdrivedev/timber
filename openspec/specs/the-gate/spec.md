@@ -266,9 +266,10 @@ typecheck tasks, `root:commits` and `cli:schema-generated`, each tagged
 ### Requirement: timber's own policy passes timber check in a task of its own
 
 `cli:policy` SHALL run `timber check`, built from the tree, over timber's
-own `.config/timber.toml`. It SHALL carry the tag `check-timber` and no
-other, and no other task SHALL carry that tag. Its key SHALL change with
-the policy and with what the program is built from, which is its pin
+own checkout. It SHALL carry the tag `check-timber` and no other, and no
+other task SHALL carry that tag. Its key SHALL change with the policy,
+`.config/sluice.toml`, each workflow and what the program is built from,
+which is its pin
 (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
 
 #### Scenario: The task
@@ -279,6 +280,11 @@ the policy and with what the program is built from, which is its pin
 #### Scenario: A change to the policy
 
 - **WHEN** `.config/timber.toml` changes, and nothing else
+- **THEN** `cli:policy` runs again
+
+#### Scenario: A change to a gate or a workflow
+
+- **WHEN** `.config/sluice.toml` or a file of `.github/workflows/` changes, and nothing else
 - **THEN** `cli:policy` runs again
 
 #### Scenario: A change to the site

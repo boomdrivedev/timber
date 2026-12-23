@@ -32,6 +32,12 @@ x509-cert.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
+# `timber check` over the files beside the policy: sluice's own reader of
+# `.config/sluice.toml`, and each workflow's YAML and its scripts' words.
+sluice-core.workspace = true
+sluice-seams.workspace = true
+yaml-rust2.workspace = true
+shlex.workspace = true
 sha2.workspace = true
 # sigstore-rust's crates with their own default features, which the
 # workspace leaves out: aws-lc's backend signs and verifies here.

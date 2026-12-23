@@ -2676,8 +2676,8 @@ mod timbers_own;
 /// applied by GitHub Actions through the target `github_release`, the
 /// installation `live` of `site`, applied by GitHub Actions under proto
 /// through `cloudflare_workers`, `beta` and `stable` as given for each
-/// component, and no `[workflow]`, so timber.yml names timber's action
-/// at its release (the change timbers-github-release-follows-beta,
+/// component, and the commit of timber's action that timber.yml names
+/// while timber's release is stuck (the change timbers-github-release-follows-beta,
 /// a-site-is-a-component-that-timber-publishes-and-applies,
 /// a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The publish
 /// runs a released timber, and this holds the tree's timber to the same
@@ -2811,7 +2811,9 @@ fn timbers_own_policy_reads() {
     );
     assert_eq!(
         policy.workflow_action(&at),
-        Ok(None),
+        Ok(Some(ActionCommit::new(
+            "80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b"
+        ))),
         "timber's [workflow] action"
     );
 }
@@ -3645,7 +3647,7 @@ fn stated_in_a_tree_with_no_policy_is_absent_naming_the_file() {
 
 /// A policy that is a symbolic link is its link's text, as git holds it,
 /// and a root's file beneath a linked folder is none, whatever each points
-/// at.
+/// at: the signers and the acceptance are unreadable in the root's words.
 #[cfg(unix)]
 #[test]
 fn stated_in_reads_a_symbolic_link_by_its_text() {
@@ -3671,11 +3673,67 @@ fn stated_in_reads_a_symbolic_link_by_its_text() {
         ("elsewhere/acme.json", &trusted_root()),
     ]);
     symlink("elsewhere", tree.path().join("roots")).unwrap();
-    match stated_in(&tree) {
-        Err(SeamError::Unreadable(u)) => {
-            let said = u.said.unwrap();
-            assert!(said.contains("holds no file roots/acme.json"), "{said}");
-        }
+    let read = PolicyFile::new("/nowhere").read_in(tree.path()).unwrap();
+    let not = match read.signers {
+        Err(SeamError::Unreadable(u)) => u,
         other => panic!("answered {other:?}, not unreadable"),
-    }
+    };
+    let said = not.said.as_deref().unwrap();
+    assert!(said.contains("holds no file roots/acme.json"), "{said}");
+    assert_eq!(read.stated.acceptance, Err(SeamError::Unreadable(not)));
+    assert_eq!(stated_in(&tree), Ok(read.stated));
+}
+
+/// The policy file `text` in a working tree, its parts each answered.
+fn read_in(text: &str) -> InCheckout {
+    let tree = working_tree(&[(POLICY_FILE, text.as_bytes())]);
+    PolicyFile::new("/nowhere").read_in(tree.path()).unwrap()
+}
+
+const PATTERN: &str = "[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n";
+
+#[test]
+fn read_in_answers_the_patterns_and_the_signers_in_the_files_order() {
+    let read = read_in(&format!(
+        "{PATTERN}[signers.zoe]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"verdict\"]\n\n\
+         [signers.amy]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n"
+    ));
+    let patterns = read.patterns.unwrap();
+    assert_eq!(patterns.len(), 1, "{patterns:?}");
+    assert_eq!(patterns[0].branches.prefix(), "bolt");
+    let signers = read.signers.unwrap();
+    let named: Vec<&str> = signers.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(named, ["zoe", "amy"]);
+    assert_eq!(signers[0].kinds, [ClaimKind::Verdict]);
+}
+
+/// The claims of acceptance name signers, so they are unreadable in the
+/// signer's words even where the file requires none, and the file is
+/// refused; the declarations, the installations, the patterns and the
+/// action stand.
+#[test]
+fn read_in_a_signer_that_cannot_be_read_hides_no_other_part() {
+    let read = read_in(&format!(
+        "{PATTERN}[signers.laptop]\nkinds = [\"verdict\"]\n\n\
+         [installations.live]\nchannel = \"stable\"\n"
+    ));
+    let not = read.signers.unwrap_err();
+    assert!(not.to_string().contains("[signers.laptop]"), "{not}");
+    assert_eq!(read.stated.acceptance, Err(not.clone()));
+    assert_eq!(read.stated.channels, [Err(not)]);
+    assert_eq!(read.patterns.unwrap().len(), 1);
+    assert_eq!(read.stated.installations.unwrap().len(), 1);
+    assert_eq!(read.stated.action, Ok(None));
+    read.stated.declarations.unwrap();
+}
+
+#[test]
+fn read_in_a_pattern_that_cannot_be_read_hides_no_signer() {
+    let read = read_in(&format!(
+        "[channels.\"alpha/*\"]\nbranches = \"bolt\"\n\n\
+         [signers.amy]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n"
+    ));
+    let not = read.patterns.unwrap_err();
+    assert!(not.to_string().contains("alpha/*"), "{not}");
+    assert_eq!(read.signers.unwrap().len(), 1);
 }

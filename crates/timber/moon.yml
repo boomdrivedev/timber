@@ -52,7 +52,8 @@ tasks:
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # timber's own policy, `.config/timber.toml`, by `timber check`: each
-  # part of it that an apply would refuse is refused before it lands. It
+  # part of it that an apply would refuse is refused before it lands, and
+  # each rule of a release that this checkout breaks. It
   # is the one task tagged check-timber, which every gate requires by that
   # name, as timber's Boomdrive plugin asks of a repository
   # (a-plugin-gives-policies-that-require-its-own-checks). A repository
@@ -61,13 +62,16 @@ tasks:
   # tree is the pin, since timber's own policy may use a key that this
   # tree's reader is the first to read, which no version of timber yet
   # accepts. So its key is what the binary is built from, beside the
-  # policy, which names no root's file. cargo takes the crates as
+  # policy, which names no root's file, and the other files the check
+  # reads: sluice's policy and each workflow. cargo takes the crates as
   # Cargo.lock locks them (--locked), in a target folder of the task's own
   # (root:targets).
   policy:
     command: 'cargo run --quiet --locked -p timber -- check'
     inputs:
       - '/.config/timber.toml'
+      - '/.config/sluice.toml'
+      - '/.github/workflows/**/*'
       - '@group(sources)'
       - 'project://^?group=sources'
       - '/Cargo.toml'

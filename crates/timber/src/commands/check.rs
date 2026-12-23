@@ -1,20 +1,37 @@
-//! `timber check`: the `.config/timber.toml` of the checkout read before a
-//! merge, and each part of it refused that an apply would refuse, by the
-//! one reading that apply runs at the landed head
-//! ([`timber_core::reading`]). A gate runs it from a task that the
-//! repository writes, with a timber that the repository pins
+//! `timber check`: a checkout read before a merge, and refused for each
+//! part of its `.config/timber.toml` that an apply would refuse, by the one
+//! reading that apply runs at the landed head ([`timber_core::reading`]),
+//! and then for each rule of a release that it breaks and that timber owns
+//! (each-family-rule-of-a-release-is-a-refusal-of-the-tool-that-owns-it).
+//! A gate runs it from a task that the repository writes, with a timber
+//! that the repository pins
 //! (a-plugins-check-is-a-program-that-its-project-pins-and-runs).
 //!
 //! It reads the working tree that holds the folder it runs in, committed
-//! or not, and nothing else: no bindings file, no key, no credential, no
-//! store and no network, and it runs no program. So it is bound to
-//! nothing, and governs nothing: a publish, a move and an apply read the
-//! policy at a landed revision
+//! or not: `.config/timber.toml` and each root's file it names,
+//! `.config/sluice.toml` by sluice's own reader ([`gates`]), and the
+//! workflows of `.github/workflows/` ([`workflows`]). It reads nothing
+//! else: no bindings file, no key, no credential, no store and no network,
+//! and it runs no program. So it is bound to nothing, and governs nothing:
+//! a publish, a move and an apply read the policy at a landed revision
 //! (the-policy-is-read-from-a-landed-revision). The targets that read each
 //! installation's settings are the repository's definitions and timber's
 //! own adapters, bound over no store; an adapter that only a host defines
 //! is absent, since a check that a gate requires fails what it cannot
 //! judge (a-gate-check-fails-what-it-cannot-read).
+//!
+//! The rules are this command's alone ([`release`]): an apply judges none.
+//! Three rules that the claim gives to timber are not held here, and a pass
+//! says nothing of them: that the task `[build.outputs]` names is a task of
+//! the runner, and that a component's paths hold every file its outputs,
+//! its flake and its plugins are built from, which both wait on a reader of
+//! the runner's tasks in a library of sluice's; and that the command for
+//! the end of each run is `timber push --left`, which waits on sluice's
+//! setting for it.
+
+mod gates;
+mod release;
+mod workflows;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -22,11 +39,21 @@ use std::path::Path;
 use clap::Args;
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{answer_json, reading, History, ReadInstallation, Targets};
-use timber_seams::{ComponentName, InstallationName, Seam, SeamError, SeamResult, TargetProfile};
+use timber_core::{
+    answer_json, reading, written_from, History, ReadInstallation, Targets, WORKFLOW,
+};
+use timber_seams::{
+    Branch, ComponentName, InstallationName, RequiredClaim, Seam, SeamError, SeamResult, Source,
+    TargetProfile, Why,
+};
 
-use crate::profiles::policy::file::{PolicyFile, POLICY_FILE};
+use crate::profiles::policy::file::{InCheckout, PolicyFile, POLICY_FILE};
 use crate::{bindings, render};
+use release::{Broken, Parts};
+
+/// The branch whose workflow `timber.yml` is, the one that `timber init
+/// actions` takes where it is given none.
+const MAIN: &str = "main";
 
 #[derive(Debug, Args)]
 pub struct CheckArgs {
@@ -55,10 +82,83 @@ impl CheckedInstallation {
     }
 }
 
-/// Each installation of the policy, or every part of it refused.
-type Checked = Result<Vec<CheckedInstallation>, Vec<SeamError>>;
+/// One refusal of the check: a part of `file` that is not an answer, the
+/// policy's as an apply says it, or a rule of a release that is broken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Refusal {
+    Unread { file: String, not: SeamError },
+    Broken(Broken),
+}
 
-/// `timber check` in the folder `at`: exit 0 where the policy reads, and
+impl Refusal {
+    /// `not`, a refusal of the policy file.
+    fn of_policy(not: SeamError) -> Refusal {
+        Refusal::Unread {
+            file: POLICY_FILE.into(),
+            not,
+        }
+    }
+
+    fn code(&self) -> i32 {
+        match self {
+            Refusal::Unread { not, .. } => render::code(not),
+            Refusal::Broken(_) => render::REFUSED,
+        }
+    }
+
+    /// The refusal in the one form every command prints an answer that is
+    /// not one; a broken rule's with its file, its entry and its claim
+    /// beside.
+    fn document(&self) -> Value {
+        match self {
+            Refusal::Unread { not, .. } => answer_json::<()>(&Err(not.clone())),
+            Refusal::Broken(broken) => {
+                let source = Source::new(Seam::Host, "checkout");
+                let refused = SeamError::refused(&source, Why::Said, Some(broken.words.clone()));
+                let mut value = answer_json::<()>(&Err(refused));
+                value["file"] = json!(broken.file);
+                value["entry"] = json!(broken.entry);
+                value["claim"] = json!(broken.claim);
+                value
+            }
+        }
+    }
+}
+
+/// Each refusal once, in the order found.
+#[derive(Default)]
+struct Refusals(Vec<Refusal>);
+
+impl Refusals {
+    fn push(&mut self, refusal: Refusal) {
+        if !self.0.contains(&refusal) {
+            self.0.push(refusal);
+        }
+    }
+
+    /// What `answer` answers, or none, the refusal of `file` kept.
+    fn or<T>(&mut self, file: &str, answer: SeamResult<T>) -> Option<T> {
+        answer
+            .map_err(|not| {
+                self.push(Refusal::Unread {
+                    file: file.into(),
+                    not,
+                })
+            })
+            .ok()
+    }
+
+    fn broken(&mut self, found: impl IntoIterator<Item = Broken>) {
+        for broken in found {
+            self.push(Refusal::Broken(broken));
+        }
+    }
+}
+
+/// Each installation of the policy, or every refusal of the checkout.
+type Checked = Result<Vec<CheckedInstallation>, Vec<Refusal>>;
+
+/// `timber check` in the folder `at`: exit 0 where nothing is refused, and
 /// otherwise the exit of the worst of its refusals.
 pub fn run(args: &CheckArgs, at: &Path, out: &mut dyn Write) -> i32 {
     let checked = check(at);
@@ -69,34 +169,125 @@ pub fn run(args: &CheckArgs, at: &Path, out: &mut dyn Write) -> i32 {
     };
     match &checked {
         Ok(_) => render::OK,
-        Err(refused) => render::worst(refused.iter().map(render::code)),
+        Err(refused) => render::worst(refused.iter().map(Refusal::code)),
     }
 }
 
+/// The checkout that holds `at` judged whole: the reading's refusals
+/// first, and then the rules'. A checkout with no policy is absent, and
+/// nothing else of it is judged, since it is no repository of timber's.
 fn check(at: &Path) -> Checked {
-    let one = |not: SeamError| vec![not];
+    let one = |not: SeamError| vec![Refusal::of_policy(not)];
     let root = History::working_tree_of(at).map_err(one)?;
-    let stated = PolicyFile::new(&root).stated_in(&root).map_err(one)?;
     let (bound, adapters) = bindings::targets_over_nothing(&root).map_err(one)?;
     let targets = Targets {
         bound: &bound,
         adapters: &adapters,
     };
-    let read = reading(stated, targets, None)?;
-    Ok(read
-        .installations
-        .into_iter()
-        .map(CheckedInstallation::of)
-        .collect())
+    let mut refused = Refusals::default();
+    let policy = match PolicyFile::new(&root).read_in(&root) {
+        Err(not @ SeamError::Absent(_)) => return Err(one(not)),
+        read => refused.or(POLICY_FILE, read),
+    };
+    let mut installations = Vec::new();
+    if let Some(policy) = &policy {
+        match reading(policy.stated.clone(), targets, None) {
+            Ok(read) => {
+                installations = read
+                    .installations
+                    .into_iter()
+                    .map(CheckedInstallation::of)
+                    .collect();
+            }
+            Err(nots) => nots
+                .into_iter()
+                .for_each(|not| refused.push(Refusal::of_policy(not))),
+        }
+        // What an apply does not ask, and a rule below rests on.
+        refused.or(POLICY_FILE, policy.patterns.clone());
+        refused.or(POLICY_FILE, policy.signers.clone());
+    }
+    rules(&root, policy.as_ref(), targets, &mut refused);
+    if refused.0.is_empty() {
+        Ok(installations)
+    } else {
+        Err(refused.0)
+    }
 }
 
-/// `not` in one refusal's words, which follow the policy file's name: what
-/// the reader said of the file; for a target, what could not be read and
-/// what its adapter said; and for a part that is not there, what lacks it.
-fn words(not: &SeamError) -> String {
+/// Each rule of a release that the checkout at `root` breaks, and each
+/// file beside its policy that cannot be read. A rule that rests on a part
+/// of `policy` that was refused is passed over, since that refusal stands.
+fn rules(root: &Path, policy: Option<&InCheckout>, targets: Targets<'_>, refused: &mut Refusals) {
+    if let Some(files) = refused.or(workflows::WORKFLOWS, workflows::read_in(root)) {
+        for file in &files {
+            refused.or(&file.path, file.holds.clone());
+        }
+        if let Some(policy) = policy {
+            timber_yml(&files, policy, targets, refused);
+        }
+        refused.broken(workflows::steps(&files));
+    }
+    let gates = refused
+        .or(gates::SLUICE_FILE, gates::read_in(root))
+        .flatten();
+    let claims: Option<&[RequiredClaim]> = policy.and_then(|p| match &p.stated.acceptance {
+        Ok(required) => Some(required.claims()),
+        Err(SeamError::Absent(_)) => Some(&[]),
+        Err(_) => None,
+    });
+    refused.broken(release::broken(Parts {
+        declarations: policy.and_then(|p| p.stated.declarations.as_ref().ok()),
+        claims,
+        signers: policy.and_then(|p| p.signers.as_deref().ok()),
+        gates: gates.as_ref(),
+    }));
+}
+
+/// `timber.yml` among `files` held to what timber writes from `policy`, or,
+/// where the checkout holds none, refused where the policy needs it.
+fn timber_yml(
+    files: &[workflows::Workflow],
+    policy: &InCheckout,
+    targets: Targets<'_>,
+    refused: &mut Refusals,
+) {
+    let stated = &policy.stated;
+    let Some(file) = files.iter().find(|file| file.path == WORKFLOW) else {
+        let installations = stated.installations.as_deref().unwrap_or_default();
+        let signers = policy.signers.as_deref().unwrap_or_default();
+        refused.broken(workflows::missing(installations, signers));
+        return;
+    };
+    let (Ok(holds), Ok(patterns), Ok(installations), Ok(action)) = (
+        &file.holds,
+        &policy.patterns,
+        &stated.installations,
+        &stated.action,
+    ) else {
+        return;
+    };
+    // What the reading did not refuse of the installations, such as two
+    // applied in CI under one name, is refused here in timber's own words.
+    let written = written_from(
+        &Branch::new(MAIN),
+        patterns.clone(),
+        installations.clone(),
+        targets,
+        action.as_ref(),
+    );
+    if let Some(written) = refused.or(POLICY_FILE, written) {
+        refused.broken(workflows::timber_yml(holds, &written.text));
+    }
+}
+
+/// `not` in one refusal's words, which follow the name of `file`: what the
+/// reader said of the file; for a target, what could not be read and what
+/// its adapter said; and for a part that is not there, what lacks it.
+fn words(file: &str, not: &SeamError) -> String {
     match not {
         SeamError::Unreadable(u) => match &u.said {
-            Some(said) if u.source.seam == Seam::Policy && u.what == POLICY_FILE => said.clone(),
+            Some(said) if u.what == file => said.clone(),
             Some(said) => format!("{}: {said}", u.what),
             None => not.to_string(),
         },
@@ -104,13 +295,18 @@ fn words(not: &SeamError) -> String {
     }
 }
 
-/// Each refusal, the file and why; or, of a policy that reads, each
+/// Each refusal, the file and why; or, of a checkout with none, each
 /// installation with its adapter.
 fn text(out: &mut dyn Write, checked: &Checked) -> io::Result<()> {
     match checked {
         Err(refused) => {
-            for not in refused {
-                writeln!(out, "{POLICY_FILE}: {}", words(not).trim_end())?;
+            for refusal in refused {
+                match refusal {
+                    Refusal::Unread { file, not } => {
+                        writeln!(out, "{file}: {}", words(file, not).trim_end())?
+                    }
+                    Refusal::Broken(broken) => writeln!(out, "{broken}")?,
+                }
             }
         }
         Ok(installations) => {
@@ -132,16 +328,13 @@ fn text(out: &mut dyn Write, checked: &Checked) -> io::Result<()> {
 
 /// The answer as one document: `refusals`, each in the one form every
 /// command prints an answer that is not one, and `installations`, those of
-/// a policy that reads.
+/// a checkout with no refusal.
 fn document(checked: &Checked) -> Value {
-    let (installations, refused): (&[CheckedInstallation], &[SeamError]) = match checked {
+    let (installations, refused): (&[CheckedInstallation], &[Refusal]) = match checked {
         Ok(installations) => (installations, &[]),
         Err(refused) => (&[], refused),
     };
-    let refusals: Vec<Value> = refused
-        .iter()
-        .map(|not| answer_json(&SeamResult::<()>::Err(not.clone())))
-        .collect();
+    let refusals: Vec<Value> = refused.iter().map(Refusal::document).collect();
     json!({ "refusals": refusals, "installations": installations })
 }
 
@@ -152,21 +345,75 @@ mod tests {
 
     use clap::Parser;
     use tempfile::TempDir;
-    use timber_fakes::Fakes;
-    use timber_seams::{Branch, Revision, SignerId, Source};
+    use timber_fakes::{FakeSigner, Fakes, TargetOp};
+    use timber_seams::{
+        Artifact, ArtifactMeta, Asker, Cause, ChannelId, ChannelName, Claim, ClaimKind, Digest,
+        DriveStore, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, Promotion, Revision,
+        Satisfied, Signer, SignerId, Store, Version,
+    };
 
     use super::*;
     use crate::{Binding, Cli};
 
     /// A scratch repository, its policy file written and committed on
-    /// `main`.
+    /// `main`, and in its working tree the `timber.yml` that timber writes
+    /// from the policy.
     struct Scratch {
         dir: TempDir,
         head: Revision,
     }
 
-    /// One component `web`, which declares what every policy here does.
-    const WEB: &str = "[[component]]\nname = \"web\"\noutputs = [\"site\"]\npaths = [\"site/**\"]\nprefix = \"web-v\"\n\n";
+    /// One component `web`, which declares what every policy here does,
+    /// its one output packed as a file by the task `web:dist`.
+    const WEB: &str = "\
+[[component]]
+name = \"web\"
+outputs = [\"web.tar.gz\"]
+paths = [\"site/**\"]
+prefix = \"web-v\"
+projections = { \"web.tar.gz\" = \"file\" }
+
+[build.outputs.\"web.tar.gz\"]
+task = \"web:dist\"
+
+";
+
+    /// A gate for main and for each bolt that requires `web:dist`, as
+    /// `.config/sluice.toml` holds them.
+    const GATES: &str = "\
+[branches.\"bolt/*\"]
+required = [\"web:dist\"]
+
+[branches.main]
+required = [\"web:dist\"]
+";
+
+    /// What the acceptance of a repository with [`GATES`] requires, and who
+    /// signs it.
+    const ACCEPTS: &str = "\
+[signers.main]
+workflow = \"https://github.com/acme/web/.github/workflows/timber.yml\"
+kinds = [\"provenance\", \"promotion\"]
+
+[signers.sluice]
+ssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv sluice@laptop\"
+kinds = [\"verdict\"]
+
+[acceptance]
+require = [
+  { kind = \"provenance\", signers = [\"main\"] },
+  { kind = \"verdict\", check = \"web:dist\", signers = [\"sluice\"] },
+]
+
+";
+
+    const PAGES: &str = "\
+on: push
+jobs:
+  deploy:
+    steps:
+      - uses: actions/deploy-pages@v4
+";
 
     impl Scratch {
         /// `policy` after [`WEB`], committed.
@@ -183,9 +430,69 @@ mod tests {
             let head = repo
                 .commit(Some("HEAD"), &author, &author, "feat: web\n", &tree, &[])
                 .unwrap();
-            Scratch {
+            let scratch = Scratch {
                 head: Revision::new(head.to_string()),
                 dir,
+            };
+            scratch.write_workflow();
+            scratch
+        }
+
+        /// The working tree's files at `paths` committed on `main`, its new
+        /// head.
+        fn land(&mut self, paths: &[&str]) {
+            let repo = git2::Repository::open(self.dir.path()).unwrap();
+            let mut index = repo.index().unwrap();
+            for path in paths {
+                index.add_path(Path::new(path)).unwrap();
+            }
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let author = git2::Signature::now("timber", "timber@example.com").unwrap();
+            let parent = repo.head().unwrap().peel_to_commit().unwrap();
+            let head = repo
+                .commit(
+                    Some("HEAD"),
+                    &author,
+                    &author,
+                    "feat: gates\n",
+                    &tree,
+                    &[&parent],
+                )
+                .unwrap();
+            self.head = Revision::new(head.to_string());
+        }
+
+        /// A file of the working tree, committed or not.
+        fn put(&self, path: &str, text: &str) {
+            let path = self.dir.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+
+        /// `timber.yml` as timber writes it from the policy, where the
+        /// policy gives what it is made from.
+        fn write_workflow(&self) {
+            let at = self.dir.path();
+            let (bound, adapters) = bindings::targets_over_nothing(at).unwrap();
+            let targets = Targets {
+                bound: &bound,
+                adapters: &adapters,
+            };
+            let Ok(policy) = PolicyFile::new(at).read_in(at) else {
+                return;
+            };
+            let (Ok(patterns), Ok(installations), Ok(action)) = (
+                policy.patterns,
+                policy.stated.installations,
+                policy.stated.action,
+            ) else {
+                return;
+            };
+            let main = Branch::new(MAIN);
+            if let Ok(written) =
+                written_from(&main, patterns, installations, targets, action.as_ref())
+            {
+                self.put(WORKFLOW, &written.text);
             }
         }
 
@@ -230,7 +537,7 @@ mod tests {
 
     const JENKINS: &str = "runs = { ci = \"jenkins\" }";
 
-    // Requirement: timber check reads the checkout's policy alone
+    // Requirement: timber check reads the checkout alone
 
     #[test]
     fn an_edit_not_yet_committed_is_what_is_read_from_any_folder_of_the_tree() {
@@ -430,20 +737,178 @@ mod tests {
         assert_eq!(s.check().0, render::UNREADABLE);
     }
 
+    // Requirement: timber check refuses each rule of a release that a
+    // checkout breaks
+
+    #[test]
+    fn a_checkout_with_gates_that_breaks_no_rule_is_not_refused() {
+        let s = Scratch::of(&format!("{ACCEPTS}{}", live("")));
+        s.put(gates::SLUICE_FILE, GATES);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    #[test]
+    fn a_break_is_a_line_that_begins_with_its_file_and_entry_and_ends_with_its_claim() {
+        let s = Scratch::of(ACCEPTS);
+        s.put(
+            gates::SLUICE_FILE,
+            &GATES.replacen("web:dist", "web:check", 1),
+        );
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        assert!(
+            printed.starts_with(".config/sluice.toml: [branches.\"bolt/*\"]: "),
+            "{printed}"
+        );
+        assert!(
+            printed
+                .trim_end()
+                .ends_with("(a-bolts-merge-builds-the-same-files-as-a-merge-into-main)"),
+            "{printed}"
+        );
+        for named in ["web:dist", "web.tar.gz"] {
+            assert!(printed.contains(named), "{printed}");
+        }
+    }
+
+    #[test]
+    fn two_rules_broken_beside_a_bad_installation_are_three_refusals() {
+        let s = Scratch::of("");
+        let untasked = WEB.replace("task = \"web:dist\"\n", "");
+        write(&s.at(), &format!("{untasked}{}", live(JENKINS)));
+        s.put(".github/workflows/pages.yml", PAGES);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        let lines: Vec<&str> = printed.lines().collect();
+        assert_eq!(lines.len(), 3, "{printed}");
+        for (line, begins) in lines.iter().zip([
+            ".config/timber.toml: [installations.web.live]",
+            ".github/workflows/pages.yml: job deploy, step 1",
+            ".config/timber.toml: [build.outputs.\"web.tar.gz\"]",
+        ]) {
+            assert!(line.starts_with(begins), "{printed}");
+        }
+    }
+
+    #[test]
+    fn a_break_in_the_document_says_refused_with_its_file_entry_and_claim() {
+        let s = Scratch::of("");
+        s.put(".github/workflows/pages.yml", PAGES);
+        let refusals = s.refusals();
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+        assert_eq!(refusals[0]["answer"], "refused");
+        assert_eq!(refusals[0]["file"], ".github/workflows/pages.yml");
+        assert_eq!(refusals[0]["entry"], "job deploy, step 1");
+        assert_eq!(
+            refusals[0]["claim"],
+            "every-merge-and-each-deploy-runs-one-timber-workflow"
+        );
+        assert!(refusals[0]["refused"]
+            .to_string()
+            .contains("actions/deploy-pages"));
+    }
+
+    #[test]
+    fn a_file_beside_the_policy_that_cannot_be_read_is_unreadable_naming_it() {
+        let s = Scratch::of("");
+        s.put(".github/workflows/pages.yml", "jobs: [");
+        s.put(gates::SLUICE_FILE, "[mystery]\nkey = 1\n");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert!(
+            printed.starts_with(".github/workflows/pages.yml: "),
+            "{printed}"
+        );
+        let sluice = printed.find("\n.config/sluice.toml: ").expect(&printed);
+        for named in ["mystery", gates::SLUICE_REVISION] {
+            assert!(printed[sluice..].contains(named), "{printed}");
+        }
+    }
+
+    /// A policy that is no TOML hides neither a workflow's break nor
+    /// itself, and each rule that rests on the policy is passed over.
+    #[test]
+    fn a_policy_that_cannot_be_read_hides_no_break_of_a_workflow() {
+        let s = Scratch::of("");
+        write(&s.at(), "[[component\n");
+        s.put(".github/workflows/pages.yml", PAGES);
+        s.put(gates::SLUICE_FILE, "[branches.main]\nrequired = []\n");
+        let refusals = s.refusals();
+        assert_eq!(refusals.len(), 2, "{refusals:?}");
+        assert_eq!(refusals[0]["answer"], "unreadable");
+        assert_eq!(refusals[1]["file"], ".github/workflows/pages.yml");
+    }
+
+    #[test]
+    fn a_signer_that_cannot_be_read_is_one_refusal() {
+        let s = Scratch::of("[signers.main]\nkinds = [\"provenance\"]\n");
+        s.put(gates::SLUICE_FILE, GATES);
+        let refusals = s.refusals();
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+        assert!(refusals[0].to_string().contains("[signers.main]"));
+    }
+
+    // Requirement: timber.yml is the workflow that timber init actions
+    // writes, and a checkout that needs it holds it
+
+    #[test]
+    fn timber_yml_is_held_to_the_policy_of_the_checkout() {
+        let installed = live(
+            "runs = { ci = \"github-actions\" }\ntarget.cloudflare_workers = { folder = \"site\" }",
+        );
+        let s = Scratch::of(&installed);
+        assert_eq!(s.check().0, render::OK);
+
+        let commit = "80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b";
+        write(
+            &s.at(),
+            &format!("{WEB}[workflow]\naction = \"{commit}\"\n\n{installed}"),
+        );
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(
+            printed.starts_with(".github/workflows/timber.yml: jobs.timber.steps[0].uses: "),
+            "{printed}"
+        );
+        for named in [commit, "boomdrivedev/timber-action@v1"] {
+            assert!(printed.contains(named), "{printed}");
+        }
+
+        fs::remove_file(s.at().join(WORKFLOW)).unwrap();
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(printed.contains("timber init actions"), "{printed}");
+    }
+
+    #[test]
+    fn two_installations_of_one_name_in_ci_are_refused_as_the_workflow_refuses_them() {
+        let runs = "runs = { ci = \"github-actions\" }\ntarget.cloudflare_workers = { folder = \"site\" }\n";
+        let s = Scratch::of("");
+        let api = "[[component]]\nname = \"api\"\noutputs = []\npaths = [\"api/**\"]\nprefix = \"api-v\"\n\n";
+        write(
+            &s.at(),
+            &format!(
+                "{api}{WEB}{}{}",
+                live(runs),
+                live(runs).replace("web", "api")
+            ),
+        );
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        assert!(printed.starts_with(".config/timber.toml: "), "{printed}");
+        assert!(printed.contains("live of api"), "{printed}");
+        assert!(printed.contains("live of web"), "{printed}");
+    }
+
     // Requirement: Apply reads the whole policy first, as timber check does
 
-    /// The policy committed and landed, read in its checkout and by an
-    /// apply of `live` over the real policy file, git answered in the
-    /// process: one refusal in the same words, and nothing else asked.
-    #[test]
-    fn apply_refuses_the_same_policy_in_the_same_words() {
-        let s = Scratch::of(&live(&format!("{JENKINS}\ntarget.fake = {{}}")));
-        let checked = s.refusals();
-        assert_eq!(checked.len(), 1, "{checked:?}");
-
-        let mut fakes = Fakes::new();
-        fakes.landing.land(&Branch::new("main"), &s.head);
-        let target = fakes.target(&TargetProfile::new("fake"));
+    /// `timber apply live` in the checkout of `s`, over `fakes` and the real
+    /// policy file, git answered in the process: the exit code and the
+    /// document.
+    fn apply(s: &Scratch, fakes: &Fakes) -> (i32, String) {
         let mut seams = fakes.seams();
         seams.policy = Box::new(PolicyFile::new(s.at()));
         let binding = Ok(Binding {
@@ -460,8 +925,23 @@ mod tests {
         let _git = crate::profiles::landing::checkout::git();
         let mut out = Vec::new();
         let code = crate::run(&cli, &binding, &s.at(), &mut out);
+        (code, String::from_utf8(out).unwrap())
+    }
+
+    /// The policy committed and landed, read in its checkout and by an
+    /// apply of `live` over the real policy file: one refusal in the same words, and nothing else asked.
+    #[test]
+    fn apply_refuses_the_same_policy_in_the_same_words() {
+        let s = Scratch::of(&live(&format!("{JENKINS}\ntarget.fake = {{}}")));
+        let checked = s.refusals();
+        assert_eq!(checked.len(), 1, "{checked:?}");
+
+        let mut fakes = Fakes::new();
+        fakes.landing.land(&Branch::new("main"), &s.head);
+        let target = fakes.target(&TargetProfile::new("fake"));
+        let (code, printed) = apply(&s, &fakes);
         assert_eq!(code, render::UNREADABLE);
-        let applied: Value = serde_json::from_slice(&out).unwrap();
+        let applied: Value = serde_json::from_str(&printed).unwrap();
 
         let said = |answer: &Value| answer["unreadable"]["said"].as_str().unwrap().to_string();
         assert_eq!(said(&applied), said(&checked[0]));
@@ -470,5 +950,147 @@ mod tests {
         assert_eq!(fakes.store.calls().len(), 0, "the store");
         assert_eq!(fakes.signer.calls().len(), 0, "the signer");
         assert_eq!(target.calls().len(), 0, "the target");
+    }
+
+    // Requirement: timber check refuses each rule of a release that a
+    // checkout breaks
+
+    /// `web` 0.1.0 published from the landed head of `s` and moved to
+    /// `beta` by main's job, applied to `live` through the command line
+    /// over the real policy file: the exit code, the document with each
+    /// hash that the tree changes named in place of itself, and whether the
+    /// target was asked to apply it.
+    fn applied(s: &Scratch) -> (i32, String, bool) {
+        let main = SignerId::new("main");
+        let mut fakes = Fakes::new();
+        fakes.landing.land(&Branch::new(MAIN), &s.head);
+        fakes.signer.hold(&SignerId::new("host"));
+        let target = fakes.target(&TargetProfile::new("cloudflare_workers"));
+
+        let (web, version) = (ComponentName::new("web"), Version::new("0.1.0"));
+        let repo = git2::Repository::open(s.at()).unwrap();
+        let head = repo.revparse_single(s.head.as_str()).unwrap();
+        repo.tag_lightweight("web-v0.1.0", &head, false).unwrap();
+        let meta = ArtifactMeta::new(
+            Ecosystem::new("file"),
+            EcosystemName::new("web.tar.gz"),
+            version.clone(),
+        )
+        .unwrap();
+        let layers = vec![fakes.store.put_bytes(b"the site").unwrap().digest];
+        let artifact = Manifest::Artifact {
+            meta: meta.clone(),
+            layers,
+        };
+        let digest = fakes.store.put_artifact(&artifact).unwrap().digest;
+        let artifacts = vec![Artifact {
+            digest: digest.clone(),
+            meta,
+        }];
+        let index = IndexMeta::new(web.clone(), version.clone(), artifacts)
+            .unwrap()
+            .published_from(s.head.clone(), None);
+        let index = fakes
+            .store
+            .put_artifact(&Manifest::Index(index))
+            .unwrap()
+            .digest;
+
+        let job = FakeSigner::new();
+        job.hold(&main);
+        job.in_run(&main, Some(&Branch::new(MAIN)));
+        let provenance = Claim {
+            subject: digest.clone(),
+            kind: ClaimKind::Provenance,
+            revision: s.head.clone(),
+            build: None,
+            body: Value::Null,
+        };
+        let provenance = job.sign(&provenance, &main).unwrap();
+        fakes.store.attach(&digest, &provenance).unwrap();
+        let beta = ChannelName::new("beta");
+        let moved = Promotion {
+            channel: beta.clone(),
+            component: web.clone(),
+            to: Moved {
+                version,
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: None,
+            asker: Some(Asker::Ci),
+            cause: Some(Cause::Publish {
+                revision: s.head.clone(),
+                index: index.clone(),
+            }),
+            policy: Satisfied {
+                revision: s.head.clone(),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
+        };
+        let moved = job.sign(&moved.claim(s.head.clone()), &main).unwrap();
+        let channel = ChannelId::new(Some(web), beta);
+        fakes.drive_store.append(&channel, &moved, None).unwrap();
+
+        let (code, printed) = apply(s, &fakes);
+        let answer: Value = serde_json::from_str(&printed).unwrap();
+        let mut named = printed.replace(s.head.as_str(), "HEAD");
+        named = named.replace(&index.to_string(), "INDEX");
+        let report: Option<Digest> =
+            serde_json::from_value(answer["value"]["report"]["value"].clone()).ok();
+        if let Some(report) = report {
+            named = named.replace(&report.to_string(), "REPORT");
+        }
+        let asked = target.calls().iter().any(|call| call.op == TargetOp::Apply);
+        (code, named, asked)
+    }
+
+    /// An installation, a channel and the signers with which an apply
+    /// converges, in a policy that breaks no rule.
+    const APPLIED: &str = "\
+[signers.host]
+ssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop\"
+kinds = [\"report\"]
+
+[channels.web.beta]
+policy = \"auto\"
+require = [{ kind = \"provenance\", signers = [\"main\"] }]
+
+[installations.web.live]
+channel = \"beta\"
+target.cloudflare_workers = { folder = \"site\" }
+";
+
+    /// An apply judges none of the check's rules: over a landed tree that
+    /// breaks two of them it converges as over one that breaks none.
+    #[test]
+    fn a_broken_rule_of_a_release_stops_no_apply() {
+        let policy = format!("{ACCEPTS}{APPLIED}");
+        let mut kept = Scratch::of(&policy);
+        kept.put(gates::SLUICE_FILE, GATES);
+        kept.land(&[POLICY_FILE, gates::SLUICE_FILE]);
+        let (code, printed) = kept.check();
+        assert_eq!(code, render::OK, "{printed}");
+
+        let mut breaks = Scratch::of(&policy);
+        let npm = WEB.replace("\"file\"", "\"npm\"");
+        write(&breaks.at(), &format!("{npm}{policy}"));
+        breaks.put(
+            gates::SLUICE_FILE,
+            &GATES.replacen("web:dist", "web:check", 1),
+        );
+        breaks.land(&[POLICY_FILE, gates::SLUICE_FILE]);
+        let refusals = breaks.refusals();
+        assert_eq!(refusals.len(), 2, "{refusals:?}");
+        assert_eq!(refusals[0]["file"], POLICY_FILE);
+        assert!(refusals[0].to_string().contains("npm"), "{refusals:?}");
+        assert_eq!(refusals[1]["file"], gates::SLUICE_FILE);
+
+        let (code, printed, asked) = applied(&breaks);
+        assert_eq!(code, render::OK, "{printed}");
+        assert!(asked, "the target applied nothing: {printed}");
+        assert_eq!((code, printed, asked), applied(&kept));
     }
 }

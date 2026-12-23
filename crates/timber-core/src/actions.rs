@@ -32,7 +32,7 @@
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    ActionCommit, AppliedBy, Branch, BranchPattern, ComponentName, CredentialName,
+    ActionCommit, AppliedBy, Branch, BranchPattern, ChannelPattern, ComponentName, CredentialName,
     DeclaredInstallation, Installation, InstallationName, Revision, Seam, SeamError, SeamResult,
     Seams, Source, Why,
 };
@@ -99,6 +99,15 @@ pub struct ActionsWorkflow {
     pub text: String,
 }
 
+/// The workflow's text, and what of the policy it is made from, as
+/// [`written_from`] makes them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenWorkflow {
+    pub branches: Vec<BranchPattern>,
+    pub installations: Vec<WorkflowInstallation>,
+    pub text: String,
+}
+
 fn policy() -> Source {
     Source::new(Seam::Policy, BOUND)
 }
@@ -124,16 +133,44 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
     let declared_installations = seams.policy.installations(landed.revision())?;
     declared(seams, &landed)?;
     let action = seams.policy.workflow_action(landed.revision())?;
+    let written = written_from(
+        &ask.branch,
+        channels.patterns,
+        declared_installations,
+        Targets::bound_in(seams),
+        action.as_ref(),
+    )?;
+    Ok(ActionsWorkflow {
+        branch: ask.branch.clone(),
+        revision: head,
+        branches: written.branches,
+        action,
+        installations: written.installations,
+        text: written.text,
+    })
+}
 
-    let mut branches: Vec<BranchPattern> = channels
-        .patterns
+/// The workflow that a policy of these parts makes, read from anywhere:
+/// `branch`, which a push of runs it, the channel `patterns`, the
+/// `declared` installations, whose targets are found among `targets`, and
+/// the commit of timber's `action` it names. [`actions`] makes it of the
+/// policy at a landed revision, and `timber check` of a checkout's, to hold
+/// the checkout's file to it.
+pub fn written_from(
+    branch: &Branch,
+    patterns: Vec<ChannelPattern>,
+    declared: Vec<DeclaredInstallation>,
+    targets: Targets<'_>,
+    action: Option<&ActionCommit>,
+) -> SeamResult<WrittenWorkflow> {
+    let mut branches: Vec<BranchPattern> = patterns
         .into_iter()
         .map(|pattern| pattern.branches)
         .collect();
     branches.sort_by(|a, b| a.prefix().cmp(b.prefix()));
     branches.dedup_by(|a, b| a.prefix() == b.prefix());
 
-    let mut in_ci: Vec<_> = declared_installations
+    let mut in_ci: Vec<_> = declared
         .into_iter()
         .filter(|declared| declared.applied_by == Some(AppliedBy::Ci(GITHUB_ACTIONS.into())))
         .collect();
@@ -151,7 +188,7 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
         let mut credentials = match declared.target {
             None => Vec::new(),
             Some(table) => {
-                let found = Targets::bound_in(seams).of(&table)?;
+                let found = targets.of(&table)?;
                 let installation = Installation {
                     name: declared.name,
                     channel: declared.channel,
@@ -182,12 +219,9 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
         .collect();
     job_token.sort();
     job_token.dedup();
-    let text = text(&ask.branch, &branches, action.as_ref(), &job_token);
-    Ok(ActionsWorkflow {
-        branch: ask.branch.clone(),
-        revision: head,
+    let text = text(branch, &branches, action, &job_token);
+    Ok(WrittenWorkflow {
         branches,
-        action,
         installations,
         text,
     })

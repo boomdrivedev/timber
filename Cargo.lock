@@ -1253,6 +1253,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "croner"
+version = "4.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0097e28936e948e8f759478e1b5ec2e5ca70ab62cf38aaa9bd3aa660023e3fca"
+dependencies = [
+ "derive_builder",
+ "jiff 0.2.46",
+ "strum 0.27.2",
+]
+
+[[package]]
 name = "crossbeam-deque"
 version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1387,6 +1398,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "darling"
+version = "0.20.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc7f46116c46ff9ab3eb1597a45688b6715c6e628b5c133e288e709a29bcb4ee"
+dependencies = [
+ "darling_core",
+ "darling_macro",
+]
+
+[[package]]
+name = "darling_core"
+version = "0.20.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d00b9596d185e565c2207a0b01f8bd1a135483d02d9b7b0a54b11da8d53412e"
+dependencies = [
+ "fnv",
+ "ident_case",
+ "proc-macro2",
+ "quote",
+ "strsim",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "darling_macro"
+version = "0.20.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc34b93ccb385b40dc71c6fceac4b2ad23662c7eeb248cf10d529b7e055b6ead"
+dependencies = [
+ "darling_core",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "dary_heap"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1438,6 +1484,37 @@ name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
+
+[[package]]
+name = "derive_builder"
+version = "0.20.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "507dfb09ea8b7fa618fcf76e953f4f5e192547945816d5358edffe39f6f94947"
+dependencies = [
+ "derive_builder_macro",
+]
+
+[[package]]
+name = "derive_builder_core"
+version = "0.20.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d5bcf7b024d6835cfb3d473887cd966994907effbe9227e8c8219824d06c4e8"
+dependencies = [
+ "darling",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "derive_builder_macro"
+version = "0.20.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab63b0e2bf4d5928aff72e83a7dace85d7bba5fe12dcc3c5a572d78caffd3f3c"
+dependencies = [
+ "derive_builder_core",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "deunicode"
@@ -2507,6 +2584,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ident_case"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
+
+[[package]]
 name = "idna"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2659,13 +2742,29 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
 name = "jiff"
+version = "0.2.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
+dependencies = [
+ "jiff-core 0.1.8",
+ "jiff-static 0.2.46",
+ "jiff-tzdb-platform 0.1.3",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "jiff"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
- "jiff-core",
- "jiff-static",
- "jiff-tzdb-platform",
+ "jiff-core 1.1.0",
+ "jiff-static 1.1.0",
+ "jiff-tzdb-platform 1.0.0",
  "js-sys",
  "log",
  "portable-atomic",
@@ -2673,6 +2772,15 @@ dependencies = [
  "serde_core",
  "wasm-bindgen",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "jiff-core"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e599b80292e597019b8b3e392de3f4bea2959ddfb8c7dff60e035e9e311a2c1b"
+dependencies = [
+ "log",
 ]
 
 [[package]]
@@ -2686,15 +2794,33 @@ dependencies = [
 
 [[package]]
 name = "jiff-static"
+version = "0.2.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7b1af7547d47354bc438d797e3854601bde8f8d185780c5ba4ab27afa54f1ba"
+dependencies = [
+ "jiff-core 0.1.8",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "jiff-static"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
 dependencies = [
- "jiff-core",
+ "jiff-core 1.1.0",
  "proc-macro2",
  "quote",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "jiff-tzdb"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2"
 
 [[package]]
 name = "jiff-tzdb"
@@ -2704,11 +2830,20 @@ checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
 
 [[package]]
 name = "jiff-tzdb-platform"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
+dependencies = [
+ "jiff-tzdb 0.1.10",
+]
+
+[[package]]
+name = "jiff-tzdb-platform"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
 dependencies = [
- "jiff-tzdb",
+ "jiff-tzdb 1.0.0",
 ]
 
 [[package]]
@@ -5017,7 +5152,7 @@ version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f566bcfd6630cfa42b19ad511d8cfe81ce91eed1811c38606219c8c9456ed80"
 dependencies = [
- "jiff",
+ "jiff 1.1.0",
  "sigstore-types",
  "thiserror 2.0.21",
 ]
@@ -5033,7 +5168,7 @@ dependencies = [
  "curve25519-dalek 5.1.0",
  "der 0.7.10",
  "futures-io",
- "jiff",
+ "jiff 1.1.0",
  "rustls-pki-types",
  "sigstore-types",
  "spki 0.7.3",
@@ -5075,7 +5210,7 @@ checksum = "cd2b58832cf3bbdd2bcabebf3f3eeadd3ad7ea09fbd8e24a1764058a1bb4b65b"
 dependencies = [
  "ambient-id",
  "base64 0.23.1",
- "jiff",
+ "jiff 1.1.0",
  "open",
  "rand 0.10.4",
  "reqwest",
@@ -5097,7 +5232,7 @@ checksum = "0dfe4061268da46a96463bd43082ec2bc42c90b0ab9b9fac1fff6486b866ce4d"
 dependencies = [
  "base64 0.23.1",
  "hex",
- "jiff",
+ "jiff 1.1.0",
  "reqwest",
  "serde",
  "serde_json",
@@ -5131,7 +5266,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c32b0a309a9ed243ca413958d4086fcbec948a99f66b1b8be7192fae67cb7102"
 dependencies = [
  "directories",
- "jiff",
+ "jiff 1.1.0",
  "serde",
  "serde_json",
  "sigstore-crypto",
@@ -5151,7 +5286,7 @@ dependencies = [
  "const-oid 0.9.6",
  "der 0.7.10",
  "hex",
- "jiff",
+ "jiff 1.1.0",
  "rand 0.10.4",
  "reqwest",
  "rustls-pki-types",
@@ -5171,7 +5306,7 @@ checksum = "b1e2fce219f35114652eb3a78e3a9727e22e36da16cc59787f7f834fb219cbde"
 dependencies = [
  "glob",
  "hex",
- "jiff",
+ "jiff 1.1.0",
  "reqwest",
  "serde",
  "serde_json",
@@ -5191,7 +5326,7 @@ checksum = "caca510dea05b62c4f5a974cde221ed724e72ec8831a47111dba2fe79263153d"
 dependencies = [
  "base64 0.23.1",
  "hex",
- "jiff",
+ "jiff 1.1.0",
  "pem",
  "serde",
  "serde_json",
@@ -5209,7 +5344,7 @@ dependencies = [
  "const-oid 0.9.6",
  "futures-io",
  "hex",
- "jiff",
+ "jiff 1.1.0",
  "rustls-pki-types",
  "rustls-webpki",
  "serde",
@@ -5276,6 +5411,43 @@ checksum = "882a80f72ee45de3cc9a5afeb2da0331d58df69e4e7d8eeb5d3c7784ae67e724"
 dependencies = [
  "deunicode",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "sluice-core"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/sluice?rev=9804b334d12d52f03af71b92ecd9860b799c2f42#9804b334d12d52f03af71b92ecd9860b799c2f42"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sluice-seams",
+ "sluice-setup",
+ "toml 0.9.12+spec-1.1.0",
+ "tracing",
+ "weir-delivery",
+]
+
+[[package]]
+name = "sluice-seams"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/sluice?rev=9804b334d12d52f03af71b92ecd9860b799c2f42#9804b334d12d52f03af71b92ecd9860b799c2f42"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "sluice-setup"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/sluice?rev=9804b334d12d52f03af71b92ecd9860b799c2f42#9804b334d12d52f03af71b92ecd9860b799c2f42"
+dependencies = [
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -5635,11 +5807,14 @@ dependencies = [
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
+ "shlex 1.3.0",
  "signed_note",
  "sigstore-sign",
  "sigstore-trust-root",
  "sigstore-types",
  "sigstore-verify",
+ "sluice-core",
+ "sluice-seams",
  "ssh-key",
  "tar",
  "tempfile",
@@ -5662,6 +5837,7 @@ dependencies = [
  "weir-resident",
  "weir-schema",
  "x509-cert",
+ "yaml-rust2",
 ]
 
 [[package]]
@@ -5686,7 +5862,7 @@ dependencies = [
  "git2",
  "glob",
  "insta",
- "jiff",
+ "jiff 1.1.0",
  "proptest",
  "regex",
  "semver",
@@ -5731,7 +5907,7 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "insta",
- "jiff",
+ "jiff 1.1.0",
  "js-sys",
  "livestore-schema",
  "p256 0.13.2",
@@ -6525,6 +6701,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "weir-cadence"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e01f858e326396da167ea8517b31f0780"
+dependencies = [
+ "croner",
+ "jiff 0.2.46",
+]
+
+[[package]]
+name = "weir-capture"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e01f858e326396da167ea8517b31f0780"
+dependencies = [
+ "jiff 0.2.46",
+ "jsonschema 0.60.2",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "time",
+ "toml 1.1.8+spec-1.1.0",
+ "weir-policy",
+]
+
+[[package]]
+name = "weir-delivery"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e01f858e326396da167ea8517b31f0780"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
+ "weir-capture",
+]
+
+[[package]]
 name = "weir-drive-id"
 version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=ebe2035751ebdc9de8822d6acf0026041dcc35bb#ebe2035751ebdc9de8822d6acf0026041dcc35bb"
@@ -6542,6 +6753,19 @@ source = "git+https://github.com/boomdrivedev/weir?rev=ebe2035751ebdc9de8822d6ac
 dependencies = [
  "jsonschema 0.60.2",
  "serde_json",
+]
+
+[[package]]
+name = "weir-policy"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=d9d6029e01f858e326396da167ea8517b31f0780#d9d6029e01f858e326396da167ea8517b31f0780"
+dependencies = [
+ "jiff 0.2.46",
+ "serde",
+ "serde_json",
+ "time",
+ "toml 1.1.8+spec-1.1.0",
+ "weir-cadence",
 ]
 
 [[package]]

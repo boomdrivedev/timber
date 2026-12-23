@@ -6,6 +6,10 @@
 # each credential from the secret TIMBER_CREDENTIALS that GitHub gives
 # the dispatch's installation, as `timber init actions` names them, and
 # `timber init actions --force` writes this file again.
+# timber's release is stuck, so the step names timber's action at the
+# commit the policy's [workflow] action names, by its full hash, in
+# place of v1
+# (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
 # Each credential of a GitHub release is the job's own token, which
 # contents: write lets make the release in this repository.
 name: timber
@@ -36,14 +40,6 @@ jobs:
       id-token: write
       packages: write
     steps:
-      # timber's action at 80a7b3a, its v1.1.0, by its full hash, where
-      # timber writes `@v1`. v1 is stuck: it installs timber-9b50b2c, which
-      # reads a new runner's empty copy of the store before its first pull,
-      # so no push of main publishes. The action at 80a7b3a installs
-      # timber's fix build timber-e6edd1c, checked by its digest
-      # (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@d0b19605ecdb`).
-      # Once v1 moves, the next `timber init actions --force` writes `@v1`
-      # again.
       - uses: boomdrivedev/timber-action@80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b
         with:
           # The one line timber does not write: timber-action's current
