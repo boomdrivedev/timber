@@ -55,11 +55,12 @@
 #   and each other step is refused by its name; which timber the action
 #   runs, and how, the check reads nothing of;
 # - the installation `github` of timber is applied by GitHub Actions, to
-#   a GitHub release with the credential `timber-releases` whose assets
+#   a GitHub release with the credential `TIMBER_RELEASES` whose assets
 #   are the archives, and follows beta, the channel the releases spec
 #   names (openspec/changes/timbers-github-release-follows-beta,
 #   design.md, decision 1, which departs from
-#   `timbers-own-github-release-follows-its-stable@839a27c286cc`).
+#   `timbers-own-github-release-follows-its-stable@839a27c286cc`), and
+#   `live` of site deploys with the credential `CLOUDFLARE_SITES`.
 #
 # The TOML files are read by the nix devenv.nix pins, TIMBER_FLAKE_NIX,
 # offline and read-only against a dummy store, as nix/check.sh reads the
@@ -278,14 +279,16 @@ github='.installations.timber.github'
   fail "installations.timber.github: follows $(of "$timber" "$github.channel // \"no channel\""), where it follows beta"
 [ "$(of "$timber" "$github.runs.ci // \"\"")" = github-actions ] ||
   fail "installations.timber.github: is applied by $(of "$timber" "$github.runs.ci // \"nothing\""), where GitHub Actions applies it"
-[ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = timber-releases ] ||
-  fail "installations.timber.github: its GitHub release names no credential timber-releases"
+[ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = TIMBER_RELEASES ] ||
+  fail "installations.timber.github: its GitHub release names no credential TIMBER_RELEASES"
 printf '%s\n' "$outputs" | while read -r component output task system; do
   [ "$component" = timber ] || continue
   [ "$(of "$timber" "$github.target.github_release.assets // [] | index(\$v) != null" "$output")" = true ] ||
     echo "release: installations.timber.github: its GitHub release holds no $output"
 done >"$scratch/installation"
 said "$scratch/installation"
+[ "$(of "$timber" '.installations.site.live.target.cloudflare_workers.credentials.CLOUDFLARE_API_TOKEN // ""')" = CLOUDFLARE_SITES ] ||
+  fail "installations.site.live: its deploy names no credential CLOUDFLARE_SITES"
 
 # The lines of the job $2 of the workflow $1, from `  <job>:` to the next
 # job.

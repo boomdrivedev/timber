@@ -76,8 +76,8 @@ names is set after (`timber-keeps-no-credential`).
 
 #### Scenario: A host signed in to Cloudflare
 
-- **WHEN** timber runs with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "cloudflare-sites" }`
-- **THEN** each run sees no `CLOUDFLARE_ACCOUNT_ID`, sees `CLOUDFLARE_API_TOKEN` set to the text of the file `cloudflare-sites` names, and sees `WRANGLER_SEND_METRICS` set to `false`
+- **WHEN** timber runs with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }`
+- **THEN** each run sees no `CLOUDFLARE_ACCOUNT_ID`, sees `CLOUDFLARE_API_TOKEN` set to the installation's credential `CLOUDFLARE_SITES`, and sees `WRANGLER_SEND_METRICS` set to `false`
 
 ### Requirement: The cloudflare_workers adapter marks a deploy that finished
 

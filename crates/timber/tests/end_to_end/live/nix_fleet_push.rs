@@ -33,9 +33,9 @@ use timber_conformance::Rig;
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Manifest, Name,
-    Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError, SeamResult,
-    Store, Target, Verified, Version,
+    EcosystemName, Envelope, Given, Held, IndexMeta, Installation, InstallationName, Manifest,
+    Name, Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError,
+    SeamResult, Store, Target, Verified, Version,
 };
 
 /// The setting a host names its fleet's checkout and throwaway machine by.
@@ -417,7 +417,10 @@ fn the_target_group_passes_and_a_machine_runs_a_then_b_then_a_with_its_marker_af
     let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
     assert_eq!(
         inapplicable,
-        ["applied where no marker is held"],
+        [
+            "applied where no marker is held",
+            "handed the credentials it answered"
+        ],
         "{report}"
     );
 
@@ -427,13 +430,13 @@ fn the_target_group_passes_and_a_machine_runs_a_then_b_then_a_with_its_marker_af
         let (version, root) = (&fleet.versions[n], &fleet.roots[n]);
         fleet
             .target
-            .apply(&installation, version)
+            .apply(&installation, version, &Given::none())
             .unwrap_or_else(|not| panic!("apply of {}: {not:?}", version.version()));
         assert_eq!(
-            fleet.target.current(&installation),
+            fleet.target.current(&installation, &Given::none()),
             Ok(version.index().clone())
         );
-        let running = fleet.target.report(&installation).unwrap();
+        let running = fleet.target.report(&installation, &Given::none()).unwrap();
         assert_eq!(&running.digest, version.index());
         let (runs, marker) = fleet.machine_says(name);
         assert_eq!(&runs, root, "the machine runs another closure");
@@ -449,7 +452,7 @@ fn the_target_group_passes_and_a_machine_runs_a_then_b_then_a_with_its_marker_af
         &fleet.machine,
         &format!("rm -f {}", marker_path(name)),
     );
-    match fleet.target.current(&installation) {
+    match fleet.target.current(&installation, &Given::none()) {
         Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
             assert!(said.contains("holds no marker of timber's"), "{said}");

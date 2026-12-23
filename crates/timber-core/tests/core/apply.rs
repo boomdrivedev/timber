@@ -11,9 +11,9 @@ use timber_fakes::{DriveStoreOp, FakeTarget, Fault, SignerOp, StoreOp, TargetOp,
 use timber_seams::{
     channel_name, AgentRules, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
-    Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName, Report,
-    Required, RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
-    Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
+    Given, Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName,
+    Report, Required, RequiredClaim, Root, Running, Seam, SeamError, SeamResult, Seams, Signer,
+    SignerId, Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -360,16 +360,21 @@ impl Target for ReadsItself {
         Ok(self.reads.clone())
     }
 
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
-        self.inner.current(installation)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
     }
 
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
-        self.inner.apply(installation, version)
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        self.inner.apply(installation, version, given)
     }
 
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        self.inner.report(installation)
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.inner.report(installation, given)
     }
 
     fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
@@ -389,16 +394,21 @@ impl Target for ReportsOther {
         self.inner.desired(installation, head)
     }
 
-    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
-        self.inner.current(installation)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.inner.current(installation, given)
     }
 
-    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
-        self.inner.apply(installation, version)
+    fn apply(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        self.inner.apply(installation, version, given)
     }
 
-    fn report(&self, installation: &Installation) -> SeamResult<Running> {
-        let mut running = self.inner.report(installation)?;
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        let mut running = self.inner.report(installation, given)?;
         running.digest = self.reports.clone();
         Ok(running)
     }
@@ -780,6 +790,7 @@ fn an_installation_running_the_head_whose_newest_report_names_another_index_is_r
         runs: first.clone(),
         converged_at: "2026-01-01T00:00:00Z".into(),
         at: AT - 1,
+        credentials: Default::default(),
     };
     // Signed as the host signed it at an earlier apply.
     let earlier = timber_fakes::FakeSigner::new();
@@ -1456,7 +1467,7 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
         [
             format!(
                 "let go, the target asked {:?}",
-                [TargetOp::Desired, TargetOp::Current]
+                [TargetOp::Desired, TargetOp::Credentials, TargetOp::Current]
             ),
             "report recorded".to_string(),
         ]
@@ -1471,4 +1482,152 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
         "an apply that applied nothing let its store go: {:?}",
         seen.lock().unwrap()
     );
+}
+
+// Requirement: Apply reads every credential before the target's tool starts
+
+/// The value and the fingerprint the fake store gives `name`.
+fn credential(name: &str) -> (String, String) {
+    (
+        format!("{}-token-9a8b7c", name.to_lowercase()),
+        Digest::of(name.as_bytes())
+            .as_str()
+            .replace("sha256:", "hmac-sha256:"),
+    )
+}
+
+/// `target` names `names` for `cache`, and `world`'s store holds each of
+/// `held`.
+fn credentialed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
+    target.credentials(&cache(), names.iter().copied());
+    for name in held {
+        let (value, fingerprint) = credential(name);
+        let name = CredentialName::of(*name).unwrap();
+        world.fakes.credentials.holds(&name, &value, &fingerprint);
+    }
+}
+
+#[test]
+fn apply_credentials_the_second_of_two_unreadable_asks_the_target_nothing_after() {
+    let Applying { world, target, .. } = applying();
+    let names = ["AWS_STAGING", "CF_PRODUCTION"];
+    credentialed(&world, &target, &names, &["AWS_STAGING"]);
+    let answer = applied(&world);
+    let Err(SeamError::Unreadable(u)) = &answer else {
+        panic!("answered {answer:?}, not unreadable")
+    };
+    assert_eq!(u.source.seam, Seam::Host);
+    assert!(u.what.contains("CF_PRODUCTION"), "{u:?}");
+    assert_eq!(ops(&target), [TargetOp::Desired, TargetOp::Credentials]);
+    assert!(signed(&world).is_empty(), "a report was signed");
+    assert_eq!(world.fakes.credentials.reads().len(), 1);
+}
+
+#[test]
+fn apply_credentials_are_not_read_for_a_head_that_does_not_count() {
+    let Applying { world, target, .. } = applying();
+    credentialed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_policy("another"));
+    refused(applied(&world));
+    assert!(
+        world.fakes.credentials.reads().is_empty(),
+        "a credential was read"
+    );
+    assert!(target.calls().is_empty(), "the target was asked");
+    assert!(signed(&world).is_empty(), "a report was signed");
+}
+
+#[test]
+fn apply_credentials_of_a_target_that_names_none_read_no_store() {
+    let Applying { world, .. } = applying();
+    assert!(applied(&world).unwrap().applied);
+    assert!(
+        world.fakes.credentials.reads().is_empty(),
+        "a store was read"
+    );
+}
+
+#[test]
+fn apply_credentials_are_read_once_and_handed_to_every_operation() {
+    let Applying { world, target, .. } = applying();
+    let names = ["AWS_STAGING", "CF_PRODUCTION"];
+    credentialed(&world, &target, &names, &names);
+    assert!(applied(&world).unwrap().applied);
+    let reads = world.fakes.credentials.reads();
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    assert_eq!(reads[0].installation, cache());
+    let named = |op| {
+        let call = target.calls().into_iter().find(|c| c.op == op).unwrap();
+        call.given.get("credentials").cloned()
+    };
+    for op in [TargetOp::Current, TargetOp::Apply, TargetOp::Report] {
+        assert_eq!(named(op), Some(json!(names)), "{op:?}");
+    }
+    for op in [TargetOp::Desired, TargetOp::Credentials] {
+        assert_eq!(named(op), None, "{op:?}");
+    }
+}
+
+// Requirement: A report names a fingerprint of each credential, never the
+// credential
+
+#[test]
+fn report_credentials_names_the_fingerprint_and_no_value() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    credentialed(
+        &world,
+        &target,
+        &["CLOUDFLARE_SITES"],
+        &["CLOUDFLARE_SITES"],
+    );
+    let answer = applied(&world);
+    let (value, fingerprint) = credential("CLOUDFLARE_SITES");
+    let body = &signed(&world)[0]["body"];
+    assert_eq!(
+        body["credentials"],
+        json!({ "CLOUDFLARE_SITES": fingerprint })
+    );
+    let envelope = &reports_on(&world, &second)[0];
+    let claim = Claim::from_envelope(envelope).unwrap();
+    for held in [
+        serde_json::to_string(envelope).unwrap(),
+        serde_json::to_string(&claim).unwrap(),
+        answer_json(&answer).to_string(),
+        format!("{:?}", world.fakes.drive_store.calls()),
+        format!("{:?}", target.calls()),
+    ] {
+        assert!(!held.contains(&value), "{held}");
+    }
+}
+
+#[test]
+fn report_credentials_are_left_out_where_the_target_names_none() {
+    let Applying { world, .. } = applying();
+    assert!(applied(&world).is_ok());
+    let body = &signed(&world)[0]["body"];
+    assert!(body.get("credentials").is_none(), "{body}");
+}
+
+#[test]
+fn report_credentials_absent_from_a_report_of_before_leave_it_counted() {
+    let Applying { world, target, .. } = applying();
+    let before = applied(&world).unwrap().report.unwrap();
+    assert_eq!(signed(&world).len(), 1);
+    credentialed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
+    let again = applied(&world).unwrap();
+    assert!(!again.applied, "{again:?}");
+    assert_eq!(
+        again.report,
+        Ok(before),
+        "the report of before did not count"
+    );
+    assert_eq!(signed(&world).len(), 1, "a report was signed again");
 }
