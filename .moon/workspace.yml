@@ -2,7 +2,8 @@
 # each plugin directory and for the flake's nix/, each holding its own
 # checks (each-part-is-a-moon-project); the root holds what spans the
 # tree. A branch's policy requires checks by tag:
-#   check-static  each project's format, lint and typecheck tasks, which
+#   check-static  each project's format, lint and typecheck tasks, a
+#                 crate's lint, Clippy, being its type check too, which
 #                 run no test and build nothing, the flake's evaluation
 #                 against no store among them: the one tag every branch
 #                 of every boomdrive kit requires (the user, 2026-12-03)

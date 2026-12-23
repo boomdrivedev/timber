@@ -16,16 +16,11 @@ fileGroups:
     - 'tests/exports/**/*'
 
 tasks:
-  # The crate's type check and its lint, each a task of its own beside its
-  # tests (one-task-per-check), over every target and every feature, then
-  # for wasm32-unknown-unknown, the WebAssembly module's. cargo check and
-  # clippy build no binary, so they keep cargo's `target` (root:targets).
-  typecheck:
-    script: 'cargo check -p timber-verify --all-targets --all-features && cargo check -p timber-verify --target wasm32-unknown-unknown'
-    inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
-  # The machine's lint, then the WebAssembly module's, then, last, the
+  # The crate's lint, which is its type check too: Clippy runs the
+  # compiler's own check before its lints (one-task-per-check). It runs
+  # over every target and every feature, then for wasm32-unknown-unknown,
+  # the WebAssembly module's, and builds no binary, so it keeps cargo's
+  # `target` (root:targets). Then, last, it reads the
   # crate's dependencies, which take no git, no SQLite, no runtime, no
   # network and no cloud SDK (check-dependencies.sh).
   lint:

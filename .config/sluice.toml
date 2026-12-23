@@ -1,7 +1,8 @@
 # timber's gate: sluice gates every merge into a bolt and onto main on the
 # checks moon tags, in timber's devenv shell. Every branch's gate requires
 # the tasks tagged check-static, each project's format, lint and
-# typecheck, and those tagged check-fast, each crate's unit and seam tests
+# typecheck, a crate's lint, Clippy, being its type check too, and those
+# tagged check-fast, each crate's unit and seam tests
 # and the tree's fast checks, for the projects a candidate affects; and
 # every output task, the release's archives, the two Linux ones and the
 # macOS one, and the site's archive, each built on its own system on
