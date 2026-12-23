@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 358,
+  "branch": "bolt/timbers-tree-holds-no-dead-tooling",
+  "head": "a9fd2823c8fa2a20295904dda74c6fc207b44f23",
+  "from": {
+    "agent": "fix/timbers-tree-holds-no-dead-tooling-1",
+    "worktree": "fix/timbers-tree-holds-no-dead-tooling-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timbers-tree-holds-no-dead-tooling-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T12:42:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "2224951869abd6a9bcc9339d97b69b2a1b17cd20",
+    "on": "266ff23dd9662654d9873ab3cd9ece176e2ccec6",
+    "submissions": [
+      358
+    ]
+  },
+  "withdrawn": {
+    "by": "operator",
+    "at": "2026-12-23T12:45:40Z"
+  },
+  "drive": "local",
+  "under_test_ms": 196000,
+  "span": "00-fe4da0e1c8fdda43756408570584c532-51a95b8041b85cab-01"
+}

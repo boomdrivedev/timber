@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-tree-holds-no-dead-tooling",
+  "log": "sluice/log@1",
+  "base": "37d100d85c56aab736313c8eddafb97d29c8dd0b",
+  "verified": false,
+  "window": 2,
+  "next_place": 15,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "37d100d85c56aab736313c8eddafb97d29c8dd0b",
+  "made_from": "main",
+  "kept": "2026-12-23T17:25:17Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      3,
+      4,
+      6,
+      4,
+      5,
+      7,
+      4,
+      4
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 337,
+  "branch": "bolt/timbers-tree-holds-no-dead-tooling",
+  "head": "a05f81334cd3ace3eb6122b6b6341e19321e904e",
+  "from": {
+    "agent": "chore/timber-drops-commit-hooks-and-dead-tooling",
+    "worktree": "chore/timber-drops-commit-hooks-and-dead-tooling",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timber-drops-commit-hooks-and-dead-tooling",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T01:03:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "31c46f6c2ca15c107a6848c4e79d0a95a54953ea",
+    "on": "f6535d52a0385b08ade0085dd99a3d0e61febd73",
+    "submissions": [
+      337
+    ]
+  },
+  "result": "passed",
+  "landed_as": "266ff23dd9662654d9873ab3cd9ece176e2ccec6",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 2136000,
+  "span": "00-4f127ee99f5e4d5922a96fdb30cd7e17-1cf5ced6fd9b404b-01"
+}
