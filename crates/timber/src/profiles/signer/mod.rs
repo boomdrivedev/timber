@@ -432,6 +432,7 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
                 kinds: Vec::new(),
                 checks: Vec::new(),
                 root: None,
+                installations: None,
             }))
         }
         // A workflow identity is learned only at a signature, so the host
@@ -462,5 +463,6 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
         kinds: Vec::new(),
         checks: Vec::new(),
         root: None,
+        installations: None,
     }))
 }

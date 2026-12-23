@@ -36,6 +36,7 @@ fn member(id: &str, member: &str, root: Vec<u8>) -> NamedSigner {
             name: "acme".into(),
             bytes: root,
         }),
+        installations: None,
     }
 }
 
@@ -53,6 +54,7 @@ fn desk() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 

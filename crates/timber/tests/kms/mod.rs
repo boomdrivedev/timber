@@ -449,6 +449,7 @@ pub fn listed(id: &str, verified_by: &str) -> NamedSigner {
         ],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
