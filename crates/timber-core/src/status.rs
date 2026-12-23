@@ -615,7 +615,11 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
 /// that list where the installations cannot be read
 /// (a-follow-carries-where-the-publisher-runs-each-version). A version's
 /// notes come from here for every reader.
-pub fn published(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Status> {
+pub fn published_versions(
+    seams: &Seams,
+    history: &History,
+    ask: &OverviewAsk,
+) -> SeamResult<Status> {
     let installations = heads(seams, history, ask).and_then(|heads| {
         let mut changelog = Changelog::new(seams, history, &heads.landed);
         installations(seams, ask, &heads, &mut changelog)

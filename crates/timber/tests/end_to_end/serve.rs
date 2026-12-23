@@ -471,7 +471,12 @@ impl Consumer {
             },
         );
         publish(&fakes.store);
-        let history = History::reaching(&repo, Arc::new(FakeSharedHistory)).unwrap();
+        let history = History::reaching(
+            &repo,
+            Arc::new(FakeSharedHistory),
+            Arc::new(timber_fakes::FakeTreeMerge::default()),
+        )
+        .unwrap();
         let tree = history.workdir().unwrap();
         projection.lockfile(
             &tree.display().to_string(),
@@ -525,6 +530,7 @@ fn binding(seams: timber_seams::Seams) -> Binding {
         trust: vec![],
         upstreams: Default::default(),
         shared: Arc::new(FakeSharedHistory),
+        merges: Arc::new(timber_fakes::FakeTreeMerge::default()),
     }
 }
 

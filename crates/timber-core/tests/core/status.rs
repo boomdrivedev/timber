@@ -1860,7 +1860,8 @@ fn published_alone_is_the_part_the_whole_of_status_holds() {
     );
     let noted = published(&world).0;
     let whole = asked(&world, &ask(&world));
-    let alone = timber_core::published(&world.fakes.seams(), &world.history(), &ask(&world));
+    let alone =
+        timber_core::published_versions(&world.fakes.seams(), &world.history(), &ask(&world));
     assert_eq!(alone, whole.published);
     assert_eq!(
         runs_of(&whole, &newer),
@@ -1887,7 +1888,8 @@ fn published_alone_answers_the_notes_where_the_landing_cannot_be_read() {
         Fault::Unreadable(words.into()),
         Times::Once,
     );
-    let alone = timber_core::published(&world.fakes.seams(), &world.history(), &ask(&world));
+    let alone =
+        timber_core::published_versions(&world.fakes.seams(), &world.history(), &ask(&world));
     let shown = alone.unwrap().components.remove(0).versions.remove(0);
     assert!(matches!(shown.notes, Some(Ok(_))), "{shown:?}");
     let Some(Err(SeamError::Unreadable(u))) = shown.runs else {

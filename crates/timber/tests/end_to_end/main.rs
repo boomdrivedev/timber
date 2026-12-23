@@ -49,6 +49,7 @@ mod init_actions;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;
+mod merges;
 mod nix_cache;
 mod nix_cache_script;
 mod npm_projection;

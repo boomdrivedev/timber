@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use timber_core::versions::{entry, hand_roots, unrendered, DriveVersions, RepositoryVersions};
-use timber_core::{channel, published, History, OverviewAsk};
+use timber_core::{channel, published_versions, History, OverviewAsk};
 use timber_seams::{
     Branch, DriveStore as _, RepositoryName, Seam, SeamError, SeamResult, Source, Why,
 };
@@ -125,7 +125,7 @@ fn repository_in(
                 revision: None,
                 at: now(),
             };
-            published(&binding.seams, history, &ask)
+            published_versions(&binding.seams, history, &ask)
         }
         Err(not) => unrendered(&store, not),
     };
@@ -163,7 +163,9 @@ mod tests {
     use serde_json::{json, Value};
     use tempfile::TempDir;
     use timber_core::{answer_json, Noted, Reported};
-    use timber_fakes::{FakeSharedHistory, FakeSigner, Fakes, Fault, LandingOp, Times};
+    use timber_fakes::{
+        FakeSharedHistory, FakeSigner, FakeTreeMerge, Fakes, Fault, LandingOp, Times,
+    };
     use timber_seams::{
         AgentRules, Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
         DeclaredInstallation, Digest, Envelope, InstallationName, InstallationReport, NamedSigner,
@@ -361,6 +363,7 @@ mod tests {
                     trust: vec![],
                     upstreams: Default::default(),
                     shared: Arc::new(FakeSharedHistory),
+                    merges: Arc::new(FakeTreeMerge::default()),
                 })
             };
             answer(&self.leading, &self.host, &bind, &question, Instant::now())
