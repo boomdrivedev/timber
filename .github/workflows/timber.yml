@@ -1,8 +1,8 @@
-# As `timber init actions` wrote it from the policy at main's landed head,
-# but for the step's `uses` and `registry` lines, which say why below:
-# a push of main or of a branch that a channel pattern names, the
-# deletion of such a branch, and the cloud's dispatch each run this one
-# job, whose one step is timber's action
+# As `timber init actions` writes it from the policy at main's landed head,
+# but for its credentials, which the lines below tell, and the step's
+# `registry` line, which says why there: a push of main or of a branch
+# that a channel pattern names, the deletion of such a branch, and the
+# cloud's dispatch each run this one job, whose one step is timber's action
 # (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads
 # each credential from its input credentials: the lines of the secret
 # TIMBER_CREDENTIALS that GitHub gives the dispatch's installation, and
@@ -42,14 +42,10 @@ jobs:
       id-token: write
       packages: write
     steps:
-      # timber's action at 80a7b3a, its v1.1.0, by its full hash, where
-      # timber writes `@v1`. v1 is stuck: it installs timber-9b50b2c, which
-      # reads a new runner's empty copy of the store before its first pull,
-      # so no push of main publishes. The action at 80a7b3a installs
-      # timber's fix build timber-e6edd1c, checked by its digest
+      # timber's action at 80a7b3a, its v1.1.0, by its full hash, the commit
+      # that the policy's [workflow] action names while timber's release is
+      # stuck, where .config/timber.toml says why
       # (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@d0b19605ecdb`).
-      # The line goes back to `@v1` once v1 moves and the stores above are
-      # set up.
       - uses: boomdrivedev/timber-action@80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b
         with:
           # The one line timber does not write: timber-action's current

@@ -14,11 +14,6 @@ fileGroups:
     - 'tests/exports/**/*'
 
 tasks:
-  typecheck:
-    script: 'cargo check -p timber-verify --all-targets --all-features && cargo check -p timber-verify --target wasm32-unknown-unknown'
-    inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
   # The machine's lint, the WebAssembly module's, and the crate's
   # dependencies.
   lint:
