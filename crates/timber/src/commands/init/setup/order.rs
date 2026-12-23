@@ -4,13 +4,13 @@
 //! failure is its own.
 
 use timber_core::SetupInstallation;
-use timber_seams::{Seam, SeamError, Source};
+use timber_seams::{Seam, SeamError, Source, FINGERPRINT_KEY};
 
 use super::fakes::{
     address, ci, github, installation, kind, World, FINGERPRINT, NAME, SIGN_IN, VALUE,
 };
 use super::{Runs, SetUp, State};
-use crate::profiles::setup::{ADDRESS_VARIABLE, FINGERPRINT_KEY, MARK_VARIABLE};
+use crate::profiles::setup::{ADDRESS_VARIABLE, MARK_VARIABLE};
 
 const KEY: &str = "CLOUDFLARE_API";
 const SECRET: &str = "TIMBER_SIGN_IN_ACCESS_TOKEN";
@@ -452,20 +452,14 @@ fn an_installation_with_no_key_gets_its_place_on_github_alone() {
 }
 
 #[test]
-fn a_name_no_place_or_key_takes_is_refused_and_nothing_is_read() {
+fn a_name_no_place_takes_is_refused_and_nothing_is_read() {
     let world = World::new();
     let made = world.sets_up(
-        vec![
-            installation("my cli/live", kind(), &[KEY]),
-            installation("site/live", kind(), &["cloudflare-sites"]),
-            installation("site/next", kind(), &[FINGERPRINT_KEY]),
-        ],
+        vec![installation("my cli/live", kind(), &[KEY])],
         "local",
         true,
     );
     assert!(refused_said(&made, 0).contains("my cli"));
-    assert!(refused_said(&made, 1).contains("cloudflare-sites"));
-    assert!(refused_said(&made, 2).contains(FINGERPRINT_KEY));
     assert_eq!(world.take(), ["read places"]);
 }
 

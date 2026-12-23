@@ -47,11 +47,6 @@ pub const MARK_VARIABLE: &str = "TIMBER_INSTALLATION";
 /// The repository's variable that names its drive to the workflow.
 pub const DRIVE_VARIABLE: &str = "TIMBER_DRIVE";
 
-/// The key of each fingerprint in timber's reports, which each place holds
-/// beside its installation's keys
-/// (each-report-names-a-fingerprint-of-each-credential-it-used).
-pub const FINGERPRINT_KEY: &str = "TIMBER_FINGERPRINT_KEY";
-
 /// SecretSpec's project and profile, under which it files each key.
 pub const PROJECT: &str = "timber";
 pub const PROFILE: &str = "default";
@@ -133,48 +128,6 @@ pub fn check_names(component: &ComponentName, name: &InstallationName) -> SeamRe
         }
     }
     Ok(())
-}
-
-/// Refused naming `key` where it is not a key's name, ASCII letters,
-/// digits and `_`, not beginning with a digit, since SecretSpec hands a key
-/// in a variable of its name; or where it is [`FINGERPRINT_KEY`].
-pub fn check_key(key: &CredentialName) -> SeamResult<()> {
-    let name = key.as_str();
-    if name == FINGERPRINT_KEY {
-        return Err(refused(
-            &names_source(),
-            format!("the credential {name} is timber's own, the key of the fingerprints in its reports: give the target's another name"),
-        ));
-    }
-    let holds = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-    if holds {
-        return Ok(());
-    }
-    Err(refused(
-        &names_source(),
-        format!(
-            "the credential {name} cannot name a key: name it in ASCII letters, digits and _, not beginning with a digit, as {}",
-            suggested(name)
-        ),
-    ))
-}
-
-/// `name` as a key's name: its letters in capitals, and `_` for each
-/// character a key's name does not hold.
-fn suggested(name: &str) -> String {
-    let made: String = name
-        .chars()
-        .map(|c| match c {
-            c if c.is_ascii_alphanumeric() => c.to_ascii_uppercase(),
-            _ => '_',
-        })
-        .collect();
-    if made.starts_with(|c: char| c.is_ascii_digit()) || made.is_empty() {
-        format!("_{made}")
-    } else {
-        made
-    }
 }
 
 /// A sign-in or a key's value, in memory that is wiped when it
@@ -441,31 +394,6 @@ mod names {
                 "{refused}"
             );
         }
-    }
-
-    #[test]
-    fn a_key_with_a_hyphen_is_refused_with_the_form_a_key_takes() {
-        let refused = said(check_key(&CredentialName::new("cloudflare-sites")));
-        for named in [
-            "cloudflare-sites",
-            "ASCII letters, digits and _",
-            "CLOUDFLARE_SITES",
-        ] {
-            assert!(refused.contains(named), "{refused} does not name {named}");
-        }
-        assert!(said(check_key(&CredentialName::new("1PASSWORD"))).contains("_1PASSWORD"));
-        for key in ["WORKOS_API_KEY", "_a1"] {
-            check_key(&CredentialName::new(key)).unwrap();
-        }
-    }
-
-    #[test]
-    fn timbers_own_key_is_refused_by_name() {
-        let refused = said(check_key(&CredentialName::new("TIMBER_FINGERPRINT_KEY")));
-        assert!(
-            refused.contains("TIMBER_FINGERPRINT_KEY is timber's own"),
-            "{refused}"
-        );
     }
 
     #[test]

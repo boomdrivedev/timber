@@ -43,12 +43,21 @@ docker_credential = "1.4"
 # an Ed25519 signature for sigstore-rust in the WebAssembly module, where
 # aws-lc does not build.
 ed25519-dalek = "2"
+# A credential that a target's tool reads at a path, and Dash0's token,
+# lie in a file in memory for the one operation: a memfd on Linux and a
+# volume in memory on macOS, which a killed apply leaves none of
+# (timber-keeps-no-credential). At the version SecretSpec takes.
+file-lease = "=0.2.1"
 flate2 = "1"
 git-cliff-core = { version = "2.14", default-features = false, features = [
   "repo",
 ] }
 git2 = { version = "0.21", default-features = false }
 glob = "0.3"
+# The keyed fingerprint of each credential that a report names
+# (each-report-names-a-fingerprint-of-each-credential-it-used), at the
+# release that takes sha2 0.10.
+hmac = "0.12"
 http = "1"
 # Each input's table of wrong cases compares each answer as a snapshot
 # (wrong-input-is-one-table-of-cases-for-each-input), reading the cases
@@ -72,12 +81,14 @@ p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 p384 = { version = "0.13", features = ["ecdsa"] }
 regex = "1"
 # SecretSpec's Rust library, through which `timber init` learns which keys an
-# installation's place holds, and stores each one a person gives
+# installation's place holds and stores each one a person gives, and an
+# apply reads each credential from its installation's own store
+# (timber-gets-each-credential-through-secretspec). It takes every store of
+# SecretSpec's, since a policy or a host names any of them and timber knows
+# none, but its keychain's, `keyring`, left out: a key kept on a machine is
+# weir's to keep
 # (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec).
-# It takes every store of SecretSpec's, since a policy names any of them and
-# timber knows none, but its keychain's, `keyring`, left out: a key kept on
-# a machine is weir's to keep. `cli` is the program's own. Pinned exactly,
-# as a young crate.
+# `cli` is the program's own. Pinned exactly, as a young crate.
 secretspec = { version = "=0.22.0", default-features = false, features = [
   "aac",
   "age",
@@ -166,9 +177,6 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # (an-installations-address-is-declared-in-its-policy).
 url = "2"
 toml_edit = "0.25"
-# The memory of a sign-in and of a key's value, wiped when it drops
-# (timber-keeps-no-credential), as weir's secret store takes its bytes.
-zeroize = "1"
 # timber's store for each drive, opened through weir's one way for a tool
 # to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),
 # and the check that the store's committed Rust is what weir's generator
@@ -221,6 +229,9 @@ time = { version = "0.3", features = ["parsing"] }
 livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
+# Wipes the bytes of a credential, a sign-in and a key's value as they are
+# dropped (timber-keeps-no-credential).
+zeroize = { version = "1", features = ["serde"] }
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"

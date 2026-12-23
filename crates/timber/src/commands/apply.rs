@@ -169,6 +169,8 @@ mod tests {
 
     use super::*;
     use crate::commands::MOMENT;
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::{Call, Ran};
     use crate::{profiles, Cli};
 
     /// The repository's one component.
@@ -720,9 +722,8 @@ mod tests {
             owner: "afterthought".into(),
             name: "swancloud".into(),
         };
-        let credentials = crate::bindings::Credentials::default();
         binding.seams.targets =
-            profiles::target::bound(&reaching, &s.repo, Ok(repository), &credentials, &[]).unwrap();
+            profiles::target::bound(&reaching, &s.repo, Ok(repository), &[]).unwrap();
         let before = files(s.dir.path());
         let (_, printed) = s.run_over(&Ok(binding), &["apply", "cache", "--json"]);
         let printed: Value = serde_json::from_str(&printed).unwrap();
@@ -732,6 +733,78 @@ mod tests {
             "{printed}"
         );
         assert_eq!(files(s.dir.path()), before, "timber wrote a file");
+    }
+
+    /// A site's deploy that ends well is read back: the apply exits 0 with
+    /// its report signed, and a second apply of the index it runs deploys
+    /// nothing and answers the same report.
+    #[test]
+    fn a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again() {
+        let s = Scratch::new();
+        s.declares("live", "beta", "cloudflare_workers", json!({}));
+        let mark = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let kept = mark.clone();
+        let bun = StandIn::new("bun", move |call: &Call| {
+            let args = call.args_text();
+            Ok(match (args[0].as_str(), args.get(2)) {
+                ("-e", Some(index)) => {
+                    *kept.borrow_mut() = Some(index.clone());
+                    Ran::exited(0, "", "")
+                }
+                ("-e", None) => match &*kept.borrow() {
+                    Some(index) => {
+                        let read = json!({ "index": index, "at": CONVERGED });
+                        Ran::exited(0, read.to_string(), "")
+                    }
+                    None => Ran::exited(1, "", "This Worker does not exist on your account.\n"),
+                },
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = StandIn::quiet("mkdir");
+        let _tar = StandIn::quiet("tar");
+        let mut binding = s.binding();
+        let reaching = || {
+            Ok(profiles::target::Reaching {
+                stores: Box::new(timber_fakes::OneStore(s.fakes.store.clone())),
+                drive_store: Box::new(s.fakes.drive_store.clone()),
+                store: Box::new(s.fakes.store.clone()),
+            })
+        };
+        let repository = timber_seams::RepositoryName {
+            owner: "afterthought".into(),
+            name: "swancloud".into(),
+        };
+        binding.seams.targets =
+            profiles::target::bound(&reaching, &s.repo, Ok(repository), &[]).unwrap();
+        let binding = Ok(binding);
+        let deploys = || {
+            let calls = bun.calls();
+            calls.iter().filter(|c| c.args_text()[0] == "x").count()
+        };
+
+        let (code, printed) = s.run_over(&binding, &["apply", "live", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let first: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(first["value"]["applied"], true, "{printed}");
+        assert!(
+            printed.contains("This Worker does not exist on your account."),
+            "{printed}"
+        );
+        assert_eq!(
+            mark.borrow().as_deref(),
+            Some(s.second.to_string().as_str())
+        );
+        assert_eq!(s.reports_on(&s.second).len(), 1, "{printed}");
+        assert_eq!(deploys(), 1);
+
+        let (code, printed) = s.run_over(&binding, &["apply", "live", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let second: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(second["value"]["applied"], false, "{printed}");
+        assert_eq!(second["value"]["report"], first["value"]["report"]);
+        assert_eq!(s.reports_on(&s.second).len(), 1, "{printed}");
+        assert_eq!(deploys(), 1, "deployed again");
     }
 
     // Requirement: Apply counts a person's head through the counted

@@ -28,8 +28,9 @@
 //! `apply` is bound to the landing, the policy and the drive store, signing
 //! its report as the host's signer, with the store opened and never made
 //! and every target profile built beside it, and a binding it cannot make
-//! is its answer. `init` is bound to the landing, the policy and the
-//! targets, with no store opened. `timber serve` is the host's one serving process,
+//! is its answer; it alone reads credentials, through [`credentials`].
+//! `init` is bound to the landing, the policy and the targets, with no
+//! store opened. `timber serve` is the host's one serving process,
 //! timber's second surface: it binds nothing itself, and answers each
 //! request from the one core over the binding of the checkout that named
 //! the repository (one-serving-process-answers-a-host).
@@ -47,6 +48,7 @@ use timber_seams::{
 pub mod bindings;
 mod clock;
 pub mod commands;
+pub mod credentials;
 pub mod profiles;
 pub mod render;
 

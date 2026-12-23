@@ -7,7 +7,7 @@
 
 use timber_seams::{
     AppliedBy, ChannelId, DeclaredInstallation, Installation, InstallationName, Revision, Seam,
-    SeamError, SeamResult, Seams, Secrets, Source, Target, Why, INSTALLATION_IN_STORE,
+    SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
 };
 
 use crate::actions::in_github_actions;
@@ -65,24 +65,19 @@ pub(crate) fn one_of_each_joined_name<'a>(
 
 /// Whether the address of `installation`'s place, as the policy at
 /// `revision` gives it, is the one the setup kept where this apply runs,
-/// asked before a credential is read: refused where it is another or none
-/// is kept, since a person was shown the kept one and gave the sign-in for
-/// it alone, and what the policy names now may be another server
-/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
-/// The policy is asked only where `target` names a credential, and the
-/// kept address only where the policy names a store; `applied_by` is what
-/// runs the installation, by which the refusal says where to run the
-/// setup.
+/// asked before a key that its target names is read: refused where it is
+/// another or none is kept, since a person was shown the kept one and gave
+/// the sign-in for it alone, and what the policy names now may be another
+/// server (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+/// The kept address is asked for only where the policy names a store;
+/// `applied_by` is what runs the installation, by which the refusal says
+/// where to run the setup.
 pub(crate) fn checked(
     seams: &Seams,
     revision: &Revision,
     installation: &Installation,
-    target: &dyn Target,
     applied_by: Option<&AppliedBy>,
 ) -> SeamResult<()> {
-    if target.credentials(installation)?.is_empty() {
-        return Ok(());
-    }
     let Some(secrets) = seams.policy.secrets(revision)? else {
         return Ok(());
     };

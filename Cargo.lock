@@ -7500,7 +7500,7 @@ checksum = "7bd22781911de0ca6debda95f073c8f18bec65d1a94f1fa9573f3102e514cea4"
 dependencies = [
  "ahash",
  "annotate-snippets",
- "base64 0.21.7",
+ "base64 0.22.1",
  "encoding_rs_io",
  "getrandom 0.3.4",
  "granit-parser",
@@ -8606,9 +8606,11 @@ dependencies = [
  "coset",
  "docker_credential",
  "ed25519-dalek 2.2.0",
+ "file-lease",
  "flate2",
  "git2",
  "glob",
+ "hmac 0.12.1",
  "http 1.5.0",
  "inquire",
  "insta",
@@ -8714,6 +8716,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "zeroize",
 ]
 
 [[package]]
@@ -10394,6 +10397,7 @@ version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

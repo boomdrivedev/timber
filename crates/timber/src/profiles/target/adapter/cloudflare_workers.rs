@@ -6,11 +6,17 @@
 //! version's archive into a folder of the operation's own, and runs
 //! `bun x --bun wrangler deploy --assets <folder> --tag <version>
 //! --message <index>`; the site's Wrangler configuration names the Worker
-//! and its custom domains. No run reads the host's own Cloudflare or
-//! Wrangler settings, and each credential is handed by value in the
-//! variable the installation names. It names no read, so current and
-//! report answer that it reads nothing of what runs
-//! (timber-ships-an-adapter-for-each-place-a-site-is-served,
+//! and its custom domains. Its last run marks the deploy finished, with a
+//! deployment whose message is `converged <index>`, since wrangler
+//! attaches the domains after it moves the traffic. Its read answers the
+//! index and the time of a latest deployment that holds that mark, and
+//! refuses any other, asked of the wrangler the lockfile fixes. The mark
+//! and the read are each a script of bun's in the definition, which
+//! `tests/end_to_end/cloudflare_workers_script.rs` runs. No run reads the
+//! host's own Cloudflare or Wrangler settings, and each credential is
+//! handed by value in the variable the installation names
+//! (timber-meets-each-system-through-an-adapter,
+//! timber-ships-an-adapter-for-each-place-a-site-is-served,
 //! timber-keeps-no-credential).
 
 /// The adapter's name.
@@ -21,23 +27,23 @@ pub const DEFINITION: &str = include_str!("cloudflare_workers.toml");
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::ffi::OsStr;
-    use std::fs;
     use std::path::{Path, PathBuf};
+    use std::rc::Rc;
 
     use serde_json::{json, Value};
-    use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Installation, InstallationName, RepositoryName,
-        SeamError, Target,
+        ChannelId, ChannelName, ComponentName, Digest, Given, Installation, InstallationName,
+        RepositoryName, Running, SeamError, Target,
     };
 
     use super::super::definition::Handed;
     use super::super::tests::{git_at, publish};
     use super::super::Adapter;
     use super::*;
-    use crate::bindings::Credentials;
+    use crate::credentials::file::stand_in::given as handing;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::shipped;
@@ -58,18 +64,15 @@ mod tests {
         assert_eq!(definition.credentials, Some(Handed::Value));
         assert!(definition.at_revision);
         assert!(definition.code.is_none());
-        assert!(definition.read.is_none());
+        let read = definition.read.expect("the definition names a read");
+        assert_eq!(read.run.len(), 2);
+        assert_eq!((read.index.as_str(), read.at.as_str()), ("/index", "/at"));
     }
 
-    /// The host's credentials, `cloudflare-sites` a file holding the
-    /// token and a newline, in `dir`.
-    fn credentials(dir: &Path) -> Credentials {
-        let file = dir.join("cloudflare-sites");
-        fs::write(&file, format!("{TOKEN}\n")).unwrap();
-        Credentials {
-            file: PathBuf::from("/home/a/.config/timber/config.toml"),
-            paths: [("cloudflare-sites".to_string(), file)].into(),
-        }
+    /// What the core hands each operation: `CLOUDFLARE_SITES`, the token
+    /// and a newline.
+    fn given() -> Given {
+        handing(&[("CLOUDFLARE_SITES", &format!("{TOKEN}\n"))])
     }
 
     /// The installation `live` of `site`, its table `table`.
@@ -86,12 +89,12 @@ mod tests {
     fn site_table() -> Value {
         json!({
             "folder": "site",
-            "credentials": { "CLOUDFLARE_API_TOKEN": "cloudflare-sites" },
+            "credentials": { "CLOUDFLARE_API_TOKEN": "CLOUDFLARE_SITES" },
         })
     }
 
     /// The target over timber's own definition, through `store`.
-    fn target(store: &FakeStore, credentials: &Credentials) -> Adapter {
+    fn target(store: &FakeStore) -> Adapter {
         let definition = shipped()
             .unwrap()
             .into_iter()
@@ -105,7 +108,6 @@ mod tests {
                 name: "timber".into(),
             }),
             crate::profiles::target::one_store(store.clone()),
-            credentials,
         )
     }
 
@@ -114,17 +116,51 @@ mod tests {
         StandIn::new(name, |_: &Call| Ok(Ran::exited(0, "", "")))
     }
 
+    /// When the stand-in's mark was made, as Cloudflare writes it.
+    const MARKED: &str = "2026-12-22T21:09:00.5Z";
+
+    /// A site as a stand-in `bun` keeps it: the mark's script, handed the
+    /// index, keeps it, and the read's, handed nothing, prints it with
+    /// [`MARKED`], or the read's words where there is none.
+    fn site() -> StandIn {
+        let mark: Rc<RefCell<Option<String>>> = Rc::default();
+        StandIn::new("bun", move |call: &Call| {
+            let args = call.args_text();
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            Ok(match args.as_slice() {
+                ["-e", _, index] => {
+                    *mark.borrow_mut() = Some(index.to_string());
+                    Ran::exited(0, "", "")
+                }
+                ["-e", _] => match &*mark.borrow() {
+                    Some(index) => {
+                        Ran::exited(0, json!({ "index": index, "at": MARKED }).to_string(), "")
+                    }
+                    None => Ran::exited(2, "", "the latest deployment has no message\n"),
+                },
+                _ => Ran::exited(0, "", ""),
+            })
+        })
+    }
+
+    /// The text of the script a run of the definition holds.
+    fn script(run: &[String]) -> &str {
+        assert_eq!(&run[..2], ["bun", "-e"]);
+        &run[2]
+    }
+
     #[test]
     fn a_site_is_deployed_from_its_folder_at_the_versions_revision() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let bun = quiet("bun");
         let mkdir = quiet("mkdir");
         let tar = quiet("tar");
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        target.apply(&live(site_table()), &version).unwrap();
+        target
+            .apply(&live(site_table()), &version, &given())
+            .unwrap();
 
         let folder = Path::new(CHECKOUT).join("site");
         let made = mkdir.calls();
@@ -145,6 +181,7 @@ mod tests {
         );
         let buns: Vec<Vec<String>> = bun.calls().iter().map(Call::args_text).collect();
         let index = version.index().to_string();
+        let mark = script(target.definition().apply.last().unwrap());
         assert_eq!(
             buns,
             [
@@ -161,6 +198,7 @@ mod tests {
                     "--message",
                     index.as_str(),
                 ],
+                vec!["-e", mark, index.as_str()],
             ]
         );
         for call in bun.calls().iter().chain(&tars).chain(&mkdir.calls()) {
@@ -170,7 +208,6 @@ mod tests {
 
     #[test]
     fn a_lockfile_that_does_not_match_stops_the_apply() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
         let bun = StandIn::new("bun", |_: &Call| {
             Ok(Ran::exited(
@@ -182,9 +219,9 @@ mod tests {
         let tar = quiet("tar");
         let mkdir = quiet("mkdir");
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        match target.apply(&live(site_table()), &version) {
+        match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Unreadable(u)) => {
                 let said = u.said.unwrap_or_default();
                 assert!(said.contains("lockfile is frozen"), "{said}");
@@ -197,14 +234,41 @@ mod tests {
     }
 
     #[test]
-    fn a_checkout_at_another_revision_runs_nothing() {
-        let dir = TempDir::new().unwrap();
+    fn a_deploy_that_fails_is_not_marked() {
+        let store = FakeStore::new();
+        let bun = StandIn::new("bun", |call: &Call| {
+            Ok(match call.args_text()[0].as_str() {
+                "x" => Ran::exited(1, "", "the custom domain is taken\n"),
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = quiet("mkdir");
+        let _tar = quiet("tar");
+        let _git = git_at("r2", "");
+        let target = target(&store);
+        let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
+        match target.apply(&live(site_table()), &version, &given()) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("the custom domain is taken"));
+            }
+            other => panic!("the apply answered {other:?}"),
+        }
+        let first: Vec<String> = bun
+            .calls()
+            .iter()
+            .map(|c| c.args_text()[0].clone())
+            .collect();
+        assert_eq!(first, ["install", "x"]);
+    }
+
+    #[test]
+    fn a_checkout_at_another_revision_deploys_nothing() {
         let store = FakeStore::new();
         let bun = quiet("bun");
         let _git = git_at("r3", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
-        match target.apply(&live(site_table()), &version) {
+        match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Refused(r)) => {
                 let words = format!("{r:?}");
                 assert!(words.contains("r2") && words.contains("r3"), "{words}");
@@ -216,13 +280,12 @@ mod tests {
 
     #[test]
     fn no_run_reads_the_hosts_own_cloudflare_or_wrangler_settings() {
-        let dir = TempDir::new().unwrap();
         let store = FakeStore::new();
-        let bun = quiet("bun");
+        let bun = site();
         let _mkdir = quiet("mkdir");
         let _tar = quiet("tar");
         let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
+        let target = target(&store);
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         let host = [
             ("CLOUDFLARE_ACCOUNT_ID", "the host's account"),
@@ -231,8 +294,12 @@ mod tests {
             ("WRANGLER_LOG", "debug"),
         ];
         under_env(&host, || {
-            target.apply(&live(site_table()), &version).unwrap();
+            target
+                .apply(&live(site_table()), &version, &given())
+                .unwrap();
+            target.current(&live(site_table()), &given()).unwrap();
         });
+        assert_eq!(bun.calls().len(), 5);
         for call in bun.calls() {
             assert_eq!(call.var("CLOUDFLARE_ACCOUNT_ID"), None);
             assert_eq!(call.var("CF_API_TOKEN"), None);
@@ -248,26 +315,61 @@ mod tests {
     }
 
     #[test]
-    fn current_reads_nothing_of_what_runs() {
-        let dir = TempDir::new().unwrap();
+    fn current_and_report_read_the_mark_a_finished_deploy_leaves() {
         let store = FakeStore::new();
-        let bun = quiet("bun");
-        let target = target(&store, &credentials(dir.path()));
+        let bun = site();
+        let _mkdir = quiet("mkdir");
+        let _tar = quiet("tar");
+        let _git = git_at("r2", "");
+        let target = target(&store);
+        let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
+        target
+            .apply(&live(site_table()), &version, &given())
+            .unwrap();
+        let applied = bun.calls().len();
+        let index: Digest = version.index().clone();
+        assert_eq!(
+            target.current(&live(site_table()), &given()),
+            Ok(index.clone())
+        );
+        assert_eq!(
+            target.report(&live(site_table()), &given()),
+            Ok(Running {
+                digest: index,
+                converged_at: MARKED.into(),
+            })
+        );
+        let read = target.definition().read.as_ref().unwrap();
+        let asked = [
+            vec!["install", "--frozen-lockfile", "--ignore-scripts"],
+            vec!["-e", script(&read.run[1])],
+        ];
+        let calls = bun.calls();
+        let reads: Vec<Vec<String>> = calls[applied..].iter().map(Call::args_text).collect();
+        assert_eq!(reads, [asked.clone(), asked].concat());
+        for call in &calls[applied..] {
+            assert_eq!(
+                call.dir.as_deref(),
+                Some(Path::new(CHECKOUT).join("site").as_path())
+            );
+        }
+    }
+
+    #[test]
+    fn a_site_with_no_mark_is_unread_in_the_reads_words() {
+        let _bun = site();
+        let target = target(&FakeStore::new());
         for answer in [
-            target.current(&live(site_table())).map(drop),
-            target.report(&live(site_table())).map(drop),
+            target.current(&live(site_table()), &given()).map(drop),
+            target.report(&live(site_table()), &given()).map(drop),
         ] {
             match answer {
-                Err(SeamError::Unreadable(u)) => {
-                    let said = u.said.unwrap_or_default();
-                    assert!(
-                        said.contains("the cloudflare_workers adapter reads nothing of what runs"),
-                        "{said}"
-                    );
-                }
-                other => panic!("current answered {other:?}"),
+                Err(SeamError::Unreadable(u)) => assert_eq!(
+                    u.said.as_deref(),
+                    Some("the latest deployment has no message")
+                ),
+                other => panic!("the read answered {other:?}"),
             }
         }
-        assert!(bun.calls().is_empty());
     }
 }

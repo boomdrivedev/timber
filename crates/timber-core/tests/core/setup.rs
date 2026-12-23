@@ -84,7 +84,7 @@ fn names(world: &mut World, profile: &str, name: &str, names: &[&str]) {
 fn credentials(names: &[&str]) -> Vec<CredentialName> {
     names
         .iter()
-        .map(|name| CredentialName::new(*name))
+        .map(|name| CredentialName::of(*name).unwrap())
         .collect()
 }
 
@@ -107,7 +107,7 @@ fn a_head_not_landed_is_refused_before_the_policy() {
 fn a_github_release_has_no_key() {
     let mut world = world_of(&["timber"]);
     declare(&world, "timber", "github", "github_release", in_ci());
-    names(&mut world, "github_release", "github", &["timber-releases"]);
+    names(&mut world, "github_release", "github", &["TIMBER_RELEASES"]);
     let answer = asked(&world).unwrap();
     assert_eq!(answer.revision, world.head);
     let [github] = answer.installations.as_slice() else {
@@ -118,7 +118,7 @@ fn a_github_release_has_no_key() {
         github.credentials,
         Ok(Credentials {
             keys: vec![],
-            job_token: credentials(&["timber-releases"]),
+            job_token: credentials(&["TIMBER_RELEASES"]),
         })
     );
 }

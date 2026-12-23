@@ -526,7 +526,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::bindings::Credentials;
+    use crate::credentials::file::stand_in::given as handing;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::adapter::definition::Definition;
@@ -617,7 +617,7 @@ mod tests {
     /// printing nothing and exiting 0 where it sets nothing
     /// (logic-is-tested-as-units-and-few-tests-run-the-binary); timber's
     /// own definition, whose runs it answers; and a folder of the test's
-    /// own holding the token's file, the checkout, the version's files and
+    /// own holding the checkout, the version's files and
     /// its notes.
     struct Played {
         dir: TempDir,
@@ -641,7 +641,6 @@ mod tests {
                 }
             });
             let dir = TempDir::new().unwrap();
-            fs::write(dir.path().join("token"), format!("{TOKEN}\n")).unwrap();
             for folder in ["checkout", "files", "notes"] {
                 fs::create_dir(dir.path().join(folder)).unwrap();
             }
@@ -692,7 +691,7 @@ mod tests {
 
         /// What `f` answers of [`Gh`] over an operation of timber's own
         /// definition for the installation `github` of `flume`, its
-        /// credential the token's file, in a checkout of
+        /// credential the token and a newline, in a checkout of
         /// `boomdrivedev/flume`; an apply of `v0.31.0`'s where `apply`. The
         /// operation has ended once it answers.
         fn at<T>(&self, apply: bool, f: impl FnOnce(&Gh, &At<'_>) -> T) -> T {
@@ -703,13 +702,10 @@ mod tests {
                     ChannelName::new("stable"),
                 ),
                 waits: false,
-                settings: json!({ "credential": "flume-releases", "assets": [] }),
+                settings: json!({ "credential": "FLUME_RELEASES", "assets": [] }),
             };
             let table = Table::read(&self.definition, &installation, &source()).unwrap();
-            let credentials = Credentials {
-                file: self.dir.path().join("config.toml"),
-                paths: [("flume-releases".to_string(), self.dir.path().join("token"))].into(),
-            };
+            let given = handing(&[("FLUME_RELEASES", &format!("{TOKEN}\n"))]);
             let (named, source) = (repository(), source());
             let read = Ok(repository());
             let checkout = self.checkout();
@@ -719,7 +715,7 @@ mod tests {
                 installation: &installation,
                 checkout: &checkout,
                 repository: &read,
-                credentials: &credentials,
+                given: &given,
                 source: &source,
             };
             let operation = runs.begin().unwrap();
