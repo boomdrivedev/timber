@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 321,
+  "branch": "bolt/timbers-agents-build-and-test-in-turn",
+  "head": "5645aa43953f59c487dfaaf49dbaefbaf5cba7c4",
+  "from": {
+    "agent": "chore/timbers-instructions-send-each-build-and-test-through-sluice",
+    "worktree": "chore/timbers-instructions-send-each-build-and-test-through-sluice",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timbers-instructions-send-each-build-and-test-through-sluice",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T23:49:56Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8efdeae318306aa51ac6dbfaa7718f3e34360ec0",
+    "on": "c46fbbefe2c1f8f7bacaeda109909516f9d5214b",
+    "submissions": [
+      321
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b8f6ff39e6c293a4c8052a157c29050e837ad2ee",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 807000,
+  "span": "00-274bed575fc702fa0ad526ea77a290da-6028951569fa302c-01"
+}

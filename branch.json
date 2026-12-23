@@ -1,0 +1,35 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-agents-build-and-test-in-turn",
+  "log": "sluice/log@1",
+  "base": "8b9688fdd82d3ebd8c7b6ed35fc9264983329ffd",
+  "verified": true,
+  "covered_by": {
+    "at": "8b9688fdd82d3ebd8c7b6ed35fc9264983329ffd",
+    "result": "passed",
+    "ran": 2,
+    "replayed": 14
+  },
+  "window": 2,
+  "next_place": 10,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "8b9688fdd82d3ebd8c7b6ed35fc9264983329ffd",
+  "made_from": "main",
+  "kept": "2026-12-23T01:36:03Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      4,
+      15,
+      6,
+      3,
+      7,
+      4
+    ]
+  }
+}
