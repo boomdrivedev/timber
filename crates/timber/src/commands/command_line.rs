@@ -4551,7 +4551,7 @@ fn init_actions_the_caches_credential_named() {
     let lines: Vec<&str> = printed.lines().collect();
     assert_eq!(
         lines[1..],
-        ["  cache-darwin: its store, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE"],
+        ["  cache-darwin: its place, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE"],
         "{printed}"
     );
     let written = fs::read_to_string(workflow(&host)).unwrap();

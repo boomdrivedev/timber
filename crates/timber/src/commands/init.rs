@@ -9,7 +9,7 @@
 //! own among it, is left naming its first line that differs, and
 //! `--force` writes timber's file in its place. Where it writes the file
 //! or leaves it as timber writes it, it names each installation applied
-//! in CI with each credential its own store holds
+//! in CI with each key its own place holds
 //! (timber-gets-each-credential-through-secretspec), and no value. It is bound to the landing, the policy and the
 //! targets alone, opens no store and no credential, signs nothing, and
 //! writes nothing but the workflow (timber-keeps-no-credential).
@@ -70,7 +70,7 @@ pub struct ActionsArgs {
 /// The workflow as the command left it: its path under the checkout's
 /// root, whether it was written or left as timber writes it, the policy's
 /// branch and revision it is made from, and each installation applied in
-/// CI with the credentials its own store holds.
+/// CI with the keys its own place holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Initialized {
     pub path: String,
@@ -182,10 +182,9 @@ fn left_words(differs: &Differs) -> String {
     )
 }
 
-/// What one installation's store holds, as a person reads it: `<name>` or
-/// `<name> of <component>`, and each credential its store holds, or none;
-/// and each credential that is the job's own token, which SecretSpec reads
-/// from the job's variables, so the installation names that store.
+/// What one installation's place holds, as a person reads it: `<name>` or
+/// `<name> of <component>`, and each key its place holds, or none; and each
+/// credential that is the job's own token, which needs no place.
 fn installation_words(installation: &WorkflowInstallation) -> String {
     let named = match &installation.component {
         Some(component) => format!("{} of {component}", installation.name),
@@ -206,12 +205,12 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
         ([], token) => {
             let is = if token.len() == 1 { "is" } else { "are each" };
             format!(
-                "{} {is} the job's own token, and its SECRETSPEC_PROVIDER is env://",
+                "{} {is} the job's own token, which no place holds",
                 listed(token)
             )
         }
         (held, _) => format!(
-            "its store, which its SECRETSPEC_PROVIDER names, holds {}",
+            "its place, which its SECRETSPEC_PROVIDER names, holds {}",
             listed(held)
         ),
     };
@@ -220,7 +219,7 @@ fn installation_words(installation: &WorkflowInstallation) -> String {
 
 /// What the command did, as a person reads it: the file written or left
 /// as timber writes it, the policy's revision, and each installation
-/// applied in CI with the credentials its store holds; a file
+/// applied in CI with the keys its place holds; a file
 /// left because it differs, naming its line; or the answer that was not
 /// one, with the source's own words.
 fn text(out: &mut dyn Write, done: &SeamResult<Done>) -> io::Result<()> {

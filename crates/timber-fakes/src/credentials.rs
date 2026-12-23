@@ -10,17 +10,18 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use timber_seams::{
-    CredentialName, Credentials, Fingerprint, Given, Installation, InstallationName, Seam,
+    CredentialName, Credentials, Fingerprint, Given, Installation, InstallationName, Place, Seam,
     SeamError, SeamResult, Secret, Source,
 };
 
 use crate::PROFILE;
 
-/// One read asked of the fake: the installation and the names it was
-/// handed, in order.
+/// One read asked of the fake: the installation, the place it was handed,
+/// none where the job's own token was asked for, and the names, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CredentialsRead {
     pub installation: InstallationName,
+    pub place: Option<Place>,
     pub names: Vec<CredentialName>,
 }
 
@@ -59,24 +60,62 @@ impl FakeCredentials {
     }
 }
 
-impl Credentials for FakeCredentials {
-    fn read(&self, installation: &Installation, names: &[CredentialName]) -> SeamResult<Given> {
+impl FakeCredentials {
+    /// Each of `names` as the store holds it, the read recorded with
+    /// `place`.
+    fn given(
+        &self,
+        installation: &Installation,
+        place: Option<&Place>,
+        names: &[CredentialName],
+    ) -> SeamResult<Vec<(CredentialName, Secret, Fingerprint)>> {
         let mut state = self.0.borrow_mut();
         state.reads.push(CredentialsRead {
             installation: installation.name.clone(),
+            place: place.cloned(),
             names: names.to_vec(),
         });
-        let mut given = Given::none();
-        for name in names {
-            let (secret, fingerprint) = state.held.get(name).cloned().ok_or_else(|| {
-                SeamError::unreadable(
-                    &Source::new(Seam::Host, PROFILE),
-                    format!("credential {name} of {}", installation.name),
-                    Some(format!("the fake store holds no {name}")),
-                )
-            })?;
-            given = given.with(name.clone(), secret, fingerprint);
-        }
-        Ok(given)
+        names
+            .iter()
+            .map(|name| {
+                let (secret, fingerprint) = state.held.get(name).cloned().ok_or_else(|| {
+                    SeamError::unreadable(
+                        &Source::new(Seam::Host, PROFILE),
+                        format!("credential {name} of {}", installation.name),
+                        Some(format!("the fake store holds no {name}")),
+                    )
+                })?;
+                Ok((name.clone(), secret, fingerprint))
+            })
+            .collect()
+    }
+}
+
+impl Credentials for FakeCredentials {
+    fn read(
+        &self,
+        installation: &Installation,
+        place: &Place,
+        names: &[CredentialName],
+    ) -> SeamResult<Given> {
+        let read = self.given(installation, Some(place), names)?;
+        Ok(read
+            .into_iter()
+            .fold(Given::none(), |given, (name, secret, fingerprint)| {
+                given.with(name, secret, fingerprint)
+            }))
+    }
+
+    fn job_token(
+        &self,
+        installation: &Installation,
+        names: &[CredentialName],
+    ) -> SeamResult<Given> {
+        let read = self.given(installation, None, names)?;
+        Ok(read
+            .into_iter()
+            .fold(Given::none(), |given, (name, secret, _)| {
+                given.with_job_token(name, secret)
+            }))
     }
 }

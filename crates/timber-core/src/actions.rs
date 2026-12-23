@@ -6,17 +6,18 @@
 //! timber-runs-in-a-ci-job-by-its-own-action,
 //! a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action).
 //!
-//! The text is made from the governed branch, the channel patterns and
-//! the commit of timber's action the policy names at its landed head
-//! alone (the-policy-is-read-from-a-landed-revision,
+//! The text is made from the governed branch, the channel patterns, the
+//! commit of timber's action, the names in `sign_in` and the credentials of
+//! each GitHub release that the policy names at its landed head alone (the-policy-is-read-from-a-landed-revision,
 //! each-bolt-moves-an-alpha-channel-of-its-own): the step names that
 //! commit by its full hash while timber's release is stuck, and `v1`
 //! where the policy names none
 //! (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). The job's
-//! variables name the store of the dispatch's installation and the token
-//! that opens it, as GitHub gives them to that installation, and each
-//! credential of a GitHub release as the job's own token, so the file
-//! names no other credential, no installation and no value; it names no registry, since a job learns
+//! variables are the address of the dispatch's installation's place and each
+//! sign-in that `[secrets]` names, as GitHub gives them to that
+//! installation, and each credential of a GitHub release as the job's own
+//! token, so the file names no other credential, no provider's variable, no
+//! installation and no value; it names no registry, since a job learns
 //! its registry when it signs in
 //! (timber-binds-the-registry-of-the-checkouts-drive), and no revision,
 //! host, drive or timber version, so the same policy writes the same
@@ -24,7 +25,7 @@
 //!
 //! The answer names, beside the text, each installation applied in CI
 //! with the credentials its target names, which that installation's own
-//! store holds (timber-gets-each-credential-through-secretspec): asked of
+//! place holds (timber-gets-each-credential-through-secretspec): asked of
 //! its target, which reads its own settings and no credential
 //! (timber-keeps-no-credential). It asks the landing, the policy and the
 //! targets, and writes nothing: the command writes the file the answer
@@ -33,8 +34,9 @@
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    ActionCommit, AppliedBy, Branch, BranchPattern, ComponentName, CredentialName,
-    DeclaredInstallation, Installation, InstallationName, Revision, SeamResult, Seams, TargetTable,
+    sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, ComponentName,
+    CredentialName, DeclaredInstallation, Installation, InstallationName, Revision, SeamResult,
+    Seams, Secrets, TargetTable,
 };
 
 use crate::apply::target_of;
@@ -70,7 +72,7 @@ pub struct ActionsAsk {
 
 /// One installation whose apply runs in `github-actions`, of its
 /// component where it is one's, and the credentials its target names,
-/// each once in order by name: in `credentials`, each that its own store
+/// each once in order by name: in `credentials`, each key that its place
 /// holds; in `job_token`, each that the job gives as its own token, a
 /// `github_release` target's; none where it names no target.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,9 +88,9 @@ pub struct WorkflowInstallation {
 /// once in order by prefix; the commit of timber's action the policy
 /// names, none where it names none; each installation applied in CI, by
 /// component and then name, with the credentials its
-/// store holds; and `text`, the file's bytes,
-/// made from the branch, the patterns, the commit and the credentials
-/// that are the job's token alone.
+/// place holds; and `text`, the file's bytes,
+/// made from the branch, the patterns, the commit, the names in `sign_in`
+/// and the credentials that are the job's token alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionsWorkflow {
     pub branch: Branch,
@@ -104,8 +106,8 @@ pub struct ActionsWorkflow {
 /// naming the branch and the revision before the policy is asked where it
 /// has not (the-policy-is-read-from-a-landed-revision); the channels
 /// answer, its patterns; the installations; the components declared; the
-/// commit of timber's action; and,
-/// for each installation whose apply runs in `github-actions` and that
+/// commit of timber's action; `[secrets]`, for the names of what opens a
+/// place; and, for each installation whose apply runs in `github-actions` and that
 /// names a target, the credentials its target answers, the target found
 /// as an apply finds it. A refused, unreadable or absent answer of any of
 /// these is the answer, and nothing after it is asked. Two installations
@@ -120,6 +122,8 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
     let declared_installations = seams.policy.installations(landed.revision())?;
     declared(seams, &landed)?;
     let action = seams.policy.workflow_action(landed.revision())?;
+    let secrets = seams.policy.secrets(landed.revision())?;
+    let sign_in = secrets.as_ref().map_or(&[][..], Secrets::sign_in);
 
     let mut branches: Vec<BranchPattern> = channels
         .patterns
@@ -155,7 +159,7 @@ pub fn actions(seams: &Seams, history: &History, ask: &ActionsAsk) -> SeamResult
         .collect();
     job_token.sort();
     job_token.dedup();
-    let text = text(&ask.branch, &branches, action.as_ref(), &job_token);
+    let text = text(&ask.branch, &branches, action.as_ref(), sign_in, &job_token);
     Ok(ActionsWorkflow {
         branch: ask.branch.clone(),
         revision: head,
@@ -263,16 +267,17 @@ fn branch_entry(branch: &Branch) -> String {
 /// component and installation, `repository` where it names no component,
 /// with no deployment of its own, its concurrency, its four permissions,
 /// its variables, the address that `timber init` kept for the dispatch's
-/// installation and the token that opens it, as GitHub gives them to the
-/// job, then each of `job_token` as the job's own token; and its one step,
+/// installation and each of `sign_in`, in its order, as GitHub gives them
+/// to the job, then each of `job_token` as the job's own token; and its one step,
 /// timber's action, at the commit `action` names where it names one and at
 /// `v1` otherwise, reading the drive from the repository's variable. Where
-/// `action` names a commit, and where
-/// `job_token` names a credential, the header says so.
+/// `action` names a commit, and where `sign_in` or
+/// `job_token` names one, the header says so.
 fn text(
     branch: &Branch,
     patterns: &[BranchPattern],
     action: Option<&ActionCommit>,
+    sign_in: &[String],
     job_token: &[CredentialName],
 ) -> String {
     let mut lines: Vec<String> = Vec::new();
@@ -285,14 +290,19 @@ fn text(
     ));
     line("# deletion of such a branch, and the cloud's dispatch each run this one");
     line("# job, whose one step is timber's action");
-    line("# (every-merge-and-each-deploy-runs-one-timber-workflow). The job");
-    line("# names the store of the credentials of the dispatch's installation, and");
-    line("# the token that opens it, as GitHub gives them to that installation");
+    line("# (every-merge-and-each-deploy-runs-one-timber-workflow). The job is");
+    line("# handed where the keys of the dispatch's installation are, as GitHub");
+    line("# gives it to that installation");
     line("# (timber-gets-each-credential-through-secretspec); `timber init actions`");
-    line("# names what each store holds, and with --force writes this file again.");
+    line("# names what each place holds, and with --force writes this file again.");
     line("# The variable SECRETSPEC_PROVIDER is the address of the installation's");
     line("# keys that `timber init` checked and kept: an apply whose policy names");
     line("# another is refused.");
+    if !sign_in.is_empty() {
+        line("# Each variable TIMBER_SIGN_IN_<NAME> is what opens that address, a name");
+        line("# in the policy's sign_in, from the installation's own secret of that");
+        line("# name, which `timber init` put there.");
+    }
     if action.is_some() {
         line("# timber's release is stuck, so the step names timber's action at the");
         line("# commit the policy's [workflow] action names, by its full hash, in");
@@ -362,7 +372,10 @@ fn text(
     line("      packages: write");
     line("    env:");
     line("      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}");
-    line("      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}");
+    for name in sign_in {
+        let variable = sign_in_variable(name);
+        line(&format!("      {variable}: ${{{{ secrets.{variable} }}}}"));
+    }
     for name in job_token {
         line(&format!("      {name}: ${{{{ github.token }}}}"));
     }

@@ -6,8 +6,8 @@
 //! timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
 use timber_seams::{
-    AppliedBy, ChannelId, DeclaredInstallation, Installation, InstallationName, Revision, Seam,
-    SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
+    AppliedBy, ChannelId, DeclaredInstallation, Installation, InstallationName, Place, Revision,
+    Seam, SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
 };
 
 use crate::actions::in_github_actions;
@@ -63,52 +63,57 @@ pub(crate) fn one_of_each_joined_name<'a>(
     ))
 }
 
-/// Whether the address of `installation`'s place, as the policy at
-/// `revision` gives it, is the one the setup kept where this apply runs,
-/// asked before a key that its target names is read: refused where it is
-/// another or none is kept, since a person was shown the kept one and gave
-/// the sign-in for it alone, and what the policy names now may be another
-/// server (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+/// The place of `installation`, as the policy at `revision` gives it, once
+/// its address is held to the one the setup kept where this apply runs,
+/// asked before a key that its target names is read. Refused where the
+/// policy names no store, which names what to write and to run; and where
+/// the kept address is another or none is kept, since a person was shown
+/// the kept one and gave the sign-in for it alone, and what the policy
+/// names now may be another server
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
 /// The kept address is asked for only where the policy names a store;
-/// `applied_by` is what runs the installation, by which the refusal says
+/// `applied_by` is what runs the installation, by which a refusal says
 /// where to run the setup.
 pub(crate) fn checked(
     seams: &Seams,
     revision: &Revision,
     installation: &Installation,
     applied_by: Option<&AppliedBy>,
-) -> SeamResult<()> {
-    let Some(secrets) = seams.policy.secrets(revision)? else {
-        return Ok(());
-    };
-    let address = address_of(&secrets, &installation.channel, &installation.name);
-    let kept = seams.kept.address(installation)?;
-    if kept.as_deref() == Some(address.as_str()) {
-        return Ok(());
-    }
+) -> SeamResult<Place> {
+    let refused =
+        |said: String| SeamError::refused(&Source::new(Seam::Policy, BOUND), Why::Said, Some(said));
     let of = format!(
         "{}/{}",
         installation.channel.component_name(),
         installation.name
     );
     let in_a_job = in_github_actions(applied_by);
-    let kept = match (kept, in_a_job) {
-        (Some(kept), _) => format!("the one kept where it runs is {kept}"),
-        (None, true) => "GitHub keeps none for it".to_string(),
-        (None, false) => "this machine keeps none for it".to_string(),
-    };
     let run = if in_a_job {
         "run timber init on a machine that is signed in to GitHub"
     } else {
         "run timber init on this machine"
     };
-    Err(SeamError::refused(
-        &Source::new(Seam::Policy, BOUND),
-        Why::Said,
-        Some(format!(
-            "the policy says that the keys of {of} are at {address}, and {kept}: check that address, and {run}, which keeps it"
-        )),
-    ))
+    let Some(secrets) = seams.policy.secrets(revision)? else {
+        return Err(refused(format!(
+            "{of} reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and {run}"
+        )));
+    };
+    let address = address_of(&secrets, &installation.channel, &installation.name);
+    let kept = seams.kept.address(installation)?;
+    if kept.as_deref() == Some(address.as_str()) {
+        return Ok(Place {
+            address,
+            sign_in: secrets.sign_in().to_vec(),
+        });
+    }
+    let kept = match (kept, in_a_job) {
+        (Some(kept), _) => format!("the one kept where it runs is {kept}"),
+        (None, true) => "GitHub keeps none for it".to_string(),
+        (None, false) => "this machine keeps none for it".to_string(),
+    };
+    Err(refused(format!(
+        "the policy says that the keys of {of} are at {address}, and {kept}: check that address, and {run}, which keeps it"
+    )))
 }
 
 #[cfg(test)]

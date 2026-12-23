@@ -56,11 +56,14 @@ person makes both, once, and `timber init` does the rest.
    `gh` is signed in with administration of the repository; for one that a
    host runs, on that host.
 9. Run `timber init --json` again. It exits 0 once nothing is missing.
+10. Where a deploy runs in GitHub Actions, run `timber init actions --force`
+    and land the workflow it writes: the job has one line for each name in
+    `sign_in`, so a workflow of before hands the deploy no sign-in.
 
 The person's own session opens the place in step 8, and must read and write
 it. The sign-in they give is the deploy's, and only reads it.
 
-To change provider, do the same steps with the new address. Each apply is
+To change provider, do the same steps with the new address and `sign_in`. Each apply is
 refused until `timber init` has kept the new address where it runs.
 
 ## 1Password
@@ -90,6 +93,10 @@ one. For `timber init`, the person's `op` is signed in through the
 1Password app, and `OP_SERVICE_ACCOUNT_TOKEN` is unset, since `op` would use
 it in place of their session. `OP_ACCOUNT` names the account where they have
 several.
+
+Where an apply runs, on a host or in a job, leave `OP_CONNECT_HOST` and
+`OP_CONNECT_TOKEN` unset: `op` takes a Connect server's variables before the
+token that timber hands it, and would read there.
 
 Step 6 matters here: look for a `secretspec/timber/default/<key>` item with
 no value. List the titles alone, which show no value:

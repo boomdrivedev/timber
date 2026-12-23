@@ -14,8 +14,9 @@
 //! (a-repository-names-once-where-its-deploys-keys-are).
 //!
 //! This module makes every name that the setup writes and an apply reads,
-//! so neither writes one twice: the variables of a place on GitHub, its
-//! mark, SecretSpec's project and profile, and the names in weir's store
+//! so neither writes one twice, but a sign-in's variable, which the
+//! workflow names too ([`timber_seams::sign_in_variable`]): the other
+//! variables of a place on GitHub, its mark, SecretSpec's project and profile, and the names in weir's store
 //! (timbers-setup-changes-only-the-github-environments-it-marked). <!-- boom: allow environment -->
 
 pub mod github;
@@ -36,9 +37,6 @@ use zeroize::Zeroizing;
 /// The variable of a place on GitHub, and of a job, that holds the address
 /// the setup kept for its installation.
 pub const ADDRESS_VARIABLE: &str = "SECRETSPEC_PROVIDER";
-
-/// What the name of a sign-in's secret on GitHub begins with.
-const SIGN_IN_PREFIX: &str = "TIMBER_SIGN_IN_";
 
 /// The variable that marks a place on GitHub as the setup's own, whose
 /// value is [`mark`].
@@ -72,12 +70,6 @@ fn refused(source: &Source, said: String) -> SeamError {
 /// the component `repository` where the repository declares none.
 pub fn mark(component: &ComponentName, name: &InstallationName) -> String {
     format!("{component}/{name}")
-}
-
-/// The secret on GitHub that holds the sign-in that the policy names
-/// `name`.
-pub fn sign_in_variable(name: &str) -> String {
-    format!("{SIGN_IN_PREFIX}{}", name.to_ascii_uppercase())
 }
 
 /// The name in weir's store of the sign-in `name` of the installation
@@ -291,6 +283,10 @@ pub trait Local {
     /// Whether `installation`'s sign-in `name` is kept.
     fn holds_sign_in(&self, installation: &str, name: &str) -> SeamResult<bool>;
 
+    /// `installation`'s sign-in `name`, for the one read of an apply; none
+    /// where none is kept.
+    fn sign_in(&self, installation: &str, name: &str) -> SeamResult<Option<Hidden>>;
+
     /// `value` kept as `installation`'s sign-in `name`, and read back.
     fn keep_sign_in(&self, installation: &str, name: &str, value: &Hidden) -> SeamResult<()>;
 }
@@ -315,15 +311,6 @@ mod names {
             Err(SeamError::Refused(r)) => r.said.expect("the words"),
             other => panic!("answered {other:?}, not refused"),
         }
-    }
-
-    #[test]
-    fn a_sign_ins_secret_is_its_name_in_capitals() {
-        assert_eq!(
-            sign_in_variable("service_account_token"),
-            "TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN"
-        );
-        assert_eq!(sign_in_variable("Token2"), "TIMBER_SIGN_IN_TOKEN2");
     }
 
     #[test]

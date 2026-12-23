@@ -45,8 +45,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use timber_core::{answer_json, setup, History, SetupAsk, SetupInstallation, SetupInstallations};
 use timber_seams::{
-    AppliedBy, Branch, CredentialName, RepositoryName, Revision, Seam, SeamError, SeamResult,
-    Secrets, Source, Why,
+    sign_in_variable, AppliedBy, Branch, CredentialName, RepositoryName, Revision, Seam, SeamError,
+    SeamResult, Secrets, Source, Why,
 };
 use weir_resident::store::DriveId;
 
@@ -56,8 +56,8 @@ use crate::profiles::setup::github::{own, unneeded, GitHub};
 use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::secretspec::{ask_key, ask_sign_in, Prompt, SecretSpec, Terminal};
 use crate::profiles::setup::{
-    check_names, mark, sign_in_variable, Forge, Hidden, Holding, Keys, Local, Place,
-    ADDRESS_VARIABLE, DRIVE_VARIABLE, MARK_VARIABLE,
+    check_names, mark, Forge, Hidden, Holding, Keys, Local, Place, ADDRESS_VARIABLE,
+    DRIVE_VARIABLE, MARK_VARIABLE,
 };
 use crate::{render, Binding};
 

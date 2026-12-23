@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use timber_core::{Credentials, SetupInstallation, SetupInstallations};
 use timber_seams::{
-    AppliedBy, Branch, ComponentName, CredentialName, InstallationName, Revision, Seam, SeamError,
-    SeamResult, Secrets, Source, Why, FINGERPRINT_KEY, INSTALLATION_IN_STORE,
+    sign_in_variable, AppliedBy, Branch, ComponentName, CredentialName, InstallationName, Revision,
+    Seam, SeamError, SeamResult, Secrets, Source, Why, FINGERPRINT_KEY, INSTALLATION_IN_STORE,
 };
 use weir_resident::store::DriveId;
 use zeroize::Zeroizing;
@@ -18,8 +18,8 @@ use zeroize::Zeroizing;
 use super::{set_up, SetUp, Systems};
 use crate::profiles::setup::secretspec::Prompt;
 use crate::profiles::setup::{
-    sign_in_variable, Forge, Hidden, Holding, Keys, Lacks, Local, Pattern, Place, Rule,
-    ADDRESS_VARIABLE, MARK_VARIABLE,
+    Forge, Hidden, Holding, Keys, Lacks, Local, Pattern, Place, Rule, ADDRESS_VARIABLE,
+    MARK_VARIABLE,
 };
 
 /// A key's value and a sign-in, as the person at the terminal gives them,
@@ -450,6 +450,10 @@ impl Local for World {
         self.call(format!("read sign-in {name} of {installation}"))?;
         let of = (installation.to_string(), name.to_string());
         Ok(self.sign_ins.borrow().contains_key(&of))
+    }
+
+    fn sign_in(&self, installation: &str, name: &str) -> SeamResult<Option<Hidden>> {
+        panic!("the setup read the value of the sign-in {name} of {installation}")
     }
 
     fn keep_sign_in(&self, installation: &str, name: &str, value: &Hidden) -> SeamResult<()> {
