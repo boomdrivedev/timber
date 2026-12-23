@@ -180,9 +180,10 @@ binary refuses a key, its words name the table and the form to use.
 apply, before it merges. It reads the checkout's file, committed or not,
 with no bindings file, no key and no network, and `timber apply` refuses
 the same policy in the same words. It also refuses each rule of a release
-below that the checkout breaks, for which it reads `.config/sluice.toml`
-and the workflows. So write no check of the policy of the repository's
-own.
+below that the checkout breaks, for which it reads `.config/sluice.toml`,
+`timber.yml`, `sluice.yml` and each workflow that a signer of the policy
+names. So write no check of the policy or of the workflows of the
+repository's own.
 
 1. Pin timber with the repository's other tools, and write a task in the
    repository's own runner that runs `timber check`
@@ -215,6 +216,19 @@ tasks:
     options: {runFromWorkspaceRoot: true}
 ```
 
+The command has no flag here. `timber check --strict-workflows` reads
+every workflow of `.github/workflows/`, and refuses one that publishes,
+deploys, builds a site or runs a check by steps of its own, or installs
+Nix. It is for a repository that runs all of these through its tools' own
+actions and wants any other workflow refused
+(`each-family-rule-of-a-release-is-a-refusal-of-the-tool-that-owns-it`).
+
+- Write the flag in the task only where the person asks to hold the
+  repository's workflows to that.
+- Leave it out of a repository with workflows of its own, such as a
+  `ci.yml` that runs `npm test` or a `pages.yml` that deploys. The check
+  opens neither without the flag, so leave them as they are.
+
 An adapter that only a host's file defines is absent to the check, which
 fails what it cannot judge (`a-gate-check-fails-what-it-cannot-read`).
 Write its definition in the repository's own `[adapters]`.
@@ -226,12 +240,16 @@ Each rule of a release that the check refuses, with its claim
   and a checkout holds it where an installation runs in `github-actions`
   or a signer is a workflow `timber.yml`
   (`every-merge-and-each-deploy-runs-one-timber-workflow`).
-- No other workflow publishes or deploys by steps of its own
+- With `--strict-workflows` alone, no other workflow publishes or deploys
+  by steps of its own
   (`every-merge-and-each-deploy-runs-one-timber-workflow`), or builds a
   site by them
   (`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
-- No step of a workflow installs Nix: a job gets it from the setup that
-  its policy names
+- With `--strict-workflows` alone, no other workflow runs a check by steps
+  of its own: a check is a task that a gate requires
+  (`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
+- With `--strict-workflows` alone, no step of a workflow installs Nix: a
+  job gets it from the setup that its policy names
   (`a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names`).
 - Each output of a component is packed as `file` and has its `task` in
   `[build.outputs]`
