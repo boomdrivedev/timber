@@ -127,7 +127,9 @@ pub enum Command {
     Apply(commands::apply::ApplyArgs),
     /// The checkout's own `.config/timber.toml` read before a merge, and
     /// each part of it refused that an apply would refuse, offline and
-    /// with no key.
+    /// with no key. Beside it are read `.config/sluice.toml` and, of the
+    /// workflows, `timber.yml`, `sluice.yml` and each that a signer of the
+    /// policy names; with --strict-workflows, every workflow.
     Check(commands::check::CheckArgs),
     /// The policy in force at the branch's landed head: what acceptance
     /// and a layout require, how long cache entries are kept, and every

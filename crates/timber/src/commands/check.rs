@@ -9,9 +9,12 @@
 //!
 //! It reads the working tree that holds the folder it runs in, committed
 //! or not: `.config/timber.toml` and each root's file it names,
-//! `.config/sluice.toml` by sluice's own reader ([`gates`]), and the
-//! workflows of `.github/workflows/` ([`workflows`]). It reads nothing
-//! else: no bindings file, no key, no credential, no store and no network,
+//! `.config/sluice.toml` by sluice's own reader ([`gates`]), and, of
+//! `.github/workflows/`, `timber.yml`, `sluice.yml` and each workflow that
+//! a signer of the policy names ([`workflows`]). With `--strict-workflows`
+//! it reads every workflow there, and holds the others to the rules on
+//! their steps, which bind only a repository that asks for them. It reads
+//! nothing else: no bindings file, no key, no credential, no store and no network,
 //! and it runs no program. So it is bound to nothing, and governs nothing:
 //! a publish, a move and an apply read the policy at a landed revision
 //! (the-policy-is-read-from-a-landed-revision). The targets that read each
@@ -61,6 +64,14 @@ pub struct CheckArgs {
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
+    /// Read every workflow of the checkout, and refuse each step outside
+    /// timber.yml that publishes, deploys, builds a site or runs a check,
+    /// and each step that installs Nix. It is for a repository that does
+    /// all of these through its tools' own actions. Without it, timber.yml,
+    /// sluice.yml and each workflow that a signer of the policy names are
+    /// read, and no other.
+    #[arg(long)]
+    pub strict_workflows: bool,
 }
 
 /// An installation of a policy that reads: its component where it is
@@ -162,7 +173,7 @@ type Checked = Result<Vec<CheckedInstallation>, Vec<Refusal>>;
 /// `timber check` in the folder `at`: exit 0 where nothing is refused, and
 /// otherwise the exit of the worst of its refusals.
 pub fn run(args: &CheckArgs, at: &Path, out: &mut dyn Write) -> i32 {
-    let checked = check(at);
+    let checked = check(at, args.strict_workflows);
     let _ = if args.json {
         render::document(out, &document(&checked))
     } else {
@@ -177,7 +188,8 @@ pub fn run(args: &CheckArgs, at: &Path, out: &mut dyn Write) -> i32 {
 /// The checkout that holds `at` judged whole: the reading's refusals
 /// first, and then the rules'. A checkout with no policy is absent, and
 /// nothing else of it is judged, since it is no repository of timber's.
-fn check(at: &Path) -> Checked {
+/// `strict` holds the other workflows to their rules too.
+fn check(at: &Path, strict: bool) -> Checked {
     let one = |not: SeamError| vec![Refusal::of_policy(not)];
     let root = History::working_tree_of(at).map_err(one)?;
     let (bound, adapters) = bindings::targets_over_nothing(&root).map_err(one)?;
@@ -208,7 +220,7 @@ fn check(at: &Path) -> Checked {
         refused.or(POLICY_FILE, policy.patterns.clone());
         refused.or(POLICY_FILE, policy.signers.clone());
     }
-    rules(&root, policy.as_ref(), targets, &mut refused);
+    rules(&root, policy.as_ref(), targets, strict, &mut refused);
     if refused.0.is_empty() {
         Ok(installations)
     } else {
@@ -217,20 +229,35 @@ fn check(at: &Path) -> Checked {
 }
 
 /// Each rule of a release that the checkout at `root` breaks, and each
-/// file beside its policy that cannot be read. A rule that rests on a part
-/// of `policy` that was refused is passed over, since that refusal stands.
-fn rules(root: &Path, policy: Option<&InCheckout>, targets: Targets<'_>, refused: &mut Refusals) {
+/// file beside its policy that cannot be read, those on its other workflows
+/// only where `strict`. A rule that rests on a part of `policy` that was
+/// refused is passed over, since that refusal stands.
+fn rules(
+    root: &Path,
+    policy: Option<&InCheckout>,
+    targets: Targets<'_>,
+    strict: bool,
+    refused: &mut Refusals,
+) {
     let gates = gates::read_in(root);
-    if let Some(files) = refused.or(workflows::WORKFLOWS, workflows::read_in(root)) {
+    let files = if strict {
+        refused.or(workflows::WORKFLOWS, workflows::read_in(root))
+    } else {
+        let signers = policy.and_then(|p| p.signers.as_deref().ok());
+        Some(workflows::read_named(root, signers.unwrap_or_default()))
+    };
+    if let Some(files) = files {
         for file in &files {
             refused.or(&file.path, file.holds.clone());
         }
         if let Some(policy) = policy {
             timber_yml(&files, policy, targets, refused);
         }
-        let command = gates.as_ref().ok().and_then(|gates| gates.as_ref());
-        let command = command.and_then(|gates| gates.command.as_deref());
-        refused.broken(workflows::steps(&files, command));
+        if strict {
+            let gates = gates.as_ref().ok().and_then(Option::as_ref);
+            let command = gates.and_then(|gates| gates.command.as_deref());
+            refused.broken(workflows::steps(&files, command));
+        }
     }
     let gates = refused.or(gates::SLUICE_FILE, gates).flatten();
     let claims: Option<&[RequiredClaim]> = policy.and_then(|p| match &p.stated.acceptance {
@@ -409,6 +436,10 @@ require = [
 
 ";
 
+    const STRICT: &str = "--strict-workflows";
+
+    const CI: &str = "on: push\njobs:\n  test:\n    steps:\n      - run: npm test\n";
+
     const PAGES: &str = "\
 on: push
 jobs:
@@ -506,9 +537,23 @@ jobs:
             check_in(&self.at(), &["check"])
         }
 
+        /// The check with `--strict-workflows`.
+        fn strict(&self) -> (i32, String) {
+            check_in(&self.at(), &["check", STRICT])
+        }
+
         /// The refusals of the check as its document holds them.
         fn refusals(&self) -> Vec<Value> {
-            let (code, printed) = check_in(&self.at(), &["check", "--json"]);
+            self.refusals_of(&["check", "--json"])
+        }
+
+        /// Those of the check with `--strict-workflows`.
+        fn strict_refusals(&self) -> Vec<Value> {
+            self.refusals_of(&["check", "--json", STRICT])
+        }
+
+        fn refusals_of(&self, args: &[&str]) -> Vec<Value> {
+            let (code, printed) = check_in(&self.at(), args);
             assert_ne!(code, render::OK, "{printed}");
             let printed: Value = serde_json::from_str(&printed).unwrap();
             printed["refusals"].as_array().unwrap().clone()
@@ -781,7 +826,7 @@ jobs:
         let untasked = WEB.replace("task = \"web:dist\"\n", "");
         write(&s.at(), &format!("{untasked}{}", live(JENKINS)));
         s.put(".github/workflows/pages.yml", PAGES);
-        let (code, printed) = s.check();
+        let (code, printed) = s.strict();
         assert_eq!(code, render::UNREADABLE, "{printed}");
         let lines: Vec<&str> = printed.lines().collect();
         assert_eq!(lines.len(), 3, "{printed}");
@@ -798,7 +843,7 @@ jobs:
     fn a_break_in_the_document_says_refused_with_its_file_entry_and_claim() {
         let s = Scratch::of("");
         s.put(".github/workflows/pages.yml", PAGES);
-        let refusals = s.refusals();
+        let refusals = s.strict_refusals();
         assert_eq!(refusals.len(), 1, "{refusals:?}");
         assert_eq!(refusals[0]["answer"], "refused");
         assert_eq!(refusals[0]["file"], ".github/workflows/pages.yml");
@@ -817,7 +862,7 @@ jobs:
         let s = Scratch::of("");
         s.put(".github/workflows/pages.yml", "jobs: [");
         s.put(gates::SLUICE_FILE, "[mystery]\nkey = 1\n");
-        let (code, printed) = s.check();
+        let (code, printed) = s.strict();
         assert_eq!(code, render::UNREADABLE, "{printed}");
         assert!(
             printed.starts_with(".github/workflows/pages.yml: "),
@@ -837,10 +882,101 @@ jobs:
         write(&s.at(), "[[component\n");
         s.put(".github/workflows/pages.yml", PAGES);
         s.put(gates::SLUICE_FILE, "[branches.main]\nrequired = []\n");
-        let refusals = s.refusals();
+        let refusals = s.strict_refusals();
         assert_eq!(refusals.len(), 2, "{refusals:?}");
         assert_eq!(refusals[0]["answer"], "unreadable");
         assert_eq!(refusals[1]["file"], ".github/workflows/pages.yml");
+    }
+
+    // Requirement: timber check reads other workflows only when asked
+
+    #[test]
+    fn workflows_of_the_repositorys_own_are_refused_only_with_the_flag() {
+        let s = Scratch::of("");
+        let nix = PAGES.replace("actions/deploy-pages@v4", "cachix/install-nix-action@v31");
+        s.put(".github/workflows/cache.yml", &nix);
+        s.put(".github/workflows/ci.yml", CI);
+        s.put(".github/workflows/pages.yml", PAGES);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+
+        fs::remove_file(s.at().join(".github/workflows/cache.yml")).unwrap();
+        let (code, printed) = s.strict();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(
+            printed,
+            "\
+.github/workflows/pages.yml: job deploy, step 1: uses actions/deploy-pages, and timber.yml, which timber init actions writes, alone publishes and deploys (every-merge-and-each-deploy-runs-one-timber-workflow)
+.github/workflows/ci.yml: job test, step 1: runs npm test, and a check runs as a task that a gate requires, never by a workflow's own step (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins)
+"
+        );
+    }
+
+    #[test]
+    fn another_workflow_that_is_no_yaml_is_unreadable_only_with_the_flag() {
+        let s = Scratch::of("");
+        s.put(".github/workflows/docs.yml", "[");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+        let (code, printed) = s.strict();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert!(
+            printed.starts_with(".github/workflows/docs.yml: "),
+            "{printed}"
+        );
+    }
+
+    #[test]
+    fn a_workflow_that_a_signer_names_is_read_with_no_flag() {
+        let s = Scratch::of(
+            "\
+[signers.forge]
+workflow = \"https://github.com/acme/web/.github/workflows/pool.yml\"
+kinds = [\"verdict\"]
+",
+        );
+        assert_eq!(s.check().0, render::OK);
+        s.put(".github/workflows/pool.yml", "[");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        assert!(
+            printed.starts_with(".github/workflows/pool.yml: "),
+            "{printed}"
+        );
+    }
+
+    #[test]
+    fn timber_yml_is_held_to_its_form_with_no_flag() {
+        let s = Scratch::of("");
+        let written = fs::read_to_string(s.at().join(WORKFLOW)).unwrap();
+        s.put(WORKFLOW, &format!("{written}      - run: npm test\n"));
+        for (code, printed) in [s.check(), s.strict()] {
+            assert_eq!(code, render::REFUSED, "{printed}");
+            assert_eq!(printed.lines().count(), 1, "{printed}");
+            assert!(
+                printed.starts_with(".github/workflows/timber.yml: jobs.timber.steps[1]: "),
+                "{printed}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_policys_one_command_is_refused_in_a_workflow_with_the_flag() {
+        let s = Scratch::of("");
+        s.put(
+            ".github/workflows/ci.yml",
+            &CI.replace("npm test", "sh run-tests.sh"),
+        );
+        let gates = GATES.replace("web:dist", "sh run-tests.sh");
+        let tests = "[tests]\nrunner = \"command\"\ncommand = \"sh run-tests.sh\"\n";
+        s.put(gates::SLUICE_FILE, &format!("{tests}{gates}"));
+        let first = &s.strict_refusals()[0];
+        assert_eq!(first["file"], ".github/workflows/ci.yml", "{first}");
+        assert!(
+            first["refused"].to_string().contains("sh run-tests.sh"),
+            "{first}"
+        );
     }
 
     #[test]

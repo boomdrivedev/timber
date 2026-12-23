@@ -1,12 +1,17 @@
 //! The workflows of `.github/workflows/`, as `timber check` holds them to
-//! the rules of a release: `timber.yml` is the workflow that `timber init
-//! actions` writes, compared by its meaning
-//! (every-merge-and-each-deploy-runs-one-timber-workflow); no other
-//! workflow publishes, deploys, builds a site or runs a check by steps of
-//! its own
-//! (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins);
+//! the rules of a release. In every check, `timber.yml` is the workflow
+//! that `timber init actions` writes, compared by its meaning
+//! (every-merge-and-each-deploy-runs-one-timber-workflow), and it is read
+//! beside `sluice.yml` and each workflow that a signer of the policy is
+//! listed as, and no other ([`read_named`]). With `--strict-workflows`
+//! every workflow is read ([`read_in`]), and two rules more hold
+//! ([`steps`]): no other workflow publishes, deploys, builds a site or runs
+//! a check by steps of its own
+//! (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins),
 //! and no step installs Nix
-//! (a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names).
+//! (a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names). They
+//! hold only where the repository asks for them
+//! (each-family-rule-of-a-release-is-a-refusal-of-the-tool-that-owns-it).
 //!
 //! Nothing in a workflow says that a step publishes or runs a check, so
 //! [`ACTIONS`], [`COMMANDS`], [`CHECK_ACTIONS`], [`CHECK_COMMANDS`],
@@ -16,6 +21,7 @@
 //! The site's self-hosting guide gives the list, so a row added here is
 //! added there.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use timber_core::{ACTION_REPOSITORY, GITHUB_ACTIONS, WORKFLOW};
@@ -24,12 +30,15 @@ use timber_seams::{
 };
 use yaml_rust2::{Yaml, YamlLoader};
 
-use super::release::{key, listed, signs_as_timber_yml, Broken};
+use super::release::{key, listed, signs_as_timber_yml, workflow_path, Broken};
 use super::scripts::{commands, runs_by, Start};
 use crate::profiles::policy::file::in_working_tree;
 
 /// The folder GitHub reads a repository's workflows from.
 pub const WORKFLOWS: &str = ".github/workflows";
+
+/// The workflow of sluice's pool, which a repository's verdicts come from.
+const SLUICE_YML: &str = ".github/workflows/sluice.yml";
 
 const TIMBER_CLAIM: &str = "every-merge-and-each-deploy-runs-one-timber-workflow";
 const TASKS_CLAIM: &str = "a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins";
@@ -240,24 +249,54 @@ pub fn read_in(checkout: &Path) -> SeamResult<Vec<Workflow>> {
                 .collect::<std::io::Result<Vec<_>>>()
         })
         .map_err(|e| unreadable(WORKFLOWS, e.to_string()))?;
-    let mut names: Vec<String> = names
+    let paths = names
         .iter()
-        .map(|name| name.to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+        .map(|name| name.to_string_lossy())
+        .filter(|name| is_workflow(name))
+        .map(|name| format!("{WORKFLOWS}/{name}"))
         .collect();
-    names.sort();
+    Ok(read_each(checkout, paths))
+}
+
+/// `timber.yml`, `sluice.yml` and each workflow that one of `signers` is
+/// listed as, in the working tree whose root is `checkout`, each once and in
+/// the order of their names, those that it holds. Each is opened by its
+/// path, and the folder is not listed. A listing whose path is not one file
+/// name in the folder is passed over, since it may lead out of the checkout.
+pub fn read_named(checkout: &Path, signers: &[NamedSigner]) -> Vec<Workflow> {
+    let in_folder = |path: &&str| {
+        path.strip_prefix(WORKFLOWS)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|name| !name.contains(['/', '\\']) && is_workflow(name))
+    };
+    let paths = signers
+        .iter()
+        .filter_map(workflow_path)
+        .filter(in_folder)
+        .chain([WORKFLOW, SLUICE_YML])
+        .map(str::to_string)
+        .collect();
+    read_each(checkout, paths)
+}
+
+/// Whether GitHub reads a file of this name as a workflow.
+fn is_workflow(name: &str) -> bool {
+    name.ends_with(".yml") || name.ends_with(".yaml")
+}
+
+/// The workflow at each of `paths` that `checkout` holds as a file.
+fn read_each(checkout: &Path, paths: BTreeSet<String>) -> Vec<Workflow> {
     let mut workflows = Vec::new();
-    for name in names {
-        let path = format!("{WORKFLOWS}/{name}");
+    for path in paths {
         let holds = match in_working_tree(&source(), checkout, &path) {
-            // A folder of that name.
+            // No file of that name, or a folder.
             Ok(None) => continue,
             Ok(Some(bytes)) => parse(&path, bytes),
             Err(not) => Err(not),
         };
         workflows.push(Workflow { path, holds });
     }
-    Ok(workflows)
+    workflows
 }
 
 /// `bytes`, the workflow at `path`, one YAML document that is a mapping.
@@ -803,6 +842,97 @@ channel = \"stable\"
         );
         assert!(read[0].holds.is_err());
         assert!(read[1].holds.is_ok());
+    }
+}
+
+#[cfg(test)]
+mod read_named {
+    use timber_seams::{ClaimKind, SignerId};
+
+    use super::*;
+
+    /// A signer listed as the workflow at `path` of `acme/web`.
+    fn signer(path: &str) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new("forge"),
+            verified_by: format!("https://github.com/acme/web/{path}"),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![],
+            root: None,
+        }
+    }
+
+    /// The files read, by path and whether each reads, of a checkout that
+    /// holds each of `files` as a workflow, beside `docs.yml`, which is no
+    /// YAML, where the signers are listed as the workflows at `listed`.
+    fn read(files: &[&str], listed: &[&str]) -> Vec<(String, bool)> {
+        let dir = tempfile::TempDir::new().unwrap();
+        for file in files {
+            let at = dir.path().join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "on: push\n").unwrap();
+        }
+        let at = dir.path().join(WORKFLOWS);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join("docs.yml"), "[").unwrap();
+        let signers: Vec<NamedSigner> = listed.iter().map(|path| signer(path)).collect();
+        super::read_named(dir.path(), &signers)
+            .into_iter()
+            .map(|file| (file.path, file.holds.is_ok()))
+            .collect()
+    }
+
+    const OTHER: &str = ".github/workflows/pool.yml";
+
+    #[test]
+    fn the_two_files_and_a_signers_are_read_in_the_order_of_their_names() {
+        let files = [WORKFLOW, SLUICE_YML, OTHER, ".github/workflows/ci.yml"];
+        let read_files = |paths: &[&str]| -> Vec<(String, bool)> {
+            paths.iter().map(|path| (path.to_string(), true)).collect()
+        };
+        assert_eq!(read(&files, &[]), read_files(&[SLUICE_YML, WORKFLOW]));
+        assert_eq!(
+            read(&files, &[&format!("{OTHER}@refs/heads/main")]),
+            read_files(&[OTHER, SLUICE_YML, WORKFLOW])
+        );
+    }
+
+    #[test]
+    fn a_file_that_two_name_is_read_once() {
+        let read = read(&[WORKFLOW, OTHER], &[WORKFLOW, OTHER, OTHER]);
+        assert_eq!(read, [(OTHER.into(), true), (WORKFLOW.into(), true)]);
+    }
+
+    #[test]
+    fn a_signers_path_out_of_the_folder_is_not_opened() {
+        for path in [
+            ".github/workflows/../../out.yml",
+            ".github/workflows/../out.yml",
+            ".github/workflows/own/out.yml",
+            ".github/workflows/out.txt",
+            ".github/workflows/",
+        ] {
+            let held = [
+                ".github/workflows/own/out.yml",
+                ".github/out.yml",
+                "out.yml",
+            ];
+            assert_eq!(read(&held, &[path]), [], "{path}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_not_read() {
+        assert_eq!(read(&[], &[OTHER]), []);
+        let empty = tempfile::TempDir::new().unwrap();
+        assert!(super::read_named(empty.path(), &[signer(OTHER)]).is_empty());
+    }
+
+    #[test]
+    fn a_file_that_is_no_yaml_is_read_only_where_a_signer_names_it() {
+        let docs = ".github/workflows/docs.yml";
+        assert_eq!(read(&[], &[]), []);
+        assert_eq!(read(&[], &[docs]), [(docs.into(), false)]);
     }
 }
 
