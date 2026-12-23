@@ -1,47 +1,19 @@
-# moon runs timber's checks: one project per crate, for the site, for
-# each plugin directory and for the flake's nix/, each holding its own
-# checks (each-part-is-a-moon-project); the root holds what spans the
-# tree. A branch's policy requires checks by tag:
-#   check-static  each project's format, lint and typecheck tasks, which
-#                 run no test and build nothing, the flake's evaluation
-#                 against no store among them: the one tag every branch
-#                 of every boomdrive kit requires (the user, 2026-12-03)
-# And every branch's gate requires the binary tier, main's and each
-# bolt's alike, so a bolt's merge builds the same files as a merge into
-# main (a-bolts-merge-builds-the-same-files-as-a-merge-into-main):
-#   check-binary  the release's archives, cli:dist-<system>, the archives
-#                 that each gate builds, each on its own system on
-#                 timber's pool; no layer run by hand takes it
-# Each check is tagged with its layer too, which agents and people run by
-# hand and no gate requires:
-#   check-fast    format, lint, the site's build, the plugins' hooks and
-#                 manifests, the flake's evaluation against no store, and
-#                 each crate's unit and seam tests, `test`, which every
-#                 Rust project inherits (.moon/tasks/rust.yml) and which
-#                 is also tagged `cargo-test`
-#   check-tools   the binary tier, each crate's `end_to_end` program,
-#                 against the binary and the tools the devenv shell pins
-#   check-host    the herdr pane against a real timber serve at the core's
-#                 address, the host's own port
-# Each live run has a tag of its own, and no gate requires it:
-#   check-site-live  the site as timber.dev serves it and the cloud's
-#                    pricing and sign-up it links, run by hand
-# A task whose inputs are identical to a run that passed on this host,
-# in any worktree, replays from .moon/cache/outputs (a link into the git
-# common dir, made by devenv.nix), so every task's inputs name
-# everything it reads, and a test task's nothing else
-# (a-test-tasks-key-changes-only-with-what-its-tests-read).
-# Each project's test task, and each of cli's tasks that runs another set
-# of its tests by cargo test, is a script, to which moon passes no
-# argument after `--` and whose key holds none, so it always runs its
-# whole suite and its replay stands for the whole suite. A run narrowed to
-# some tests is its project's test-files, a command never cached and in no
-# layer, whose state is its own; a project whose runner takes no narrowing
-# has none. moon 2.6.1, under the read-only cache each agent's login sets
-# (MOON_CACHE=read), still writes a run's logs into its task's state,
-# .moon/cache/states/, and leaves the task's last run as it was, and a
-# later run whose key is that last run's prints those logs as its own
-# cached output.
+# The layers, one tag on each check:
+#   check-static      each project's format, lint and typecheck, a crate's lint,
+#                     Clippy, being its type check too; carried beside
+#                     check-fast
+#   check-fast        also each project's tests, the site's build and the plugins'
+#                     checks
+#   check-binary      the release's archives, each on its own system on the pool
+#   check-flake       the flake's package, built on a host
+#   check-tools       each crate's end_to_end program, by hand
+#   check-host        the herdr pane against a real timber serve, by hand
+#   check-site-live   https://timber.dev as served, by hand
+# Each live run has a tag of its own too (crates/timber/moon.yml).
+#
+# A pass replays in any worktree from .moon/cache/outputs, so a task's inputs
+# name everything it reads. A test task is a script, which moon passes no
+# argument after `--`, so its replay always stands for the whole suite.
 $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 projects:
@@ -57,7 +29,6 @@ projects:
   nix: 'nix'
   root: '.'
 
-# --affected compares against the merge-base with main.
 vcs:
   client: 'git'
   defaultBranch: 'main'

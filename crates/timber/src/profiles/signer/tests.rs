@@ -537,6 +537,7 @@ mod own {
                 kinds: vec![],
                 checks: vec![],
                 root: None,
+                installations: None,
             }))
         );
     }
@@ -553,6 +554,7 @@ mod own {
                 kinds: vec![],
                 checks: vec![],
                 root: None,
+                installations: None,
             }))
         );
     }

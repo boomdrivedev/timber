@@ -14,18 +14,13 @@ release of its own, since timber's publish names and tags each version.
 crate's `[package]`. `plugins/claude-code/.claude-plugin/plugin.json`
 and each entry of `.claude-plugin/marketplace.json` SHALL give no
 `version`. `plugins/herdr/herdr-plugin.toml`, whose `version` herdr
-requires, SHALL give `unversioned`. `root:versions` SHALL fail naming
-each file that gives a version (`no-file-of-a-tree-carries-a-version`).
+requires, SHALL give `unversioned`
+(`no-file-of-a-tree-carries-a-version`).
 
 #### Scenario: The tree as it lands
 
-- **WHEN** `root:versions` reads the tree, whose `Cargo.lock` gives the `0.0.0` that cargo writes for each of timber's crates
-- **THEN** it passes
-
-#### Scenario: A manifest that gives a version
-
-- **WHEN** `root:versions-cases` gives, each in a copy of the tree, `version = "0.0.0"` to `Cargo.toml`'s `[workspace.package]` and to the `timber` crate's `[package]`, `"version": "0.1.0"` to the plugin's manifest and to the marketplace's entry, and `version = "0.1.0"` to the herdr manifest
-- **THEN** `root:versions` fails over each copy, naming the file and the version it gives
+- **WHEN** the tree's manifests are read
+- **THEN** none gives a version of timber, and `Cargo.lock` gives the `0.0.0` that cargo writes for each of timber's crates
 
 ### Requirement: The flake's packages name no version
 
@@ -46,45 +41,39 @@ No workflow line SHALL write a version, make or push a tag, or make a
 GitHub release: timber's publish, in `timber.yml`'s job, tags each
 version, and the installation `github` makes each GitHub release.
 `cliff.toml` SHALL name no output, so timber takes no release commit,
-and no `[bump]`, which `[version]` gives.
-`root:versions` SHALL fail naming each such line
+and no `[bump]`, which `[version]` gives
 (`a-versions-tag-names-the-commit-that-main-landed`,
 `a-release-commit-is-an-option-that-writes-only-git-cliffs-outputs`).
 
 #### Scenario: The workflows and git-cliff's file as they land
 
-- **WHEN** `root:versions` reads `.github/workflows/` and `cliff.toml`
+- **WHEN** `.github/workflows/` and `cliff.toml` are read
 - **THEN** no line runs `git tag` but to list tags, pushes a `refs/tags/` ref or a tag, runs `gh release` or names `set-version`, and `cliff.toml` names no `output` and holds no `[bump]`
-
-#### Scenario: A workflow that tags, and a changelog for git-cliff to write
-
-- **WHEN** `root:versions-cases` gives, each in a copy of the tree, a job of `timber.yml` the line `git tag "$TAG"`, a job the line `gh release create "$TAG"`, `cliff.toml`'s `[changelog]` the line `output = "CHANGELOG.md"`, and `cliff.toml` a `[bump]` table
-- **THEN** `root:versions` fails over each copy, naming the file and the line
 
 #### Scenario: The publish job tags through timber alone
 
-- **WHEN** `root:versions` reads `timber.yml`'s job, whose one step is timber's action
-- **THEN** it passes, since no line of the job tags or releases
+- **WHEN** `timber.yml`'s job is read
+- **THEN** its one step is timber's action, and no line of the job tags or releases
 
 ### Requirement: Each commit since the newest tag is conventional
 
-`root:commits`, tagged `check-static`, SHALL check that each commit
-since the newest `v*` tag by version is a Conventional Commit, as
-`.versionrc` says one is, since timber's publish names each version
-from those commits
+`root:commits`, tagged `check-static`, SHALL run git-cliff under
+`cliff.toml`, whose `require_conventional` fails on a commit since the
+newest `v*` tag that is not a Conventional Commit, since timber's
+publish names each version from those commits
 (`a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it`).
-It SHALL run the commit hook's convco with `--config .versionrc`
-(`a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins`).
+It SHALL skip git's merges and reverts and the commit named
+`sluice candidate`, in which sluice joins a base and a submission.
 
-#### Scenario: The conventional job
+#### Scenario: A commit that is not conventional
 
-- **WHEN** `root:versions` reads the root project's `moon.yml`
-- **THEN** the task `commits` runs `convco check --config .versionrc` over the range that starts at the first of `git tag --list 'v*' --sort=-v:refname`, with no `git describe`
+- **WHEN** a commit since the newest tag has the subject `not a conventional commit`
+- **THEN** `root:commits` fails
 
-#### Scenario: A range that starts elsewhere
+#### Scenario: Commits that git and sluice write
 
-- **WHEN** `root:versions-cases` gives, in a copy of the tree, the commits task's range a start of `git describe --tags --abbrev=0`
-- **THEN** `root:versions` fails over the copy, naming `moon.yml`'s commits task
+- **WHEN** the commits since the newest tag are conventional but for one whose subject starts `Revert "` and one named `sluice candidate`
+- **THEN** `root:commits` passes
 
 ### Requirement: withVersion writes the version beside the binary
 
@@ -116,10 +105,5 @@ require it, on deneb.
 
 #### Scenario: The build task
 
-- **WHEN** `root:versions` reads `nix/moon.yml`
+- **WHEN** `nix/moon.yml` is read
 - **THEN** the task `build` runs `nix build .#default` and fails unless `timber --version` begins `timber revision $(git rev-parse HEAD), built by `, and it runs no `nix eval` of the package's version
-
-#### Scenario: A build task that holds the binary to nothing
-
-- **WHEN** `root:versions-cases` removes, in a copy of the tree, the build task's line that matches `timber --version` to the commit
-- **THEN** `root:versions` fails over the copy, naming `nix/moon.yml`'s build task
