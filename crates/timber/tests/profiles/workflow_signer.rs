@@ -209,6 +209,22 @@ fn a_busy_log_is_tried_again_and_the_claim_signed_at_the_try_it_takes() {
 }
 
 #[test]
+fn a_log_that_answers_after_six_seconds_is_waited_on_and_signs_in_one_try() {
+    let stand_in = StandIn::start();
+    stand_in.log_taking(Duration::from_secs(6));
+    let claim = provenance("published");
+    let envelope = bound(&stand_in)
+        .retrying(three_tries())
+        .sign(&claim, &main())
+        .unwrap();
+    assert_eq!(Claim::from_envelope(&envelope), Some(claim));
+    assert_eq!(
+        stand_in.asked(),
+        ["/token", "/api/v2/signingCert", "/api/v1/log/entries"]
+    );
+}
+
+#[test]
 fn a_log_busy_past_the_last_try_is_unreadable_naming_the_log() {
     let stand_in = StandIn::start();
     stand_in.log_answering(&[503, 503, 503]);

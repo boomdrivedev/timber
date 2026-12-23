@@ -15,8 +15,9 @@ The code takes sluice's shape
 crates under `crates/`, the sixth, `timber-verify`, the check of a drive's
 export, the check of a move and the policy file's reading, which the page
 runs as WebAssembly, with sluice's gate and flake.
-The language is Rust. Every cargo and moon command runs inside
-`devenv shell`.
+The language is Rust. Every cargo and moon command that builds, checks or
+tests runs as `sluice exec main -- <command>`, which gives it the devenv
+shell's tools; any other runs inside `devenv shell`.
 
 ## The family
 
@@ -35,14 +36,15 @@ the tools differ.
 
 **Specs.** A change, new behaviour designed as one, alters
 `openspec/specs/` through an OpenSpec change: a proposal, a delta spec,
-and tasks, validated with `openspec validate --strict` and archived with
+and tasks, validated with
+`sluice exec main -- openspec validate --strict` and archived with
 `openspec archive`, so the spec reconciles. A fix or a chore that
 changes what a spec states edits that spec's text in the same commit as
 the fix, and writes no OpenSpec change: no proposal, no design, no tasks
-and no archive. `moon run root:specs` holds the edited spec to the same
-strict validation. The person's direction, 2026-12-18: "It just seems
-ridiculous to write an OpenSpec change for what amounts to one tiny
-config version fix".
+and no archive. `sluice exec main -- moon run root:specs` holds the edited
+spec to the same strict validation. The person's direction, 2026-12-18:
+"It just seems ridiculous to write an OpenSpec change for what amounts to
+one tiny config version fix".
 
 ## Rules and decisions
 
@@ -68,8 +70,14 @@ as a file.
 
 ## Layers
 
-Run a repository tool through the shell per command,
-`devenv shell -- <command>`.
+Every build, check or test you run, however quick or narrow, a
+`cargo test` of one crate among them, runs as
+`sluice exec main -- <command>`, which counts it in the computer's one
+count of cores and memory and makes it wait for room
+(`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). Run it
+outside the devenv shell, whose sluice is older than the host's. A
+repository tool that builds, checks and tests nothing runs through the
+shell per command, `devenv shell -- <command>`.
 
 Every branch's gate requires `check-static` and `check-fast`, for the
 projects a candidate affects, and the archives, `check-binary`, each
@@ -78,17 +86,16 @@ Linux runners and the macOS one on its Mac, and the site's archive
 `site:release` on the pool, so a bolt's merge builds the same files as a
 merge into main (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 Main's gate adds the flake, `nix:build`, on deneb. Run the gate's layers
-before a submit with `sluice exec`, outside the devenv shell, whose
-sluice is older than the host's. The slow layers, `check-tools` and each
-live check's tag, are run by hand.
+before a submit with `sluice exec main`. The slow layers, `check-tools`
+and each live check's tag, are run by hand, through `sluice exec` too.
 
 | layer | what | about |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `moon run ':#check-static'` | the gate |
-| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | the gate, about two minutes |
-| `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | by hand |
+| `check-static` | each project's format, lint and typecheck, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `sluice exec main -- moon run ':#check-static'` | the gate |
+| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `sluice exec main -- moon run ':#check-fast'` | the gate, about two minutes |
+| `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `sluice exec main -- moon run ':#check-tools'` | by hand |
 | `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | every gate, on the pool |
-| `check-flake` | the flake's `default` package built, and its binary held to the commit: `moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
+| `check-flake` | the flake's `default` package built, and its binary held to the commit: `sluice exec main -- moon run nix:build`, on a clean tree | main's gate, on deneb, and by hand |
 
 ## The site
 
@@ -103,10 +110,19 @@ says where its pages and diagram live.
 `.github/workflows/` holds three files: sluice's pool, `sluice.yml` and
 `sluice-pr.yml`, and timber's one workflow, `timber.yml`, which publishes
 and follows each landing of main and applies each installation the cloud
-dispatches. `root:release` fails on any other file there. `timber init
-actions` writes `timber.yml`, at the commit of timber's action that the
-policy's `[workflow] action` names while timber's release is stuck; the
-step's `registry` line is the one written by hand.
+dispatches. `root:release` fails on any other file there. `sluice init
+actions --force` writes the pool's two from `.config/sluice.toml`,
+keeping timber's push step and the checks job's `packages: write`; each
+step of sluice's action names the commit that `[pools.forge]`'s `action`
+gives, so a new version of the action moves that key and the command
+writes the steps. `sluice.yml`'s one sign job signs a dispatched run and
+a pull request's head alike, holds no secret and records nothing: the
+host that leads the branch reads the signed result from the workflow run
+and records it
+(`the-leading-host-records-a-pools-signed-result@3b73ff3c3f21`). `timber
+init actions` writes `timber.yml`, at the commit of timber's action that
+the policy's `[workflow] action` names while timber's release is stuck;
+the step's `registry` line is the one written by hand.
 
 ## Claude Code
 

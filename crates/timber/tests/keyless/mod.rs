@@ -125,6 +125,8 @@ struct State {
     /// The statuses the log answers its next uploads with, in order,
     /// each with no entry, before it logs one again.
     log_answers: Vec<u16>,
+    /// How long the log takes to answer each upload.
+    log_takes: Duration,
 }
 
 /// The keys the stand-in made when it started.
@@ -468,6 +470,7 @@ impl StandIn {
             tokens: 0,
             leaves: Vec::new(),
             log_answers: Vec::new(),
+            log_takes: Duration::ZERO,
         }));
         let done = Arc::new(AtomicBool::new(false));
         let serving = {
@@ -617,6 +620,11 @@ impl StandIn {
     pub fn log_answering(&self, statuses: &[u16]) {
         self.state.lock().unwrap().log_answers = statuses.to_vec();
     }
+
+    /// The log answers each upload from now only once `takes` has passed.
+    pub fn log_taking(&self, takes: Duration) {
+        self.state.lock().unwrap().log_takes = takes;
+    }
 }
 
 /// A moment as Sigstore's JSON writes one.
@@ -758,10 +766,12 @@ fn answer(
         "/token" => token(&target, &headers, state),
         "/api/v2/signingCert" => certify(&body, keys, state),
         "/api/v1/log/entries" => {
-            let answered = {
+            let (takes, answered) = {
                 let mut s = state.lock().unwrap();
-                (!s.log_answers.is_empty()).then(|| s.log_answers.remove(0))
+                let answered = (!s.log_answers.is_empty()).then(|| s.log_answers.remove(0));
+                (s.log_takes, answered)
             };
+            std::thread::sleep(takes);
             match answered {
                 Some(status) => (
                     status,
