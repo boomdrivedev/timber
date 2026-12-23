@@ -1,0 +1,32 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 274,
+  "branch": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+  "head": "3cf64e71c481b12805d90d2f514ec152922cb7aa",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T04:49:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 10,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "plugins/claude-code/moon.yml"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-22T07:38:58Z"
+  },
+  "span": "00-3dc92c693480ff2b2ac5e7a1bcf7e076-f666371451802724-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-22T04:49:53Z"
+  }
+}

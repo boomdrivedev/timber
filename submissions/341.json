@@ -1,0 +1,34 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 341,
+  "branch": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+  "head": "3e0dee42a3e7fb7f4cc483097614402d83a6ce38",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T01:55:36Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 20,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "CLAUDE.md",
+      "crates/timber-conformance/src/core/apply.rs",
+      "crates/timber-core/src/apply.rs",
+      "crates/timber/src/commands/apply.rs",
+      "crates/timber/src/lib.rs",
+      "crates/timber/src/profiles/landing/checkout.rs",
+      "openspec/specs/installation-apply/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-02d43da6d2cc7f530433d4f81d5cd63b-06da667ef2768a0a-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T01:56:12Z"
+  }
+}

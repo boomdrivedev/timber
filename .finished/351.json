@@ -1,0 +1,50 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 351,
+  "branch": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+  "head": "07ef604ed2e5ced88141455cd5d82415c32af189",
+  "from": {
+    "agent": "fix/timber-checks-a-repositorys-policy-before-it-lands-2",
+    "worktree": "fix/timber-checks-a-repositorys-policy-before-it-lands-2",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T07:24:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "81eb18feb20d906f6d12555a054a821bc9513235",
+    "on": "2e7ef06288dd1bc3abfbe5ff1cfe84cf9389d854",
+    "submissions": [
+      351
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:policy",
+      "hash": "a8b560f75b30ff9a5cf0ac759c1f4e261107e469be0fd625dd2924c57820a9d7",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-checks-a-repositorys-policy-before-it-lands/c9-macos-arm64/cli:policy.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-checks-a-repositorys-policy-before-it-lands/c9-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-23T08:21:35Z"
+  },
+  "drive": "local",
+  "under_test_ms": 341000,
+  "span": "00-0f0de3640da21e406bd2343b72a79556-8b84438ae4af4c34-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-23T07:29:31Z"
+  }
+}

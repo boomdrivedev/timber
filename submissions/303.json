@@ -1,0 +1,59 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 303,
+  "branch": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+  "head": "1b17818bdf4ecb64155191ac42466bc828c9b4a2",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T15:20:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 15,
+  "state": "failed",
+  "tested": {
+    "combination": "61da8ee648d6e02387020454b0af79aa26a7d0a2",
+    "on": "4362d663c42b7e51e8e8d93db5e0dbd5d386825c",
+    "submissions": [
+      303
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:dist-aarch64-darwin",
+      "system": "linux-x64",
+      "not_run": "pool/forge/20's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/51075512443"
+    },
+    {
+      "task": "cli:dist-aarch64-linux",
+      "system": "linux-x64",
+      "not_run": "pool/forge/20's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/51075512443"
+    },
+    {
+      "task": "cli:dist-x86_64-linux",
+      "system": "linux-x64",
+      "not_run": "pool/forge/20's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/51075512443"
+    },
+    {
+      "task": "site:release",
+      "system": "linux-x64",
+      "not_run": "pool/forge/20's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/51075512443"
+    },
+    {
+      "task": "cli:dist-aarch64-darwin",
+      "system": "pool-macos-arm64",
+      "not_run": "pool/forge/21's job ended with no record of its run; its log is at https://github.com/boomdrivedev/timber/actions/runs/51076359388"
+    }
+  ],
+  "under_test_ms": 187000,
+  "runs_with_no_outcome": 4,
+  "span": "00-d0993e762085b78605112806b0300525-ebd9f0dd670be512-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-22T15:24:22Z"
+  }
+}

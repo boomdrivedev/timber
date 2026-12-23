@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 296,
+  "branch": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+  "head": "710bbac079f56ce678179c25cd0a813198b092e7",
+  "from": {
+    "agent": "fix/timber-checks-a-repositorys-policy-before-it-lands-1",
+    "worktree": "fix/timber-checks-a-repositorys-policy-before-it-lands-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T08:28:37Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b1736bc5ba0fc80322f494922207aacf82f1a215",
+    "on": "738580101d6e8d93ad0ec4cf9da621e6c03e4b58",
+    "submissions": [
+      296
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ef550b4970c4cbad8ba53b8c64cbba8f360514b3",
+  "drive": "local",
+  "under_test_ms": 220000,
+  "span": "00-a7e953b1891dbefe60948569d515d5e0-033b8d92cead8745-01"
+}

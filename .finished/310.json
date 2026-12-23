@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 310,
+  "branch": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+  "head": "e555d7df471d38700dc56719005db9fac4a184b8",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T22:14:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 16,
+  "state": "landed",
+  "tested": {
+    "combination": "aed9f56ba9e5f5b4eab03d4bcb012e5b72ca3d9e",
+    "on": "4362d663c42b7e51e8e8d93db5e0dbd5d386825c",
+    "submissions": [
+      310
+    ]
+  },
+  "result": "passed",
+  "landed_as": "af5371a2f838a6784fb75cb017058f4217c3fdee",
+  "under_test_ms": 848000,
+  "span": "00-8050b3616c0212df14d0170217cc8554-5203fe1879511fa5-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 345,
+  "branch": "bolt/timber-checks-a-repositorys-policy-before-it-lands",
+  "head": "669a839a40650470fbdedaa93ead2afa2585fffa",
+  "from": {
+    "agent": "change/timber-check-refuses-each-family-release-rule-it-owns",
+    "worktree": "change/timber-check-refuses-each-family-release-rule-it-owns",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-check-refuses-each-family-release-rule-it-owns",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T05:18:32Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "29368ec4d552f4f786cfdcea7e3557f74dfff71e",
+    "on": "af5371a2f838a6784fb75cb017058f4217c3fdee",
+    "submissions": [
+      345
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2e7ef06288dd1bc3abfbe5ff1cfe84cf9389d854",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 868000,
+  "span": "00-59bc65517f60164c204d718088bc3bc8-7939c8248939ee20-01"
+}
