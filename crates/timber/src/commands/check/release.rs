@@ -289,11 +289,17 @@ fn workflow_of(signer: &NamedSigner) -> Option<Listing<'_>> {
     })
 }
 
+/// The path of the workflow that `signer` is listed as, as the listing
+/// writes it; none where it is listed as none.
+pub fn workflow_path(signer: &NamedSigner) -> Option<&str> {
+    workflow_of(signer).map(|listing| listing.path)
+}
+
 /// Whether `signers` list a workflow `timber.yml`.
 pub fn signs_as_timber_yml(signers: &[NamedSigner]) -> Option<&NamedSigner> {
     signers
         .iter()
-        .find(|signer| workflow_of(signer).is_some_and(|w| w.path == TIMBER_YML))
+        .find(|signer| workflow_path(signer) == Some(TIMBER_YML))
 }
 
 /// Each workflow signer that is not the workflow that signs its kind, and
@@ -430,6 +436,7 @@ mod tests {
                 workflow: ".github/workflows/sluice.yml".into(),
                 at: MAIN_REF.into(),
             }],
+            command: None,
         }
     }
 

@@ -1,19 +1,27 @@
 //! The workflows of `.github/workflows/`, as `timber check` holds them to
-//! the rules of a release: `timber.yml` is the workflow that `timber init
-//! actions` writes, compared by its meaning
-//! (every-merge-and-each-deploy-runs-one-timber-workflow); no other
-//! workflow publishes, deploys or builds a site by steps of its own
-//! (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins);
+//! the rules of a release. In every check, `timber.yml` is the workflow
+//! that `timber init actions` writes, compared by its meaning
+//! (every-merge-and-each-deploy-runs-one-timber-workflow), and it is read
+//! beside `sluice.yml` and each workflow that a signer of the policy is
+//! listed as, and no other ([`read_named`]). With `--strict-workflows`
+//! every workflow is read ([`read_in`]), and two rules more hold
+//! ([`steps`]): no other workflow publishes, deploys, builds a site or runs
+//! a check by steps of its own
+//! (a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins),
 //! and no step installs Nix
-//! (a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names).
+//! (a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names). They
+//! hold only where the repository asks for them
+//! (each-family-rule-of-a-release-is-a-refusal-of-the-tool-that-owns-it).
 //!
-//! Nothing in a workflow says that a step publishes, so [`ACTIONS`],
-//! [`COMMANDS`], [`NIX_ACTIONS`] and [`NIX_SCRIPTS`] list what does. The
-//! list is a net and no proof: a step that runs a script of the
-//! repository's, a composite action and another repository's workflow pass.
+//! Nothing in a workflow says that a step publishes or runs a check, so
+//! [`ACTIONS`], [`COMMANDS`], [`CHECK_ACTIONS`], [`CHECK_COMMANDS`],
+//! [`NIX_ACTIONS`] and [`NIX_SCRIPTS`] list what does. The list is a net
+//! and no proof: a step that runs a script of the repository's, a composite
+//! action and another repository's workflow pass.
 //! The site's self-hosting guide gives the list, so a row added here is
 //! added there.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use timber_core::{ACTION_REPOSITORY, GITHUB_ACTIONS, WORKFLOW};
@@ -22,11 +30,15 @@ use timber_seams::{
 };
 use yaml_rust2::{Yaml, YamlLoader};
 
-use super::release::{key, listed, signs_as_timber_yml, Broken};
+use super::release::{key, listed, signs_as_timber_yml, workflow_path, Broken};
+use super::scripts::{commands, runs_by, Start};
 use crate::profiles::policy::file::in_working_tree;
 
 /// The folder GitHub reads a repository's workflows from.
 pub const WORKFLOWS: &str = ".github/workflows";
+
+/// The workflow of sluice's pool, which a repository's verdicts come from.
+const SLUICE_YML: &str = ".github/workflows/sluice.yml";
 
 const TIMBER_CLAIM: &str = "every-merge-and-each-deploy-runs-one-timber-workflow";
 const TASKS_CLAIM: &str = "a-workflow-runs-the-repositorys-tasks-with-the-tools-the-tree-pins";
@@ -63,8 +75,8 @@ const ACTIONS: [(&str, Does); 11] = [
     (ACTION_REPOSITORY, Does::Publishes),
 ];
 
-/// Each command that publishes, deploys or builds a site, by the words that
-/// follow each other in it.
+/// Each command that publishes, deploys or builds a site, by its first
+/// words.
 const COMMANDS: [(&str, Does); 23] = [
     ("timber publish", Does::Publishes),
     ("timber push", Does::Publishes),
@@ -89,6 +101,103 @@ const COMMANDS: [(&str, Does); 23] = [
     ("skopeo copy", Does::Publishes),
     ("wrangler deploy", Does::Publishes),
     ("wrangler pages deploy", Does::Publishes),
+];
+
+/// Tools of which each word, or words, after their name runs a check. A
+/// tool with none runs one by its name alone.
+struct Row {
+    tools: &'static [&'static str],
+    then: &'static [&'static str],
+}
+
+impl Row {
+    /// Each command of the row, by its first words.
+    fn commands(&self) -> impl Iterator<Item = String> + '_ {
+        self.tools.iter().flat_map(|tool| match self.then {
+            [] => vec![tool.to_string()],
+            then => then.iter().map(|t| format!("{tool} {t}")).collect(),
+        })
+    }
+}
+
+/// Each command that runs a check. moon's are each command of its that
+/// runs a task, with the short name moon gives it.
+const CHECK_COMMANDS: &[Row] = &[
+    Row {
+        tools: &["moon"],
+        then: &["run", "r", "check", "c", "ci", "exec", "x"],
+    },
+    Row {
+        tools: &["sluice"],
+        then: &["exec", "job run"],
+    },
+    Row {
+        tools: &["cargo"],
+        then: &["test", "nextest", "clippy", "fmt", "check", "deny"],
+    },
+    Row {
+        tools: &["npm", "pnpm", "yarn", "bun"],
+        then: &[
+            "test",
+            "run test",
+            "run lint",
+            "run check",
+            "run typecheck",
+            "run format",
+        ],
+    },
+    Row {
+        tools: &["go"],
+        then: &["test", "vet"],
+    },
+    Row {
+        tools: &["playwright"],
+        then: &["test"],
+    },
+    Row {
+        tools: &["pre-commit"],
+        then: &["run"],
+    },
+    Row {
+        tools: &["openspec"],
+        then: &["validate"],
+    },
+    Row {
+        tools: &["nix"],
+        then: &["flake check"],
+    },
+    Row {
+        tools: &["convco"],
+        then: &["check"],
+    },
+    Row {
+        tools: &[
+            "vitest",
+            "jest",
+            "pytest",
+            "tox",
+            "eslint",
+            "prettier",
+            "biome",
+            "ruff",
+            "mypy",
+            "golangci-lint",
+            "shellcheck",
+            "actionlint",
+            "treefmt",
+            "commitlint",
+        ],
+        then: &[],
+    },
+];
+
+/// Each action that runs a check, by its repository, at any path within it.
+const CHECK_ACTIONS: &[&str] = &[
+    "pre-commit/action",
+    "golangci/golangci-lint-action",
+    "wagoid/commitlint-github-action",
+    "EmbarkStudios/cargo-deny-action",
+    "super-linter/super-linter",
 ];
 
 /// Each action that installs Nix, by its name before `@`, in lower case.
@@ -140,24 +249,54 @@ pub fn read_in(checkout: &Path) -> SeamResult<Vec<Workflow>> {
                 .collect::<std::io::Result<Vec<_>>>()
         })
         .map_err(|e| unreadable(WORKFLOWS, e.to_string()))?;
-    let mut names: Vec<String> = names
+    let paths = names
         .iter()
-        .map(|name| name.to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+        .map(|name| name.to_string_lossy())
+        .filter(|name| is_workflow(name))
+        .map(|name| format!("{WORKFLOWS}/{name}"))
         .collect();
-    names.sort();
+    Ok(read_each(checkout, paths))
+}
+
+/// `timber.yml`, `sluice.yml` and each workflow that one of `signers` is
+/// listed as, in the working tree whose root is `checkout`, each once and in
+/// the order of their names, those that it holds. Each is opened by its
+/// path, and the folder is not listed. A listing whose path is not one file
+/// name in the folder is passed over, since it may lead out of the checkout.
+pub fn read_named(checkout: &Path, signers: &[NamedSigner]) -> Vec<Workflow> {
+    let in_folder = |path: &&str| {
+        path.strip_prefix(WORKFLOWS)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|name| !name.contains(['/', '\\']) && is_workflow(name))
+    };
+    let paths = signers
+        .iter()
+        .filter_map(workflow_path)
+        .filter(in_folder)
+        .chain([WORKFLOW, SLUICE_YML])
+        .map(str::to_string)
+        .collect();
+    read_each(checkout, paths)
+}
+
+/// Whether GitHub reads a file of this name as a workflow.
+fn is_workflow(name: &str) -> bool {
+    name.ends_with(".yml") || name.ends_with(".yaml")
+}
+
+/// The workflow at each of `paths` that `checkout` holds as a file.
+fn read_each(checkout: &Path, paths: BTreeSet<String>) -> Vec<Workflow> {
     let mut workflows = Vec::new();
-    for name in names {
-        let path = format!("{WORKFLOWS}/{name}");
+    for path in paths {
         let holds = match in_working_tree(&source(), checkout, &path) {
-            // A folder of that name.
+            // No file of that name, or a folder.
             Ok(None) => continue,
             Ok(Some(bytes)) => parse(&path, bytes),
             Err(not) => Err(not),
         };
         workflows.push(Workflow { path, holds });
     }
-    Ok(workflows)
+    workflows
 }
 
 /// `bytes`, the workflow at `path`, one YAML document that is a mapping.
@@ -341,11 +480,15 @@ fn steps_of(workflow: &Yaml) -> Vec<Step<'_>> {
 }
 
 /// Each step of a workflow other than `timber.yml` that publishes, deploys
-/// or builds a site, and then each step of any workflow that installs Nix,
-/// one refusal a step for each of the two rules. A workflow that cannot be
-/// read is passed over, since its own refusal stands.
-pub fn steps(workflows: &[Workflow]) -> Vec<Broken> {
+/// or builds a site, then each of one that runs a check, by the list or by
+/// `command`, the repository's one check where its policy names one, and
+/// then each step of any workflow that installs Nix, one refusal a step for
+/// each of the three rules. A workflow that cannot be read is passed over,
+/// since its own refusal stands.
+pub fn steps(workflows: &[Workflow], command: Option<&str>) -> Vec<Broken> {
+    let one = command.map(Start::of_command);
     let mut own = Vec::new();
+    let mut checks = Vec::new();
     let mut nix = Vec::new();
     for workflow in workflows {
         let Ok(holds) = &workflow.holds else {
@@ -354,10 +497,12 @@ pub fn steps(workflows: &[Workflow]) -> Vec<Broken> {
         for step in steps_of(holds) {
             if workflow.path != WORKFLOW {
                 own.extend(publishes(&workflow.path, &step));
+                checks.extend(runs_a_check(&workflow.path, &step, one.as_ref()));
             }
             nix.extend(installs_nix(&workflow.path, &step));
         }
     }
+    own.append(&mut checks);
     own.append(&mut nix);
     own
 }
@@ -372,16 +517,17 @@ fn publishes(path: &str, step: &Step<'_>) -> Option<Broken> {
             named.push(format!("uses {}", action_name(uses)));
         }
     }
-    let lines = script(step.run.unwrap_or_default());
-    let mut commands = Vec::new();
+    let script = commands(step.run.unwrap_or_default());
+    let mut runs = Vec::new();
     for (command, is) in COMMANDS {
-        if lines.iter().any(|words| runs(words, command)) {
+        let words: Vec<String> = command.split(' ').map(String::from).collect();
+        if script.iter().any(|run| runs_by(run, &words)) {
             does.push(is);
-            commands.push(command);
+            runs.push(command);
         }
     }
-    if !commands.is_empty() {
-        named.push(format!("runs {}", listed(&commands)));
+    if !runs.is_empty() {
+        named.push(format!("runs {}", listed(&runs)));
     }
     let (why, claim) = if does.contains(&Does::Publishes) {
         (
@@ -404,6 +550,50 @@ fn publishes(path: &str, step: &Step<'_>) -> Option<Broken> {
     })
 }
 
+/// The refusal of `step` where it runs a check, `one` the repository's own.
+fn runs_a_check(path: &str, step: &Step<'_>, one: Option<&Start>) -> Option<Broken> {
+    let mut named = Vec::new();
+    if let Some(uses) = step.uses {
+        if CHECK_ACTIONS.iter().any(|known| is_within(uses, known)) {
+            named.push(format!("uses {}", action_name(uses)));
+        }
+    }
+    let runs = checks(step.run.unwrap_or_default(), one);
+    if !runs.is_empty() {
+        let runs: Vec<&str> = runs.iter().map(String::as_str).collect();
+        named.push(format!("runs {}", listed(&runs)));
+    }
+    (!named.is_empty()).then(|| Broken {
+        file: path.into(),
+        entry: step.named.clone(),
+        words: format!(
+            "{}, and a check runs as a task that a gate requires, never by a workflow's own step",
+            named.join(" and ")
+        ),
+        claim: TASKS_CLAIM,
+    })
+}
+
+/// Each command of the script `text` that runs a check, `one` or one of the
+/// list, in order, once.
+fn checks(text: &str, one: Option<&Start>) -> Vec<String> {
+    let script = commands(text);
+    let mut runs: Vec<String> = Vec::new();
+    for (at, command) in script.iter().enumerate() {
+        let one = one.filter(|one| one.begins(&script[at..]));
+        let listed = CHECK_COMMANDS.iter().flat_map(Row::commands).filter(|row| {
+            let words: Vec<String> = row.split(' ').map(String::from).collect();
+            runs_by(command, &words)
+        });
+        for name in one.map(Start::to_string).into_iter().chain(listed) {
+            if !runs.contains(&name) {
+                runs.push(name);
+            }
+        }
+    }
+    runs
+}
+
 /// The refusal of `step` where it installs Nix.
 fn installs_nix(path: &str, step: &Step<'_>) -> Option<Broken> {
     let uses = step
@@ -411,10 +601,10 @@ fn installs_nix(path: &str, step: &Step<'_>) -> Option<Broken> {
         .filter(|uses| NIX_ACTIONS.iter().any(|action| is_action(uses, action)))
         .map(|uses| format!("uses {}", action_name(uses)));
     let runs = || {
-        let lines = script(step.run?);
+        let script = commands(step.run?);
         NIX_SCRIPTS
             .iter()
-            .find(|part| lines.iter().flatten().any(|word| word.contains(**part)))
+            .find(|part| script.iter().flatten().any(|word| word.contains(**part)))
             .map(|part| format!("runs the script of {part}"))
     };
     let does = uses.or_else(runs)?;
@@ -439,66 +629,13 @@ fn is_action(uses: &str, action: &str) -> bool {
     action_name(uses).eq_ignore_ascii_case(action)
 }
 
-/// The words of each line of the shell script `text`, a line that a
-/// backslash continues joined with the next and each comment dropped, split
-/// as a shell splits them, so words in quotes are one word, or at spaces
-/// where a quote does not close on its line.
-fn script(text: &str) -> Vec<Vec<String>> {
-    let mut lines = Vec::new();
-    let mut joined = String::new();
-    for line in text.lines() {
-        let comment = joined.is_empty() && line.trim_start().starts_with('#');
-        let slashes = line.len() - line.trim_end_matches('\\').len();
-        if !comment && slashes % 2 == 1 {
-            joined.push_str(&line[..line.len() - 1]);
-            continue;
-        }
-        joined.push_str(line);
-        lines.push(std::mem::take(&mut joined));
-    }
-    lines.push(joined);
-    lines
-        .iter()
-        .map(|line| {
-            shlex::split(line).unwrap_or_else(|| {
-                line.split_whitespace()
-                    .take_while(|word| !word.starts_with('#'))
-                    .map(str::to_string)
-                    .collect()
-            })
-        })
-        .collect()
-}
-
-/// What ends one command of a line and begins the next, or a substitution.
-const JOINTS: [char; 8] = [';', '&', '|', '(', ')', '`', '<', '>'];
-
-/// Whether `words` hold the words of `command` one after another, options
-/// between them passed over. The first may follow a joint, as in
-/// `$(timber`, and the last may be followed by one, as in `publish;`.
-fn runs(words: &[String], command: &str) -> bool {
-    let command: Vec<&str> = command.split(' ').collect();
-    let last = command.len() - 1;
-    (0..words.len()).any(|start| {
-        let mut rest = words[start..].iter();
-        command.iter().enumerate().all(|(i, wanted)| {
-            let next = if i == 0 {
-                rest.next()
-            } else {
-                // An option that a joint follows ends the command.
-                rest.find(|word| !word.starts_with('-') || word.ends_with(JOINTS))
-            };
-            let Some(word) = next.filter(|word| !word.contains(char::is_whitespace)) else {
-                return false;
-            };
-            let word = match i {
-                0 => word.rsplit(JOINTS).next(),
-                i if i == last => word.split(JOINTS).next(),
-                _ => Some(word.as_str()),
-            };
-            word == Some(*wanted)
-        })
-    })
+/// Whether `uses` names an action of the repository `known`, at any ref and
+/// at any path within it, in any case.
+fn is_within(uses: &str, known: &str) -> bool {
+    let name = action_name(uses);
+    name.get(..known.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(known))
+        && matches!(name.as_bytes().get(known.len()), None | Some(b'/'))
 }
 
 #[cfg(test)]
@@ -709,6 +846,97 @@ channel = \"stable\"
 }
 
 #[cfg(test)]
+mod read_named {
+    use timber_seams::{ClaimKind, SignerId};
+
+    use super::*;
+
+    /// A signer listed as the workflow at `path` of `acme/web`.
+    fn signer(path: &str) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new("forge"),
+            verified_by: format!("https://github.com/acme/web/{path}"),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![],
+            root: None,
+        }
+    }
+
+    /// The files read, by path and whether each reads, of a checkout that
+    /// holds each of `files` as a workflow, beside `docs.yml`, which is no
+    /// YAML, where the signers are listed as the workflows at `listed`.
+    fn read(files: &[&str], listed: &[&str]) -> Vec<(String, bool)> {
+        let dir = tempfile::TempDir::new().unwrap();
+        for file in files {
+            let at = dir.path().join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "on: push\n").unwrap();
+        }
+        let at = dir.path().join(WORKFLOWS);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join("docs.yml"), "[").unwrap();
+        let signers: Vec<NamedSigner> = listed.iter().map(|path| signer(path)).collect();
+        super::read_named(dir.path(), &signers)
+            .into_iter()
+            .map(|file| (file.path, file.holds.is_ok()))
+            .collect()
+    }
+
+    const OTHER: &str = ".github/workflows/pool.yml";
+
+    #[test]
+    fn the_two_files_and_a_signers_are_read_in_the_order_of_their_names() {
+        let files = [WORKFLOW, SLUICE_YML, OTHER, ".github/workflows/ci.yml"];
+        let read_files = |paths: &[&str]| -> Vec<(String, bool)> {
+            paths.iter().map(|path| (path.to_string(), true)).collect()
+        };
+        assert_eq!(read(&files, &[]), read_files(&[SLUICE_YML, WORKFLOW]));
+        assert_eq!(
+            read(&files, &[&format!("{OTHER}@refs/heads/main")]),
+            read_files(&[OTHER, SLUICE_YML, WORKFLOW])
+        );
+    }
+
+    #[test]
+    fn a_file_that_two_name_is_read_once() {
+        let read = read(&[WORKFLOW, OTHER], &[WORKFLOW, OTHER, OTHER]);
+        assert_eq!(read, [(OTHER.into(), true), (WORKFLOW.into(), true)]);
+    }
+
+    #[test]
+    fn a_signers_path_out_of_the_folder_is_not_opened() {
+        for path in [
+            ".github/workflows/../../out.yml",
+            ".github/workflows/../out.yml",
+            ".github/workflows/own/out.yml",
+            ".github/workflows/out.txt",
+            ".github/workflows/",
+        ] {
+            let held = [
+                ".github/workflows/own/out.yml",
+                ".github/out.yml",
+                "out.yml",
+            ];
+            assert_eq!(read(&held, &[path]), [], "{path}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_not_read() {
+        assert_eq!(read(&[], &[OTHER]), []);
+        let empty = tempfile::TempDir::new().unwrap();
+        assert!(super::read_named(empty.path(), &[signer(OTHER)]).is_empty());
+    }
+
+    #[test]
+    fn a_file_that_is_no_yaml_is_read_only_where_a_signer_names_it() {
+        let docs = ".github/workflows/docs.yml";
+        assert_eq!(read(&[], &[]), []);
+        assert_eq!(read(&[], &[docs]), [(docs.into(), false)]);
+    }
+}
+
+#[cfg(test)]
 mod steps {
     use super::testing::workflow;
     use super::*;
@@ -717,10 +945,13 @@ mod steps {
     /// of the `lines`.
     fn step(name: &str, lines: &str) -> Vec<Broken> {
         let lines = lines.replace('\n', "\n        ");
-        super::steps(&[workflow(
-            name,
-            &format!("on: push\njobs:\n  build:\n    steps:\n      - {lines}\n"),
-        )])
+        super::steps(
+            &[workflow(
+                name,
+                &format!("on: push\njobs:\n  build:\n    steps:\n      - {lines}\n"),
+            )],
+            None,
+        )
     }
 
     /// The refusals of a step that runs the script `text`.
@@ -749,7 +980,7 @@ jobs:
 
     #[test]
     fn a_pages_workflow_is_refused_for_its_build_and_its_deploy() {
-        let refused = super::steps(&[workflow("pages.yml", PAGES)]);
+        let refused = super::steps(&[workflow("pages.yml", PAGES)], None);
         assert_eq!(refused.len(), 2, "{refused:?}");
         for broken in &refused {
             assert_eq!(broken.file, ".github/workflows/pages.yml");
@@ -779,6 +1010,7 @@ jobs:
         for text in [
             "# wrangler deploy\necho \"npm publish runs elsewhere\"",
             "echo done # npm publish",
+            "echo npm publish",
             "echo \"it's the build\" # timber publish",
             "echo \"an open quote # npm publish",
             "npm ci\npublish",
@@ -801,6 +1033,9 @@ jobs:
             "if ! npm publish; then exit 1; fi",
             "# a comment ends its line \\\nnpm publish",
             "echo \"an open quote\nnpm publish",
+            "sh -c \"npm publish\"",
+            "out=`npm publish`",
+            "serve & npm publish>log",
         ] {
             assert_eq!(script_of(text).len(), 1, "{text}");
         }
@@ -897,7 +1132,7 @@ jobs:
         ];
         assert_eq!(steps_of(pool[0].holds.as_ref().unwrap()).len(), 6);
         assert_eq!(steps_of(pool[1].holds.as_ref().unwrap()).len(), 1);
-        assert_eq!(super::steps(&pool), []);
+        assert_eq!(super::steps(&pool, None), []);
     }
 
     #[test]
@@ -911,8 +1146,110 @@ jobs:
     fn a_job_with_no_steps_of_its_own_and_a_file_that_cannot_be_read_pass() {
         let called = "on: push\njobs:\n  call:\n    uses: acme/web/.github/workflows/x.yml@main\n";
         let read = [workflow("own.yml", called), workflow("bad.yml", "[")];
-        assert_eq!(super::steps(&read), []);
-        assert_eq!(super::steps(&[workflow("none.yml", "on: push\n")]), []);
+        assert_eq!(super::steps(&read, None), []);
+        assert_eq!(
+            super::steps(&[workflow("none.yml", "on: push\n")], None),
+            []
+        );
+    }
+
+    // Requirement: No other workflow runs a check by steps of its own
+
+    /// The one refusal of `refused`, by the rule on checks, and its words
+    /// before the reason.
+    fn check_of(refused: Vec<Broken>) -> String {
+        let [broken] = &refused[..] else {
+            panic!("not one refusal: {refused:?}")
+        };
+        assert_eq!(broken.claim, TASKS_CLAIM);
+        let (does, _) = broken
+            .words
+            .split_once(", and a check runs as a task that a gate requires")
+            .unwrap_or_else(|| panic!("{broken}"));
+        does.to_string()
+    }
+
+    #[test]
+    fn a_task_run_in_a_job_is_refused_naming_the_job_and_the_command() {
+        let ci = "on: push\njobs:\n  test:\n    steps:\n      - run: moon run app:test\n";
+        let refused = super::steps(&[workflow("ci.yml", ci)], None);
+        assert_eq!(refused[0].file, ".github/workflows/ci.yml");
+        assert_eq!(refused[0].entry, "job test, step 1");
+        assert_eq!(check_of(refused), "runs moon run");
+    }
+
+    #[test]
+    fn a_check_behind_a_shell_is_refused() {
+        let refused = script_of("set -eu\ndevenv shell -- cargo test --workspace");
+        assert_eq!(check_of(refused), "runs cargo test");
+        let refused = script_of("tox\nmypy .\ntox");
+        assert_eq!(check_of(refused), "runs tox and mypy");
+    }
+
+    #[test]
+    fn the_policys_one_command_is_refused_where_the_policy_names_it() {
+        let run = "on: push\njobs:\n  test:\n    steps:\n      - run: sh run-tests.sh\n";
+        let read = [workflow("ci.yml", run)];
+        let refused = super::steps(&read, Some("sh run-tests.sh"));
+        assert_eq!(check_of(refused), "runs sh run-tests.sh");
+        for other in [None, Some("sh other.sh"), Some("")] {
+            assert_eq!(super::steps(&read, other), [], "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_check_is_refused_among_the_pools_steps_and_not_in_timber_yml() {
+        let run = "run: moon run app:lint";
+        let refused = step("sluice.yml", run);
+        assert_eq!(refused[0].file, ".github/workflows/sluice.yml");
+        assert_eq!(check_of(refused), "runs moon run");
+        assert_eq!(step("timber.yml", run), []);
+    }
+
+    #[test]
+    fn an_action_that_runs_a_check_is_refused_in_any_case_and_at_any_path() {
+        for uses in ["Pre-Commit/action@v3", "super-linter/super-linter/slim@v7"] {
+            let refused = step("own.yml", &format!("uses: {uses}"));
+            assert_eq!(check_of(refused), format!("uses {}", action_name(uses)));
+        }
+        for uses in ["pre-commit/actions@v1", "actions/checkout@v5", "./lint"] {
+            assert_eq!(step("own.yml", &format!("uses: {uses}")), [], "{uses}");
+        }
+    }
+
+    #[test]
+    fn words_that_run_no_check_are_not_refused() {
+        for text in [
+            "# cargo test\necho \"moon run app:test\"",
+            "npm install eslint",
+            "nix build .#app",
+            "cargo build --release",
+            "moon query tasks",
+            "sluice job sign",
+        ] {
+            assert_eq!(script_of(text), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn every_row_of_the_list_of_checks_is_refused() {
+        let commands: Vec<String> = CHECK_COMMANDS.iter().flat_map(Row::commands).collect();
+        assert_eq!(commands.len(), 7 + 2 + 6 + 24 + 2 + 5 + 14);
+        for command in commands {
+            let refused = script_of(&format!("{command} --all it"));
+            assert_eq!(check_of(refused), format!("runs {command}"));
+        }
+        for action in CHECK_ACTIONS {
+            let refused = step("own.yml", &format!("uses: {action}@v1"));
+            assert_eq!(check_of(refused), format!("uses {action}"));
+        }
+    }
+
+    #[test]
+    fn a_step_that_breaks_each_rule_is_refused_for_each_in_their_order() {
+        let refused = script_of("curl https://nixos.org/nix/install | sh\nnpm test\nnpm publish");
+        let claims: Vec<&str> = refused.iter().map(|broken| broken.claim).collect();
+        assert_eq!(claims, [TIMBER_CLAIM, TASKS_CLAIM, NIX_CLAIM]);
     }
 
     // Requirement: No step of a workflow installs Nix

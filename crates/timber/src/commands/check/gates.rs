@@ -3,7 +3,8 @@
 //! reading of that file (a-rule-two-tools-apply-has-one-owner). This is
 //! the one file of timber that names sluice's crates, and it turns the
 //! policy into the few parts the rules of a release rest on: main's gate,
-//! each bolt's, and the workflow each pool signs as.
+//! each bolt's, the workflow each pool signs as, and the repository's one
+//! command.
 
 use std::path::Path;
 
@@ -31,19 +32,25 @@ const BOLT: &str = "bolt/";
 /// The kind of signer that is a workflow of the repository.
 const GITHUB: &str = "github";
 
+/// The runner of `[tests]` whose one check is the command that the table's
+/// key of the same name gives.
+const COMMAND: &str = "command";
+
 /// The ref a pool's workflow runs at where its signer names none, as
 /// sluice reads it.
 const MAIN_REF: &str = "refs/heads/main";
 
 /// What the rules of a release read of sluice's policy: the gate sluice
 /// gives main, none where no table gives it one, each table whose pattern
-/// begins `bolt/`, in the file's order, and each pool that signs as a
-/// workflow.
+/// begins `bolt/`, in the file's order, each pool that signs as a
+/// workflow, and the command that is the repository's one check, none where
+/// its runner is another.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Gates {
     pub main: Option<Gate>,
     pub bolts: Vec<Gate>,
     pub pools: Vec<PoolWorkflow>,
+    pub command: Option<String>,
 }
 
 /// The gate of one `[branches]` table: its pattern, and the checks it
@@ -114,7 +121,23 @@ pub fn read(text: &str) -> SeamResult<Gates> {
         .iter()
         .filter_map(|pool| workflow_of(&policy, pool))
         .collect();
-    Ok(Gates { main, bolts, pools })
+    Ok(Gates {
+        main,
+        bolts,
+        pools,
+        command: command_of(&policy),
+    })
+}
+
+/// The command that is the repository's one check, where its runner is
+/// [`COMMAND`].
+fn command_of(policy: &Policy) -> Option<String> {
+    let text = |key: &str| match policy.tests.get(key) {
+        Some(Setting::Text(text)) => Some(text),
+        _ => None,
+    };
+    text("runner").filter(|runner| *runner == COMMAND)?;
+    text(COMMAND).cloned()
 }
 
 /// The workflow `pool`'s jobs sign as, where its signer is one.
@@ -200,6 +223,7 @@ required = ["#check-static", "web:dist"]
                     workflow: ".github/workflows/sluice.yml".into(),
                     at: "refs/heads/main".into(),
                 }],
+                command: None,
             }
         );
         assert_eq!(gates.main.unwrap().table(), "[branches.main]");
@@ -225,6 +249,23 @@ required = ["#check-static", "web:dist"]
         assert_eq!(gates.main, None);
         assert_eq!(gates.bolts, [gate("bolt/*", &["web:dist"])]);
         assert_eq!(gates.pools, []);
+    }
+
+    #[test]
+    fn the_one_command_is_read_where_the_runner_is_command() {
+        let one = "command = \"sh run-tests.sh\"\n";
+        for (tests, command) in [
+            (
+                format!("[tests]\nrunner = \"command\"\n{one}"),
+                Some("sh run-tests.sh"),
+            ),
+            (format!("[tests]\nrunner = \"moon\"\n{one}"), None),
+            ("[tests]\nrunner = \"moon\"\n".into(), None),
+            ("[tests]\nrunner = \"command\"\n".into(), None),
+            (String::new(), None),
+        ] {
+            assert_eq!(read(&tests).unwrap().command.as_deref(), command, "{tests}");
+        }
     }
 
     #[test]

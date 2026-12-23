@@ -53,9 +53,11 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   # timber's own policy, `.config/timber.toml`, by `timber check`: each
   # part of it that an apply would refuse is refused before it lands, and
-  # each rule of a release that this checkout breaks. It
-  # is the one task tagged check-timber, the name by which timber's
-  # Boomdrive plugin asks a repository's gates to require it
+  # each rule of a release that this checkout breaks, with
+  # --strict-workflows those on the steps of its other workflows too, since
+  # timber's own run its tools' actions alone. It is the one task tagged
+  # check-timber, the name by which timber's Boomdrive plugin asks a
+  # repository's gates to require it
   # (a-plugin-gives-policies-that-require-its-own-checks). No gate of
   # timber's own does yet, as .config/sluice.toml says. A repository
   # runs a timber that it pins
@@ -68,7 +70,7 @@ tasks:
   # Cargo.lock locks them (--locked), in a target folder of the task's own
   # (root:targets).
   policy:
-    command: 'cargo run --quiet --locked -p timber -- check'
+    command: 'cargo run --quiet --locked -p timber -- check --strict-workflows'
     inputs:
       - '/.config/timber.toml'
       - '/.config/sluice.toml'
