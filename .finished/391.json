@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 391,
+  "branch": "bolt/timber-checks-its-types-once",
+  "head": "777a04ffa816ef5341475f6c86d56ba02b298f59",
+  "from": {
+    "agent": "chore/timbers-clippy-is-its-type-check",
+    "worktree": "chore/timbers-clippy-is-its-type-check",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timbers-clippy-is-its-type-check",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T21:38:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9f0e66694320abb29c09bc0002aecaf66e4cb255",
+    "on": "3e0dee42a3e7fb7f4cc483097614402d83a6ce38",
+    "submissions": [
+      391
+    ]
+  },
+  "result": "passed",
+  "landed_as": "23f7c54bd09be58eb2034a25eb25d4689395394a",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 2325000,
+  "span": "00-98cffbf02bfda5bb7e3c185452b3ae83-82307b4d8f77bcf6-01"
+}

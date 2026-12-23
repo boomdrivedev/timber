@@ -1,0 +1,25 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-checks-its-types-once",
+  "log": "sluice/log@1",
+  "base": "23f7c54bd09be58eb2034a25eb25d4689395394a",
+  "verified": false,
+  "window": 2,
+  "next_place": 6,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "23f7c54bd09be58eb2034a25eb25d4689395394a",
+  "made_from": "main",
+  "kept": "2026-12-23T22:17:32Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      3,
+      5
+    ]
+  }
+}
