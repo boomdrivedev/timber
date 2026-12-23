@@ -238,8 +238,8 @@ impl FakeLandingRig {
         }
     }
 
-    /// The same fake, saying it records no verdicts, as a plain branch
-    /// records none.
+    /// The same fake, saying it records no verdicts and its landing names
+    /// no judging revision, as a plain branch does.
     pub fn recording_none() -> Self {
         FakeLandingRig {
             records: false,
@@ -327,6 +327,18 @@ impl LandingRig for FakeLandingRig {
             self.fakes.landing.verdict(&at, signed(&at, recorded));
         }
         at
+    }
+
+    /// A revision landed naming the one landed before it.
+    fn judged(&self) -> Result<(Revision, Revision), &'static str> {
+        if !self.records {
+            return Err("the landing names no judging revision");
+        }
+        let (judging, at) = (self.landed(&[]), revision(&self.revisions));
+        self.fakes
+            .landing
+            .land_judged(&self.branch(), &at, &judging);
+        Ok((at, judging))
     }
 
     fn not_landed(&self) -> Revision {

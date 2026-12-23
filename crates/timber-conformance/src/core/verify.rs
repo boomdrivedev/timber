@@ -372,8 +372,20 @@ impl Policy for Watched {
     }
 }
 
+/// A version whose landing names no judging revision, so its own revision
+/// judged it: the policy is asked once, there, after the landing said it
+/// is landed (the-policy-is-read-from-a-landed-revision).
 fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
     published(world);
+    let landing = ok(
+        timber_seams::Landing::landed(&world.fakes.landing, &world.main, &world.head),
+        "the landing",
+    );
+    assert!(landing.landed, "{landing:?}");
+    assert_eq!(
+        landing.judging, None,
+        "the landing names a judging revision"
+    );
     let repo = world.repo();
     let later = repo.commit(
         &[(POLICY_FILE, &format!("{POLICY}\n# A later rule.\n"))],

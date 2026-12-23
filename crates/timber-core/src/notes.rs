@@ -23,7 +23,7 @@ use toml::{Table, Value};
 // which take in this module's own, the compiler cannot settle the
 // attribute of the same name.
 use crate::version::{derive, Derived};
-use crate::{declared, History, Landed, Tag, Versioned, LOCAL};
+use crate::{declared_judged, At, History, Landed, Tag, Versioned, LOCAL};
 
 /// What a version's notes were rendered from, as the drive store records it
 /// with each publish (a-versions-notes-are-rendered-by-the-version-rules-tool).
@@ -121,8 +121,10 @@ pub fn render(
 }
 
 /// The commits `tag`'s notes were rendered from, derived again at its
-/// landed revision under the policy there, as the publish of it derived
-/// them: what a rebuild keeps, and what status renders a channel's
+/// landed revision under the declarations its publish read, those at the
+/// judging revision its landing names, or its own where it names none
+/// (the-policy-is-read-from-a-landed-revision), as the publish of it
+/// derived them: what a rebuild keeps, and what status renders a channel's
 /// changelog from
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
 /// the-version-is-derived-from-history-after-the-landing).
@@ -133,17 +135,24 @@ pub(crate) fn noted(
     component: &ComponentName,
     tag: &Tag,
 ) -> SeamResult<Noted> {
-    let declared = declared(seams, at)?;
+    let judging = at.judging();
+    let absent = || {
+        SeamError::absent(
+            &Source::history(LOCAL),
+            format!(
+                "component {component} in the policy at {}",
+                judging.revision()
+            ),
+        )
+    };
+    let declared = declared_judged(seams, &judging)?
+        .declarations
+        .ok_or_else(absent)?;
     let found = declared
         .components
         .iter()
         .find(|c| c.name == *component)
-        .ok_or_else(|| {
-            SeamError::absent(
-                &Source::history(LOCAL),
-                format!("component {component} in the policy at {}", tag.revision),
-            )
-        })?;
+        .ok_or_else(absent)?;
     match derive(history, at, &declared.rule, found)? {
         Derived::Versioned(versioned) => Ok(noted_of(&versioned)),
         Derived::Unchanged { .. } => Err(SeamError::unreadable(

@@ -852,7 +852,9 @@ pub trait Policy {
     /// its components, each output's build task where one is named, the
     /// version rule and each component's projections;
     /// [`Declarations::one_component`] where it declares no component
-    /// (a-version-belongs-to-a-declared-component). The core and the
+    /// (a-version-belongs-to-a-declared-component), naming in `lacks` the
+    /// policy file a revision that holds none lacks, as the profile names
+    /// it, and none for a revision that holds one. The core and the
     /// build take them from this answer, and only the policy profile
     /// reads them
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
