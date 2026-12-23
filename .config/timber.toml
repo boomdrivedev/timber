@@ -60,10 +60,10 @@ projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar
 # both. Its tags are site-v<version>.
 [[component]]
 name = "site"
-outputs = ["site.tar.gz"]
+outputs = ["timber-site.tar.gz"]
 paths = ["site/**", ".moon/**", ".prototools"]
 prefix = "site-v"
-projections = { "site.tar.gz" = "file" }
+projections = { "timber-site.tar.gz" = "file" }
 
 # The family's bump, which each component's policy names: a feature bumps
 # the minor version, and a breaking change bumps the minor and never the
@@ -92,7 +92,7 @@ task = "cli:dist-aarch64-darwin"
 # The site's archive, which main's gate builds on the pool's linux-x64 as
 # the archives are, so the publish takes its cache entry: timber's policy
 # names no component setup a publish could build it under.
-[build.outputs."site.tar.gz"]
+[build.outputs."timber-site.tar.gz"]
 task = "site:release"
 
 # timber's Actions pool: the workflow identity of
@@ -158,10 +158,8 @@ require = [
 # decision 1). stable stays as timber gives it, bound to beta and moved by
 # a person's promotion, until a later change gives it its policy
 # (`beta-takes-each-landing-and-stable-waits-where-others-take-it`).
-# The credential TIMBER_RELEASES is the job's own token, which timber.yml
-# sets as the job's variable of that name, read through SecretSpec from
-# the job's variables, the store `env://`
-# (`timber-gets-each-credential-through-secretspec`).
+# The credential TIMBER_RELEASES is the job's own token, the last line of
+# the input credentials that timber.yml gives timber's action.
 [installations.timber.github]
 channel = "beta"
 runs = { ci = "github-actions" }
@@ -178,9 +176,8 @@ target.github_release = { credential = "TIMBER_RELEASES", assets = [
 # wrangler.jsonc names the Worker and its custom domain
 # (boomdrives-own-sites-deploy-to-cloudflare-workers-through-timber@239a34727949).
 # The credential CLOUDFLARE_SITES is a token that deploys Workers in that
-# account alone, which SecretSpec reads from this installation's own
-# store, the vault that the job's SECRETSPEC_PROVIDER names
-# (`timber-gets-each-credential-through-secretspec`).
+# account alone, the operator's, a line of the TIMBER_CREDENTIALS that
+# the job reads for this installation.
 [installations.site.live]
 channel = "beta"
 runs = { ci = "github-actions" }
@@ -188,4 +185,5 @@ setup = "proto"
 
 [installations.site.live.target.cloudflare_workers]
 folder = "site"
+archive = "timber-site.tar.gz"
 credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }

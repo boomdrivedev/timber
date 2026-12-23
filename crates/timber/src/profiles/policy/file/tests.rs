@@ -2725,7 +2725,7 @@ fn timbers_own_policy_reads() {
     assert_eq!(timber.prefix, "v");
     assert_eq!(
         site.outputs,
-        [OutputName::new("site.tar.gz")],
+        [OutputName::new("timber-site.tar.gz")],
         "the site's outputs"
     );
     assert_eq!(site.prefix, "site-v");
@@ -2733,7 +2733,7 @@ fn timbers_own_policy_reads() {
         (timber, archives[0], "cli:dist-x86_64-linux"),
         (timber, archives[1], "cli:dist-aarch64-linux"),
         (timber, archives[2], "cli:dist-aarch64-darwin"),
-        (site, "site.tar.gz", "site:release"),
+        (site, "timber-site.tar.gz", "site:release"),
     ] {
         let output = OutputName::new(archive);
         assert_eq!(
@@ -2760,6 +2760,7 @@ fn timbers_own_policy_reads() {
             "cloudflare_workers",
             serde_json::json!({
                 "folder": "site",
+                "archive": "timber-site.tar.gz",
                 "credentials": { "CLOUDFLARE_API_TOKEN": "CLOUDFLARE_SITES" },
             }),
         )),

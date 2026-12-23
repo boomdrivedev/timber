@@ -111,7 +111,7 @@ edit .config/timber.toml '{ sub(/task = "site:release"/, "task = \"site:build\""
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the output and both tasks: $out" \
-  says "$out" 'release: [build.outputs."site.tar.gz"] names site:build, where site:release makes it'
+  says "$out" 'release: [build.outputs."timber-site.tar.gz"] names site:build, where site:release makes it'
 
 named="An input outside the component"
 fresh
@@ -173,7 +173,7 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not bolt/*, cli:dist-x86_64-linux and linux-x64: $out" \
   says "$out" "release: bolt/*: runs cli:dist-x86_64-linux on macos-arm64, where it runs on linux-x64"
 
-# The run job's push step, from its uses line to the line after its
+# The checks job's push step, from its uses line to the line after its
 # checkout, as the tree's sluice.yml writes it.
 push_step='/^      - uses: boomdrivedev\/timber-action\/push@/'
 
@@ -191,7 +191,7 @@ edit .github/workflows/sluice.yml '$0 !~ /^          checkout: \$\{\{ steps\.slu
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the push and checkout: $out" \
-  says "$out" 'release: sluice.yml: the run job'"'"'s push names no checkout, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
+  says "$out" 'release: sluice.yml: the checks job'"'"'s push names no checkout, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
 
 named="A checkout that is not the sluice step's"
 fresh
@@ -199,7 +199,7 @@ edit .github/workflows/sluice.yml '{ sub(/^          checkout: \$\{\{ steps\.slu
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not both checkouts: $out" \
-  says "$out" 'release: sluice.yml: the run job'"'"'s push takes the checkout ${{ github.workspace }}, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
+  says "$out" 'release: sluice.yml: the checks job'"'"'s push takes the checkout ${{ github.workspace }}, where it takes the sluice step'"'"'s ${{ steps.sluice.outputs.checkout }}'
 
 named="No push"
 fresh
@@ -211,7 +211,7 @@ edit .github/workflows/sluice.yml "
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the push: $out" \
-  says "$out" "release: sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+  says "$out" "release: sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
 
 named="A push that runs timber by hand"
 fresh
@@ -230,7 +230,7 @@ edit .github/workflows/sluice.yml "
 check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the push: $out" \
-  says "$out" "release: sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+  says "$out" "release: sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
 
 named="Another workflow as the verdicts' signer"
 fresh
@@ -337,22 +337,6 @@ check
 expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the drive: $out" \
   says "$out" "release: timber.yml: gives boomdrivedev/timber-action no drive"
-
-named="A job that names no store"
-fresh
-edit .github/workflows/timber.yml '$0 !~ /^      SECRETSPEC_PROVIDER: / { print }'
-check
-expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not SECRETSPEC_PROVIDER: $out" \
-  says "$out" 'release: timber.yml: sets no SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }} in its job, by which an apply reads its credentials'
-
-named="A credential given to the step"
-fresh
-edit .github/workflows/timber.yml '{ print } /^          drive: / { print "          credentials: ${{ secrets.CLOUDFLARE_SITES }}" }'
-check
-expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not the input credentials: $out" \
-  says "$out" "release: timber.yml: gives boomdrivedev/timber-action credentials, where an apply reads each from its installation's store"
 
 named="Another credential's name"
 fresh

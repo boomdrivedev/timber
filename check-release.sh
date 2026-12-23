@@ -26,7 +26,7 @@
 #   `each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
 #   and main requires nix:build on macos-arm64, which the pool has no
 #   runner for, so deneb builds the flake;
-# - the pool's run job pushes each build's cache entry as the
+# - the pool's checks job pushes each build's cache entry as the
 #   repository's own step, by `boomdrivedev/timber-action/push` at any
 #   ref, whose input `checkout` is the output `checkout` of the job's step
 #   of `boomdrivedev/sluice-action`, so it runs `timber push --left` in
@@ -50,10 +50,7 @@
 #   released tag or at a commit by its full hash, the form a stuck
 #   release's fix build takes
 #   (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
-#   The job sets the store of the dispatch's installation, the token that
-#   opens it and TIMBER_RELEASES as the job's own token, and gives the
-#   step no credential
-#   (`timber-gets-each-credential-through-secretspec`). No step runs curl, sha256sum or tar, or installs Nix
+#   No step runs curl, sha256sum or tar, or installs Nix
 #   (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@0d6f717edaec`),
 #   and each other step is refused by its name; which timber the action
 #   runs, and how, the check reads nothing of;
@@ -157,7 +154,7 @@ fi
 outputs='timber timber-x86_64-linux.tar.gz cli:dist-x86_64-linux linux-x64
 timber timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64
 timber timber-aarch64-darwin.tar.gz cli:dist-aarch64-darwin pool-macos-arm64
-site site.tar.gz site:release linux-x64'
+site timber-site.tar.gz site:release linux-x64'
 
 # The components: timber, prefix v, and its site, prefix site-v
 # (a-site-is-a-component-that-timber-publishes-and-applies).
@@ -351,27 +348,27 @@ steps() {
   '
 }
 
-# The pool's run job: after sluice's action, the repository's own step
+# The pool's checks job: after sluice's action, the repository's own step
 # pushes each build's cache entry by timber's action, from the checkout
 # sluice's action names, the one the checks ran in.
-run=$(steps "$(job "$pool" run)")
-sluice_step=$(printf '%s\n' "$run" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
+checks=$(steps "$(job "$pool" checks)")
+sluice_step=$(printf '%s\n' "$checks" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
 sluice_id=$(printf '%s\n' "$sluice_step" | awk -F '\t' '{ print $3 }')
-push=$(printf '%s\n' "$run" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
+push=$(printf '%s\n' "$checks" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
 checkout=$(printf '%s\n' "$push" | awk -F '\t' '{ print $4 }')
 if [ -z "$sluice_step" ]; then
-  fail "sluice.yml: the run job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
+  fail "sluice.yml: the checks job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
 elif [ -z "$sluice_id" ]; then
-  fail "sluice.yml: the run job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
+  fail "sluice.yml: the checks job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
 fi
 want="\${{ steps.${sluice_id:-<the sluice step>}.outputs.checkout }}"
 if [ -z "$push" ]; then
-  fail "sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+  fail "sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
 elif [ -z "$checkout" ]; then
-  fail "sluice.yml: the run job's push names no checkout, where it takes the sluice step's $want"
+  fail "sluice.yml: the checks job's push names no checkout, where it takes the sluice step's $want"
 elif [ -n "$sluice_id" ] &&
   [ "$(printf '%s' "$checkout" | tr -d ' ')" != "$(printf '%s' "$want" | tr -d ' ')" ]; then
-  fail "sluice.yml: the run job's push takes the checkout $checkout, where it takes the sluice step's $want"
+  fail "sluice.yml: the checks job's push takes the checkout $checkout, where it takes the sluice step's $want"
 fi
 
 # timber.yml: its one job, timber, on a push of main and the cloud's
@@ -413,19 +410,6 @@ if [ -f "$workflow" ]; then
         fail "timber.yml: gives boomdrivedev/timber-action no registry"
       [ -n "$(printf '%s\n' "$action" | awk -F '\t' '{ print $6 }')" ] ||
         fail "timber.yml: gives boomdrivedev/timber-action no drive"
-    fi
-    # The job's variables: the store of the dispatch's installation, the
-    # token that opens it and the GitHub release's credential, the job's
-    # own token; and no input of the step's holds a credential.
-    for line in \
-      'SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}' \
-      'OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}' \
-      'TIMBER_RELEASES: ${{ github.token }}'; do
-      printf '%s\n' "$job" | sed -n '/^    env:$/,/^    [a-z]/p' | grep -Fqx "      $line" ||
-        fail "timber.yml: sets no $line in its job, by which an apply reads its credentials"
-    done
-    if printf '%s\n' "$job" | grep -q '^          credentials:'; then
-      fail "timber.yml: gives boomdrivedev/timber-action credentials, where an apply reads each from its installation's store"
     fi
     # No line, comments aside, installs by hand: timber's action installs
     # timber and checks its digest, and the job installs no Nix.

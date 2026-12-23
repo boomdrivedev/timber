@@ -39,6 +39,7 @@ mod cargo_served;
 mod ci_job;
 mod clan_push;
 mod cli;
+mod cloudflare_workers_script;
 mod credentials;
 mod follow;
 mod handed;

@@ -115,12 +115,17 @@ never refused, once its last try ends, and nothing SHALL be signed (58,
 ### Requirement: A signature whose service is unreached or busy is made again
 
 Where the certificate authority, the log or the timestamp authority
-cannot be reached, does not answer within five seconds, or answers 429,
-502, 503 or 504, sign SHALL make the whole signature again, a key, a
-certificate and an entry of its own, with the one ID token, on the
-family's backoff: five tries at most, the waits from one second, twice
-as long after each, thirty seconds in all. Any other answer of a service
-SHALL NOT be tried again.
+cannot be reached within five seconds, does not answer within thirty, or
+answers 429, 502, 503 or 504, sign SHALL make the whole signature again,
+a key, a certificate and an entry of its own, with the one ID token, on
+the family's backoff: five tries at most, the waits from one second,
+twice as long after each, thirty seconds in all. Any other answer of a
+service SHALL NOT be tried again.
+
+#### Scenario: A log slow to answer
+
+- **WHEN** the bound instance's log takes six seconds to answer the upload, and the profile signs a claim
+- **THEN** the claim is signed in one try, and the log was asked once
 
 #### Scenario: A busy log
 

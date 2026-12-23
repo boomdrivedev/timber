@@ -64,6 +64,21 @@ fn answer(args: &[String]) -> Ran {
             Ok(object) => Ran::exited(0, format!("{}\n", object.id()), ""),
             Err(_) => Ran::exited(1, "", ""),
         },
+        ["rev-parse", "HEAD"] => {
+            let head = repo.revparse_single("HEAD").expect("the checkout's head");
+            Ran::exited(0, format!("{}\n", head.id()), "")
+        }
+        ["status", "--porcelain", "--untracked-files=no"] => {
+            let mut tracked = git2::StatusOptions::new();
+            tracked.include_untracked(false).include_ignored(false);
+            let changed: String = repo
+                .statuses(Some(&mut tracked))
+                .expect("the checkout's status")
+                .iter()
+                .filter_map(|entry| Some(format!(" M {}\n", entry.path().ok()?)))
+                .collect();
+            Ran::exited(0, changed, "")
+        }
         ["rev-parse", "--git-common-dir"]
         | ["rev-parse", "--path-format=absolute", "--git-common-dir"] => {
             let common = repo.commondir().display().to_string();
