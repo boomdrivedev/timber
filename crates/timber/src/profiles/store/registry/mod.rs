@@ -101,7 +101,7 @@ use timber_seams::{
 use ureq::http::{Method, StatusCode};
 
 use super::oci::{
-    self, Descriptor, Referrers, EMPTY_JSON, ENVELOPE, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
+    self, Descriptor, Naming, Referrers, EMPTY_JSON, ENVELOPE, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
 };
 use client::{encoded, Answered, Client};
 
@@ -1291,7 +1291,8 @@ impl Registry {
     /// held the same way, each blob mounted from the repository the
     /// manifest was found in, then the manifest put by its digest in its
     /// own bytes, since a registry takes a manifest only where what it
-    /// names is held, and then its attestations carried from there
+    /// holds is there, and then its attestations carried from there. The
+    /// previous index it names stays where it is
     /// (an-attestation-is-kept-only-beside-its-digest,
     /// bytes-are-written-only-under-their-own-digest).
     fn hold(&self, repository: &str, digest: &Digest) -> SeamResult<()> {
@@ -1308,11 +1309,11 @@ impl Registry {
                 Some(words),
             )
         };
-        for (manifest, named) in oci::named(&bytes).map_err(unreadable)? {
-            if manifest {
-                self.hold(repository, &named)?;
-            } else {
-                self.mount(repository, &named, &from)?;
+        for (naming, named) in oci::named(&bytes).map_err(unreadable)? {
+            match naming {
+                Naming::Manifest => self.hold(repository, &named)?,
+                Naming::Blob => self.mount(repository, &named, &from)?,
+                Naming::Previous => {}
             }
         }
         let media_type = typed.media_type.unwrap_or_else(|| IMAGE_MANIFEST.into());

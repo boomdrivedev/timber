@@ -57,6 +57,7 @@ macro_rules! text {
 pub mod artifact;
 pub mod bind;
 pub mod build;
+pub mod cause;
 pub mod claim;
 pub mod credential;
 pub mod declarations;
@@ -75,6 +76,7 @@ pub mod target;
 pub use artifact::*;
 pub use bind::*;
 pub use build::*;
+pub use cause::{Bump, Mark, Takes};
 pub use claim::*;
 pub use credential::*;
 pub use declarations::*;
