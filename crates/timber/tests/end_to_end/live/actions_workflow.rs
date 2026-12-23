@@ -26,10 +26,10 @@
 //! resolves that name before a runner takes the job, and did not where
 //! the job reached none and GitHub's words name the key. The test passes
 //! with either answer, and fails where GitHub gives neither within its
-//! waits. The repository sets no `TIMBER_DRIVE` and no
-//! `TIMBER_CREDENTIALS`, so the action's step has no drive on the push
-//! and no credential on either run, and its outcome is not what the test
-//! reads.
+//! waits. The repository sets no `TIMBER_DRIVE` and its set of secrets no
+//! `SECRETSPEC_PROVIDER`, so the action's step has no drive on the push
+//! and no store of credentials on either run, and its outcome is not what
+//! the test reads.
 //!
 //! Whatever the run answered, it pushes a commit that removes the two
 //! files, and removes the set of secrets `timber-proof` where the dispatch
