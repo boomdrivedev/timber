@@ -54,9 +54,10 @@ tasks:
   # timber's own policy, `.config/timber.toml`, by `timber check`: each
   # part of it that an apply would refuse is refused before it lands, and
   # each rule of a release that this checkout breaks. It
-  # is the one task tagged check-timber, which every gate requires by that
-  # name, as timber's Boomdrive plugin asks of a repository
-  # (a-plugin-gives-policies-that-require-its-own-checks). A repository
+  # is the one task tagged check-timber, the name by which timber's
+  # Boomdrive plugin asks a repository's gates to require it
+  # (a-plugin-gives-policies-that-require-its-own-checks). No gate of
+  # timber's own does yet, as .config/sluice.toml says. A repository
   # runs a timber that it pins
   # (a-plugins-check-is-a-program-that-its-project-pins-and-runs); here the
   # tree is the pin, since timber's own policy may use a key that this
