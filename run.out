@@ -1,0 +1,754 @@
+_bound_store_as_before ... ok
+                  core:test | test version::a_change_undone_since_the_newest_tag_takes_no_version ... ok
+                  core:test | test verify::several_components_and_none_named_is_refused_naming_them ... ok
+                  core:test | test verify::notes_whose_bytes_are_not_text_are_unreadable_naming_the_digest ... ok
+                  core:test | test version::a_landing_after_a_release_that_leaves_the_paths_takes_no_version ... ok
+                  core:test | test version::a_breaking_change_bumps_the_minor_version_while_the_major_is_0 ... ok
+                  core:test | test version::a_landing_that_changes_the_paths_after_a_prerelease_takes_the_next_name ... ok
+                  core:test | test version::a_landing_that_leaves_the_paths_as_the_newest_prerelease_holds_them_takes_no_version ... ok
+                  core:test | test version::a_feature_bumps_the_minor_version_and_a_fix_the_patch_while_the_major_is_0 ... ok
+                  core:test | test version::a_release_keeps_the_commits_since_the_last_release_touching_its_paths ... ok
+                  core:test | test version::a_tag_another_publisher_claimed_is_the_last_release ... ok
+                  core:test | test version::the_version_is_the_rule_over_the_history_and_the_same_for_the_same ... ok
+                  core:test | 
+                  core:test | test result: ok. 439 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.47s
+      conformance:typecheck | Blocking waiting for file lock on package cache
+      conformance:typecheck |     Blocking waiting for file lock on package cache
+      conformance:typecheck |     Blocking waiting for file lock on package cache
+      conformance:typecheck |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.19s
+                  core:lint | Blocking waiting for file lock on package cache
+                  core:lint |     Blocking waiting for file lock on package cache
+                  core:lint |     Blocking waiting for file lock on package cache
+                  core:lint |     Blocking waiting for file lock on package cache
+                  core:lint |     Blocking waiting for file lock on build directory
+                  core:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.78s
+                  core:test | Blocking waiting for file lock on package cache
+                  core:test |     Blocking waiting for file lock on package cache
+                  core:test |     Blocking waiting for file lock on package cache
+                  core:test |    Compiling timber-verify v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/crates/timber-verify)
+                  core:test |    Compiling timber-core v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/crates/timber-core)
+                  core:test |     Finished `test` profile [unoptimized + debuginfo] target(s) in 9.37s
+                  core:test |      Running unittests src/lib.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/target/debug/deps/timber_core-c0d1c9fcc3690a8b)
+                  core:test |      Running tests/core/main.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/target/debug/deps/core-dbbdaf08a74bdf9d)
+▮▮▮▮ core:test (cached, 1ms, 3147a681)
+▮▮▮▮ core:typecheck (cached, 7c55103e)
+▮▮▮▮ fakes:lint (cached, bd6945d5)
+                 fakes:test | running 10 tests
+                 fakes:test | test drive_store::tests::a_drive_store_never_read_from_its_source_answers_its_policies_unreadable ... ok
+                 fakes:test | test build::tests::restore_answers_what_a_test_scripted ... ok
+                 fakes:test | test drive_store::tests::a_kind_of_record_scripted_unreadable_holds_none_of_it_and_another_kind_goes_through ... ok
+                 fakes:test | test build::tests::restore_of_an_output_not_scripted_is_absent ... ok
+                 fakes:test | test drive_store::tests::a_record_faulted_once_is_held_when_given_again ... ok
+                 fakes:test | test policy::tests::the_digests_set_for_a_revision_are_answered_as_set ... ok
+                 fakes:test | test policy::tests::the_first_policy_set_is_answered ... ok
+                 fakes:test | test drive_store::tests::a_signed_policy_is_kept_once_by_its_envelopes_digest ... ok
+                 fakes:test | test drive_store::tests::another_hosts_claim_before_the_second_append_refuses_it_naming_that_claim_and_it ... ok
+                 fakes:test | test drive_store::tests::signed_policies_are_answered_as_last_read_and_a_record_scripted_refused_holds_none ... ok
+                 fakes:test | 
+                 fakes:test | test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+             core:typecheck | Blocking waiting for file lock on package cache
+             core:typecheck |     Blocking waiting for file lock on package cache
+             core:typecheck |     Blocking waiting for file lock on package cache
+             core:typecheck |     Blocking waiting for file lock on package cache
+             core:typecheck |     Blocking waiting for file lock on build directory
+             core:typecheck |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.41s
+                 fakes:lint | Blocking waiting for file lock on package cache
+                 fakes:lint |     Blocking waiting for file lock on package cache
+                 fakes:lint |     Blocking waiting for file lock on package cache
+                 fakes:lint |     Blocking waiting for file lock on package cache
+                 fakes:lint |     Blocking waiting for file lock on build directory
+                 fakes:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.64s
+                 fakes:test | Blocking waiting for file lock on package cache
+                 fakes:test |     Blocking waiting for file lock on package cache
+                 fakes:test |     Blocking waiting for file lock on build directory
+                 fakes:test |     Finished `test` profile [unoptimized + debuginfo] target(s) in 30.03s
+                 fakes:test |      Running unittests src/lib.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/target/debug/deps/timber_fakes-ee93b72c09cbf0c0)
+            fakes:typecheck | Blocking waiting for file lock on package cache
+            fakes:typecheck |     Blocking waiting for file lock on package cache
+            fakes:typecheck |     Blocking waiting for file lock on package cache
+            fakes:typecheck |     Blocking waiting for file lock on package cache
+            fakes:typecheck |     Blocking waiting for file lock on build directory
+            fakes:typecheck |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.33s
+▮▮▮▮ fakes:test (cached, f2e6f8e3)
+▮▮▮▮ fakes:typecheck (cached, 5a6bbde6)
+         root:changes-cases | changes-cases: every case holds
+▮▮▮▮ root:changes-cases (cached, 07cfca7a)
+               root:changes | changes: 0 open, each valid under openspec validate --strict and archiving to specs that are
+▮▮▮▮ root:changes (cached, d5cc7728)
+▮▮▮▮ root:compile-server (9ea55e9f)
+▮▮▮▮ root:commits (f6106b52)
+▮▮▮▮ conformance:coverage (4df7208b)
+        root:compile-server | check-compile-server: rustc reaches the host's compile server in a run sluice started
+▮▮▮▮ root:compile-server (124ms, 9ea55e9f)
+  root:compile-server-cases | check-compile-server-cases: all 9 cases hold
+▮▮▮▮ root:compile-server-cases (cached, 7cb2ce46)
+               root:commits | no errors in 32 commits
+                root:format | traversed 2496 files
+                root:format | emitted 607 files for processing
+                root:format | formatted 607 files (0 changed) in 1.334s
+▮▮▮▮ root:commits (91ms, f6106b52)
+▮▮▮▮ root:hooks (080d3c87)
+▮▮▮▮ root:format (cached, 4ms, 71eb69ab)
+▮▮▮▮ cli:policy (a8b560f7)
+                 root:hooks | check-hooks: a take outside the shell passes the hooks, and convco refuses what it refuses
+▮▮▮▮ root:hooks (1s 300ms, 080d3c87)
+                   cli:lint | Blocking waiting for file lock on package cache
+                   cli:lint |     Blocking waiting for file lock on package cache
+                   cli:lint |     Blocking waiting for file lock on package cache
+                   cli:lint |     Blocking waiting for file lock on package cache
+                   cli:lint |     Blocking waiting for file lock on build directory
+                   cli:lint |    Compiling timber v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/crates/timber)
+                   cli:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.52s
+▮▮▮▮ cli:lint (cached, e4c0a8dc)
+▮▮▮▮ cli:schema-generated (997c641d)
+               site:install | bun install v1.4.4 (38afee6c8)
+               site:install | 
+               site:install | + playwright@1.61.1
+               site:install | + wrangler@4.169.1
+               site:install | + @agentplot/site-theme@github:boomdrivedev/site-theme#3d73b03
+               site:install | + @astrojs/starlight@0.42.6
+               site:install | + astro@7.3.8
+               site:install | + sharp@0.35.5
+               site:install | + starlight-links-validator@0.27.0
+               site:install | 
+               site:install | 363 packages installed [1.87s]
+▮▮▮▮ site:install (1s 975ms, 342bafce)
+         root:targets-cases | check-targets-cases: 12 cases hold
+▮▮▮▮ root:targets-cases (cached, 85b1d61d)
+            root:lint-biome | biome.json:36:13 deserialize  DEPRECATED  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+            root:lint-biome | 
+            root:lint-biome |   i The use of the recommended field has been deprecated, and will removed in the next major version of Biome. Use preset instead.
+            root:lint-biome |   
+            root:lint-biome |     34 │     }
+            root:lint-biome |     35 │   },
+            root:lint-biome |   > 36 │   "linter": {
+            root:lint-biome |        │             ^
+            root:lint-biome |   > 37 │     "rules": {
+            root:lint-biome |   > 38 │       "recommended": true
+            root:lint-biome |   > 39 │     }
+            root:lint-biome |   > 40 │   }
+            root:lint-biome |        │   ^
+            root:lint-biome |     41 │ }
+            root:lint-biome |     42 │ 
+            root:lint-biome |   
+            root:lint-biome |   i Migrate the configuration with the proper command
+            root:lint-biome |   
+            root:lint-biome |   $ biome migrate
+       root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore = 0.0.0'
+       root:lint-cargo-deny |  ├ livestore v0.0.0
+       root:lint-cargo-deny |    ├── timber v0.0.0
+       root:lint-cargo-deny |    └── weir-resident v0.0.0
+       root:lint-cargo-deny |        └── timber v0.0.0 (*)
+       root:lint-cargo-deny | 
+       root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-core = 0.0.0'
+       root:lint-cargo-deny |  ├ livestore-core v0.0.0
+       root:lint-cargo-deny |    ├── livestore v0.0.0
+       root:lint-cargo-deny |    │   ├── timber v0.0.0
+       root:lint-cargo-deny |    │   └── weir-resident v0.0.0
+       root:lint-cargo-deny |    │       └── timber v0.0.0 (*)
+       root:lint-cargo-deny |    ├── livestore-schema v0.0.0
+       root:lint-cargo-deny |    │   ├── livestore v0.0.0 (*)
+       root:lint-cargo-deny |    │   ├── livestore-sqlite v0.0.0
+       root:lint-cargo-deny |    │   │   ├── livestore v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   ├── livestore-sync v0.0.0
+       root:lint-cargo-deny |    │   │   │   ├── livestore v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   │   ├── livestore-sync-cf v0.0.0
+       root:lint-cargo-deny |    │   │   │   │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   │   ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    │   ├── livestore-sync v0.0.0 (*)
+       root:lint-cargo-deny |    │   ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    │   ├── timber-verify v0.0.0
+       root:lint-cargo-deny |    │   │   ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   └── timber-core v0.0.0
+       root:lint-cargo-deny |    │   │       ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    │   │       └── timber-conformance v0.0.0
+       root:lint-cargo-deny |    │   │           └── (dev) timber v0.0.0 (*)
+       root:lint-cargo-deny |    │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    ├── livestore-sqlite v0.0.0 (*)
+       root:lint-cargo-deny |    ├── livestore-sync v0.0.0 (*)
+       root:lint-cargo-deny |    ├── livestore-sync-cf v0.0.0 (*)
+       root:lint-cargo-deny |    └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny | 
+       root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-macros = 0.0.0'
+       root:lint-cargo-deny |  ├ livestore-macros v0.0.0
+       root:lint-cargo-deny |    └── livestore-schema v0.0.0
+       root:lint-cargo-deny |        ├── livestore v0.0.0
+       root:lint-cargo-deny |        │   ├── timber v0.0.0
+       root:lint-cargo-deny |        │   └── weir-resident v0.0.0
+       root:lint-cargo-deny |        │       └── timber v0.0.0 (*)
+       root:lint-cargo-deny |        ├── livestore-sqlite v0.0.0
+       root:lint-cargo-deny |        │   ├── livestore v0.0.0 (*)
+       root:lint-cargo-deny |        │   ├── livestore-sync v0.0.0
+       root:lint-cargo-deny |        │   │   ├── livestore v0.0.0 (*)
+       root:lint-cargo-deny |        │   │   ├── livestore-sync-cf v0.0.0
+       root:lint-cargo-deny |        │   │   │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |        │   │   ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |        │   │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |        │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |        ├── livestore-sync v0.0.0 (*)
+       root:lint-cargo-deny |        ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |        ├── timber-verify v0.0.0
+       root:lint-cargo-deny |        │   ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |        │   └── timber-core v0.0.0
+       root:lint-cargo-deny |        │       ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |        │       └── timber-conformance v0.0.0
+       root:lint-cargo-deny |        │           └── (dev) timber v0.0.0 (*)
+       root:lint-cargo-deny |        └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny | 
+       root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-schema = 0.0.0'
+       root:lint-cargo-deny |  ├ livestore-schema v0.0.0
+       root:lint-cargo-deny |    ├── livestore v0.0.0
+       root:lint-cargo-deny |    │   ├── timber v0.0.0
+       root:lint-cargo-deny |    │   └── weir-resident v0.0.0
+       root:lint-cargo-deny |    │       └── timber v0.0.0 (*)
+       root:lint-cargo-deny |    ├── livestore-sqlite v0.0.0
+       root:lint-cargo-deny |    │   ├── livestore v0.0.0 (*)
+       root:lint-cargo-deny |    │   ├── livestore-sync v0.0.0
+       root:lint-cargo-deny |    │   │   ├── livestore v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   ├── livestore-sync-cf v0.0.0
+       root:lint-cargo-deny |    │   │   │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    │   │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    ├── livestore-sync v0.0.0 (*)
+       root:lint-cargo-deny |    ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    ├── timber-verify v0.0.0
+       root:lint-cargo-deny |    │   ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    │   └── timber-core v0.0.0
+       root:lint-cargo-deny |    │       ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    │       └── timber-conformance v0.0.0
+       root:lint-cargo-deny |    │           └── (dev) timber v0.0.0 (*)
+       root:lint-cargo-deny |    └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny | 
+       root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sqlite = 0.0.0'
+       root:lint-cargo-deny |  ├ livestore-sqlite v0.0.0
+       root:lint-cargo-deny |    ├── livestore v0.0.0
+       root:lint-cargo-deny |    │   ├── timber v0.0.0
+       root:lint-cargo-deny |    │   └── weir-resident v0.0.0
+       root:lint-cargo-deny |    │       └── timber v0.0.0 (*)
+       root:lint-cargo-deny |    ├── livestore-sync v0.0.0
+       root:lint-cargo-deny |    │   ├── livestore v0.0.0 (*)
+       root:lint-cargo-deny |    │   ├── livestore-sync-cf v0.0.0
+       root:lint-cargo-deny |    │   │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    │   ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny | 
+       root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sync = 0.0.0'
+       root:lint-cargo-deny |  ├ livestore-sync v0.0.0
+       root:lint-cargo-deny |    ├── livestore v0.0.0
+       root:lint-cargo-deny |    │   ├── timber v0.0.0
+       root:lint-cargo-deny |    │   └── weir-resident v0.0.0
+       root:lint-cargo-deny |    │       └── timber v0.0.0 (*)
+       root:lint-cargo-deny |    ├── livestore-sync-cf v0.0.0
+       root:lint-cargo-deny |    │   └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny |    ├── timber v0.0.0 (*)
+       root:lint-cargo-deny |    └── weir-resident v0.0.0 (*)
+       root:lint-cargo-deny | 
+       root:lint-cargo-deny | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sync-cf = 0.0.0'
+       root:lint-cargo-deny |  ├ livestore-sync-cf v0.0.0
+       root:lint-cargo-deny |    └── weir-resident v0.0.0
+       root:lint-cargo-deny |        └── timber v0.0.0
+            root:lint-biome | Checked 35 files in 51ms. No fixes applied.
+            root:lint-biome | Found 1 info.
+▮▮▮▮ root:lint-biome (cached, 07c611d1)
+       root:lint-cargo-deny | licenses ok
+▮▮▮▮ root:lint-cargo-deny (cached, 5a866762)
+ root:lint-cargo-deny-cases | check-licenses-cases: every case holds (8 cases)
+▮▮▮▮ root:lint-cargo-deny-cases (cached, eedfc122)
+▮▮▮▮ root:lint-shellcheck (cached, 62d58fff)
+           root:marketplace | Validating marketplace manifest: /private/tmp/sluice-501/8eb6b12d76/19127087a3/timber-validate.mkJqM9/copy/.claude-plugin/marketplace.json
+           root:marketplace | 
+           root:marketplace | ✔ Validation passed
+▮▮▮▮ root:marketplace (cached, 0d794808)
+               root:release | release: the workflows, timber and its site, their archives, the gates, the signers, timber.yml and the GitHub release are wired as the releases spec has them
+▮▮▮▮ root:release (cached, 3e3a8684)
+         root:release-cases | release-cases: every case holds
+▮▮▮▮ root:release-cases (cached, f7fc79c4)
+                 root:specs | ✓ spec/actions-workflow
+                 root:specs | ✓ spec/adapter-definitions
+                 root:specs | ✓ spec/alchemy-adapter
+                 root:specs | ✓ spec/attestation-verification
+                 root:specs | ✓ spec/boomdrive-plugin
+                 root:specs | ✓ spec/branch-landing
+                 root:specs | ✓ spec/cache-entries
+                 root:specs | ✓ spec/cache-keeping
+                 root:specs | ✓ spec/cache-push
+                 root:specs | ✓ spec/cargo-projection
+                 root:specs | ✓ spec/channel-movement
+                 root:specs | ✓ spec/channel-status
+                 root:specs | ✓ spec/ci-job-sync
+                 root:specs | ✓ spec/clan-push-target
+                 root:specs | ✓ spec/claude-code-plugin
+                 root:specs | ✓ spec/clause-coverage
+                 root:specs | ✓ spec/cloudflare-workers-adapter
+                 root:specs | ✓ spec/command-line
+                 root:specs | ✓ spec/component-versions
+                 root:specs | ✓ spec/conformance-suite
+                 root:specs | ✓ spec/consumer-layouts
+                 root:specs | ✓ spec/counted-policy
+                 root:specs | ✓ spec/dash0-target
+                 root:specs | ✓ spec/drive-store
+                 root:specs | ✓ spec/export-verification
+                 root:specs | ✓ spec/file-projection
+                 root:specs | ✓ spec/github-release-target
+                 root:specs | ✓ spec/herdr-plugin
+                 root:specs | ✓ spec/host-bindings
+                 root:specs | ✓ spec/host-bindings-module
+                 root:specs | ✓ spec/host-key-signer
+                 root:specs | ✓ spec/host-record
+                 root:specs | ✓ spec/image-projection
+                 root:specs | ✓ spec/installation-apply
+                 root:specs | ✓ spec/installation-credentials
+                 root:specs | ✓ spec/installation-reports
+                 root:specs | ✓ spec/installation-status
+                 root:specs | ✓ spec/key-service-signer
+                 root:specs | ✓ spec/landed-policy
+                 root:specs | ✓ spec/layout-store
+                 root:specs | ✓ spec/moon-build
+                 root:specs | ✓ spec/moon-cache-projection
+                 root:specs | ✓ spec/move-checks
+                 root:specs | ✓ spec/name-repair
+                 root:specs | ✓ spec/nix-cache-target
+                 root:specs | ✓ spec/npm-projection
+                 root:specs | ✓ spec/passkey-signer
+                 root:specs | ✓ spec/policy-check
+                 root:specs | ✓ spec/policy-file
+                 root:specs | ✓ spec/policy-moves
+                 root:specs | ✓ spec/promotion
+                 root:specs | ✓ spec/publishing
+                 root:specs | ✓ spec/pull-through-cache
+                 root:specs | ✓ spec/registry-store
+                 root:specs | ✓ spec/releases
+                 root:specs | ✓ spec/scaffold
+                 root:specs | ✓ spec/seam-contracts
+                 root:specs | ✓ spec/seam-fakes
+                 root:specs | ✓ spec/serving-process
+                 root:specs | ✓ spec/site
+                 root:specs | ✓ spec/sluice-landing
+                 root:specs | ✓ spec/store-copy
+                 root:specs | ✓ spec/the-gate
+                 root:specs | ✓ spec/tools-layer
+                 root:specs | ✓ spec/verify-module
+                 root:specs | ✓ spec/version-notes
+                 root:specs | ✓ spec/version-stores
+                 root:specs | ✓ spec/versioning
+                 root:specs | ✓ spec/workflow-identity-signer
+                 root:specs | Totals: 69 passed, 0 failed (69 items)
+▮▮▮▮ root:specs (cached, 96367707)
+               root:targets | check-targets: 19 tasks build a binary, each in a target folder of its own
+▮▮▮▮ root:targets (cached, 1d0c734b)
+                 seams:test | running 70 tests
+                 seams:test | test artifact::tests::a_name_holding_a_colon_elsewhere_reads_back_as_no_version ... ok
+                 seams:test | test artifact::tests::a_local_path_or_a_path_of_one_part_names_none ... ok
+                 seams:test | test artifact::tests::an_upstream_name_is_no_artifacts_and_no_versions ... ok
+                 seams:test | test artifact::tests::an_upstream_name_reads_back ... ok
+                 seams:test | test artifact::tests::a_name_reads_as_an_artifact_or_a_channel_only_as_its_function_spells_it ... ok
+                 seams:test | test artifact::tests::an_index_names_only_artifacts_at_its_version ... ok
+                 seams:test | test claim::tests::a_body_of_another_form_reads_as_no_tests ... ok
+                 seams:test | test claim::tests::a_fetch_claim_round_trips_through_its_envelope ... ok
+                 seams:test | test artifact::tests::a_remote_of_every_form_names_its_last_two_parts ... ok
+                 seams:test | test artifact::tests::metadata_names_every_part_or_is_refused_naming_the_first_empty ... ok
+                 seams:test | test claim::tests::a_members_id_is_its_listing_before_its_root ... ok
+                 seams:test | test claim::tests::a_passed_test_reads_back_and_passed ... ok
+                 seams:test | test claim::tests::a_signature_with_no_material_is_written_as_before ... ok
+                 seams:test | test claim::tests::a_signed_policy_is_written_and_read_back_as_its_own_kind ... ok
+                 seams:test | test claim::tests::a_test_that_warned_or_failed_did_not_pass ... ok
+                 seams:test | test claim::tests::an_envelope_in_another_form_answers_no_claim ... ok
+                 seams:test | test claim::tests::a_link_reads_back_from_its_claim_and_from_no_other ... ok
+                 seams:test | test claim::tests::a_listing_reads_back_and_one_with_no_root_writes_none ... ok
+                 seams:test | test artifact::tests::each_store_name_reads_back_to_what_spelled_it_and_in_no_other_space ... ok
+                 seams:test | test claim::tests::the_payload_is_an_in_toto_statement_about_the_digest ... ok
+                 seams:test | test credential::tests::a_credentials_debug_form_holds_no_value ... ok
+                 seams:test | test credential::tests::a_credentials_name_is_letters_digits_and_underscores ... ok
+                 seams:test | test credential::tests::a_credentials_name_is_never_empty_nor_timbers_own ... ok
+                 seams:test | test claim::tests::every_tests_body_reads_back_from_its_claim ... ok
+                 seams:test | test digest::tests::the_empty_input_has_its_known_digest ... ok
+                 seams:test | test drive_store::tests::a_body_that_names_no_askers_kind_reads_and_writes_back_the_same ... ok
+                 seams:test | test drive_store::tests::a_declared_policy_answers_a_channels_policy_that_cannot_be_read ... ok
+                 seams:test | test drive_store::tests::a_declared_policy_is_made_from_the_policys_answers ... ok
+                 seams:test | test drive_store::tests::a_policys_installation_writes_its_address_or_no_key ... ok
+                 seams:test | test drive_store::tests::each_record_and_answer_round_trips_through_json ... ok
+                 seams:test | test digest::tests::a_digest_is_sha256_and_64_lowercase_hex_digits_and_nothing_else ... ok
+                 seams:test | test claim::tests::an_envelope_reads_back_byte_for_byte_with_its_digest ... ok
+                 seams:test | test drive_store::tests::the_policys_move_on_a_publish_reads_back_naming_ci_its_revision_and_index ... ok
+                 seams:test | test drive_store::tests::the_policys_move_on_requirements_reads_back_naming_ci_and_each_claim ... ok
+                 seams:test | test drive_store::tests::two_policies_of_two_revisions_declare_the_same ... ok
+                 seams:test | test error::tests::a_cause_of_requirements_is_worded_with_its_digests ... ok
+                 seams:test | test error::tests::a_moment_reads_as_a_time_in_utc ... ok
+                 seams:test | test claim::tests::every_claim_reads_back_from_its_envelope ... ok
+                 seams:test | test error::tests::a_persons_refusal_names_the_change_that_waits_and_one_from_before_reads_as_it_was ... ok
+                 seams:test | test error::tests::a_refusal_carries_the_words_beside_the_reason ... ok
+                 seams:test | test error::tests::a_time_run_is_written_in_hours_and_minutes ... ok
+                 seams:test | test error::tests::a_wait_reads_back_naming_its_version_its_soak_and_the_time_it_ran ... ok
+                 seams:test | test error::tests::answer_json_names_an_answer_and_its_value ... ok
+                 seams:test | test error::tests::a_moment_reads_back_from_its_time_in_utc_and_nothing_else_reads ... ok
+                 seams:test | test error::tests::each_refusal_of_a_signed_policy_reads_back_naming_what_it_names ... ok
+                 seams:test | test error::tests::answer_json_names_each_answer_that_is_not_one ... ok
+                 seams:test | test error::tests::every_answer_that_is_not_one_keeps_its_kind_its_source_and_its_words ... ok
+                 seams:test | test policy::tests::a_declared_channel_is_written_in_the_gates_words ... ok
+                 seams:test | test policy::tests::a_layout_policy_written_before_asks_every_artifact ... ok
+                 seams:test | test policy::tests::a_promotion_policy_is_spelled_auto_or_manual ... ok
+                 seams:test | test policy::tests::a_soak_time_outside_its_form_makes_none ... ok
+                 seams:test | test policy::tests::agents_access_reads_its_form ... ok
+                 seams:test | test policy::tests::agents_rules_are_written_and_read_back ... ok
+                 seams:test | test policy::tests::an_installations_address_is_written_as_the_file_writes_it ... ok
+                 seams:test | test policy::tests::an_upstream_policy_round_trips_through_json ... ok
+                 seams:test | test policy::tests::channel_patterns_absent_from_an_answer_read_as_none ... ok
+                 seams:test | test policy::tests::channel_patterns_are_written_and_read_back ... ok
+                 seams:test | test drive_store::tests::every_promotion_reads_back_from_its_claim_and_no_other_claim_reads_as_one ... ok
+                 seams:test | test policy::tests::every_soak_time_of_the_form_answers_its_seconds_and_its_written_form ... ok
+                 seams:test | test error::tests::every_wait_reads_back_from_its_json ... ok
+                 seams:test | test policy::tests::no_text_outside_the_form_makes_a_soak_time ... ok
+                 seams:test | test policy::tests::setup_is_written_and_read_back ... ok
+                 seams:test | test policy::tests::the_installations_a_channels_followers_see_are_written_as_the_policy_names_them ... ok
+                 seams:test | test projection::tests::a_checksum_matches_the_bytes_it_was_given ... ok
+                 seams:test | test projection::tests::a_fetched_version_round_trips_through_json ... ok
+                 seams:test | test policy::tests::how_a_channel_moves_is_read_from_its_policy_binding_after_and_soak_time ... ok
+                 seams:test | test root::tests::bytes_that_are_no_mark_read_as_none ... ok
+                 seams:test | test root::tests::a_marks_bytes_name_the_root_lowercased_and_read_back ... ok
+                 seams:test | test drive_store::tests::every_record_and_answer_of_the_drive_store_reads_back_from_its_json ... ok
+                 seams:test | test policy::tests::every_answer_of_the_policy_reads_back_from_its_json ... ok
+                 seams:test | 
+                 seams:test | test result: ok. 70 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+▮▮▮▮ seams:test (cached, c919eebc)
+                 seams:test | Blocking waiting for file lock on package cache
+                 seams:test |     Blocking waiting for file lock on package cache
+                 seams:test |     Blocking waiting for file lock on package cache
+                 seams:test |     Blocking waiting for file lock on package cache
+                 seams:test |     Blocking waiting for file lock on build directory
+                 seams:test |     Finished `test` profile [unoptimized + debuginfo] target(s) in 30.66s
+                 seams:test |      Running unittests src/lib.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/target/debug/deps/timber_seams-9b72d67e7eee2dc1)
+▮▮▮▮ root:toolchain (0820a3c6)
+             root:toolchain | rustc, cargo, clippy and rustfmt are 1.99.1
+             root:toolchain | rust 1.99.1 has the target wasm32-unknown-unknown
+             root:toolchain | rust 1.99.1 has the target x86_64-unknown-linux-musl
+             root:toolchain | rust 1.99.1 has the target aarch64-unknown-linux-musl
+             root:toolchain | zig is 0.17.1
+             root:toolchain | cargo-zigbuild is 0.24.1
+             root:toolchain | wasm-bindgen is 0.2.127
+             root:toolchain | wasm-opt is 132
+             root:toolchain | openspec is 1.14.3
+             root:toolchain | cargo-deny is 0.20.2
+                 seams:lint | Blocking waiting for file lock on package cache
+                 seams:lint |     Blocking waiting for file lock on package cache
+                 seams:lint |     Blocking waiting for file lock on package cache
+                 seams:lint |     Blocking waiting for file lock on build directory
+                 seams:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.62s
+                verify:lint | Blocking waiting for file lock on package cache
+                verify:lint |     Blocking waiting for file lock on package cache
+                verify:lint |     Blocking waiting for file lock on package cache
+                verify:lint |     Blocking waiting for file lock on package cache
+                verify:lint |     Blocking waiting for file lock on build directory
+                verify:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.19s
+                verify:lint |     Blocking waiting for file lock on build directory
+                verify:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.54s
+            seams:typecheck | Blocking waiting for file lock on package cache
+            seams:typecheck |     Blocking waiting for file lock on package cache
+            seams:typecheck |     Blocking waiting for file lock on package cache
+            seams:typecheck |     Blocking waiting for file lock on package cache
+            seams:typecheck |     Blocking waiting for file lock on build directory
+            seams:typecheck |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.22s
+              verify:module | Blocking waiting for file lock on package cache
+              verify:module |     Blocking waiting for file lock on package cache
+              verify:module |     Blocking waiting for file lock on package cache
+              verify:module |     Blocking waiting for file lock on package cache
+              verify:module |     Finished `wasm` profile [optimized] target(s) in 2.53s
+              verify:module | 
+              verify:module | crates/timber-verify/module/exports.test.mjs:
+              verify:module | (pass) timber-verify as WebAssembly > exports verify [0.01ms]
+              verify:module | (pass) timber-verify as WebAssembly > holds no custom section: no debug data, no names, no producers and no target features [0.41ms]
+              verify:module | (pass) timber-verify as WebAssembly > finds the custom section of a module that holds one [0.22ms]
+              verify:module | (pass) timber-verify as WebAssembly > finds example exports [0.15ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export event-changed-after-its-head as written [69.04ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export head-of-another-key as written [5.00ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export holds as written [6.89ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export lapsed-signer as written [3.75ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export sigstore-in-files as written [0.82ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export unproved-head as written [3.13ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export unreadable-document as written [2.08ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export workflow-identity as written [1.73ms]
+              verify:module | 
+              verify:module |  12 pass
+              verify:module |  0 fail
+              verify:module |  4 expect() calls
+              verify:module | Ran 12 tests across 1 file. [338.00ms]
+▮▮▮▮ root:toolchain (731ms, 0820a3c6)
+              root:versions | versions: no file of the tree carries timber's version, and nothing of it makes a version, a tag or a release
+▮▮▮▮ root:versions (cached, 90a403bb)
+        root:versions-cases | versions-cases: each of 15 cases holds
+▮▮▮▮ root:versions-cases (cached, 8790fc78)
+▮▮▮▮ seams:lint (cached, 8c396fe1)
+                verify:lint | timber-verify takes none of git2 libgit2-sys rusqlite libsqlite3-sys tokio mio socket2 hyper reqwest ureq aws-config aws-sdk-kms, for the machine or wasm32-unknown-unknown, and timber takes git2 and tokio
+▮▮▮▮ verify:lint (cached, 1ms, 06c64dca)
+▮▮▮▮ seams:typecheck (cached, 13e50e97)
+              verify:module | bun test v1.4.4 (38afee6c8)
+▮▮▮▮ verify:module (cached, 1ms, 5e0b4fc1)
+                verify:test | running 95 tests
+                verify:test | test crypto::tests::another_scheme_is_unsupported ... ok
+                verify:test | test crypto::tests::each_hash_is_aws_lcs ... ok
+                verify:test | test export::tests::answer_two_stores_in_file_order ... ok
+                verify:test | test export::tests::answer_one_failed_head_names_it ... ok
+                verify:test | test export::tests::answer_every_check_holds ... ok
+                verify:test | test export::tests::chain_from_a_snapshot_holds_from_its_subtrees ... ok
+                verify:test | test export::tests::chain_of_five_events_holds ... ok
+                verify:test | test export::tests::chain_root_at_each_size_is_rfc_9162s ... ok
+                verify:test | test export::tests::chain_with_a_missing_event_fails_at_it ... ok
+                verify:test | test export::tests::answer_unproved_head_does_not_hold ... ok
+                verify:test | test export::tests::chain_with_a_wrong_parent_fails_at_it ... ok
+                verify:test | test export::tests::document_with_a_member_of_no_form ... ok
+                verify:test | test export::tests::document_with_only_a_whole_log ... ok
+                verify:test | test export::tests::each_event_of_timbers_store_is_a_step_or_carries_no_claim ... ok
+                verify:test | test export::tests::answer_unreadable_document_leaves_the_rest ... ok
+                verify:test | test export::tests::head_of_another_store_fails ... ok
+                verify:test | test export::tests::head_of_a_given_key_is_signed ... ok
+                verify:test | test export::tests::head_signed_note_reference_verifies ... ok
+                verify:test | test export::tests::head_of_another_key_fails ... ok
+                verify:test | test export::tests::head_verifier_key_is_the_clouds_vector ... ok
+                verify:test | test export::tests::leaf_drops_a_field_more ... ok
+                verify:test | test export::tests::leaf_of_no_arguments ... ok
+                verify:test | test export::tests::leaf_of_arguments_in_another_order ... ok
+                verify:test | test export::tests::leaf_of_the_claims_example ... ok
+                verify:test | test export::tests::head_with_no_checkpoint_fails ... ok
+                verify:test | test export::tests::proof_event_at_a_size_with_no_head_fails ... ok
+                verify:test | test export::tests::proof_changed_consistency_hash_fails ... ok
+                verify:test | test export::tests::proof_event_held_alone_holds ... ok
+                verify:test | test export::tests::proof_head_after_an_altered_event_fails ... ok
+                verify:test | test export::tests::proof_earlier_head_holds_by_consistency ... ok
+                verify:test | test export::tests::proof_head_over_the_held_events_holds ... ok
+                verify:test | test export::tests::proof_subtrees_that_no_head_gives_fail_the_chain ... ok
+                verify:test | test export::tests::proof_head_with_no_proof_is_unproved ... ok
+                verify:test | test export::tests::signer_beyond_its_kinds_fails ... ok
+                verify:test | test export::tests::signer_expired_is_made_and_expired ... ok
+                verify:test | test export::tests::signer_boom_store_steps_are_not_checked ... ok
+                verify:test | test export::tests::signer_not_given_fails ... ok
+                verify:test | test export::tests::step_changed_envelope_fails ... ok
+                verify:test | test export::tests::signer_promotion_by_a_given_signer_is_made ... ok
+                verify:test | test export::tests::step_move_held_as_a_signed_policy_fails ... ok
+                verify:test | test export::tests::step_of_a_name_the_store_writes_no_event_under_fails_naming_it ... ok
+                verify:test | test export::tests::step_move_after_a_move_holds ... ok
+                verify:test | test export::tests::step_of_no_claim_is_none ... ok
+                verify:test | test export::tests::step_predecessor_before_a_snapshot_is_told ... ok
+                verify:test | test export::tests::step_predecessor_the_log_does_not_hold_fails ... ok
+                verify:test | test export::tests::step_promotion_as_signed_holds ... ok
+                verify:test | test export::tests::step_signed_policy_as_signed_holds ... ok
+                verify:test | test export::tests::step_signed_policy_over_another_policy_fails ... ok
+                verify:test | test module::tests::at_that_is_no_moment_is_unreadable ... ok
+                verify:test | test module::tests::export_that_is_an_array_is_unreadable ... ok
+                verify:test | test module::tests::export_with_no_document_is_absent ... ok
+                verify:test | test export::tests::step_subject_beside_another_index_fails ... ok
+                verify:test | test module::tests::answers_as_the_binary_prints ... ok
+                verify:test | test module::tests::names_a_head_of_another_key ... ok
+                verify:test | test module::tests::holds_where_every_check_holds ... ok
+                verify:test | test module::tests::names_an_unreadable_document_by_its_file_name ... ok
+                verify:test | test module::tests::tells_boom_steps_as_not_checked ... ok
+                verify:test | test module::tests::sigstore_in_files_is_unreadable ... ok
+                verify:test | test profiles::signer::host_key::listed::tests::a_broken_key_is_unreadable_in_the_parsers_words ... ok
+                verify:test | test profiles::signer::host_key::listed::tests::a_time_that_is_none_of_ssh_keygens_forms_is_refused_in_words ... ok
+                verify:test | test profiles::signer::host_key::listed::tests::another_option_is_unreadable_naming_the_signer ... ok
+                verify:test | test module::tests::trust_with_a_short_key_names_trust ... ok
+                verify:test | test profiles::signer::host_key::tests::a_host_key_listed_is_read ... ok
+                verify:test | test profiles::signer::host_key::tests::a_listing_still_standing_is_not_expired ... ok
+                verify:test | test profiles::signer::host_key::tests::a_listing_that_cannot_be_read_makes_verify_unreadable_naming_its_signer ... ok
+                verify:test | test profiles::signer::host_key::listed::tests::every_moment_written_in_ssh_keygens_forms_reads_back ... ok
+                verify:test | test profiles::signer::host_key::tests::a_signature_in_another_namespace_is_refused_naming_it ... ok
+                verify:test | test profiles::signer::host_key::tests::another_profiles_envelope_is_refused_never_unreadable ... ok
+                verify:test | test module::tests::tells_valid_before_at_the_moment_given ... ok
+                verify:test | test profiles::signer::host_key::tests::a_signer_verified_by_a_keys_name_is_passed_over_and_checked ... ok
+                verify:test | test profiles::signer::host_key::tests::listings_of_no_ssh_key_type_are_not_read ... ok
+                verify:test | test profiles::signer::host_key::tests::s5_a_verdict_from_another_host_is_refused_naming_its_key ... ok
+                verify:test | test profiles::signer::host_key::tests::the_encoding_is_the_dsse_specifications ... ok
+                verify:test | test profiles::signer::host_key::tests::the_half_signs_nothing ... ok
+                verify:test | test profiles::signer::host_key::tests::the_name_the_envelope_gives_itself_decides_nothing ... ok
+                verify:test | test profiles::signer::host_key::tests::whichever_of_an_envelopes_signatures_the_listed_key_made_verifies ... ok
+                verify:test | test profiles::signer::kms::arn::tests::a_broken_kms_arn_says_what_is_wrong ... ok
+                verify:test | test profiles::signer::kms::arn::tests::an_alias_arn_is_a_broken_kms_name ... ok
+                verify:test | test profiles::signer::host_key::tests::every_payload_is_encoded_as_dsse_specifies ... ok
+                verify:test | test profiles::signer::kms::tests::a_key_arn_listed_is_read_whether_or_not_it_parses ... ok
+                verify:test | test profiles::signer::kms::tests::listings_that_are_no_kms_key_arn_are_not_read ... ok
+                verify:test | test profiles::signer::kms::tests::reaching_no_service_a_host_keys_envelope_is_refused_unreached ... ok
+                verify:test | test profiles::signer::kms::tests::reaching_no_service_a_p256_signature_against_a_listed_key_is_unreadable_naming_it ... ok
+                verify:test | test profiles::signer::kms::tests::reaching_no_service_every_sign_is_absent_in_the_decisions_words ... ok
+                verify:test | test profiles::signer::workflow::listing::tests::a_workflow_on_a_ref_is_its_identity ... ok
+                verify:test | test profiles::signer::workflow::listing::tests::each_wrong_listing_answers_as_its_snapshot ... ok
+                verify:test | test profiles::signer::workflow::listing::tests::the_profile_reads_a_listing_naming_a_github_workflow_and_no_other ... ok
+                verify:test | test trust::tests::trust_reads_heads_signers_and_sigstore ... ok
+                verify:test | test trust::tests::trust_short_key_is_unreadable ... ok
+                verify:test | test trust::tests::trust_that_is_no_toml_is_unreadable ... ok
+                verify:test | test trust::tests::trust_unknown_table_is_unreadable ... ok
+                verify:test | test trust::tests::trust_with_no_head_key_reads ... ok
+                verify:test | test profiles::signer::kms::arn::tests::every_key_arn_reads_as_itself_in_its_region_and_no_other_text_as_a_key ... ok
+                verify:test | test profiles::signer::host_key::tests::every_claim_signed_verifies_and_no_other_claim_does ... ok
+                verify:test | test crypto::tests::each_scheme_verifies_as_aws_lc_does ... ok
+                verify:test | 
+                verify:test | test result: ok. 95 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+                verify:test | 
+                verify:test | 
+                verify:test | running 1 test
+                verify:test | test exports::each_example_answers_as_written ... ok
+                verify:test | 
+                verify:test | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+                verify:test | Blocking waiting for file lock on package cache
+                verify:test |     Blocking waiting for file lock on package cache
+                verify:test |     Blocking waiting for file lock on package cache
+                verify:test |     Blocking waiting for file lock on package cache
+                verify:test |     Blocking waiting for file lock on build directory
+                verify:test |    Compiling timber-verify v0.0.0 (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/crates/timber-verify)
+                verify:test |     Finished `test` profile [unoptimized + debuginfo] target(s) in 11.17s
+                verify:test |      Running unittests src/lib.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/target/debug/deps/timber_verify-288ce80715e51f7f)
+                verify:test |      Running tests/verify/main.rs (/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/target/debug/deps/verify-f6cebc98a1aee4ab)
+▮▮▮▮ verify:test (cached, 1ms, 9c8c22ab)
+                 site:build | 02:20:15 [starlight-links-validator] Invalidating content layer cache...
+                 site:build | 02:20:16 [content] Syncing content
+                 site:build | 02:20:16 [content] Synced content
+                 site:build | 02:20:16 [types] Generated 534ms
+                 site:build | 02:20:16 [build] output: "static"
+                 site:build | 02:20:16 [build] mode: "static"
+                 site:build | 02:20:16 [build] directory: /Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-checks-a-repositorys-policy-before-it-lands-2/site/dist/
+                 site:build | 02:20:16 [build] Collecting build info...
+                 site:build | 02:20:16 [build] ✓ Completed in 679ms.
+                 site:build | 02:20:16 [build] Building static entrypoints...
+                 site:build | 02:20:17 [vite] ✓ built in 871ms
+                 site:build | 02:20:17 [vite] ✓ built in 64ms
+                 site:build | 02:20:17 [build] Rearranging server assets...
+                 site:build | 
+                 site:build |  generating static routes 
+                 site:build | 02:20:17 [WARN] [content] The collection "i18n" does not exist or is empty. Please check your content config file for errors.
+                 site:build | 02:20:17   ├─ /404.html02:20:17 [WARN] [content] Entry docs → 404 was not found.
+                 site:build |  (+13ms) 
+                 site:build | 02:20:17   ├─ /design/index.html (+12ms) 
+                 site:build | 02:20:17   ├─ /guides/claude-code/index.html (+6ms) 
+                 site:build | 02:20:17   ├─ /guides/herdr/index.html (+4ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/index.html (+4ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/builds/index.html (+3ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/landings/index.html (+3ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/ledgers/index.html (+4ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/projections/index.html (+3ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/signers/index.html (+5ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/stores/index.html (+4ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/surfaces/index.html (+3ms) 
+                 site:build | 02:20:17   ├─ /guides/integrations/targets/index.html (+5ms) 
+                 site:build | 02:20:17   ├─ /guides/self-hosting/index.html (+50ms) 
+                 site:build | 02:20:17   ├─ /how-it-fits/index.html (+30ms) 
+                 site:build | 02:20:17   ├─ /how-it-works/index.html (+5ms) 
+                 site:build | 02:20:17   ├─ /index.html (+5ms) 
+                 site:build | 02:20:17   ├─ /overview/index.html (+4ms) 
+                 site:build | 02:20:17   ├─ /roadmap/index.html (+4ms) 
+                 site:build | 02:20:17 ✓ Completed in 206ms.
+                 site:build | 
+                 site:build | 02:20:17 [build] ✓ Completed in 1.18s.
+                 site:build | 02:20:17 [starlight:pagefind] Building search index with Pagefind...
+                 site:build | 02:20:17 [starlight:pagefind] Found 19 HTML files.
+                 site:build | 02:20:17 [starlight:pagefind] Finished building search index in 114ms.
+                 site:build | 
+                 site:build |  validating links 
+                 site:build | 02:20:17 [@astrojs/sitemap] `sitemap-index.xml` created at `dist`
+                 site:build | 02:20:17 [build] 19 page(s) built in 2.01s
+                 site:build | 02:20:17 [build] Complete!
+                 site:build | $ astro build
+                 site:build | 
+                 site:build | ╭─                             ─╮
+                 site:build | · All internal links are valid. ·
+                 site:build | ╰─                             ─╯
+                  site:test | scripts/pages.test.mjs:
+                  site:test | (pass) faults > a page with no fault has none [4.36ms]
+                  site:test | (pass) faults > a canonical link outside timber.dev is an address [0.13ms]
+                  site:test | (pass) faults > a link or a source under /timber/ is an address [0.07ms]
+                  site:test | (pass) faults > the old address is an address [0.07ms]
+                  site:test | (pass) faults > a header without Pricing is a header [0.12ms]
+                  site:test | (pass) faults > a header without Sign up is a header [0.09ms]
+                  site:test | (pass) faults > a header with Sign up before Pricing is a header [0.10ms]
+                  site:test | (pass) faults > a header with Pricing at another address is a header [0.07ms]
+                  site:test | (pass) faults > a page with no header is a header [0.09ms]
+                  site:test | (pass) faults > the start page's hero without Get started or See pricing is a hero [0.62ms]
+                  site:test | (pass) faults > a hero with the header's words is a hero [0.13ms]
+                  site:test | (pass) faults > another page's actions are no hero [0.07ms]
+                  site:test | (pass) faults > a start page whose h1 is not the promise is a story [0.11ms]
+                  site:test | (pass) faults > a start page that lacks one of the six is a story, naming it [0.11ms]
+                  site:test | (pass) faults > a start page with the six out of order is a story [0.13ms]
+                  site:test | (pass) faults > the six with other headings between them, in spans and with ’, are no story [0.26ms]
+                  site:test | (pass) faults > another page's headings are no story [0.09ms]
+                  site:test | (pass) faults > a start page that lacks a route is routes, naming it [0.09ms]
+                  site:test | (pass) faults > a route whose first step leads elsewhere is routes, naming the call [0.10ms]
+                  site:test | (pass) faults > a start page with the routes out of order is routes [0.07ms]
+                  site:test | (pass) faults > a start page that lacks a question is routes, naming it [0.08ms]
+                  site:test | (pass) faults > another page has no routes [0.04ms]
+                  site:test | (pass) faults > an amount of money in a page's words is a price, naming the page and the amount [0.06ms]
+                  site:test | (pass) faults > euros and pounds, written as entities too, are prices [0.12ms]
+                  site:test | (pass) faults > an amount only inside code is no price [0.07ms]
+                  site:test | (pass) faults > a dollar sign with no digit after it is no price [0.06ms]
+                  site:test | (pass) the built site > holds a start page and no CNAME [1.10ms]
+                  site:test | (pass) the built site > is at the root of timber.dev [14.48ms]
+                  site:test | (pass) the built site > links Pricing and Sign up in every header [14.38ms]
+                  site:test | (pass) the built site > links Get started and See pricing in the start page's hero [11.86ms]
+                  site:test | (pass) the built site > holds no amount of money [11.75ms]
+                  site:test | (pass) the built site > holds the start page's story [11.66ms]
+                  site:test | (pass) the built site > holds the start page's routes [14.79ms]
+                  site:test | (pass) the built site > links the overview from the start page [0.25ms]
+                  site:test | (pass) the built site > starts the documentation at its overview [0.22ms]
+                  site:test | 
+                  site:test | scripts/routes.test.mjs:
+                  site:test | (pass) routeFor > no cloud names timber open source [0.05ms]
+                  site:test | (pass) routeFor > the family names Boomdrive
+                  site:test | (pass) routeFor > several hosts with timber alone name timber's cloud
+                  site:test | (pass) routeFor > one machine with timber alone names timber open source
+                  site:test | (pass) routeFor > an unanswered question names no route [0.02ms]
+                  site:test | (pass) routeFor > every answer names a route with a reason [0.03ms]
+                  site:test | (pass) routes > each route's calls lead to their addresses [0.02ms]
+                  site:test | 
+                  site:test |  42 pass
+                  site:test |  0 fail
+                  site:test |  90 expect() calls
+                  site:test | Ran 42 tests across 2 files. [98.00ms]
+▮▮▮▮ site:build (cached, 39ms, 499f2cd5)
+                  site:test | bun test v1.4.4 (38afee6c8)
+▮▮▮▮ site:test (cached, 29217b4f)
+▮▮▮▮ conformance:coverage (running for 30s)
+▮▮▮▮ cli:policy (running for 30s)
+▮▮▮▮ cli:schema-generated (running for 30s)
+▮▮▮▮ conformance:coverage (running for 60s)
+▮▮▮▮ cli:policy (running for 60s)
+▮▮▮▮ cli:schema-generated (running for 60s)
+       conformance:coverage | pending 135  bolt 5 · the driver and the pool run publish  A check job pushes what its run left before the landing and a publish takes its outputs from the store, and no publish reads the store for them yet.
+       conformance:coverage | pending 139  bolt 5 · the driver and the pool run publish  The build answers what a checkout's run left, and the build seam has no such operation yet.
+       conformance:coverage | pending 141  every-claim-takes-the-catalogued-kind-that-carries-it  Every claim still takes a predicate type of timber's own, and a provenance, an acceptance, a rebuild, a test and a publish's link take the kinds SLSA and in-toto catalogue, the link in-toto's Link, only once the signer seam's form changes (ADR 0022, rule core.57).
+       conformance:coverage | pending 55  phase 2 · the verifier's rebuild  A verifier's rebuild reads no cache entry it did not write, and phase 1 leaves the rebuild to phase 2.
+       conformance:coverage | pending 112  phase 2 · the verifier's rebuild  A verifier compares the digests of outputs, and phase 1 leaves the rebuild to phase 2.
+       conformance:coverage | pending 133  phase 2 · the verifier's rebuild  A verifier's rebuild reads no compilation's cache another party wrote, and phase 1 leaves the rebuild to phase 2.
+       conformance:coverage | pending 44  phase 2  Pushed to or pulling is the installation's own, and every target of bolt 6 is pushed to; the Nix fleet's pull profile, the first that pulls, comes in phase 2.
+       conformance:coverage | pending 126  phase 2  The roster is a target's, and no target of bolt 6 holds one; the pull profile's roster comes in phase 2.
+       conformance:coverage | pending 127  phase 2  A channel declared by a pattern over branch names, which no unit of phase 1 carves.
+       conformance:coverage | pending 128  phase 2  Several promotions in one act, which no unit of phase 1 carves.
+       conformance:coverage | pending 129  phase 2  The asker named by an identity the owner's identity provider issued, and phase 1 binds none.
+       conformance:coverage | pending 25  a-channel-move-is-signed-by-whoever-makes-it  No act accepts a version: each check of a move works out from the version's claims whether it carries every claim the policy requires, and no claim records it.
+       conformance:coverage | pending 26  a-channel-move-is-signed-by-whoever-makes-it  No acceptance claim is attached to an index, so no scenario holds what an acceptance changes; a move attaches its own promotion alone.
+       conformance:coverage | pending 27  a-channel-move-is-signed-by-whoever-makes-it  No gate offers or accepts: a host's key counts for a move only through the list its kind names, which the check group and S9 play.
+       conformance:coverage | pending 94  a-channel-move-is-signed-by-whoever-makes-it  Nothing is accepted, so nothing accepted is un-accepted: each move is checked again under the policy at the landed head.
+       conformance:coverage | pending 95  a-channel-move-is-signed-by-whoever-makes-it  No gate is told of a publish: a publish moves nothing, and main's CI job runs `timber follow` as a step of its own.
+       conformance:coverage | pending 96  a-channel-move-is-signed-by-whoever-makes-it  No host holds a gate's key: the policy's move is signed by one of the channel's promoters, and a person's by an approver.
+       conformance:coverage | pending 108  a-channel-move-is-signed-by-whoever-makes-it  No host offers and accepts, since nothing accepts; one host's key that offers and moves counts through the lists the policy names.
+       conformance:coverage | pending 130  a-channel-move-is-signed-by-whoever-makes-it  No index is told to a gate, so none is judged as told: the policy's move resolves the version's name itself.
+       conformance:coverage | cited 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 109, 110, 111, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 131, 132, 134, 136, 137, 138, 140, 142, 143, 144, 145
+       conformance:coverage | 145 clauses: 126 cited, 19 pending
+       conformance:coverage | read at boomdrivedev/blueprints fecf4d9
+▮▮▮▮ conformance:coverage (1m 10s 404ms, 4df7208b)
+▮▮▮▮ cli:policy (running for 90s)
+▮▮▮▮ cli:schema-generated (running for 90s)
+▮▮▮▮ cli:policy (running for 120s)
+▮▮▮▮ cli:schema-generated (running for 120s)
+▮▮▮▮ cli:policy (running for 150s)
+▮▮▮▮ cli:schema-generated (running for 150s)
+▮▮▮▮ cli:policy (running for 180s)
+▮▮▮▮ cli:schema-generated (running for 180s)
+▮▮▮▮ cli:policy (running for 210s)
+▮▮▮▮ cli:schema-generated (running for 210s)
+                 cli:policy | .github/workflows/timber.yml: jobs.timber.env: holds nothing, where timber init actions writes {SECRETSPEC_PROVIDER: "${{ vars.SECRETSPEC_PROVIDER }}", OP_SERVICE_ACCOUNT_TOKEN: "${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}", TIMBER_RELEASES: "${{ github.token }}"} from the policy (every-merge-and-each-deploy-runs-one-timber-workflow)
+▮▮▮▮ cli:policy (3m 31s 402ms, a8b560f7)
+       cli:schema-generated | schema-generated: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-checks-a-repositorys-policy-before-it-lands+2F33/crates/timber/../timber-verify/src/events is what weir writes from the schema
+▮▮▮▮ cli:schema-generated (3m 40s 847ms, 997c641d)
+
+Tasks: 56 completed (48 cached), 1 failed
+ Time: 3m 42s 749ms
+

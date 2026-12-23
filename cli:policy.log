@@ -1,0 +1,2 @@
+--- stdout ---
+.github/workflows/timber.yml: jobs.timber.env: holds nothing, where timber init actions writes {SECRETSPEC_PROVIDER: "${{ vars.SECRETSPEC_PROVIDER }}", OP_SERVICE_ACCOUNT_TOKEN: "${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}", TIMBER_RELEASES: "${{ github.token }}"} from the policy (every-merge-and-each-deploy-runs-one-timber-workflow)
