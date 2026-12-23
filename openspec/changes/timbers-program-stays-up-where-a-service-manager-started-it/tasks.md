@@ -1,0 +1,37 @@
+# Tasks
+
+Each check runs as `sluice exec main -- <command>`, one at a time.
+`cli:test-files` is `cargo test -p timber` narrowed to the tests that the
+task names. Each new test is named for its scenario. A test serves in a
+folder and on a port of its own, gives its own version, and ends only
+what it started. Before task 2.1, read `PROTOCOL` on main: where it is 7
+still, do as design decision 2 says.
+
+## 1. The version and the run
+
+- [ ] 1.1 Add `crates/timber/src/version.rs` with `beside`, `own` and `word` (design decision 3). Test a file beside a linked binary, no file, a file that holds no version, and a prerelease. Check: `moon run cli:test-files -- --lib version::` passes.
+- [ ] 1.2 Add `crates/timber/src/commands/serve/resident.rs` with `serve.log`, its turn at 1 MiB, the run over `weir_resident::run::Run`, and `Ending` (decisions 7 and 8). Test the lines for idle, a take-over, a signal and an error, a last run that left no line, the refusal of an older version and of no version, and a first run of no version. Check: `moon run cli:test-files -- --lib serve::resident::` passes.
+
+## 2. The socket
+
+- [ ] 2.1 In `drive/protocol.rs`, set `PROTOCOL` to 9, add `version` and `managed` to `Hello`, both read as absent from an older one, and add the line `take_over` with its answer. Say in the doc comment what 9 has, what 8 is, and that both forms stay. Test the bytes of each line, and that a `hello` of protocol 7 and of 8 reads. Check: `moon run cli:test-files -- --lib drive::protocol::` passes.
+- [ ] 2.2 In `commands/serve/drive_store.rs`, give `Leading` the process's version, `managed`, its run and its `Ending`: write the `hello`, answer `take_over`, name the drives whose events wait, count the asks in progress, give up a wait for a held store at the end, and close each connection. Test an ask that passes, one refused for an older and for no version, an ask in progress that is answered, and a wait that is given up. Check: `moon run cli:test-files -- --lib serve::drive_store::` passes.
+
+## 3. The process
+
+- [ ] 3.1 In `commands/serve/mod.rs`, add `--managed` with its help, pass it and the version through `serve_on` and `serve_with`, leave out the idle end with it, and ask for the lock for 30 seconds with it. Add the help and a wrong argument beside `--managed` to the command line's snapshots. Check: `moon run cli:test-files -- --lib command_line::` passes.
+- [ ] 3.2 End the process in the order of decision 7: start the run after the lock and before the address, set `Ending` from the idle branch, the take-over, and each error, and write the line before the stores shut. In `tests/end_to_end/serve.rs`, test that a managed process outlives its idle time and one without the flag ends, that the lock let go within the wait is taken and one held past it is not, with the wait given by the test, and that an address that cannot be bound leaves its line. Check: `moon run cli:test-files -- --features tools --test end_to_end serve::` passes.
+- [ ] 3.3 Add tokio's feature `signal` to `Cargo.toml`, and have `serve::run` alone set `Ending` on SIGTERM and SIGINT and read its version first. Test in `tests/end_to_end/serve.rs` that SIGTERM sent to the test's own program, once the listener is on, ends the process it serves with that line and the lock let go. Check: `moon run cli:test-files -- --features tools --test end_to_end serve::a_signal` passes.
+
+## 4. The command
+
+- [ ] 4.1 Add `drive/reach.rs` with the table of decision 4 and its words, over `weir_resident::version::reach`. Test each row with a stand-in process on a socket of the test's own, and that a process of protocol 7 and of 8 is asked nothing. Check: `moon run cli:test-files -- --lib drive::reach::` passes.
+- [ ] 4.2 In `reach.rs`, add what follows a take-over (decision 5): the wait for a service manager's next process, the start of its own, the one ask, the next one that is older too, and the ask of each drive whose event waits. Test each with the wait given by the test and a starter that counts its starts. Check: `moon run cli:test-files -- --lib drive::reach::after_` passes.
+- [ ] 4.3 In `drive/client.rs`, reach the process through `reach.rs`, keep `managed`, look for a closed connection before each ask, and hold the store alone with the words where `reach` starts none. Test the three scenarios of `drive-store`'s closed connection and refused start, and that a read ends an older process and starts one. Check: `moon run cli:test-files -- --lib drive::client::` passes.
+- [ ] 4.4 In `commands/status.rs` and `commands/sync.rs`, reach the process so before `find_or_start`, and start none where `reach` says so. Test the page asked by a newer timber, by an older one, of protocol 8, and where the timber may start none. Check: `moon run cli:test-files -- --lib status::page_` and `moon run cli:test-files -- --lib sync::serving_` pass.
+- [ ] 4.5 In `tests/end_to_end/serve.rs`, serve 0.50.0 in a thread and have a client of 0.51.0 end it, once with `--managed` and a stand-in service manager that starts the next, and once without. Test that one process answers after, that a publish in progress is read from it, and that an event that waited is led by it. Check: `moon run cli:test-files -- --features tools --test end_to_end serve::a_newer_command` passes.
+
+## 5. The site
+
+- [ ] 5.1 In `site/src/content/docs/guides/self-hosting.mdx`, write how a person runs `timber serve --managed` as a service, with launchd's `KeepAlive` and systemd's `Restart=always`, what an update does, what the first update asks of them, and `serve.log` and `resident/` among the state folder's files. Keep that timber's module adds no job. Check: `moon run site:build` passes.
+- [ ] 5.2 In `site/src/content/docs/guides/integrations/ledgers.mdx`, under "The leader", write that a newer command has an older program end, who starts the next, and that its waiting events go with the next one. Check: `moon run site:build` passes, and `moon run root:lint-biome` passes.
