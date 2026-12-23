@@ -26,7 +26,7 @@
 #   `each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
 #   and main requires nix:build on macos-arm64, which the pool has no
 #   runner for, so deneb builds the flake;
-# - the pool's run job pushes each build's cache entry as the
+# - the pool's checks job pushes each build's cache entry as the
 #   repository's own step, by `boomdrivedev/timber-action/push` at any
 #   ref, whose input `checkout` is the output `checkout` of the job's step
 #   of `boomdrivedev/sluice-action`, so it runs `timber push --left` in
@@ -348,27 +348,27 @@ steps() {
   '
 }
 
-# The pool's run job: after sluice's action, the repository's own step
+# The pool's checks job: after sluice's action, the repository's own step
 # pushes each build's cache entry by timber's action, from the checkout
 # sluice's action names, the one the checks ran in.
-run=$(steps "$(job "$pool" run)")
-sluice_step=$(printf '%s\n' "$run" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
+checks=$(steps "$(job "$pool" checks)")
+sluice_step=$(printf '%s\n' "$checks" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
 sluice_id=$(printf '%s\n' "$sluice_step" | awk -F '\t' '{ print $3 }')
-push=$(printf '%s\n' "$run" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
+push=$(printf '%s\n' "$checks" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
 checkout=$(printf '%s\n' "$push" | awk -F '\t' '{ print $4 }')
 if [ -z "$sluice_step" ]; then
-  fail "sluice.yml: the run job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
+  fail "sluice.yml: the checks job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
 elif [ -z "$sluice_id" ]; then
-  fail "sluice.yml: the run job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
+  fail "sluice.yml: the checks job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
 fi
 want="\${{ steps.${sluice_id:-<the sluice step>}.outputs.checkout }}"
 if [ -z "$push" ]; then
-  fail "sluice.yml: the run job's own steps run no boomdrivedev/timber-action/push"
+  fail "sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
 elif [ -z "$checkout" ]; then
-  fail "sluice.yml: the run job's push names no checkout, where it takes the sluice step's $want"
+  fail "sluice.yml: the checks job's push names no checkout, where it takes the sluice step's $want"
 elif [ -n "$sluice_id" ] &&
   [ "$(printf '%s' "$checkout" | tr -d ' ')" != "$(printf '%s' "$want" | tr -d ' ')" ]; then
-  fail "sluice.yml: the run job's push takes the checkout $checkout, where it takes the sluice step's $want"
+  fail "sluice.yml: the checks job's push takes the checkout $checkout, where it takes the sluice step's $want"
 fi
 
 # timber.yml: its one job, timber, on a push of main and the cloud's

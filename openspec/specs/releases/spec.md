@@ -193,9 +193,9 @@ main's gate built. `stable` SHALL stay as timber gives it.
 - **WHEN** `target.github_release` names `assets = ["timber-x86_64-linux.tar.gz"]`
 - **THEN** `root:release` fails, naming `timber-aarch64-linux.tar.gz`
 
-### Requirement: The pool's run job pushes each archive's cache entry by timber's action
+### Requirement: The pool's checks job pushes each archive's cache entry by timber's action
 
-Among the repository's own steps, the pool's run job SHALL run
+Among the repository's own steps, the pool's checks job SHALL run
 `boomdrivedev/timber-action/push` at any ref. Its `checkout` SHALL be
 the output `checkout` of the job's step of `boomdrivedev/sluice-action`.
 The step pushes each archive's cache entry from the checkout the checks
@@ -203,10 +203,10 @@ ran in (`timbers-action-pushes-a-checks-jobs-cache-entries@d03bba119e99`).
 A step that runs timber by hand is no such push
 (`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@f003ba29d660`).
 
-#### Scenario: The run job's own steps
+#### Scenario: The checks job's own steps
 
 - **WHEN** `root:release` reads `.github/workflows/sluice.yml`
-- **THEN** its run job's own steps run `boomdrivedev/timber-action/push` with `checkout: ${{ steps.sluice.outputs.checkout }}`, where `sluice` is the id of the job's step of `boomdrivedev/sluice-action`
+- **THEN** its checks job's own steps run `boomdrivedev/timber-action/push` with `checkout: ${{ steps.sluice.outputs.checkout }}`, where `sluice` is the id of the job's step of `boomdrivedev/sluice-action`
 
 #### Scenario: A push at another ref
 
@@ -225,12 +225,12 @@ A step that runs timber by hand is no such push
 
 #### Scenario: No push
 
-- **WHEN** the run job's own steps hold no step of `boomdrivedev/timber-action/push`
+- **WHEN** the checks job's own steps hold no step of `boomdrivedev/timber-action/push`
 - **THEN** `root:release` fails, naming `boomdrivedev/timber-action/push`
 
 #### Scenario: A push that runs timber by hand
 
-- **WHEN** the run job's own step runs `nix run "$TIMBER" -- push --left` in the sluice step's checkout
+- **WHEN** the checks job's own step runs `nix run "$TIMBER" -- push --left` in the sluice step's checkout
 - **THEN** `root:release` fails, naming `boomdrivedev/timber-action/push`
 
 #### Scenario: A cache entry the publish's timber cannot render
