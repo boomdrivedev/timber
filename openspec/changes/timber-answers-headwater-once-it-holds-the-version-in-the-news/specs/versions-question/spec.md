@@ -109,11 +109,8 @@ answered (`absent-refused-and-unreadable-are-three-answers`).
 
 An entry SHALL give each version that the drive's store holds the publish
 of, ordered by component and then by the version rules, with its index,
-its tag and its notes in the one answer form, rendered from the commits
-its publish names
-(`a-versions-notes-are-rendered-by-the-version-rules-tool`). A version
-whose publish names no notes SHALL have none. Notes that cannot be
-rendered SHALL be unreadable, never absent.
+its tag and its notes, the version's notes as `timber status` gives them.
+
 
 #### Scenario: Two versions with notes
 
@@ -123,7 +120,27 @@ rendered SHALL be unreadable, never absent.
 #### Scenario: No checkout on the host
 
 - **WHEN** no command run in a checkout of `acme/app` on this host has named it, and the entry is asked
-- **THEN** its channels and versions are answered, and each version's notes are unreadable, saying that no checkout on this host has named `acme/app`
+- **THEN** its channels and versions are answered, and the notes of each version that has notes are unreadable, saying that no checkout on this host has named `acme/app`
+
+### Requirement: A version's notes are text, absent or unreadable
+
+Notes SHALL be in the one answer form, one of three: the text, also where
+it names no step; absent, where the version has none; unreadable with the
+reason, where they cannot be had. Notes that are not answered SHALL take
+nothing else from the answer. While no publish record carries the text,
+this departs from
+`a-versions-notes-are-rendered-by-the-version-rules-tool@990a3f831b04`,
+as each surface does: the notes are rendered at each read.
+
+#### Scenario: A version offered before records carried notes
+
+- **WHEN** the publish of 0.1.0 of `lib` says nothing of notes
+- **THEN** 0.1.0's notes are absent, naming `lib` and 0.1.0
+
+#### Scenario: Notes that cannot be had
+
+- **WHEN** the notes of 0.2.0 cannot be had, and those of 0.1.0 can
+- **THEN** 0.2.0's notes are unreadable with the reason, and 0.1.0's notes and each channel's head are answered
 
 ### Requirement: Each version says which channels moved to it
 

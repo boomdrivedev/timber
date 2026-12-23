@@ -130,13 +130,28 @@ For each repository, `commands/serve/versions.rs` does this in order:
 4. It reads the channels, then each chain, then the publishes. In that
    order, a version that lands between two reads is never a head that the
    versions lack.
-5. It renders the notes, and reads what runs each version, through
+5. It takes the notes, and what runs each version, from
    `timber_core::published`, a function taken out of `overview`: `status`
-   with `where_each_runs`.
+   with `where_each_runs`. It renders nothing of its own, so the change
+   that puts the notes in the publish record alters that one function, and
+   `timber status`, the pages and this answer move to it together.
 
 With no checkout, or a binding that fails, steps 1 to 3 and 5 give their
 answer as each version's notes and runs, through `never_absent`, and the
 heads stand.
+
+**A departure.** `published` renders a version's notes again from the
+commits that its publish names. That departs from
+`a-versions-notes-are-rendered-by-the-version-rules-tool@990a3f831b04`,
+under which each surface shows the notes that the publish record carries.
+The reason: no record carries the text yet, and each surface renders
+today. The departure ends for all of them when the record carries it.
+
+Notes have three answers, now and then: the text, also where it names no
+step; `absent`, where the version has none, as one offered before records
+carried them; and `unreadable`, with why, where the render or the read
+fails. A refusal or an absence on the way of a render is `unreadable`.
+A version whose publish the store does not hold has unreadable notes.
 
 Two reads are new in `live.rs`: the drive's repositories, from
 `publishes` and `promotions` together, and a repository's channels across
