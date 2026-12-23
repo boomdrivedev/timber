@@ -187,6 +187,7 @@ pub fn chuck() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        installations: None,
     }
 }
 
@@ -202,6 +203,7 @@ pub fn alice() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        installations: None,
     }
 }
 

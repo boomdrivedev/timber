@@ -486,6 +486,7 @@ mod tests {
                 kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
             asked_of: AskedOf::Every,
         }
@@ -706,6 +707,7 @@ mod tests {
                 kinds: vec![],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
             tree: dir.path().join("checkout"),
             when: 1_767_225_600,

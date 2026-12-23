@@ -605,6 +605,7 @@ fn pinning_one_of_each_served(host: &Host) {
                     kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
                     root: None,
+                    installations: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1047,6 +1048,7 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
                     kinds: vec![ClaimKind::Report],
                     checks: vec![],
                     root: None,
+                    installations: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1097,6 +1099,7 @@ fn host_signer() -> NamedSigner {
         ],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -1122,6 +1125,7 @@ fn chuck() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        installations: None,
     }
 }
 
@@ -2136,6 +2140,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
         },
     );
@@ -2200,6 +2205,7 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
                 root: None,
+                installations: None,
             }],
         },
     );
@@ -2737,6 +2743,7 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -3047,6 +3054,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
         root: None,
+        installations: None,
     };
     fakes.policy.require(
         Audience::Channel(stable()),
@@ -4062,6 +4070,7 @@ fn alice() -> NamedSigner {
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
+        installations: None,
     }
 }
 

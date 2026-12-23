@@ -263,7 +263,8 @@ pub(crate) fn root() -> impl Strategy<Value = Root> {
         .prop_map(|(name, bytes)| Root { name, bytes })
 }
 
-/// A listing of a key, a workflow identity or a member under a root.
+/// A listing of a key, a workflow identity or a member under a root, with
+/// or without the installations its reports count for.
 pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
     (
         signer(),
@@ -271,14 +272,18 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
         prop::collection::vec(kind(), 0..3),
         prop::collection::vec(check(), 0..2),
         proptest::option::of(root()),
+        proptest::option::of(prop::collection::vec(words(), 0..3)),
     )
-        .prop_map(|(id, verified_by, kinds, checks, root)| NamedSigner {
-            id,
-            verified_by,
-            kinds,
-            checks,
-            root,
-        })
+        .prop_map(
+            |(id, verified_by, kinds, checks, root, installations)| NamedSigner {
+                id,
+                verified_by,
+                kinds,
+                checks,
+                root,
+                installations,
+            },
+        )
 }
 
 /// A soak time in its form: a whole number from 1, kept to six digits so
