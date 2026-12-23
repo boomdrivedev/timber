@@ -48,6 +48,14 @@
 //! every channel's head and its installations' counts is made from its
 //! status answer alone, so the host's serving process shows every
 //! repository it knows together from the one core.
+//!
+//! A channel whose policy requires checks of a version carries how each
+//! stands for the newest version it can take, judged by the code that
+//! judges a move ([`crate::checks`]) at the revision the record names, so
+//! no store is asked
+//! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+//! Status decides nothing, so results the landing answers as last fetched
+//! are shown, with when and its words.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -55,15 +63,15 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
-    AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, DriveStore, InstallationName, NamedSigner, Publish, Read,
-    Revision, Seam, SeamError, SeamResult, Seams, SetupName, SignerId, Source, StoreSync, Team,
-    Version,
+    AppliedBy, Audience, Branch, ChannelId, ChannelName, CheckStanding, ClaimKind, Component,
+    ComponentName, DeclaredChannel, DeclaredInstallation, Digest, DriveStore, InstallationName,
+    NamedSigner, Publish, Read, Revision, Seam, SeamError, SeamResult, Seams, SetupName, SignerId,
+    Source, StoreSync, Team, Version,
 };
 
 use crate::{
-    answer_json, channel, channels_at, declared, kept_reports, newest_of, notes, reporters,
-    Channel, History, Landed, Noted, RepositoryName, Tag, BOUND, LOCAL,
+    answer_json, channel, channels_at, checks, declared, kept_reports, newest_of, notes, policy_at,
+    reporters, Channel, History, Landed, Noted, RepositoryName, Tag, BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -271,14 +279,34 @@ pub struct Channels {
 /// index, oldest first as the chain is held, none where the channel is
 /// empty or its chain is not answered
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
-/// a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// a-versions-notes-are-rendered-by-the-version-rules-tool); and how each
+/// check its policy requires of a version stands, an answer of its own,
+/// `None` and left out where the policy requires none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ChannelStatus {
     #[serde(flatten)]
     pub declared: DeclaredChannel,
     #[serde(serialize_with = "one_answer")]
     pub at: SeamResult<Channel>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "some_answer"
+    )]
+    pub checks: Option<SeamResult<ChannelChecks>>,
     pub notes: Vec<Logged>,
+}
+
+/// How each check a channel requires stands for the newest version it can
+/// take: that version, the revision its record names, each check in the
+/// policy's order, and how the landing read the results, from itself or
+/// from the host's copy as last fetched
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChannelChecks {
+    pub version: Version,
+    pub revision: Revision,
+    pub landing: Read,
+    pub checks: Vec<CheckStanding>,
 }
 
 /// The notes of one version a channel's chain moved it to, each
@@ -376,7 +404,7 @@ fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Head
 /// answer, never the channel's
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn channels_part(heads: &Heads, changelog: &mut Changelog<'_>) -> Channels {
+fn channels_part(seams: &Seams, heads: &Heads, changelog: &mut Changelog<'_>) -> Channels {
     Channels {
         revision: heads.head.clone(),
         landing: heads.landed.read().clone(),
@@ -409,10 +437,95 @@ fn channels_part(heads: &Heads, changelog: &mut Changelog<'_>) -> Channels {
                 ChannelStatus {
                     declared: declared.clone(),
                     at: at.clone(),
+                    checks: channel_checks(seams, heads, declared, at).transpose(),
                     notes,
                 }
             })
             .collect(),
+    }
+}
+
+/// How each check that the policy at the landed head requires for
+/// `declared` stands for the newest version it can take, judged as a move
+/// judges it ([`checks::judged`]), what `at`'s head counted counting where
+/// the head is that version, so status and an apply agree; `None`, with
+/// nothing of the record or the landing asked, where it requires none.
+fn channel_checks(
+    seams: &Seams,
+    heads: &Heads,
+    declared: &DeclaredChannel,
+    at: &SeamResult<Channel>,
+) -> SeamResult<Option<ChannelChecks>> {
+    let required = policy_at(
+        seams.policy.as_ref(),
+        &heads.landed,
+        &Audience::Channel(declared.channel.clone()),
+    )?;
+    let required = required.claims();
+    if !required.iter().any(|claim| claim.kind == ClaimKind::Check) {
+        return Ok(None);
+    }
+    let newest = newest_for(seams.drive_store.as_ref(), heads, declared)?;
+    let counted = match at {
+        Ok(Channel::At { head, .. }) if head.to.index == newest.index => {
+            head.policy.claims.as_slice()
+        }
+        _ => &[],
+    };
+    let judged = checks::judged(seams, required, &newest.revision, counted)?;
+    Ok(judged.map(|judged| ChannelChecks {
+        version: newest.version,
+        revision: newest.revision,
+        landing: judged.read,
+        checks: judged.standings,
+    }))
+}
+
+/// The publish of the newest version, by semantic version, that `declared`
+/// can take: of those the chain of the channel it is bound to moved to, or
+/// for a channel bound to none, of those its component's record holds.
+/// Absent naming the channel followed where its chain is empty, the
+/// component where its record holds no version, and the version where the
+/// record holds no publish of it, which names its revision
+/// (absent-refused-and-unreadable-are-three-answers).
+fn newest_for(
+    drive_store: &dyn DriveStore,
+    heads: &Heads,
+    declared: &DeclaredChannel,
+) -> SeamResult<Publish> {
+    let component = declared.channel.component_name();
+    let absent = |what: String| SeamError::absent(&Source::new(Seam::DriveStore, BOUND), what);
+    let newest = match declared.bound_channel() {
+        None => None,
+        Some(bound) => {
+            let (_, at) = heads.of(&bound).ok_or_else(|| unlisted(heads, &bound))?;
+            let chain = match at.as_ref().map_err(SeamError::clone)? {
+                Channel::At { chain, .. } => chain.as_slice(),
+                Channel::Empty { .. } => &[],
+            };
+            let newest = chain
+                .iter()
+                .map(|(_, promotion)| &promotion.to)
+                .max_by(|a, b| by_version(&a.version, &b.version))
+                .ok_or_else(|| absent(format!("version {} of {component} holds", bound.name)))?;
+            Some(newest)
+        }
+    };
+    let published = drive_store.published(Some(&component))?;
+    match newest {
+        Some(to) => published
+            .into_iter()
+            .find(|p| p.version == to.version && p.index == to.index)
+            .ok_or_else(|| {
+                absent(format!(
+                    "publish of {component} {} at {}",
+                    to.version, to.index
+                ))
+            }),
+        None => published
+            .into_iter()
+            .max_by(|a, b| by_version(&a.version, &b.version))
+            .ok_or_else(|| absent(format!("version published of {component}"))),
     }
 }
 
@@ -584,7 +697,7 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
         Err(not) => (Err(not.clone()), Err(not)),
         Ok(heads) => {
             let mut changelog = Changelog::new(seams, history, &heads.landed);
-            let channels = channels_part(&heads, &mut changelog);
+            let channels = channels_part(seams, &heads, &mut changelog);
             let installations = installations(seams, ask, &heads, &mut changelog);
             (Ok(channels), installations)
         }

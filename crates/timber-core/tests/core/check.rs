@@ -2,7 +2,10 @@
 //! in the test, judged against the claims each version requires and then
 //! a channel's own, at the branch's landed head.
 
-use crate::world::{build_of, chuck, version_of, World, CHUCK, HOST, LANDING, MEMBER};
+use crate::world::{
+    build_of, chuck, required_check, verdict_at, version_of, World, CHUCK, E2E, FORGE, HOST,
+    LANDING, MEMBER, TOOLS,
+};
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
@@ -11,11 +14,12 @@ use timber_core::{Landed, Published};
 use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp};
 use timber_seams::{
     Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask, Cause,
-    ChannelId, ChannelName, Check, Claim, ClaimKind, Component, ComponentName, DeclaredChannel,
-    DeclaredInstallation, Digest, DriveStore, InstallationName, InstallationReport, MemberId,
-    Moved, NamedSigner, Outcome, OutputName, Promotion, PromotionPolicy, Ran, Record, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, SoakTime, Source,
-    Store, Suite, Team, TestOutcome, TestResult, Unbuilt, Version, Why,
+    ChannelId, ChannelName, Check, CheckWanting, Claim, ClaimKind, Component, ComponentName,
+    DeclaredChannel, DeclaredInstallation, Digest, DriveStore, InstallationName,
+    InstallationReport, MemberId, Moved, NamedSigner, Outcome, OutputName, Promotion,
+    PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
+    Signer, SignerId, SoakTime, Source, Standing, Store, Suite, Team, TestOutcome, TestResult,
+    Unbuilt, Unmet, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -178,13 +182,14 @@ fn count(world: &World, required: &Required) -> Count {
 }
 
 fn wanting(count: Count) -> (Digest, RequiredClaim, WhyWanting) {
-    match count {
+    match count.clone() {
         Count::Wanting {
             artifact,
             wanting,
             why,
         } => (artifact, wanting, why),
         Count::Counted { .. } => panic!("the version was counted"),
+        Count::ChecksWanting { .. } => panic!("a check was not met: {count:?}"),
     }
 }
 
@@ -1877,7 +1882,7 @@ fn a_test_failed_on_another_installation_or_of_no_test_body_counts_for_none() {
         let refused = judged(&world, &named_version("0.2.0"), &required)
             .unwrap()
             .1
-            .counted();
+            .counted(&stable());
         let Err(SeamError::Refused(r)) = refused else {
             panic!("{body} was not refused: {refused:?}")
         };
@@ -2108,7 +2113,7 @@ fn a_version_staging_never_ran_is_refused_naming_staging_and_no_start() {
         (soak, why),
         (soak_of_staging(), WhyWanting::Soaking { ran: None })
     );
-    let Err(SeamError::Refused(r)) = count.counted() else {
+    let Err(SeamError::Refused(r)) = count.counted(&stable()) else {
         panic!("a soak no report started was not refused")
     };
     assert!(
@@ -2180,7 +2185,7 @@ fn a_soak_refused_at_an_apply_names_its_soak_time_and_the_time_it_ran() {
             false,
         )
         .unwrap();
-        match count.counted() {
+        match count.counted(&stable()) {
             Err(SeamError::Refused(r)) => r,
             other => panic!("answered {other:?}, not refused"),
         }
@@ -2310,4 +2315,164 @@ fn the_policys_move_on_requirements_fits_an_auto_channel_bound_to_another() {
         check::may_sign(&beta, &required, &ci, Asker::Ci, Some(&publish)),
         Ok(())
     );
+}
+
+// Requirement: A required check is asked of the version once
+
+/// A version of two built artifacts and its notes meets the one check
+/// required with one result, which is counted once and before the claims
+/// found on the artifacts, and is what met the channel's own requirement.
+#[test]
+fn a_required_check_is_met_once_whatever_artifacts_the_version_has() {
+    let (world, published) = published(vec![provenance()]);
+    assert_eq!(artifacts(&published).len(), 2);
+    notes(&published);
+    let pass = world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+    let required = channel(vec![required_check(TOOLS)]);
+    let (judging, count) = judged(&world, &named_version("0.2.0"), &required).unwrap();
+    let Count::Counted { claims } = count else {
+        panic!("{count:?}")
+    };
+    assert_eq!(claims[0], pass);
+    assert_eq!(claims.iter().filter(|c| **c == pass).count(), 1);
+    assert_eq!(claims.len(), 4, "{claims:?}");
+    let (_, met) = judging.judge_own(&world.fakes.seams(), &required).unwrap();
+    assert_eq!(met, [pass]);
+}
+
+/// Each artifact's provenance carrying the signer's passing verdict of the
+/// check meets nothing: the check is missing, asked of the version alone.
+#[test]
+fn a_required_check_is_not_met_by_a_verdict_a_provenance_carries() {
+    let (world, _) = published(vec![provenance()]);
+    let from_the_landing = RequiredClaim {
+        check: Some(Check::new("test")),
+        ..wanted(
+            ClaimKind::Check,
+            named(LANDING, &[ClaimKind::Verdict], &["test"]),
+            AskedOf::Version,
+        )
+    };
+    assert!(matches!(
+        count(&world, &channel(vec![tested()])),
+        Count::Counted { .. }
+    ));
+    let lacking = count(&world, &channel(vec![from_the_landing.clone()]));
+    let Count::ChecksWanting {
+        version,
+        revision,
+        standings,
+        wanting,
+    } = lacking
+    else {
+        panic!("{lacking:?}")
+    };
+    assert_eq!(version, Version::new("0.2.0"));
+    assert_eq!(revision, world.head);
+    assert_eq!(wanting, from_the_landing);
+    assert_eq!(standings.len(), 1);
+    assert_eq!(standings[0].standing, Standing::Missing { expired: None });
+}
+
+/// Where a version meets neither of two checks and an artifact lacks a
+/// provenance, the refusal names both checks and no artifact, and no claim
+/// of an artifact's is told for it.
+#[test]
+fn a_required_check_not_met_is_named_with_every_other_and_no_artifact() {
+    let (world, _) = published(vec![wanted(
+        ClaimKind::Provenance,
+        named("nobody", &[ClaimKind::Provenance], &[]),
+        AskedOf::Every,
+    )]);
+    world.checked(&world.head, E2E, Outcome::Fail, FORGE);
+    let required = channel(vec![required_check(TOOLS), required_check(E2E)]);
+    let refused = count(&world, &required).counted(&stable());
+    let Err(SeamError::Refused(r)) = refused else {
+        panic!("{refused:?}")
+    };
+    let Why::ChecksWanting {
+        channel,
+        version,
+        revision,
+        checks,
+    } = &r.why
+    else {
+        panic!("{r:?}")
+    };
+    assert_eq!(
+        (channel, version, revision),
+        (&stable(), &Version::new("0.2.0"), &world.head)
+    );
+    let forge = SignerId::new(FORGE);
+    assert_eq!(
+        checks,
+        &[
+            CheckWanting {
+                check: Check::new(TOOLS),
+                signers: vec![forge.clone()],
+                unmet: Unmet::Missing { expired: None },
+            },
+            CheckWanting {
+                check: Check::new(E2E),
+                signers: vec![forge.clone()],
+                unmet: Unmet::Failed { by: forge },
+            },
+        ]
+    );
+}
+
+/// One signed record holding the passes of both checks is counted once,
+/// and is once what met the channel's own requirements.
+#[test]
+fn a_required_check_and_another_met_by_one_record_name_it_once() {
+    let (world, _) = published(vec![]);
+    let record = verdict_at(
+        &world.head,
+        &[(TOOLS, Outcome::Pass), (E2E, Outcome::Pass)],
+        &BuildId::new("x86_64-linux"),
+        FORGE,
+    );
+    for result in &record {
+        world.fakes.landing.check(&world.head, result.clone());
+    }
+    let required = channel(vec![required_check(TOOLS), required_check(E2E)]);
+    let (judging, count) = judged(&world, &named_version("0.2.0"), &required).unwrap();
+    let digest = record[0].envelope.digest();
+    assert_eq!(
+        count,
+        Count::Counted {
+            claims: vec![digest.clone()]
+        }
+    );
+    let (_, met) = judging.judge_own(&world.fakes.seams(), &required).unwrap();
+    assert_eq!(met, [digest]);
+}
+
+/// Results the landing answers as last fetched make a move's judgement
+/// unreadable naming the landing, though they hold a pass, and a check
+/// whose pass the channel's move counted is counted from them.
+#[test]
+fn a_required_check_read_as_last_fetched_counts_only_a_pass_the_move_counted() {
+    let (world, _) = published(vec![]);
+    let pass = world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+    let required = channel(vec![required_check(TOOLS)]);
+    let source = count(&world, &required);
+    assert!(matches!(source, Count::Counted { .. }), "{source:?}");
+    world.fakes.landing.unreachable("no route");
+    match judged(&world, &named_version("0.2.0"), &required) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Landing);
+            assert_eq!(u.said.as_deref(), Some("no route"));
+        }
+        other => panic!("{other:?}"),
+    }
+    let kept = judged_counting(
+        &world,
+        &named_version("0.2.0"),
+        &required,
+        std::slice::from_ref(&pass),
+    )
+    .unwrap()
+    .1;
+    assert_eq!(kept, Count::Counted { claims: vec![pass] });
 }

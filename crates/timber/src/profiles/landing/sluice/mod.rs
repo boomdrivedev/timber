@@ -1,7 +1,9 @@
 //! The landing seam bound to sluice's records: landed from the branch's
-//! log, and verdicts-of from the signed run records of the combination
-//! that landed the revision, each envelope carried whole as sluice wrote
-//! it (timber-reads-sluice-and-moon-and-neither-knows-timber). The
+//! log, verdicts-of from the signed run records of the combination that
+//! landed the revision, and checks-at from those of the revision itself,
+//! which sluice writes of a check it runs once a revision has landed,
+//! each envelope carried whole as sluice wrote it
+//! (timber-reads-sluice-and-moon-and-neither-knows-timber). The
 //! landing reads what sluice keeps and asks sluice to do nothing: it
 //! verifies no signature and signs nothing
 //! (a-claim-counts-only-through-a-signer-the-policy-names,
@@ -14,7 +16,7 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). The
 //! fetch writes the copy and nothing else. Where the remote does not
 //! answer, the listing is read from the copy, nothing is fetched, and
-//! both operations answer over it as over the remote, saying when it was
+//! every operation answers over it as over the remote, saying when it was
 //! fetched and carrying git's words; where the copy holds nothing an
 //! operation needs, the remote's failure is its answer
 //! (absent-refused-and-unreadable-are-three-answers). With no remote
@@ -325,6 +327,20 @@ impl Landing for Sluice {
             read: opened.read,
         })
     }
+
+    /// The results of the signed run records of the revision itself, under
+    /// every signer's ref on the remote: those whose statement names the
+    /// revision as its combination, read as [`Landing::verdicts_of`] reads
+    /// a merge's. With no remote bound, sluice signed nothing, and the
+    /// answer is an empty set.
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        let opened = self.open(None)?;
+        let verdicts = self.checks_over(&opened, revision)?;
+        Ok(Verdicts {
+            verdicts,
+            read: opened.read,
+        })
+    }
 }
 
 impl Sluice {
@@ -360,12 +376,7 @@ impl Sluice {
         let Some(remote) = &self.remote else {
             return Ok(vec![]);
         };
-        let Some(commit) = self.commit(revision)? else {
-            return Err(SeamError::absent(
-                self.source(),
-                format!("revision {revision}"),
-            ));
-        };
+        let commit = self.held_commit(revision)?;
         let ran = self.git(
             &[
                 "log",
@@ -379,6 +390,31 @@ impl Sluice {
         let Some(combination) = trailer.lines().map(str::trim).find(|l| !l.is_empty()) else {
             return Ok(vec![]);
         };
+        self.recorded(opened, remote, combination)
+    }
+
+    fn checks_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<Vec<Verdict>> {
+        let Some(remote) = &self.remote else {
+            return Ok(vec![]);
+        };
+        let commit = self.held_commit(revision)?;
+        self.recorded(opened, remote, &commit)
+    }
+
+    /// The commit `revision` names, absent naming it where the repository
+    /// holds none.
+    fn held_commit(&self, revision: &Revision) -> SeamResult<String> {
+        self.commit(revision)?
+            .ok_or_else(|| SeamError::absent(self.source(), format!("revision {revision}")))
+    }
+
+    /// The verdicts of every signer's records of `combination`.
+    fn recorded(
+        &self,
+        opened: &Opened,
+        remote: &str,
+        combination: &str,
+    ) -> SeamResult<Vec<Verdict>> {
         let runs: Vec<(String, String)> = opened
             .listed
             .iter()

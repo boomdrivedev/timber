@@ -71,6 +71,11 @@ fn a_fake_landing_recording_no_verdicts_keeps_the_landings_contract() {
                 "two signers, each by its own name",
                 [104].as_slice(),
                 "the landing records no verdicts"
+            ),
+            (
+                "results recorded at a revision",
+                [78, 104].as_slice(),
+                "the landing records no verdicts"
             )
         ],
         "{report}"

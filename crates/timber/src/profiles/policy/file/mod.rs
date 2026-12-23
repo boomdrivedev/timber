@@ -168,9 +168,28 @@
 //! besides `kind`, `check`, `installation`, `suite`, `soak_time` and
 //! `signers` is unreadable naming its table.
 //!
-//! An entry names `check` on a verdict alone, the landing's name of the
-//! verdict, and `check` on any other kind is unreadable naming the table,
-//! the kind and `check`. A test may name `suite`, the suite it is of, text
+//! An entry of the kind `check` requires a check of the version itself,
+//! such as stable's slow tests, named by its task, which a signed
+//! result at the version's revision meets, made before or after the
+//! publish: `{ kind = "check", check = "cli:test-tools", signers = ["forge"]
+//! }`. It is answered as asked of the version once and of no artifact, and
+//! its signers are counted as a verdict's are, each by its own `kinds` and
+//! `checks`, since what they make is a verdict
+//! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version). One
+//! naming no `check` is unreadable naming the table, the kind and the key;
+//! and one whose `check` starts with `#`, a tag, naming the table and the
+//! name, since a signed result names tasks and never a tag.
+//! It is written in a channel's table, or an installation's `require`,
+//! alone: in `[acceptance]`, `[layout]` or `[upstream]`, whose claims are
+//! judged of a version's files, it is unreadable naming the table and the
+//! kind; and an auto channel bound to no other, which takes each publish at
+//! once, before a check of the version runs, never requires one, which is
+//! unreadable naming the table and the check. No signer's `kinds` hold
+//! `check`, which is unreadable naming the signer's table.
+//!
+//! An entry names `check` on a verdict or a required check alone, the
+//! landing's name of it, and `check` on any other kind is unreadable naming
+//! the table, the kind and `check`. A test may name `suite`, the suite it is of, text
 //! of one character or more, and `installation`, the installation it
 //! passed on; a report is required of an installation as a soak, naming
 //! `installation` and `soak_time`: that the installation ran the version,
@@ -586,7 +605,8 @@ struct Read {
 }
 
 /// One claim an audience requires, its signers by their names in
-/// `[signers]`: its kind; the check a verdict is for; the installation a
+/// `[signers]`: its kind; the check a verdict is for, or the one a channel
+/// requires of a version; the installation a
 /// test ran on or a soak ran on; the suite a test is of; and the soak
 /// time of a soak, a report naming its installation and a soak time, as
 /// written until [`claims_of`] reads it
@@ -1842,15 +1862,30 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // follows, and never by an auto channel bound to no other, which
     // takes each publish at once, before any installation runs the
     // version (C.10, stable-moves-once-every-requirement-of-its-policy-holds).
+    // A check is never required by such a channel either, which takes the
+    // publish before a check of the version runs
+    // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
     for (id, entry) in &resolved {
+        let takes_each_publish =
+            entry.moves.policy == PromotionPolicy::Auto && entry.moves.bound_to.is_none();
         for (table, entries) in &entry.require {
             for required in entries {
+                if required.kind == ClaimKind::Check && takes_each_publish {
+                    let named = match &required.check {
+                        Some(check) => format!("the check {check}"),
+                        None => "a check".into(),
+                    };
+                    return Err(format!(
+                        "{table} requires {named}, and {} is auto and bound to no channel: it takes each publish at once, before a check of the version runs, so it requires none; a manual channel or one bound to another may",
+                        id.name
+                    ));
+                }
                 let (Some(asked), Some(installation)) =
                     (required.of_installation(), &required.installation)
                 else {
                     continue;
                 };
-                if entry.moves.policy == PromotionPolicy::Auto && entry.moves.bound_to.is_none() {
+                if takes_each_publish {
                     return Err(format!(
                         "{table} requires {asked}, and {} is auto and bound to no channel: it takes each publish at once, before any installation runs the version, so it requires nothing of an installation (C.10)",
                         id.name
@@ -2550,12 +2585,14 @@ fn after(
 /// installation and a soak time as a soak
 /// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir). The
 /// words that make the file unreadable where one names a signer it does
-/// not hold; names a suite, an installation or a soak time in an
+/// not hold; is a check in an audience's table, judged of a version's
+/// files; names a suite, an installation or a soak time in an
 /// audience's table, judged before any installation runs a version; names
-/// `check` on a kind but a verdict, a suite on a kind but a test or of no
-/// characters, an installation on a kind but a test or a report, or a
-/// soak time on a kind but a report; or is a report naming no soak time,
-/// or no installation, or a soak time outside its form.
+/// `check` on a kind but a verdict or a check, or none or a tag on a
+/// check, a suite on a kind but a test or of no characters, an
+/// installation on a kind but a test or a report, or a soak time on a kind
+/// but a report; or is a report naming no soak time, or no installation,
+/// or a soak time outside its form.
 fn claims_of(
     table: &str,
     within: Within,
@@ -2578,6 +2615,14 @@ fn claims_of(
                 "{table} requires a policy_change, and no kind lets a signer sign a change of the policy: a member signs a change of the policy as an approver of the counted policy; remove it"
             ));
         }
+        // A check is asked of the version once, and an audience's claims
+        // are judged of its files
+        // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+        if within == Within::Audience && entry.kind == ClaimKind::Check {
+            return Err(format!(
+                "{table} requires a check, and a check is required by a channel alone: {table} is judged of a version's files, and a check is of the version; name it in a channel's require"
+            ));
+        }
         if within == Within::Audience {
             let written = [
                 ("installation", entry.installation.is_some()),
@@ -2596,8 +2641,8 @@ fn claims_of(
             (
                 "check",
                 entry.check.is_some(),
-                kind == ClaimKind::Verdict,
-                "a verdict alone: a check is the landing's name of a verdict",
+                matches!(kind, ClaimKind::Verdict | ClaimKind::Check),
+                "a verdict or a required check alone: a check is the landing's name of a verdict",
             ),
             (
                 "suite",
@@ -2622,6 +2667,20 @@ fn claims_of(
             return Err(format!(
                 "{table} requires a {kind} naming {key}, and {key} is named on {alone}"
             ));
+        }
+        if kind == ClaimKind::Check && entry.check.as_ref().is_none_or(|c| c.as_str().is_empty()) {
+            return Err(format!(
+                "{table} requires a check naming no check: check is the task, by its project and its name, that the channel requires of a version"
+            ));
+        }
+        // A tag read as a check would be missing for ever
+        // (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+        if let (ClaimKind::Check, Some(check)) = (kind, &entry.check) {
+            if check.as_str().starts_with('#') {
+                return Err(format!(
+                    "{table} requires the check {check}, and a name that starts with # is a tag: a check is named by its task, by its project and its name, since a signed result names tasks and never a tag"
+                ));
+            }
         }
         if entry.suite.as_deref() == Some("") {
             return Err(format!(
@@ -2681,9 +2740,11 @@ fn claims_of(
 /// whole, which a claim on the index satisfies, of every artifact; a
 /// build's claims, and a claim carried from one, of a built artifact
 /// alone, since a rendered artifact has no build
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool); and a fetch,
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); a fetch,
 /// about a kept public package's one artifact, of every artifact
-/// (timber-reads-public-packages-through-a-pull-through-cache).
+/// (timber-reads-public-packages-through-a-pull-through-cache); and a
+/// required check of no artifact, but of the version once
+/// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 fn asked_of(kind: ClaimKind) -> AskedOf {
     match kind {
         ClaimKind::Provenance
@@ -2699,6 +2760,7 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::Review
         | ClaimKind::Rebuild
         | ClaimKind::Carried => AskedOf::Built,
+        ClaimKind::Check => AskedOf::Version,
     }
 }
 

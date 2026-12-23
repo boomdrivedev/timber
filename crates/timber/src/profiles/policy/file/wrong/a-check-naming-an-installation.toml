@@ -1,0 +1,15 @@
+# A required check, which is of the version, naming an installation.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.forge]
+ssh = "ssh-ed25519 FFFF"
+kinds = ["verdict"]
+checks = ["cli:test-tools"]
+
+[installations.staging]
+channel = "beta"
+
+[channels.stable]
+require = [{ kind = "check", check = "cli:test-tools", installation = "staging", signers = ["forge"] }]

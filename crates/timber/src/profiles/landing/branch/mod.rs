@@ -262,4 +262,10 @@ impl Landing for PlainBranch {
         }
         self.no_verdicts(revision, Read::Source)
     }
+
+    /// An empty set, answered as [`Landing::verdicts_of`] answers: a plain
+    /// branch records no result at a revision.
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        self.verdicts_of(revision)
+    }
 }

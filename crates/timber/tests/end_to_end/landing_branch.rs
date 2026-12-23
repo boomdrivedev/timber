@@ -81,6 +81,10 @@ impl LandingRig for BranchRig {
         landed
     }
 
+    fn checked(&self, _: &Revision, results: &[Recorded]) {
+        assert!(results.is_empty(), "a plain branch records no results");
+    }
+
     /// A commit on another branch only.
     fn not_landed(&self) -> Revision {
         let repo = &self.scratch.repo;
@@ -135,6 +139,14 @@ fn the_landing_group_over_a_branch() {
                 "a landing read as last fetched",
                 "the landing reads no remote: the repository is the landing itself"
             ),
+            (
+                "results recorded at a revision",
+                "the landing records no verdicts"
+            ),
+            (
+                "results at a revision as last fetched",
+                "the landing reads no remote: the repository is the landing itself"
+            ),
         ],
         "{report:?}"
     );
@@ -161,6 +173,10 @@ fn the_landing_group_over_a_branch_on_a_remote() {
             ),
             (
                 "two signers, each by its own name",
+                "the landing records no verdicts"
+            ),
+            (
+                "results recorded at a revision",
                 "the landing records no verdicts"
             ),
         ],
