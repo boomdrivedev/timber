@@ -3,11 +3,17 @@
 //! installation handed a version only through its channel
 //! (a-channel-moves-only-from-the-version-it-is-at), as far as a target
 //! keeps them; below the marker, a target that holds no marker of what it
-//! applied, and a table holding a key the target does not read
+//! applied, a table holding a key the target does not read, and the
+//! credentials the target is handed reaching its tool, each and no other
 //! (timber-keeps-no-credential,
 //! absent-refused-and-unreadable-are-three-answers).
 
-use timber_seams::{Digest, Installation, Seam, SeamError, SeamResult, Source, Target, Verified};
+use timber_seams::{
+    CredentialName, Digest, Given, Installation, Seam, SeamError, SeamResult, Secret, Source,
+    Target, Verified,
+};
+
+use std::collections::BTreeMap;
 
 use crate::{not_applicable, ok, Rig, Scenario};
 
@@ -43,6 +49,21 @@ pub trait TargetRig: Rig {
     /// key more, which the target does not read, and that key
     /// (timber-keeps-no-credential).
     fn foreign_settings(&self) -> (Installation, String);
+
+    /// Each credential the target answers for `installation`, with a value
+    /// of the rig's own, as the core hands them to current, apply and
+    /// report; none by default, for a target whose installations name
+    /// none (timber-gets-each-credential-through-secretspec).
+    fn given(&self, _installation: &Installation) -> Given {
+        Given::none()
+    }
+
+    /// Each credential that the target's tool was handed by the
+    /// operations asked so far, by its name; `None` by default, for a rig
+    /// that cannot see what the tool is handed.
+    fn handed(&self) -> Option<BTreeMap<CredentialName, Secret>> {
+        None
+    }
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn TargetRig>> {
@@ -78,6 +99,12 @@ pub fn scenarios() -> Vec<Scenario<dyn TargetRig>> {
             cites: &[45, 58],
             run: a_table_with_a_key_the_target_does_not_read,
         },
+        Scenario {
+            name: "handed the credentials it answered",
+            plays: None,
+            cites: &[45],
+            run: handed_the_credentials_it_answered,
+        },
     ]
 }
 
@@ -112,7 +139,10 @@ fn what_an_installation_should_run(rig: &dyn TargetRig) {
 
 fn an_installation_that_cannot_be_read(rig: &dyn TargetRig) {
     let (installation, reason) = rig.unreadable_installation();
-    match rig.target().current(&installation) {
+    match rig
+        .target()
+        .current(&installation, &rig.given(&installation))
+    {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Target, "{u:?}");
             assert_eq!(
@@ -135,13 +165,26 @@ fn converged_and_reported(rig: &dyn TargetRig) {
     let target = rig.target();
     let head = index(2);
     let installation = rig.installation(Some(&head));
-    ok(target.apply(&installation, &rig.verified(&head)), "apply");
+    ok(
+        target.apply(
+            &installation,
+            &rig.verified(&head),
+            &rig.given(&installation),
+        ),
+        "apply",
+    );
     assert_eq!(
-        ok(target.current(&installation), "current"),
+        ok(
+            target.current(&installation, &rig.given(&installation)),
+            "current"
+        ),
         head,
         "the installation runs another digest than it converged on"
     );
-    let running = ok(target.report(&installation), "report");
+    let running = ok(
+        target.report(&installation, &rig.given(&installation)),
+        "report",
+    );
     assert_eq!(
         running.digest, head,
         "the report names another digest: {running:?}"
@@ -185,9 +228,51 @@ fn applied_where_no_marker_is_held(rig: &dyn TargetRig) {
     let version = rig.verified(&index(3));
     let applied = version.index().clone();
     let installation = rig.installation(Some(&applied));
-    ok(target.apply(&installation, &version), "apply");
-    unread(target.current(&installation), "current", &applied);
-    unread(target.report(&installation), "report", &applied);
+    ok(
+        target.apply(&installation, &version, &rig.given(&installation)),
+        "apply",
+    );
+    unread(
+        target.current(&installation, &rig.given(&installation)),
+        "current",
+        &applied,
+    );
+    unread(
+        target.report(&installation, &rig.given(&installation)),
+        "report",
+        &applied,
+    );
+}
+
+fn handed_the_credentials_it_answered(rig: &dyn TargetRig) {
+    let target = rig.target();
+    let version = rig.verified(&index(5));
+    let installation = rig.installation(Some(version.index()));
+    let given = rig.given(&installation);
+    let names: Vec<CredentialName> = given.names().cloned().collect();
+    if names.is_empty() {
+        not_applicable("the target's installations name no credential (45)");
+    }
+    assert_eq!(
+        ok(target.credentials(&installation), "credentials"),
+        names,
+        "the target answers other credentials than its installation names"
+    );
+    ok(target.apply(&installation, &version, &given), "apply");
+    let Some(handed) = rig.handed() else {
+        not_applicable("the rig cannot see what the target's tool is handed (45)")
+    };
+    let answered: BTreeMap<CredentialName, Secret> = names
+        .into_iter()
+        .filter_map(|name| Some((name.clone(), given.secret(&name)?.clone())))
+        .collect();
+    assert!(
+        handed == answered,
+        "the target's tool was handed {:?}, and the target answered {:?}, or a value is not the \
+         one the target was handed",
+        handed.keys(),
+        answered.keys()
+    );
 }
 
 fn a_table_with_a_key_the_target_does_not_read(rig: &dyn TargetRig) {
@@ -206,8 +291,11 @@ fn a_table_with_a_key_the_target_does_not_read(rig: &dyn TargetRig) {
         target.desired(&foreign, &|| Ok(applied.clone())).map(drop),
         "desired",
     );
-    names_it(target.current(&foreign).map(drop), "current");
-    names_it(target.apply(&foreign, &version), "apply");
+    names_it(
+        target.current(&foreign, &Given::none()).map(drop),
+        "current",
+    );
+    names_it(target.apply(&foreign, &version, &Given::none()), "apply");
     if rig.holds_marker() {
         let mut own = foreign.clone();
         own.settings
@@ -215,7 +303,7 @@ fn a_table_with_a_key_the_target_does_not_read(rig: &dyn TargetRig) {
             .unwrap_or_else(|| panic!("the settings are no table: {}", foreign.settings))
             .remove(&key);
         assert_ne!(
-            target.current(&own),
+            target.current(&own, &rig.given(&own)),
             Ok(applied),
             "the installation runs what an apply refused for {key}"
         );

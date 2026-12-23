@@ -123,6 +123,7 @@ fn kept(fakes: &Fakes, made: &Applied) -> Newest {
         runs: index(version),
         converged_at: format!("2026-11-0{}T09:00:00Z", made.converged),
         at: AT + made.hours * HOUR,
+        credentials: Default::default(),
     };
     let signer = match made.by {
         By::Deployer => DEPLOYER,
@@ -355,6 +356,7 @@ fn running(
         runs: index(version),
         converged_at: "2026-11-01T09:00:00Z".into(),
         at: AT + hours * HOUR,
+        credentials: Default::default(),
     };
     recorded(fakes, report, signer)
 }

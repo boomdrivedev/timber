@@ -53,12 +53,12 @@ nothing claimed or offered.
 
 #### Scenario: A component nothing touched
 
-- **WHEN** a publish names a component no commit since its last tag touched, and the store holds that tag's version
+- **WHEN** a publish names a component no commit since its last tag touched, and that tag's version is published
 - **THEN** the answer says the component is unchanged since its last tag, and nothing is ensured, packed or put
 
 #### Scenario: A component unchanged since its newest prerelease
 
-- **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1`, whose version the store holds, changes only `web`'s paths, and the publish names no component
+- **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1`, whose version is published, changes only `web`'s paths, and the publish names no component
 - **THEN** `lib` is answered unchanged since `lib-v0.1.1-pre.1` and no tag of `lib` is made, and `web` takes the version `web-v0.1.1-pre.1`
 
 #### Scenario: A landing that changes a component after its prerelease
@@ -66,20 +66,41 @@ nothing claimed or offered.
 - **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1` is a housekeeping commit on `lib`'s paths
 - **THEN** `lib` takes the version `lib-v0.1.1-pre.2`
 
-### Requirement: A component is unchanged only since a version the store holds
+### Requirement: A component is unchanged only since a published version
 
-Before a publish answers a component unchanged since a tag, the store
-SHALL hold that tag's version, under its name or its bare tag. Where it
-holds neither, since the publish at the tag stopped after its claim, the
-component SHALL be refused naming the tag and the revision it names, the
-refusal recorded and no name claimed, and the other components SHALL go
-on (`a-components-paths-hold-every-file-its-release-is-built-from`,
+A component SHALL be answered unchanged since a tag only where the
+drive's store holds a publish record of the tag's name and revision,
+which no registry is read for, or, holding none, where the bound store
+holds the version under its name or its bare tag. Else it SHALL be
+refused naming the tag and its revision, the refusal recorded and no
+name claimed, and the other components SHALL go on
+(`a-published-version-stays-where-it-was-published`,
 `a-gate-check-fails-what-it-cannot-read`).
 
-#### Scenario: A newest tag whose version the store does not hold
+#### Scenario: A newest version published to another registry
 
-- **WHEN** `lib`'s newest tag `lib-v0.1.1-pre.1` names a revision whose publish stopped after its claim, and a landing after it changes only `web`'s paths
+- **WHEN** the drive's store holds the publish record of `lib`'s newest tag `lib-v0.1.1-pre.1` at the revision it names, the record names another registry than the bound one, and a landing after it changes only `web`'s paths
+- **THEN** `lib` is answered unchanged since `lib-v0.1.1-pre.1`, and its version's name is resolved in no registry
+
+#### Scenario: A record of the tag's name at another revision
+
+- **WHEN** the drive's store holds a publish record of `lib-v0.1.1-pre.1` at another revision than the tag names, and the bound store does not hold the version
+- **THEN** `lib` is refused naming `lib-v0.1.1-pre.1` and the revision the tag names
+
+#### Scenario: A newest tag with no record whose version the bound store holds
+
+- **WHEN** the drive's store holds no publish record of `lib`'s newest tag, and the bound store holds its version under its name or its bare tag
+- **THEN** `lib` is answered unchanged since that tag
+
+#### Scenario: A newest tag whose version is not published
+
+- **WHEN** `lib`'s newest tag `lib-v0.1.1-pre.1` names a revision whose publish stopped after its claim, so the drive's store holds no record of it and the bound store does not hold its version, and a landing after it changes only `web`'s paths
 - **THEN** `lib` is refused naming `lib-v0.1.1-pre.1` and the revision it names, the refusal is recorded, no tag of `lib` is made, and `web` takes its version
+
+#### Scenario: A drive's store that cannot be read
+
+- **WHEN** a landing leaves `lib` as its newest tag holds it, and the drive's store cannot be read
+- **THEN** `lib` is answered unreadable with the drive store's words, and its version's name is resolved in no registry
 
 #### Scenario: The version finished at its tag
 

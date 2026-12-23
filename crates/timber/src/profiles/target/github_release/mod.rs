@@ -9,7 +9,7 @@
 //! role and reads its answer where one run does not say enough
 //! (timber-meets-each-system-through-an-adapter).
 //!
-//! An installation names it in its `target` table, which names the host's
+//! An installation names it in its `target` table, which names the
 //! credential, the component's outputs the release carries and, for a
 //! GitHub Action's release, `draft = true`, and nothing else
 //! (timber-keeps-no-credential):
@@ -17,14 +17,14 @@
 //! ```toml
 //! [installations.flume.github]
 //! channel = "stable"
-//! target.github_release = { credential = "flume-releases", assets = ["flume-x86_64-linux.tar.gz"] }
+//! target.github_release = { credential = "FLUME_RELEASES", assets = ["flume-x86_64-linux.tar.gz"] }
 //! ```
 //!
-//! The token is the host's: the bindings file's `[credentials]` names the
-//! path of the file holding it. The adapter reads the file when current,
-//! apply or report begins, and hands the token to that operation's runs
-//! in `GH_TOKEN` alone, writing it nowhere (timber-keeps-no-credential,
-//! a-targets-credential-is-a-file-the-host-names). Before the code is
+//! The token is the installation's, which the core reads through SecretSpec
+//! from the installation's own store
+//! (timber-gets-each-credential-through-secretspec). The adapter hands it
+//! to the runs of current, apply and report in `GH_TOKEN` alone, writing
+//! it nowhere (timber-keeps-no-credential). Before the code is
 //! handed an apply, the adapter reads the verified version's index, writes
 //! its files and its notes, refused where they are not UTF-8, and finds
 //! each output `assets` names among its files
