@@ -12,10 +12,10 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner, Policy, PolicyDigests,
-    PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError, SignerId, SoakTime,
-    Source,
+    ActionCommit, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ChannelPattern,
+    ClaimKind, ComponentName, DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner,
+    Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError,
+    SignerId, SoakTime, Source,
 };
 
 /// Where the repository commits the root named `name`.
@@ -461,6 +461,27 @@ impl PolicyRig for PolicyFileRig {
         }
         repo.write(POLICY_FILE, &text);
         Revision::new(repo.commit("chore: the installations its followers see"))
+    }
+
+    /// The policy file declaring `pattern`, `installation` and
+    /// `action`, written in the working tree and not committed.
+    fn checkout_declares(
+        &self,
+        pattern: &ChannelPattern,
+        installation: &Declares,
+        action: &ActionCommit,
+    ) {
+        let installations =
+            installations_file(std::slice::from_ref(installation), &self.given(&[]));
+        self.scratch.repo.write(
+            POLICY_FILE,
+            &format!(
+                "[channels.{}]\nbranches = {}\n\n[workflow]\naction = {}\n\n{installations}",
+                quoted(&pattern.name),
+                quoted(pattern.branches.as_str()),
+                quoted(action.as_str()),
+            ),
+        );
     }
 
     /// The policy file writing `declarations`, committed.

@@ -769,6 +769,26 @@ pub struct DeclaredInstallation {
     pub agents: AgentRules,
 }
 
+/// What the policy in a checkout declares for timber's workflow,
+/// `.github/workflows/timber.yml`, which is made in that checkout and
+/// lands with it (the-policy-is-read-from-a-landed-revision): its channel
+/// patterns, its installations, and the commit of timber's action it
+/// names while timber's release is stuck
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). It
+/// carries no signer, claim or gate, so nothing judges a landing by it.
+/// An answer with no commit writes no `action` key, and a key left out
+/// reads as none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkflowPolicy {
+    /// Every channel pattern, ordered by name and then component.
+    pub patterns: Vec<ChannelPattern>,
+    /// Every installation, ordered by component and then name.
+    pub installations: Vec<DeclaredInstallation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<ActionCommit>,
+}
+
 /// How long a repository keeps its cache entries from their push, in
 /// whole days, and whether that is the givens' time, thirty days, where
 /// the policy file writes none
@@ -880,6 +900,15 @@ pub trait Policy {
     /// none or the revision holds no policy
     /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>>;
+
+    /// What the policy in the checkout, committed or not, declares for
+    /// timber's workflow. It is the one answer that is for the checkout
+    /// and for no revision
+    /// (the-policy-is-read-from-a-landed-revision); empty, never absent,
+    /// where the checkout holds no policy, and unreadable or refused
+    /// where the same policy's channels, installations or declarations
+    /// would be at a revision.
+    fn workflow(&self) -> SeamResult<WorkflowPolicy>;
 }
 
 #[cfg(test)]
@@ -894,9 +923,10 @@ mod tests {
         /// Each answer of the policy a surface prints or a claim carries,
         /// what an audience requires, the claims it requires, the
         /// channels in force and the givens held off with how each moves,
-        /// how long cache entries are kept and what runs an apply, reads
-        /// back from its JSON; and a channel is bound only to a channel of
-        /// its own component, the one its `bound_to` names
+        /// how long cache entries are kept, what runs an apply and what a
+        /// checkout declares for timber's workflow, reads back from its
+        /// JSON; and a channel is bound only to a channel of its own
+        /// component, the one its `bound_to` names
         /// (a-channel-is-its-component-and-its-name,
         /// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
         #[test]
@@ -907,6 +937,7 @@ mod tests {
             keeping in arbitrary::keeping(),
             applied_by in arbitrary::applied_by(),
             over in arbitrary::signed_over(),
+            workflow in arbitrary::workflow_policy(),
         ) {
             for declared in channels.in_force.iter().chain(channels.held.iter().map(|h| &h.channel)) {
                 let bound = declared.bound_channel();
@@ -922,6 +953,11 @@ mod tests {
             round_trip(applied_by);
             prop_assert_eq!(over.digests().policy, over.policy.clone());
             round_trip(over);
+            round_trip(workflow);
+            prop_assert_eq!(
+                serde_json::from_value::<WorkflowPolicy>(json!({})).unwrap(),
+                WorkflowPolicy::default()
+            );
         }
 
         /// How a channel moves is read from the channels answer alone: on

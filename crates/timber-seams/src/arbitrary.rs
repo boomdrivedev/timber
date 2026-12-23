@@ -1016,20 +1016,90 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
     )
 }
 
-pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
-    let held =
-        (declared_channel(), words()).prop_map(|(channel, switch)| HeldChannel { channel, switch });
-    let pattern = (prop::option::of(component()), "[a-z]{1,8}", "[a-z]{1,8}").prop_map(
+/// A channel pattern as the policy writes one: `<name>/*`, moved by the
+/// merges into `<prefix>/*`.
+fn channel_pattern() -> impl Strategy<Value = ChannelPattern> {
+    (prop::option::of(component()), "[a-z]{1,8}", "[a-z]{1,8}").prop_map(
         |(component, name, prefix)| ChannelPattern {
             component,
             name: format!("{name}/*"),
             branches: BranchPattern::new(format!("{prefix}/*")),
         },
-    );
+    )
+}
+
+/// A target's table: its settings any JSON value, and the repository's
+/// definition of its adapter, a table, or none.
+fn target_table() -> impl Strategy<Value = TargetTable> {
+    let definition = prop::option::of((word(), json()));
+    (word(), json(), definition).prop_map(|(profile, settings, definition)| TargetTable {
+        profile: TargetProfile::new(profile),
+        settings,
+        definition: definition.map(|(key, value)| serde_json::json!({ key: value })),
+    })
+}
+
+/// An installation as the policy answers one, its rules for agents' acts
+/// waiting on its own approvers.
+fn declared_installation() -> impl Strategy<Value = DeclaredInstallation> {
+    let teams = prop::collection::vec(word().prop_map(|t| Team::new(format!("@{t}"))), 0..2);
+    let agents = (promotion_policy(), prop::option::of(1u32..=60));
+    (
+        installation(),
+        channel(),
+        any::<bool>(),
+        teams,
+        prop::option::of(target_table()),
+        prop::option::of(applied_by()),
+        prop::collection::vec(word().prop_map(SetupName::new), 0..3),
+        prop::option::of(address()),
+        agents,
+    )
+        .prop_map(
+            |(name, channel, waits, approvers, target, applied_by, setup, address, agents)| {
+                DeclaredInstallation {
+                    name,
+                    channel,
+                    waits,
+                    approvers: approvers.clone(),
+                    target,
+                    applied_by,
+                    setup,
+                    address,
+                    agents: AgentRules {
+                        policy: agents.0,
+                        approvers,
+                        access: agents
+                            .1
+                            .map(|minutes| AccessTime::new(format!("{minutes}m"))),
+                    },
+                }
+            },
+        )
+}
+
+/// What a checkout declares for timber's workflow, its action's commit
+/// among it or none.
+pub(crate) fn workflow_policy() -> impl Strategy<Value = WorkflowPolicy> {
+    (
+        prop::collection::vec(channel_pattern(), 0..3),
+        prop::collection::vec(declared_installation(), 0..3),
+        prop::option::of("[0-9a-f]{40}".prop_map(ActionCommit::new)),
+    )
+        .prop_map(|(patterns, installations, action)| WorkflowPolicy {
+            patterns,
+            installations,
+            action,
+        })
+}
+
+pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {
+    let held =
+        (declared_channel(), words()).prop_map(|(channel, switch)| HeldChannel { channel, switch });
     (
         prop::collection::vec(declared_channel(), 0..3),
         prop::collection::vec(held, 0..2),
-        prop::collection::vec(pattern, 0..2),
+        prop::collection::vec(channel_pattern(), 0..2),
     )
         .prop_map(|(in_force, held, patterns)| PolicyChannels {
             in_force,

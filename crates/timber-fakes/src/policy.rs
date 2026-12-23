@@ -27,7 +27,10 @@
 //! The policy for upstream packages is what a test sets, and otherwise
 //! the given, a fetch by each signer the test set, for every revision or
 //! for one, that may claim one
-//! (timber-reads-public-packages-through-a-pull-through-cache).
+//! (timber-reads-public-packages-through-a-pull-through-cache). What the
+//! checkout declares for timber's workflow is what a test sets for the
+//! checkout alone, and nothing where it sets none
+//! (the-policy-is-read-from-a-landed-revision).
 
 use std::collections::BTreeMap;
 
@@ -36,7 +39,7 @@ use timber_seams::{
     given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
     InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime, WorkflowPolicy,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -57,6 +60,7 @@ pub enum PolicyOp {
     SignedOver,
     FirstCounted,
     WorkflowAction,
+    Workflow,
 }
 
 /// What each audience requires, at every revision and at one, the
@@ -70,7 +74,8 @@ pub enum PolicyOp {
 /// one, the declarations, at every revision and at one, what a signature
 /// at each revision is about, the first policy, from every revision
 /// and from one, and the commit of timber's action the policy names for
-/// its workflow at every revision.
+/// its workflow at every revision; and what the checkout, no revision,
+/// declares for that workflow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
     every: BTreeMap<Audience, Required>,
@@ -94,6 +99,7 @@ pub struct PolicyState {
     signers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
+    workflow: WorkflowPolicy,
 }
 
 /// The installations one revision declares, by component and then name.
@@ -353,6 +359,13 @@ impl FakePolicy {
     pub fn names_action(&self, action: &ActionCommit) {
         self.state().action = Some(action.clone());
     }
+
+    /// The checkout's policy declares `workflow` for timber's workflow,
+    /// over what a test set before; no revision declares any of it
+    /// (the-policy-is-read-from-a-landed-revision).
+    pub fn declares_workflow(&self, workflow: WorkflowPolicy) {
+        self.state().workflow = workflow;
+    }
 }
 
 /// The policy for a layout `scripted`, or one requiring nothing where
@@ -560,13 +573,25 @@ impl Policy for FakePolicy {
             |s, _| Ok(s.action.clone()),
         )
     }
+
+    /// What the test set for the checkout, and none of what it set at a
+    /// revision; no pattern, no installation and no commit where it set
+    /// none.
+    fn workflow(&self) -> SeamResult<WorkflowPolicy> {
+        self.ask(
+            PolicyOp::Workflow,
+            json!({}),
+            "the workflow's policy in the checkout",
+            |s, _| Ok(s.workflow.clone()),
+        )
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Fault, Times};
-    use timber_seams::{Digest, RootFile, SignerId};
+    use timber_seams::{AgentRules, ChannelName, Digest, RootFile, SignerId};
 
     fn chuck() -> NamedSigner {
         NamedSigner {
@@ -627,5 +652,67 @@ mod tests {
             Err(SeamError::Unreadable(_))
         ));
         assert_eq!(policy.calls()[1].op, PolicyOp::FirstCounted);
+    }
+
+    /// An installation declared at a revision, and a pattern declared at
+    /// every revision, are none of the checkout's: the workflow's policy
+    /// is empty, and is not absent.
+    #[test]
+    fn the_workflows_policy_holds_nothing_declared_at_a_revision() {
+        let policy = FakePolicy::new();
+        let at = Revision::new("a");
+        policy.declares_at(
+            &at,
+            DeclaredInstallation {
+                name: InstallationName::new("cache"),
+                channel: ChannelId::new(None, ChannelName::new("beta")),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by: None,
+                setup: vec![],
+                address: None,
+                agents: AgentRules::default(),
+            },
+        );
+        policy.pattern(ChannelPattern {
+            component: None,
+            name: "alpha/*".into(),
+            branches: timber_seams::BranchPattern::new("bolt/*"),
+        });
+        assert_eq!(policy.installations(&at).unwrap().len(), 1);
+        assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
+    }
+
+    /// The commit a test sets for the checkout is answered, and the one
+    /// ask recorded names no revision.
+    #[test]
+    fn the_workflows_policy_carries_the_commit_set_for_the_checkout() {
+        let policy = FakePolicy::new();
+        let set = WorkflowPolicy {
+            action: Some(ActionCommit::new(
+                "ac1f56638787cfcb935fb41984584ae95ca201f5",
+            )),
+            ..WorkflowPolicy::default()
+        };
+        policy.declares_workflow(set.clone());
+        assert_eq!(policy.workflow(), Ok(set));
+        let calls = policy.calls();
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0].op, PolicyOp::Workflow);
+        assert_eq!(calls[0].given, json!({}));
+    }
+
+    /// A fault a test scripts is the answer.
+    #[test]
+    fn the_workflows_policy_is_unreadable_where_a_test_scripts_it() {
+        let policy = FakePolicy::new();
+        policy.fault(
+            PolicyOp::Workflow,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(policy.workflow(), Err(SeamError::Unreadable(_))));
+        assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
     }
 }
