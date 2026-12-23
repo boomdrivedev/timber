@@ -102,6 +102,7 @@ impl JobRig {
             kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
             checks: vec![],
             root: None,
+            installations: None,
         }
     }
 }

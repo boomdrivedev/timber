@@ -1,91 +1,34 @@
-# timber's gate: sluice gates every merge into a bolt and onto main on the
-# checks moon tags, in timber's devenv shell. Every branch's gate requires
-# the tasks tagged check-static, each project's format, lint and
-# typecheck, a crate's lint, Clippy, being its type check too, and those
-# tagged check-fast, each crate's unit and seam tests
-# and the tree's fast checks, for the projects a candidate affects; and
-# every output task, the release's archives, the two Linux ones and the
-# macOS one, and the site's archive, each built on its own system on
-# timber's pool, so a bolt's merge builds the same files as a merge into
-# main; main's gate adds the flake's build, nix:build, on deneb
-# (each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908,
-# a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787).
-# The slow tests stay out of every gate of a boomdrive kit: the user,
-# 2026-12-03, through afterthought-design and boomdrive-design: "We still
-# want Crew, Flume, and Sluice running but we do not want the slow tests
-# running anywhere." So check-tools and each live check's tag stay on
-# their tasks for agents and people to run by hand. The fast layer is in
-# the gate: the person, 2026-12-17, through boomdrive-planner: "Agents
-# shouldn't be running by hand. They need to be part of the merge sluice
-# gate and then they could run by hand using sluice exec." main and the bolts
-# live on GitHub: every round fetches them from origin and forms on what
-# it holds, and a landing is a leased push as the host's [forge] app. crew
-# makes each bolt there with `sluice branch create`.
 [tests]
 runner = "moon"
 toolchain = ["devenv", "print-dev-env"]
 
-# The systems a run says it ran on, as sluice's own policy names them.
-# The two macOS names are of one operating system and one architecture.
-# A host is the first name, by name, of its own: deneb is macos-arm64, and
-# its signer claims that alone, so no archive is built on deneb, which
-# builds no Linux binary and whose processor the sessions keep.
-# pool-macos-arm64 names the pool's Mac, and the two Linux systems are the
-# pool's too.
+# The two macOS names are of one system: deneb's signer claims macos-arm64
+# alone, and pool-macos-arm64 is the pool's Mac, so no archive is built on
+# deneb.
 [systems]
 macos-arm64 = { os = "macos", arch = "aarch64" }
 pool-macos-arm64 = { os = "macos", arch = "aarch64" }
 linux-x64 = { os = "linux", arch = "x86_64" }
 linux-arm64 = { os = "linux", arch = "aarch64" }
 
-# deneb, where the sessions run and submit, signing as sessions with its
-# own key, as sluice's own policy names it, and of macos-arm64 alone. A
-# branch whose policy takes pull requests names its signers, so main's
-# pull requests are taken in.
+# deneb, where the sessions run and submit.
 [signers.sessions]
 ssh = "deneb ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHGx/Ip3yodP/Rg3DdMAjJXoYuBmMxTLpPrka3ei69M/ sluice deneb"
 systems = ["macos-arm64"]
 
-# timber's Actions pool, on GitHub's runners: the workflow
-# .github/workflows/sluice.yml on main signs its runs by its own identity.
-# timber's policy accepts a version on its verdicts of the archives
-# (.config/timber.toml).
 [signers.forge]
 github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 
-# The pool that builds the archives, each on GitHub's runner of its
-# system, the Linux ones on GitHub's Linux runners and the macOS one on its
-# arm64 macOS image; boomdrivedev/timber is public, so the runners cost
-# nothing. Its Mac is pool-macos-arm64, never macos-arm64, so the pool
-# takes none of the runs that main's and each bolt's systems name. Its
-# checks job pushes each build's cache entry to timber's store
-# (.github/workflows/sluice.yml).
-#
-# `action` is the commit that each step of sluice's action names, the run's
-# and the signature's, in both workflows, which `sluice init actions
-# --force` writes from it. sluice reads a workflow line by line against
-# what it writes, so the version stands here, beside the hash, and not at
-# each step.
+# `sluice init actions --force` writes `action` into each step of sluice's
+# action.
 [pools.forge]
 github = { workflow = ".github/workflows/sluice.yml", action = "75d2ebbfb17e05ddce3367d74c13dc93c9114bbe" } # v2.0.0
 signer = "forge"
 runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
-# The pool's machines take their tools from .prototools by proto, and
-# install no Nix, since no check the pool runs builds a Nix package
-# (a-pool-names-the-setup-of-its-machines,
-# nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
 setup = "proto"
 
-# Where each check may run (a-policy-lists-where-a-check-may-run), as the
-# person ruled on 2026-12-20, through design: "Cheap on the host; Linux
-# and heavy tests on GitHub's pool". The static and fast layers run on
-# the hosts. The archives, the gate's Linux checks and its binary tier,
-# run on the pool, the macOS one on its Mac. The flake's checks stay on
-# the hosts, where Nix is, since the pool's machines install none
-# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages).
-# The end-to-end tier, check-tools, which no gate requires, stays on the
-# hosts too: it runs the tools devenv.nix pins and the host's Nix, which
-# the pool's proto setup does not give.
+# A key names a check as a branch requires it, a tag or a task. The pool's
+# machines have no Nix, nor the tools that only devenv.nix pins.
 [place]
 "#check-static" = ["hosts"]
 "#check-fast" = ["hosts"]
@@ -94,21 +37,10 @@ setup = "proto"
 "site:release" = ["forge"]
 "nix:*" = ["hosts"]
 
-# A bolt's gate requires check-static and check-fast, and every output
-# task main's gate requires, each archive's and the site's, each on the
-# system main runs it on, so a bolt's merge builds the same files as a
-# merge into main and each version of a bolt can be installed or deployed
-# (a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787,
-# each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908).
-# It counts the runs deneb signs and the pool's, as main does. Both layers
-# run on deneb: [place] keeps them on the hosts, and the bolt names
-# macos-arm64, which the pool has no runner for (its Mac is
-# pool-macos-arm64), so the pool takes only the output tasks, each on its
-# own system. The pool's jobs carry none of the lint tools the shell
-# gives, and the pool's setup, proto, installs no Nix
-# (nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@13f8d66e317d).
+# Each output's task too, so a bolt's version carries the files a version of
+# main does.
 [branches."bolt/*"]
-required = [
+require = [
   "#check-static",
   "#check-fast",
   "cli:dist-x86_64-linux",
@@ -124,25 +56,15 @@ timeout = "20m"
 remote = "origin"
 trust = ["sessions", "forge"]
 
-# Each output task on the system main runs it on, which only the pool has
-# runners for.
+# Only the pool has a runner for these systems.
 [branches."bolt/*".systems_for]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]
 "cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
 "site:release" = ["linux-x64"]
 
-# main counts the runs deneb signs and the pool's. #check-static and
-# #check-fast run on deneb, and each archive on its own system on the
-# pool, the macOS one on pool-macos-arm64 and the site's archive on
-# linux-x64, whose verdicts of them timber's publish takes. nix:build
-# builds the flake's default package and holds its binary to the commit,
-# on deneb: main's system is macos-arm64, which the pool has no runner for
-# (its Mac is pool-macos-arm64), and [place] keeps every nix: task on the
-# hosts, where Nix is. The flake's Linux build comes with timber's
-# nix_cache installation.
 [branches.main]
-required = [
+require = [
   "#check-static",
   "#check-fast",
   "cli:dist-x86_64-linux",
@@ -162,7 +84,6 @@ trust = ["sessions", "forge"]
 [branches.main.pull_requests]
 reviews = 0
 
-# Each archive on its own system, which only the pool has runners for.
 [branches.main.systems_for]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]

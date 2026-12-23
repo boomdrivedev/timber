@@ -2219,6 +2219,7 @@ mod tests {
             kinds: kinds.to_vec(),
             checks: Vec::new(),
             root: None,
+            installations: None,
         }
     }
 
@@ -2268,6 +2269,36 @@ mod tests {
         let json = serde_json::to_value(&steps[0]).unwrap();
         assert_eq!(json["made_by"], "ci", "{json}");
         assert!(json.get("expired").is_none(), "{json}");
+    }
+
+    /// The report of `production` that `ops` made is judged alike whether
+    /// `ops` names no installation, this one, another or none at all.
+    #[test]
+    fn a_signers_installations_narrow_no_step() {
+        let document = timber(
+            timber_log(1, 3, vec![reported(3, &index(1), "ops")]),
+            Vec::new(),
+            Vec::new(),
+        );
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(FakeSigner::new())];
+        let judged = |installations: Option<Vec<String>>| {
+            let ops = NamedSigner {
+                installations,
+                ..listed("ops", &[ClaimKind::Report])
+            };
+            checked(steps_of(&document, &signers, &[ops]))
+        };
+        let with_no_list = judged(None);
+        assert_eq!(with_no_list.len(), 1, "{with_no_list:?}");
+        assert_eq!(with_no_list[0].made_by, Some(SignerId::new("ops")));
+        assert_eq!(with_no_list[0].answer, Answer::Holds);
+        for list in [
+            vec!["lib.production".to_string()],
+            vec!["control-plane.staging".to_string()],
+            vec![],
+        ] {
+            assert_eq!(judged(Some(list.clone())), with_no_list, "{list:?}");
+        }
     }
 
     #[test]

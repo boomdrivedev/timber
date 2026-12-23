@@ -4,10 +4,6 @@ language: 'rust'
 dependsOn: [seams]
 
 tasks:
-  # The crate's lint, which is its type check too: Clippy runs the
-  # compiler's own check before its lints, over every target and every
-  # feature (one-task-per-check). It builds no binary, so it keeps cargo's
-  # `target` (root:targets).
   lint:
     command: 'cargo clippy -p timber-fakes --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber-fakes/**/*', '/crates/timber-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
