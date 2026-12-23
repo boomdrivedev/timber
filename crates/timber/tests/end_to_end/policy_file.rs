@@ -550,7 +550,7 @@ impl PolicyRig for PolicyFileRig {
     }
 
     /// A policy file naming each of `reporters` by its key, claiming a
-    /// report alone, `first` following the given `stable`, and `second`
+    /// report alone, each of the installations it names, `first` following the given `stable`, and `second`
     /// after `first` naming `soak_time`, committed
     /// (a-canary-waits-for-the-first-installations-smoke-check-and-soak).
     fn soaking(
@@ -563,10 +563,15 @@ impl PolicyRig for PolicyFileRig {
         let mut text = String::new();
         for reporter in reporters {
             text.push_str(&format!(
-                "[signers.{}]\nkey = {}\nkinds = [\"report\"]\nchecks = []\n\n",
+                "[signers.{}]\nkey = {}\nkinds = [\"report\"]\nchecks = []\n",
                 reporter.id,
                 quoted(&reporter.verified_by),
             ));
+            if let Some(installations) = &reporter.installations {
+                let listed: Vec<String> = installations.iter().map(|i| quoted(i)).collect();
+                text.push_str(&format!("installations = [{}]\n", listed.join(", ")));
+            }
+            text.push('\n');
         }
         text.push_str(&format!(
             "[installations.{first}]\nchannel = \"stable\"\n\n\
@@ -595,6 +600,7 @@ impl PolicyFileRig {
                 kinds: vec![*kind],
                 checks: vec![],
                 root: None,
+                installations: None,
             })
             .collect();
         (at, named)

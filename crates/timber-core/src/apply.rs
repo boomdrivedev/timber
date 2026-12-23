@@ -90,7 +90,10 @@ pub struct ApplyAsk {
 /// ran it already; what `current` answered before, and what the target's
 /// report says it `running` after, each its digest or its own answer, an
 /// unread one with its reason; the `report` claim's digest, or the
-/// answer given in its place; and, for a person's move, the change of the
+/// answer given in its place; where this apply signed that report and it
+/// does not count, `uncounted`, the host's signer, which the policy lets
+/// claim no report of the installation, or the policy's own answer where it
+/// cannot say; and, for a person's move, the change of the
 /// channel's approvers that waits, where one does
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -111,6 +114,11 @@ pub struct Applied {
     pub running: SeamResult<Running>,
     #[serde(serialize_with = "one_answer")]
     pub report: SeamResult<Digest>,
+    #[serde(
+        serialize_with = "one_answer_where_any",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub uncounted: Option<SeamResult<SignerId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waits: Option<Waits>,
 }
@@ -167,6 +175,14 @@ fn one_answer<T: Serialize, S: Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     answer_json(answer).serialize(serializer)
+}
+
+/// [`one_answer`] of `answer`'s, or null where there is none.
+fn one_answer_where_any<T: Serialize, S: Serializer>(
+    answer: &Option<SeamResult<T>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    answer.as_ref().map(answer_json).serialize(serializer)
 }
 
 fn policy() -> Source {
@@ -490,7 +506,7 @@ fn applying(
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
     let running = target.report(&installation);
-    let report = reported(
+    let reported = reported(
         seams,
         &Converged {
             history,
@@ -506,6 +522,13 @@ fn applying(
         &running,
         ask,
     );
+    let uncounted = match &reported {
+        Ok(Report { signed: true, .. }) => {
+            uncounted(seams, &at_head, &component.name, &installation.name, ask)
+        }
+        _ => None,
+    };
+    let report = reported.map(|report| report.claim);
     Ok(Applied {
         installation: installation.name.clone(),
         component: component.name.clone(),
@@ -519,6 +542,7 @@ fn applying(
         current,
         running,
         report,
+        uncounted,
         waits,
     })
 }
@@ -538,6 +562,35 @@ struct Converged<'a> {
     already: bool,
 }
 
+/// The report claim an apply answers, and whether this apply signed it, or
+/// found it held already.
+struct Report {
+    claim: Digest,
+    signed: bool,
+}
+
+/// `ask`'s identity, which signed this apply's report of `installation` of
+/// `component`, where the policy at the landed head lets no signer of that
+/// id claim one, so the report counts for nothing; the policy's own answer
+/// where it cannot be read; none where the report counts
+/// (a-report-signer-that-names-installations-counts-only-for-them,
+/// absent-refused-and-unreadable-are-three-answers).
+fn uncounted(
+    seams: &Seams,
+    at_head: &Landed,
+    component: &ComponentName,
+    installation: &InstallationName,
+    ask: &ApplyAsk,
+) -> Option<SeamResult<SignerId>> {
+    match reporters(seams, at_head) {
+        Ok(reporters) => (!reporters
+            .iter()
+            .any(|s| s.id == ask.signer && s.may_report(component, installation)))
+        .then(|| Ok(ask.signer.clone())),
+        Err(not) => Some(Err(not)),
+    }
+}
+
 /// The report claim of an apply, signed as `ask`'s identity by the host's
 /// signer and attached to the index applied, and its envelope's digest
 /// (timber-signs-only-what-its-own-party-observed,
@@ -555,7 +608,7 @@ fn reported(
     c: &Converged<'_>,
     running: &SeamResult<Running>,
     ask: &ApplyAsk,
-) -> SeamResult<Digest> {
+) -> SeamResult<Report> {
     let installation = &c.installation.name;
     let running = running.as_ref().map_err(SeamError::clone)?;
     if running.digest != *c.index {
@@ -589,7 +642,10 @@ fn reported(
                         c.store.attach(c.index, &kept.envelope)?;
                     }
                 }
-                return Ok(counted.newest.claim);
+                return Ok(Report {
+                    claim: counted.newest.claim,
+                    signed: false,
+                });
             }
             Ok(_) | Err(SeamError::Absent(_)) => {}
             Err(not) => return Err(not),
@@ -643,7 +699,10 @@ fn reported(
             envelope: envelope.clone(),
         }))?;
     c.store.attach(c.index, &envelope)?;
-    Ok(envelope.digest())
+    Ok(Report {
+        claim: envelope.digest(),
+        signed: true,
+    })
 }
 
 /// The version's name in the shared history, the component's prefix

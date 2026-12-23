@@ -43,6 +43,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -669,6 +670,140 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
             },
         })
     );
+}
+
+// Requirement: Apply's answer says where its report does not count
+
+/// The policy lets the host's signer, the gate, claim `kinds`, a report
+/// among them of `installations` alone, or of each where none.
+fn gate_may(world: &World, kinds: &[ClaimKind], installations: Option<&[&str]>) {
+    world.fakes.policy.require(
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![],
+            given: false,
+            signers: vec![NamedSigner {
+                installations: installations.map(|i| i.iter().map(ToString::to_string).collect()),
+                ..named(GATE, kinds)
+            }],
+        },
+    );
+}
+
+#[test]
+fn apply_says_where_its_report_does_not_count() {
+    // Another installation named, and no report among its kinds: the
+    // report is signed, recorded and attached, and does not count.
+    for (kinds, installations) in [
+        (ClaimKind::Report, Some(&["lib.staging"][..])),
+        (ClaimKind::Promotion, None),
+    ] {
+        let Applying { world, second, .. } = applying();
+        gate_may(&world, &[kinds], installations);
+        let answer = applied(&world).unwrap();
+        let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
+        assert_eq!(answer.report, Ok(report.digest()));
+        assert_eq!(answer.uncounted, Some(Ok(SignerId::new(GATE))));
+        assert_eq!(world.fakes.drive_store.reports_recorded().len(), 1);
+        assert_eq!(
+            answer_json(&Ok(answer))["value"]["uncounted"],
+            json!({ "answer": "ok", "value": GATE })
+        );
+
+        // No counted report names the head, so the next apply signs again.
+        let again = applied_over(
+            &world,
+            &world.fakes.seams(),
+            &ApplyAsk {
+                at: APPLIED_AT + 1,
+                ..ask()
+            },
+        )
+        .unwrap();
+        assert!(!again.applied, "{again:?}");
+        assert_eq!(again.uncounted, Some(Ok(SignerId::new(GATE))));
+        assert_eq!(signed(&world).len(), 2);
+        assert_eq!(reports_on(&world, &second).len(), 2);
+    }
+}
+
+#[test]
+fn apply_says_where_its_report_does_not_count_and_nothing_where_it_does() {
+    let Applying { world, .. } = applying();
+    gate_may(&world, &[ClaimKind::Report], Some(&["lib.cache"]));
+    let answer = applied(&world).unwrap();
+    assert!(answer.report.is_ok(), "{answer:?}");
+    assert_eq!(answer.uncounted, None);
+    assert!(answer_json(&Ok(answer))["value"].get("uncounted").is_none());
+
+    // Applied again, the counted report is found and none is signed.
+    let again = applied(&world).unwrap();
+    assert!(!again.applied, "{again:?}");
+    assert_eq!(again.uncounted, None);
+    assert_eq!(signed(&world).len(), 1);
+}
+
+#[test]
+fn apply_says_where_its_report_does_not_count_in_the_policys_words_where_it_cannot_say() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    // The policy answers until the target applied, and no more after.
+    let mut seams = world.fakes.seams();
+    seams.targets.insert(
+        fake(),
+        Box::new(PolicyLost {
+            inner: target,
+            policy: world.fakes.policy.clone(),
+        }),
+    );
+    let answer = applied_over(&world, &seams, &ask()).unwrap();
+    assert_eq!(
+        answer.report,
+        Ok(reports_on(&world, &second)[0].digest()),
+        "the report was not attached"
+    );
+    let Some(Err(SeamError::Unreadable(u))) = &answer.uncounted else {
+        panic!("answered {:?}, not the policy's words", answer.uncounted)
+    };
+    assert_eq!(u.source.seam, Seam::Policy);
+    assert_eq!(u.said.as_deref(), Some(WORDS));
+}
+
+/// The fake target, after whose apply the policy cannot be read.
+struct PolicyLost {
+    inner: FakeTarget,
+    policy: timber_fakes::FakePolicy,
+}
+
+impl Target for PolicyLost {
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        self.inner.desired(installation, head)
+    }
+
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        self.inner.current(installation)
+    }
+
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        self.policy.fault(
+            timber_fakes::PolicyOp::PolicyFor,
+            Fault::Unreadable(WORDS.into()),
+            Times::UntilHealed,
+        );
+        self.inner.apply(installation, version)
+    }
+
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        self.inner.report(installation)
+    }
+
+    fn credentials(&self, _installation: &Installation) -> SeamResult<Vec<CredentialName>> {
+        Ok(vec![])
+    }
 }
 
 // Requirement: Apply moves no name and makes no store

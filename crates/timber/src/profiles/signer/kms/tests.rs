@@ -50,6 +50,7 @@ fn listed(id: &str, verified_by: &str) -> NamedSigner {
         kinds: Vec::new(),
         checks: Vec::new(),
         root: None,
+        installations: None,
     }
 }
 

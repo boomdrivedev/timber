@@ -305,6 +305,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(report),
+            uncounted: Some(Ok(SignerId::new(HOST))),
             waits: None,
         }),
         "the apply named another installation, channel, version or report"
@@ -368,6 +369,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
         kinds: kinds.to_vec(),
         checks: vec![],
         root: None,
+        installations: None,
     };
     let wanted = |kind: ClaimKind, signer: NamedSigner| RequiredClaim {
         kind,
@@ -778,6 +780,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(report),
+            uncounted: Some(Ok(SignerId::new(HOST))),
             waits: None,
         }),
         "an installation applied by CI was applied otherwise than one naming nothing"

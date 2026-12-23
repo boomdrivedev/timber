@@ -2404,3 +2404,16 @@ fake policy and over the policy file; its scenario SHALL cite 136.
 
 - **WHEN** the rig declares `cache`, following `beta`, applied by the CI service `github-actions` with the setup `proto`; `stage`, following `beta`, applied by the CI service `github-actions` with the setup `mise` and then `proto`; and `prod`, manual and following `stable`, applied by the CI service `github-actions` and naming no setup, at a landed revision
 - **THEN** installations answers `cache` with the setup `proto`, `stage` with the setup `mise` and then `proto`, and `prod` naming no setup
+
+### Requirement: The policy's group holds a report signer to its installations
+
+The policy's group SHALL hold a policy to the installations its report
+signers name: a channel an `after` makes requires each report by the
+signers that name its installation and by those that name none, each
+answered with its list as written, over the fake and over the policy file
+(9, 116).
+
+#### Scenario: A canary's soak by the signers that count
+
+- **WHEN** the policy for `eu`, made by an `after` of `us` that names `soak_time = "1h"`, is asked, where of three report signers `any` names no installations, `job` names `us` and `mac` names `eu`
+- **THEN** it requires a soak of `us` for `1h` by `any` and `job`, and not by `mac`

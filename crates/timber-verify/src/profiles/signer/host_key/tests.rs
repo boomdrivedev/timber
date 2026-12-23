@@ -66,6 +66,7 @@ fn listing(id: &str, key: &PrivateKey, before: Option<&str>) -> NamedSigner {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Verdict],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -77,6 +78,7 @@ fn listed_x(verified_by: &str) -> NamedSigner {
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 
@@ -305,6 +307,7 @@ fn a_signer_verified_by_a_keys_name_is_passed_over_and_checked() {
         kinds: vec![ClaimKind::Verdict],
         checks: vec![],
         root: None,
+        installations: None,
     };
     let signers = [by_name.clone(), listing("host", &key, None)];
     assert_eq!(
@@ -376,6 +379,7 @@ fn a_listing_that_cannot_be_read_makes_verify_unreadable_naming_its_signer() {
                 kinds: vec![ClaimKind::Acceptance],
                 checks: vec![],
                 root: None,
+                installations: None,
             },
         ];
         match verifier().verify(&envelope, &signers) {
