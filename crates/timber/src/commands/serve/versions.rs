@@ -542,6 +542,7 @@ mod tests {
                     kinds: vec![ClaimKind::Report],
                     checks: vec![],
                     root: None,
+                    installations: None,
                 }],
             },
         );

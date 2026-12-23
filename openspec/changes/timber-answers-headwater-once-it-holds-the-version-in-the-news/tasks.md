@@ -35,6 +35,8 @@ Each check runs outside the devenv shell, as written. `cli:test-files` and
 
 - [x] 5.2 Meet `each-version-holds-what-caused-it-and-the-way-it-came`, which the bolt holds. In `timber-core`, name each of the two functions `published` for the question that it answers: `published_index` in `publish.rs` gives the index that a tag was published at, and `published_versions` in `status.rs` gives the versions part of status. In the tests of `serve/versions.rs`, give the binding a `merges`, the `FakeTreeMerge` of the other bindings over fakes. Checks, one at a time: `sluice exec main -- moon run core:lint`, `sluice exec main -- moon run core:test`, `sluice exec main -- moon run cli:lint`, `sluice exec main -- moon run cli:test` and `sluice exec main -- moon run cli:schema-generated` pass.
 
+- [x] 5.3 Meet `a-report-signer-counts-only-for-the-installations-it-lists`, which the bolt holds. In the tests of `serve/versions.rs`, give the policy's report signer its `installations`, `None`, so that its reports count for every installation. Checks, one after the other: `sluice exec main -- moon run cli:lint` and `sluice exec main -- moon run cli:test` pass.
+
 ## Workflow follow-up
 
 - headwater asks this question in a change of its own, once the host's timber speaks protocol 8.
