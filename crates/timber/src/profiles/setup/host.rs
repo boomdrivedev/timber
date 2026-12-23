@@ -1,0 +1,278 @@
+//! The place of a deploy that a host runs: the host `timber init` runs on.
+//! Each sign-in, and the address that it opens, are kept in weir's store,
+//! the macOS keychain or a Linux user's `systemd-creds`, as secrets of the
+//! tool `timber` in timber's state folder
+//! (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec).
+//! The address is no secret: it is kept there so that what an apply trusts
+//! is no file that a checkout's script can write.
+
+use std::fs;
+use std::path::PathBuf;
+
+use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source};
+use weir_attach::{keep_secret_and_read_back, KeyError, Secret, SecretName, SecretStore};
+
+use super::{weir_address, weir_sign_in, Hidden, Local, TOOL};
+
+/// This host's own store of secrets, opened at each act, so a run that
+/// keeps nothing there reaches none.
+pub struct OwnStore;
+
+impl SecretStore for OwnStore {
+    fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
+        weir_attach::secret_store()?.keep_secret(name, secret)
+    }
+
+    fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
+        weir_attach::secret_store()?.read_secret(name)
+    }
+}
+
+/// What a host keeps for one repository's installations, by its store of
+/// secrets and timber's state folder.
+pub struct ThisHost {
+    store: Box<dyn SecretStore>,
+    state: PathBuf,
+    repository: RepositoryName,
+}
+
+/// Unreadable naming `what`, in weir's words, which hold nothing of a
+/// secret.
+fn unkept(what: &str) -> impl Fn(KeyError) -> SeamError + '_ {
+    move |e| {
+        SeamError::unreadable(
+            &Source::new(Seam::Host, "weir's store"),
+            what,
+            Some(e.to_string()),
+        )
+    }
+}
+
+fn the_address(installation: &str) -> String {
+    format!("the address kept for {installation}")
+}
+
+fn the_sign_in(installation: &str, name: &str) -> String {
+    format!("the sign-in {name} of {installation}")
+}
+
+impl ThisHost {
+    /// The host whose secrets `store` keeps, with timber's state folder
+    /// `state`, for the installations of `repository`.
+    pub fn of(store: Box<dyn SecretStore>, state: PathBuf, repository: RepositoryName) -> ThisHost {
+        ThisHost {
+            store,
+            state,
+            repository,
+        }
+    }
+
+    /// What the store keeps under `name`, `what` as a person reads it.
+    fn read(&self, name: &str, what: &str) -> SeamResult<Option<Secret>> {
+        SecretName::of(&self.state, TOOL, name)
+            .and_then(|name| self.store.read_secret(&name))
+            .map_err(unkept(what))
+    }
+
+    /// `value` kept under `name` and read back, `what` as a person reads
+    /// it.
+    fn keep(&self, name: &str, what: &str, value: &[u8]) -> SeamResult<()> {
+        let name = SecretName::of(&self.state, TOOL, name).map_err(unkept(what))?;
+        let secret = Secret::new(value.to_vec()).map_err(unkept(what))?;
+        fs::create_dir_all(&self.state).map_err(|e| {
+            SeamError::unreadable(
+                &Source::host(&self.state),
+                "timber's state folder",
+                Some(e.to_string()),
+            )
+        })?;
+        keep_secret_and_read_back(&name, &secret, self.store.as_ref()).map_err(unkept(what))
+    }
+}
+
+impl Local for ThisHost {
+    fn address(&self, installation: &str) -> SeamResult<Option<String>> {
+        let what = the_address(installation);
+        let Some(kept) = self.read(&weir_address(&self.repository, installation), &what)? else {
+            return Ok(None);
+        };
+        String::from_utf8(kept.as_bytes().to_vec())
+            .map(Some)
+            .map_err(|_| {
+                SeamError::unreadable(
+                    &Source::new(Seam::Host, "weir's store"),
+                    what,
+                    Some("it is not text".into()),
+                )
+            })
+    }
+
+    fn keep_address(&self, installation: &str, address: &str) -> SeamResult<()> {
+        self.keep(
+            &weir_address(&self.repository, installation),
+            &the_address(installation),
+            address.as_bytes(),
+        )
+    }
+
+    fn holds_sign_in(&self, installation: &str, name: &str) -> SeamResult<bool> {
+        let kept = self.read(
+            &weir_sign_in(&self.repository, installation, name),
+            &the_sign_in(installation, name),
+        )?;
+        Ok(kept.is_some())
+    }
+
+    fn keep_sign_in(&self, installation: &str, name: &str, value: &Hidden) -> SeamResult<()> {
+        self.keep(
+            &weir_sign_in(&self.repository, installation, name),
+            &the_sign_in(installation, name),
+            value.secret(),
+        )
+    }
+}
+
+/// A store of secrets in memory, for the tests of what reads one.
+#[cfg(test)]
+pub(crate) mod in_memory {
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    /// A store that gives back each secret as `gives` makes it.
+    #[derive(Clone)]
+    pub(crate) struct InMemory {
+        pub kept: Arc<Mutex<Vec<(SecretName, Secret)>>>,
+        gives: fn(&Secret) -> Secret,
+    }
+
+    impl InMemory {
+        pub fn new() -> InMemory {
+            InMemory::giving(Secret::clone)
+        }
+
+        pub fn giving(gives: fn(&Secret) -> Secret) -> InMemory {
+            InMemory {
+                kept: Arc::default(),
+                gives,
+            }
+        }
+
+        /// The host over this store in the scratch folder `root`, for the
+        /// repository `acme/<name>`.
+        pub fn host(&self, root: &Path, name: &str) -> ThisHost {
+            ThisHost::of(
+                Box::new(self.clone()),
+                root.join("state/timber"),
+                RepositoryName {
+                    owner: "acme".into(),
+                    name: name.into(),
+                },
+            )
+        }
+    }
+
+    impl SecretStore for InMemory {
+        fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
+            let mut kept = self.kept.lock().unwrap();
+            kept.retain(|(held, _)| held != name);
+            kept.push((name.clone(), secret.clone()));
+            Ok(())
+        }
+
+        fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
+            let kept = self.kept.lock().unwrap();
+            let found = kept.iter().find(|(held, _)| held == name);
+            Ok(found.map(|(_, secret)| (self.gives)(secret)))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::in_memory::InMemory;
+    use super::*;
+
+    const LIVE: &str = "docs/live";
+    const ADDRESS: &str = "vault://kv/docs-live";
+
+    #[test]
+    fn a_sign_in_and_an_address_are_kept_as_timbers_and_read() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let host = store.host(root.path(), "shop");
+        let sign_in = Hidden::new(b"s.token".to_vec());
+        host.keep_sign_in(LIVE, "access_token", &sign_in).unwrap();
+        host.keep_address(LIVE, ADDRESS).unwrap();
+        assert_eq!(host.holds_sign_in(LIVE, "access_token"), Ok(true));
+        assert_eq!(host.holds_sign_in(LIVE, "client_id"), Ok(false));
+        assert_eq!(host.address(LIVE), Ok(Some(ADDRESS.into())));
+        let state = root.path().join("state/timber");
+        assert!(state.is_dir());
+        let kept = store.kept.lock().unwrap();
+        assert_eq!(kept.len(), 2);
+        for (name, _) in kept.iter() {
+            assert_eq!((name.tool(), name.folder()), (TOOL, state.as_path()));
+        }
+        assert_eq!(kept[0].1.as_bytes(), b"s.token");
+    }
+
+    #[test]
+    fn a_host_that_keeps_none_answers_so() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let host = store.host(root.path(), "shop");
+        assert_eq!(host.holds_sign_in(LIVE, "access_token"), Ok(false));
+        assert_eq!(host.address(LIVE), Ok(None));
+        assert!(!root.path().join("state").exists());
+    }
+
+    #[test]
+    fn a_store_that_gives_back_another_is_unreadable_and_names_no_value() {
+        let another = |_: &Secret| Secret::new(b"another".to_vec()).unwrap();
+        let (store, root) = (InMemory::giving(another), TempDir::new().unwrap());
+        let host = store.host(root.path(), "shop");
+        let sign_in = Hidden::new(b"s.token".to_vec());
+        for answer in [
+            host.keep_sign_in(LIVE, "access_token", &sign_in),
+            host.keep_address(LIVE, ADDRESS),
+        ] {
+            let Err(SeamError::Unreadable(u)) = answer else {
+                panic!("answered {answer:?}, not unreadable")
+            };
+            assert!(u.what.contains(LIVE), "{}", u.what);
+            assert!(!u.said.expect("weir's words").contains("s.token"));
+        }
+    }
+
+    #[test]
+    fn two_repositories_are_apart() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let (shop, blog) = (
+            store.host(root.path(), "shop"),
+            store.host(root.path(), "blog"),
+        );
+        shop.keep_address(LIVE, ADDRESS).unwrap();
+        shop.keep_sign_in(LIVE, "access_token", &Hidden::new(b"s".to_vec()))
+            .unwrap();
+        assert_eq!(blog.address(LIVE), Ok(None));
+        assert_eq!(blog.holds_sign_in(LIVE, "access_token"), Ok(false));
+        blog.keep_address(LIVE, "vault://kv/blog").unwrap();
+        assert_eq!(shop.address(LIVE), Ok(Some(ADDRESS.into())));
+    }
+
+    #[test]
+    fn a_sign_in_that_weirs_store_does_not_take_is_unreadable_in_its_words() {
+        let (store, root) = (InMemory::new(), TempDir::new().unwrap());
+        let long = Hidden::new(vec![b'a'; 2049]);
+        let answer = store
+            .host(root.path(), "shop")
+            .keep_sign_in(LIVE, "access_token", &long);
+        let Err(SeamError::Unreadable(u)) = answer else {
+            panic!("answered {answer:?}, not unreadable")
+        };
+        assert!(u.said.expect("weir's words").contains("2048"));
+        assert!(store.kept.lock().unwrap().is_empty());
+    }
+}

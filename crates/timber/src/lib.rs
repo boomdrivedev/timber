@@ -28,7 +28,8 @@
 //! `apply` is bound to the landing, the policy and the drive store, signing
 //! its report as the host's signer, with the store opened and never made
 //! and every target profile built beside it, and a binding it cannot make
-//! is its answer. `timber serve` is the host's one serving process,
+//! is its answer. `init` is bound to the landing, the policy and the
+//! targets, with no store opened. `timber serve` is the host's one serving process,
 //! timber's second surface: it binds nothing itself, and answers each
 //! request from the one core over the binding of the checkout that named
 //! the repository (one-serving-process-answers-a-host).
@@ -132,9 +133,13 @@ pub enum Command {
     /// The host's one serving process: every repository a checkout named,
     /// each as a page and as JSON, at the core's address, until idle.
     Serve(commands::serve::ServeArgs),
-    /// Write what a repository runs timber by: `init actions` writes
-    /// `.github/workflows/timber.yml` from the policy at the branch's
-    /// landed head, one job whose one step is timber's action.
+    /// Set up what each installation's deploy reads its keys by, from the
+    /// policy at the branch's landed head, whose `[secrets]` says where the
+    /// keys are and what opens them: each key its place lacks, asked for
+    /// hidden, and the place's sign-in and address where the deploy runs,
+    /// on GitHub or this machine. It does only what is missing, and makes
+    /// no place that holds keys. `init actions` writes `.github/workflows/timber.yml`, one job whose one
+    /// step is timber's action.
     Init(commands::init::InitArgs),
 }
 
@@ -150,6 +155,7 @@ impl Command {
             Command::Rebuild(args) => args.drive.as_deref(),
             Command::Status(args) => args.drive.as_deref(),
             Command::Policy(args) => args.drive.as_deref(),
+            Command::Init(args) => args.drive(),
             _ => None,
         }
     }

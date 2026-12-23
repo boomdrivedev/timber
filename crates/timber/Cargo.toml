@@ -24,6 +24,11 @@ flate2.workspace = true
 glob.workspace = true
 libc.workspace = true
 nodejs-semver.workspace = true
+# `timber init`: the keys of each installation's place, the hidden asks of
+# what is missing, and the wiped memory of what is given.
+secretspec.workspace = true
+inquire.workspace = true
+zeroize.workspace = true
 p256.workspace = true
 passkey-types.workspace = true
 coset.workspace = true

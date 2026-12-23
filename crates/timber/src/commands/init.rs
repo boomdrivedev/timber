@@ -1,5 +1,6 @@
-//! `timber init actions`: the workflow `.github/workflows/timber.yml`,
-//! written under the checkout's root from the policy at the branch's
+//! `timber init` alone sets up each installation of the policy
+//! ([`setup`]). `timber init actions` writes the workflow `.github/workflows/timber.yml`,
+//! under the checkout's root from the policy at the branch's
 //! landed head, as the core makes it
 //! (every-merge-and-each-deploy-runs-one-timber-workflow,
 //! the-policy-is-read-from-a-landed-revision). A file already there is
@@ -14,6 +15,7 @@
 //! writes nothing but the workflow (timber-keeps-no-credential).
 
 mod reading;
+mod setup;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -26,11 +28,15 @@ use timber_seams::{Branch, Revision, Seam, SeamError, SeamResult, Source, Why};
 
 use crate::{render, Binding};
 use reading::{Differs, Reading};
+pub use setup::SetupArgs;
 
 #[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct InitArgs {
     #[command(subcommand)]
-    pub command: InitCommand,
+    pub command: Option<InitCommand>,
+    #[command(flatten)]
+    pub setup: SetupArgs,
 }
 
 #[derive(Debug, Subcommand)]
@@ -38,6 +44,14 @@ pub enum InitCommand {
     /// Write `.github/workflows/timber.yml` from the policy at the
     /// branch's landed head: one job whose one step is timber's action.
     Actions(ActionsArgs),
+}
+
+impl InitArgs {
+    /// The drive the setup names on GitHub; the workflow's write takes
+    /// none.
+    pub fn drive(&self) -> Option<&str> {
+        self.setup.drive.as_deref()
+    }
 }
 
 #[derive(Debug, Args)]
@@ -77,10 +91,11 @@ fn checkout() -> Source {
     Source::new(Seam::Host, "checkout")
 }
 
-/// `timber init <command>` over `binding` in the repository at `at`.
+/// `timber init`, or `timber init <command>`, over `binding` in the repository at `at`.
 pub fn run(args: &InitArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     match &args.command {
-        InitCommand::Actions(args) => run_actions(args, binding, at, out),
+        None => setup::run(&args.setup, binding, at, out),
+        Some(InitCommand::Actions(args)) => run_actions(args, binding, at, out),
     }
 }
 

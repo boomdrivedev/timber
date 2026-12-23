@@ -54,14 +54,15 @@ use timber_seams::{
     SignerId, Source, Store, Target, TargetTable, Verified, Version, Why,
 };
 
+use crate::actions::takes_the_job_token;
 use crate::check::{self, Subject};
 use crate::counted::{self, Waits};
 use crate::promotion::{held, listed, promotion_of};
-use crate::stored;
 use crate::{
     acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
     History, Landed, Promotion, Refusing, BOUND, LOCAL,
 };
+use crate::{place, stored};
 
 /// What an apply is asked: the installation of that name in the one
 /// component named, or the only one declared
@@ -269,7 +270,9 @@ pub(crate) fn target_of<'a>(seams: &'a Seams, table: &TargetTable) -> SeamResult
 /// a-reconciler-verifies-before-every-apply,
 /// a-channel-is-its-component-and-its-name); the target's desired, which
 /// must be that head (a-channel-moves-only-from-the-version-it-is-at),
-/// and its current, where nothing is applied if it answers the head
+/// the address of its keys' place, which must be the one kept where this
+/// runs (a-repository-names-once-where-its-deploys-keys-are), and its
+/// current, where nothing is applied if it answers the head
 /// already; and only then the drive store let go, since the target's apply
 /// may wait on a person
 /// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person), the
@@ -333,6 +336,7 @@ fn applying(
                 ),
             )
         })?;
+    let applied_by = declared_installation.applied_by;
     let table = declared_installation.target.ok_or_else(|| {
         SeamError::absent(
             &policy(),
@@ -348,7 +352,7 @@ fn applying(
         name: declared_installation.name,
         channel: declared_installation.channel,
         waits: declared_installation.waits,
-        settings: table.settings,
+        settings: table.settings.clone(),
     };
 
     // 3: the chain's head, the target asked nothing where there is
@@ -467,6 +471,18 @@ fn applying(
             },
             None,
         ));
+    }
+    // The address of the installation's place, held to the one kept where
+    // this runs before a credential is read, where its target names one
+    // that is a key (a-repository-names-once-where-its-deploys-keys-are).
+    if !takes_the_job_token(&table, applied_by.as_ref()) {
+        place::checked(
+            seams,
+            at_head.revision(),
+            &installation,
+            target,
+            applied_by.as_ref(),
+        )?;
     }
     let current = target.current(&installation);
     let already = current.as_ref() == Ok(&index);

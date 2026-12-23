@@ -1456,7 +1456,7 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
         [
             format!(
                 "let go, the target asked {:?}",
-                [TargetOp::Desired, TargetOp::Current]
+                [TargetOp::Desired, TargetOp::Credentials, TargetOp::Current]
             ),
             "report recorded".to_string(),
         ]
@@ -1471,4 +1471,168 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
         "an apply that applied nothing let its store go: {:?}",
         seen.lock().unwrap()
     );
+}
+
+/// The address of the installation's place, held to the one kept where the
+/// apply runs, after desired answered the head and before current.
+mod place {
+    use timber_fakes::{Fake, KeptOp, PolicyOp};
+    use timber_seams::{AppliedBy, Secrets};
+
+    use super::*;
+
+    const STORE: &str = "vault://b.acme.dev/{installation}";
+    const ADDRESS: &str = "vault://b.acme.dev/lib-cache";
+    const OLD: &str = "vault://a.acme.dev/lib-cache";
+
+    /// `cache` on a target of `profile`, run by `applied_by`, whose target
+    /// names `keys`, and a policy that names no store.
+    fn with_no_store(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
+        let mut it = applying();
+        let declared = DeclaredInstallation {
+            applied_by,
+            ..cache_on(stable(), Some(profile))
+        };
+        it.world.fakes.policy.declares_at(&it.world.head, declared);
+        it.target = it.world.fakes.target(&TargetProfile::new(profile));
+        it.target.runs(
+            &cache(),
+            Running {
+                digest: it.first.clone(),
+                converged_at: "2026-01-01T00:00:00Z".into(),
+            },
+        );
+        it.target.at(CONVERGED);
+        it.target.credentials(&cache(), keys.to_vec());
+        it
+    }
+
+    /// [`with_no_store`], and a policy that names [`STORE`].
+    fn on(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
+        let it = with_no_store(profile, applied_by, keys);
+        let secrets = Secrets::new(STORE, vec!["access_token".into()]).unwrap();
+        it.world.fakes.policy.names_secrets(secrets);
+        it
+    }
+
+    fn by_github() -> Option<AppliedBy> {
+        Some(AppliedBy::Ci("github-actions".into()))
+    }
+
+    fn by_a_kind() -> Option<AppliedBy> {
+        Some(AppliedBy::Kind("timber/apply".into()))
+    }
+
+    /// How often the fake `of` was asked `op`.
+    fn asked<S, O: Copy + PartialEq>(of: &Fake<S, O>, op: O) -> usize {
+        of.calls().iter().filter(|c| c.op == op).count()
+    }
+
+    /// `it` applied, its answer one that stopped it after desired: current,
+    /// apply and report unasked, and no report signed.
+    fn stopped(it: &Applying) -> SeamError {
+        let answer = applied(&it.world).expect_err("it was applied");
+        let after =
+            |op: &TargetOp| matches!(op, TargetOp::Current | TargetOp::Apply | TargetOp::Report);
+        let ops = ops(&it.target);
+        assert!(ops.contains(&TargetOp::Desired), "{ops:?}");
+        assert!(!ops.iter().any(after), "{ops:?}");
+        assert!(signed(&it.world).is_empty());
+        answer
+    }
+
+    fn said(answer: SeamError) -> String {
+        match answer {
+            SeamError::Refused(r) => {
+                assert_eq!(r.why, Why::Said);
+                r.said.expect("the words")
+            }
+            other => panic!("answered {other:?}, not a refusal"),
+        }
+    }
+
+    #[test]
+    fn the_kept_address_goes_on() {
+        for applied_by in [by_github(), by_a_kind(), None] {
+            let it = on("fake", applied_by, &["CACHIX"]);
+            it.world.fakes.kept.keep("lib/cache", ADDRESS);
+            assert!(applied(&it.world).unwrap().applied);
+            let calls = it.world.fakes.kept.calls();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].given, json!({ "installation": "lib/cache" }));
+        }
+    }
+
+    #[test]
+    fn another_address_is_refused_naming_both_and_the_setup() {
+        let it = on("fake", by_github(), &["CACHIX"]);
+        it.world.fakes.kept.keep("lib/cache", OLD);
+        let said = said(stopped(&it));
+        for named in ["lib/cache", ADDRESS, OLD, "timber init", "GitHub"] {
+            assert!(said.contains(named), "{said} does not name {named}");
+        }
+    }
+
+    #[test]
+    fn none_kept_is_refused_naming_where_to_run_the_setup() {
+        let it = on("fake", by_a_kind(), &["CACHIX"]);
+        let on_a_host = said(stopped(&it));
+        for named in [
+            "lib/cache",
+            ADDRESS,
+            "this machine keeps none",
+            "timber init on this machine",
+        ] {
+            assert!(
+                on_a_host.contains(named),
+                "{on_a_host} does not name {named}"
+            );
+        }
+        let it = on("fake", by_github(), &["CACHIX"]);
+        let in_a_job = said(stopped(&it));
+        assert!(in_a_job.contains("GitHub keeps none"), "{in_a_job}");
+        assert!(in_a_job.contains("signed in to GitHub"), "{in_a_job}");
+    }
+
+    #[test]
+    fn a_kept_address_that_cannot_be_read_is_the_answer_in_its_words() {
+        let it = on("fake", None, &["CACHIX"]);
+        it.world.fakes.kept.fault(
+            KeptOp::Address,
+            Fault::Unreadable(WORDS.into()),
+            Times::Once,
+        );
+        let SeamError::Unreadable(u) = stopped(&it) else {
+            panic!("it was not unreadable")
+        };
+        assert_eq!(u.said.as_deref(), Some(WORDS));
+    }
+
+    #[test]
+    fn a_target_of_no_credential_asks_for_no_store_and_no_kept_address() {
+        let it = on("fake", by_a_kind(), &[]);
+        assert!(applied(&it.world).unwrap().applied);
+        assert_eq!(asked(&it.world.fakes.policy, PolicyOp::Secrets), 0);
+        assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+    }
+
+    #[test]
+    fn a_release_in_a_job_takes_the_jobs_own_token() {
+        let it = on("github_release", by_github(), &["GITHUB_TOKEN"]);
+        assert!(applied(&it.world).unwrap().applied);
+        assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+    }
+
+    #[test]
+    fn a_release_that_a_kind_runs_needs_the_kept_address() {
+        let it = on("github_release", by_a_kind(), &["GITHUB_TOKEN"]);
+        assert!(said(stopped(&it)).contains("this machine keeps none"));
+    }
+
+    #[test]
+    fn a_policy_that_names_no_store_leaves_nothing_to_check() {
+        let it = with_no_store("fake", by_a_kind(), &["CACHIX"]);
+        assert!(applied(&it.world).unwrap().applied);
+        assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+    }
 }

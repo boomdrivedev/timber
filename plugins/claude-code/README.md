@@ -10,6 +10,13 @@ instead.
 /plugin install timber@timber
 ```
 
+One skill, `setting-up-places`: how to make the place that holds each
+installation's keys and the sign-in that reads it, for 1Password, Bitwarden
+Secrets Manager, HashiCorp Vault and AWS Secrets Manager, how to name them
+in the policy's `[secrets]`, and to leave each key and sign-in to `timber
+init`, which asks for them at a terminal, hidden, and never to ask for one
+in the conversation.
+
 One hook: before each shell command, a guard (`scripts/guard.sh`, tested
 by `tests/hooks.sh`). In a repository whose HEAD holds
 `.config/timber.toml` it refuses a command that runs any of these, as a

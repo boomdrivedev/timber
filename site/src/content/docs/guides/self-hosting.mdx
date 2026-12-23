@@ -1389,7 +1389,10 @@ export const timberWorkflow = [
   "# (every-merge-and-each-deploy-runs-one-timber-workflow). The step reads",
   "# each credential from the secret TIMBER_CREDENTIALS that GitHub gives",
   "# the dispatch's installation, as `timber init actions` names them, and",
-  "# `timber init actions --force` writes this file again.",
+  "# `timber init actions --force` writes this file again. The variable",
+  "# SECRETSPEC_PROVIDER is the address of the installation's keys that",
+  "# `timber init` checked and kept: an apply whose policy names another",
+  "# is refused.",
   "name: timber",
   "on:",
   "  push:",
@@ -1409,8 +1412,10 @@ export const timberWorkflow = [
   "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))",
   "    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}",
   "    environment:", // boom: allow environment
-  "      name: ${{ inputs.environment }}", // boom: allow environment
+  "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
   "      deployment: false",
+  "    env:",
+  "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
   "    concurrency:",
   // The group of every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a,
   // proposed, which ends it with the component. It departs from the
@@ -1446,9 +1451,12 @@ bolts should publish.
 `ubuntu-latest` on a push, a deletion or a dispatch that names none.
 
 **The installation's secrets.** On a dispatch the job names the GitHub
-environment of the installation the dispatch applies, so it reads that {/* boom: allow environment */}
-installation's secrets alone; a push or a deletion names none and reads
-none. It names it with `deployment: false`, so GitHub records no
+environment of the installation the dispatch applies, {/* boom: allow environment */}
+`<component>-<installation>`, so it reads that installation's secrets
+alone; a push or a deletion names none and reads none. The component is
+`repository` where the repository declares none. The job also takes the
+variable `SECRETSPEC_PROVIDER` that `timber init` keeps there, the address
+of the installation's keys. It names it with `deployment: false`, so GitHub records no
 deployment of the job's: timber's action records each apply itself,
 with the job's `deployments: write`. A custom deployment protection rule
 on that set of secrets fails the job.
@@ -1484,10 +1492,10 @@ wrote .github/workflows/timber.yml: from the policy at main's landed head, 3f2a9
   cache-darwin: its TIMBER_CREDENTIALS holds a line for cachix-boomdrive
 ```
 
-For each installation it names, timber's setup makes a GitHub {/* boom: allow environment */}
-environment of the installation's name, and copies each credential the {/* boom: allow environment */}
-command names for it into that set's one secret, `TIMBER_CREDENTIALS`,
-a line `<name>=<value>` each. The step takes that secret as its one
+For each installation it names, a person puts each credential the
+command names for it into the one secret `TIMBER_CREDENTIALS` of the
+GitHub environment `<component>-<installation>`, {/* boom: allow environment */}
+`flake-cache-darwin` for `cache-darwin` of `flake`, a line `<name>=<value>` each. The step takes that secret as its one
 `credentials` input, and the file holds no line for any one credential
 but a GitHub release's. A `github_release` target releases in the
 repository's own GitHub, which the job's own token reaches with its
@@ -1502,14 +1510,142 @@ says so:
 Keep no repository's or organization's secret named
 `TIMBER_CREDENTIALS`: a push's job, which names no installation, would
 read it. An installation whose secret is not set, or lacks a line for a
-credential, has no value for that credential when its apply runs. GitHub keeps one set of secrets of a name in a repository, so
-two installations applied in CI of one name, of two components, are
-refused, naming each, and the file is not written.
+credential, has no value for that credential when its apply runs. GitHub
+keeps one set of secrets of a name in a repository, ignoring case, so two
+installations applied in CI whose joined names are one, such as `b-c` of
+`a` and `c` of `a-b`, are refused, naming each, and the file is not
+written.
 
 **Running it again.** A second run leaves a file as timber writes it and
 says so. A file that differs is left, naming its first line that
 differs, what it holds and what timber writes there;
 `timber init actions --force` writes timber's file in its place.
+
+### Each installation's place
+
+An installation's keys, the credentials its target names, are in one place
+at a provider: a vault, a project or a path. A person makes each place and
+the sign-in that reads it, once. The policy says where the places are:
+
+```toml
+[secrets]
+store = "onepassword+token://acme-{installation}"
+sign_in = ["service_account_token"]
+```
+
+- **`store`** is the address of a place, in any form that
+  [SecretSpec](https://secretspec.dev) takes. `{installation}` is filled
+  with `<component>-<installation>`, the component `repository` where the
+  repository declares none, so `production` of `control-plane` is at
+  `onepassword+token://acme-control-plane-production`. An address without
+  it is one place that every installation shares.
+- **`sign_in`** names what a deploy gives SecretSpec to open its place, by
+  SecretSpec's own names for that provider. It is `[]` for a provider that
+  opens with none. The policy never holds a sign-in.
+
+timber knows no provider, so these two lines are all that a repository says
+of one. In Claude Code, the skill `setting-up-places` of
+[timber's plugin](/guides/claude-code/) gives the steps for 1Password,
+Bitwarden Secrets Manager, Vault and AWS Secrets Manager.
+
+Once the policy lands, a person signs in to the provider and runs `timber
+init` in the checkout, at a terminal. It covers each installation of the
+policy at `main`'s landed head, and does only what is missing, so it is run
+again after any change of the policy. For an installation whose target
+names a credential, each one its key, it does this in order:
+
+1. It reads through SecretSpec, by the person's own session, which keys the
+   place holds. Where it cannot read the place it does nothing more for
+   that installation.
+2. It asks for each key that is missing, which is not shown, and stores it
+   in the place.
+3. It makes the place's fingerprint key, `TIMBER_FINGERPRINT_KEY`, where
+   there is none. It is timber's own, and no output shows it.
+4. It asks for each sign-in that is missing where the installation's deploy
+   runs, which is not shown, and puts it there. Give one that reads that
+   place alone: timber cannot tell one that reads more.
+5. It keeps the address there last, once every sign-in is there.
+
+export const timberInit = [
+  "$ timber init --drive d1",
+  "from the policy at main's landed head, 3f2a9c1…",
+  "control-plane/production runs in github-actions: its place holds 1 of 2 keys, and its sign-in is in the GitHub environment control-plane-production", // boom: allow environment
+  "docs/live is run by the kind timber/apply: its place holds 1 of 1 key, and its sign-in is in this host's weir store",
+  "WORKOS_API_KEY for control-plane/production is missing",
+  "the repository's TIMBER_DRIVE is set to d1",
+].join("\n");
+
+<Code code={timberInit} lang="console" wrap />
+
+It exits 0 once nothing is missing, 1 where a key or a sign-in is missing
+or a part is refused, 3 where a part cannot be read, and 4 where one is
+absent. With no terminal, or with `--json`, it asks nothing, does the rest
+and names what is missing, so an agent can run it first and leave the
+asking to a person. No output holds a key or a sign-in.
+
+**An apply does not read the place yet.** Until timber's apply gets its
+credentials through SecretSpec, it reads them as it did: a job from the
+secret `TIMBER_CREDENTIALS`, and a host from the files that
+`[credentials]` names. It checks the kept address already.
+
+**A deploy on GitHub.** For `runs = { ci = "github-actions" }`, the command
+needs GitHub's `gh`, signed in with administration of the repository. The
+sign-in goes to the repository's GitHub environment {/* boom: allow environment */}
+`<component>-<installation>`, which the command makes and which admits the
+default branch alone. It holds each sign-in as the secret
+`TIMBER_SIGN_IN_<NAME>`, such as `TIMBER_SIGN_IN_SERVICE_ACCOUNT_TOKEN`; the
+address in the variable `SECRETSPEC_PROVIDER`; and timber's mark, the
+variable `TIMBER_INSTALLATION`. An installation whose target names no key,
+or only the job's own token, has one with its mark alone. The reviewers and
+the wait that a person sets there stay. A marked one that no installation
+of the policy needs is removed, and the keys at the provider are left.
+Where the repository has no variable `TIMBER_DRIVE`, the command sets it to
+the drive of `--drive`.
+
+**A deploy that a host runs.** For any other `runs` but a CI service, run
+the command on the host that applies the installation. The sign-in and the
+address are kept in weir's store there, the macOS keychain or a Linux
+user's `systemd-creds`, and in no file.
+
+**What an apply refuses.** An apply whose target names a credential reads
+`[secrets]` at the revision it applies by, and is refused where the address
+there is not the one that `timber init` kept where it runs, or none is
+kept. So a change of the policy alone never sends a sign-in to another
+server. The refusal names both addresses. Check the policy's, then run
+`timber init`: on a machine signed in to GitHub for a deploy in GitHub
+Actions, and on the host itself for a deploy it runs. A policy with no
+`[secrets]` is not checked.
+
+**Changing the provider.** Make the places at the new one, change the two
+lines of `[secrets]`, land them, and run `timber init` where each deploy
+runs. It names the old address and the new, asks for each key and sign-in
+again, and writes the new address last. Until then each apply is refused.
+The keys at the old provider are left for a person to delete, and so is a
+sign-in on GitHub that `sign_in` no longer names.
+
+**What it refuses.** Each is one installation's answer, and the others are
+set up:
+
+- An installation whose target names a key, where the policy holds no
+  `[secrets]`.
+- A GitHub environment of the installation's joined name without timber's {/* boom: allow environment */}
+  mark, which it never changes: delete it, or set its `TIMBER_INSTALLATION`
+  to `<component>/<installation>`.
+- A secret on GitHub beside the sign-ins, such as `TIMBER_CREDENTIALS`,
+  which it names and leaves for a person to delete.
+- A credential whose name is not letters, digits and `_`, such as
+  `cloudflare-sites`, or is `TIMBER_FINGERPRINT_KEY`.
+- A component or an installation whose name holds other than letters,
+  digits, `-`, `_` and `.`.
+- Another CI service, where timber knows no place for the sign-in. Its keys
+  are asked for all the same.
+
+Two installations whose joined names are one, ignoring case, refuse the
+whole run, naming each, and nothing is made or removed.
+
+A sign-in that still stands is never replaced. To put a new one on GitHub,
+delete its secret and run the command again; then revoke the old one at the
+provider.
 
 ### The publish workflow
 

@@ -43,6 +43,7 @@ mod follow;
 mod herdr_documents;
 mod host;
 mod init_actions;
+mod init_setup;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;
@@ -79,5 +80,6 @@ mod live {
     mod nix_fleet_push;
     mod registry_ecr;
     mod registry_ghcr;
+    mod setup_github;
     mod sign_in_registry;
 }

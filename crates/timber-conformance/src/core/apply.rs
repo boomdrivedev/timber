@@ -648,7 +648,12 @@ fn an_installation_already_at_the_head(world: &FakeWorld) {
     );
     assert_eq!(
         ops(&target),
-        [TargetOp::Desired, TargetOp::Current, TargetOp::Report],
+        [
+            TargetOp::Desired,
+            TargetOp::Credentials,
+            TargetOp::Current,
+            TargetOp::Report
+        ],
         "the target was asked to apply what it runs"
     );
 }
@@ -694,6 +699,7 @@ fn the_repositorys_definition_first(world: &FakeWorld) {
         ops(&made),
         [
             TargetOp::Desired,
+            TargetOp::Credentials,
             TargetOp::Current,
             TargetOp::Apply,
             TargetOp::Report
@@ -701,7 +707,7 @@ fn the_repositorys_definition_first(world: &FakeWorld) {
         "the target made was not the one applied"
     );
     assert_eq!(
-        made.calls()[2].given["version"]["index"],
+        made.calls()[3].given["version"]["index"],
         json!(second),
         "the target made was handed another index than the head's"
     );
@@ -786,6 +792,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
         ops(&target),
         [
             TargetOp::Desired,
+            TargetOp::Credentials,
             TargetOp::Current,
             TargetOp::Apply,
             TargetOp::Report
@@ -793,7 +800,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
         "the target was asked otherwise than for an installation naming nothing"
     );
     assert_eq!(
-        target.calls()[2].given["version"],
+        target.calls()[3].given["version"],
         json!(Verified::new(
             second,
             Version::new("0.2.0"),

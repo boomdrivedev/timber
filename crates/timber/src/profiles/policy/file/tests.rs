@@ -176,6 +176,10 @@ impl Policy for Judged<'_> {
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
     }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        self.at(revision)?.secrets()
+    }
 }
 
 fn laptop() -> NamedSigner {
@@ -2588,6 +2592,34 @@ fn a_workflow_table_outside_its_form_is_unreadable() {
     }
 }
 
+// Requirement: `[secrets]` names where a repository's keys are and what
+// opens them
+
+/// `[secrets]` is answered as written, its names in their order, and none
+/// where the file holds none or the revision holds no file
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+#[test]
+fn where_the_keys_are_is_answered_as_written() {
+    let repo = Repo::new();
+    for (store, sign_in) in [
+        (
+            "onepassword+token://acme-{installation}",
+            &["service_account_token"][..],
+        ),
+        ("awssm://eu-west-1", &[]),
+        ("onepassword://work@Production", &["b", "a"]),
+    ] {
+        let at = repo.at(&format!(
+            "[secrets]\nstore = \"{store}\"\nsign_in = {sign_in:?}\n"
+        ));
+        let answer = repo.policy().secrets(&at).unwrap().expect("a store");
+        assert_eq!(answer.store(), store);
+        assert_eq!(answer.sign_in(), sign_in);
+    }
+    let none = repo.at("outputs = []\n");
+    assert_eq!(repo.policy().secrets(&none), Ok(None));
+}
+
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
         name: ComponentName::new(name),
@@ -2827,7 +2859,8 @@ const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 /// given, as every other file the revision holds, and its answer:
 /// acceptance, a layout, the channels and the policy of each channel in
 /// force, or of the given beta where the channels cannot be read, the
-/// installations, the keeping time and the declarations.
+/// installations, the keeping time and the declarations; and of a file
+/// that writes `secrets`, where the keys are.
 fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let profile = PolicyFile::with_givens("/nowhere", givens);
     let revision = Revision::new(JUDGED_AT);
@@ -2872,6 +2905,9 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
         "declarations".into(),
         at().and_then(|at| at.declarations()).map(drop),
     ));
+    if String::from_utf8_lossy(text).contains("secrets") {
+        asked.push(("secrets".into(), at().and_then(|at| at.secrets()).map(drop)));
+    }
     crate::wrong::answers(asked)
 }
 

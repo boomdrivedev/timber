@@ -19,7 +19,9 @@
 //! | the drive store | [`FakeDriveStore`] | per channel and its component, a chain of promotion claims |
 //!
 //! Beside them, [`FakeRoots`] answers the binding's roots: the root a
-//! test binds, none by default, and a store and a drive store per root left.
+//! test binds, none by default, and a store and a drive store per root left;
+//! and [`FakeKept`] the addresses kept where the binding runs, the one a test
+//! sets for an installation.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
 //! fake shares: every clone is a view of the same state, so a test keeps
@@ -43,6 +45,7 @@ use timber_seams::{Ecosystem, Seams, TargetProfile};
 
 pub mod build;
 pub mod drive_store;
+pub mod kept;
 pub mod landing;
 pub mod policy;
 pub mod projection;
@@ -55,6 +58,7 @@ pub mod target;
 
 pub use build::*;
 pub use drive_store::*;
+pub use kept::*;
 pub use landing::*;
 pub use policy::*;
 pub use projection::*;
@@ -83,6 +87,7 @@ pub struct Fakes {
     pub adapters: FakeAdapters,
     pub roots: FakeRoots,
     pub stores: FakeStores,
+    pub kept: FakeKept,
 }
 
 impl Default for Fakes {
@@ -108,6 +113,7 @@ impl Fakes {
             targets: BTreeMap::new(),
             adapters: FakeAdapters::new(),
             roots: FakeRoots::new(),
+            kept: FakeKept::new(),
         }
     }
 
@@ -147,6 +153,7 @@ impl Fakes {
             adapters: Box::new(self.adapters.clone()),
             roots: Box::new(self.roots.clone()),
             stores: Box::new(self.stores.clone()),
+            kept: Box::new(self.kept.clone()),
         }
     }
 }

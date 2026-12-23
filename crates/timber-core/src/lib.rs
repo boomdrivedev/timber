@@ -35,6 +35,8 @@
 //! | [`soak`](mod@soak) | the one reading of a soak, which every check asks: as of a moment, an installation's counted reports made by then, its failed applies the target gave and the moves back of the channel it follows, and the first counted report after the last of these naming the version or a later one, timed by the time its target says it converged; holding once the soak time has run since, met by that report, wanting with the time run or none, and unreadable naming a report whose time does not parse, or naming the drive store where the policy's move reads its reports as last read | a-soak-counts-the-versions-after-it, a-soak-names-an-installation-and-a-duration-in-timber-and-weir, a-claim-counts-only-through-a-signer-the-policy-names, nothing-acts-on-a-chain-read-as-last-read |
 //! | [`apply`](mod@apply) | one installation the policy declares at the branch's landed head converged on its channel's head, read from the drive store's chain: the target bound for its profile handed that head as desired, nothing applied where it runs it already, and the head's move checked before the target is asked anything, its signer for its kind, where it moves from and the claims its version carries, then the version handed to the target, verified; its report after, and what it ran before, each its own answer; once the report names the index applied, a report claim the host signs attached beside it, made again where the installation's newest report names another index or none and never twice; no name moved and nothing else written | timber-signs-only-what-its-own-party-observed, a-channel-moves-only-from-the-version-it-is-at, a-reconciler-verifies-before-every-apply, the-host-binds-its-seams-in-one-file, every-act-resolves-a-name-to-a-digest-first, every-claim-names-its-revision-and-its-build, absent-refused-and-unreadable-are-three-answers, an-attestation-is-kept-only-beside-its-digest, a-channels-head-is-read-from-its-chain |
 //! | [`actions`](mod@actions) | the one workflow every merge, each deploy the cloud asks for and the deletion of a branch a channel pattern names run, made from the policy at the branch's landed head alone: its triggers from the channel patterns, and its one step reading every credential from the one secret of the dispatch's installation; beside it each installation applied in CI with the credentials its target names; nothing written | every-merge-and-each-deploy-runs-one-timber-workflow, timber-runs-in-a-ci-job-by-its-own-action, the-policy-is-read-from-a-landed-revision, each-bolt-moves-an-alpha-channel-of-its-own, timber-keeps-no-credential, every-surface-renders-the-one-cores-answer |
+//! | [`place`](mod@place) | an installation's place: the name that joins its component's and its own, the address of its keys filled with it, and the refusal of two installations whose joined names are one | a-repository-names-once-where-its-deploys-keys-are, timbers-setup-makes-each-installations-github-environment | <!-- boom: allow environment -->
+//! | [`setup`](mod@setup) | what `timber init` sets up at the branch's landed head: where the keys are, and each installation with what runs its deploy, the address of its place, its keys and the credentials that are the job's own token, a target's failure its installation's own answer; nothing written | timbers-setup-makes-each-installations-github-environment, the-policy-is-read-from-a-landed-revision, every-surface-renders-the-one-cores-answer | <!-- boom: allow environment -->
 //!
 //! Every read and the claim take a [`Landed`], which only the landing
 //! seam's yes makes, and answer a `SeamResult`: absent, refused and unreadable
@@ -72,6 +74,7 @@ pub mod history;
 pub mod in_force;
 pub mod landed;
 pub mod notes;
+pub mod place;
 pub mod promotion;
 pub mod provenance;
 pub mod prune;
@@ -82,6 +85,7 @@ pub mod refused;
 pub mod render;
 pub mod repair;
 pub mod served;
+pub mod setup;
 pub mod shared;
 pub mod soak;
 pub mod status;
@@ -101,6 +105,7 @@ pub use follow::{follow_publish, following, FollowPublish, PublishFollowed};
 pub use history::*;
 pub use in_force::*;
 pub use landed::*;
+pub use place::{address_of, joined_name};
 pub use promotion::*;
 pub use provenance::*;
 pub use prune::*;
@@ -111,6 +116,7 @@ pub use refused::*;
 pub use render::*;
 pub use repair::*;
 pub use served::*;
+pub use setup::*;
 pub use shared::*;
 pub use soak::{Soak, Soaking};
 pub use status::*;

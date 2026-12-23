@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
-    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult,
+    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult, Secrets,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -880,6 +880,12 @@ pub trait Policy {
     /// none or the revision holds no policy
     /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>>;
+
+    /// Where the repository's keys are at `revision`, a landed revision:
+    /// the address and the names of what opens it; none, never absent,
+    /// where the policy names none or the revision holds no policy
+    /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>>;
 }
 
 #[cfg(test)]

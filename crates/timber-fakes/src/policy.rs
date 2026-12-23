@@ -27,7 +27,9 @@
 //! The policy for upstream packages is what a test sets, and otherwise
 //! the given, a fetch by each signer the test set, for every revision or
 //! for one, that may claim one
-//! (timber-reads-public-packages-through-a-pull-through-cache).
+//! (timber-reads-public-packages-through-a-pull-through-cache). Where the
+//! repository's keys are is what a test sets, and none where it sets none
+//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
 
 use std::collections::BTreeMap;
 
@@ -36,7 +38,7 @@ use timber_seams::{
     given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
     InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets, SignedOver, SoakTime,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -57,6 +59,7 @@ pub enum PolicyOp {
     SignedOver,
     FirstCounted,
     WorkflowAction,
+    Secrets,
 }
 
 /// What each audience requires, at every revision and at one, the
@@ -69,8 +72,9 @@ pub enum PolicyOp {
 /// then name, the days cache entries are kept, at every revision and at
 /// one, the declarations, at every revision and at one, what a signature
 /// at each revision is about, the first policy, from every revision
-/// and from one, and the commit of timber's action the policy names for
-/// its workflow at every revision.
+/// and from one, the commit of timber's action the policy names for its
+/// workflow at every revision, and where the repository's keys are at
+/// every revision.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
     every: BTreeMap<Audience, Required>,
@@ -94,6 +98,7 @@ pub struct PolicyState {
     signers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
+    secrets: Option<Secrets>,
 }
 
 /// The installations one revision declares, by component and then name.
@@ -353,6 +358,12 @@ impl FakePolicy {
     pub fn names_action(&self, action: &ActionCommit) {
         self.state().action = Some(action.clone());
     }
+
+    /// The repository's keys are where `secrets` says at every revision
+    /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+    pub fn names_secrets(&self, secrets: Secrets) {
+        self.state().secrets = Some(secrets);
+    }
 }
 
 /// The policy for a layout `scripted`, or one requiring nothing where
@@ -560,6 +571,17 @@ impl Policy for FakePolicy {
             |s, _| Ok(s.action.clone()),
         )
     }
+
+    /// What the test set; none where it set none.
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        let given = json!({ "revision": revision });
+        self.ask(
+            PolicyOp::Secrets,
+            given,
+            format!("where the keys are at {revision}"),
+            |s, _| Ok(s.secrets.clone()),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -627,5 +649,28 @@ mod tests {
             Err(SeamError::Unreadable(_))
         ));
         assert_eq!(policy.calls()[1].op, PolicyOp::FirstCounted);
+    }
+
+    /// Where the keys are is answered as a test sets it, at every revision,
+    /// and none where it sets none; and a test scripts it unreadable, each
+    /// call naming the revision.
+    #[test]
+    fn the_secrets_set_are_answered_and_none_where_none_are() {
+        let policy = FakePolicy::new();
+        let b = Revision::new("b");
+        assert_eq!(policy.secrets(&b), Ok(None));
+        let set = Secrets::new("awssm://eu-west-1", vec!["token".into()]).unwrap();
+        policy.names_secrets(set.clone());
+        assert_eq!(policy.secrets(&b), Ok(Some(set)));
+        policy.fault(
+            PolicyOp::Secrets,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(policy.secrets(&b), Err(SeamError::Unreadable(_))));
+        for call in policy.calls() {
+            assert_eq!(call.op, PolicyOp::Secrets);
+            assert_eq!(call.given, json!({ "revision": "b" }));
+        }
     }
 }
