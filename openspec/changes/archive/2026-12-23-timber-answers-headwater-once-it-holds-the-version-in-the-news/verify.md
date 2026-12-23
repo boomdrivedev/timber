@@ -67,7 +67,8 @@ answer are, as task 4.5 asks, and `site:build` passed with their links.
 
 ## Findings
 
-None that keeps the change from its archive. One comment is imprecise: the
-header of `crates/timber-core/src/versions.rs` links `crate::published` as
-what gives an entry its versions. That is the module of the host's record;
-the function is `published_versions`, as task 5.2 named it.
+None that keeps the change from its archive. One comment is out of date:
+the header of `crates/timber-core/src/versions.rs` links
+`crate::published`, which names nothing in the crate since task 5.2 gave
+that function the name `published_versions`. No check that ran reads the
+link.
