@@ -40,6 +40,7 @@ fn provenance(world: &FakeWorld) -> RequiredClaim {
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
             root: None,
+            installations: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -78,6 +79,7 @@ fn a_pin_found_through_what_a_publish_wrote(world: &FakeWorld) {
         kinds: vec![],
         checks: vec![],
         root: None,
+        installations: None,
     }];
     let synced = ok(
         world.sync_checkout(&consumer, 1, &trusted),

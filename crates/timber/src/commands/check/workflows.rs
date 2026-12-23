@@ -786,6 +786,7 @@ mod timber_yml {
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
             root: None,
+            installations: None,
         }
     }
 
@@ -859,6 +860,7 @@ mod read_named {
             kinds: vec![ClaimKind::Verdict],
             checks: vec![],
             root: None,
+            installations: None,
         }
     }
 
