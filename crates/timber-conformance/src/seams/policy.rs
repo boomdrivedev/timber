@@ -383,25 +383,25 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
         Scenario {
             name: "a revision with an unknown key",
             plays: None,
-            cites: &[],
+            cites: &[65, 82, 131, 58],
             run: a_revision_with_an_unknown_key,
         },
         Scenario {
             name: "a revision with no unknown key",
             plays: None,
-            cites: &[],
+            cites: &[65, 82, 131],
             run: a_revision_with_no_unknown_key,
         },
         Scenario {
             name: "one key left out",
             plays: None,
-            cites: &[],
+            cites: &[65, 58],
             run: one_key_left_out,
         },
         Scenario {
             name: "the unknown keys of no policy",
             plays: None,
-            cites: &[],
+            cites: &[65, 58],
             run: the_unknown_keys_of_no_policy,
         },
     ]

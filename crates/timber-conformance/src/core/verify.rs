@@ -421,12 +421,20 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
     );
 
     // The declarations are the landed head's; the policy for the
-    // audience is the version's revision's, asked once.
-    let asked: Vec<_> = world.fakes.policy.calls()[before..]
+    // audience is the version's revision's, asked once, and the keys that
+    // it was read without are asked at that revision alone.
+    let (keys, asked): (Vec<_>, Vec<_>) = world.fakes.policy.calls()[before..]
         .iter()
         .filter(|c| c.op != PolicyOp::Declarations)
         .cloned()
-        .collect();
+        .partition(|c| c.op == PolicyOp::UnknownKeys);
+    for keys in &keys {
+        assert_eq!(
+            keys.given["revision"],
+            world.head.as_str(),
+            "the unknown keys were asked at another revision than the version's"
+        );
+    }
     assert_eq!(asked.len(), 1, "the policy was asked {} times", asked.len());
     assert_eq!(asked[0].op, PolicyOp::PolicyFor);
     assert_eq!(
