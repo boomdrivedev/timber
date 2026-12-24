@@ -1,0 +1,57 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 398,
+  "branch": "bolt/timber-says-what-caused-each-version",
+  "head": "18dd65d9e9c96b30bcbb91cbc8e93e2df9d19819",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T22:11:13Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "failed",
+  "tested": {
+    "combination": "3666dfa2469804141a3158d0a21f56e183c83f87",
+    "on": "43a02c0140c70a15d7dcc0895210508dd5d77a8b",
+    "submissions": [
+      398
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:lint",
+      "hash": "eda82003acaf379a9ecdfbb43239db909cd46faadc337ab1c38ccadb764cbb47",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c7-macos-arm64/cli:lint.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "cli:test",
+      "hash": "83daf312b7ace5b028b62703d62bc06912c757365e14fbea66fab4c52900f811",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c7-macos-arm64/cli:test.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "cli:typecheck",
+      "hash": "67b727287ff08a271c901d6ba160faf33a0136236f96ce3647db353f98ac899e",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c7-macos-arm64/cli:typecheck.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c7-macos-arm64/run.out"
+    }
+  ],
+  "under_test_ms": 722000,
+  "span": "00-218606247934bf012c9f72ef5ec20d85-0ac880330a124f4e-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-23T22:22:10Z"
+  }
+}

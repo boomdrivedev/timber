@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 384,
+  "branch": "bolt/timber-says-what-caused-each-version",
+  "head": "d8b48be180b86f06b6c34f2cf58afbdc16b4c603",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T19:37:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "0076e74b9289f7d72337caf5c952f31351de3f92",
+    "on": "0e5659cb04d8918b269d4591099649474a981f03",
+    "submissions": [
+      384
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b6e70d68c1fa2fd4f9b29c53682c065b7656f61b",
+  "under_test_ms": 1918000,
+  "span": "00-0131cd99ab70082eb6e0fa3dc5e20e6e-dd9924facb8e7daf-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 412,
+  "branch": "bolt/timber-says-what-caused-each-version",
+  "head": "e5aa77e4f6283a92ab24072c2c7c0a54c55f7661",
+  "from": {
+    "agent": "fix/timber-says-what-caused-each-version-1",
+    "worktree": "fix/timber-says-what-caused-each-version-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-says-what-caused-each-version-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T23:25:02Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "053f259c45231a4a857744baf06e0386f8d74a20",
+    "on": "43a02c0140c70a15d7dcc0895210508dd5d77a8b",
+    "submissions": [
+      412
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8c1d1160da90dd9c19c4cbeb7d3858badb4dc71b",
+  "drive": "local",
+  "under_test_ms": 1744000,
+  "span": "00-57b2ec38352633a9f65bb96600d87066-79315066b6288a1e-01"
+}

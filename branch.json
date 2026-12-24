@@ -1,0 +1,42 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-says-what-caused-each-version",
+  "log": "sluice/log@1",
+  "base": "8c1d1160da90dd9c19c4cbeb7d3858badb4dc71b",
+  "verified": false,
+  "window": 2,
+  "next_place": 38,
+  "next_candidate": 10,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "8c1d1160da90dd9c19c4cbeb7d3858badb4dc71b",
+  "made_from": "main",
+  "kept": "2026-12-24T00:38:30Z",
+  "pool_starts": {
+    "forge": [
+      4,
+      5,
+      6,
+      4,
+      4,
+      6,
+      4,
+      5,
+      6,
+      3,
+      4,
+      6,
+      4,
+      3,
+      5,
+      3,
+      4,
+      6,
+      3,
+      4
+    ]
+  }
+}

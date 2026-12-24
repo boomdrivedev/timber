@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 360,
+  "branch": "bolt/timber-says-what-caused-each-version",
+  "head": "e6dddf51492a78837e58f51ba23ea178a5ee7770",
+  "from": {
+    "agent": "change/each-version-holds-what-caused-it-and-the-way-it-came",
+    "worktree": "change/each-version-holds-what-caused-it-and-the-way-it-came",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--each-version-holds-what-caused-it-and-the-way-it-came",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T17:12:35Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8e7171b82afdca8cd9f9833649421333bd8f6c23",
+    "on": "3e0dee42a3e7fb7f4cc483097614402d83a6ce38",
+    "submissions": [
+      360
+    ]
+  },
+  "result": "passed",
+  "landed_as": "df11c0f6459c976702158bec27795527584d7ab2",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1519000,
+  "runs_with_no_outcome": 2,
+  "span": "00-f58eb7de37190436d460bf606d932d3d-6e9b92b76e659519-01"
+}

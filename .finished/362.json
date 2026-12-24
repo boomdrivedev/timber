@@ -1,0 +1,88 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 362,
+  "branch": "bolt/timber-says-what-caused-each-version",
+  "head": "d44f1102dc73b63d005d375d053432f7ab6358ce",
+  "from": {
+    "agent": "change/timber-answers-headwater-once-it-holds-the-version-in-the-news",
+    "worktree": "change/timber-answers-headwater-once-it-holds-the-version-in-the-news",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-answers-headwater-once-it-holds-the-version-in-the-news",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T17:19:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "e1475287d9b9226eca1a5044f866fea4cb7344ce",
+    "on": "3e0dee42a3e7fb7f4cc483097614402d83a6ce38",
+    "submissions": [
+      360,
+      362
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "cli:lint",
+      "hash": "a0114078550fe71bbada4b279611cf2a77e3d8e0b422abfb64952479439143c4",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c2-macos-arm64/cli:lint.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "cli:schema-generated",
+      "hash": "e234a13cf44d50ac0972d599e57c411655444cd397d9f6a115d6df329635d3a9",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c2-macos-arm64/cli:schema-generated.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "cli:test",
+      "hash": "fca9790c05a2d28878874aa67d2fd26a6a839727b24b5447efd197a3bad83af4",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c2-macos-arm64/cli:test.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "cli:typecheck",
+      "hash": "1a2816f60955513330eef8a1226fa1b65a1affd48b6785cbe163a5e33497ea46",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c2-macos-arm64/cli:typecheck.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "core:lint",
+      "hash": "7a0eba022aabd85460bb9bd97b21a3e7e10addb7dbe6f751e1c410d19ba08875",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c2-macos-arm64/core:lint.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "core:test",
+      "hash": "3324c6ce5bd3793f25ff22ea1c10ac6a9b6e79d9beb76b1c60391aa1af3c2d12",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c2-macos-arm64/core:test.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "core:typecheck",
+      "hash": "a5b2d97f5d1e44f54eb8b49b2bf0673e3d14272eed12d7538fb072c039a92427",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c2-macos-arm64/core:typecheck.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice-remote/origin/.logs/bolt/timber-says-what-caused-each-version/c2-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-23T20:28:40Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 756000,
+  "runs_with_no_outcome": 2,
+  "span": "00-812328171a0118d63f070a326ae9f760-bb5b7e7492ff0f2c-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-23T17:37:59Z"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 389,
+  "branch": "bolt/timber-says-what-caused-each-version",
+  "head": "e15d7bd3eaeebec573e37cd87a0e6d693b31357c",
+  "from": {
+    "agent": "change/timber-answers-headwater-once-it-holds-the-version-in-the-news",
+    "worktree": "change/timber-answers-headwater-once-it-holds-the-version-in-the-news",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-answers-headwater-once-it-holds-the-version-in-the-news",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T21:23:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "landed",
+  "tested": {
+    "combination": "44a50506398af8adcac6a8395a49293dc2b85aa9",
+    "on": "b6e70d68c1fa2fd4f9b29c53682c065b7656f61b",
+    "submissions": [
+      389
+    ]
+  },
+  "result": "passed",
+  "landed_as": "43a02c0140c70a15d7dcc0895210508dd5d77a8b",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 2161000,
+  "span": "00-6c2824edce347ecfffc42ae7072bb99b-d05674ce32a10a31-01"
+}
