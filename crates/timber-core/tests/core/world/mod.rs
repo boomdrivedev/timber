@@ -254,13 +254,12 @@ pub fn signed_on(asked: &Asked, device: &FakeSigner, signer: &str) -> Envelope {
         },
     );
     let claim = Claim::from_envelope(&unsigned).expect("the statement holds a claim");
-    let envelope = device.sign(&claim, &SignerId::new(signer)).unwrap();
     assert_eq!(
-        envelope.payload,
+        claim.payload(),
         statement.payload.as_bytes(),
         "the statement signed is not the one asked"
     );
-    envelope
+    device.sign(&claim, &SignerId::new(signer)).unwrap()
 }
 
 /// A person's move `ask` asks over `seams`, signed by `signer` and

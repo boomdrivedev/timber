@@ -27,8 +27,9 @@ use timber_core::{
     render, sync_checkout, Carried, CheckoutAsk, Layouts, Located, MissAsk, Own, PolicyOf,
     Provenance, PublicPolicy, Refresh, RenderAsk, RepositoryName, Under, CACHE,
 };
+use timber_fakes::form::signed_in;
 use timber_fakes::{
-    FakeProjection, FakeSigner, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp, Times,
+    FakeProjection, FakeSigner, Fakes, Fault, Form, PolicyOp, ProjectionOp, StoreOp, Times,
 };
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
@@ -405,6 +406,50 @@ proptest! {
             prop_assert_eq!(&read, &files);
         }
         prop_assert!(read.iter().all(may), "a reader may not make {:?}: {:?}", kind, read);
+    }
+}
+
+/// The claims a layout requires of `index`, which carries `policies`.
+fn layout_asks(index: &Digest, policies: &[Envelope]) -> Vec<RequiredClaim> {
+    let (policy, claims) = policy_for(
+        &Fakes::new().seams(),
+        None,
+        &trusts(&[CI, HOST]),
+        index,
+        policies,
+    )
+    .unwrap()
+    .unwrap_or_else(|not| panic!("the layout policies answered {not:?}"));
+    assert!(
+        matches!(policy, PolicyOf::Publisher { .. }),
+        "judged under {policy:?}"
+    );
+    claims
+}
+
+/// One layout policy signed in both forms, and one signed again with a
+/// member that timber does not know, at its top or in a claim, are each one
+/// policy.
+#[test]
+fn claim_form_reads_one_layout_policy_signed_twice_as_one() {
+    let index = Digest::of(b"index");
+    let policy = || publishers(&index, &[promotion()], HOST);
+    let (before, stays) = (policy(), signed_in(Form::Stays, policy));
+    assert_ne!(before, stays);
+    let mut body = layout_policy_body(&[promotion()]);
+    body["added_later"] = json!({ "says": "more" });
+    body["claims"][0]["added_later"] = json!(true);
+    let later = signed(&index, ClaimKind::LayoutPolicy, body, CI);
+
+    let alone = layout_asks(&index, std::slice::from_ref(&before));
+    for policies in [
+        vec![stays.clone()],
+        vec![later.clone()],
+        vec![before.clone(), stays.clone()],
+        vec![later.clone(), before.clone()],
+        vec![before, stays, later],
+    ] {
+        assert_eq!(layout_asks(&index, &policies), alone);
     }
 }
 

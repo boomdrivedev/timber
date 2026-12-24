@@ -9,7 +9,8 @@
 use crate::world::{self, World, CHUCK, MEMBER};
 use timber_core::counted::{self, Counted, PolicyHeld, SignedPolicyAsk};
 use timber_core::{promote, Asked, Landed, PromoteAsk, Promoted, Promotion, To};
-use timber_fakes::FakeSigner;
+use timber_fakes::form::signed_in;
+use timber_fakes::{FakeSigner, Form};
 use timber_seams::{
     Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredChannel, Digest, Envelope, MemberId, Moved, NamedSigner, PolicyChange, PromotionPolicy,
@@ -1174,4 +1175,29 @@ fn unknown_key_at_the_head_moves_nothing() {
     );
     let chain = timber_seams::DriveStore::chain(&world.fakes.drive_store, &stable);
     assert!(chain.map_or(true, |c| c.claims.is_empty()));
+}
+
+// Requirement: A claim counts alike in either form
+
+/// `chuck`, the counted approver, signs the policy that adds `alice`, in
+/// either form: the signature is over that policy, is held, and `alice`'s
+/// move counts.
+#[test]
+fn claim_form_counts_a_signed_policy_in_each_form() {
+    for form in Form::ALL {
+        let line = Line::new();
+        line.first(&[chuck()]);
+        let head = line.at(&[chuck(), alice()]);
+        assert!(line.counted(&head).waits.is_some());
+        let envelope = signed_in(form, || line.signed(&head, CHUCK));
+        let over = line.seams.policy.signed_over(&head).unwrap();
+        assert!(counted::is_over(&envelope, &head, &over), "{form:?}");
+
+        let answer = line.record(envelope);
+        assert!(answer.is_ok(), "{form:?}: {answer:?}");
+        let counted = line.counted(&head);
+        assert_eq!(counted.waits, None, "{form:?}");
+        assert_eq!(counted.revision, head);
+        line.moves(&stable(), &counted, &head, ALICE).unwrap();
+    }
 }

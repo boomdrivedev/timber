@@ -79,9 +79,10 @@ use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::notes::{self, Rendered};
 use crate::stored;
 use crate::{
-    also, answer_json, claim, declared_judged, derive, layout_policy_body, noted_of, paths_hold,
-    policy_at, recorded, touched, AskedPolicy, At, Carried, DeclaredAt, Derived, History, Judging,
-    Landed, Provenance, Refusing, Tag, Versioned, BOUND, LOCAL, NOTES, REPOSITORY,
+    also, answer_json, claim, declared_judged, derive, layout_policy_body, layout_policy_claims,
+    noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At, Carried, DeclaredAt,
+    Derived, History, Judging, Landed, Provenance, Refusing, Tag, Versioned, BOUND, LOCAL, NOTES,
+    REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -771,8 +772,8 @@ impl<'a> Run<'a> {
     /// file with no layout line answers, and a revision with no policy
     /// file attach nothing: a consumer lays the given beneath itself. A
     /// policy that cannot be read stops the publish before the name
-    /// moves. An index already carrying a layout-policy claim of the same
-    /// body has nothing signed.
+    /// moves. An index already carrying a layout-policy claim that requires
+    /// the same claims, in either form, has nothing signed.
     fn layout_policy(&mut self, index: &Digest) -> SeamResult<()> {
         let (seams, landed, judging) = (self.seams, self.landed, self.judging);
         let policy = self.policy;
@@ -791,7 +792,10 @@ impl<'a> Run<'a> {
             .claims_of(index)?
             .iter()
             .filter_map(Claim::from_envelope)
-            .any(|c| c.kind == ClaimKind::LayoutPolicy && c.subject == *index && c.body == body);
+            .any(|c| {
+                c.subject == *index
+                    && layout_policy_claims(&c).is_some_and(|claims| claims == required.claims())
+            });
         if carried {
             return Ok(());
         }
