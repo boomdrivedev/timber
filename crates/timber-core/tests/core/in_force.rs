@@ -253,6 +253,11 @@ impl Policy for OneUnreadable {
     fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
+
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::NamedSigner>> {
+        Policy::signers(&self.inner, revision)
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<timber_seams::SignedOver> {
         self.inner.signed_over(revision)
     }

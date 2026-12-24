@@ -888,6 +888,14 @@ pub trait Policy {
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver>;
 
+    /// Each signer the policy at `revision` names, with its verifier and
+    /// what it may claim, once each, in the order the policy names them,
+    /// as every other answer of that revision carries it; an empty list,
+    /// never absent, where it names none or the revision holds no policy
+    /// (a-claim-counts-only-through-a-signer-the-policy-names,
+    /// each-check-of-a-move-works-out-the-acceptance).
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>>;
+
     /// The repository's first policy reached from `revision`, a landed
     /// revision: the oldest revision on its first-parent line, `revision`
     /// among them, whose policy lets a member claim a promotion; none,

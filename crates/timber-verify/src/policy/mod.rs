@@ -902,6 +902,15 @@ impl Parsed {
         Ok((written, files))
     }
 
+    /// The signers of `[signers]`, in the file's order, each as every
+    /// claim that names it carries it; none where there is no file
+    /// (a-claim-counts-only-through-a-signer-the-policy-names).
+    pub fn signers(&self) -> Vec<NamedSigner> {
+        self.read
+            .as_ref()
+            .map_or_else(Vec::new, |read| read.written.clone())
+    }
+
     /// What a member's signature over the policy at this revision is
     /// about: the SHA-256 of the file's bytes, of no bytes where the tree
     /// holds none; each root it names by name, with its path and the
@@ -3208,6 +3217,10 @@ impl Policy for Parsed {
 
     fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
         self.held(revision)?.declarations()
+    }
+
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        Ok(self.held(revision)?.signers())
     }
 
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
