@@ -31,7 +31,7 @@ use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
     Read, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Version, Why, IN_TOTO,
+    SignerId, Source, UnknownKey, Version, Why, IN_TOTO,
 };
 
 pub use timber_seams::Promotion;
@@ -97,6 +97,9 @@ pub enum Asked {
         statement: Statement,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
+        /// Each key that the counted policy was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
     /// The channel's head is at `at` already, and there is nothing to
     /// sign: the chain the store's claims project brought, and the store
@@ -109,6 +112,9 @@ pub enum Asked {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
+        /// Each key that the counted policy was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
 }
 
@@ -156,6 +162,9 @@ pub enum Promoted {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
+        /// Each key that the counted policy was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
     /// The channel's head is at `at` already, and nothing was appended.
     There {
@@ -166,6 +175,9 @@ pub enum Promoted {
         store: SeamResult<Mirrored>,
         #[serde(skip_serializing_if = "Option::is_none")]
         waits: Option<Waits>,
+        /// Each key that the counted policy was read without.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unknown_keys: Vec<UnknownKey>,
     },
 }
 
@@ -333,6 +345,7 @@ fn asking(
                 at,
                 store: mirror(seams, channel),
                 waits: counted.waits,
+                unknown_keys: counted.unknown_keys,
             });
         }
         Ready::Judged(prepared) => prepared,
@@ -372,6 +385,7 @@ fn asking(
         },
         promotion,
         waits: counted.waits,
+        unknown_keys: counted.unknown_keys,
     })
 }
 
@@ -571,6 +585,7 @@ fn recording(
         policy: promotion.policy,
         store,
         waits: counted.waits,
+        unknown_keys: counted.unknown_keys,
     })
 }
 
@@ -596,7 +611,7 @@ fn found(
 ) -> SeamResult<Found> {
     let head = history.head(branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, component, &head)?.clone();
     let listed = listed(seams, &at_head, channel, &component.name)?;
     let audience = Audience::Channel(listed.channel.clone());
@@ -944,6 +959,7 @@ pub(crate) fn moved(
                 at,
                 store: mirror(seams, channel),
                 waits: None,
+                unknown_keys: Vec::new(),
             }));
         }
         Ready::Judged(prepared) => prepared,
@@ -1017,6 +1033,7 @@ pub(crate) fn moved(
         policy: promotion.policy,
         store,
         waits: None,
+        unknown_keys: Vec::new(),
     }))
 }
 

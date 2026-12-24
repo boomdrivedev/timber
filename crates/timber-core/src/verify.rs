@@ -14,10 +14,10 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     Artifact, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Declarations, Digest,
-    Held, Manifest, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, Version,
+    Held, Manifest, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, UnknownKey,
+    Version,
 };
 
-use crate::promotion::listed;
 use crate::stored;
 use crate::{
     answer_json, declared, landed, merged, policy_at, tell, History, Landed, Provenance, Told,
@@ -56,6 +56,11 @@ pub struct Verified {
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     #[serde(serialize_with = "notes_json", skip_serializing_if = "Option::is_none")]
     pub notes: Option<SeamResult<VerifiedNotes>>,
+    /// Each key that timber does not know and that the policy at the
+    /// version's revision was read without
+    /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<UnknownKey>,
 }
 
 /// A version's notes as verify shows them: the digest of their artifact,
@@ -90,7 +95,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     // The component, as the branch's head declares it.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
+    let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 
@@ -103,8 +108,10 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     let store = stored.store();
     let index = stored.index.clone();
 
-    // The tag's revision, landed, and the policy at it
-    // (the-policy-is-read-from-a-landed-revision).
+    // The tag's revision, landed, and the policy at it, an older
+    // revision's, which reads without its unknown keys
+    // (the-policy-is-read-from-a-landed-revision,
+    // a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
     let revision = history
         .tags(&at_head, &component.prefix)?
         .into_iter()
@@ -112,22 +119,22 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         .map(|t| t.revision)
         .ok_or_else(|| SeamError::absent(&local(), format!("tag {tag} reached from {head}")))?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &revision)?;
+    let policy = seams.policy.older();
     // A channel asked by its name alone is the version's component's, as
     // the policy at the revision lists it
     // (a-channel-is-its-component-and-its-name).
     let audience = match &ask.audience {
-        Audience::Channel(asked) => {
-            Audience::Channel(listed(seams, &landed, &asked.name, &component.name)?.channel)
-        }
+        Audience::Channel(asked) => Audience::Channel(
+            landed::listed(policy.as_ref(), &landed, &asked.name, &component.name)?.channel,
+        ),
         other => other.clone(),
     };
-    let required =
-        policy_at(seams.policy.as_ref(), &landed, &audience).map_err(|not| match not {
-            SeamError::Absent(a) => {
-                SeamError::absent(&a.source, format!("{} at {revision}", a.what))
-            }
-            other => other,
-        })?;
+    let required = policy_at(policy.as_ref(), &landed, &audience).map_err(|not| match not {
+        SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {revision}", a.what)),
+        other => other,
+    })?;
+
+    let unknown_keys = policy.unknown_keys(&revision)?;
 
     // The signers it names, one each, with all it lets each claim.
     let signers = merged(&required);
@@ -191,6 +198,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         audience,
         claims,
         notes,
+        unknown_keys,
     })
 }
 

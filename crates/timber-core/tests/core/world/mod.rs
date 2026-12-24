@@ -284,6 +284,22 @@ pub fn person_moves(
     )
 }
 
+/// The policy at `revision` holds `aprovers` where `approvers` belongs, a
+/// key that timber does not know: the key as an answer names it.
+pub fn misspelled(
+    policy: &timber_fakes::FakePolicy,
+    revision: &Revision,
+) -> Vec<timber_seams::UnknownKey> {
+    let (table, key, instead) = ("[channels.stable]", "aprovers", "approvers");
+    policy.unknown_at(revision, &[(Some(table), key, Some(instead))]);
+    vec![timber_seams::UnknownKey {
+        revision: revision.clone(),
+        table: Some(table.into()),
+        key: key.into(),
+        instead: Some(instead.into()),
+    }]
+}
+
 impl World {
     /// `channel`'s approvers changed by the head and no signature over it
     /// held: the first policy at `start`, landed, whose policy for the

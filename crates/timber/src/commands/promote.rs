@@ -148,6 +148,7 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
             predecessor,
             policy,
             waits,
+            unknown_keys,
             ..
         }) => {
             match (from, predecessor) {
@@ -168,6 +169,7 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
             if let Some(waits) = waits {
                 render::waits(out, "  ", channel, waits)?;
             }
+            render::left_out(out, "  ", unknown_keys)?;
             writeln!(
                 out,
                 "a member signs the move with their passkey, and timber promote --signed records it"
@@ -178,14 +180,15 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
             at,
             store: mirrored,
             waits,
+            unknown_keys,
             ..
         }) => {
             write!(out, "{channel} is at {} already; ", self::moved(at))?;
             store(out, mirrored)?;
-            match waits {
-                Some(waits) => render::waits(out, "  ", channel, waits),
-                None => Ok(()),
+            if let Some(waits) = waits {
+                render::waits(out, "  ", channel, waits)?;
             }
+            render::left_out(out, "  ", unknown_keys)
         }
     }
 }
@@ -248,6 +251,7 @@ fn text_signed(
             predecessor,
             store: mirrored,
             waits,
+            unknown_keys,
             ..
         }) => {
             match (from, predecessor) {
@@ -264,24 +268,25 @@ fn text_signed(
                 )?,
             }
             store(out, mirrored)?;
-            match waits {
-                Some(waits) => render::waits(out, "  ", channel, waits),
-                None => Ok(()),
+            if let Some(waits) = waits {
+                render::waits(out, "  ", channel, waits)?;
             }
+            render::left_out(out, "  ", unknown_keys)
         }
         Ok(Promoted::There {
             channel,
             at,
             store: mirrored,
             waits,
+            unknown_keys,
             ..
         }) => {
             write!(out, "{channel} is at {} already; ", self::moved(at))?;
             store(out, mirrored)?;
-            match waits {
-                Some(waits) => render::waits(out, "  ", channel, waits),
-                None => Ok(()),
+            if let Some(waits) = waits {
+                render::waits(out, "  ", channel, waits)?;
             }
+            render::left_out(out, "  ", unknown_keys)
         }
     }
 }

@@ -430,6 +430,7 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
     let history = host.history();
     let core = sync_checkout(
         &host.fakes.seams(),
+        &history,
         &Layouts::at(&history),
         &CheckoutAsk {
             branch: Branch::new("main"),
@@ -646,6 +647,7 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
         .unwrap();
     let core = sync_checkout(
         &host.fakes.seams(),
+        &history,
         &Layouts::at(&history),
         &CheckoutAsk {
             branch: Branch::new("main"),

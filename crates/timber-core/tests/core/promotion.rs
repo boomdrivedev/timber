@@ -440,8 +440,8 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         at: AT,
                     },
                 ),
-                Ok(Asked::There { channel, component, at, store, waits }) => {
-                    Ok(Promoted::There { channel, component, at, store, waits })
+                Ok(Asked::There { channel, component, at, store, waits, unknown_keys }) => {
+                    Ok(Promoted::There { channel, component, at, store, waits, unknown_keys })
                 }
                 Err(not) => Err(not),
             };
