@@ -296,6 +296,26 @@ every answer says so.
 - **WHEN** sluice keeps a branch's records in the host's own files and lands a revision on it, and no remote is bound
 - **THEN** landed answers landed, read from the repository's own branch, with no sluice process running and no file of sluice's records read
 
+### Requirement: Refs that change while they are read are read as listed
+
+Where the ref of the branch or of a signer's run records changes or goes
+on the remote between the landing's listing of it and its fetch, the
+landing SHALL answer it as it was listed, and its copy SHALL hold what
+was listed. Where the remote does not give an object that
+it listed, the landing SHALL list and fetch again, three times at most,
+and SHALL then answer as where the remote does not answer
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A bolt's branch deleted while it is read
+
+- **WHEN** the remote's branch is deleted after the landing listed it and before it fetches, and landed is asked of a landing commit it held
+- **THEN** it answers landed with its judging revision, read from the landing itself, and the next read answers not landed
+
+#### Scenario: Run records that change while they are read
+
+- **WHEN** a signer's records are added to, replaced by an unrelated commit or deleted after the landing listed them and before it fetches, and verdicts-of is asked
+- **THEN** it answers the verdicts of the records it listed, read from the landing itself
+
 ### Requirement: A signed run that names its files is read
 
 The landing SHALL read a signed run whose results name in `files` the

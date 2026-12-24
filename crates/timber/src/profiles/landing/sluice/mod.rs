@@ -12,8 +12,8 @@
 //!
 //! With a remote bound, every operation opens with the remote's listing
 //! of each signer's run records, and for landed of the branch's head,
-//! fetches what it names in one fetch, and remakes the host's copy of
-//! each whole, so a copy is the listing as of one fetch and says when
+//! fetches the objects it names in one fetch, and remakes the host's copy
+//! of each whole, so a copy is the listing as of one fetch and says when
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). The
 //! fetch writes the copy and nothing else. Where the remote does not
 //! answer, landed reads the copy of the branch's head and verdicts-of the
@@ -91,6 +91,7 @@ use timber_seams::{
 };
 
 use super::copy::{Refs, HEADS};
+use super::remote::Remote;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use commit::{Commit, Named};
 
@@ -184,10 +185,10 @@ impl Sluice {
     /// The opening read of every operation, landed's naming `branch`.
     /// With no remote bound, the repository read, and its own branch's
     /// head. With one, the remote's listing of each signer's run records,
-    /// and of `branch`'s head, all it names fetched in one fetch, and the
-    /// copy of each remade whole from the listing; where the listing or
-    /// the fetch does not answer, what the operation needs as the copy
-    /// holds it, and nothing fetched.
+    /// and of `branch`'s head, every object it names fetched
+    /// ([`Remote::brought`]), and the copy of each remade whole from the
+    /// listing; where the listing or the fetch does not answer, what the
+    /// operation needs as the copy holds it.
     fn open(&self, branch: Option<&Branch>) -> SeamResult<Opened> {
         let head = branch.map(|branch| format!("{HEADS}{branch}"));
         let Some(remote) = &self.remote else {
@@ -202,35 +203,19 @@ impl Sluice {
             });
         };
         let runs = format!("{}*", records::RUNS);
-        let mut args = vec!["ls-remote", remote, &runs];
-        args.extend(head.as_deref());
-        let ran = match self.git(&args, &[0]) {
-            Ok(ran) => ran,
+        let mut patterns = vec![runs.as_str()];
+        patterns.extend(head.as_deref());
+        let is_head = |name: &str| Some(name) == head.as_deref();
+        let brought = Remote {
+            git: &self.git,
+            repository: &self.repository,
+            address: remote,
+        }
+        .brought(&patterns, |name| read_by_the_landing(name) || is_head(name));
+        let (heads, listed): (BTreeMap<_, _>, BTreeMap<_, _>) = match brought {
+            Ok(brought) => brought.into_iter().partition(|(name, _)| is_head(name)),
             Err(failed) => return self.as_fetched(head.as_deref(), failed),
         };
-        // git matches a pattern against the end of a ref's name, so each
-        // name listed is compared whole.
-        let (mut listed, mut heads) = (BTreeMap::new(), BTreeMap::new());
-        for (object, name) in String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .filter_map(|line| line.split_once('\t'))
-        {
-            if read_by_the_landing(name) {
-                listed.insert(name.to_string(), object.to_string());
-            } else if Some(name) == head.as_deref() {
-                heads.insert(name.to_string(), object.to_string());
-            }
-        }
-        let fetched: Vec<&str> = listed
-            .keys()
-            .chain(heads.keys())
-            .map(String::as_str)
-            .collect();
-        if !fetched.is_empty() {
-            if let Err(failed) = self.fetch(remote, &fetched) {
-                return self.as_fetched(head.as_deref(), failed);
-            }
-        }
         self.copy().remake(SLUICE, &listed)?;
         // A branch the remote does not list leaves the copy, so the copy
         // never holds a branch the remote no longer did.
@@ -296,23 +281,6 @@ impl Sluice {
             &[0, 1],
         )?;
         Ok((ran.code == Some(0)).then(|| String::from_utf8_lossy(&ran.stdout).trim().to_string()))
-    }
-
-    /// `refs` fetched from `remote` into the repository's objects, with
-    /// no ref written but the copy, not the remote-tracking one a
-    /// configured refspec would move nor `FETCH_HEAD`: each is read after
-    /// by the object the remote's listing named.
-    fn fetch(&self, remote: &str, refs: &[&str]) -> SeamResult<()> {
-        let mut args = vec![
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-write-fetch-head",
-            "--refmap=",
-            remote,
-        ];
-        args.extend(refs);
-        self.git(&args, &[0]).map(|_| ())
     }
 
     /// Whether the first-parent line of `head`, `head` among it, holds
