@@ -1155,18 +1155,24 @@ fn declared_installation() -> impl Strategy<Value = DeclaredInstallation> {
 }
 
 /// What a checkout declares for timber's workflow, its action's commit
-/// among it or none.
+/// among it or none, and where its keys are or nothing.
 pub(crate) fn workflow_policy() -> impl Strategy<Value = WorkflowPolicy> {
     (
         prop::collection::vec(channel_pattern(), 0..3),
         prop::collection::vec(declared_installation(), 0..3),
         prop::option::of("[0-9a-f]{40}".prop_map(ActionCommit::new)),
+        prop::option::of(prop::option::of("[a-z]{1,8}").prop_map(|name| {
+            Secrets::new("awssm://eu-west-1", name.into_iter().collect()).expect("a store")
+        })),
     )
-        .prop_map(|(patterns, installations, action)| WorkflowPolicy {
-            patterns,
-            installations,
-            action,
-        })
+        .prop_map(
+            |(patterns, installations, action, secrets)| WorkflowPolicy {
+                patterns,
+                installations,
+                action,
+                secrets,
+            },
+        )
 }
 
 pub(crate) fn policy_channels() -> impl Strategy<Value = PolicyChannels> {

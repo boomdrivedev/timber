@@ -27,8 +27,8 @@ use std::path::{Path, PathBuf};
 use timber_core::reading::{followed, Stated};
 use timber_seams::{
     ActionCommit, Audience, ChannelPattern, Declarations, DeclaredInstallation, Keeping,
-    NamedSigner, Policy, PolicyChannels, Required, Revision, SeamError, SeamResult, SignedOver,
-    Source, UnknownKey, WorkflowPolicy,
+    NamedSigner, Policy, PolicyChannels, Required, Revision, SeamError, SeamResult, Secrets,
+    SignedOver, Source, UnknownKey, WorkflowPolicy,
 };
 pub use timber_verify::policy::POLICY_FILE;
 use timber_verify::policy::{in_the_checkout, source, Givens, Parsed, ReadFrom, GIVENS};
@@ -247,6 +247,7 @@ impl PolicyFile {
                     .map(|channel| required(Audience::Channel(channel)))
                     .collect(),
                 action: read.workflow_action(),
+                secrets: read.secrets(),
                 installations,
             },
             signers,
@@ -388,6 +389,10 @@ impl Policy for PolicyFile {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.at(revision)?.workflow_action()
+    }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        self.at(revision)?.secrets()
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {

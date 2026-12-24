@@ -670,6 +670,19 @@ record each call and let a test script its answer unreadable.
 - **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and an apply reads the policy
 - **THEN** the fake policy answers that commit, and its calls name the revision
 
+### Requirement: The fakes answer the store and the kept address a test sets
+
+The fake policy SHALL answer, at every revision or at one, the store and the
+sign-in names that a test sets, and none where it sets none. A fake SHALL answer
+the kept address that a test sets for an installation, and none where it
+sets none. Each SHALL record its calls and let a test script its answer
+unreadable.
+
+#### Scenario: A store and an address set
+
+- **WHEN** a test sets the store `awssm://eu-west-1` and the same address as kept for `site/live`, and the core applies `site/live`
+- **THEN** each fake answers what was set, and the calls name the revision and the installation
+
 ### Requirement: The fake landing names the judging revision a test scripts
 
 The fake landing SHALL answer, for a revision a test lands on a branch
@@ -696,8 +709,8 @@ revision it names.
 ### Requirement: The fake policy answers the workflow's policy that a test sets
 
 The fake policy SHALL answer, for timber's workflow, the channel
-patterns, the installations and the commit of timber's action that a
-test sets for the checkout, and none of each where the test sets none. It
+patterns, the installations, the commit of timber's action and the store
+that a test sets for the checkout, and none of each where the test sets none. It
 SHALL answer none of what a test sets at a revision there. It SHALL
 record each call and let a test script its answer unreadable.
 

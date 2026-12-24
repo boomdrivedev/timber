@@ -271,6 +271,10 @@ impl Policy for OneUnreadable<'_> {
         self.inner.workflow_action(revision)
     }
 
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<timber_seams::Secrets>> {
+        self.inner.secrets(revision)
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         Box::new(OneUnreadable {
             inner: self.inner.older(),

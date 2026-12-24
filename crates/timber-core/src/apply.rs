@@ -69,16 +69,17 @@ use timber_seams::{
 };
 use timber_verify::checking::Versions;
 
+use crate::actions::takes_the_job_token;
 use crate::check::{self, promotion_of, Chained, Subject};
 use crate::counted::{self, Waits};
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{held, listed};
-use crate::stored;
 use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
     AskedFor, History, Landed, Promotion, ReadInstallation, Refusing, Reported, Stated, Targets,
     BOUND, LOCAL,
 };
+use crate::{place, stored};
 
 /// What an apply is asked: the installation of that name in the one
 /// component named, or the only one declared
@@ -223,7 +224,10 @@ struct Head {
 /// a-channel-is-its-component-and-its-name); the settings that name
 /// outputs read at the revision whose gate judged that version's landing
 /// ([`output_settings`]); the target's desired, which must be that head
-/// (a-channel-moves-only-from-the-version-it-is-at), and its current,
+/// (a-channel-moves-only-from-the-version-it-is-at); the address of its
+/// keys' place, as the policy at the landed head gives it, which must be the
+/// one kept where this runs
+/// (a-repository-names-once-where-its-deploys-keys-are); its current,
 /// where nothing is applied if it answers the head already; the file of
 /// each output those settings name found in the version's index, absent
 /// naming the first it lacks; and only then the drive store let go, since
@@ -320,6 +324,7 @@ fn applying(
                 ),
             )
         })?;
+    let applied_by = declared_installation.applied_by;
     let (Some(table), Some(found)) = (declared_installation.target, found) else {
         unreachable!("the reading answers the installation asked for with its target or refuses it")
     };
@@ -328,7 +333,7 @@ fn applying(
         name: declared_installation.name,
         channel: declared_installation.channel,
         waits: declared_installation.waits,
-        settings: table.settings,
+        settings: table.settings.clone(),
     };
 
     // 3: the chain's head, the target asked nothing where there is
@@ -470,15 +475,30 @@ fn applying(
         ));
     }
 
-    // 7: each credential the target names for the installation, read once
-    // from the installation's own store, before the target's tool starts;
-    // where one is not read, nothing after is asked
-    // (timber-gets-each-credential-through-secretspec,
-    // an-apply-that-cannot-read-its-credential-changes-nothing).
+    // 7: the credentials the target names for the installation, each read
+    // once, before the target's tool starts; where one is not read, nothing
+    // after is asked
+    // (an-apply-that-cannot-read-its-credential-changes-nothing). A GitHub
+    // release's in a job is the job's own token
+    // (a-github-release-target-runs-gh-with-a-token-read-at-use). Any other
+    // is a key, read from the installation's own place once its address,
+    // which the policy gives at the landed head and at no other revision, is
+    // held to the one kept where this runs
+    // (a-repository-names-once-where-its-deploys-keys-are,
+    // timber-gets-each-credential-through-secretspec).
     let names = target.credentials(installation)?;
-    let given = match names.as_slice() {
-        [] => Given::none(),
-        names => seams.credentials.read(installation, names)?,
+    let given = if names.is_empty() {
+        Given::none()
+    } else if takes_the_job_token(&table, applied_by.as_ref()) {
+        seams.credentials.job_token(installation, &names)?
+    } else {
+        let place = place::checked(
+            seams,
+            read.secrets.as_ref(),
+            installation,
+            applied_by.as_ref(),
+        )?;
+        seams.credentials.read(installation, &place, &names)?
     };
 
     let current = target.current(installation, &given);
@@ -561,7 +581,7 @@ struct Converged<'a> {
     /// The store the index's record names, its report attached there.
     store: &'a dyn Store,
     already: bool,
-    /// The fingerprint of each credential the apply handed its target.
+    /// The fingerprint of each key the apply handed its target.
     credentials: BTreeMap<CredentialName, Fingerprint>,
 }
 

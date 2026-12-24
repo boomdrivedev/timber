@@ -669,6 +669,7 @@ impl PolicyRig for FakePolicyRig {
                 patterns: vec![pattern.clone()],
                 installations: vec![installation.answered()],
                 action: Some(action.clone()),
+                secrets: None,
             }
         });
     }

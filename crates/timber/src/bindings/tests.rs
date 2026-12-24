@@ -1130,7 +1130,7 @@ fn init_binds_the_targets_and_no_store_and_no_signer() {
     {
         Err(SeamError::Absent(a)) => {
             assert_eq!(a.source.seam, Seam::DriveStore);
-            assert!(a.what.contains("timber init actions binds none"), "{a:?}");
+            assert!(a.what.contains("timber init binds none"), "{a:?}");
         }
         other => panic!("init's drive store answered {other:?}"),
     }

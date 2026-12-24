@@ -555,3 +555,11 @@ pub fn moon_hash(dir: &Path, target: &str) -> String {
         .unwrap_or_else(|| panic!("moon's run report holds no hash of {target}: {report}"))
         .to_string()
 }
+
+/// `script` at `bin/name`, which a run finds on its `PATH`.
+pub fn program(bin: &Path, name: &str, script: &str) {
+    fs::create_dir_all(bin).unwrap();
+    let at = bin.join(name);
+    fs::write(&at, script).unwrap();
+    fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).unwrap();
+}

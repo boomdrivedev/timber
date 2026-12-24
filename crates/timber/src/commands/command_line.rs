@@ -4653,10 +4653,14 @@ fn init_actions_no_workflow_yet() {
     assert!(!host.repo.join(".github").exists());
     let (code, printed) = host.run(&["init", "actions"]);
     assert_eq!(code, 0, "{printed}");
-    assert_eq!(
-        fs::read_to_string(workflow(&host)).unwrap(),
-        core_workflow(&host)
-    );
+    let written = fs::read_to_string(workflow(&host)).unwrap();
+    assert_eq!(written, core_workflow(&host));
+    for line in [
+        "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
+        "      SECRETSPEC_PROVIDER: ${{ vars.SECRETSPEC_PROVIDER }}",
+    ] {
+        assert!(written.lines().any(|l| l == line), "{line} is not in\n{written}");
+    }
     assert_eq!(
         printed,
         "wrote .github/workflows/timber.yml: from the policy in this checkout\n"
@@ -4748,7 +4752,7 @@ fn init_actions_the_caches_credential_named() {
     let lines: Vec<&str> = printed.lines().collect();
     assert_eq!(
         lines[1..],
-        ["  cache-darwin: its store, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE"],
+        ["  cache-darwin: its place, which its SECRETSPEC_PROVIDER names, holds CACHIX_BOOMDRIVE"],
         "{printed}"
     );
     let written = fs::read_to_string(workflow(&host)).unwrap();
@@ -4974,4 +4978,116 @@ fn init_actions_a_file_left_as_json() {
         }),
         "{printed}"
     );
+}
+
+// Requirement: Init sets up each installation
+
+/// Every file under `at`, with its bytes, git's own folder left out.
+fn working_tree(at: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(at).unwrap() {
+        let path = entry.unwrap().path();
+        if path.ends_with(".git") {
+            continue;
+        }
+        if path.is_dir() {
+            files.extend(working_tree(&path));
+        } else {
+            let bytes = fs::read(&path).unwrap();
+            files.push((path, bytes));
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn init_with_no_installation_says_so() {
+    let host = Host::new();
+    let before = working_tree(&host.repo);
+    let (code, printed) = host.run(&["init"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        printed,
+        format!(
+            "from the policy at main's landed head, {}\nthe policy declares no installation\n",
+            host.head
+        )
+    );
+    assert_eq!(working_tree(&host.repo), before);
+
+    let (code, printed) = host.run(&["init", "--drive", "d1", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "ok", "{printed}");
+    assert_eq!(printed["value"]["branch"], "main", "{printed}");
+    assert_eq!(printed["value"]["installations"], json!([]), "{printed}");
+}
+
+#[test]
+fn init_takes_no_flag_of_the_setup_before_a_subcommand() {
+    for flags in [&["--drive", "d1"][..], &["--branch", "main"], &["--json"]] {
+        let args = [&["timber", "init"], flags, &["actions"]].concat();
+        let refused = Cli::try_parse_from(&args).expect_err("the flag was taken");
+        assert_eq!(refused.exit_code(), 2, "{args:?}: {refused}");
+    }
+    let cli = Cli::try_parse_from(["timber", "init", "--drive", "d1"]).unwrap();
+    assert_eq!(cli.command.drive(), Some("d1"));
+}
+
+#[test]
+fn init_a_head_not_landed() {
+    let host = Host::new();
+    fs::write(host.repo.join("site/index.html"), "<p>again</p>").unwrap();
+    let unlanded = host.commit_all("feat: the site again");
+    let (code, printed) = host.run(&["init"]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("main") && printed.contains(unlanded.as_str()),
+        "{printed}"
+    );
+    assert!(
+        host.fakes.policy.calls().is_empty(),
+        "the policy was asked of a head not landed"
+    );
+}
+
+#[test]
+fn inits_help_says_what_it_does_and_names_no_provider() {
+    use clap::CommandFactory;
+    let mut cli = Cli::command();
+    let init = cli.find_subcommand_mut("init").unwrap();
+    let help = init.render_long_help().to_string();
+    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for named in ["[secrets]", "sign-in", "TIMBER_DRIVE", "--json", "--branch"] {
+        assert!(words.contains(named), "{named} is not in\n{help}");
+    }
+    let lower = words.to_lowercase();
+    for provider in [
+        "1password",
+        "onepassword",
+        "bitwarden",
+        "vault",
+        "aws",
+        "keychain",
+    ] {
+        assert!(!lower.contains(provider), "{provider} is in\n{help}");
+    }
+}
+
+/// `args` asked in a repository whose remote is GitHub's and whose policy
+/// answers that it cannot be read, in its own words: the exit code and
+/// what it printed.
+pub(super) fn over_an_unreadable_policy(args: &[&str]) -> (i32, String) {
+    let host = Host::new();
+    let repo = git2::Repository::open(&host.repo).unwrap();
+    repo.remote_set_url("origin", "https://github.com/Acme/shop.git")
+        .unwrap();
+    let words = "the policy's own words".to_string();
+    host.fakes.policy.fault(
+        PolicyOp::Installations,
+        Fault::Unreadable(words),
+        Times::UntilHealed,
+    );
+    host.run(args)
 }

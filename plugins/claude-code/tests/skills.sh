@@ -13,7 +13,8 @@ plugin=$(cd "$here/.." && pwd)
 failed=0
 for file in \
   using-timber/SKILL.md \
-  setting-up-timber/SKILL.md; do
+  setting-up-timber/SKILL.md \
+  setting-up-places/SKILL.md; do
   if [ ! -f "$plugin/skills/$file" ]; then
     echo "plugin-claude-code: skills: no skills/$file" >&2
     failed=1

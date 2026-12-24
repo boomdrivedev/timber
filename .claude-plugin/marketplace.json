@@ -10,7 +10,7 @@
     {
       "name": "timber",
       "source": "./plugins/claude-code",
-      "description": "A hook that refuses an ecosystem's own publish command in a timber repository, and the skills using-timber and setting-up-timber, which teach an agent timber's rules and its setup."
+      "description": "A hook that refuses an ecosystem's own publish command in a timber repository, and the skills using-timber, setting-up-timber and setting-up-places, which teach an agent timber's rules, its setup and the places of a repository's keys."
     }
   ]
 }

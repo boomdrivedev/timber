@@ -63,6 +63,9 @@ http = "1"
 # (wrong-input-is-one-table-of-cases-for-each-input), reading the cases
 # from the table's folder.
 insta = { version = "1.49", features = ["glob"] }
+# `timber init`'s hidden ask of a key at a terminal: the crate SecretSpec
+# asks with, at the version it takes, so a build holds one copy.
+inquire = "0.9.4"
 # The moment of a check, which the WebAssembly module of timber-verify is
 # given in RFC 3339, at the release sigstore-rust takes.
 jiff = "1"
@@ -77,11 +80,13 @@ p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 # module, where aws-lc does not build, at p256's release.
 p384 = { version = "0.13", features = ["ecdsa"] }
 regex = "1"
-# SecretSpec's Rust library, through which an apply reads each credential
-# from its installation's own store
+# SecretSpec's Rust library, through which `timber init` learns which keys an
+# installation's place holds and stores each one a person gives, and an
+# apply reads each credential from its installation's own store
 # (timber-gets-each-credential-through-secretspec). It takes every store of
-# SecretSpec's, since a host names any of them, but its keychain's,
-# `keyring`, left out: a key kept on a machine is weir's to keep
+# SecretSpec's, since a policy or a host names any of them and timber knows
+# none, but its keychain's, `keyring`, left out: a key kept on a machine is
+# weir's to keep
 # (a-key-on-the-machine-is-weirs-and-a-key-in-a-vault-comes-through-secretspec).
 # `cli` is the program's own. Pinned exactly, as a young crate.
 secretspec = { version = "=0.22.0", default-features = false, features = [
@@ -250,8 +255,8 @@ livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", re
 # `timber check` reads each workflow of a checkout, at the version sluice
 # takes.
 yaml-rust2 = "0.11"
-# Wipes a credential's bytes as they are dropped
-# (timber-keeps-no-credential).
+# Wipes the bytes of a credential, a sign-in and a key's value as they are
+# dropped (timber-keeps-no-credential).
 zeroize = { version = "1", features = ["serde"] }
 
 [workspace.lints.clippy]

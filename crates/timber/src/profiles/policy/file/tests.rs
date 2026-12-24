@@ -443,7 +443,8 @@ fn landed(text: &str, files: &[(&str, &[u8])]) -> Stated {
             installations: Err(not.clone()),
             acceptance: Err(not.clone()),
             channels: vec![],
-            action: Err(not),
+            action: Err(not.clone()),
+            secrets: Err(not),
         },
     }
 }
@@ -458,6 +459,7 @@ fn refusals(stated: Stated) -> Vec<(String, String)> {
     ];
     refused.extend(stated.channels.into_iter().map(Result::err));
     refused.push(stated.action.err());
+    refused.push(stated.secrets.err());
     refused
         .into_iter()
         .flatten()
@@ -512,6 +514,20 @@ fn stated_in_says_the_revisions_words_of_a_bad_workflow() {
     let said = stated_alike("[workflow]\naction = \"v1\"\n", &[]);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("[workflow] action"), "{said:?}");
+}
+
+#[test]
+fn stated_in_says_the_revisions_words_of_a_bad_secrets() {
+    let said = stated_alike(
+        "[secrets]\nstore = \"vault://ci:SECRET@vault.acme.dev/kv\"\nsign_in = []\n",
+        &[],
+    );
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("[secrets] store holds a password"),
+        "{said:?}"
+    );
+    assert!(!said[0].contains("SECRET"), "{said:?}");
 }
 
 #[test]

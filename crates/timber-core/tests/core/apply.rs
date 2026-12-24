@@ -15,8 +15,8 @@ use timber_seams::{
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Envelope,
     Given, Head, Installation, InstallationName, MemberId, NamedSigner, Outcome, OutputName,
     OutputSetting, Report, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
-    SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile, TargetTable, Verified,
-    Version, Why,
+    SeamResult, Seams, Secrets, Signer, SignerId, Store, Target, TargetProfile, TargetTable,
+    Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -2017,6 +2017,296 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
     );
 }
 
+/// The address of the installation's place, held to the one kept where the
+/// apply runs, after desired answered the head and before current.
+mod place {
+    use timber_fakes::{Fake, KeptOp, PolicyOp};
+    use timber_seams::{AppliedBy, Place};
+
+    use super::*;
+
+    const ADDRESS: &str = "vault://b.acme.dev/lib-cache";
+    const OLD: &str = "vault://a.acme.dev/lib-cache";
+
+    /// `cache` on a target of `profile`, run by `applied_by`, whose target
+    /// names `keys`, and a policy that names no store.
+    fn with_no_store(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
+        let mut it = applying();
+        let declared = DeclaredInstallation {
+            applied_by,
+            ..cache_on(stable(), Some(profile))
+        };
+        it.world.fakes.policy.declares_at(&it.world.head, declared);
+        it.target = it.world.fakes.target(&TargetProfile::new(profile));
+        it.target.runs(
+            &cache(),
+            Running {
+                digest: it.first.clone(),
+                converged_at: "2026-01-01T00:00:00Z".into(),
+            },
+        );
+        it.target.at(CONVERGED);
+        credentialed(&it.world, &it.target, keys, keys);
+        it
+    }
+
+    /// [`with_no_store`], and a policy that names [`STORE`], which no setup
+    /// kept.
+    fn on(profile: &str, applied_by: Option<AppliedBy>, keys: &[&str]) -> Applying {
+        let it = with_no_store(profile, applied_by, keys);
+        names_store(&it.world);
+        it
+    }
+
+    fn by_github() -> Option<AppliedBy> {
+        Some(AppliedBy::Ci("github-actions".into()))
+    }
+
+    fn by_a_kind() -> Option<AppliedBy> {
+        Some(AppliedBy::Kind("timber/apply".into()))
+    }
+
+    /// How often the fake `of` was asked `op`.
+    fn asked<S, O: Copy + PartialEq>(of: &Fake<S, O>, op: O) -> usize {
+        of.calls().iter().filter(|c| c.op == op).count()
+    }
+
+    /// `it` applied, its answer one that stopped it after desired: no
+    /// credential read, current, apply and report unasked, and no report
+    /// signed.
+    fn stopped(it: &Applying) -> SeamError {
+        let answer = unapplied(it);
+        let ops = ops(&it.target);
+        assert!(ops.contains(&TargetOp::Desired), "{ops:?}");
+        answer
+    }
+
+    /// What an apply was refused, with the target asked no current, apply
+    /// or report, no key read and no report signed.
+    fn unapplied(it: &Applying) -> SeamError {
+        let answer = applied(&it.world).expect_err("it was applied");
+        let after =
+            |op: &TargetOp| matches!(op, TargetOp::Current | TargetOp::Apply | TargetOp::Report);
+        let ops = ops(&it.target);
+        assert!(!ops.iter().any(after), "{ops:?}");
+        let reads = it.world.fakes.credentials.reads();
+        assert!(reads.is_empty(), "{reads:?}");
+        assert!(signed(&it.world).is_empty());
+        answer
+    }
+
+    fn said(answer: SeamError) -> String {
+        match answer {
+            SeamError::Refused(r) => {
+                assert_eq!(r.why, Why::Said);
+                r.said.expect("the words")
+            }
+            other => panic!("answered {other:?}, not a refusal"),
+        }
+    }
+
+    #[test]
+    fn the_kept_address_goes_on() {
+        for applied_by in [by_github(), by_a_kind(), None] {
+            let it = on("fake", applied_by, &["CACHIX"]);
+            it.world.fakes.kept.keep("lib/cache", ADDRESS);
+            assert!(applied(&it.world).unwrap().applied);
+            let calls = it.world.fakes.kept.calls();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].given, json!({ "installation": "lib/cache" }));
+            let reads = it.world.fakes.credentials.reads();
+            assert_eq!(reads.len(), 1);
+            let place = Place {
+                address: ADDRESS.into(),
+                sign_in: vec!["access_token".into()],
+            };
+            assert_eq!(reads[0].place, Some(place));
+        }
+    }
+
+    #[test]
+    fn another_address_is_refused_naming_both_and_the_setup() {
+        let it = on("fake", by_github(), &["CACHIX"]);
+        it.world.fakes.kept.keep("lib/cache", OLD);
+        let said = said(stopped(&it));
+        for named in ["lib/cache", ADDRESS, OLD, "timber init", "GitHub"] {
+            assert!(said.contains(named), "{said} does not name {named}");
+        }
+    }
+
+    #[test]
+    fn none_kept_is_refused_naming_where_to_run_the_setup() {
+        let it = on("fake", by_a_kind(), &["CACHIX"]);
+        let on_a_host = said(stopped(&it));
+        for named in [
+            "lib/cache",
+            ADDRESS,
+            "this machine keeps none",
+            "timber init on this machine",
+        ] {
+            assert!(
+                on_a_host.contains(named),
+                "{on_a_host} does not name {named}"
+            );
+        }
+        let it = on("fake", by_github(), &["CACHIX"]);
+        let in_a_job = said(stopped(&it));
+        assert!(in_a_job.contains("GitHub keeps none"), "{in_a_job}");
+        assert!(in_a_job.contains("signed in to GitHub"), "{in_a_job}");
+    }
+
+    #[test]
+    fn a_kept_address_that_cannot_be_read_is_the_answer_in_its_words() {
+        let it = on("fake", None, &["CACHIX"]);
+        it.world.fakes.kept.fault(
+            KeptOp::Address,
+            Fault::Unreadable(WORDS.into()),
+            Times::Once,
+        );
+        let SeamError::Unreadable(u) = stopped(&it) else {
+            panic!("it was not unreadable")
+        };
+        assert_eq!(u.said.as_deref(), Some(WORDS));
+    }
+
+    #[test]
+    fn a_target_of_no_credential_asks_for_no_store_and_no_kept_address() {
+        let it = on("fake", by_a_kind(), &[]);
+        assert!(applied(&it.world).unwrap().applied);
+        assert!(it.world.fakes.credentials.reads().is_empty());
+        assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+    }
+
+    // Requirement: A GitHub release's credential in a job is the job's own
+    // token
+
+    #[test]
+    fn a_release_in_a_job_takes_the_jobs_own_token_and_reports_no_credential() {
+        let it = with_no_store("github_release", by_github(), &["GITHUB_TOKEN"]);
+        let applied = applied(&it.world).unwrap();
+        assert!(applied.applied && applied.report.is_ok(), "{applied:?}");
+        assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+        let reads = it.world.fakes.credentials.reads();
+        assert_eq!(reads.len(), 1, "{reads:?}");
+        assert_eq!(reads[0].place, None);
+        let body = &signed(&it.world)[0]["body"];
+        assert!(body.get("credentials").is_none(), "{body}");
+    }
+
+    #[test]
+    fn a_job_that_holds_no_token_applies_nothing() {
+        let it = with_no_store("github_release", by_github(), &["GITHUB_TOKEN"]);
+        it.target.credentials(&cache(), ["ANOTHER"]);
+        let Err(SeamError::Unreadable(u)) = applied(&it.world) else {
+            panic!("it was not unreadable")
+        };
+        assert!(u.what.contains("ANOTHER"), "{u:?}");
+        assert_eq!(ops(&it.target), [TargetOp::Desired]);
+        assert!(signed(&it.world).is_empty());
+    }
+
+    #[test]
+    fn a_release_that_a_kind_runs_needs_the_kept_address() {
+        let it = on("github_release", by_a_kind(), &["GITHUB_TOKEN"]);
+        assert!(said(stopped(&it)).contains("this machine keeps none"));
+    }
+
+    // Requirement: An apply that reads a key needs `[secrets]`
+
+    #[test]
+    fn a_policy_that_names_no_store_is_refused_naming_the_table_and_the_setup() {
+        for applied_by in [by_a_kind(), by_github(), None] {
+            let it = with_no_store("fake", applied_by, &["CACHIX"]);
+            let [records, stored, signs] = asked_elsewhere(&it.world);
+            applied(&it.world).expect_err("it was applied");
+            assert_eq!(
+                asked_elsewhere(&it.world),
+                [records + 1, stored, signs],
+                "more was asked than the record of the refusal"
+            );
+            let said = said(unapplied(&it));
+            assert!(!ops(&it.target).contains(&TargetOp::Desired));
+            for named in ["lib/cache", "[secrets]", "store", "sign_in", "timber init"] {
+                assert!(said.contains(named), "{said} does not name {named}");
+            }
+            assert_eq!(asked(&it.world.fakes.kept, KeptOp::Address), 0);
+        }
+    }
+
+    #[test]
+    fn a_release_that_a_host_runs_is_refused_where_the_policy_names_no_store() {
+        let it = with_no_store("github_release", by_a_kind(), &["GITHUB_TOKEN"]);
+        assert!(said(unapplied(&it)).contains("[secrets]"));
+    }
+
+    /// `site` reads a key that the policy says no place of, and `cache` is a
+    /// release that takes its job's token: each apply is judged by the
+    /// installation it was asked for.
+    #[test]
+    fn another_installation_that_reads_a_key_stops_no_apply_where_no_store_is_named() {
+        let mut it = with_no_store("github_release", by_github(), &["GITHUB_TOKEN"]);
+        let world = &mut it.world;
+        let site = world.fakes.target(&TargetProfile::new("sites"));
+        site.credentials(&InstallationName::new("site"), ["CF_PRODUCTION"]);
+        let declared = beside("site", "sites", json!({}));
+        world.fakes.policy.declares_at(&world.head, declared);
+        assert!(applied(world).unwrap().applied);
+    }
+
+    // Requirement: Apply reads `[secrets]` at the landed head alone
+
+    /// The landing of the version names a judging revision whose policy
+    /// names [`OLD`]'s store, and the head's names [`STORE`].
+    #[test]
+    fn the_store_is_the_landed_heads_and_not_the_judging_revisions() {
+        let it = on("fake", by_a_kind(), &["CACHIX"]);
+        let world = &it.world;
+        let judging = Revision::new(JUDGING);
+        world
+            .fakes
+            .landing
+            .land_judged(&world.main, &world.head, &judging);
+        it.target.names_outputs("files", false);
+        world
+            .fakes
+            .policy
+            .declares_at(&judging, cache_of(json!({})));
+        let olds = Secrets::new("vault://a.acme.dev/{installation}", vec![]).unwrap();
+        world.fakes.policy.names_secrets_at(&judging, olds);
+        world.fakes.kept.keep("lib/cache", ADDRESS);
+        assert!(applied(world).unwrap().applied);
+        let reads = world.fakes.credentials.reads();
+        assert_eq!(reads.len(), 1, "{reads:?}");
+        assert_eq!(reads[0].place.as_ref().unwrap().address, ADDRESS);
+        let calls = world.fakes.policy.calls();
+        let asked: Vec<&Value> = calls
+            .iter()
+            .filter(|c| c.op == PolicyOp::Secrets)
+            .map(|c| &c.given["revision"])
+            .collect();
+        assert!(!asked.is_empty());
+        assert!(asked.iter().all(|r| **r == json!(world.head)), "{asked:?}");
+        let judged = calls.iter().any(|c| c.given["revision"] == json!(judging));
+        assert!(judged, "the judging revision was never read");
+    }
+
+    #[test]
+    fn a_policy_that_names_no_store_applies_a_target_of_no_credential() {
+        let it = with_no_store("fake", by_a_kind(), &[]);
+        assert!(applied(&it.world).unwrap().applied);
+        assert!(it.world.fakes.credentials.reads().is_empty());
+    }
+}
+
+/// The policy's store in the tests of an apply that reads a key.
+const STORE: &str = "vault://b.acme.dev/{installation}";
+
+/// `world`'s policy names [`STORE`], opened by one sign-in.
+fn names_store(world: &World) {
+    let secrets = Secrets::new(STORE, vec!["access_token".into()]).unwrap();
+    world.fakes.policy.names_secrets(secrets);
+}
+
 // Requirement: Apply reads every credential before the target's tool starts
 
 /// The value and the fingerprint the fake store gives `name`.
@@ -2027,6 +2317,17 @@ fn credential(name: &str) -> (String, String) {
             .as_str()
             .replace("sha256:", "hmac-sha256:"),
     )
+}
+
+/// [`credentialed`], in a policy that names a store whose address the setup
+/// kept for `cache`.
+fn keyed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
+    names_store(world);
+    world
+        .fakes
+        .kept
+        .keep("lib/cache", "vault://b.acme.dev/lib-cache");
+    credentialed(world, target, names, held);
 }
 
 /// `target` names `names` for `cache`, and `world`'s store holds each of
@@ -2044,7 +2345,7 @@ fn credentialed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str
 fn apply_credentials_the_second_of_two_unreadable_asks_the_target_nothing_after() {
     let Applying { world, target, .. } = applying();
     let names = ["AWS_STAGING", "CF_PRODUCTION"];
-    credentialed(&world, &target, &names, &["AWS_STAGING"]);
+    keyed(&world, &target, &names, &["AWS_STAGING"]);
     let answer = applied(&world);
     let Err(SeamError::Unreadable(u)) = &answer else {
         panic!("answered {answer:?}, not unreadable")
@@ -2059,7 +2360,7 @@ fn apply_credentials_the_second_of_two_unreadable_asks_the_target_nothing_after(
 #[test]
 fn apply_credentials_are_not_read_for_a_head_that_does_not_count() {
     let Applying { world, target, .. } = applying();
-    credentialed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
+    keyed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
     world
         .fakes
         .policy
@@ -2087,7 +2388,7 @@ fn apply_credentials_of_a_target_that_names_none_read_no_store() {
 fn apply_credentials_are_read_once_and_handed_to_every_operation() {
     let Applying { world, target, .. } = applying();
     let names = ["AWS_STAGING", "CF_PRODUCTION"];
-    credentialed(&world, &target, &names, &names);
+    keyed(&world, &target, &names, &names);
     assert!(applied(&world).unwrap().applied);
     let reads = world.fakes.credentials.reads();
     assert_eq!(reads.len(), 1, "{reads:?}");
@@ -2115,7 +2416,7 @@ fn report_credentials_names_the_fingerprint_and_no_value() {
         second,
         ..
     } = applying();
-    credentialed(
+    keyed(
         &world,
         &target,
         &["CLOUDFLARE_SITES"],
@@ -2154,7 +2455,7 @@ fn report_credentials_absent_from_a_report_of_before_leave_it_counted() {
     let Applying { world, target, .. } = applying();
     let before = applied(&world).unwrap().report.unwrap();
     assert_eq!(signed(&world).len(), 1);
-    credentialed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
+    keyed(&world, &target, &["CF_PRODUCTION"], &["CF_PRODUCTION"]);
     let again = applied(&world).unwrap();
     assert!(!again.applied, "{again:?}");
     assert_eq!(

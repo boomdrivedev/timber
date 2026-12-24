@@ -244,9 +244,9 @@ fn unknown_key_is_refused_in_words_that_say_what_to_write() {
              remove it until the timber that runs reads it".into(),
         ),
         (
-            "[secrets]\n",
-            "[secrets] is a setting that this timber does not know yet: \
-             remove it until the timber that runs reads it".into(),
+            "[secrets]\ntoken = \"SECRET\"\n",
+            "[secrets] names token, which timber does not know: [secrets] holds store and sign_in"
+                .into(),
         ),
         (
             "[installations.live]\nchannel = \"beta\"\nbucket = \"a\"\n",

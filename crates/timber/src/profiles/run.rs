@@ -285,7 +285,7 @@ impl Tool {
         input: Option<&[u8]>,
         terminal: bool,
     ) -> SeamResult<Ran> {
-        let call = Call {
+        let mut call = Call {
             program: self.program.clone(),
             args: args.iter().map(|a| a.as_ref().to_os_string()).collect(),
             dir: dir.map(Path::to_path_buf),
@@ -293,7 +293,13 @@ impl Tool {
             input: input.map(<[u8]>::to_vec),
             terminal,
         };
-        started(&call).map_err(|e| self.unreadable(args, e.to_string()))
+        let ran = started(&call);
+        // What a run is fed can be a secret, so the copy the call kept is
+        // wiped (timber-keeps-no-credential).
+        if let Some(input) = &mut call.input {
+            zeroize::Zeroize::zeroize(input);
+        }
+        ran.map_err(|e| self.unreadable(args, e.to_string()))
     }
 
     /// Unreadable naming the command `ran` came from, carrying its

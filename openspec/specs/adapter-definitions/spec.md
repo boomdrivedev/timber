@@ -215,7 +215,7 @@ the values of their placeholders (118, `timber-keeps-no-credential`).
 
 #### Scenario: A credential of the job's own variables
 
-- **WHEN** a job whose store is `env://` holds `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
+- **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
 ### Requirement: A run's folder is the checkout's

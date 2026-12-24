@@ -173,6 +173,10 @@ impl Policy for Judged<'_> {
         self.at(revision)?.workflow_action()
     }
 
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        self.at(revision)?.secrets()
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         Box::new(Judged {
             older: true,
@@ -2699,6 +2703,53 @@ fn the_workflows_policy_action_outside_its_form_is_unreadable() {
     }
 }
 
+// Requirement: `[secrets]` names where a repository's keys are and what
+// opens them
+
+/// `[secrets]` is answered as written, its names in their order, and none
+/// where the file holds none or the revision holds no file
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+#[test]
+fn where_the_keys_are_is_answered_as_written() {
+    let repo = Repo::new();
+    for (store, sign_in) in [
+        (
+            "onepassword+token://acme-{installation}",
+            &["service_account_token"][..],
+        ),
+        ("awssm://eu-west-1", &[]),
+        ("onepassword://work@Production", &["b", "a"]),
+    ] {
+        let at = repo.at(&format!(
+            "[secrets]\nstore = \"{store}\"\nsign_in = {sign_in:?}\n"
+        ));
+        let answer = repo.policy().secrets(&at).unwrap().expect("a store");
+        assert_eq!(answer.store(), store);
+        assert_eq!(answer.sign_in(), sign_in);
+    }
+    let none = repo.at("outputs = []\n");
+    assert_eq!(repo.policy().secrets(&none), Ok(None));
+}
+
+/// What the checkout declares for timber's workflow holds `[secrets]` as
+/// the checkout's file writes it, none where it writes none, and is
+/// unreadable in the words of a revision's where it breaks its form.
+#[test]
+fn the_workflows_policy_says_where_the_keys_are() {
+    let repo = Repo::new();
+    repo.write("[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = [\"token\"]\n");
+    assert_eq!(
+        repo.policy().workflow().unwrap().secrets,
+        Some(Secrets::new("awssm://eu-west-1", vec!["token".into()]).unwrap())
+    );
+    repo.write("outputs = []\n");
+    assert_eq!(repo.policy().workflow().unwrap().secrets, None);
+    assert_eq!(
+        unreadable_checkout("[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = \"token\"\n"),
+        "[secrets] sign_in is no list of names"
+    );
+}
+
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
         name: ComponentName::new(name),
@@ -2825,6 +2876,9 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
         "declarations".into(),
         at().and_then(|at| at.declarations()).map(drop),
     ));
+    if String::from_utf8_lossy(text).contains("secrets") {
+        asked.push(("secrets".into(), at().and_then(|at| at.secrets()).map(drop)));
+    }
     timber_fakes::wrong::answers(asked)
 }
 
@@ -2872,6 +2926,7 @@ fn every_answer(policy: &dyn Policy, at: &Revision) -> Vec<SeamResult<()>> {
         policy.declarations(at).map(drop),
         policy.signed_over(at).map(drop),
         policy.workflow_action(at).map(drop),
+        policy.secrets(at).map(drop),
     ]
 }
 
@@ -2977,6 +3032,7 @@ fn unknown_key_of_each_table_held_as_written_is_left_out() {
         format!("{live}[installations.live.agents]\npolicy = \"auto\"\n%\n"),
         format!("{live}target.fly = {{}}\n[adapters.fly]\n%\n"),
         format!("[workflow]\naction = \"{}\"\n%\n", "a".repeat(40)),
+        "[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = []\n%\n".into(),
         format!("{}\n%\n", component("web").trim_end()),
         "[version]\n%\n".into(),
         "[build.outputs.site]\n%\n".into(),
@@ -3022,12 +3078,41 @@ fn unknown_key_of_each_table_held_as_written_is_left_out() {
             policy.workflow_action(&without),
             "{text}"
         );
+        assert_eq!(older.secrets(&with), policy.secrets(&without), "{text}");
         assert_eq!(
             older.signed_over(&with).unwrap().members,
             policy.signed_over(&without).unwrap().members,
             "{text}"
         );
     }
+}
+
+/// A misspelled key of `[secrets]` refuses every answer in force, in words
+/// that hold no value of the table, which may be a password; an older
+/// revision's is left out and named, and stops none of its answers but where
+/// the keys are, which is asked of the head alone.
+#[test]
+fn unknown_key_of_secrets_is_refused_in_force_and_named_of_an_older_revision() {
+    let text = "[secrets]\nstroe = \"vault://ci:SECRET@vault.acme.dev\"\nsign_in = []\n\
+                [installations.live]\nchannel = \"beta\"\n";
+    assert_eq!(
+        refused_in_force(text),
+        "[secrets] names stroe, which timber does not know: write store in its place"
+    );
+    let repo = Repo::new();
+    let at = repo.at(text);
+    let policy = repo.policy();
+    let older = policy.older();
+    assert_eq!(older.installations(&at).unwrap().len(), 1);
+    assert_eq!(
+        older.unknown_keys(&at),
+        Ok(vec![UnknownKey {
+            revision: at.clone(),
+            table: Some("[secrets]".into()),
+            key: "stroe".into(),
+            instead: Some("store".into()),
+        }])
+    );
 }
 
 /// A signer whose verifier is misspelled reads at an older revision by the

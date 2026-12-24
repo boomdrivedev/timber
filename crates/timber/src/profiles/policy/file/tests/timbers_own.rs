@@ -96,6 +96,10 @@ impl Policy for TimbersOwn {
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
         read_from(ReadFrom::Checkout, TIMBERS_OWN)?.workflow()
     }
+
+    fn secrets(&self, _: &Revision) -> SeamResult<Option<Secrets>> {
+        self.0.secrets()
+    }
 }
 
 /// A landing on the world's `main` that grows timber and its site, with

@@ -2221,6 +2221,40 @@ never absent, where it names none or the revision holds no policy
 - **WHEN** the policy at the head names no commit of timber's action
 - **THEN** the answer is none
 
+### Requirement: The policy answers where a repository's keys are
+
+The policy SHALL answer, for a landed revision, the address where the
+repository's keys are and the names of what opens it, and none, never
+absent, where it names none or the revision holds no policy
+(`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
+
+#### Scenario: An address named
+
+- **WHEN** the policy at the head names the store `awssm://eu-west-1` and no sign-in
+- **THEN** the answer is that address and no name
+
+#### Scenario: None named
+
+- **WHEN** the policy at the head names no store
+- **THEN** the answer is none
+
+### Requirement: A host or a job answers the address kept for an installation
+
+The binding SHALL answer the address that `timber init` kept for an
+installation where this apply runs, none where none is kept, and unreadable
+in the source's words where it cannot be read. It SHALL read no key and no
+sign-in for the answer.
+
+#### Scenario: An address kept
+
+- **WHEN** the setup kept `awssm://eu-west-1` for `site/live`, and an apply asks for it
+- **THEN** the answer is `awssm://eu-west-1`
+
+#### Scenario: None kept
+
+- **WHEN** no setup ran for `site/live` where the apply runs
+- **THEN** the answer is none
+
 ### Requirement: Landed names the revision whose gate judged the landing
 
 With a yes, landed SHALL also answer the judging revision: the revision
@@ -2289,9 +2323,9 @@ record before it, or none for the repository's first
 
 The policy SHALL answer, for the checkout and not for a revision, what
 it declares for `.github/workflows/timber.yml`: its channel patterns, its
-installations, and the commit of `boomdrivedev/timber-action` that it
-names while timber's release is stuck, none where it names none. The
-answer SHALL carry no signer, claim or gate
+installations, the commit of `boomdrivedev/timber-action` it names while
+timber's release is stuck, and its `[secrets]`, each none where it names
+none. The answer SHALL carry no signer, claim or gate
 (`the-policy-is-read-from-a-landed-revision`,
 `a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
 
@@ -2308,7 +2342,7 @@ answer SHALL carry no signer, claim or gate
 #### Scenario: A checkout with no policy
 
 - **WHEN** the checkout holds no policy, and the workflow's policy is asked
-- **THEN** the answer carries no pattern, no installation and no commit, and is not absent
+- **THEN** the answer carries no pattern, no installation, no commit and no store, and is not absent
 
 ### Requirement: A signer's listing carries the installations its reports count for
 

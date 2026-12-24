@@ -1099,6 +1099,7 @@ fn the_workflows_policy(rig: &dyn PolicyRig) {
             patterns: vec![pattern],
             installations: vec![cache.answered()],
             action: Some(action),
+            secrets: None,
         },
         "the workflow's policy is not what the checkout declares"
     );

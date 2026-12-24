@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
-    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult,
+    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult, Secrets,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -772,12 +772,14 @@ pub struct DeclaredInstallation {
 /// What the policy in a checkout declares for timber's workflow,
 /// `.github/workflows/timber.yml`, which is made in that checkout and
 /// lands with it (the-policy-is-read-from-a-landed-revision): its channel
-/// patterns, its installations, and the commit of timber's action it
+/// patterns, its installations, the commit of timber's action it
 /// names while timber's release is stuck
-/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build). It
+/// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build), and
+/// where the repository's keys are, whose `sign_in` the job is handed
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). It
 /// carries no signer, claim or gate, so nothing judges a landing by it.
-/// An answer with no commit writes no `action` key, and a key left out
-/// reads as none.
+/// An answer with no commit writes no `action` key, one with no store of
+/// keys no `secrets` key, and a key left out reads as none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorkflowPolicy {
@@ -787,6 +789,8 @@ pub struct WorkflowPolicy {
     pub installations: Vec<DeclaredInstallation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<ActionCommit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<Secrets>,
 }
 
 /// How long a repository keeps its cache entries from their push, in
@@ -931,6 +935,12 @@ pub trait Policy {
     /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build).
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>>;
 
+    /// Where the repository's keys are at `revision`, a landed revision:
+    /// the address and the names of what opens it; none, never absent,
+    /// where the policy names none or the revision holds no policy
+    /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>>;
+
     /// This policy, its answers of a revision given as of an older one,
     /// one that is no longer its branch's head: each key that timber does
     /// not know is left out, and the rest answers as though it were not
@@ -990,6 +1000,10 @@ impl<P: Policy + ?Sized> Policy for &P {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         (**self).workflow_action(revision)
+    }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        (**self).secrets(revision)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {

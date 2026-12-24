@@ -252,32 +252,35 @@ A target's credential is the installation's own, and timber keeps none.
 The installation's table names it by a SecretSpec name, letters, digits
 and underscores beginning with no digit, such as `CLOUDFLARE_SITES`.
 Before current, apply and report, `timber apply` reads each one through
-[SecretSpec](https://secretspec.dev)'s library from the store of that
+[SecretSpec](https://secretspec.dev)'s library from the place of that
 installation alone, a vault of 1Password's or any other that SecretSpec
-reads: on a host, the one SecretSpec's own file names for it, and in a
-CI job, the one the job's variables name (see
+reads: on a host and in a CI job alike, the one that the policy's
+`[secrets]` gives, opened by the sign-in that `timber init` put where the
+apply runs (see
 [each installation's credentials](/guides/self-hosting/#each-installations-credentials)).
-A repository declares no list of them and needs no `secretspec.toml`.
+A GitHub release's credential in a job is the job's own token, and in no
+place. A repository declares no list of them and needs no `secretspec.toml`.
 
 Where the target's own tool reads its credential from a file, timber
 hands it the path of a file in memory, on no disk, made as the operation
 begins and gone when it ends. Where the tool takes a credential in a
 variable, as `gh` and `cachix` do, timber hands the text, its trailing
 whitespace trimmed, to that operation's runs of the tool alone. No run
-sees the store's token, nor a credential under its SecretSpec name.
+sees the place's sign-in, nor a credential under its SecretSpec name.
 
-A credential the store does not hold, one of whitespace alone, or a
-store that cannot be read is unreadable, naming the credential, the
-installation and the store SecretSpec read, with SecretSpec's own words,
+A credential the place does not hold, one of whitespace alone, or a
+place that cannot be read is unreadable, naming the credential, the
+installation and the place SecretSpec read, with SecretSpec's own words,
 and nothing is applied. A credential's value is in no answer.
 
-The report claim of an apply names each credential it used beside a
+The report claim of an apply names each key it used beside a
 fingerprint, `hmac-sha256:` and 64 hexadecimal digits, keyed by
-`TIMBER_FINGERPRINT_KEY`, a secret of the same store. So two reports of
+`TIMBER_FINGERPRINT_KEY`, a secret of the same place. The job's own token
+has none, since GitHub makes it anew for each run. So two reports of
 one installation tell whether a credential changed between them, and
 neither tells what it is, nor that two installations share one.
-SecretSpec makes the key at the first use of a store that takes a write;
-a store whose token only reads needs it put there first.
+`timber init` makes the key in the place; where it is missing, SecretSpec
+makes it at the first use of a place that takes a write.
 
 ## Adapters
 
@@ -1279,7 +1282,7 @@ required, and no others:
 
 | key | what |
 |---|---|
-| `credential` | the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and on a host, one the installation's store holds |
+| `credential` | the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and elsewhere, a key that the installation's place holds |
 | `assets` | the component's outputs the release carries, each once, `[]` for a release of notes alone |
 | `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
 
@@ -1303,16 +1306,19 @@ repository (45).
 
 In a GitHub Actions job the token is the job's own. The workflow
 `timber init actions` writes sets it in the variable the table's
-`credential` names, `FLUME_RELEASES` above, and the installation's store
-is the job's variables, `SECRETSPEC_PROVIDER` `env://`. On a host, the
-installation's store holds a token under that name.
+`credential` names, `FLUME_RELEASES` above. The apply reads it there and
+not through SecretSpec, so it needs no `[secrets]`, and no report names a
+fingerprint of it. Where a kind runs the installation, its place holds a
+token under that name. An installation run by `ci = "github-actions"` is
+applied in a job alone: by hand, the apply is unreadable, since GitHub
+gives that token to a job.
 
 `gh` reads no token file, so the definition hands the credential by
 value in `GH_TOKEN`: its trailing whitespace trimmed, to the runs of
 `gh` of current, apply and report alone, in no argument, no answer and
 no file (64). `gh` never sees the variable `FLUME_RELEASES`. Where the
-store cannot give the token, the apply is unreadable naming the
-credential and the store, and nothing runs. desired reads no credential.
+place or the job cannot give the token, the apply is unreadable naming the
+credential and where it was looked for, and nothing runs. desired reads no credential.
 
 Every run of `gh` takes nothing of the host's own `gh`: it runs in the
 checkout, with every `GH_*` and `GITHUB_*` variable of the host's

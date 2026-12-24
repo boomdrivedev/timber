@@ -5,7 +5,7 @@
 //! and whose read runs `sh read.sh`, two scripts the repository holds, and
 //! an installation `production` following `beta` through `scripted`, with
 //! a state file of the test's own and a credential of the installation's
-//! store, a `dotenv://` file that SecretSpec's own file names, handed by
+//! place, a `dotenv://` file that the policy's `[secrets]` names, handed by
 //! the path of a file in memory. The host is a stand-in GitHub Actions
 //! job of main's workflow, signing by its workflow identity through a
 //! stand-in Sigstore instance. One `timber publish` offers the version and
@@ -24,8 +24,10 @@
 //! its plan and asks on its terminal, and deploys only on `y`. Run under a
 //! pseudo-terminal, as a person runs it, `timber apply` hands the run its
 //! terminal, so the test sees the plan and the question and its answer
-//! decides; run with no terminal, the same apply of a second installation,
-//! `staging`, runs the job's way. While the apply waits on the person, it
+//! decides; run with no terminal, the same apply of a second installation
+//! runs the job's way. A person's applies are of `asked` and `unasked`,
+//! which name no credential, since a host's kept address is in weir's
+//! store, which is this machine's keychain. While the apply waits on the person, it
 //! holds no store: a second command reads the drive store at once, and the
 //! report written after the wait lands, with timber's serving process
 //! answering and with none
@@ -55,15 +57,15 @@ use serde_json::Value;
 /// `production`'s report.
 const MAIN: &str = "main";
 
-/// The credential each installation's store holds.
+/// The credential that `production`'s place holds.
 const CREDENTIAL: &str = "a-credential-of-the-test";
 
 /// The definition's apply: given `--yes`, as in a job, it asks nothing;
 /// given none, it shows its plan and asks on its terminal, refusing where
 /// its stdin or stdout is none, and goes on only on `y`. Then the version,
 /// its moment and the credential's path written to the state file it is
-/// handed, and beside it the bytes at that path, and each run counted,
-/// with how it was answered.
+/// handed, and beside it the bytes at that path where it is handed one, and
+/// each run counted, with how it was answered.
 const DEPLOY: &str = "way=\"$2\"\n\
                       if [ \"$way\" != --yes ]; then\n\
                       [ -t 0 ] && [ -t 1 ] || { echo 'no terminal to ask on' >&2; exit 2; }\n\
@@ -74,7 +76,7 @@ const DEPLOY: &str = "way=\"$2\"\n\
                       way=asked\n\
                       fi\n\
                       printf '%s\\n%s\\n%s\\n' \"$TIMBER_INDEX\" \"$TIMBER_AT\" \"$DEPLOY_CREDENTIAL\" > \"$1\"\n\
-                      cat \"$DEPLOY_CREDENTIAL\" > \"$1.credential\"\n\
+                      [ -z \"$DEPLOY_CREDENTIAL\" ] || cat \"$DEPLOY_CREDENTIAL\" > \"$1.credential\"\n\
                       echo \"deployed $way\" >> \"$1.runs\"\n";
 
 /// The definition's read: the state file's index and moment as the
@@ -87,11 +89,11 @@ const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
 /// The host: a scratch repository on a plain branch with moon's task and
 /// the scripts, its remote naming `agentplot/adapter`, a policy naming
 /// main's workflow identity among the given `beta`'s promoters, the
-/// adapter and the installation; a home and a configuration binding a
-/// layout, the branch, the workflow identity through the stand-in
-/// instance, SecretSpec's own file naming each installation's store, and a
-/// state directory of its own, which holds the drive's store; and the
-/// state file and the stores, in the test's own folder.
+/// adapter, the store of each installation's keys and the installations; a
+/// home and a configuration binding a layout, the branch and the workflow
+/// identity through the stand-in instance, and a state directory of its
+/// own, which holds the drive's store; and each installation's state file
+/// and `production`'s place, in the test's own folder.
 struct Host {
     scratch: Scratch,
     stand_in: StandIn,
@@ -115,15 +117,8 @@ impl Host {
         let config = scratch.path().join("config");
         let drive = scratch.path().join("state");
         let state = scratch.path().join("production.state");
-        let mut stores = String::from("[defaults.providers]\n");
-        for installation in ["production", "staging"] {
-            let store = scratch.path().join(format!("{installation}.env"));
-            fs::write(&store, format!("DEPLOY={CREDENTIAL}\n")).unwrap();
-            let entry = format!("repository-{installation}");
-            stores.push_str(&format!("{entry} = \"dotenv://{}\"\n", store.display()));
-        }
-        fs::create_dir_all(config.join("secretspec")).unwrap();
-        fs::write(config.join("secretspec/config.toml"), stores).unwrap();
+        let place = scratch.path().join("repository-production.env");
+        fs::write(&place, format!("DEPLOY={CREDENTIAL}\n")).unwrap();
         let stand_in = StandIn::start();
 
         moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
@@ -144,14 +139,18 @@ impl Host {
                  [adapters.scripted.settings]\nstate = {{}}\n\n\
                  [adapters.scripted.read]\nrun = [[\"sh\", \"read.sh\", \"{{{{state}}}}\"]]\n\
                  index = \"/timber/index\"\nat = \"/timber/at\"\n\n\
+                 [secrets]\nstore = \"dotenv://{}/{{installation}}.env\"\nsign_in = []\n\n\
                  [installations.production]\nchannel = \"beta\"\n\n\
                  [installations.production.target.scripted]\nstate = \"{}\"\n\
                  credentials = {{ DEPLOY_CREDENTIAL = \"DEPLOY\" }}\n\n\
-                 [installations.staging]\nchannel = \"beta\"\n\n\
-                 [installations.staging.target.scripted]\nstate = \"{}\"\n\
-                 credentials = {{ DEPLOY_CREDENTIAL = \"DEPLOY\" }}\n",
+                 [installations.asked]\nchannel = \"beta\"\n\n\
+                 [installations.asked.target.scripted]\nstate = \"{}\"\n\n\
+                 [installations.unasked]\nchannel = \"beta\"\n\n\
+                 [installations.unasked.target.scripted]\nstate = \"{}\"\n",
+                scratch.path().display(),
                 state.display(),
-                state.with_file_name("staging.state").display()
+                state.with_file_name("asked.state").display(),
+                state.with_file_name("unasked.state").display()
             ),
         );
 
@@ -219,7 +218,26 @@ impl Host {
     /// terminal, as in a job: its exit and the one JSON document it
     /// printed.
     fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
-        let out = self.command(args).output().expect("the binary runs");
+        self.answered(args, self.command(args))
+    }
+
+    /// `production` applied in a job, whose variable is the address that
+    /// the setup kept for it.
+    fn applied_in_a_job(&self) -> (Option<i32>, Value) {
+        let args = ["apply", "production", "--json"];
+        let place = self.state.with_file_name("repository-production.env");
+        let mut command = self.command(&args);
+        command.env("GITHUB_ACTIONS", "true").env(
+            "SECRETSPEC_PROVIDER",
+            format!("dotenv://{}", place.display()),
+        );
+        self.answered(&args, command)
+    }
+
+    /// What `command`, the binary with `args`, exited with and the one JSON
+    /// document it printed.
+    fn answered(&self, args: &[&str], mut command: Command) -> (Option<i32>, Value) {
+        let out = command.output().expect("the binary runs");
         let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
             panic!(
                 "timber {args:?} printed no JSON document ({e}): {}{}",
@@ -360,9 +378,9 @@ impl Host {
         served
     }
 
-    /// How many times `deploy.sh` ran for `production`.
-    fn deploys(&self) -> usize {
-        self.runs(&self.state).len()
+    /// The state file of `installation`.
+    fn state_of(&self, installation: &str) -> PathBuf {
+        self.state.with_file_name(format!("{installation}.state"))
     }
 
     /// How each run of `deploy.sh` that wrote `state` was answered:
@@ -405,7 +423,7 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     let host = Host::new();
     let (index, version) = host.offered();
 
-    let (code, applied) = host.timber(&["apply", "production", "--json"]);
+    let (code, applied) = host.applied_in_a_job();
     assert_eq!(code, Some(0), "{applied}");
     let value = &applied["value"];
     assert_eq!(value["applied"], true, "{applied}");
@@ -439,7 +457,7 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     assert!(!applied.to_string().contains(CREDENTIAL), "{applied}");
     assert_eq!(host.runs(&host.state), ["--yes"], "a job's apply asked");
 
-    let (code, again) = host.timber(&["apply", "production", "--json"]);
+    let (code, again) = host.applied_in_a_job();
     assert_eq!(code, Some(0), "{again}");
     assert_eq!(again["value"]["applied"], false, "{again}");
     assert_eq!(
@@ -447,25 +465,30 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
         index.as_str(),
         "{again}"
     );
-    assert_eq!(host.deploys(), 1, "the second apply ran deploy.sh");
+    assert_eq!(
+        host.runs(&host.state).len(),
+        1,
+        "the second apply ran deploy.sh"
+    );
 }
 
 #[test]
 fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     let host = Host::new();
     let (_, version) = host.offered();
-    let plan = format!("plan: deploy {version} to {}", host.state.display());
+    let state = host.state_of("asked");
+    let plan = format!("plan: deploy {version} to {}", state.display());
 
-    let (code, shown) = host.at_terminal(&["apply", "production"], "Deploy? [y/n] ", || {}, "n");
+    let (code, shown) = host.at_terminal(&["apply", "asked"], "Deploy? [y/n] ", || {}, "n");
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
     assert!(shown.contains("not deployed"), "{shown}");
-    assert_eq!(host.deploys(), 0, "a no deployed: {shown}");
+    assert!(host.runs(&state).is_empty(), "a no deployed: {shown}");
 
     // With no serving process, the apply held the store alone until it
     // let it go to wait; the report it writes after opens it again.
     let (code, shown) = host.at_terminal(
-        &["apply", "production"],
+        &["apply", "asked"],
         "Deploy? [y/n] ",
         || host.status_answers_at_once(),
         "y",
@@ -473,13 +496,12 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
     assert!(shown.contains("report: sha256:"), "{shown}");
-    assert_eq!(host.runs(&host.state), ["asked"], "{shown}");
+    assert_eq!(host.runs(&state), ["asked"], "{shown}");
 
-    let staging = host.state.with_file_name("staging.state");
-    let (code, applied) = host.timber(&["apply", "staging", "--json"]);
+    let (code, applied) = host.timber(&["apply", "unasked", "--json"]);
     assert_eq!(code, Some(0), "{applied}");
     assert_eq!(applied["value"]["applied"], true, "{applied}");
-    assert_eq!(host.runs(&staging), ["--yes"], "{applied}");
+    assert_eq!(host.runs(&host.state_of("unasked")), ["--yes"], "{applied}");
 }
 
 #[test]
@@ -492,7 +514,7 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     // the serving process ends idle meanwhile; the report it writes after
     // takes a way to the store again.
     let (code, shown) = host.at_terminal(
-        &["apply", "production"],
+        &["apply", "asked"],
         "Deploy? [y/n] ",
         || {
             host.status_answers_at_once();
@@ -503,5 +525,5 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     );
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains("report: sha256:"), "{shown}");
-    assert_eq!(host.runs(&host.state), ["asked"], "{shown}");
+    assert_eq!(host.runs(&host.state_of("asked")), ["asked"], "{shown}");
 }

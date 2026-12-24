@@ -27,7 +27,10 @@
 //! The policy for upstream packages is what a test sets, and otherwise
 //! the given, a fetch by each signer the test set, for every revision or
 //! for one, that may claim one
-//! (timber-reads-public-packages-through-a-pull-through-cache). What the
+//! (timber-reads-public-packages-through-a-pull-through-cache). Where the
+//! repository's keys are is what a test sets, for every revision or for
+//! one, and none where it sets none
+//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). What the
 //! checkout declares for timber's workflow is what a test sets for the
 //! checkout alone, and nothing where it sets none
 //! (the-policy-is-read-from-a-landed-revision). The signers are what a
@@ -46,8 +49,8 @@ use timber_seams::{
     given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
     InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignedOver, SoakTime, Source, UnknownKey,
-    WorkflowPolicy,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets, SignedOver, SoakTime, Source,
+    UnknownKey, WorkflowPolicy,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -69,6 +72,7 @@ pub enum PolicyOp {
     SignedOver,
     FirstCounted,
     WorkflowAction,
+    Secrets,
     UnknownKeys,
     Workflow,
 }
@@ -84,7 +88,8 @@ pub enum PolicyOp {
 /// one, the declarations, at every revision and at one, what a signature
 /// at each revision is about, the first policy, from every revision
 /// and from one, the commit of timber's action the policy names for its
-/// workflow at every revision, the keys that timber does not know at each
+/// workflow at every revision, where the repository's keys are, at every
+/// revision and at one, the keys that timber does not know at each
 /// revision, and what the checkout, no revision,
 /// declares for timber's workflow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -110,6 +115,8 @@ pub struct PolicyState {
     signers: Vec<NamedSigner>,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
+    secrets: Option<Secrets>,
+    secrets_at: BTreeMap<Revision, Secrets>,
     unknown: BTreeMap<Revision, Vec<UnknownKey>>,
     workflow: WorkflowPolicy,
 }
@@ -381,6 +388,18 @@ impl FakePolicy {
         self.state().action = Some(action.clone());
     }
 
+    /// The repository's keys are where `secrets` says at every revision
+    /// given none of its own
+    /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+    pub fn names_secrets(&self, secrets: Secrets) {
+        self.state().secrets = Some(secrets);
+    }
+
+    /// The repository's keys are where `secrets` says at `revision` alone.
+    pub fn names_secrets_at(&self, revision: &Revision, secrets: Secrets) {
+        self.state().secrets_at.insert(revision.clone(), secrets);
+    }
+
     /// The policy at `revision` holds `keys`, each its table, none at the
     /// file's top level, the key, and the closest known key where one is
     /// close, none of which timber knows
@@ -559,6 +578,10 @@ impl Policy for FakePolicy {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.plain().workflow_action(revision)
+    }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        self.plain().secrets(revision)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {
@@ -809,6 +832,19 @@ impl Policy for Asked<'_> {
         )
     }
 
+    /// What the test set at `revision`, or at every revision; none where it
+    /// set none.
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::Secrets,
+            given,
+            format!("where the keys are at {revision}"),
+            |s, _| Ok(s.secrets_at.get(revision).or(s.secrets.as_ref()).cloned()),
+        )
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         self.fake.older()
     }
@@ -826,8 +862,8 @@ impl Policy for Asked<'_> {
     }
 
     /// What the test set for the checkout, and none of what it set at a
-    /// revision; no pattern, no installation and no commit where it set
-    /// none.
+    /// revision; no pattern, no installation, no commit and no store of
+    /// keys where it set none.
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
         self.fake.ask(
             PolicyOp::Workflow,
@@ -904,6 +940,33 @@ mod tests {
             Err(SeamError::Unreadable(_))
         ));
         assert_eq!(policy.calls()[1].op, PolicyOp::FirstCounted);
+    }
+
+    /// Where the keys are is answered as a test sets it, at every revision,
+    /// and none where it sets none; and a test scripts it unreadable, each
+    /// call naming the revision.
+    #[test]
+    fn the_secrets_set_are_answered_and_none_where_none_are() {
+        let policy = FakePolicy::new();
+        let b = Revision::new("b");
+        assert_eq!(policy.secrets(&b), Ok(None));
+        let set = Secrets::new("awssm://eu-west-1", vec!["token".into()]).unwrap();
+        policy.names_secrets(set.clone());
+        assert_eq!(policy.secrets(&b), Ok(Some(set.clone())));
+        let own = Secrets::new("awssm://us-east-1", vec![]).unwrap();
+        policy.names_secrets_at(&Revision::new("c"), own.clone());
+        assert_eq!(policy.secrets(&Revision::new("c")), Ok(Some(own)));
+        assert_eq!(policy.secrets(&b), Ok(Some(set)));
+        policy.fault(
+            PolicyOp::Secrets,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(policy.secrets(&b), Err(SeamError::Unreadable(_))));
+        for (call, asked) in policy.calls().iter().zip(["b", "b", "c", "b", "b"]) {
+            assert_eq!(call.op, PolicyOp::Secrets);
+            assert_eq!(call.given, json!({ "revision": asked }));
+        }
     }
 
     /// An installation declared at a revision, and a pattern declared at
@@ -993,6 +1056,7 @@ mod tests {
                 policy.signed_over(at).map(drop),
                 policy.first_counted(at).map(drop),
                 policy.workflow_action(at).map(drop),
+                policy.secrets(at).map(drop),
             ]
         };
         for answer in answers(&policy, &first) {

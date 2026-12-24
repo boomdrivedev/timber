@@ -1,7 +1,8 @@
 //! An installation's credentials: the name a target's table gives each,
 //! its value as an apply holds it, its fingerprint, and the binding's one
 //! reader of them. It is no seam: an apply gets each credential through
-//! SecretSpec from the installation's own store
+//! SecretSpec from the installation's own place, and a GitHub release's in
+//! a job from the job itself
 //! (timber-gets-each-credential-through-secretspec), and the core asks
 //! for them all once, before the target's tool starts
 //! (an-apply-that-cannot-read-its-credential-changes-nothing). timber
@@ -14,7 +15,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{Installation, SeamResult};
+use crate::{Installation, Place, SeamResult};
 
 /// The name of timber's own secret in each installation's store, the key
 /// that each fingerprint is made with, which no target's table names
@@ -103,11 +104,11 @@ text! {
     Fingerprint
 }
 
-/// The credentials an apply read, each by its name with its fingerprint:
-/// what a target is handed for current, apply and report. Its debug form
-/// holds no value.
+/// The credentials an apply read, each by its name, a key with its
+/// fingerprint and the job's own token with none: what a target is handed
+/// for current, apply and report. Its debug form holds no value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Given(BTreeMap<CredentialName, (Secret, Fingerprint)>);
+pub struct Given(BTreeMap<CredentialName, (Secret, Option<Fingerprint>)>);
 
 impl Given {
     /// No credential, as a target that names none is handed.
@@ -117,7 +118,16 @@ impl Given {
 
     /// These and `name`'s, `secret` with its fingerprint.
     pub fn with(mut self, name: CredentialName, secret: Secret, fingerprint: Fingerprint) -> Given {
-        self.0.insert(name, (secret, fingerprint));
+        self.0.insert(name, (secret, Some(fingerprint)));
+        self
+    }
+
+    /// These and `name`'s, `secret` with no fingerprint, as the job's own
+    /// token has none: GitHub makes it anew for each run, so one would say
+    /// that it changed at each
+    /// (each-report-names-a-fingerprint-of-each-credential-it-used).
+    pub fn with_job_token(mut self, name: CredentialName, secret: Secret) -> Given {
+        self.0.insert(name, (secret, None));
         self
     }
 
@@ -131,22 +141,35 @@ impl Given {
         self.0.keys()
     }
 
-    /// Each credential's fingerprint, by its name.
+    /// Each fingerprint there is, by its credential's name.
     pub fn fingerprints(&self) -> BTreeMap<CredentialName, Fingerprint> {
         self.0
             .iter()
-            .map(|(name, (_, fingerprint))| (name.clone(), fingerprint.clone()))
+            .filter_map(|(name, (_, fingerprint))| Some((name.clone(), fingerprint.clone()?)))
             .collect()
     }
 }
 
 /// The binding's one reader of an installation's credentials.
 pub trait Credentials {
-    /// Each of `names`, read from `installation`'s own store, with its
-    /// fingerprint: all of them, or unreadable naming the first that
-    /// could not be read and where it was looked for
+    /// Each of `names`, a key read from `place`, the place of
+    /// `installation` that the core has held to the one kept where this
+    /// runs, with its fingerprint: all of them, or unreadable naming the
+    /// first that could not be read and where it was looked for
     /// (an-apply-that-cannot-read-its-credential-changes-nothing).
-    fn read(&self, installation: &Installation, names: &[CredentialName]) -> SeamResult<Given>;
+    fn read(
+        &self,
+        installation: &Installation,
+        place: &Place,
+        names: &[CredentialName],
+    ) -> SeamResult<Given>;
+
+    /// Each of `names`, a credential of `installation` that is the job's
+    /// own token, read from the job's variable of its name with no
+    /// fingerprint; unreadable naming the first where this is no job, or
+    /// the job holds none.
+    fn job_token(&self, installation: &Installation, names: &[CredentialName])
+        -> SeamResult<Given>;
 }
 
 #[cfg(test)]
@@ -198,5 +221,24 @@ mod tests {
         assert_eq!(given.secret(&name).unwrap().as_bytes(), b"cf-token-9a8b7c");
         assert_eq!(given.names().collect::<Vec<_>>(), [&name]);
         assert_eq!(given.fingerprints()[&name].as_str(), "hmac-sha256:00");
+    }
+
+    // Requirement: A report names a fingerprint of each credential, never
+    // the credential
+    #[test]
+    fn the_jobs_own_token_has_no_fingerprint() {
+        let (key, token) = (
+            CredentialName::of("CF_PRODUCTION").unwrap(),
+            CredentialName::of("TIMBER_RELEASES").unwrap(),
+        );
+        let secret = |text: &str| Secret::new(text.as_bytes().to_vec());
+        let alone = Given::none().with_job_token(token.clone(), secret("ghs_1"));
+        assert!(alone.fingerprints().is_empty());
+        assert_eq!(alone.secret(&token), Some(&secret("ghs_1")));
+
+        let print = Fingerprint::new("hmac-sha256:00");
+        let mixed = alone.with(key.clone(), secret("cf"), print.clone());
+        assert_eq!(mixed.fingerprints(), BTreeMap::from([(key.clone(), print)]));
+        assert_eq!(mixed.names().collect::<Vec<_>>(), [&key, &token]);
     }
 }
