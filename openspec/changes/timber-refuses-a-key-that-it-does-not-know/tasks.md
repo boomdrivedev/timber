@@ -29,8 +29,8 @@ has moved.
 ## 3. timber check
 
 - [x] 3.1 Give `PolicyFile` the unknown keys of a working tree apart from `InCheckout`, and in `crates/timber/src/commands/check.rs` answer each as a refusal of its own beside the others (policy-check spec). Test the misspelled key beside the bad installation, in text and in JSON, and a clean file. Verify with `sluice exec main -- moon run cli:test-files -- --lib commands::check::tests::unknown_key_`.
-- [ ] 3.2 In `site/src/content/docs/guides/self-hosting.mdx`, beside what `timber check` refuses, say that a key which timber does not know refuses the file, with the example of `aprovers`, which names stay free, and that an older revision still reads and its answer names the key. Verify with `sluice exec main -- moon run site:build`.
-- [ ] 3.3 In `plugins/claude-code/skills/setting-up-timber/SKILL.md`, section 4, say in two sentences that `timber check` names each unknown key and the key to write. Verify with `sluice exec main -- moon run root:format`.
+- [x] 3.2 In `site/src/content/docs/guides/self-hosting.mdx`, beside what `timber check` refuses, say that a key which timber does not know refuses the file, with the example of `aprovers`, which names stay free, and that an older revision still reads and its answer names the key. Verify with `sluice exec main -- moon run site:build`.
+- [x] 3.3 In `plugins/claude-code/skills/setting-up-timber/SKILL.md`, section 4, say in two sentences that `timber check` names each unknown key and the key to write. Verify with `sluice exec main -- moon run root:format`.
 
 ## 4. The core's reads and their answers
 
