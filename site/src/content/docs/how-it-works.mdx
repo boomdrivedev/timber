@@ -169,6 +169,24 @@ remote for its refs over the web, with no credential, as anyone could. A
 change that came through a private repository keeps the rest of its
 path, and one that began there counts as the public version's own.
 
+### A version that breaks something
+
+While a project is below 1.0, its version number cannot tell you that an
+update breaks something. Say that `lib` is at 0.3.1. A new flag makes it
+0.4.0, and so does the removal of an old one, though only the second can
+break a program that uses `lib`.
+
+timber knows which it was, because it reads the commits to choose the
+number. So each version's index says yes or no: whether one of the
+version's commits is marked as a breaking change, by a `!` as in
+`feat!: drop the old flag`, or by a `BREAKING CHANGE:` line at the end of
+its message. A program that moves pins can read the word and hold such a
+version back for a person, as it would a new major version.
+
+The word is only as good as the commits. A break that no commit names is
+not found, and that version says no. A version published before indexes
+said this says nothing, and timber never takes that for a no.
+
 ### Verifying a drive's export
 
 `timber verify --export <folder> --trust <file>` checks an export of
