@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-refuses-a-misspelled-setting",
+  "log": "sluice/log@1",
+  "base": "be128121d2dc42681cd3a5b0011a318e12d0ad40",
+  "verified": true,
+  "covered_by": {
+    "at": "be128121d2dc42681cd3a5b0011a318e12d0ad40",
+    "result": "passed",
+    "ran": 15,
+    "replayed": 29
+  },
+  "window": 2,
+  "next_place": 5,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "be128121d2dc42681cd3a5b0011a318e12d0ad40",
+  "made_from": "main",
+  "kept": "2026-12-24T06:55:39Z",
+  "pool_starts": {
+    "forge": [
+      6,
+      4,
+      5
+    ]
+  }
+}

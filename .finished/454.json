@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 454,
+  "branch": "bolt/timber-refuses-a-misspelled-setting",
+  "head": "a2e4def759008c185b45987bd2edcba467a3b8e1",
+  "from": {
+    "agent": "change/timber-refuses-a-key-that-it-does-not-know",
+    "worktree": "change/timber-refuses-a-key-that-it-does-not-know",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-refuses-a-key-that-it-does-not-know",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T06:36:17Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d556cabb341fcc4db2bfa993fe1d04c65f8a6f7a",
+    "on": "5ed68543a76592deeae920b94ef04dcb1963983a",
+    "submissions": [
+      454
+    ]
+  },
+  "result": "passed",
+  "landed_as": "be128121d2dc42681cd3a5b0011a318e12d0ad40",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 1150000,
+  "span": "00-54dc5177524d805024de7d93a8a5af02-18c2f9521d7dc521-01"
+}
