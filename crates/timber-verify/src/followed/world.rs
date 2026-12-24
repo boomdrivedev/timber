@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use timber_fakes::FakeSigner;
+use timber_fakes::form::signed_in;
+use timber_fakes::{FakeSigner, Form};
 use timber_seams::{
     Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
     Ecosystem, EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion,
@@ -14,9 +15,7 @@ use timber_seams::{
 
 use super::policy::WORKFLOW;
 use super::{moves_told_by, Bytes, Followed, Records};
-use crate::index::{
-    Descriptor, ImageIndex, COMPONENT, ECOSYSTEM, IMAGE_INDEX, INDEX_TYPE, NAME, REVISION, VERSION,
-};
+use crate::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
 use crate::provenance::{Carried, Found, Provenance};
 
 /// The publisher's policy: main's workflow promotes `beta` and records
@@ -60,6 +59,9 @@ pub struct Published {
 /// The publisher, and the records its reader is given.
 pub struct World {
     pub signer: FakeSigner,
+    /// The form that what is made from here on takes: each claim, and the
+    /// names of an index.
+    pub form: Form,
     pub records: Records,
 }
 
@@ -73,6 +75,7 @@ impl World {
         }
         World {
             signer,
+            form: Form::Before,
             records: Records {
                 repository: "acme/shop".into(),
                 branch: Branch::new("main"),
@@ -94,11 +97,11 @@ impl World {
         world
     }
 
-    /// `claim` signed as `signer`.
+    /// `claim` signed as `signer`, in the world's form.
     pub fn signed(&self, claim: &Claim, signer: &str) -> Envelope {
         let id = SignerId::new(signer);
         self.signer.hold(&id);
-        self.signer.sign(claim, &id).unwrap()
+        signed_in(self.form, || self.signer.sign(claim, &id)).unwrap()
     }
 
     /// The record of `policy`'s landing after `predecessor`, naming
@@ -136,28 +139,32 @@ impl World {
         digest
     }
 
-    /// `version` published at the revision `n`, its index given, and none
-    /// of its claims.
+    /// `version` published at the revision `n`, its index given under the
+    /// names of the world's form, and none of its claims.
     pub fn publishes(&mut self, version: &str, n: u32) -> Published {
         let artifact = Digest::of(format!("shop {version}").as_bytes());
+        let names = match self.form {
+            Form::Before => &Names::BEFORE,
+            Form::Stays => &Names::TIMBER,
+        };
         let named = |key: &str, value: &str| (key.to_string(), value.to_string());
         let index = serde_json::to_vec(&ImageIndex {
             schema_version: 2,
             media_type: IMAGE_INDEX.into(),
-            artifact_type: INDEX_TYPE.into(),
+            artifact_type: names.index.into(),
             manifests: vec![Descriptor {
                 media_type: "application/vnd.oci.image.manifest.v1+json".into(),
                 digest: artifact.clone(),
                 size: 7,
                 artifact_type: None,
                 annotations: BTreeMap::from([
-                    named(ECOSYSTEM, "file"),
-                    named(NAME, "shop"),
+                    named(names.ecosystem, "file"),
+                    named(names.name, "shop"),
                     named(VERSION, version),
                 ]),
             }],
             annotations: BTreeMap::from([
-                named(COMPONENT, "shop"),
+                named(names.component, "shop"),
                 named(VERSION, version),
                 named(REVISION, revision(n).as_str()),
             ]),

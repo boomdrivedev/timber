@@ -20,9 +20,7 @@ use timber_seams::{
     Seams, Signer, SignerId, Store, TargetProfile, Version, Why,
 };
 use timber_verify::followed::{moves_told_by, Bytes, Records};
-use timber_verify::index::{
-    Descriptor, ImageIndex, COMPONENT, ECOSYSTEM, IMAGE_INDEX, INDEX_TYPE, NAME, REVISION, VERSION,
-};
+use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
 
 use crate::world::{self, build_of, version_of, World, HOST, LANDING};
@@ -75,14 +73,14 @@ struct AsARegistry {
 fn index_bytes(meta: &IndexMeta) -> Vec<u8> {
     let named = |key: &str, value: &str| (key.to_string(), value.to_string());
     let mut annotations = BTreeMap::from([
-        named(COMPONENT, meta.component().as_str()),
+        named(Names::BEFORE.component, meta.component().as_str()),
         named(VERSION, meta.version().as_str()),
     ]);
     annotations.extend(meta.revision().map(|r| named(REVISION, r.as_str())));
     serde_json::to_vec(&ImageIndex {
         schema_version: 2,
         media_type: IMAGE_INDEX.into(),
-        artifact_type: INDEX_TYPE.into(),
+        artifact_type: Names::BEFORE.index.into(),
         manifests: meta
             .artifacts()
             .iter()
@@ -92,8 +90,8 @@ fn index_bytes(meta: &IndexMeta) -> Vec<u8> {
                 size: 7,
                 artifact_type: None,
                 annotations: BTreeMap::from([
-                    named(ECOSYSTEM, artifact.meta.ecosystem().as_str()),
-                    named(NAME, artifact.meta.name().as_str()),
+                    named(Names::BEFORE.ecosystem, artifact.meta.ecosystem().as_str()),
+                    named(Names::BEFORE.name, artifact.meta.name().as_str()),
                     named(VERSION, artifact.meta.version().as_str()),
                 ]),
             })
