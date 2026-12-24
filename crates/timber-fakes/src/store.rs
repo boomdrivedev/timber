@@ -11,8 +11,8 @@ use std::rc::Rc;
 use serde_json::json;
 use timber_seams::{
     artifact_name, cache_name, canonical, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
-    Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Source, Store, Stores, Version,
-    Why, BOUND, CACHE,
+    Held, Manifest, Name, Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store,
+    Stores, Version, Why, BOUND, CACHE,
 };
 
 use crate::{Fake, NOW, PROFILE};
@@ -354,10 +354,20 @@ impl FakeStores {
         self.stores.borrow_mut().insert(name.to_string(), store);
     }
 
+    /// `store` opened for `repository` in the store `name` from now on.
+    pub fn bind_for(&self, name: &str, repository: &RepositoryName, store: FakeStore) {
+        self.bind(&of_repository(name, repository), store);
+    }
+
     /// The store a record naming `name` opens, where one is held.
     pub fn get(&self, name: &str) -> Option<FakeStore> {
         self.stores.borrow().get(name).cloned()
     }
+}
+
+/// The key of `repository`'s store in the store `name`.
+fn of_repository(name: &str, repository: &RepositoryName) -> String {
+    format!("{name} for {repository}")
 }
 
 impl Stores for FakeStores {
@@ -377,6 +387,13 @@ impl Stores for FakeStores {
             )),
         }
     }
+
+    fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.open(&Source::new(
+            store.seam,
+            of_repository(&store.profile, repository),
+        ))
+    }
 }
 
 /// An opener holding one store of any kind, opened for every record
@@ -389,5 +406,9 @@ pub struct OneStore<S>(pub S);
 impl<S: Store + Clone + 'static> Stores for OneStore<S> {
     fn open(&self, _: &Source) -> SeamResult<Box<dyn Store>> {
         Ok(Box::new(self.0.clone()))
+    }
+
+    fn open_for(&self, store: &Source, _: &RepositoryName) -> SeamResult<Box<dyn Store>> {
+        self.open(store)
     }
 }

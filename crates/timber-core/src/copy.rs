@@ -169,9 +169,9 @@ mod tests {
     use serde_json::json;
     use timber_fakes::{FakeStore, StoreOp};
     use timber_seams::{
-        Artifact, ArtifactMeta, Claim, ClaimKind, ComponentName, Ecosystem, EcosystemName,
-        Envelope, IndexMeta, Put, RepositoryName, Revision, Seam, Signature, SignerId, Version,
-        IN_TOTO,
+        cause::Cause, Artifact, ArtifactMeta, Caused, Claim, ClaimKind, ComponentName, Ecosystem,
+        EcosystemName, Envelope, IndexMeta, Mark, Put, RepositoryName, Revision, Seam, Signature,
+        SignerId, Version, IN_TOTO,
     };
 
     use super::*;
@@ -210,8 +210,8 @@ mod tests {
     }
 
     /// A version of two artifacts, a provenance and a verdict on each and
-    /// an acceptance on the index naming its revision and repository,
-    /// published into `store` and named `web-v1.3.0`; its index.
+    /// an acceptance on the index naming its revision, its repository and
+    /// its causes, published into `store` and named `web-v1.3.0`; its index.
     fn published(store: &FakeStore) -> Digest {
         let mut artifacts = Vec::new();
         for name in ["site", "server"] {
@@ -235,7 +235,8 @@ mod tests {
             .put_artifact(&Manifest::Index(
                 IndexMeta::new(ComponentName::new("web"), Version::new("1.3.0"), artifacts)
                     .unwrap()
-                    .published_from(Revision::new("4f2a9c1"), Some(repository())),
+                    .published_from(Revision::new("4f2a9c1"), Some(repository()))
+                    .caused(caused()),
             ))
             .unwrap()
             .digest;
@@ -248,6 +249,22 @@ mod tests {
 
     fn version() -> Name {
         Name::new("web-v1.3.0")
+    }
+
+    /// The version's own cause and one another component made, by a
+    /// private repository's component.
+    fn caused() -> Caused {
+        let (tool, web) = (Mark::of([1; 16]), Mark::of([2; 16]));
+        let cause = |version: &str, path| Cause::new(Version::new(version), path).unwrap();
+        Caused {
+            mark: Some(web.clone()),
+            previous: Some(Digest::of(b"1.2.0's index")),
+            causes: vec![
+                cause("0.62.1", vec![tool, web.clone()]),
+                cause("1.3.0", vec![web.clone()]),
+            ],
+            private: vec![web],
+        }
     }
 
     fn repository() -> RepositoryName {
@@ -299,6 +316,13 @@ mod tests {
         };
         assert_eq!(meta.revision(), Some(&Revision::new("4f2a9c1")));
         assert_eq!(meta.repository(), Some(&repository()));
+        let held = Caused {
+            mark: meta.mark().cloned(),
+            previous: meta.previous().cloned(),
+            causes: meta.causes().to_vec(),
+            private: meta.private().to_vec(),
+        };
+        assert_eq!(held, caused());
 
         let ops: Vec<StoreOp> = to.calls().iter().map(|c| c.op).collect();
         let index_put = to

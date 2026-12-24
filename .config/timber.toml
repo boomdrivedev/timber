@@ -53,14 +53,6 @@ task = "cli:dist-aarch64-darwin"
 [build.outputs."timber-site.tar.gz"]
 task = "site:release"
 
-# timber's action at its v1.1.0, which timber.yml names in place of `@v1`.
-# v1 is stuck: the timber it installs reads a new runner's empty copy of the
-# store before its first pull, so no push of main publishes. This one installs
-# timber's fix build, timber-e6edd1c. Once v1 moves, this table goes, and
-# timber.yml names `@v1` again.
-[workflow]
-action = "80a7b3ab2dbf9746b7fea6bd0ac36c1e24b8348b"
-
 # The pool's workflow, as .config/sluice.toml's [signers.forge] names it.
 [signers.forge]
 workflow = "https://github.com/boomdrivedev/timber/.github/workflows/sluice.yml@refs/heads/main"
