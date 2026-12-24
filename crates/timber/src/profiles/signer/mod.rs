@@ -5,7 +5,6 @@
 
 pub mod host_key;
 pub mod kms;
-pub mod passkey;
 #[cfg(test)]
 mod tests;
 pub mod workflow;
@@ -23,6 +22,10 @@ use kms::{KeyArn, Kms};
 use passkey::Passkeys;
 use workflow::{Instance, Workflow};
 
+/// The passkey signer, which signs nothing on a host and reaches no
+/// service, so timber-verify holds it whole for the check of a followed
+/// channel's moves too.
+pub use timber_verify::profiles::signer::passkey;
 /// The Sigstore instance `[sigstore]` names, as timber-verify reads it for
 /// the bindings file and a trusted root alike.
 pub use timber_verify::trust::Sigstore;
@@ -432,6 +435,7 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
                 kinds: Vec::new(),
                 checks: Vec::new(),
                 root: None,
+                installations: None,
             }))
         }
         // A workflow identity is learned only at a signature, so the host
@@ -462,5 +466,6 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
         kinds: Vec::new(),
         checks: Vec::new(),
         root: None,
+        installations: None,
     }))
 }

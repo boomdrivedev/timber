@@ -153,7 +153,8 @@ A command asks the serving process where one answers. Where none does,
 it opens the store alone, with no backend, for its own length, and waits
 up to 30 seconds while another command holds it. A command that writes
 to a drive an account names starts the serving process, as the first
-asker does; a read starts none.
+asker does; a read starts none. The socket also answers
+[another tool's question about a drive's versions](/guides/integrations/surfaces/#for-another-tool-on-the-host).
 
 A command in a GitHub Actions job neither asks nor starts the serving
 process, which the runner would end with the job before its events go.

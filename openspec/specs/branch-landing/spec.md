@@ -104,6 +104,30 @@ remote bound, the repository is the landing and every answer says so.
 - **WHEN** landed and verdicts-of are answered with no remote bound
 - **THEN** each says it was read from the landing itself
 
+### Requirement: A branch that changes while it is read is read as listed
+
+Where the branch changes or goes on the remote between the landing's
+listing of it and its fetch, the landing SHALL answer it as it was
+listed, and its copy SHALL hold what was listed. Where the remote does not give an object that
+it listed, the landing SHALL list and fetch again, three times at most,
+and SHALL then answer as where the remote does not answer
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A branch deleted while it is read
+
+- **WHEN** the remote's branch is deleted, or replaced by an unrelated commit, after the landing listed it and before it fetches, and landed is asked of the head it listed
+- **THEN** it answers landed, read from the landing itself, and the copy holds the head it listed
+
+#### Scenario: A branch swept away while it is read
+
+- **WHEN** the remote's branch is deleted and its commits are swept away after the landing listed it and before it fetches
+- **THEN** the landing lists the remote a second time and answers not landed, read from the landing itself
+
+#### Scenario: An object the remote never gives
+
+- **WHEN** the remote lists the branch at a commit that it never gives, and landed is asked
+- **THEN** the landing lists the remote three times, and answers from the copy with its fetch time and git's words, or unreadable with git's words where the copy holds no such branch
+
 ### Requirement: S13 plays over the branch landing and the moon build
 
 S13 SHALL play over the branch landing and the moon build: a revision

@@ -78,6 +78,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
+        installations: None,
     }
 }
 
@@ -369,6 +370,10 @@ impl Policy for Watched {
 
     fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.inner.workflow_action(revision)
+    }
+
+    fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
+        self.inner.workflow()
     }
 }
 

@@ -54,6 +54,7 @@ pub mod page;
 mod serving_process;
 #[cfg(test)]
 mod tests;
+pub mod versions;
 
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::drive_store::drive::protocol::SOCKET;
@@ -161,7 +162,9 @@ impl Drop for Taken {
 pub type Binder = Arc<dyn Fn(&Path, For) -> SeamResult<Binding> + Send + Sync>;
 
 /// [`serve_on`] with each checkout bound by `bind`, for its requests and
-/// for whether a layout is served: a test binds over fakes.
+/// for whether a layout is served: a test binds over fakes. A question on
+/// `drive-store.sock` names a drive, so its checkouts are bound as `host`
+/// binds one for a drive ([`Host::bind_of`]).
 pub fn serve_with(
     address: SocketAddr,
     host: &Host,
@@ -225,10 +228,11 @@ pub fn serve_with(
             Ok((stream, _)) => {
                 *asked.lock().expect("the moment asked") = Instant::now();
                 let leading = Arc::clone(&leading);
+                let host = host.clone();
                 let asked = Arc::clone(&asked);
                 thread::spawn(move || {
                     let _ = stream.set_nonblocking(false);
-                    let _ = leading.serve(stream);
+                    let _ = leading.serve(stream, &host);
                     *asked.lock().expect("the moment asked") = Instant::now();
                 });
                 continue;

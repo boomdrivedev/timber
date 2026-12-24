@@ -227,6 +227,7 @@ fn the_modules_files_are_read_as_written() {
             kinds: vec![],
             checks: vec![],
             root: None,
+            installations: None,
         }]
     );
 
@@ -383,43 +384,42 @@ fn upstreams_and_no_signer_bind_no_key() {
     assert!(!host.data().exists(), "sync wrote under the data directory");
 }
 
-// Requirement: The file names the credentials a target's tool reads
+// Requirement: A `[credentials]` table is unreadable
 
+/// A file of before makes every command unreadable, naming the file,
+/// `[credentials]` and SecretSpec and none of the table's names or paths;
+/// a file it names, which no one may open, is not opened, and nothing is
+/// made.
 #[test]
-fn credentials_a_home_path_is_expanded_and_the_file_at_it_never_opened() {
-    use std::os::unix::fs::PermissionsExt;
-
+fn a_file_of_before_naming_credentials_binds_nothing() {
     let host = Host::new();
-    let secrets = host.home().join(".local/share/secrets");
-    fs::create_dir_all(&secrets).unwrap();
-    // A file no one may open, and one that is not there: reading the
-    // bindings opens neither.
-    let sealed = secrets.join("dash0-dashboards");
-    fs::write(&sealed, "auth_abc").unwrap();
-    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
-    host.write(
-        "[credentials]\n\
-         dash0-dashboards = \"~/.local/share/secrets/dash0-dashboards\"\n\
-         elsewhere = \"/run/secrets/not-there\"\n",
-    );
-    let credentials = host.read().unwrap().credentials;
-    assert_eq!(credentials.file, host.file());
-    assert_eq!(
-        credentials.paths,
-        BTreeMap::from([
-            ("dash0-dashboards".to_string(), sealed.clone()),
-            (
-                "elsewhere".to_string(),
-                PathBuf::from("/run/secrets/not-there")
-            ),
-        ])
-    );
-    assert_eq!(credentials.path("dash0-dashboards"), Some(sealed.as_path()));
-    assert_eq!(credentials.path("another"), None);
-    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o600)).unwrap();
+    let layout = host.dir.path().join("layout");
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [credentials]\ndash0-dashboards = \"~/.local/share/secrets/dash0-dashboards\"\n",
+        layout.display()
+    ));
+    let before = files(host.dir.path());
+    for command in [For::Publish, For::Apply, For::Status, For::Init] {
+        match host.bind(host.dir.path(), command) {
+            Err(SeamError::Unreadable(u)) => {
+                let answer = format!("{u:?}");
+                for named in [
+                    &*host.file().display().to_string(),
+                    "[credentials]",
+                    "SecretSpec",
+                ] {
+                    assert!(answer.contains(named), "{command:?}: {answer}");
+                }
+                assert!(!answer.contains("dash0"), "{command:?}: {answer}");
+            }
+            Err(other) => panic!("{command:?} answered {other:?}, not unreadable"),
+            Ok(_) => panic!("{command:?} bound a file that holds [credentials]"),
+        }
+    }
+    assert!(!layout.exists(), "a command made {}", layout.display());
+    assert_eq!(files(host.dir.path()), before, "a command made a file");
 }
-
-// Requirement: A broken credentials table binds nothing
 
 /// The host's directory made a git checkout on `main` whose `origin` is
 /// at `url`, in the test's own process.
@@ -792,6 +792,7 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         kinds: Vec::new(),
         checks: Vec::new(),
         root: None,
+        installations: None,
     };
     let host_key = binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet));
     assert!(
@@ -864,6 +865,7 @@ fn a_signer_trusted_is_named_with_its_key_and_no_claim_of_its_own() {
         kinds: vec![],
         checks: vec![],
         root: None,
+        installations: None,
     };
     assert_eq!(host.read().unwrap().trust, std::slice::from_ref(&gate));
     let binding = host.bind(host.dir.path(), For::Sync).unwrap();
@@ -1090,26 +1092,17 @@ fn the_policy_command_binds_no_store_and_no_signer_whatever_the_file_names() {
 
 /// Init binds every target profile, each answering the credentials an
 /// installation names from its table alone, over no store, with no drive
-/// store and no signer to sign, whatever the file names: a credential's
-/// file no one may open is never opened, and nothing is made
-/// (timber-keeps-no-credential).
+/// store and no signer to sign, whatever the file names, and nothing is
+/// made (timber-keeps-no-credential).
 #[test]
 fn init_binds_the_targets_and_no_store_and_no_signer() {
-    use std::os::unix::fs::PermissionsExt;
-
     let host = Host::new();
     let repo = repository(&host);
     let layout = host.dir.path().join("layout");
-    let secrets = TempDir::new().unwrap();
-    let sealed = secrets.path().join("gh-release");
-    fs::write(&sealed, "ghp_abc").unwrap();
-    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
     host.write(&format!(
         "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
-         [signing]\nsigner = \"laptop\"\nkey = \"/keys/laptop\"\n\n\
-         [credentials]\ngh-release = \"{}\"\n",
-        layout.display(),
-        sealed.display()
+         [signing]\nsigner = \"laptop\"\nkey = \"/keys/laptop\"\n",
+        layout.display()
     ));
     let before = files(host.dir.path());
     let binding = host
@@ -1150,15 +1143,14 @@ fn init_binds_the_targets_and_no_store_and_no_signer() {
         name: timber_seams::InstallationName::new("github"),
         channel: ChannelId::new(None, ChannelName::new("stable")),
         waits: false,
-        settings: serde_json::json!({ "credential": "gh-release", "assets": [] }),
+        settings: serde_json::json!({ "credential": "GH_RELEASE", "assets": [] }),
     };
     assert_eq!(
         github.credentials(&installation),
-        Ok(vec![timber_seams::CredentialName::new("gh-release")])
+        Ok(vec![timber_seams::CredentialName::of("GH_RELEASE").unwrap()])
     );
     assert!(!layout.exists(), "init made {}", layout.display());
     assert_eq!(files(host.dir.path()), before, "binding init made a file");
-    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
 /// `repo`'s index committed on its `HEAD`, after the commit `HEAD` names
@@ -1855,7 +1847,7 @@ fn bound_for_each_command(text: &str) -> String {
     let checkout = host.dir.path().join("checkout");
     let asked =
         COMMANDS.map(|(command, of)| (command.to_string(), host.bind(&checkout, of).map(drop)));
-    crate::wrong::answers(asked).replace(&host.dir.path().display().to_string(), "<scratch>")
+    timber_fakes::wrong::answers(asked).replace(&host.dir.path().display().to_string(), "<scratch>")
 }
 
 /// Each case of `wrong/`, a bindings file with one kind of refusal,
@@ -1979,6 +1971,7 @@ fn a_ci_jobs_sync_trusts_main_only_through_trust_and_asks_no_token() {
             kinds: vec![],
             checks: vec![],
             root: None,
+            installations: None,
         }]
     );
     let status = host.bind(host.dir.path(), For::Status).unwrap();

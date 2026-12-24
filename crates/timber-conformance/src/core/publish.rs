@@ -426,6 +426,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
             root: None,
+            installations: None,
         }],
         asked_of: AskedOf::Every,
     }];
@@ -1961,6 +1962,7 @@ fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
         kinds: vec![kind],
         checks: vec![],
         root: None,
+        installations: None,
     }
 }
 

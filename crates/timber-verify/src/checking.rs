@@ -1,0 +1,48 @@
+//! What a check of a move is given: a version's index and claims, the
+//! channels' chains and an installation's reports and refusals, the policy
+//! seam, and the signers it tells each claim by. timber's own checks give
+//! a version's store and the drive store, and a follower gives the signed
+//! records it was handed, so the two run the one judgment
+//! (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
+//! Each read is asked call by call, as the judgment reaches it.
+
+use timber_seams::{
+    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, HeldReports, IndexMeta,
+    InstallationName, Policy, Read, SeamResult, Signer,
+};
+
+/// A version's index and the claims attached to a digest of it, read and
+/// never written.
+pub trait Versions {
+    /// The index at `digest`; unreadable where what is there is none.
+    fn index(&self, digest: &Digest) -> SeamResult<IndexMeta>;
+    /// Each attestation attached to `digest`, an index or an artifact.
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>>;
+}
+
+/// The channels' chains and what the installations did, as the drive store
+/// answers them ([`DriveStore`](timber_seams::DriveStore)), read and never
+/// written.
+pub trait Chains {
+    /// `channel`'s chain, oldest first.
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain>;
+    /// The reports held of `installation` of `component`.
+    fn reports(
+        &self,
+        installation: &InstallationName,
+        component: &ComponentName,
+    ) -> SeamResult<HeldReports>;
+    /// Every act refused.
+    fn refusals(&self) -> SeamResult<Vec<ActRefused>>;
+    /// Whether these are read from their source or as last read.
+    fn read(&self) -> SeamResult<Read>;
+}
+
+/// The view every check of a move judges over.
+#[derive(Clone, Copy)]
+pub struct Checking<'a> {
+    pub versions: &'a dyn Versions,
+    pub chains: &'a dyn Chains,
+    pub policy: &'a dyn Policy,
+    pub signers: &'a [Box<dyn Signer>],
+}

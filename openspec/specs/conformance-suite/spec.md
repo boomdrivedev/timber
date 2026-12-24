@@ -2447,3 +2447,29 @@ landing's own revision before them
 
 - **WHEN** the fake policy answers the judging revision's declarations unreadable with the words `bad file`, and the landed revision is published
 - **THEN** the answer holds no component, its declarations answer unreadable with `bad file`, and the fake drive store records the landing's own policy
+
+### Requirement: The policy's group holds the workflow's policy
+
+The policy's group SHALL hold a policy to answering what the checkout
+declares for timber's workflow, its rig declaring in the checkout, and at
+no revision, one channel pattern, one installation applied in CI and one
+commit of timber's action, over the fake policy and over the policy file;
+its scenario SHALL cite 136.
+
+#### Scenario: A checkout's policy at no revision
+
+- **WHEN** the rig's checkout declares the pattern `alpha/*` moved by `bolt/*`, the installation `cache`, following `beta` and applied by the CI service `github-actions`, and the action's commit `ac1f56638787cfcb935fb41984584ae95ca201f5`, and its landed revision declares none of them
+- **THEN** the workflow's policy answers the three, and installations at the landed revision answers none
+
+### Requirement: The policy's group holds a report signer to its installations
+
+The policy's group SHALL hold a policy to the installations its report
+signers name: a channel an `after` makes requires each report by the
+signers that name its installation and by those that name none, each
+answered with its list as written, over the fake and over the policy file
+(9, 116).
+
+#### Scenario: A canary's soak by the signers that count
+
+- **WHEN** the policy for `eu`, made by an `after` of `us` that names `soak_time = "1h"`, is asked, where of three report signers `any` names no installations, `job` names `us` and `mac` names `eu`
+- **THEN** it requires a soak of `us` for `1h` by `any` and `job`, and not by `mac`

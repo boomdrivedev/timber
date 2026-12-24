@@ -4,10 +4,11 @@
 //! outputs, its default where the table gives none, a string's filled
 //! from the installation's component and name; and, where the definition
 //! takes credentials, `credentials`, each variable the adapter's programs
-//! read a credential in mapped to the name the host's `[credentials]`
-//! gives it, or, where the definition names the variable of its one
-//! credential, `credential`, that name alone
-//! (timber-keeps-no-credential). No other key is read, so no token or
+//! read a credential in mapped to its SecretSpec name in the
+//! installation's store, or, where the definition names the variable of
+//! its one credential, `credential`, that name alone
+//! (timber-gets-each-credential-through-secretspec,
+//! timber-keeps-no-credential). No other key is read, so no token or
 //! command line sits in the table. A variable a run needs as the host
 //! gives it, one the definition's `env` sets, or one of timber's own
 //! holds no credential. A value that may be a credential is in no words.
@@ -16,7 +17,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{Installation, SeamError, SeamResult, Source};
+use timber_seams::{CredentialName, Installation, SeamError, SeamResult, Source};
 
 use super::definition::{filled, outputs, Definition, Kind, Typed};
 
@@ -28,12 +29,12 @@ pub(super) const HOSTS: [&str; 3] = ["PATH", "HOME", "TMPDIR"];
 pub const TIMBER: &str = "TIMBER_";
 
 /// What an installation's table gives the adapter: each setting's value,
-/// of its kind, and each credential's variable with the host's name for
-/// it.
+/// of its kind, and each credential's variable with its SecretSpec
+/// name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Table {
     pub settings: BTreeMap<String, Typed>,
-    pub credentials: BTreeMap<String, String>,
+    pub credentials: BTreeMap<String, CredentialName>,
 }
 
 /// An installation as an answer names it: by its name and its component.
@@ -104,7 +105,8 @@ impl Table {
                         format!("credentials of {named}"),
                         format!(
                             "the table names credentials, and the {} adapter takes its one \
-                             credential by credential, the name the host's [credentials] gives it",
+                             credential by credential, its SecretSpec name in the installation's \
+                             store",
                             definition.name
                         ),
                     ));
@@ -117,8 +119,8 @@ impl Table {
                     wanting(
                         format!("credential of {named}"),
                         format!(
-                            "credential is no name of a credential the host's [credentials] \
-                             gives: {problem}"
+                            "credential is no SecretSpec name of a credential in the \
+                             installation's store: {problem}"
                         ),
                     )
                 })?;
@@ -195,8 +197,8 @@ impl Table {
             return Err(wanting(
                 format!("credential of {named}"),
                 format!(
-                    "the table names no credential, which the {} adapter requires: the name of a \
-                     credential the host's [credentials] gives",
+                    "the table names no credential, which the {} adapter requires: the \
+                     SecretSpec name of a credential in the installation's store",
                     definition.name
                 ),
             ));
@@ -218,31 +220,25 @@ impl Table {
             .collect()
     }
 
-    /// The name of the host's credential `value` gives, or what keeps it
-    /// from being one, in no words of its own, since it may be a token.
-    fn credential(value: &Value) -> Result<String, &'static str> {
+    /// The credential's name `value` gives, or what keeps it from being
+    /// one, in no words of its own, since it may be a token.
+    fn credential(value: &Value) -> Result<CredentialName, &'static str> {
         let Value::String(name) = value else {
             return Err("it is not a string");
         };
-        if name.is_empty() {
-            return Err("it is empty");
-        }
-        if name.chars().any(char::is_whitespace) {
-            return Err("it holds whitespace");
-        }
-        Ok(name.clone())
+        CredentialName::of(name.as_str())
     }
 
-    /// The table's `credentials`, each variable and the host's name of
-    /// its credential, or unreadable naming the installation and the
-    /// variable where `definition` takes none, the table is of another
-    /// form, or the variable is one no credential stands in.
+    /// The table's `credentials`, each variable and the name of its
+    /// credential, or unreadable naming the installation and the variable
+    /// where `definition` takes none, the table is of another form, the
+    /// variable is one no credential stands in, or the name is none.
     fn credentials(
         definition: &Definition,
         value: &Value,
         named: &Named<'_>,
         wanting: &dyn Fn(String, String) -> SeamError,
-    ) -> SeamResult<BTreeMap<String, String>> {
+    ) -> SeamResult<BTreeMap<String, CredentialName>> {
         let whole = || format!("credentials of {named}");
         if definition.credentials.is_none() {
             return Err(wanting(
@@ -257,7 +253,7 @@ impl Table {
             wanting(
                 whole(),
                 "credentials is no table of strings: each variable the adapter's programs read a \
-                 credential in, to the name the host's [credentials] gives it"
+                 credential in, to the credential's SecretSpec name in the installation's store"
                     .into(),
             )
         };
@@ -287,7 +283,13 @@ impl Table {
                      to set"
                 )));
             }
-            credentials.insert(variable.clone(), name.to_string());
+            let name = CredentialName::of(name).map_err(|problem| {
+                refused(format!(
+                    "credentials maps {variable} to no SecretSpec name of a credential in the \
+                     installation's store: {problem}"
+                ))
+            })?;
+            credentials.insert(variable.clone(), name);
         }
         Ok(credentials)
     }
@@ -333,7 +335,7 @@ mod tests {
         #[test]
         fn a_table_reads_each_setting_as_written_and_its_credential_in_the_variable(
             stage in "[a-z][a-z0-9-]{0,12}",
-            credential in "[!-~]{1,24}",
+            credential in "[A-Za-z_][A-Za-z0-9_]{0,24}",
             draft in proptest::option::of(any::<bool>()),
             assets in prop::collection::btree_set(
                 "[A-Za-z0-9_-]([A-Za-z0-9._-]{0,20}[A-Za-z0-9_-])?",
@@ -359,7 +361,7 @@ mod tests {
                     ]),
                     credentials: BTreeMap::from([(
                         "CLOUDFLARE_API_TOKEN".to_string(),
-                        credential.clone(),
+                        CredentialName::of(credential).unwrap(),
                     )]),
                 })
             );
@@ -391,8 +393,8 @@ mod tests {
     fn every_wrong_table_is_refused_in_its_own_words() {
         insta::with_settings!({ prepend_module_to_snapshot => false }, {
             insta::glob!("wrong/tables/*.toml", |case| {
-                let installation = production(crate::wrong::settings(case));
-                insta::assert_snapshot!(crate::wrong::answers([
+                let installation = production(timber_fakes::wrong::settings(case));
+                insta::assert_snapshot!(timber_fakes::wrong::answers([
                     (
                         "read".to_string(),
                         Table::read(&alchemy(MAPPED), &installation, &source()),

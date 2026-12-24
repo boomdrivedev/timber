@@ -18,7 +18,9 @@
 //! | the maker of targets from definitions | [`FakeAdapters`] | per adapter's name, the fake target it makes or the words it refuses with, and each name and definition handed |
 //! | the drive store | [`FakeDriveStore`] | per channel and its component, a chain of promotion claims |
 //!
-//! Beside them, [`FakeRoots`] answers the binding's roots: the root a
+//! Beside them, [`FakeCredentials`] is the binding's reader of an
+//! installation's credentials, giving the values a test sets, and
+//! [`FakeRoots`] answers the binding's roots: the root a
 //! test binds, none by default, and a store and a drive store per root left.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
@@ -42,8 +44,10 @@ use std::collections::BTreeMap;
 use timber_seams::{Ecosystem, Seams, TargetProfile};
 
 pub mod build;
+pub mod credentials;
 pub mod drive_store;
 pub mod landing;
+pub mod merge;
 pub mod policy;
 pub mod projection;
 pub mod roots;
@@ -52,10 +56,13 @@ pub mod shared;
 pub mod signer;
 pub mod store;
 pub mod target;
+pub mod wrong;
 
 pub use build::*;
+pub use credentials::*;
 pub use drive_store::*;
 pub use landing::*;
+pub use merge::*;
 pub use policy::*;
 pub use projection::*;
 pub use roots::*;
@@ -81,6 +88,7 @@ pub struct Fakes {
     pub projections: BTreeMap<Ecosystem, FakeProjection>,
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
     pub adapters: FakeAdapters,
+    pub credentials: FakeCredentials,
     pub roots: FakeRoots,
     pub stores: FakeStores,
 }
@@ -107,6 +115,7 @@ impl Fakes {
             projections: BTreeMap::new(),
             targets: BTreeMap::new(),
             adapters: FakeAdapters::new(),
+            credentials: FakeCredentials::new(),
             roots: FakeRoots::new(),
         }
     }
@@ -145,6 +154,7 @@ impl Fakes {
                 .map(|(p, t)| (p.clone(), Box::new(t.clone()) as _))
                 .collect(),
             adapters: Box::new(self.adapters.clone()),
+            credentials: Box::new(self.credentials.clone()),
             roots: Box::new(self.roots.clone()),
             stores: Box::new(self.stores.clone()),
         }

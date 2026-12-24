@@ -60,7 +60,7 @@ pub fn export_of(case: &Path) -> String {
 
 /// The first line at which `text` and `written` differ, by its number and
 /// each side of it; none where they are the same text.
-fn first_difference(text: &str, written: &str) -> Option<String> {
+pub fn first_difference(text: &str, written: &str) -> Option<String> {
     if text == written {
         return None;
     }

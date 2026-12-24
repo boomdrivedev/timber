@@ -55,7 +55,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber::bindings::Credentials;
 use timber::profiles::projection::file::FileProjection;
 use timber::profiles::target::adapter::{self, definition, Adapter};
 use timber::profiles::target::file_artifact::{self, Words};
@@ -66,10 +65,12 @@ use timber_core::{publish, Ask, History, Published};
 use timber_fakes::{FakeStore, Fakes};
 use timber_seams::{
     version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, Installation, InstallationName, Manifest, Name, Outcome,
+    EcosystemName, Envelope, Given, Held, Installation, InstallationName, Manifest, Name, Outcome,
     OutputName, Projection, Put, Report, RepositoryName, Revision, Seam, SeamResult, SignerId,
     Source, Store, Target, Verified, Version,
 };
+
+use crate::handed::{given, given_from};
 
 /// The setting a host names its throwaway repository by.
 const SETTING: &str = "TIMBER_TOOLS_GITHUB_RELEASE";
@@ -83,11 +84,12 @@ const OUTPUT_A: &str = "timber-proof-a.txt";
 const OUTPUT_B: &str = "timber-proof-b.txt";
 
 /// The credential's name, as the installations' tables give it.
-const CREDENTIAL: &str = "timber-proof";
+const CREDENTIAL: &str = "TIMBER_PROOF";
 
-/// A credential whose file is not there, which the unreadable
-/// installation names.
-const NO_TOKEN: &str = "timber-proof-no-token";
+/// A credential GitHub refuses, which the unreadable installation names,
+/// and its value.
+const REFUSED: &str = "TIMBER_PROOF_REFUSED";
+const REFUSED_TOKEN: &str = "timber-proof-is-no-token";
 
 /// The identity the publishes sign as.
 const HOST: &str = "host";
@@ -222,7 +224,7 @@ struct Made {
 /// clone, the five versions published, the target, and the branch and
 /// tags the run made, removed with their releases when it is dropped.
 struct Proof {
-    dir: TempDir,
+    _dir: TempDir,
     setting: Setting,
     token: String,
     branch: String,
@@ -282,15 +284,8 @@ impl Proof {
         }
         let versions: [Made; 5] = published.try_into().ok().unwrap();
 
-        let credentials = Credentials {
-            file: dir.path().join("config.toml"),
-            paths: BTreeMap::from([
-                (CREDENTIAL.to_string(), setting.token.clone()),
-                (NO_TOKEN.to_string(), dir.path().join("no-token")),
-            ]),
-        };
         let target = Adapter::new(
-            hosts_definition(&gh, &credentials.file),
+            hosts_definition(&gh, &dir.path().join("config.toml")),
             &clone,
             Ok(setting.repository.clone()),
             Reaching {
@@ -298,10 +293,9 @@ impl Proof {
                 drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
                 store: Box::new(store.clone()),
             },
-            &credentials,
         );
         Proof {
-            dir,
+            _dir: dir,
             setting,
             token,
             branch,
@@ -419,6 +413,8 @@ impl Proof {
             store: Source::new(Seam::Store, timber_fakes::PROFILE),
             tree: clone.display().to_string(),
             at: timber_fakes::NOW,
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Public),
         };
         let mut answered = publish(&seams, &history, &ask)
             .expect("the publish answered")
@@ -457,12 +453,13 @@ impl Proof {
     /// empty configuration folder of its own, no `GH_*` or `GITHUB_*`
     /// variable of the host's, and the token in `GH_TOKEN`.
     fn gh(&self, args: &[&str]) -> Ran {
-        self.try_gh(args)
+        self.try_gh(&self.token, args)
             .unwrap_or_else(|e| panic!("{} could not be started: {e}", cli().display()))
     }
 
-    /// [`Proof::gh`], answering why where `gh` could not be started.
-    fn try_gh(&self, args: &[&str]) -> std::io::Result<Ran> {
+    /// [`Proof::gh`] with `token`, answering why where `gh` could not be
+    /// started.
+    fn try_gh(&self, token: &str, args: &[&str]) -> std::io::Result<Ran> {
         let config = tempfile::TempDir::new()?;
         let mut command = Command::new(cli());
         for (name, _) in std::env::vars_os() {
@@ -474,7 +471,7 @@ impl Proof {
         command
             .args(args)
             .env("GH_CONFIG_DIR", config.path())
-            .env("GH_TOKEN", &self.token)
+            .env("GH_TOKEN", token)
             .env("GH_PROMPT_DISABLED", "1")
             .env("GH_NO_UPDATE_NOTIFIER", "1")
             .stdin(Stdio::null())
@@ -534,7 +531,7 @@ impl Proof {
             "--jq",
             &filter,
         ];
-        let ran = self.try_gh(&args).map_err(|e| e.to_string())?;
+        let ran = self.try_gh(&self.token, &args).map_err(|e| e.to_string())?;
         if !ran.status.success() {
             return Err(String::from_utf8_lossy(&ran.stderr).into_owned());
         }
@@ -550,6 +547,12 @@ impl Proof {
             .iter()
             .map(|a| (a["name"].as_str().unwrap().to_string(), a["id"].clone()))
             .collect()
+    }
+
+    /// The credential each of the run's own installations names, as an
+    /// apply hands it: the operator's token.
+    fn given(&self) -> Given {
+        given_from(CREDENTIAL, &self.setting.token)
     }
 
     /// The installation `name`, following the component's channel, its
@@ -580,7 +583,7 @@ impl Proof {
     fn major_commit(&self) -> Result<Option<String>, String> {
         let path = format!("repos/{}/git/ref/tags/{MAJOR}", self.setting.repository);
         let ran = self
-            .try_gh(&["api", "--hostname", "github.com", &path])
+            .try_gh(&self.token, &["api", "--hostname", "github.com", &path])
             .map_err(|e| e.to_string())?;
         if !ran.status.success() {
             let words = String::from_utf8_lossy(&ran.stderr).into_owned();
@@ -649,13 +652,13 @@ impl Proof {
         );
         let index = version.verified.index();
         assert_eq!(
-            self.target.current(installation),
+            self.target.current(installation, &self.given()),
             Ok(index.clone()),
             "{after}"
         );
         let running = self
             .target
-            .report(installation)
+            .report(installation, &self.given())
             .unwrap_or_else(|not| panic!("report after {after}: {not:?}"));
         assert_eq!(&running.digest, index, "{after}");
         assert_eq!(running.converged_at, self.updated_at(tag), "{after}");
@@ -698,13 +701,13 @@ impl Proof {
         assert_eq!(self.latest().as_deref(), Some(tag), "{after}");
         let index = version.verified.index();
         assert_eq!(
-            self.target.current(installation),
+            self.target.current(installation, &self.given()),
             Ok(index.clone()),
             "{after}"
         );
         let running = self
             .target
-            .report(installation)
+            .report(installation, &self.given())
             .unwrap_or_else(|not| panic!("report after {after}: {not:?}"));
         assert_eq!(&running.digest, index, "{after}");
         assert!(!running.converged_at.is_empty(), "{after}");
@@ -803,7 +806,7 @@ impl Proof {
     /// not, and never panicking, since a drop runs while a failed run
     /// unwinds.
     fn removed(&self, what: &str, args: &[&str]) {
-        match self.try_gh(args) {
+        match self.try_gh(&self.token, args) {
             Ok(ran) if ran.status.success() => {}
             Ok(ran) => eprintln!(
                 "{what} was not removed: {}",
@@ -816,7 +819,7 @@ impl Proof {
 
 /// The target group's rig over the profile and the repository: each
 /// installation is one of its own, the unreadable one names a credential
-/// whose file is not there, and the foreign settings add a `token`; each
+/// GitHub refuses, and the foreign settings add a `token`; each
 /// version handed is the next of A and B, so no scenario reads another's
 /// release as its own.
 struct GithubRig {
@@ -869,9 +872,21 @@ impl TargetRig for GithubRig {
     }
 
     fn unreadable_installation(&self) -> (Installation, String) {
-        let missing = self.proof.dir.path().join("no-token");
-        let words = fs::read_to_string(&missing).unwrap_err().to_string();
-        (self.next(NO_TOKEN), words)
+        let path = format!("repos/{}/releases", self.proof.setting.repository);
+        let ran = self
+            .proof
+            .try_gh(REFUSED_TOKEN, &["api", "--hostname", "github.com", &path])
+            .unwrap();
+        assert!(!ran.status.success(), "GitHub took {REFUSED_TOKEN}");
+        let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
+        (self.next(REFUSED), words)
+    }
+
+    fn given(&self, installation: &Installation) -> Given {
+        match installation.settings["credential"] == REFUSED {
+            true => given(REFUSED, REFUSED_TOKEN),
+            false => self.proof.given(),
+        }
     }
 
     fn foreign_settings(&self) -> (Installation, String) {
@@ -895,7 +910,10 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
     let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
     assert_eq!(
         inapplicable,
-        ["applied where no marker is held"],
+        [
+            "applied where no marker is held",
+            "handed the credentials it answered"
+        ],
         "{report}"
     );
     // The store names each version at its own index again.
@@ -910,7 +928,7 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
         let named = format!("apply {} of {}", step + 1, version.version());
         proof
             .target
-            .apply(&installation, version)
+            .apply(&installation, version, &proof.given())
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
         proof.released(&installation, n, &named);
         if step == 0 {
@@ -947,7 +965,7 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
     );
     proof
         .target
-        .apply(&installation, c)
+        .apply(&installation, c, &proof.given())
         .unwrap_or_else(|not| panic!("the apply of C: {not:?}"));
     proof.released(&installation, 2, "the apply of C over its draft");
     assert_eq!(
@@ -974,7 +992,7 @@ fn a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published(
         let named = format!("draft apply {} of {}", step + 1, version.version());
         proof
             .target
-            .apply(&installation, version)
+            .apply(&installation, version, &proof.given())
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
         proof.kept(&installation, n, true, &named);
     }
@@ -1003,7 +1021,7 @@ fn a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published(
     );
     proof
         .target
-        .apply(&installation, a)
+        .apply(&installation, a, &proof.given())
         .unwrap_or_else(|not| panic!("the draft apply of A: {not:?}"));
     proof.kept(&installation, 0, false, "the draft apply of A, published");
 }

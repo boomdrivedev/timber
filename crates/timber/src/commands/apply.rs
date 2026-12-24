@@ -114,7 +114,10 @@ fn part<T>(
 /// move, the member that signer is; then what the
 /// installation ran before and what the target's report says it runs
 /// after, each its digest or its unread answer; and the report claim's
-/// digest, or the answer given in its place.
+/// digest, or the answer given in its place, and beneath it, where the
+/// report counts for nothing, the signer the policy lets claim no report of
+/// the installation, or the policy's answer where it cannot say
+/// (a-report-signer-that-names-installations-counts-only-for-them).
 fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     let applied = match answer {
         Ok(applied) => applied,
@@ -145,7 +148,19 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
     })?;
-    part(out, "report", &applied.report, ToString::to_string)
+    part(out, "report", &applied.report, ToString::to_string)?;
+    match &applied.uncounted {
+        None => Ok(()),
+        Some(Ok(signer)) => writeln!(
+            out,
+            "    not counted: the policy lets {signer} claim no report of {} of {}",
+            applied.installation, applied.component
+        ),
+        Some(Err(not)) => {
+            writeln!(out, "    whether it counts:")?;
+            render::not(out, "      ", not)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -169,6 +184,8 @@ mod tests {
 
     use super::*;
     use crate::commands::MOMENT;
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::{Call, Ran};
     use crate::{profiles, Cli};
 
     /// The repository's one component.
@@ -253,6 +270,7 @@ mod tests {
             kinds: kinds.to_vec(),
             checks: vec![],
             root: None,
+            installations: None,
         }
     }
 
@@ -499,6 +517,7 @@ mod tests {
                 trust: vec![],
                 upstreams: Default::default(),
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
+                merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
             }
         }
 
@@ -519,8 +538,12 @@ mod tests {
             self.run_over(&Ok(self.binding()), args)
         }
 
+        /// What the target was asked of what it runs, or to apply, in
+        /// order: every operation but the credentials its settings name,
+        /// by which the reading of the policy judges those settings.
         fn ops(&self) -> Vec<TargetOp> {
-            self.target.calls().into_iter().map(|c| c.op).collect()
+            let calls = self.target.calls().into_iter().map(|c| c.op);
+            calls.filter(|op| *op != TargetOp::Credentials).collect()
         }
 
         /// The digests of the report claims attached to `index`, in the
@@ -564,6 +587,8 @@ mod tests {
                 format!("  before: {}", s.first),
                 format!("  runs: {}, converged {CONVERGED}", s.second),
                 format!("  report: {}", s.reports_on(&s.second)[0]),
+                "    not counted: the policy lets host claim no report of cache of swancloud-srv"
+                    .into(),
                 "drive local".into(),
             ],
             "{printed}"
@@ -610,9 +635,51 @@ mod tests {
                 converged_at: CONVERGED.into(),
             }),
             report: Ok(s.reports_on(&s.second)[0].clone()),
+            uncounted: Some(Ok(SignerId::new(HOST))),
             waits: None,
         });
         assert_eq!(printed, answer_json(&core));
+    }
+
+    // Requirement: Apply's answer says where its report does not count
+
+    /// The host may claim a report of `cache`: the text ends at the
+    /// report's digest and the JSON names nothing uncounted. It names
+    /// another installation: both name it, and the exit is the same.
+    #[test]
+    fn an_apply_whose_report_does_not_count_names_its_signer_and_exits_0() {
+        for (named_in_policy, counts) in [("cache", true), ("staging", false)] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.fakes.policy.require(
+                Audience::Layout,
+                Required::Layout {
+                    claims: vec![],
+                    given: false,
+                    signers: vec![NamedSigner {
+                        installations: Some(vec![format!("{COMPONENT}.{named_in_policy}")]),
+                        ..named(HOST, &[ClaimKind::Report])
+                    }],
+                },
+            );
+            let (code, printed) = s.run(&["apply", "cache"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let line =
+                "    not counted: the policy lets host claim no report of cache of swancloud-srv";
+            assert_eq!(printed.lines().any(|l| l == line), !counts, "{printed}");
+            assert_eq!(printed.contains("not counted"), !counts, "{printed}");
+
+            let (code, printed) = s.run(&["apply", "cache", "--json"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let printed: Value = serde_json::from_str(&printed).unwrap();
+            assert_eq!(
+                printed["value"].get("uncounted"),
+                (!counts)
+                    .then(|| json!({ "answer": "ok", "value": HOST }))
+                    .as_ref(),
+                "{printed}"
+            );
+        }
     }
 
     #[test]
@@ -719,9 +786,8 @@ mod tests {
             owner: "afterthought".into(),
             name: "swancloud".into(),
         };
-        let credentials = crate::bindings::Credentials::default();
         binding.seams.targets =
-            profiles::target::bound(&reaching, &s.repo, Ok(repository), &credentials, &[]).unwrap();
+            profiles::target::bound(&reaching, &s.repo, Ok(repository), &[]).unwrap();
         let before = files(s.dir.path());
         let (_, printed) = s.run_over(&Ok(binding), &["apply", "cache", "--json"]);
         let printed: Value = serde_json::from_str(&printed).unwrap();
@@ -731,6 +797,119 @@ mod tests {
             "{printed}"
         );
         assert_eq!(files(s.dir.path()), before, "timber wrote a file");
+    }
+
+    // Requirement: Apply passes over another installation's adapter that
+    // its host lacks
+
+    /// `cache` on a channel with no chain names a setting that timber's own
+    /// `nix_cache` does not read: with timber's own bound, the apply stops
+    /// at the setting; with the host's `[adapters.nix_cache]`, which reads
+    /// it, bound over it, the policy reads and the apply goes on to the
+    /// chain.
+    #[test]
+    fn the_hosts_definition_of_nix_cache_reads_the_settings_of_the_installation_asked_for() {
+        let s = Scratch::new();
+        s.declares("cache", "edge", "nix_cache", json!({ "bucket": "fleet" }));
+        let host = profiles::target::adapter::definition::read(
+            &toml::from_str("apply = [[\"push\", \"{{bucket}}\"]]\n[settings]\nbucket = {}\n")
+                .unwrap(),
+            "nix_cache",
+            "/home/a/.config/timber/config.toml",
+        )
+        .unwrap();
+        let applied_with = |adapters: &[_]| -> Value {
+            let mut binding = s.binding();
+            binding.seams.targets = profiles::target::bound(
+                &|| Ok(profiles::target::one_store(s.fakes.store.clone())),
+                &s.repo,
+                Ok(timber_seams::RepositoryName {
+                    owner: "afterthought".into(),
+                    name: "swancloud".into(),
+                }),
+                adapters,
+            )
+            .unwrap();
+            let (_, printed) = s.run_over(&Ok(binding), &["apply", "cache", "--json"]);
+            serde_json::from_str(&printed).unwrap()
+        };
+        let own = applied_with(&[]);
+        assert_eq!(source_of(&own)["seam"], "target", "{own}");
+        assert!(own.to_string().contains("bucket"), "{own}");
+        let hosts = applied_with(&[host]);
+        assert_eq!(source_of(&hosts)["seam"], "drive_store", "{hosts}");
+    }
+
+    /// A site's deploy that ends well is read back: the apply exits 0 with
+    /// its report signed, and a second apply of the index it runs deploys
+    /// nothing and answers the same report.
+    #[test]
+    fn a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again() {
+        let s = Scratch::new();
+        s.declares("live", "beta", "cloudflare_workers", json!({}));
+        let mark = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let kept = mark.clone();
+        let bun = StandIn::new("bun", move |call: &Call| {
+            let args = call.args_text();
+            Ok(match (args[0].as_str(), args.get(2)) {
+                ("-e", Some(index)) => {
+                    *kept.borrow_mut() = Some(index.clone());
+                    Ran::exited(0, "", "")
+                }
+                ("-e", None) => match &*kept.borrow() {
+                    Some(index) => {
+                        let read = json!({ "index": index, "at": CONVERGED });
+                        Ran::exited(0, read.to_string(), "")
+                    }
+                    None => Ran::exited(1, "", "This Worker does not exist on your account.\n"),
+                },
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = StandIn::quiet("mkdir");
+        let _tar = StandIn::quiet("tar");
+        let mut binding = s.binding();
+        let reaching = || {
+            Ok(profiles::target::Reaching {
+                stores: Box::new(timber_fakes::OneStore(s.fakes.store.clone())),
+                drive_store: Box::new(s.fakes.drive_store.clone()),
+                store: Box::new(s.fakes.store.clone()),
+            })
+        };
+        let repository = timber_seams::RepositoryName {
+            owner: "afterthought".into(),
+            name: "swancloud".into(),
+        };
+        binding.seams.targets =
+            profiles::target::bound(&reaching, &s.repo, Ok(repository), &[]).unwrap();
+        let binding = Ok(binding);
+        let deploys = || {
+            let calls = bun.calls();
+            calls.iter().filter(|c| c.args_text()[0] == "x").count()
+        };
+
+        let (code, printed) = s.run_over(&binding, &["apply", "live", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let first: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(first["value"]["applied"], true, "{printed}");
+        assert!(
+            printed.contains("This Worker does not exist on your account."),
+            "{printed}"
+        );
+        assert_eq!(
+            mark.borrow().as_deref(),
+            Some(s.second.to_string().as_str())
+        );
+        assert_eq!(s.reports_on(&s.second).len(), 1, "{printed}");
+        assert_eq!(deploys(), 1);
+
+        let (code, printed) = s.run_over(&binding, &["apply", "live", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let second: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(second["value"]["applied"], false, "{printed}");
+        assert_eq!(second["value"]["report"], first["value"]["report"]);
+        assert_eq!(s.reports_on(&s.second).len(), 1, "{printed}");
+        assert_eq!(deploys(), 1, "deployed again");
     }
 
     // Requirement: Apply counts a person's head through the counted
