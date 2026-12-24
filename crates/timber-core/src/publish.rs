@@ -948,7 +948,8 @@ impl<'a> Run<'a> {
             SeamError::refused(&bound(Seam::Projection), Why::Said, Some(bad.to_string()))
         })?
         .published_from(claimed.revision.clone(), repository)
-        .caused(caused);
+        .caused(caused)
+        .says_breaking(Some(versioned.breaking()));
         said.causes = meta.causes().to_vec();
         let index = self
             .seams

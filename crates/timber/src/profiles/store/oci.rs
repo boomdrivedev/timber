@@ -23,8 +23,8 @@ use timber_seams::{
     Name, SeamError, SeamResult, Source, Why, IN_TOTO,
 };
 use timber_verify::index::{
-    self, ImageIndex, CAUSES, COMPONENT, ECOSYSTEM, MARK, NAME, PREVIOUS, PRIVATE, REPOSITORY,
-    REVISION, VERSION,
+    self, ImageIndex, BREAKING, CAUSES, COMPONENT, ECOSYSTEM, MARK, NAME, PREVIOUS, PRIVATE,
+    REPOSITORY, REVISION, VERSION,
 };
 pub(super) use timber_verify::index::{Descriptor, IMAGE_INDEX, INDEX_TYPE};
 
@@ -230,6 +230,9 @@ pub(super) fn write(
             }
             if !index.private().is_empty() {
                 annotations.insert(PRIVATE.into(), listed(index.private()));
+            }
+            if let Some(breaking) = index.breaking() {
+                annotations.insert(BREAKING.into(), breaking.to_string());
             }
             let bytes = canonical(&ImageIndex {
                 schema_version: 2,
@@ -563,6 +566,9 @@ fn listed<T: Serialize>(items: &[T]) -> String {
 }
 
 #[cfg(test)]
+mod published_reader;
+
+#[cfg(test)]
 mod tests {
     use proptest::prelude::*;
     use serde_json::{json, Value};
@@ -672,7 +678,7 @@ mod tests {
 
     /// An artifact over up to three layers, or an index of up to three
     /// artifacts naming, or not, the revision and repository it was
-    /// published from.
+    /// published from, and saying yes, no or nothing of a breaking change.
     fn manifest() -> impl Strategy<Value = Manifest> {
         let artifact = (
             ecosystem(),
@@ -699,35 +705,39 @@ mod tests {
             prop::collection::vec((ecosystem(), text(), digest()), 0..4),
             published,
             caused(),
+            prop::option::of(any::<bool>()),
         )
-            .prop_map(|(component, version, artifacts, published, caused)| {
-                let artifacts = artifacts
-                    .into_iter()
-                    .map(|(ecosystem, name, digest)| Artifact {
-                        digest,
-                        meta: ArtifactMeta::new(
-                            Ecosystem::new(ecosystem),
-                            EcosystemName::new(name),
-                            Version::new(&version),
-                        )
-                        .unwrap(),
+            .prop_map(
+                |(component, version, artifacts, published, caused, breaking)| {
+                    let artifacts = artifacts
+                        .into_iter()
+                        .map(|(ecosystem, name, digest)| Artifact {
+                            digest,
+                            meta: ArtifactMeta::new(
+                                Ecosystem::new(ecosystem),
+                                EcosystemName::new(name),
+                                Version::new(&version),
+                            )
+                            .unwrap(),
+                        })
+                        .collect();
+                    let index = IndexMeta::new(
+                        ComponentName::new(component),
+                        Version::new(&version),
+                        artifacts,
+                    )
+                    .unwrap()
+                    .caused(caused)
+                    .says_breaking(breaking);
+                    Manifest::Index(match published {
+                        Some((revision, repository)) => index.published_from(
+                            Revision::new(revision),
+                            repository.map(|(owner, name)| RepositoryName { owner, name }),
+                        ),
+                        None => index,
                     })
-                    .collect();
-                let index = IndexMeta::new(
-                    ComponentName::new(component),
-                    Version::new(&version),
-                    artifacts,
-                )
-                .unwrap()
-                .caused(caused);
-                Manifest::Index(match published {
-                    Some((revision, repository)) => index.published_from(
-                        Revision::new(revision),
-                        repository.map(|(owner, name)| RepositoryName { owner, name }),
-                    ),
-                    None => index,
-                })
-            });
+                },
+            );
         prop_oneof![artifact, index]
     }
 
@@ -879,13 +889,70 @@ mod tests {
         );
     }
 
+    /// The digest of [`index`] as every timber has written it, naming
+    /// nothing that indexes came to say later.
+    const PUT_BEFORE: &str =
+        "sha256:0fb6dd213603fe1f2b8a9adeab04ac6b4ef9f69a0bbbca042428dcf6721c6177";
+
+    /// [`index`] saying `breaking` of a breaking change.
+    fn saying(breaking: Option<bool>) -> Manifest {
+        let Manifest::Index(meta) = index() else {
+            unreachable!()
+        };
+        Manifest::Index(meta.says_breaking(breaking))
+    }
+
+    #[test]
+    fn breaking_yes_and_no_read_back_at_two_digests() {
+        let digests = [(true, "true"), (false, "false")].map(|(breaking, value)| {
+            let (written, back) = round_trip(&saying(Some(breaking)));
+            assert_eq!(back, saying(Some(breaking)));
+            let json: Value = serde_json::from_slice(&written.bytes).unwrap();
+            assert_eq!(
+                json["annotations"],
+                json!({
+                    COMPONENT: "web",
+                    VERSION: "1.3.0",
+                    "io.github.agentplot.timber.breaking": value,
+                })
+            );
+            Digest::of(&written.bytes)
+        });
+        assert_ne!(digests[0], digests[1]);
+    }
+
+    #[test]
+    fn breaking_left_unsaid_keeps_the_digest() {
+        let (written, back) = round_trip(&saying(None));
+        assert_eq!(Digest::of(&written.bytes).as_str(), PUT_BEFORE);
+        let json: Value = serde_json::from_slice(&written.bytes).unwrap();
+        assert!(json["annotations"].get(BREAKING).is_none(), "{json}");
+        let Manifest::Index(meta) = &back else {
+            panic!("an index read back as an artifact")
+        };
+        assert_eq!(meta.breaking(), None);
+        let again = write(&back, &source(), &size).unwrap();
+        assert_eq!(Digest::of(&again.bytes).as_str(), PUT_BEFORE);
+    }
+
+    #[test]
+    fn breaking_of_another_value_says_nothing_and_the_index_is_read() {
+        let written = write(&index(), &source(), &size).unwrap();
+        for other in ["perhaps", "", "TRUE", "1"] {
+            let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
+            json["annotations"][BREAKING] = json!(other);
+            let read = read(IMAGE_INDEX, &serde_json::to_vec(&json).unwrap()).unwrap();
+            let Read::Index(meta) = read else {
+                panic!("an index read back as an artifact")
+            };
+            assert_eq!(Manifest::Index(meta), saying(None), "{other:?}");
+        }
+    }
+
     #[test]
     fn an_index_put_before_causes_keeps_its_digest() {
         let written = write(&index(), &source(), &size).unwrap();
-        assert_eq!(
-            Digest::of(&written.bytes).as_str(),
-            "sha256:0fb6dd213603fe1f2b8a9adeab04ac6b4ef9f69a0bbbca042428dcf6721c6177"
-        );
+        assert_eq!(Digest::of(&written.bytes).as_str(), PUT_BEFORE);
         let Read::Index(meta) = read(IMAGE_INDEX, &written.bytes).unwrap() else {
             panic!("an index read back as an artifact")
         };

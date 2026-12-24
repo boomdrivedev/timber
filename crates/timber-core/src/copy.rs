@@ -348,6 +348,32 @@ mod tests {
         );
     }
 
+    #[test]
+    fn breaking_is_copied_as_the_source_says_it_under_its_digest() {
+        let digests = [None, Some(false), Some(true)].map(|breaking| {
+            let (from, to) = (FakeStore::new(), FakeStore::new());
+            let first = published(&from);
+            let Held::Manifest(Manifest::Index(meta)) = from.read(&first).unwrap() else {
+                panic!("no index at {first}")
+            };
+            let saying = Manifest::Index(meta.says_breaking(breaking));
+            let index = from.put_artifact(&saying).unwrap().digest;
+            let at = from.resolve(&version()).unwrap();
+            if at != index {
+                from.name(&version(), &index, Some(&at)).unwrap();
+            }
+
+            assert_eq!(copied(&from, &to).unwrap().index, index);
+            let Held::Manifest(Manifest::Index(copy)) = to.read(&index).unwrap() else {
+                panic!("the copy holds no index at {index}")
+            };
+            assert_eq!(copy.breaking(), breaking);
+            index
+        });
+        assert_ne!(digests[0], digests[1]);
+        assert_ne!(digests[1], digests[2]);
+    }
+
     /// A store that names every artifact it is handed by another digest.
     struct Skewed(FakeStore);
 

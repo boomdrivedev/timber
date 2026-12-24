@@ -50,6 +50,10 @@ pub const CAUSES: &str = "io.github.agentplot.timber.causes";
 /// The marks in an index's causes that are a private repository's, a JSON
 /// list (each-version-carries-the-path-of-what-caused-it).
 pub const PRIVATE: &str = "io.github.agentplot.timber.private";
+/// Whether one of the commits of an index's version holds a breaking
+/// change, `true` or `false`; an index put before indexes said it has none
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+pub const BREAKING: &str = "io.github.agentplot.timber.breaking";
 
 /// An OCI descriptor: what a manifest, an index or `index.json` names a
 /// blob by.
@@ -105,12 +109,17 @@ pub fn read(bytes: &[u8]) -> Result<IndexMeta, String> {
         .map(|r| repository(r.as_str()))
         .transpose()?;
     let caused = caused(&index.annotations)?;
+    let breaking = breaking(&index.annotations);
     IndexMeta::new(
         ComponentName::new(annotation(&index.annotations, COMPONENT)?),
         Version::new(annotation(&index.annotations, VERSION)?),
         artifacts,
     )
-    .map(|meta| meta.with(revision, repository).caused(caused))
+    .map(|meta| {
+        meta.with(revision, repository)
+            .caused(caused)
+            .says_breaking(breaking)
+    })
     .map_err(|e| e.to_string())
 }
 
@@ -152,6 +161,15 @@ fn caused(annotations: &BTreeMap<String, String>) -> Result<Caused, String> {
         causes: list(annotations, CAUSES)?,
         private: list(annotations, PRIVATE)?,
     })
+}
+
+/// What an index's annotations say of a breaking change: nothing where
+/// they lack it, and nothing where its value is neither `true` nor
+/// `false`, since only a later timber writes one and no word on a break is
+/// a reason to refuse an index a host installs by
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+fn breaking(annotations: &BTreeMap<String, String>) -> Option<bool> {
+    annotations.get(BREAKING)?.parse().ok()
 }
 
 /// The previous index a manifest's annotations name, none where they name

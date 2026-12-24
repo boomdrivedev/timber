@@ -115,6 +115,11 @@ pub(crate) fn caused() -> impl Strategy<Value = Caused> {
         })
 }
 
+/// What an index says of a breaking change: yes, no or nothing.
+pub(crate) fn breaking() -> impl Strategy<Value = Option<bool>> {
+    prop::option::of(any::<bool>())
+}
+
 /// A version a bump took, each part as a trailer carries it.
 pub(crate) fn takes() -> impl Strategy<Value = Takes> {
     (

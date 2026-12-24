@@ -404,9 +404,11 @@ impl fmt::Display for RepositoryName {
 /// an-artifacts-name-points-at-its-versions-index); its component's
 /// mark, the index of the component's version before it, its causes, and
 /// which marks in their paths are a private repository's
-/// (each-version-carries-the-path-of-what-caused-it). An index put before
-/// it named any of these still reads, naming none, and is written in the
-/// same form.
+/// (each-version-carries-the-path-of-what-caused-it); and whether one of
+/// the version's commits holds a breaking change
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+/// An index put before it named any of these still reads, naming none,
+/// and is written in the same form.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawIndexMeta")]
 pub struct IndexMeta {
@@ -425,6 +427,8 @@ pub struct IndexMeta {
     causes: Vec<Cause>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     private: Vec<Mark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    breaking: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -438,6 +442,8 @@ struct RawIndexMeta {
     repository: Option<RepositoryName>,
     #[serde(flatten)]
     caused: Caused,
+    #[serde(default)]
+    breaking: Option<bool>,
 }
 
 /// What an index says of its causes, each part empty where it says none
@@ -462,7 +468,8 @@ impl TryFrom<RawIndexMeta> for IndexMeta {
     fn try_from(raw: RawIndexMeta) -> Result<Self, BadMeta> {
         Ok(IndexMeta::new(raw.component, raw.version, raw.artifacts)?
             .with(raw.revision, raw.repository)
-            .caused(raw.caused))
+            .caused(raw.caused)
+            .says_breaking(raw.breaking))
     }
 }
 
@@ -497,6 +504,7 @@ impl IndexMeta {
             previous: None,
             causes: Vec::new(),
             private: Vec::new(),
+            breaking: None,
         })
     }
 
@@ -538,6 +546,13 @@ impl IndexMeta {
             private,
             ..self
         }
+    }
+
+    /// The index saying whether one of its version's commits holds a
+    /// breaking change, or nothing of it: as derived, or as read
+    /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+    pub fn says_breaking(self, breaking: Option<bool>) -> Self {
+        IndexMeta { breaking, ..self }
     }
 
     pub fn component(&self) -> &ComponentName {
@@ -587,6 +602,14 @@ impl IndexMeta {
     /// the component's own among them.
     pub fn private(&self) -> &[Mark] {
         &self.private
+    }
+
+    /// Whether one of the version's commits holds a breaking change; none
+    /// where the index says nothing of it, as one put before indexes said
+    /// it does, which is never a no
+    /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+    pub fn breaking(&self) -> Option<bool> {
+        self.breaking
     }
 }
 
@@ -892,6 +915,38 @@ mod tests {
             prop_assert_eq!(made.previous(), caused.previous.as_ref());
             crate::round_trip(made);
         }
+
+        /// An index says yes, no or nothing of a breaking change, beside
+        /// whatever it says of its causes, and reads back saying it
+        /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+        #[test]
+        fn breaking_reads_back_as_yes_no_or_nothing(
+            caused in arbitrary::caused(),
+            breaking in arbitrary::breaking(),
+        ) {
+            let made = IndexMeta::new(ComponentName::new("lib"), Version::new("0.2.0"), vec![])
+                .unwrap()
+                .caused(caused)
+                .says_breaking(breaking);
+            prop_assert_eq!(made.breaking(), breaking);
+            let json = serde_json::to_value(&made).unwrap();
+            prop_assert_eq!(json.get("breaking").cloned(), breaking.map(serde_json::Value::Bool));
+            let back: IndexMeta = serde_json::from_value(json).unwrap();
+            prop_assert_eq!(back.breaking(), breaking);
+            crate::round_trip(made);
+        }
+    }
+
+    #[test]
+    fn breaking_left_unsaid_writes_as_before() {
+        let before = serde_json::json!({
+            "component": "lib",
+            "version": "0.2.0",
+            "artifacts": [],
+        });
+        let read: IndexMeta = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(read.breaking(), None);
+        assert_eq!(serde_json::to_value(read).unwrap(), before);
     }
 
     #[test]

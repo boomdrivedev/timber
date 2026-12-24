@@ -1,15 +1,19 @@
 //! The versions of a drive's repositories, as another tool on the host is
 //! answered them: for each repository, each channel's newest version and
-//! when the channel moved there, and each version with its notes, the
-//! moves that brought a channel to it, and the installations that run it
-//! (timber-answers-for-a-followed-repository-as-for-the-drives-own).
+//! when the channel moved there, and each version with its notes, whether
+//! it breaks something, the moves that brought a channel to it, and the
+//! installations that run it
+//! (timber-answers-for-a-followed-repository-as-for-the-drives-own,
+//! a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
 //!
 //! An entry is made of what it is handed and of nothing else: the
-//! repository's chains as [`crate::channel`] answers them, and its
-//! versions as [`crate::published`] or [`unrendered`] gives them. It reads
-//! no socket, no clock and no file, and renders no notes. Each head, each
-//! version's notes and what runs each version is its own answer, so one
-//! that is not answered takes nothing else from the entry
+//! repository's chains as [`crate::channel`] answers them, its versions as
+//! [`crate::published`] or [`unrendered`] gives them, and a function that
+//! answers what a version's index says of a breaking change. It reads no
+//! socket, no clock, no file and no store, and renders no notes. Each
+//! head, each version's notes, whether it breaks something and what runs
+//! it is its own answer, so one that is not answered takes nothing else
+//! from the entry
 //! (absent-refused-and-unreadable-are-three-answers).
 
 use serde::{Serialize, Serializer};
@@ -59,7 +63,8 @@ pub struct HeadMoved {
 
 /// A version, known by its component, its version and its index: its tag
 /// where the store holds its publish, each move that brought a channel to
-/// it, oldest first, its notes, and each installation that runs it.
+/// it, oldest first, its notes, whether it breaks something, as its index
+/// says, and each installation that runs it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct VersionHeld {
     pub component: ComponentName,
@@ -70,6 +75,8 @@ pub struct VersionHeld {
     pub moves: Vec<MoveTo>,
     #[serde(serialize_with = "one_answer")]
     pub notes: SeamResult<String>,
+    #[serde(serialize_with = "one_answer")]
+    pub breaking: SeamResult<bool>,
     #[serde(serialize_with = "one_answer")]
     pub runs: SeamResult<Vec<RunsOn>>,
 }
@@ -98,12 +105,17 @@ fn source() -> Source {
 /// of `channels` that has moved, in the order given, at the last move of its
 /// chain (a-channels-head-is-read-from-its-chain), and each version of
 /// `published`, with each version that an answered chain moved a channel to
-/// and no publish names, by component, then by the version rules.
+/// and no publish names, by component, then by the version rules. What each
+/// version's index says of a breaking change is asked of `breaking` once
+/// for each, the newest version of every component first, so an asker that
+/// stops partway leaves out the oldest
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
 pub fn entry(
     repository: &RepositoryName,
     read: Read,
     channels: &[(ChannelId, SeamResult<Channel>)],
     published: Option<Status>,
+    mut breaking: impl FnMut(&ComponentName, &Version, &Digest) -> SeamResult<Option<bool>>,
 ) -> RepositoryVersions {
     let mut versions: Vec<VersionHeld> = published
         .into_iter()
@@ -154,6 +166,11 @@ pub fn entry(
             .then_with(|| by_version(&a.version, &b.version))
             .then_with(|| a.index.cmp(&b.index))
     });
+    for at in newest_first(&versions) {
+        let version = &mut versions[at];
+        let said = breaking(&version.component, &version.version, &version.index);
+        version.breaking = breaks(&version.component, &version.version, said);
+    }
     RepositoryVersions {
         repository: repository.clone(),
         read,
@@ -162,21 +179,65 @@ pub fn entry(
     }
 }
 
+/// The places of `versions`, sorted by component and then by version, in
+/// the order their indexes are asked for: the newest of every component,
+/// then the one before it of each, and so on.
+fn newest_first(versions: &[VersionHeld]) -> Vec<usize> {
+    let mut order = Vec::new();
+    let mut newer = 0;
+    for (at, version) in versions.iter().enumerate().rev() {
+        let of_one = versions
+            .get(at + 1)
+            .is_some_and(|after| after.component == version.component);
+        newer = if of_one { newer + 1 } else { 0 };
+        order.push((newer, at));
+    }
+    order.sort();
+    order.into_iter().map(|(_, at)| at).collect()
+}
+
+/// Whether `version` of `component` breaks something, as `said` answers
+/// for its index: absent where the index says nothing, which is never a
+/// no, and unreadable wherever the index was not read, whatever answered
+/// so, so a reader never takes a failed read for an index that says
+/// nothing
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one,
+/// absent-refused-and-unreadable-are-three-answers).
+fn breaks(
+    component: &ComponentName,
+    version: &Version,
+    said: SeamResult<Option<bool>>,
+) -> SeamResult<bool> {
+    let what = breaks_of(component, version);
+    match said {
+        Ok(Some(breaking)) => Ok(breaking),
+        Ok(None) => Err(SeamError::absent(&source(), what)),
+        Err(not) => Err(only_unread(what, not)),
+    }
+}
+
+/// `not`, which stands in place of `what`, as an unreadable answer: itself
+/// where it is one, else one naming `what` with its words.
+fn only_unread(what: String, not: SeamError) -> SeamError {
+    match not {
+        SeamError::Unreadable(_) => not,
+        not => SeamError::unreadable(not.source(), what, Some(not.to_string())),
+    }
+}
+
 /// A version the store holds the publish of, with no move yet. Its notes
 /// are the text, also where that names no step; absent where its publish
 /// has none; and unreadable where they could not be had, whatever answered
 /// so, so a reader never takes notes that failed for a version that has
-/// none.
+/// none. Its index is not asked yet.
 fn held(shown: Shown) -> VersionHeld {
     let Shown { entry, notes, runs } = shown;
     let what = notes_of(&entry.component, &entry.version);
     let notes = match notes {
         None => Err(SeamError::absent(&source(), what)),
-        Some(Err(not @ (SeamError::Absent(_) | SeamError::Refused(_)))) => Err(
-            SeamError::unreadable(not.source(), what, Some(not.to_string())),
-        ),
-        Some(answered) => answered,
+        Some(answered) => answered.map_err(|not| only_unread(what, not)),
     };
+    let breaking = breaks(&entry.component, &entry.version, Ok(None));
     let runs = runs.unwrap_or_else(|| {
         Err(SeamError::unreadable(
             &source(),
@@ -191,12 +252,13 @@ fn held(shown: Shown) -> VersionHeld {
         tag: Some(entry.tag),
         moves: Vec::new(),
         notes,
+        breaking,
         runs,
     }
 }
 
 /// A version that a chain moved a channel to and whose publish the store
-/// does not hold, with no move yet.
+/// does not hold, with no move yet. Its index is not asked yet.
 fn unpublished(component: &ComponentName, version: &Version, index: &Digest) -> VersionHeld {
     let said = format!("the store holds no publish of {component} {version}");
     VersionHeld {
@@ -210,6 +272,7 @@ fn unpublished(component: &ComponentName, version: &Version, index: &Digest) -> 
             notes_of(component, version),
             Some(said.clone()),
         )),
+        breaking: breaks(component, version, Ok(None)),
         runs: Err(SeamError::unreadable(
             &source(),
             runs_of(component, version),
@@ -220,6 +283,10 @@ fn unpublished(component: &ComponentName, version: &Version, index: &Digest) -> 
 
 fn notes_of(component: &ComponentName, version: &Version) -> String {
     format!("the notes of {component} {version}")
+}
+
+fn breaks_of(component: &ComponentName, version: &Version) -> String {
+    format!("the word on whether {component} {version} breaks something")
 }
 
 fn runs_of(component: &ComponentName, version: &Version) -> String {
@@ -364,7 +431,27 @@ mod tests {
         channels: &[(ChannelId, SeamResult<Channel>)],
         published: Option<Status>,
     ) -> RepositoryVersions {
-        entry(&app(), Read::Source, channels, published)
+        entry(&app(), Read::Source, channels, published, |_, _, _| {
+            Ok(None)
+        })
+    }
+
+    /// The entry of `versions`, no channel moved, each index answered by
+    /// `said`, by its version.
+    fn saying(
+        versions: Vec<Shown>,
+        said: impl Fn(&str) -> SeamResult<Option<bool>>,
+    ) -> RepositoryVersions {
+        entry(
+            &app(),
+            Read::Source,
+            &[],
+            published(versions),
+            |component, version, at| {
+                assert_eq!((component, at), (&lib(), &index(version.as_str())));
+                said(version.as_str())
+            },
+        )
     }
 
     fn head_of<'e>(entry: &'e RepositoryVersions, name: &str) -> &'e SeamResult<HeadMoved> {
@@ -409,6 +496,7 @@ mod tests {
             tag: Some(format!("lib-v{version}")),
             moves: vec![],
             notes: Ok("what it brings\n".into()),
+            breaking: Ok(false),
             runs: Ok(vec![]),
         };
         let answer = DriveVersions {
@@ -443,6 +531,7 @@ mod tests {
                     },
                     VersionHeld {
                         moves: vec![move_of("next", 1_767_225_602)],
+                        breaking: Ok(true),
                         runs: Ok(vec![runs]),
                         ..held("0.2.0")
                     },
@@ -486,6 +575,10 @@ mod tests {
                                 "what": "the notes of lib 0.0.1",
                                 "said": "the store holds no publish of lib 0.0.1",
                             } },
+                            "breaking": { "answer": "absent", "absent": {
+                                "source": source,
+                                "what": "the word on whether lib 0.0.1 breaks something",
+                            } },
                             "runs": { "answer": "unreadable", "unreadable": {
                                 "source": source,
                                 "what": "what runs lib 0.0.1",
@@ -502,6 +595,7 @@ mod tests {
                                 "source": source,
                                 "what": "the notes of lib 0.1.0",
                             } },
+                            "breaking": { "answer": "ok", "value": false },
                             "runs": { "answer": "ok", "value": [] },
                         },
                         {
@@ -511,6 +605,7 @@ mod tests {
                             "tag": "lib-v0.2.0",
                             "moves": [{ "channel": "next", "moved_at": 1_767_225_602 }],
                             "notes": { "answer": "ok", "value": "what it brings\n" },
+                            "breaking": { "answer": "ok", "value": true },
                             "runs": { "answer": "ok", "value": [{
                                 "installation": "site",
                                 "converged_at": "2026-12-05T14:02:11Z",
@@ -611,6 +706,116 @@ mod tests {
                 Some("the store holds no publish of lib 0.1.0")
             );
         }
+    }
+
+    #[test]
+    fn breaking_is_yes_no_or_absent_as_the_index_says() {
+        let entry = saying(
+            vec![noted("0.1.0"), noted("0.2.0"), noted("0.3.0")],
+            |version| {
+                Ok(match version {
+                    "0.1.0" => None,
+                    version => Some(version == "0.3.0"),
+                })
+            },
+        );
+        let Err(SeamError::Absent(none)) = &version_of(&entry, "0.1.0").breaking else {
+            panic!("an index that says nothing answered {entry:?}")
+        };
+        assert_eq!(none.what, "the word on whether lib 0.1.0 breaks something");
+        assert_eq!(version_of(&entry, "0.2.0").breaking, Ok(false));
+        assert_eq!(version_of(&entry, "0.3.0").breaking, Ok(true));
+    }
+
+    /// An index that is not read is unreadable with the words of what
+    /// answered so, never absent, and leaves the rest of the entry.
+    #[test]
+    fn breaking_of_an_index_not_read_is_unreadable_and_takes_nothing_else() {
+        let store = Source::new(Seam::Store, "registry");
+        let gone = SeamError::absent(&store, index("0.1.0").to_string());
+        let refused = SeamError::refused(&store, Why::Said, Some("denied".into()));
+        let down = SeamError::unreadable(&store, "the index", Some("connection refused".into()));
+        let entry = saying(
+            vec![
+                noted("0.1.0"),
+                noted("0.2.0"),
+                noted("0.3.0"),
+                noted("0.4.0"),
+            ],
+            |version| match version {
+                "0.1.0" => Err(gone.clone()),
+                "0.2.0" => Err(refused.clone()),
+                "0.3.0" => Err(down.clone()),
+                _ => Ok(Some(true)),
+            },
+        );
+        let gone_at = index("0.1.0").to_string();
+        for (version, words) in [
+            ("0.1.0", gone_at.as_str()),
+            ("0.2.0", "denied"),
+            ("0.3.0", "connection refused"),
+        ] {
+            let held = version_of(&entry, version);
+            let Err(SeamError::Unreadable(u)) = &held.breaking else {
+                panic!("an index not read answered {held:?}")
+            };
+            assert_eq!(u.source, store);
+            assert!(u.said.as_deref().unwrap().contains(words), "{u:?}");
+            assert!(held.notes.is_ok() && held.runs.is_ok(), "{held:?}");
+        }
+        assert_eq!(version_of(&entry, "0.4.0").breaking, Ok(true));
+    }
+
+    #[test]
+    fn breaking_is_asked_of_a_version_with_no_publish_recorded() {
+        let next = chain("next", &[("0.1.0", 10)]);
+        let entry = entry(&app(), Read::Source, &[next], None, |_, _, _| {
+            Ok(Some(true))
+        });
+        let held = version_of(&entry, "0.1.0");
+        assert_eq!((held.tag.as_ref(), &held.breaking), (None, &Ok(true)));
+    }
+
+    #[test]
+    fn breaking_is_asked_once_for_each_version_the_newest_of_every_component_first() {
+        let web = |version: &str| {
+            let mut shown = noted(version);
+            shown.entry.component = ComponentName::new("web");
+            shown
+        };
+        let published = Status {
+            components: vec![
+                Versions {
+                    component: lib(),
+                    versions: vec![noted("0.10.0"), noted("0.9.0"), noted("0.2.0")],
+                },
+                Versions {
+                    component: ComponentName::new("web"),
+                    versions: vec![web("1.0.0"), web("1.1.0")],
+                },
+            ],
+        };
+        let mut asked = Vec::new();
+        entry(
+            &app(),
+            Read::Source,
+            &[],
+            Some(published),
+            |component, version, _| {
+                asked.push(format!("{component} {version}"));
+                Ok(None)
+            },
+        );
+        assert_eq!(
+            asked,
+            [
+                "lib 0.10.0",
+                "web 1.1.0",
+                "lib 0.9.0",
+                "web 1.0.0",
+                "lib 0.2.0"
+            ]
+        );
     }
 
     #[test]
