@@ -541,7 +541,7 @@ fn recording(
             acted: false,
         },
     );
-    check::names_revision(&revision, &gathered.located()?.revision)?;
+    check::names_revision(&revision, gathered.located()?.landed.revision())?;
     let judging = gathered.read()?;
     judging.built_for(
         &seams.signers,

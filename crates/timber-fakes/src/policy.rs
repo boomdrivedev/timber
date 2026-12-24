@@ -446,7 +446,8 @@ fn named_at(s: &PolicyState, revision: &Revision) -> Vec<NamedSigner> {
 impl Policy for FakePolicy {
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         let given = json!({ "revision": revision, "audience": audience });
-        self.ask(PolicyOp::PolicyFor, given, of(audience), |s, source| {
+        let what = format!("{} at {revision}", of(audience));
+        self.ask(PolicyOp::PolicyFor, given, what, |s, source| {
             let scripted =
                 s.at.get(&(revision.clone(), audience.clone()))
                     .or_else(|| s.every.get(audience))

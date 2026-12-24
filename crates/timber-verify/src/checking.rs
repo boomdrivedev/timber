@@ -11,6 +11,8 @@ use timber_seams::{
     InstallationName, Policy, Read, SeamResult, Signer,
 };
 
+use crate::landed::Judging;
+
 /// A version's index and the claims attached to a digest of it, read and
 /// never written.
 pub trait Versions {
@@ -18,6 +20,15 @@ pub trait Versions {
     fn index(&self, digest: &Digest) -> SeamResult<IndexMeta>;
     /// Each attestation attached to `digest`, an index or an artifact.
     fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>>;
+    /// The judging revision of the version's landed revision, where the
+    /// claims each version requires are read
+    /// (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-is-read-from-a-landed-revision); none where there is no
+    /// landing to ask, as a follower has none, and they are then read at
+    /// the head the check is given.
+    fn judging(&self) -> SeamResult<Option<Judging>> {
+        Ok(None)
+    }
 }
 
 /// The channels' chains and what the installations did, as the drive store

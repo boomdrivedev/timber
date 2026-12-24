@@ -1086,6 +1086,57 @@ mod on_publish {
         )
     }
 
+    // Requirement: A check reads the channel's policy at the governed
+    // branch's landed head
+
+    /// A claim that `beta` asks from a revision landed after `0.2.0`'s
+    /// publish refuses its move, the answer naming the later revision as
+    /// the one the channel's policy was read at; the claim added to
+    /// `[acceptance]` there is not asked.
+    #[test]
+    fn a_channels_claim_landed_after_the_publish_refuses_the_policys_move() {
+        let (world, _) = beta_world();
+        let later = world.next("chore: ask a review");
+        let acceptance = Required::Acceptance {
+            claims: vec![reviewed()],
+        };
+        world
+            .fakes
+            .policy
+            .require_at(&later, Audience::Acceptance, acceptance);
+        let answer = followed(&world, "0.2.0").unwrap();
+        assert_eq!(answer.policy_at, later);
+        assert!(moved(&answer.channels[0].1), "{answer:?}");
+
+        let (world, _) = beta_world();
+        let later = world.next("chore: ask a review");
+        world.fakes.policy.require_at(
+            &later,
+            Audience::Channel(beta()),
+            Required::Channel {
+                claims: vec![reviewed()],
+                bound_to: None,
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        let answer = followed(&world, "0.2.0").unwrap();
+        assert_eq!(answer.policy_at, later);
+        let [(channel, refused)] = <[_; 1]>::try_from(answer.channels).unwrap();
+        assert_eq!(channel, beta());
+        assert!(
+            matches!(
+                refusal(&refused).why,
+                Why::Wanting {
+                    kind: ClaimKind::Review,
+                    ..
+                }
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(chain_of(&world, &beta()), vec![]);
+    }
+
     #[test]
     fn an_unreadable_channels_answer_moves_nothing() {
         let (world, _) = beta_world();

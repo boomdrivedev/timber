@@ -1,6 +1,7 @@
 //! The one check of a move over the fakes: a version of `lib` published
-//! in the test, judged against the claims each version requires and then
-//! a channel's own, at the branch's landed head.
+//! in the test, judged against the claims each version requires, at its
+//! judging revision, and then a channel's own, at the branch's landed
+//! head.
 
 use crate::world::{build_of, chuck, version_of, World, CHUCK, HOST, LANDING, MEMBER};
 use proptest::prelude::*;
@@ -8,7 +9,9 @@ use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::provenance::{Carried, Provenance};
 use timber_core::{Landed, Published};
-use timber_fakes::{DriveStoreOp, FakeSigner, Fakes, SignerOp, StoreOp, TargetOp};
+use timber_fakes::{
+    DriveStoreOp, FakeSigner, Fakes, Fault, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
+};
 use timber_seams::{
     Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask, Cause,
     ChannelId, ChannelName, Check, Claim, ClaimKind, Component, ComponentName, DeclaredChannel,
@@ -293,7 +296,168 @@ fn an_index_a_chain_moved_to_is_judged_with_no_name_resolved() {
     );
 }
 
-// Requirement: A check reads the policy at the governed branch's landed head
+// Requirement: The claims each version requires are read at the version's
+// judging revision
+
+/// `lib`'s next version published at `at`, landed after `lib`'s last.
+fn published_next(world: &World, at: &Revision) -> Version {
+    let next = timber_core::Ask {
+        revision: at.clone(),
+        ..world.ask_for("lib")
+    };
+    version_of(&world.publish_one(&next).unwrap()).0.clone()
+}
+
+/// The policy of every version at `at` made to require `claims`.
+fn accepts_at(world: &World, at: &Revision, claims: Vec<RequiredClaim>) {
+    world
+        .fakes
+        .policy
+        .require_at(at, Audience::Acceptance, Required::Acceptance { claims });
+}
+
+/// The landing's verdict of `lint`, which no version here carries.
+fn linted() -> RequiredClaim {
+    task_verdict("lint")
+}
+
+/// An `[acceptance]` that lands after `0.2.0` and adds a verdict it lacks
+/// does not bind it, and the check names both revisions it read.
+#[test]
+fn an_acceptance_landed_after_the_version_does_not_bind_it() {
+    let (world, _) = published(vec![provenance()]);
+    let later = world.next("chore: ask lint");
+    accepts_at(&world, &later, vec![provenance(), linted()]);
+    let (judging, count) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+    assert_eq!(judging.acceptance_at, world.head);
+    assert_eq!(judging.policy_at, later);
+}
+
+/// The landing that adds a verdict to `[acceptance]` is judged by the
+/// revision before it, so its own version is not asked the verdict, and the
+/// next landing's, which it judges, is.
+#[test]
+fn a_landing_that_adds_to_acceptance_binds_the_next_version() {
+    let (world, _) = published(vec![provenance()]);
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    accepts_at(&world, &world.head, vec![provenance(), linted()]);
+    let next = world.next("feat: lib grows more");
+    landing.land_judged(&world.main, &next, &world.head);
+    accepts_at(&world, &next, vec![provenance(), linted()]);
+
+    let (judging, count) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+    assert_eq!(judging.acceptance_at, world.start);
+
+    let version = published_next(&world, &next);
+    let (judging, count) = judged(&world, &Subject::Named(version), &channel(vec![])).unwrap();
+    assert_eq!(wanting(count).1, linted());
+    assert_eq!(judging.acceptance_at, world.head);
+}
+
+/// A landing that names no judging revision is judged at its own: its
+/// `[acceptance]` requires a verdict the version lacks, whatever the
+/// head's requires.
+#[test]
+fn a_landing_that_names_no_judging_revision_is_judged_at_its_own() {
+    let (world, _) = published(vec![provenance()]);
+    accepts_at(&world, &world.head, vec![provenance(), linted()]);
+    let later = world.next("chore: ask no lint");
+    accepts_at(&world, &later, vec![]);
+    let (_, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(claim, linted());
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+/// A judging revision with no `[acceptance]` requires nothing of each
+/// version, though the head's does, and the channel's own claims are
+/// asked.
+#[test]
+fn a_judging_revision_with_no_acceptance_requires_none() {
+    let world = World::new();
+    world.pushed(&["lib-pack", "lib-docs"]);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    accepts_at(&world, &world.head, vec![provenance(), tested()]);
+    assert_eq!(
+        count(&world, &channel(vec![])),
+        Count::Counted { claims: vec![] }
+    );
+    let (_, claim, _) = wanting(count(&world, &channel(vec![linted()])));
+    assert_eq!(claim, linted());
+}
+
+/// The judging revision's policy cannot be read, and the head's can: the
+/// check is unreadable naming the judging revision, and nothing is signed
+/// or appended.
+#[test]
+fn an_unreadable_judging_revision_ends_the_check() {
+    let (world, _) = published(vec![provenance()]);
+    let landing = &world.fakes.landing;
+    landing.land_judged(&world.main, &world.head, &world.start);
+    world.fakes.policy.fault(
+        PolicyOp::PolicyFor,
+        Fault::Unreadable("not well formed".into()),
+        Times::Once,
+    );
+    let before = counts(&world);
+    let answer = judged(&world, &named_version("0.2.0"), &channel(vec![]));
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("answered {answer:?}, not unreadable")
+    };
+    assert!(u.what.contains(world.start.as_str()), "{u:?}");
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    assert!(judged(&world, &named_version("0.2.0"), &channel(vec![])).is_ok());
+}
+
+// Requirement: Each claim is asked by the declarations read with it
+
+/// `0.2.0`'s judging revision names `lib-pack:make` as `lib-pack`'s task
+/// and requires its verdict, and the head names `lib-pack:build` in its
+/// place: the verdict is asked of `lib-pack`'s artifact alone still, so
+/// `lib-docs`'s, which lacks it, refuses nothing.
+#[test]
+fn a_task_renamed_after_the_version_is_asked_as_its_judging_revision_names_it() {
+    let (world, _) = published(vec![
+        provenance(),
+        task_verdict("lib-pack:make"),
+        task_verdict("lib-docs:make"),
+    ]);
+    let later = world.next("chore: rename a task");
+    redeclared(
+        &world,
+        &later,
+        &["lib-pack", "lib-docs"],
+        &[("lib-pack", "lib-pack:build")],
+    );
+    let counted = count(&world, &channel(vec![]));
+    assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
+}
+
+/// The channel's own verdict is asked as the head's declarations say, which
+/// alone name `lib-pack:make` as `lib-pack`'s task.
+#[test]
+fn a_channels_verdict_is_asked_by_the_heads_declarations() {
+    let (world, _) = published(vec![provenance()]);
+    redeclared(
+        &world,
+        &world.head,
+        &["lib-pack", "lib-docs"],
+        &[("lib-pack", "lib-pack:old")],
+    );
+    let asked = channel(vec![task_verdict("lib-pack:make")]);
+    let (_, claim, _) = wanting(count(&world, &asked));
+    assert_eq!(claim, task_verdict("lib-pack:make"));
+    world.next("chore: rename a task");
+    let counted = count(&world, &asked);
+    assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
+}
+
+// Requirement: A check reads the channel's policy at the governed branch's
+// landed head
 
 #[test]
 fn no_claims_each_version_requires_declared_asks_the_channels_alone() {
@@ -741,9 +905,9 @@ fn a_tasks_verdict_whose_output_no_artifact_is_told_as_is_asked_of_each() {
     assert_eq!(claim, task_verdict("lib-extra:make"));
 }
 
-/// The fake policy's declarations made the world's, with `lib`'s outputs
-/// `outputs` and each of `tasks` an output made by its task.
-fn redeclared(world: &World, outputs: &[&str], tasks: &[(&str, &str)]) {
+/// The fake policy's declarations at `at` made the world's, with `lib`'s
+/// outputs `outputs` and each of `tasks` an output made by its task.
+fn redeclared(world: &World, at: &Revision, outputs: &[&str], tasks: &[(&str, &str)]) {
     let mut declared = world.declared.clone();
     let lib = declared
         .components
@@ -756,7 +920,7 @@ fn redeclared(world: &World, outputs: &[&str], tasks: &[(&str, &str)]) {
             .tasks
             .insert(OutputName::new(*output), BuildTask::new(*task));
     }
-    world.fakes.policy.declares(declared);
+    world.fakes.policy.declares_at_revision(at, declared);
 }
 
 /// The host's provenance of `artifact`, the version's own, as `signer`
@@ -789,8 +953,8 @@ fn provenance_again(
     world.fakes.store.attach(to, &envelope).unwrap();
 }
 
-/// A task that the policy names for two outputs, `lib-pack` and
-/// `lib-extra`, is asked of each built artifact where the version lacks
+/// A task that the policy at the version's judging revision names for two
+/// outputs, `lib-pack` and `lib-extra`, is asked of each built artifact where the version lacks
 /// `lib-extra`'s, though `lib-pack`'s carries it: the fallback works per
 /// output, so `lib-docs`'s artifact is asked it and lacks it.
 #[test]
@@ -800,8 +964,10 @@ fn a_tasks_verdict_is_asked_of_each_where_one_of_its_outputs_is_lacking() {
         task_verdict("lib-pack:make"),
         task_verdict("lib-docs:make"),
     ]);
+    world.next("chore: declare the outputs again");
     redeclared(
         &world,
+        &world.head,
         &["lib-pack", "lib-extra", "lib-docs"],
         &[("lib-extra", "lib-pack:make")],
     );
@@ -811,13 +977,14 @@ fn a_tasks_verdict_is_asked_of_each_where_one_of_its_outputs_is_lacking() {
     assert_eq!(why, WhyWanting::Missing);
 }
 
-/// An artifact whose counted provenance names an output the policy does
-/// not declare is asked every output's task verdict, so `lib-docs`'s
+/// An artifact whose counted provenance names an output the policy at the
+/// version's judging revision does not declare is asked every output's task verdict, so `lib-docs`'s
 /// artifact, told as no output of `lib`, lacks `lib-pack:make`'s.
 #[test]
 fn an_artifact_told_as_an_undeclared_output_is_asked_every_tasks_verdict() {
     let (world, published) = published(vec![provenance(), task_verdict("lib-pack:make")]);
-    redeclared(&world, &["lib-pack"], &[]);
+    world.next("chore: declare the outputs again");
+    redeclared(&world, &world.head, &["lib-pack"], &[]);
     let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
     assert_eq!(artifact, artifacts(&published)[1]);
     assert_eq!(claim, task_verdict("lib-pack:make"));

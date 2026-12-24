@@ -1,9 +1,11 @@
 //! The one check of a move, which the policy's move, a person's move and
 //! each apply call, so the three never differ
 //! (a-channel-move-is-signed-by-whoever-makes-it): the version judged
-//! artifact by artifact against the claims each version requires and
-//! then the channel's own, at the governed branch's landed head
-//! (the-policy-is-read-from-a-landed-revision,
+//! artifact by artifact against the claims each version requires, read at
+//! the judging revision of the version's landed revision, and then the
+//! channel's own, read at the governed branch's landed head
+//! (each-check-of-a-move-works-out-the-acceptance,
+//! the-policy-is-read-from-a-landed-revision,
 //! a-version-with-one-refused-artifact-is-refused-whole,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! a-claim-counts-only-through-a-signer-the-policy-names). Each
@@ -44,7 +46,7 @@ use timber_seams::{
 };
 
 use crate::checking::{Chains, Checking};
-use crate::landed::{policy_at, Landed};
+use crate::landed::{policy_at, At, Landed};
 use crate::provenance::Provenance;
 use crate::soak::{self, Soak, Soaking};
 use crate::told::{merged, tell, tell_run};
@@ -633,7 +635,7 @@ struct OutputTold {
     by: Vec<Digest>,
 }
 
-/// The outputs the policy at the landed head declares for the version's
+/// The outputs the policy at one revision declares for the version's
 /// component, those of each task it names for them, by the task's name,
 /// and the tasks it names for outputs of other components alone
 /// (a-policy-names-an-outputs-task-never-where-its-files-land).
@@ -645,8 +647,9 @@ struct Declared {
 }
 
 /// A version read for judging: its component, version, revision and
-/// index, the landed head the policy is read at, the claims each version
-/// requires there, the claims attached to its index, each artifact in
+/// index, the landed head the channel's policy is read at, the judging
+/// revision the claims each version requires are read at, those claims, the
+/// claims attached to its index, each artifact in
 /// the index's order with how it was made, the output its counted
 /// provenances tell, and its own claims, the claims
 /// a move counted already, whose expired signers still count
@@ -664,6 +667,11 @@ pub struct Judging {
     /// (a-published-version-stays-where-it-was-published).
     pub store: Source,
     pub policy_at: Revision,
+    /// The judging revision of the version's landed revision, which its
+    /// acceptance and what that names of the declarations are read at
+    /// (each-check-of-a-move-works-out-the-acceptance); the head, where
+    /// the check has no landing to ask.
+    pub acceptance_at: Revision,
     each_version: Vec<RequiredClaim>,
     on_index: Vec<Envelope>,
     artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
@@ -681,7 +689,7 @@ pub struct Found {
 }
 
 /// A version to read for judging: its component, version and index, where
-/// it was found, the landed head the policy is read at, the claims a move
+/// it was found, the landed head the channel's policy is read at, the claims a move
 /// counted already, the moment judged as of, and whether the policy's
 /// move asks ([`Judging`]).
 #[derive(Clone, Debug)]
@@ -793,9 +801,12 @@ pub fn names_revision(named: &Revision, revision: &Revision) -> SeamResult<()> {
 
 impl Judging {
     /// `version` read for judging: the claims each version requires read at
-    /// the landed head, never at the version's revision, none where the
-    /// policy declares none
-    /// (the-policy-is-read-from-a-landed-revision); then the index, the
+    /// the judging revision of its landed revision
+    /// ([`Versions::judging`](crate::checking::Versions::judging)), so an
+    /// acceptance that lands later binds no version published before it,
+    /// none where the policy there declares none
+    /// (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-is-read-from-a-landed-revision); then the index, the
     /// claims attached to it and to each artifact, and each artifact's
     /// making, told once. No artifact's bytes are read.
     pub fn read(checking: &Checking<'_>, version: Reading<'_>) -> SeamResult<Judging> {
@@ -809,7 +820,12 @@ impl Judging {
             at,
             acted,
         } = version;
-        let each_version = match policy_at(checking.policy, at_head, &Audience::Acceptance) {
+        let judging = checking.versions.judging()?;
+        let accepted_at: &dyn At = match &judging {
+            Some(judging) => judging,
+            None => at_head,
+        };
+        let each_version = match policy_at(checking.policy, accepted_at, &Audience::Acceptance) {
             Ok(required) => required.claims().to_vec(),
             Err(SeamError::Absent(_)) => Vec::new(),
             Err(not) => return Err(not),
@@ -836,6 +852,7 @@ impl Judging {
             index: index.clone(),
             store,
             policy_at: at_head.revision().clone(),
+            acceptance_at: accepted_at.revision().clone(),
             each_version,
             on_index,
             artifacts,
@@ -921,17 +938,21 @@ impl Judging {
         });
         let mut claims: Vec<Digest> = Vec::new();
         let mut soaks: Vec<(usize, Result<Digest, WhyWanting>)> = Vec::new();
-        let declared = self.declared(checking.policy, &wanted)?;
+        let (at_judging, at_head) = self.declared_for(checking.policy, &wanted, each_version)?;
+        let declared_by = |place: usize| match &at_head {
+            Some(at_head) if place >= each_version => at_head,
+            _ => &at_judging,
+        };
         for (artifact, made, told, own) in &self.artifacts {
             for (place, wanted) in wanted
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.asked_of.asks(*made == Made::Built))
-                .filter(|(_, c)| self.asks(&declared, c, told.as_ref()))
+                .filter(|(place, c)| self.asks(declared_by(*place), c, told.as_ref()))
             {
                 let from = told
                     .as_ref()
-                    .filter(|_| of_a_task(&declared, wanted).is_some())
+                    .filter(|_| of_a_task(declared_by(place), wanted).is_some())
                     .map(|t| t.by.as_slice());
                 let found = if wanted.soak_time.is_some() {
                     match soaks.iter().find(|(p, _)| *p == place) {
@@ -979,19 +1000,47 @@ impl Judging {
         Ok((Count::Counted { claims }, met))
     }
 
-    /// What the policy at the landed head declares of its components'
-    /// outputs ([`Declared`]), read only where one of `wanted` is a
+    /// What the declarations say of `wanted`, the claims each version
+    /// requires, the first `each_version` of them, and then the channel's
+    /// own: those at the judging revision for the first, and those at the
+    /// landed head for the second, none where the two revisions are one,
+    /// read once, so each claim is asked by the declarations of the policy
+    /// that requires it (each-check-of-a-move-works-out-the-acceptance,
+    /// the-policy-names-the-artifacts-each-claim-is-asked-of).
+    fn declared_for(
+        &self,
+        policy: &dyn Policy,
+        wanted: &[&RequiredClaim],
+        each_version: usize,
+    ) -> SeamResult<(Declared, Option<Declared>)> {
+        if self.acceptance_at == self.policy_at {
+            return Ok((self.declared(policy, &self.policy_at, wanted)?, None));
+        }
+        let (accepted, own) = wanted.split_at(each_version);
+        Ok((
+            self.declared(policy, &self.acceptance_at, accepted)?,
+            Some(self.declared(policy, &self.policy_at, own)?),
+        ))
+    }
+
+    /// What the policy at `at` declares of its components' outputs
+    /// ([`Declared`]), read only where one of `wanted` is a
     /// verdict of a check; none where the policy declares none
     /// (the-policy-names-the-artifacts-each-claim-is-asked-of,
     /// the-policy-is-read-from-a-landed-revision).
-    fn declared(&self, policy: &dyn Policy, wanted: &[&RequiredClaim]) -> SeamResult<Declared> {
+    fn declared(
+        &self,
+        policy: &dyn Policy,
+        at: &Revision,
+        wanted: &[&RequiredClaim],
+    ) -> SeamResult<Declared> {
         let verdict_of_a_check = wanted
             .iter()
             .any(|c| c.kind == ClaimKind::Verdict && c.check.is_some());
         if !verdict_of_a_check {
             return Ok(Declared::default());
         }
-        let declarations = match policy.declarations(&self.policy_at) {
+        let declarations = match policy.declarations(at) {
             Ok(declarations) => declarations,
             Err(SeamError::Absent(_)) => return Ok(Declared::default()),
             Err(not) => return Err(not),
