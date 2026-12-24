@@ -78,14 +78,13 @@ refused naming both, and nothing SHALL be applied (40, rule core.16).
 
 ### Requirement: Apply judges the head's claims before it hands over the version
 
-The core SHALL judge (`move-checks`) the claims each version requires
-and then those the policy for the installation's channel requires, at
-the landed head, of the head's index, once every other check of its
-move is made and before the target is handed anything; a claim found
-wanting SHALL refuse the apply naming that claim, the target asked to
-apply nothing (42, 58, rule core.29,
-`a-reconciler-verifies-before-every-apply`). No apply path SHALL skip
-the judgment.
+The core SHALL judge (`move-checks`) the head's index by the claims each
+version requires, and then by those the policy for the installation's
+channel requires at the landed head, once every other check of its move
+is made and before the target is handed anything. A claim found wanting
+SHALL refuse the apply naming it, the target asked to apply nothing
+(42, 58, rule core.29, `a-reconciler-verifies-before-every-apply`). No
+apply path SHALL skip the judgment.
 
 #### Scenario: A head whose claim is wanting
 
@@ -94,7 +93,7 @@ the judgment.
 
 #### Scenario: A head wanting a claim each version requires
 
-- **WHEN** `[acceptance]` requires provenance by `laptop` of each version, and the index `stable`'s head names carries an acceptance the gate signed before and no provenance by `laptop`
+- **WHEN** `[acceptance]` at the judging revision of the version `stable`'s head names requires provenance by `laptop`, and the index carries an acceptance the gate signed before and no provenance by `laptop`
 - **THEN** the apply is refused naming the provenance and `laptop`, and the target was asked to apply nothing
 
 ### Requirement: Apply hands the target the verified version
@@ -654,3 +653,14 @@ read at, and the target SHALL be asked to apply nothing (42,
 
 - **WHEN** the target's current answers the version's index, and the settings, read at the head, name an output the version lacks
 - **THEN** apply answers that the installation runs that version, as before, and not absent
+
+### Requirement: An acceptance landed after a move stops no apply
+
+An apply SHALL ask the version at its channel's head no claim that
+`[acceptance]` adds in a landing after the version's own
+(`each-check-of-a-move-works-out-the-acceptance`).
+
+#### Scenario: A check added after the move
+
+- **WHEN** `stable` moved to `0.2.0`, and the branch then lands a revision whose `[acceptance]` adds a verdict `0.2.0` lacks
+- **THEN** an apply of an installation on `stable` hands the target `0.2.0`

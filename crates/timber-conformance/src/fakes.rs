@@ -684,6 +684,7 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::Installations,
                 PolicyOp::CacheKept,
                 PolicyOp::Declarations,
+                PolicyOp::Signers,
                 PolicyOp::SignedOver,
                 PolicyOp::FirstCounted,
                 PolicyOp::WorkflowAction,

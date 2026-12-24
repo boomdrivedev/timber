@@ -634,7 +634,7 @@ fn on_requirements(
                 at_head: f.at_head,
                 component: f.component,
                 subject: &subject,
-                counted: &[],
+                counted: None,
                 at: f.ask.at,
                 acted: true,
             },

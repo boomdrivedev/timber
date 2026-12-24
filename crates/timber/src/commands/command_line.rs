@@ -1001,6 +1001,33 @@ fn verify_prints_the_notes_after_the_claims() {
     assert_eq!(json["value"]["notes"]["value"]["text"], text);
 }
 
+// Requirement: Verify names the revision it read the policy at
+
+/// The landing of 0.1.0 names a judging revision: the first line says that
+/// the policy for acceptance was read there, and the JSON names it.
+#[test]
+fn verify_names_the_revision_its_policy_was_read_at() {
+    let host = Host::new();
+    let (code, published) = host.run(&["publish", "HEAD"]);
+    assert_eq!(code, 0, "{published}");
+    let judging = Revision::new("4f2a9c1");
+    host.fakes
+        .landing
+        .land_judged(&Branch::new("main"), &host.head, &judging);
+    let (code, printed) = host.run(&["verify", "0.1.0"]);
+    assert_eq!(code, 0, "{printed}");
+    let first = printed.lines().next().unwrap();
+    assert!(
+        first.ends_with("under the policy for acceptance at 4f2a9c1"),
+        "{first}"
+    );
+    let (code, json) = host.run(&["verify", "0.1.0", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["value"]["policy_at"], "4f2a9c1");
+    assert_eq!(json["value"]["revision"], host.head.as_str());
+}
+
 // Requirement: Verify lists reports as it lists every claim
 
 #[test]
@@ -2847,6 +2874,26 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
     let claims = &json["value"]["acceptance"]["value"]["acceptance"]["claims"];
     assert!(claims[0].get("asked_of").is_none(), "{claims}");
     assert_eq!(claims[1]["asked_of"], "built", "{claims}");
+}
+
+/// The head's landing names a judging revision: the text says acceptance
+/// was read there, and the JSON carries it as `acceptance_at`, the core's
+/// answer value for value.
+#[test]
+fn policy_names_the_revision_that_judged_the_head() {
+    let host = Host::new();
+    let (lines, json) = policy_lines(&host);
+    assert!(lines.contains(&"acceptance".to_string()), "{lines:?}");
+    assert_eq!(json["value"]["acceptance_at"], host.head.as_str());
+
+    let judging = Revision::new("4f2a9c1");
+    host.fakes
+        .landing
+        .land_judged(&Branch::new("main"), &host.head, &judging);
+    let (lines, json) = policy_lines(&host);
+    let line = format!("acceptance, read at 4f2a9c1, which judged {}", host.head);
+    assert!(lines.contains(&line), "{lines:?}");
+    assert_eq!(json["value"]["acceptance_at"], "4f2a9c1");
 }
 
 #[test]

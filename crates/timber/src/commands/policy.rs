@@ -150,10 +150,22 @@ fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result
     }
 }
 
+/// The line acceptance is shown under: `acceptance`, and, where the
+/// landed head's landing names another revision as the one that judged it,
+/// that the claims were read there
+/// (each-check-of-a-move-works-out-the-acceptance).
+fn acceptance_line(in_force: &InForce) -> String {
+    let (at, head) = (&in_force.acceptance_at, &in_force.revision);
+    if at == head {
+        return "acceptance".into();
+    }
+    format!("acceptance, read at {at}, which judged {head}")
+}
+
 fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     writeln!(out, "{} at {}", in_force.branch, in_force.revision)?;
     writeln!(out)?;
-    writeln!(out, "acceptance")?;
+    writeln!(out, "{}", acceptance_line(in_force))?;
     required(out, &in_force.acceptance)?;
     writeln!(out, "layout")?;
     required(out, &in_force.layout)?;
@@ -378,10 +390,21 @@ mod tests {
     use super::*;
 
     fn shown(cache: SeamResult<Keeping>) -> String {
+        shown_judged(cache, "4f2a9c1", vec![])
+    }
+
+    /// The policy at `4f2a9c1`, acceptance requiring `claims` as read at
+    /// `acceptance_at`.
+    fn shown_judged(
+        cache: SeamResult<Keeping>,
+        acceptance_at: &str,
+        claims: Vec<RequiredClaim>,
+    ) -> String {
         let in_force = InForce {
             branch: Branch::new("main"),
             revision: Revision::new("4f2a9c1"),
-            acceptance: Ok(Required::Acceptance { claims: vec![] }),
+            acceptance_at: Revision::new(acceptance_at),
+            acceptance: Ok(Required::Acceptance { claims }),
             layout: Err(SeamError::absent(
                 &Source::new(Seam::Policy, "policy file"),
                 "policy for layout in .config/timber.toml",
@@ -396,6 +419,46 @@ mod tests {
         let mut out = Vec::new();
         text(&mut out, &in_force).unwrap();
         String::from_utf8(out).unwrap()
+    }
+
+    fn kept() -> SeamResult<Keeping> {
+        Ok(Keeping {
+            days: 30,
+            given: true,
+        })
+    }
+
+    #[test]
+    fn acceptance_names_the_revision_that_judged_the_head() {
+        let shown = shown_judged(kept(), "7b0e3d9", vec![]);
+        assert!(
+            shown.contains("\nacceptance, read at 7b0e3d9, which judged 4f2a9c1\n"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn acceptance_at_the_heads_own_revision_is_shown_as_before() {
+        let shown = shown_judged(kept(), "4f2a9c1", vec![]);
+        assert!(
+            shown.contains("\nacceptance\n  requires no claim\n"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn acceptance_shows_a_claim_with_no_signer_left() {
+        let provenance = RequiredClaim {
+            kind: timber_seams::ClaimKind::Provenance,
+            check: None,
+            installation: None,
+            suite: None,
+            soak_time: None,
+            signers: vec![],
+            asked_of: AskedOf::Every,
+        };
+        let shown = shown_judged(kept(), "7b0e3d9", vec![provenance]);
+        assert!(shown.contains("\n  provenance by no signer\n"), "{shown}");
     }
 
     #[test]

@@ -148,6 +148,10 @@ impl Policy for Judged<'_> {
         self.at(revision)?.declarations()
     }
 
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
+        Ok(self.at(revision)?.signers())
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
         Ok(self.at(revision)?.signed_over())
     }

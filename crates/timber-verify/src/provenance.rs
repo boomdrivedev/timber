@@ -91,12 +91,62 @@ impl Provenance {
     }
 }
 
+/// The name of the entry of SLSA's `resolvedDependencies` by which a
+/// provenance names the policy its publish was judged by.
+const POLICY: &str = "policy";
+
+/// The policy file each entry `policy` of `claim`'s
+/// `buildDefinition.resolvedDependencies` names, by its SHA-256 digest, in
+/// the entries' order; none for an entry that gives no such digest, which
+/// names a policy that nothing can be held to. A body of another form names
+/// none (each-check-of-a-move-works-out-the-acceptance).
+pub fn policies(claim: &Claim) -> Vec<Option<Digest>> {
+    claim.body["buildDefinition"]["resolvedDependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["name"] == POLICY)
+        .map(|entry| {
+            let hex = entry["digest"]["sha256"].as_str()?;
+            Digest::parse(&format!("sha256:{hex}")).ok()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
     use timber_seams::{Signature, IN_TOTO};
 
     use super::*;
+
+    /// Each entry `policy` is read by its SHA-256 digest, one with none or
+    /// one that is no digest said as none, and every other entry passed
+    /// over; a provenance of timber's own form names none.
+    #[test]
+    fn policies_reads_each_entry_that_names_a_policy() {
+        let file = Digest::of(b"[acceptance]");
+        let of = |body: serde_json::Value| {
+            policies(&Claim {
+                subject: Digest::of(b"an artifact"),
+                kind: ClaimKind::Provenance,
+                revision: Revision::new("4f2a9c1"),
+                build: None,
+                body,
+            })
+        };
+        let named = of(serde_json::json!({
+            "buildDefinition": { "resolvedDependencies": [
+                { "name": "source", "digest": { "gitCommit": "4f2a9c1" } },
+                { "name": "policy", "digest": { "sha256": file.hex() } },
+                { "name": "policy", "digest": { "sha1": "00" } },
+                { "name": "policy", "digest": { "sha256": "not hex" } },
+            ] }
+        }));
+        assert_eq!(named, [Some(file), None, None]);
+        assert_eq!(of(serde_json::json!({ "output": "site" })), []);
+        assert_eq!(of(serde_json::json!(null)), []);
+    }
 
     fn outcome(pass: bool) -> Outcome {
         if pass {

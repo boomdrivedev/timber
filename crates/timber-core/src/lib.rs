@@ -126,6 +126,7 @@ pub use timber_seams::{answer_json, BOUND};
 // The check of a drive's export is timber-verify's, which the page runs as
 // WebAssembly too; the core names it where it always has, so every surface
 // asks the core.
+pub use timber_verify::entries::{Names, SignerEntries};
 pub use timber_verify::export;
 
 // The one judgment of a move and what it stands on are timber-verify's

@@ -350,9 +350,14 @@ fn applying(
     // bound channel the version one its bound channel's chain held, for
     // the policy's move and a person's of a channel bound to no other its
     // version's build record, and the version judged
-    // against the claims each version requires and the channel's own, a
-    // claim the move counted counting though its signer has since expired
+    // against the claims each version requires, read at the judging
+    // revision of its landed revision, so an acceptance that lands after
+    // the move stops no apply, and the channel's own at the head; a claim
+    // the move counted counts through its signer's entry at the revision
+    // the move names, though the head lists that signer no longer or
+    // under another key, or its identity has since expired
     // (a-channel-move-is-signed-by-whoever-makes-it,
+    // each-check-of-a-move-works-out-the-acceptance,
     // a-reconciler-verifies-before-every-apply,
     // a-channel-moves-only-from-the-version-it-is-at,
     // a-channel-is-its-component-and-its-name,
@@ -399,7 +404,7 @@ fn applying(
             at_head: &at_head,
             component,
             subject: &moved,
-            counted: &head_move.promotion.policy.claims,
+            counted: Some(&head_move.promotion.policy),
             at: head_move.promotion.at,
             acted: false,
         },

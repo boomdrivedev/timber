@@ -367,6 +367,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             cites: &[136],
             run: the_workflows_policy,
         },
+        Scenario {
+            name: "the signers a revision names",
+            plays: None,
+            cites: &[116, 58, 59],
+            run: the_signers_a_revision_names,
+        },
     ]
 }
 
@@ -1414,4 +1420,59 @@ fn no_upstream_policy_written(rig: &dyn PolicyRig) {
     );
     let by: Vec<&str> = by.iter().map(SignerId::as_str).collect();
     an_upstream_policy(&read, true, &by, &signers);
+}
+
+/// Each of two revisions answers its own signers, the later naming the
+/// second alone under another key; a signer that a claim names is the entry
+/// that the claim carries; a revision whose policy names none answers an
+/// empty list, never absent; and a policy that cannot be reached answers
+/// unreadable (a-claim-counts-only-through-a-signer-the-policy-names,
+/// each-check-of-a-move-works-out-the-acceptance).
+fn the_signers_a_revision_names(rig: &dyn PolicyRig) {
+    let mut both = claims();
+    for (claim, id) in both.iter_mut().zip(["laptop", "main"]) {
+        claim.signers[0].id = SignerId::new(id);
+    }
+    let mut later = vec![both[1].clone()];
+    later[0].signers[0].verified_by = "main's new key".into();
+    let named = |claims: &[RequiredClaim]| -> Vec<NamedSigner> {
+        claims.iter().flat_map(|c| c.signers.clone()).collect()
+    };
+    let none = rig.at(&[]);
+    let at = [&both, &later].map(|claims| {
+        let claims = claims.clone();
+        rig.at(&[(Audience::Acceptance, Required::Acceptance { claims })])
+    });
+    for (at, declared) in at.iter().zip([&both, &later]) {
+        let answered = ok(rig.policy().signers(at), "signers");
+        assert_eq!(
+            answered,
+            named(declared),
+            "the policy answered other signers at {at} than its revision names"
+        );
+        let required = ok(
+            rig.policy().policy_for(at, &Audience::Acceptance),
+            "policy-for acceptance",
+        );
+        assert_eq!(
+            named(required.claims()),
+            answered,
+            "a claim carries another entry of its signer than the policy answers at {at}"
+        );
+    }
+    assert_eq!(
+        ok(
+            rig.policy().signers(&none),
+            "signers of a policy naming none"
+        ),
+        [],
+        "a policy that names no signer answered some"
+    );
+    let words = rig.unreachable();
+    unreadable(
+        rig.policy().signers(&at[0]),
+        Seam::Policy,
+        &words,
+        "signers",
+    );
 }

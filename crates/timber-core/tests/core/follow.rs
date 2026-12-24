@@ -1086,6 +1086,62 @@ mod on_publish {
         )
     }
 
+    // Requirement: A check reads the channel's policy at the governed
+    // branch's landed head
+
+    /// A claim that `beta` asks from a revision landed after `0.2.0`'s
+    /// publish refuses its move, the answer naming the later revision as
+    /// the one the channel's policy was read at; the claim added to
+    /// `[acceptance]` there is not asked.
+    #[test]
+    fn a_channels_claim_landed_after_the_publish_refuses_the_policys_move() {
+        let (world, _) = beta_world();
+        let later = world.next("chore: ask a review");
+        let held = timber_seams::Policy::policy_for(
+            &world.fakes.policy,
+            &world.head,
+            &Audience::Acceptance,
+        );
+        let mut claims = held.unwrap().claims().to_vec();
+        claims.push(reviewed());
+        let acceptance = Required::Acceptance { claims };
+        world
+            .fakes
+            .policy
+            .require_at(&later, Audience::Acceptance, acceptance);
+        let answer = followed(&world, "0.2.0").unwrap();
+        assert_eq!(answer.policy_at, later);
+        assert!(moved(&answer.channels[0].1), "{answer:?}");
+
+        let (world, _) = beta_world();
+        let later = world.next("chore: ask a review");
+        world.fakes.policy.require_at(
+            &later,
+            Audience::Channel(beta()),
+            Required::Channel {
+                claims: vec![reviewed()],
+                bound_to: None,
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        let answer = followed(&world, "0.2.0").unwrap();
+        assert_eq!(answer.policy_at, later);
+        let [(channel, refused)] = <[_; 1]>::try_from(answer.channels).unwrap();
+        assert_eq!(channel, beta());
+        assert!(
+            matches!(
+                refusal(&refused).why,
+                Why::Wanting {
+                    kind: ClaimKind::Review,
+                    ..
+                }
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(chain_of(&world, &beta()), vec![]);
+    }
+
     #[test]
     fn an_unreadable_channels_answer_moves_nothing() {
         let (world, _) = beta_world();
@@ -2482,6 +2538,49 @@ mod on_requirements {
             (Version::new("0.2.0"), review)
         );
         assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+    }
+
+    /// `stable` wants a review, on which it would wait, and 0.2.0's
+    /// provenance names a policy other than the one it is judged by: it is
+    /// refused naming the provenance, since no later claim mends it.
+    #[test]
+    fn stable_never_waits_on_a_version_whose_provenance_names_another_policy() {
+        let (world, held) = grown(0);
+        let review = wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]);
+        let gates = named(GATE, &[ClaimKind::Provenance]);
+        let provenance = wanted(ClaimKind::Provenance, vec![gates]);
+        stable_on(&world, vec![review, provenance], true);
+        a_day_apart(&world, &held);
+        let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) =
+            world.fakes.store.read(&held[1].index)
+        else {
+            panic!("no index under {}", held[1].index)
+        };
+        let artifact = &meta.artifacts()[0].digest;
+        let another = Digest::of(b"another policy");
+        let dependency = json!({ "name": "policy", "digest": { "sha256": another.hex() } });
+        let claim = Claim {
+            subject: artifact.clone(),
+            kind: ClaimKind::Provenance,
+            revision: held[1].revision.clone(),
+            build: None,
+            body: json!({ "buildDefinition": { "resolvedDependencies": [dependency] } }),
+        };
+        let gate = SignerId::new(GATE);
+        let envelope = world.fakes.signer.sign(&claim, &gate).unwrap();
+        world.fakes.store.attach(artifact, &envelope).unwrap();
+        let answer = the_one(followed(&world, AT + 2 * DAY), "stable");
+        let why = refused(answer);
+        assert!(
+            matches!(
+                why,
+                Why::Wanting {
+                    kind: ClaimKind::Provenance,
+                    ..
+                }
+            ),
+            "{why:?}"
+        );
     }
 
     /// `eu`, after `us` with a soak time of 1h and requiring a passed test

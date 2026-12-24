@@ -391,7 +391,7 @@ fn asking(
 /// the channel ([`check::moves_from`]); for a bound channel a version its
 /// bound channel held ([`check::held_by`]), and for one bound to no other
 /// the version's build record ([`Judging::built_for`]); and the index the
-/// move names judged under the policy at the landed head, no name
+/// move names judged ([`Judging::judge`]), no name
 /// resolved. The chain the store's claims project brought, the envelope
 /// appended as the member made it, never signed again or countersigned,
 /// before the store is written, and the store brought to the promotion chain last
@@ -521,7 +521,7 @@ fn recording(
 
     // The version: for a bound channel one its bound channel held, for one
     // bound to no other its build record, and the index the move names
-    // judged at the landed head, no name resolved.
+    // judged, no name resolved.
     check::held_by(
         &Chained(seams.drive_store.as_ref()),
         &found.listed,
@@ -536,7 +536,7 @@ fn recording(
             at_head: &found.at_head,
             component: &found.component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: promotion.at,
             acted: false,
         },
@@ -697,10 +697,14 @@ impl Wants {
     /// on the move on requirements, or where the claim asks something of an
     /// installation, naming the version, the claim and, for a soak, the
     /// time it ran; refused naming the claim otherwise, as every check
-    /// refuses a version wanting one ([`check::refused`]). A wait signs,
+    /// refuses a version wanting one ([`check::refused`]). A version whose
+    /// provenance names another policy than the one it is judged by is
+    /// refused always, since no later claim mends it
+    /// (each-check-of-a-move-works-out-the-acceptance). A wait signs,
     /// appends and records nothing (57).
     pub(crate) fn answered(self, every: bool) -> SeamResult<After> {
-        if !every && !self.of_installation() {
+        let another_policy = matches!(self.why, WhyWanting::OtherPolicy { .. });
+        if another_policy || (!every && !self.of_installation()) {
             return Err(check::refused(&self.artifact, &self.wanting, &self.why));
         }
         let ran = match self.why {
@@ -793,7 +797,7 @@ fn prepare(
             at_head: m.at_head,
             component,
             subject: &subject,
-            counted: &[],
+            counted: None,
             at: m.at,
             acted: matches!(m.asked, Asking::Policy { .. }),
         },
